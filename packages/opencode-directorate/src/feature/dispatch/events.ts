@@ -1,16 +1,7 @@
 // Dispatch's host-event side: the one ordered session-event consumer, and what OpenCode's session records say about the
 // runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import type { Session } from "@opencode/schema/session";
-import {
-  DateTime,
-  Effect,
-  Equal,
-  Match,
-  Option,
-  Schedule,
-  Stream,
-} from "effect";
+import { DateTime, Effect, Match, Option, Schedule, Stream } from "effect";
 
 import { ignore, orWarn, recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
@@ -18,6 +9,7 @@ import {
   activity,
   Host,
   idleAt,
+  isIdle,
   isOrphaned,
   isRunning,
   isShutdown,
@@ -43,28 +35,46 @@ import {
   finished,
   inboxSettled,
   reconciled,
+  sighted,
 } from "./settlement.ts";
 import type { EndMarker } from "./settlement.ts";
-
-/** The host's record still shows what `read` showed: no execution began or ended since. */
-const unchanged = (read: Session.Info, now: Session.Info) =>
-  Equal.equals(read.time.busy, now.time.busy) &&
-  Equal.equals(read.time.idle, now.time.idle);
 
 /** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
   function* settleChildren(seal: Seal) {
     const host = yield* Host;
     const sessions = yield* Sessions;
-    const outstanding = outstandingDispatches(seal);
 
-    for (const { session } of perSession(outstanding)) {
-      const info = session ? yield* sessions.info(session) : undefined;
+    /**
+     * A session's history, then its record: an execution that begins after the history was read leaves a message there
+     * that a later read shows, even if it began within the record's millisecond. None if the host has no such session.
+     */
+    const history = (sessionID: SessionId) =>
+      host.session
+        .context({ sessionID })
+        .pipe(Effect.asSome, Effect.orElseSucceed(Option.none));
+
+    for (const { session } of perSession(outstandingDispatches(seal))) {
+      const before = session ? yield* history(session) : Option.none();
+
+      const info =
+        session && Option.isSome(before)
+          ? yield* sessions.info(session)
+          : undefined;
+
       const act = info ? yield* activity(host, info) : undefined;
+
+      // A wait that saw the session settle read its record again: read its history again too, which ends with that turn
+      // unless another began since. An orphaned turn has no end to show, so its history stays the one read first.
+      const messages =
+        act && isIdle(act.state) && act.session !== info
+          ? yield* history(act.session.id)
+          : before;
 
       // A run that never began has not been orphaned; one that began and will never end has failed.
       if (
         !session ||
+        Option.isNone(messages) ||
         !info ||
         !act ||
         isRunning(act.state) ||
@@ -81,16 +91,11 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         ? DateTime.makeUnsafe(idle.value)
         : yield* DateTime.now;
 
-      const messages = outstanding.some(
-        (run) => run.session === session && run.followUp
-      )
-        ? yield* host.session.context({ sessionID: act.session.id })
-        : [];
-
-      // The session's last outcome is not proof of how an exact follow-up ended. Read the record again under the lock,
-      // without waiting: an end the run resumed after, or any turn since, no longer settles it.
+      // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
+      // under the lock, without waiting: an end the run resumed after, or any turn since, no longer settles it.
       yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
         Effect.gen(function* reconcile() {
+          const later = yield* history(session);
           const now = yield* sessions.info(session);
 
           return {
@@ -98,10 +103,17 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
             seal: reconciled(
               s,
               session,
-              messages,
+              messages.value,
               completed ? "completed" : "failed",
               endedAt,
-              now !== undefined && unchanged(act.session, now)
+              {
+                again:
+                  now && Option.isSome(later)
+                    ? sighted(now, later.value)
+                    : undefined,
+                orphaned: isOrphaned(act.state),
+                read: sighted(act.session, messages.value),
+              }
             ),
           };
         })

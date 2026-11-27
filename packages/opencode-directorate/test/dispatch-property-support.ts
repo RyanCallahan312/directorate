@@ -1,5 +1,7 @@
 // A controlled OpenCode host for Dispatch's property suite: tool hooks, one ordered event bus served an event per pull,
-// session records and histories, and a barrier that holds the recovery sweep between its host read and its write.
+// session records and histories, and a barrier that holds the recovery sweep between its host read and its write. The
+// records follow OpenCode's own projection: an execution's start stamps `busy` with the event's millisecond, its end
+// stamps `idle` strictly after the previous end, even within one millisecond, and every step leaves a message.
 // Each property evaluation builds a fresh host, state directory, and plugin instance; a reload keeps the host and the
 // state directory and builds a new instance over them, as OpenCode does.
 import type { Plugin } from "@opencode/plugin/effect";
@@ -33,7 +35,7 @@ import { sealLayer, Sessions } from "../src/seal/seal.ts";
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
 
-/** One entry of a session's history: a promoted input, or the marker a settled turn leaves. */
+/** One entry of a session's history: a promoted input, a step an execution took, or the marker a settled turn leaves. */
 export type HistoryEntry =
   | {
       readonly at: number;
@@ -44,24 +46,64 @@ export type HistoryEntry =
   | {
       readonly at: number;
       readonly id: string;
+      readonly kind: "step";
+    }
+  | {
+      readonly at: number;
+      readonly id: string;
       readonly kind: "turn";
       readonly outcome: Outcome;
     };
 
-/** What the host knows of a session: when it last became busy and idle, how its last turn ended, and its history. */
+/**
+ * What the host knows of a session: when it last became busy and idle, how its last turn ended, its history, and
+ * whether it is executing. `revision` counts every change to the record; only the oracle reads it.
+ */
 export interface SessionRecord {
   agent: string;
   busy?: number;
+  executing: boolean;
   history: HistoryEntry[];
   idle?: number;
   outcome?: Outcome;
   parent?: string;
+  revision: number;
 }
 
-/** A session the host is executing right now: busy, and not idle since. */
-export const executing = (record: SessionRecord) =>
-  record.busy !== undefined &&
-  (record.idle === undefined || record.busy >= record.idle);
+/** A child session as the host creates it: never run, nothing in its history. */
+export const newSession = (agent: string, parent?: string): SessionRecord => ({
+  agent,
+  executing: false,
+  history: [],
+  revision: 0,
+  ...(parent !== undefined && { parent }),
+});
+
+/** An execution starts now with `entry`, its first message: `busy` is stamped with this millisecond. */
+export const start = (
+  record: SessionRecord,
+  at: number,
+  entry: HistoryEntry
+) => {
+  record.busy = at;
+  record.executing = true;
+  record.history.push(entry);
+  record.revision += 1;
+};
+
+/** The execution ends now as `outcome`: `idle` advances past the previous end, even within one millisecond. */
+export const finish = (
+  record: SessionRecord,
+  at: number,
+  outcome: Outcome,
+  id: string
+) => {
+  record.idle = Math.max(at, record.idle === undefined ? at : record.idle + 1);
+  record.outcome = outcome;
+  record.executing = false;
+  record.history.push({ at, id, kind: "turn", outcome });
+  record.revision += 1;
+};
 
 /** What a host read returned to the recovery sweep, and at which step of the trace it was made. */
 export interface RecoveryRead {
@@ -108,10 +150,11 @@ export const makeHost = Effect.gen(function* makeHost() {
   const waits = yield* Queue.unbounded<string>();
 
   const state = {
-    /** Hold the next session read until released: the recovery sweep's first host read. */
+    /** Hold the sweep's first read of `session` (its record or its history) until released. */
     barrier: Option.none<{
       readonly reading: Deferred.Deferred<true>;
       readonly release: Deferred.Deferred<true>;
+      readonly session: string;
     }>(),
     /** The barrier holds a read: reads made now are the overlapping live commands', not the sweep's. */
     holding: false,
@@ -145,6 +188,26 @@ export const makeHost = Effect.gen(function* makeHost() {
       });
     }
   };
+
+  /** Logs a sweep read of `session`; if the barrier waits for it, holds it, returning what the host showed before. */
+  const read = <A>(kind: RecoveryRead["kind"], session: string, shown: A) =>
+    Effect.gen(function* sweepRead() {
+      log(kind, session);
+      const held = state.barrier;
+
+      if (
+        Option.isSome(held) &&
+        state.recording &&
+        held.value.session === session
+      ) {
+        state.barrier = Option.none();
+        state.holding = true;
+        yield* Deferred.succeed(held.value.reading, true);
+        yield* Deferred.await(held.value.release);
+      }
+
+      return shown;
+    });
 
   const info = (sessionID: string) => {
     const r = record(sessionID);
@@ -184,47 +247,40 @@ export const makeHost = Effect.gen(function* makeHost() {
     },
     session: {
       context: ({ sessionID }: { sessionID: string }) =>
-        Effect.sync(() => {
-          log("context", sessionID);
+        Effect.suspend(() =>
+          read(
+            "context",
+            sessionID,
+            record(sessionID).history.map((entry) => {
+              const created = { created: DateTime.makeUnsafe(entry.at) };
 
-          return record(sessionID).history.map((entry) =>
-            entry.kind === "input"
-              ? {
+              if (entry.kind === "input") {
+                return {
                   id: entry.id,
                   text: entry.text,
-                  time: { created: DateTime.makeUnsafe(entry.at) },
+                  time: created,
                   type: "user",
-                }
-              : {
-                  id: entry.id,
-                  outcome: entry.outcome,
-                  time: { created: DateTime.makeUnsafe(entry.at) },
-                  type: "idle",
-                }
-          );
-        }),
+                };
+              }
+
+              return entry.kind === "step"
+                ? { id: entry.id, time: created, type: "assistant" }
+                : {
+                    id: entry.id,
+                    outcome: entry.outcome,
+                    time: created,
+                    type: "idle",
+                  };
+            })
+          )
+        ),
       get: ({ sessionID }: { sessionID: string }) =>
         Effect.gen(function* get() {
           if (!sessions.has(sessionID)) {
             return yield* Effect.fail(SessionNotFound.make({ sessionID }));
           }
 
-          const found = info(sessionID);
-          const held = state.barrier;
-
-          if (Option.isSome(held) && state.recording) {
-            log("get", sessionID);
-            state.barrier = Option.none();
-            state.holding = true;
-            yield* Deferred.succeed(held.value.reading, true);
-            yield* Deferred.await(held.value.release);
-
-            return found;
-          }
-
-          log("get", sessionID);
-
-          return found;
+          return yield* read("get", sessionID, info(sessionID));
         }),
       instructions: {
         entry: {
@@ -259,7 +315,7 @@ export const makeHost = Effect.gen(function* makeHost() {
       // Returns at once unless the session is executing; then only the caller's timeout ends it.
       wait: ({ sessionID }: { sessionID: string }) =>
         Effect.suspend(() =>
-          executing(record(sessionID))
+          record(sessionID).executing
             ? Queue.offer(waits, sessionID).pipe(Effect.andThen(Effect.never))
             : Effect.void
         ),
