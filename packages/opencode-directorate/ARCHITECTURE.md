@@ -41,7 +41,7 @@ src/
 │   └── capture.ts · ends.ts · diff.ts · content.ts · views.ts · tools.ts · repo-path.ts*
 ├── feature/
 │   ├── agents/             agents.ts · agent.ts* · registration.ts · access.ts
-│   ├── dispatch/           dispatch.ts · lifecycle.ts* · seat.ts* · events.ts · launch.ts · wait.ts
+│   ├── dispatch/           dispatch.ts · lifecycle.ts* · seat.ts* · events.ts · launch.ts · settlement.ts · wait.ts
 │   ├── ledger/             ledger.ts · entry.ts* · decide.ts* · show.ts* · tools.ts
 │   ├── report/             report.ts · directive.ts* · gates.ts* · render.ts* · filing.ts
 │   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts · prefix.ts
@@ -365,7 +365,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 | Coverage marks | `seal` | `regions[].readBy` `ownerRead` `offsets` `disposition` `note` | `markShown`, `dispose`, `carryMarks` (`seal/coverage.ts`); `carryMarks` on refresh and re-check |
 | Window | `workflow/review` | `createdAt` `deadline` `budgetMinutes` | `Seal.open` with `Window.open` at sealing; `restarted` (`workflow/review/window.ts`) with `Window.takeover` or a named budget on resume |
 | Custody | `workflow/review` | `owner` `ownerSession` `previousOwnerSessions` `resumedAt` `halted` `abandoned` `host` `pid` `recovery` | `started` (through `Seal.open`), `resumedBy`, `halted`, `abandoned`, `waking`, `woken` (`workflow/review/custody.ts`) |
-| Dispatches | `feature/dispatch` | `children` | `launched`, `withdrawn`, `claimed`, `enqueued`, `inboxSettled`, `finished`, `resumed`, `returned`, and `update` (`feature/dispatch/lifecycle.ts`); `followUpRecovered` rebuilds one run for `update` when runs settle after a reload |
+| Dispatches | `feature/dispatch` | `children` | `launched`, `claimed`, `enqueued`, `inboxSettled`, `finished`, `resumed`, `returned`, and `reconciled` (`feature/dispatch/settlement.ts`): each rebuilds one settlement machine from the stored run and applies one pure step; `reconciled` settles runs from host records after a reload. `feature/dispatch/lifecycle.ts` keeps the `Dispatch` record, its predicates, and its builders |
 | Protocol & Directive | `feature/report` | `gates` `directive` `reportedAt` `autoReported` `freshnessUnverified` `staleFiles` | `pushedBack`, `freshnessChecked`, `directiveFiled`, `driftCleared` (`feature/report/directive.ts`); refresh composes `driftCleared` |
 | Ship link | `workflow/review`, for `workflow/ship` | `ship` | `shipped` (`workflow/review/ship-link.ts`), from `shipStamp` (`ShipLink` writer), with the id the ship hands it |
 
