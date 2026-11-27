@@ -211,13 +211,17 @@ const settlement = setupEffect({
         inbox: MessageIdSchema,
         session: SessionIdSchema,
       }),
-      /** A session's execution ended. `latest`: this is the session's last run the end is evidence for. */
+      /**
+       * A session's execution ended. `latest`: this is the session's last run the end is evidence for. `standing`: the
+       * host still shows this end, as a live event always does; a record read before a run resumed no longer does.
+       */
       end: Schema.Struct({
         endedAt: Schema.DateTimeUtc,
         ending: TerminalStatusSchema,
         latest: Schema.Boolean,
         marker: EndMarkerSchema,
         session: SessionIdSchema,
+        standing: Schema.Boolean,
       }),
       /** The child's inbox queued the marked prompt `text` as `inbox`. */
       enqueue: Schema.Struct({
@@ -225,11 +229,15 @@ const settlement = setupEffect({
         session: SessionIdSchema,
         text: Schema.String,
       }),
-      /** After a reload, the host's record shows this run's follow-up promoted as `inbox`, and how its turn ended. */
+      /**
+       * After a reload, the host's record shows this run's follow-up promoted as `inbox`, and how its turn ended.
+       * `standing`: the host still shows the end the record was read at.
+       */
       recover: Schema.Struct({
         ended: Schema.optional(RunEndSchema),
         inbox: MessageIdSchema,
         session: SessionIdSchema,
+        standing: Schema.Boolean,
       }),
       /** The child called a tool. `latest`: this is its session's latest run. */
       resume: Schema.Struct({
@@ -300,14 +308,17 @@ const settlement = setupEffect({
                 })
               )
             : undefined,
-        // The host's record settles only the outstanding runs that were no follow-up.
+        // The host's record settles only the outstanding runs that were no follow-up, and only while it still stands: a
+        // resumed run keeps its start, so an end read before it resumed would otherwise pass for its own.
         end: ({ context: { run }, event }) =>
+          event.standing &&
           endsRun(run, event.session, event.endedAt, event.marker) &&
           (!isRecordEnd(event.marker) || !run.followUp)
             ? ended(run, event.ending, event.endedAt)
             : undefined,
         // The session's last outcome is not proof of how an exact follow-up ended; its own turn is.
         recover: ({ context: { run }, event }) =>
+          event.standing &&
           run.session === event.session &&
           run.followUp &&
           (event.ended || !delivered(run))
@@ -450,13 +461,17 @@ export const inboxSettled = (
       : { at, inbox, session, type: "cancel" }
   );
 
-/** Session `session`'s execution ended as `ending` at `endedAt`, as `marker` reports it. */
+/**
+ * Session `session`'s execution ended as `ending` at `endedAt`, as `marker` reports it; `standing` unless the host has
+ * shown otherwise since.
+ */
 export const finished = (
   seal: Seal,
   session: SessionId,
   ending: TerminalStatus,
   endedAt: DateTime.Utc,
-  marker: EndMarker
+  marker: EndMarker,
+  standing = true
 ) => {
   const latest = seal.children.findLast((c) =>
     endsRun(c, session, endedAt, marker)
@@ -468,6 +483,7 @@ export const finished = (
     latest: run === latest,
     marker,
     session,
+    standing,
     type: "end",
   }));
 };
@@ -512,22 +528,25 @@ export const returned = (
 
 /**
  * After a reload, the host's record says session `session` ended as `ending` at `endedAt`: settle each promoted
- * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up.
+ * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up. `standing`: the host's
+ * record, read again under the lock, still shows that end.
  */
 export const reconciled = (
   seal: Seal,
   session: SessionId,
   messages: readonly SessionMessage.Info[],
   ending: TerminalStatus,
-  endedAt: DateTime.Utc
+  endedAt: DateTime.Utc,
+  standing: boolean
 ) => {
   const followed = settle(seal, (run) => {
     const promoted = run.followUp && promotedInput(run, messages);
 
-    return promoted && { ...promoted, session, type: "recover" };
+    return promoted && { ...promoted, session, standing, type: "recover" };
   });
 
   return (
-    finished(followed ?? seal, session, ending, endedAt, "record") ?? followed
+    finished(followed ?? seal, session, ending, endedAt, "record", standing) ??
+    followed
   );
 };

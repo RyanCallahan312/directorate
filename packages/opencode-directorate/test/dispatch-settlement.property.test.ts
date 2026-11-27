@@ -131,9 +131,12 @@ type Generated = typeof LiveSchema.Type;
 /** The plugin reloads: a new instance over the same host and storage. */
 const ReloadStep = Schema.TaggedStruct("Reload", {});
 
-/** The recovery sweep, with at most one generated live step overlapping its read and its write. */
+/** How many generated live steps may overlap one recovery sweep's read and its write. */
+const MAX_DURING = 2;
+
+/** The recovery sweep, with up to `MAX_DURING` generated live steps overlapping its read and its write. */
 const RecoverStep = Schema.TaggedStruct("Recover", {
-  during: Schema.optionalKey(LiveSchema),
+  during: Schema.Array(LiveSchema).check(Schema.isMaxLength(MAX_DURING)),
 });
 
 const CommandSchema = Schema.Union([
@@ -559,10 +562,14 @@ const expectFollowUpRecovery = (
   return row.delivered ? {} : { c2: [withStatus(delivered, "running")] };
 };
 
+/** Two reads of a session's record show the same end: no turn began or ended between them. */
+const sameEnd = (a: SessionRecord, b: SessionRecord) =>
+  a.busy === b.busy && a.idle === b.idle;
+
 /**
  * What the sweep's write may do, given what it read from the host. A session's end is the settled record the sweep
- * read; a follow-up's is its own promoted prompt and the first turn after it. Evidence read before a run last became
- * outstanding belongs to an older execution.
+ * read, while the host still shows it when the write is decided (its last read); a follow-up's is its own promoted
+ * prompt and the first turn after it. Evidence read before a run last became outstanding belongs to an older execution.
  */
 const expectRecovery = (
   reads: readonly RecoveryRead[],
@@ -574,10 +581,9 @@ const expectRecovery = (
   for (const name of SessionNameSchema.literals) {
     const session = SESSION[name];
 
-    const end = reads.find(
-      (r) =>
-        r.session === session && r.kind === "get" && isSettledRecord(r.record)
-    );
+    const gets = reads.filter((r) => r.session === session && r.kind === "get");
+    const end = gets.find((r) => isSettledRecord(r.record));
+    const last = gets.at(-1);
 
     const context = reads.find(
       (r) => r.session === session && r.kind === "context"
@@ -586,7 +592,14 @@ const expectRecovery = (
     for (const call of CALL_NAMES) {
       const row = pre.get(call);
 
-      if (!end || !row || row.session !== session || !isOutstanding(row)) {
+      if (
+        !end ||
+        !last ||
+        !sameEnd(end.record, last.record) ||
+        !row ||
+        row.session !== session ||
+        !isOutstanding(row)
+      ) {
         continue;
       }
 
@@ -1115,7 +1128,7 @@ const runStep = (world: World, step: TraceStep, label: string) =>
       Launch: (launched) => setupStep(world, launched, label),
       Missed: live,
       Recover: ({ during }) =>
-        recoverStep(world, during ? [during] : [], label).pipe(Effect.asVoid),
+        recoverStep(world, during, label).pipe(Effect.asVoid),
       Reload: () => reloadStep(world, label),
       Resume: live,
       Returned: live,
@@ -1338,6 +1351,71 @@ test("a recovery sweep that read a settled record before a live failure arrived 
       assert.deepEqual(statuses(rows), {
         c1: "failed @ses_a",
         c2: "failed @ses_a inbox=msg_followup delivered",
+        c3: "running @ses_b",
+      });
+    })
+  ));
+
+test("a recovery sweep that read a settled record before its run completed live and resumed does not settle the resumed run", () =>
+  runPromise(
+    Effect.gen(function* resumedDuringSweep() {
+      const { reads, rows } = yield* runScenario(
+        {
+          after: [
+            ReturnedStep.make({ call: "c1", outcome: "completed" }),
+            ReturnedStep.make({ call: "c2", outcome: "error" }),
+            MissedStep.make({
+              step: EndStep.make({ ending: "succeeded", session: "B" }),
+            }),
+            TickStep.make({}),
+          ],
+          before: [],
+        },
+        [
+          EndStep.make({ ending: "succeeded", session: "B" }),
+          TickStep.make({}),
+          ResumeStep.make({ session: "B" }),
+        ]
+      );
+
+      assert.equal(reads[0]?.session, SESSION.B);
+      assert.deepEqual(statuses(rows), {
+        c1: "completed @ses_a",
+        c2: "absent",
+        c3: "running @ses_b",
+      });
+    })
+  ));
+
+test("a recovery sweep whose settled read the host no longer shows when it writes leaves the run to the next sweep", () =>
+  runPromise(
+    Effect.gen(function* endedAgainDuringSweep() {
+      const { reads, rows } = yield* runScenario(
+        {
+          after: [
+            ReturnedStep.make({ call: "c1", outcome: "completed" }),
+            ReturnedStep.make({ call: "c2", outcome: "error" }),
+            MissedStep.make({
+              step: EndStep.make({ ending: "succeeded", session: "B" }),
+            }),
+            TickStep.make({}),
+          ],
+          before: [],
+        },
+        // Another turn of session B ends unheard while the sweep holds its read of the earlier one.
+        [
+          TickStep.make({}),
+          MissedStep.make({
+            step: EndStep.make({ ending: "failed", session: "B" }),
+          }),
+        ]
+      );
+
+      assert.equal(reads[0]?.session, SESSION.B);
+      assert.equal(reads[0]?.record.outcome, "succeeded");
+      assert.deepEqual(statuses(rows), {
+        c1: "completed @ses_a",
+        c2: "absent",
         c3: "running @ses_b",
       });
     })
