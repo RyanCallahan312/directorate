@@ -1,15 +1,18 @@
 // Ship's prompt handoff, specified from the host's side. Each run loads the real plugin on a controlled host, seeded
 // with a paused ship whose reported review has a confirmed finding, and drives it with generated turns: the user's
 // resume, edits to the reviewed tree, deliveries, model requests, turn outcomes, duplicate and missed callbacks, foreign
-// inputs, reloads, recovery sweeps, and host faults at intent write, admission, and acknowledgment write. A model of what
-// the host recorded, kept apart from anything Ship stores, checks after every step that:
+// inputs, missed failures and user prompts, reloads, recovery sweeps, and host faults at intent write, admission, and
+// acknowledgment write. A model of what the host recorded, kept apart from anything Ship stores, checks after every
+// step that:
 // - each input Ship sends is already named by its stored record when the host first sees it (durable intent);
 // - no input is sent while an earlier Ship input may still be queued, so an uncertain admission is never re-sent;
 // - a command prompt is sent only by a `/directorate-ship resume`, once;
 // - an automatic continuation is sent only after Ship's previous input reached the history and a turn succeeded after
-//   it, with no ordinary user prompt between: rendering alone, a duplicate callback, or a second look at the same
-//   success cannot advance Ship;
+//   it, with no failed or interrupted turn and no ordinary user prompt between, told or not: rendering alone, a
+//   duplicate callback, or a second look at the same success cannot advance Ship;
 // - only a promoted Ship marker is rendered, and Ship keeps naming an input the host still queues;
+// - once the plugin is told a turn ended or sweeps, Ship no longer waits on an input whose turn the host recorded as
+//   settled while the session is idle: missed callbacks are made up from the host's record;
 // - the plugin warns, or a command dies, only when the host failed.
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
@@ -71,7 +74,10 @@ const COMMANDS = [
   "succeed-missed",
   "succeed-again",
   "fail",
+  "fail-missed",
   "interrupt",
+  "interrupt-missed",
+  "user-prompt-missed",
   "reload",
   "sweep",
   "fault-intent",
@@ -110,8 +116,12 @@ class Violation extends Data.TaggedError("Violation")<{
 
 /** What the host recorded, by its sequence numbers: kept apart from anything Ship stores. */
 interface Model {
+  /** When the session last went busy: the host promoted an input. */
+  busy: number;
   /** Edits made to the tree so far. */
   edits: number;
+  /** Each failed or interrupted turn's end. */
+  failures: number[];
   /** When each input reached the session's history. */
   promoted: Map<string, number>;
   /** The span of each `/directorate-ship resume`, and how many inputs were sent before it. */
@@ -120,6 +130,8 @@ interface Model {
   rendered: Map<string, string>;
   /** Each successful turn's end. */
   successes: number[];
+  /** Each turn's end, whatever its outcome. */
+  turns: number[];
   /** The last terminal event, for duplicates. */
   terminal: BusEvent | undefined;
   /** When each ordinary user input reached the history. */
@@ -163,6 +175,25 @@ const textOf = (message: ModelMessages[number]) =>
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n");
 
+/** The commands that tell the plugin what the host recorded: a turn's end, or a recovery sweep. */
+const INFORMS: ReadonlySet<Command> = new Set([
+  "succeed",
+  "succeed-again",
+  "fail",
+  "interrupt",
+  "sweep",
+]);
+
+const StoredStatusSchema = Schema.Struct({ status: Schema.String });
+
+/** The saved ship's status. */
+const statusOf = (record: Schema.Json | undefined) =>
+  Schema.decodeUnknownSync(StoredStatusSchema)(record).status;
+
+/** Whether the saved ship still drives: waiting for its input, or active. */
+const isRunning = (record: Schema.Json | undefined) =>
+  record !== undefined && ["waiting", "active"].includes(statusOf(record));
+
 /** One run's interpreter: the host's side of each command, and the checks after it. */
 const interpreter = (
   fixture: Fixture,
@@ -174,14 +205,17 @@ const interpreter = (
   const trace = commands.map((command, index) => `${index}: ${command}`);
 
   const model: Model = {
+    busy: 0,
     checked: 0,
     edits: 0,
+    failures: [],
     promoted: new Map(),
     reloadOnHold: false,
     rendered: new Map(),
     resumes: [],
     successes: [],
     terminal: undefined,
+    turns: [],
     users: [],
   };
 
@@ -318,7 +352,8 @@ const interpreter = (
         return;
       }
 
-      model.promoted.set(item.id, tick(host));
+      model.busy = tick(host);
+      model.promoted.set(item.id, model.busy);
       history().push(item);
       host.sessions.set(lead, {
         ...host.sessions.get(lead),
@@ -337,6 +372,23 @@ const interpreter = (
 
       return item;
     });
+
+  /** An ordinary user prompt, promoted into the history without the plugin hearing of it. */
+  const userUnheard = Effect.sync(() => {
+    const seq = tick(host);
+    const id = SessionMessage.ID.create();
+
+    model.promoted.set(id, seq);
+    model.users.push(seq);
+    history().push({
+      delivery: "queue",
+      id,
+      payload: { text: USER_TEXT },
+      sessionID: Session.ID.make(lead),
+      time: { created: DateTime.makeUnsafe(0) },
+      type: "user",
+    });
+  });
 
   /** An input that is not Ship's, queued and promoted at once, then announced. */
   const foreign = (item: InboxItem) =>
@@ -390,9 +442,8 @@ const interpreter = (
         outcome,
       });
 
-      if (outcome === "succeeded") {
-        model.successes.push(seq);
-      }
+      model.turns.push(seq);
+      (outcome === "succeeded" ? model.successes : model.failures).push(seq);
 
       const event: BusEvent = {
         created: at,
@@ -479,6 +530,7 @@ const interpreter = (
       edit(fixture, model.edits);
     }),
     fail: settle("failed", true),
+    "fail-missed": settle("failed", false),
     "fault-ack": arm("ack"),
     "fault-intent": arm("intent"),
     "fault-lost": arm("lost"),
@@ -487,6 +539,7 @@ const interpreter = (
     hold: arm("hold"),
     "hold-reload": arm("hold", true),
     interrupt: settle("interrupted", true),
+    "interrupt-missed": settle("interrupted", false),
     reload: loader.load,
     render: render(),
     resume: resume(),
@@ -514,6 +567,7 @@ const interpreter = (
         })
       )
     ),
+    "user-prompt-missed": userUnheard,
   });
 
   /** Every input sent since the last audit, against the host's record. */
@@ -584,6 +638,18 @@ const interpreter = (
         );
       }
 
+      const failure = model.failures.find(
+        (at) => at > promotedAt && at < attempt.seq
+      );
+
+      if (failure !== undefined) {
+        return yield* violation(
+          "a failed or interrupted turn after the input's delivery stops Ship, told or not",
+          `no automatic input after the turn that ended at ${failure}`,
+          `${attempt.id} sent after it`
+        );
+      }
+
       const user = model.users.find(
         (at) => at > promotedAt && at < attempt.seq
       );
@@ -596,6 +662,36 @@ const interpreter = (
         );
       }
     }
+  });
+
+  /**
+   * Once the plugin is told a turn ended, or sweeps, it has what the host recorded: an input of Ship's that the host
+   * promoted, whose turn the host recorded as settled while the session is idle, no longer holds Ship waiting.
+   */
+  const progress = Effect.gen(function* progressing() {
+    const record = host.storage.get(`${SHIP_KEY}${lead}`);
+    const named = storedInboxOf(record);
+
+    const promotedAt =
+      named === undefined ? undefined : model.promoted.get(named);
+
+    const last = model.turns.at(-1);
+
+    if (
+      promotedAt === undefined ||
+      last === undefined ||
+      last < promotedAt ||
+      last < model.busy ||
+      !isRunning(record)
+    ) {
+      return;
+    }
+
+    return yield* violation(
+      "the host's record of a promoted input's settled turn moves Ship on",
+      `Ship advanced or stopped after ${named}'s turn`,
+      `still ${statusOf(record)} on ${named}`
+    );
   });
 
   return Effect.gen(function* interpret() {
@@ -630,6 +726,10 @@ const interpreter = (
           `storage names ${forgotten.id}`,
           `storage names ${stored ?? "no input"}`
         );
+      }
+
+      if (INFORMS.has(command) && !host.fired) {
+        yield* progress;
       }
 
       const warnings = host.warnings.slice(warned);
@@ -726,6 +826,8 @@ const PERTURBATIONS = {
   "deliver-unknown": { noise: ["deliver-unknown"] },
   "end-skip": { end: [] },
   fail: { end: ["fail"] },
+  "fail-missed": { end: ["fail-missed", "succeed"] },
+  "fail-missed-only": { end: ["fail-missed"] },
   "fault-ack": { fault: ["fault-ack"] },
   "fault-intent": { fault: ["fault-intent"] },
   "fault-intent-late": { armed: ["fault-intent"] },
@@ -738,12 +840,14 @@ const PERTURBATIONS = {
   "hold-reload": { fault: ["hold-reload"] },
   "hold-reload-late": { armed: ["hold-reload"] },
   interrupt: { end: ["interrupt"] },
+  "interrupt-missed": { end: ["interrupt-missed", "succeed"] },
   none: {},
   "render-early": { early: ["render"], render: [] },
   "render-skip": { render: [] },
   "succeed-again": { end: ["succeed-again"] },
   "succeed-missed": { end: ["succeed-missed"] },
   "user-prompt": { noise: ["user-prompt"] },
+  "user-prompt-missed": { noise: ["user-prompt-missed"] },
 } satisfies Record<string, Partial<Record<Slot, readonly Command[]>>>;
 
 /** Where the turn's edit goes: before its delivery, or after the model request. */
@@ -785,10 +889,14 @@ const TurnArbitrary = Arbitrary.all({
     [4, "succeed-again"],
     [3, "end-skip"],
     [2, "fail"],
+    [3, "fail-missed"],
+    [2, "fail-missed-only"],
     [2, "interrupt"],
+    [2, "interrupt-missed"],
     [2, "deliver-foreign"],
     [2, "deliver-unknown"],
     [2, "user-prompt"],
+    [2, "user-prompt-missed"],
     [3, "cancel"],
     [3, "fault-intent"],
     [3, "fault-refuse"],
@@ -883,8 +991,6 @@ test(
     )
 );
 
-const StoredStatusSchema = Schema.Struct({ status: Schema.String });
-
 /** What a run left, from the host's side: inputs Ship sent, by kind, and the saved ship's status and named input. */
 const outcome = ({ host }: { host: Host }) => {
   const record = host.storage.get(`${SHIP_KEY}${ready().lead}`);
@@ -893,7 +999,7 @@ const outcome = ({ host }: { host: Host }) => {
     automatic: host.attempts.filter(({ automatic }) => automatic).length,
     manual: host.attempts.filter(({ automatic }) => !automatic).length,
     pending: storedInboxOf(record),
-    status: Schema.decodeUnknownSync(StoredStatusSchema)(record).status,
+    status: statusOf(record),
   };
 };
 
@@ -952,7 +1058,8 @@ test("a proven successful turn advances Ship exactly once, and its continuation 
 
 /**
  * Missed and duplicate callbacks, and faults around admission, with what each establishes. `safe` rows end with no
- * extra input; `unresolved` rows stay put until the named recovery; `resolved` rows advance once on the host's record.
+ * extra input; `resolved` rows advance once, or stop, on the host's record, in the live instance and after a reload
+ * alike; a row that `needs` something cannot be settled from the host's record and stays put until it happens.
  */
 const LEDGER: readonly {
   automatic: number;
@@ -976,7 +1083,7 @@ const LEDGER: readonly {
     status: "waiting",
   },
   {
-    automatic: 0,
+    automatic: 1,
     commands: [
       "resume",
       "deliver",
@@ -984,10 +1091,11 @@ const LEDGER: readonly {
       "render",
       "succeed-missed",
       "sweep",
+      "sweep",
     ],
     manual: 1,
-    name: "missed success in the live instance: no advance; its own sweep does not recover it (unresolved until reload)",
-    status: "active",
+    name: "missed success in the live instance: its own sweep advances once from the host's record (resolved)",
+    status: "waiting",
   },
   {
     automatic: 1,
@@ -1005,17 +1113,31 @@ const LEDGER: readonly {
     status: "waiting",
   },
   {
-    automatic: 0,
+    automatic: 1,
     commands: [
       "resume",
       "edit",
       "deliver-missed",
       "render",
       "succeed",
-      "sweep",
+      "succeed-again",
     ],
     manual: 1,
-    name: "missed delivery, told success: Ship still waits for delivery (unresolved until reload)",
+    name: "missed delivery, told success: the history proves the delivery, and Ship advances once live (resolved)",
+    status: "waiting",
+  },
+  {
+    automatic: 0,
+    commands: ["resume", "edit", "render", "succeed", "sweep"],
+    manual: 1,
+    name: "a success while the input is still queued: nothing proves the delivery, so Ship waits (safe)",
+    status: "waiting",
+  },
+  {
+    automatic: 1,
+    commands: ["resume", "edit", "deliver-missed", "succeed-missed", "sweep"],
+    manual: 1,
+    name: "missed delivery and success in the live instance: its sweep advances once (resolved)",
     status: "waiting",
   },
   {
@@ -1034,18 +1156,62 @@ const LEDGER: readonly {
   },
   {
     automatic: 2,
+    commands: [...PRODUCTIVE, "deliver-missed", "render", "edit", "succeed"],
+    manual: 1,
+    name: "missed delivery of a rendered continuation, told success: one more advance live (resolved)",
+    status: "waiting",
+  },
+  {
+    automatic: 2,
     commands: [
       ...PRODUCTIVE,
       "deliver-missed",
       "render",
       "edit",
-      "succeed",
+      "succeed-missed",
       "reload",
       "sweep",
     ],
     manual: 1,
-    name: "missed delivery of a rendered continuation, told success, reload and sweep: one more advance (resolved)",
+    name: "missed delivery of a rendered continuation and its success, reload and sweep: one more advance (resolved)",
     status: "waiting",
+  },
+  {
+    automatic: 0,
+    commands: ["resume", "deliver", "edit", "render", "fail-missed", "succeed"],
+    manual: 1,
+    name: "missed failure, then a told success: the history shows the failure, and Ship stops live (resolved)",
+    status: "paused",
+  },
+  {
+    automatic: 0,
+    commands: [
+      "resume",
+      "deliver",
+      "edit",
+      "render",
+      "fail-missed",
+      "succeed-missed",
+      "reload",
+      "sweep",
+    ],
+    manual: 1,
+    name: "missed failure and success, then reload and sweep: Ship stops (resolved)",
+    status: "paused",
+  },
+  {
+    automatic: 0,
+    commands: [
+      "resume",
+      "deliver",
+      "edit",
+      "render",
+      "user-prompt-missed",
+      "succeed",
+    ],
+    manual: 1,
+    name: "an ordinary user prompt delivered unseen during the turn: Ship yields on the told success (safe)",
+    status: "paused",
   },
   {
     automatic: 1,
@@ -1061,8 +1227,24 @@ const LEDGER: readonly {
       "resume",
     ],
     manual: 1,
-    name: "admission failed after queueing: paused, never re-sent, resume refused while queued (safe; needs the user)",
+    name: "admission failed after queueing: paused, never re-sent, resume refused while queued (safe; needs delivery or the user)",
     status: "paused",
+  },
+  {
+    automatic: 1,
+    commands: [
+      "resume",
+      "deliver",
+      "edit",
+      "render",
+      "fault-uncertain",
+      "succeed",
+      "deliver-missed",
+      "resume",
+    ],
+    manual: 2,
+    name: "admission failed after queueing; the history shows it delivered unseen: resume proceeds (resolved)",
+    status: "waiting",
   },
   {
     automatic: 1,
@@ -1124,9 +1306,16 @@ const LEDGER: readonly {
       "succeed",
       "resume",
     ],
+    manual: 2,
+    name: "intent write failed: nothing sent, nothing named as queued, so resume proceeds (resolved)",
+    status: "waiting",
+  },
+  {
+    automatic: 1,
+    commands: ["resume", "deliver", "edit", "render", "fault-ack", "succeed"],
     manual: 1,
-    name: "intent write failed: nothing sent; the saved input was never queued, so resume is refused (safe; needs forget)",
-    status: "paused",
+    name: "acknowledgment write failed after the host accepted the input: Ship waits on it instead of pausing (resolved)",
+    status: "waiting",
   },
   {
     automatic: 0,

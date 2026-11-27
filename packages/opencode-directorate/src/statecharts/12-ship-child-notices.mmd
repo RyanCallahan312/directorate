@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Ship tracks child observation times, notice inbox IDs, a temporary classifier cache, and `wokeAt`. OpenCode owns notice creation and delivery.
     %% Rule: Never clear a tracked child on stale or unrelated evidence, and never advance without an attributed parent success.
     %% Question: Can a lost notice strand a same-boot Ship? Can a notice from an earlier run of the same child arrive after a newer observation?
-    %% Source: workflow/ship/runner.ts#L474-L553 workflow/ship/runner.ts#L894-L912 workflow/ship/runner.ts#L1028-L1092 workflow/ship/handoff.ts#L212-L238 workflow/ship/handoff.ts#L407-L433 workflow/ship/handoff.ts#L610-L673 workflow/ship/handoff.ts#L770-L827 workflow/ship/state.ts#L279-L367
+    %% Source: workflow/ship/runner.ts#L497-L576 workflow/ship/runner.ts#L949-L967 workflow/ship/runner.ts#L1089-L1153 workflow/ship/handoff.ts#L215-L241 workflow/ship/handoff.ts#L519-L545 workflow/ship/handoff.ts#L727-L791 workflow/ship/handoff.ts#L885-L934 workflow/ship/state.ts#L279-L367
     %% Tests: plugin.test.ts#L2209-L2308 plugin.test.ts#L3282-L3370 ship-evidence.test.ts#L276-L310
     state "Own input executing" as Own
     state "Parked for child notices" as Parked

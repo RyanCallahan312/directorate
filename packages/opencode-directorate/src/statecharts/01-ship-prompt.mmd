@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Ship prompt and turn attribution
     %% See: Ship saves exact prompt intent first; OpenCode admits it to the inbox separately from promoting it into history, and a model request can render the plan before Directorate receives the delivery callback.
-    %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID. The handoff machine (`handoff.ts`) decides every move from the stored record and the host evidence it asks for; the runner gathers that evidence and stores the verdict under the session lock. OpenCode owns the inbox queue, promoted message, and turn outcome.
-    %% Rule: Advance at most once per attributable success; do not resend an input whose admission is uncertain.
-    %% Question: A missed delivery or success leaves a current-boot ship Waiting or Active, and its own sweep skips it, until a reload. Should the live instance reconcile it sooner?
-    %% Source: workflow/ship/handoff.ts#L360-L854 workflow/ship/runner.ts#L302-L382 workflow/ship/runner.ts#L555-L816 workflow/ship/runner.ts#L846-L872 workflow/ship/runner.ts#L1055-L1092 workflow/ship/evidence.ts#L194-L239
-    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164 ship-handoff.property.test.ts#L855-L951 ship-handoff.property.test.ts#L953-L1154
+    %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID. The handoff machine (`handoff.ts`) decides every move from the stored record and the host evidence it asks for; the runner gathers that evidence and stores the verdict under the session lock. OpenCode owns the inbox queue, promoted message, and turn outcome; its history settles what a missed callback left, live and after a reload alike.
+    %% Rule: Advance at most once per attributable success, and never past a failed turn or a user's input the history shows; do not resend an input whose admission is uncertain.
+    %% Question: OpenCode exposes no inbox query. An input whose admission is uncertain and that the history does not hold may be queued or gone, so Ship keeps naming it until its delivery, its cancellation, or forget. Could the host report it?
+    %% Source: workflow/ship/handoff.ts#L257-L312 workflow/ship/handoff.ts#L445-L985 workflow/ship/runner.ts#L303-L405 workflow/ship/runner.ts#L578-L842 workflow/ship/runner.ts#L872-L927 workflow/ship/runner.ts#L1116-L1153 workflow/ship/evidence.ts#L201-L246
+    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164 ship-handoff.property.test.ts#L963-L1057 ship-handoff.property.test.ts#L1059-L1343
     state "No ship" as Absent
     state "Manual prompt intent" as Manual
     state "Automatic marker intent" as Automatic
@@ -13,7 +13,7 @@ stateDiagram-v2
     state "Active: delivery recorded" as Active
     state "Waiting for child work" as Children
     state "Reassess review evidence" as Decide
-    state "Prior-boot reconciliation" as Recovery
+    state "Reconciliation from the host's record" as Recovery
     state "Paused, input still tracked" as Pending
     state "Paused, no input pending" as Paused
     [*] --> Absent
@@ -23,29 +23,31 @@ stateDiagram-v2
     Complete --> Manual: valid replacement start
     Decide --> Manual: manual continuation
     Decide --> Automatic: automatic continuation with valid origin
-    Manual --> Waiting: host accepts prompt / save acknowledgment
-    Automatic --> Waiting: host accepts inert marker / save acknowledgment
-    Manual --> Paused: typed refusal / clear pending ID
-    Automatic --> Paused: typed refusal / clear pending ID
+    Manual --> Waiting: host accepts prompt / save acknowledgment, again if its write fails
+    Automatic --> Waiting: host accepts inert marker / save acknowledgment, again if its write fails
+    Manual --> Paused: intent write fails or typed refusal / clear pending ID
+    Automatic --> Paused: intent write fails or typed refusal / clear pending ID
     Manual --> Pending: uncertain send / retain pending ID
     Automatic --> Pending: uncertain send / retain pending ID
     Waiting --> Waiting: context can render early, host failures are unattributed
-    Waiting --> Active: exact delivery / record origin and delivery time
+    Waiting --> Active: exact delivery, or a command finds it in history / record origin and delivery time
+    Waiting --> Decide: terminal callback, history proves promotion and success / record origin, consume input
+    Waiting --> Paused: terminal callback, history proves promotion and a failed turn
     Waiting --> Paused: exact cancellation or checkpoint hides promoted plan
     Waiting --> Pending: move or user takeover while input may still deliver
     Active --> Active: render proven plan or ignore stale terminal
-    Active --> Paused: attributable failure, handoff, or unrendered plan
-    Active --> Decide: attributable success / consume input, no children remain
+    Active --> Paused: attributable failure, told or in history, handoff, or unrendered plan
+    Active --> Decide: attributable success, history shows no failure since / consume input, no children remain
     Active --> Children: attributable success / consume input, children remain
     Children --> Decide: notice-woken parent succeeds, no children remain
-    Waiting --> Recovery: prior boot and recovery eligible
-    Active --> Recovery: prior boot and recovery eligible
-    Children --> Recovery: prior boot and recovery eligible
+    Waiting --> Recovery: sweep, or a prior boot's terminal
+    Active --> Recovery: sweep, or a prior boot's terminal
+    Children --> Recovery: sweep, or a prior boot's terminal
     Recovery --> Recovery: busy or insufficient proof / defer
     Recovery --> Pending: admission unprovable / keep exact ID
-    Recovery --> Decide: success proven without blockers / adopt boot
+    Recovery --> Decide: success proven, attributed as live for this boot, without blockers for a prior one
     Recovery --> Paused: stop or provenance failure
-    Pending --> Paused: exact delivery or cancellation settles pending input
+    Pending --> Paused: exact delivery or cancellation, or a command finds it in history, settles pending input
     Pending --> Absent: forget exact ID / do not cancel host input
     Waiting --> Absent: forget exact ID / do not cancel host input
     Active --> Absent: stop with no input pending

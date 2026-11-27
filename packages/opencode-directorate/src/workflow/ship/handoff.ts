@@ -18,6 +18,7 @@ import {
   isBusy,
   isUserKind,
   noProvenance,
+  settling,
 } from "./evidence.ts";
 import type { InboxKind } from "./evidence.ts";
 import {
@@ -84,7 +85,7 @@ class HostSession extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("HostSession", {}) {}
 
-/** Whether the host's history holds the automatic input whose admission was never confirmed. */
+/** Whether the host's history holds the ship's input, whose admission or delivery the ship never saw confirmed. */
 class Admission extends Schema.TaggedClass<
   Admission,
   { readonly brand: unique symbol }
@@ -142,6 +143,8 @@ const ProofSchema = Schema.Union([Unproven, Untraced, Traced]).pipe(
 const isUnproven = ProofSchema.isAnyOf(["Unproven"]);
 
 const isUntraced = ProofSchema.isAnyOf(["Untraced"]);
+
+const isTraced = ProofSchema.isAnyOf(["Traced"]);
 
 // ---------- verdicts ----------
 /** Nothing more to do in this callback once `write`, if any, is stored: the ship waits, pauses, or records evidence. */
@@ -251,6 +254,63 @@ const rendered = (ship: ShipState, text: string, userTurn: boolean) =>
       } as const)
     : ({ context: settle(), target: "decided" } as const);
 
+/** The ship's own queued input was delivered: a checkpoint may already hide a plan's marker, so the history says first. */
+const deliveredOwn = (ship: ShipState, settledAt: typeof SettledSchema.Type) =>
+  ship.plan?.id === settledAt.id
+    ? ({
+        context: ask(Checkpoint.make({ plan: ship.plan })),
+        input: settledAt,
+        target: "checkpointing",
+      } as const)
+    : ({
+        context: settle(delivered(ship, settledAt.id, settledAt.at)),
+        target: "decided",
+      } as const);
+
+/** The ship's input drove a turn that succeeded, so it is used up; a delivered plan never rendered did not drive it. */
+const succeeded = (ship: ShipState) => {
+  if (ship.plan && !ship.plan.rendered) {
+    return {
+      context: settle(paused(ship, noProvenance)),
+      target: "decided",
+    } as const;
+  }
+
+  // Consume this input's successful execution before deciding or waiting for a child result.
+  const used = consumed(ship);
+
+  if (Object.keys(used.awaiting ?? {}).length) {
+    return { context: settle(used), target: "decided" } as const;
+  }
+
+  return {
+    context: { verdict: Advance.make({ from: used, pausesOnDefect: true }) },
+    target: "advancing",
+  } as const;
+};
+
+/**
+ * Ask what the host's history proves about `ship`'s input, storing `write` first. A ship this instance drove is
+ * attributed as its live callbacks are; a prior instance's is recovered.
+ */
+const prove = (
+  ship: ShipState,
+  boot: string,
+  at: number,
+  failed?: string,
+  write?: ShipState
+) =>
+  ship.boot === boot
+    ? ({
+        context: { ship, ...ask(Proof.make({ failed }), write) },
+        input: { at, terminal: false },
+        target: "attributing",
+      } as const)
+    : ({
+        context: { ship, ...ask(Proof.make({ failed }), write) },
+        target: "proving",
+      } as const);
+
 // ---------- events ----------
 const RunSchema = Schema.Struct({ boot: Schema.String, pid: Schema.Finite });
 
@@ -295,6 +355,7 @@ const machine = setupEffect({
       checkpoint: Schema.Struct({ hidden: Schema.Boolean }),
       classified: Schema.Struct({ kind: Schema.optional(Kind) }),
       faulted: Schema.Struct({ message: Schema.String }),
+      inquire: Schema.Struct({ at: Schema.Finite }),
       moved: Schema.Struct({}),
       promotion: Schema.Struct({
         hidden: Schema.Boolean,
@@ -302,7 +363,10 @@ const machine = setupEffect({
         superseded: Schema.optional(Schema.String),
       }),
       proof: Schema.Struct({ proof: Schema.toType(ProofSchema) }),
-      reconcile: Schema.Struct({ failed: Schema.optional(Schema.String) }),
+      reconcile: Schema.Struct({
+        at: Schema.Finite,
+        failed: Schema.optional(Schema.String),
+      }),
       refused: Schema.Struct({
         message: Schema.String,
         uncertain: Schema.Boolean,
@@ -312,6 +376,7 @@ const machine = setupEffect({
       session: Schema.Struct({
         idle: Schema.Boolean,
         relocated: Schema.Boolean,
+        settledAt: Schema.optional(Schema.Finite),
       }),
       settled: Schema.Struct({
         ...SettledSchema.fields,
@@ -321,26 +386,46 @@ const machine = setupEffect({
         at: Schema.Finite,
         reason: Schema.optional(Schema.String),
       }),
+      unacknowledged: Schema.Struct({}),
+      unsent: Schema.Struct({ message: Schema.String }),
     },
     input: Schema.Struct({ ...RunSchema.fields, ship: Ship }),
   },
   states: {
     advancing: {},
+    attributing: {
+      schemas: {
+        input: Schema.Struct({
+          at: Schema.Finite,
+          fallback: Schema.optional(Ship),
+          terminal: Schema.Boolean,
+        }),
+      },
+    },
     blocking: { schemas: { input: Schema.Struct({ known: Ship }) } },
     checkpointing: { schemas: { input: SettledSchema } },
     classifying: { schemas: { input: SettledSchema } },
     confirming: {
       schemas: {
-        input: Schema.Struct({ failed: Schema.optional(Schema.String) }),
+        input: Schema.Struct({
+          at: Schema.Finite,
+          failed: Schema.optional(Schema.String),
+        }),
       },
     },
     decided: {},
     delegating: {},
+    inquiring: {
+      schemas: { input: Schema.Struct({ at: Schema.Finite, id: MessageID }) },
+    },
     promoting: { schemas: { input: RequestSchema } },
     proving: {},
     reconciling: {
       schemas: {
-        input: Schema.Struct({ failed: Schema.optional(Schema.String) }),
+        input: Schema.Struct({
+          at: Schema.Finite,
+          failed: Schema.optional(Schema.String),
+        }),
       },
     },
     rendering: {},
@@ -363,6 +448,33 @@ const machine = setupEffect({
   initial: "restore",
   states: {
     advancing: { type: "final" },
+    /**
+     * What the history proves about the input of a ship this instance drives. A proven delivery counts even when its
+     * callback was missed, and a turn since it that failed, or a user's input, stops the ship even when its callback
+     * was missed. Without proof, a terminal callback for a delivered input still attributes its turn; nothing else does.
+     */
+    attributing: {
+      on: {
+        proof: ({ context: { ship }, event: { proof }, input }) => {
+          if (isTraced(proof)) {
+            const known = isWaiting(ship)
+              ? delivered(ship, proof.origin, input.at)
+              : ship;
+
+            return proof.reason
+              ? {
+                  context: settle(paused(known, proof.reason)),
+                  target: "decided",
+                }
+              : succeeded(known);
+          }
+
+          return input.terminal && !isWaiting(ship)
+            ? succeeded(ship)
+            : { context: settle(input.fallback), target: "decided" };
+        },
+      },
+    },
     /** The proven turn succeeded: an awaited subagent or the review's Liaison may still hold the next step back. */
     blocking: {
       on: {
@@ -434,7 +546,7 @@ const machine = setupEffect({
     /** Recover a proven admission, but never reissue an input that may have been cancelled. */
     confirming: {
       on: {
-        admission: ({ context: { ship }, event, input }) => {
+        admission: ({ context: { boot, ship }, event, input }) => {
           const submitted = admitted(ship);
           const { inbox, plan } = submitted;
 
@@ -446,13 +558,7 @@ const machine = setupEffect({
           }
 
           if (event.seen) {
-            return {
-              context: {
-                ship: submitted,
-                ...ask(Proof.make({ failed: input.failed }), submitted),
-              },
-              target: "proving",
-            };
+            return prove(submitted, boot, input.at, input.failed, submitted);
           }
 
           return {
@@ -468,6 +574,15 @@ const machine = setupEffect({
     },
     decided: { type: "final" },
     delegating: { type: "final" },
+    /** Whether the history holds the input the ship still names as queued: a promoted one is delivered, callback or not. */
+    inquiring: {
+      on: {
+        admission: ({ context: { ship }, event, input }) =>
+          event.seen
+            ? deliveredOwn(ship, { ...input, delivered: true })
+            : { context: settle(), target: "decided" },
+      },
+    },
     /** The plan's marker is in the request: is it promoted, hidden, and still the ship's to render? */
     promoting: {
       on: {
@@ -551,10 +666,10 @@ const machine = setupEffect({
         },
       },
     },
-    /** The host's session record, before anything a prior plugin instance left is trusted. */
+    /** The host's session record, before anything a prior plugin instance left, or a callback missed, is trusted. */
     reconciling: {
       on: {
-        session: ({ context: { ship }, event, input }) => {
+        session: ({ context: { boot, ship }, event, input }) => {
           if (event.relocated) {
             return {
               context: settle(paused(ship, relocated)),
@@ -562,8 +677,13 @@ const machine = setupEffect({
             };
           }
 
-          // A turn the restart orphaned is the host's to resume.
+          // A turn still running, or one a restart orphaned, is the host's to finish.
           if (!event.idle) {
+            return { context: settle(), target: "decided" };
+          }
+
+          // This instance's own callbacks for a turn that only just settled, such as its idle hook, may be on their way.
+          if (ship.boot === boot && settling(event.settledAt, input.at)) {
             return { context: settle(), target: "decided" };
           }
 
@@ -573,10 +693,7 @@ const machine = setupEffect({
                 input,
                 target: "confirming",
               }
-            : {
-                context: ask(Proof.make({ failed: input.failed })),
-                target: "proving",
-              };
+            : prove(ship, boot, input.at, input.failed);
         },
       },
     },
@@ -610,6 +727,18 @@ const machine = setupEffect({
     stored: {
       initial: "complete",
       on: {
+        /** A command is about to act on the ship: an input it still names as queued may have been delivered unseen. */
+        inquire: ({ context: { ship }, event: { at } }) => {
+          const id = queued(ship);
+
+          return id
+            ? {
+                context: ask(Admission.make({})),
+                input: { at, id },
+                target: "inquiring",
+              }
+            : { context: settle(), target: "decided" };
+        },
         /** An inbox item settled. The ship's own input settles whatever its status; another may hand control back. */
         settled: ({ context: { ship }, event }) => {
           const { at, delivered: isDelivered, id } = event;
@@ -658,18 +787,7 @@ const machine = setupEffect({
           }
 
           // The primary hook can run before the stream supplies proof of exact promotion.
-          if (ship.plan?.id === id) {
-            return {
-              context: ask(Checkpoint.make({ plan: ship.plan })),
-              input: { at, delivered: isDelivered, id },
-              target: "checkpointing",
-            };
-          }
-
-          return {
-            context: settle(delivered(ship, id, at)),
-            target: "decided",
-          };
+          return deliveredOwn(ship, { at, delivered: isDelivered, id });
         },
       },
       states: {
@@ -744,15 +862,12 @@ const machine = setupEffect({
               context: settle(paused(ship, relocated)),
               target: "#handoff.decided",
             }),
-            /** A sweep or a prior boot's terminal event: only a ship a prior plugin instance drove is reconciled. */
-            reconcile: ({ context: { boot, ship }, event }) =>
-              ship.boot === boot
-                ? { context: settle(), target: "#handoff.decided" }
-                : {
-                    context: ask(HostSession.make({})),
-                    input: { failed: event.failed },
-                    target: "#handoff.reconciling",
-                  },
+            /** A sweep, or a prior boot's terminal event: the host's record settles what a missed callback left. */
+            reconcile: ({ event }) => ({
+              context: ask(HostSession.make({})),
+              input: event,
+              target: "#handoff.reconciling",
+            }),
             /** A model request is being assembled: the plan renders only once the host promoted its exact marker. */
             render: ({ context: { ship }, event }) => {
               const { inbox, plan } = ship;
@@ -779,13 +894,20 @@ const machine = setupEffect({
                 };
               }
 
-              // The host does not attribute a busy period to any one queued input.
+              // The host does not attribute a busy period to any one queued input, but its history may show the input
+              // was promoted, its delivery callback missed, and how its turns ended; otherwise the outcome is only noted.
               if (isWaiting(ship)) {
                 return {
-                  context: settle(
-                    reason === undefined ? undefined : hostFailed(ship, reason)
-                  ),
-                  target: "#handoff.decided",
+                  context: ask(Proof.make({ failed: reason })),
+                  input: {
+                    at,
+                    fallback:
+                      reason === undefined
+                        ? undefined
+                        : hostFailed(ship, reason),
+                    terminal: true,
+                  },
+                  target: "#handoff.attributing",
                 };
               }
 
@@ -803,26 +925,11 @@ const machine = setupEffect({
                 };
               }
 
-              // A delivered plan that was never rendered did not drive this turn.
-              if (ship.plan && !ship.plan.rendered) {
-                return {
-                  context: settle(paused(ship, noProvenance)),
-                  target: "#handoff.decided",
-                };
-              }
-
-              // Consume this input's successful execution before deciding or waiting for a child result.
-              const used = consumed(ship);
-
-              if (Object.keys(used.awaiting ?? {}).length) {
-                return { context: settle(used), target: "#handoff.decided" };
-              }
-
+              // A success is attributed only if no turn since the input failed unseen and no user's input came after it.
               return {
-                context: {
-                  verdict: Advance.make({ from: used, pausesOnDefect: true }),
-                },
-                target: "#handoff.advancing",
+                context: ask(Proof.make({})),
+                input: { at, terminal: true },
+                target: "#handoff.attributing",
               };
             },
           },
@@ -833,21 +940,45 @@ const machine = setupEffect({
         },
       },
     },
-    /** The intent is stored; the host has the input. A typed refusal precedes enqueue, a defect or interruption may not. */
+    /**
+     * The intent is being stored, then the input sent, then its admission stored. An input never sent cannot be queued;
+     * a typed refusal precedes enqueue, a defect or interruption may not; an admitted input is queued whatever its write.
+     */
     submitting: {
       on: {
-        refused: ({ event, input: { submitted } }) => {
-          const reason = `Could not send the ship prompt: ${event.message}`;
-
-          return {
-            context: settle(
-              event.uncertain
-                ? paused(submitted, reason)
-                : unqueued(submitted, reason)
-            ),
-            target: "decided",
-          };
-        },
+        refused: ({ event, input: { submitted } }) =>
+          event.uncertain
+            ? {
+                context: settle(
+                  paused(
+                    submitted,
+                    `Could not confirm whether OpenCode queued the ship prompt: ${event.message}`
+                  )
+                ),
+                target: "decided",
+              }
+            : {
+                context: settle(
+                  unqueued(
+                    submitted,
+                    `Could not send the ship prompt: ${event.message}`
+                  )
+                ),
+                target: "decided",
+              },
+        unacknowledged: ({ input: { submitted } }) => ({
+          context: settle(submitted),
+          target: "decided",
+        }),
+        unsent: ({ event, input: { submitted } }) => ({
+          context: settle(
+            unqueued(
+              submitted,
+              `Could not send the ship prompt: ${event.message}`
+            )
+          ),
+          target: "decided",
+        }),
       },
     },
   },

@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The observer compares two stored timestamp snapshots and a process-local wait result; it never mutates host execution.
     %% Rule: A failed or cancelled observation must never authorize a recovery action.
     %% Question: Can equal-millisecond timestamps hide a successor turn or misattribute the prior outcome?
-    %% Source: platform/host-record.ts#L22-L89 feature/dispatch/events.ts#L42-L123 workflow/ship/runner.ts#L604-L618 workflow/ship/handoff.ts#L554-L582
+    %% Source: platform/host-record.ts#L22-L89 feature/dispatch/events.ts#L42-L123 workflow/ship/runner.ts#L627-L643 workflow/ship/handoff.ts#L669-L699
     %% Tests: plugin.test.ts#L3502-L3525 plugin.test.ts#L7086-L7107 plugin.test.ts#L7200-L7251
     state "Reread host record" as Reread
     state "No classification" as NoResult

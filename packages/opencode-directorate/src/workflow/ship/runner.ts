@@ -25,13 +25,14 @@ import type { Digest } from "effect/crypto";
 
 import { Liaison } from "../../feature/agents/agent.ts";
 import type { SessionEvent } from "../../feature/dispatch/dispatch.ts";
-import { recover } from "../../platform/error.ts";
+import { orWarn, recover } from "../../platform/error.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
   activity,
   foreign,
   Git,
   Host,
+  idleAt,
   isIdle,
   isInterrupted,
   isRunning as isExecuting,
@@ -341,23 +342,45 @@ export const registerShip = Effect.fn("Ship.register")(
 
       const { intent, submitted } = verdict;
 
-      /** Persists `intent`, sends, then persists `submitted`. */
+      /** Stores what the handoff decides when a stage of the submission fails, as `failed` describes it. */
+      const failedWith =
+        (failed: (cause: Cause.Cause<unknown>) => HandoffEvent) =>
+        (cause: Cause.Cause<unknown>) =>
+          persist(sessionID, writeOf(continued(handoff, failed(cause)))).pipe(
+            recover("could not persist ship pause after prompt failure")
+          );
+
+      /**
+       * Persists `intent`, sends, then persists `submitted`. Only the send may be interrupted, so a failure names the
+       * stage it stopped in: before the host was called, while it admitted the input, or after it accepted it.
+       */
       const commit = <E>(send: Effect.Effect<unknown, E>) =>
-        write(sessionID, intent).pipe(
-          Effect.andThen(send),
-          Effect.andThen(write(sessionID, submitted)),
-          Effect.onError((cause) =>
-            persist(
-              sessionID,
-              writeOf(
-                continued(handoff, {
-                  message: causeMessage(cause),
-                  type: "refused",
-                  // Typed admission failures precede host enqueue. A defect or interruption may have left it queued.
-                  uncertain: Cause.hasDies(cause) || Cause.hasInterrupts(cause),
-                })
+        Effect.uninterruptibleMask((restore) =>
+          write(sessionID, intent).pipe(
+            Effect.onError(
+              failedWith((cause) => ({
+                message: causeMessage(cause),
+                type: "unsent",
+              }))
+            ),
+            Effect.andThen(
+              restore(send).pipe(
+                Effect.onError(
+                  failedWith((cause) => ({
+                    message: causeMessage(cause),
+                    type: "refused",
+                    // Typed admission failures precede host enqueue. A defect or interruption may have left it queued.
+                    uncertain:
+                      Cause.hasDies(cause) || Cause.hasInterrupts(cause),
+                  }))
+                )
               )
-            ).pipe(recover("could not persist ship pause after prompt failure"))
+            ),
+            Effect.andThen(
+              write(sessionID, submitted).pipe(
+                Effect.onError(failedWith(() => ({ type: "unacknowledged" })))
+              )
+            )
           )
         );
 
@@ -606,13 +629,15 @@ export const registerShip = Effect.fn("Ship.register")(
             const session = yield* host.session.get({ sessionID });
             const elsewhere = locationKey(session.location) !== location;
 
+            const act =
+              elsewhere || session.time.archived || session.revert
+                ? undefined
+                : yield* activity(host, session);
+
             return {
-              idle:
-                !elsewhere &&
-                !session.time.archived &&
-                !session.revert &&
-                isIdle((yield* activity(host, session)).state),
+              idle: act !== undefined && isIdle(act.state),
               relocated: elsewhere,
+              settledAt: act && Option.getOrUndefined(idleAt(act)),
               type: "session",
             } satisfies HandoffEvent;
           }),
@@ -737,7 +762,7 @@ export const registerShip = Effect.fn("Ship.register")(
           ),
       });
 
-    /** A ship from before this plugin instance loaded, under its lock: the host's record decides, not missed events. */
+    /** A running ship, under its lock: the host's record decides what a prior instance or a missed callback left. */
     const recoverOne = (sessionID: SessionId, failed?: string) =>
       store.withShipLock(
         sessionID,
@@ -748,6 +773,7 @@ export const registerShip = Effect.fn("Ship.register")(
             yield* carryOut(
               sessionID,
               yield* decideHandoff(sessionID, state, {
+                at: yield* Clock.currentTimeMillis,
                 failed,
                 type: "reconcile",
               }),
@@ -843,20 +869,49 @@ export const registerShip = Effect.fn("Ship.register")(
       );
     });
 
+    /** Before a command acts on this location's ship: an input it still names as queued may have been delivered unseen. */
+    const inquire = Effect.fnUntraced(function* inquire(
+      sessionID: SessionId,
+      state: ShipState | undefined
+    ) {
+      if (!state || state.location !== location) {
+        return state;
+      }
+
+      const verdict = yield* decideHandoff(sessionID, state, {
+        at: yield* Clock.currentTimeMillis,
+        type: "inquire",
+      }).pipe(orWarn("could not check the ship's queued input"));
+
+      if (!verdict) {
+        return state;
+      }
+
+      yield* carryOut(
+        sessionID,
+        verdict,
+        // The command holds the ship's lock; an inquiry never hands the ship to reconciliation.
+        () =>
+          Effect.die(
+            `The ship handoff delegated a reconciliation in ${sessionID}.`
+          )
+      );
+
+      return yield* read(sessionID, true);
+    });
+
     const recoverShips = Effect.gen(function* recoverShips() {
-      const current = yield* boot;
       let after: string | undefined;
 
       do {
         const page = yield* scan(after);
 
         for (const { sessionID, snapshot } of page.ships) {
-          // Settled records, other locations', this instance's own, and another live server's need no lock; one that
-          // changes is seen by the next sweep.
+          // Settled records, other locations', and another live server's need no lock; one that changes is seen by the
+          // next sweep. This instance's own are reconciled too, for the callbacks it missed.
           if (
             !isRunning(snapshot) ||
             snapshot.location !== location ||
-            snapshot.boot === current ||
             (yield* foreignOwner(snapshot.pid))
           ) {
             continue;
@@ -936,19 +991,18 @@ export const registerShip = Effect.fn("Ship.register")(
               });
             }
 
-            const state = yield* read(sessionID, true);
+            const stored = yield* read(sessionID, true);
 
             if (isStatus(command)) {
               return yield* new ShipStatus({
-                message: state
-                  ? describe(state)
+                message: stored
+                  ? describe(stored)
                   : "No Directorate ship in this session.",
               });
             }
 
-            yield* assertWritable(state);
+            yield* assertWritable(stored);
 
-            const pending = state && queued(state);
             const session = yield* host.session.get({ sessionID });
 
             if (locationKey(session.location) !== location) {
@@ -957,6 +1011,13 @@ export const registerShip = Effect.fn("Ship.register")(
                   "Run this command from the session's current OpenCode location.",
               });
             }
+
+            // Forget discards exactly the input the user names, as Ship last recorded it.
+            const state = isForget(command)
+              ? stored
+              : yield* inquire(sessionID, stored);
+
+            const pending = state && queued(state);
 
             if (clears(command)) {
               return yield* clear(sessionID, pending, command);
