@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Sessions holds an in-memory cache; OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
     %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
     %% Question: Can a late bind or takeover erase or recreate a stale in-memory entry after a newer review is already bound?
-    %% Source: seal/sessions.ts#L218-L359 seal/sessions.ts#L525-L584 feature/dispatch/events.ts#L182-L221
+    %% Source: seal/sessions.ts#L218-L359 seal/sessions.ts#L525-L584 feature/dispatch/events.ts#L194-L233
     %% Tests: dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L6053-L6107 review.test.ts#L3923-L4005
     state "No cached seal" as Uncached
     state "Cached seal" as Cached
