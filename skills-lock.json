@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "xstate-v6": {
+      "source": "statelyai/skills",
+      "commit": "316e35d3170f620116d936197ac1db34b50ebe4d",
+      "sourceType": "github",
+      "skillPath": "skills/xstate-v6/SKILL.md",
+      "computedHash": "d71fc6608ca238106058195c56a324ebb001127b46d414edaf385b8df5a363c8"
+    }
+  }
+}
