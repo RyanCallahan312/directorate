@@ -26,10 +26,13 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { openReview } from "../src/seal/seal.ts";
 import {
+  finish,
   finishRecovery,
   loadPlugin,
   makeHost,
+  newSession,
   now,
+  start,
 } from "./dispatch-property-support.ts";
 import type {
   FakeHost,
@@ -113,6 +116,13 @@ const ResumeStep = Schema.TaggedStruct("Resume", {
 /** The host's clock moves on a millisecond. */
 const TickStep = Schema.TaggedStruct("Tick", {});
 
+/** A child's execution begins with a tool call and ends, in the same millisecond; the plugin hears the end if `told`. */
+const TurnStep = Schema.TaggedStruct("Turn", {
+  ending: EndingSchema,
+  session: SessionNameSchema,
+  told: Schema.Boolean,
+});
+
 /** A host step the plugin may hear live. */
 const LiveSchema = Schema.Union([
   ReturnedStep,
@@ -124,6 +134,7 @@ const LiveSchema = Schema.Union([
   MissedStep,
   ResumeStep,
   TickStep,
+  TurnStep,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
 type Generated = typeof LiveSchema.Type;
@@ -134,9 +145,13 @@ const ReloadStep = Schema.TaggedStruct("Reload", {});
 /** How many generated live steps may overlap one recovery sweep's read and its write. */
 const MAX_DURING = 2;
 
-/** The recovery sweep, with up to `MAX_DURING` generated live steps overlapping its read and its write. */
+/**
+ * The recovery sweep, with up to `MAX_DURING` generated live steps overlapping its first read of session `hold` and its
+ * write.
+ */
 const RecoverStep = Schema.TaggedStruct("Recover", {
   during: Schema.Array(LiveSchema).check(Schema.isMaxLength(MAX_DURING)),
+  hold: SessionNameSchema,
 });
 
 const CommandSchema = Schema.Union([
@@ -200,18 +215,26 @@ const missedOf = (step: typeof MissableSchema.Type) =>
     Enqueue: () => own("Enqueue", false),
   });
 
-const hostStepOf = (cmd: Generated): HostStep =>
+/** The host steps a generated step takes, in order; a turn is a resume and an end. */
+const hostStepsOf = (cmd: Generated): readonly HostStep[] =>
   LiveSchema.match(cmd, {
-    Cancel: () => own("Cancel", true),
-    Deliver: () => own("Deliver", true),
-    End: ({ ending, session }) => HostEnd.make({ ending, session, told: true }),
-    Enqueue: () => own("Enqueue", true),
-    Foreign: ({ action }) =>
+    Cancel: () => [own("Cancel", true)],
+    Deliver: () => [own("Deliver", true)],
+    End: ({ ending, session }) => [
+      HostEnd.make({ ending, session, told: true }),
+    ],
+    Enqueue: () => [own("Enqueue", true)],
+    Foreign: ({ action }) => [
       InboxMove.make({ action, item: "foreign", told: true }),
-    Missed: ({ step }) => missedOf(step),
-    Resume: (resume) => resume,
-    Returned: (returned) => returned,
-    Tick: (tick) => tick,
+    ],
+    Missed: ({ step }) => [missedOf(step)],
+    Resume: (resume) => [resume],
+    Returned: (returned) => [returned],
+    Tick: (tick) => [tick],
+    Turn: ({ ending, session, told }) => [
+      ResumeStep.make({ session }),
+      HostEnd.make({ ending, session, told }),
+    ],
   });
 
 /** Steps before the follow-up to session A is launched, and after. */
@@ -223,7 +246,93 @@ interface Scenario {
 const MAX_BEFORE = 4;
 const MAX_AFTER = 16;
 
-const command = Arbitrary.schema(CommandSchema);
+/** One of `choices`, each as likely as its weight; it shrinks toward the first. */
+const weighted = <A>(
+  first: readonly [number, Arbitrary.Arbitrary<A>],
+  ...rest: readonly (readonly [number, Arbitrary.Arbitrary<A>])[]
+) => {
+  const choices = [first, ...rest];
+  const total = choices.reduce((sum, [weight]) => sum + weight, 0);
+
+  return Arbitrary.flatMap(
+    Arbitrary.schema(
+      Schema.Int.check(Schema.isBetween({ maximum: total - 1, minimum: 0 }))
+    ),
+    (roll) => {
+      let left = roll;
+
+      for (const [weight, arbitrary] of choices) {
+        if (left < weight) {
+          return arbitrary;
+        }
+
+        left -= weight;
+      }
+
+      return first[1];
+    }
+  );
+};
+
+/** A missed step: mostly an execution's end, which only the host's record keeps. */
+const missed = Arbitrary.map(
+  weighted<typeof MissableSchema.Type>(
+    [1, Arbitrary.schema(EnqueueStep)],
+    [1, Arbitrary.schema(DeliverStep)],
+    [1, Arbitrary.schema(CancelStep)],
+    [3, Arbitrary.schema(EndStep)]
+  ),
+  (step) => MissedStep.make({ step })
+);
+
+/**
+ * A live step. A child mostly calls tools and ends turns, and the clock rarely moves between them, so most steps share
+ * a millisecond with the one before: a tick is a rare step of its own, never implied.
+ */
+const liveCommand = weighted<Generated>(
+  [1, Arbitrary.schema(TickStep)],
+  [2, Arbitrary.schema(ReturnedStep)],
+  [1, Arbitrary.schema(EnqueueStep)],
+  [1, Arbitrary.schema(DeliverStep)],
+  [1, Arbitrary.schema(CancelStep)],
+  [1, Arbitrary.schema(ForeignStep)],
+  [3, Arbitrary.schema(EndStep)],
+  [3, missed],
+  [3, Arbitrary.schema(ResumeStep)],
+  [10, Arbitrary.schema(TurnStep)]
+);
+
+/** A live step racing a sweep's read: mostly a child beginning new work. */
+const racingCommand = weighted<Generated>(
+  [1, Arbitrary.schema(TickStep)],
+  [1, Arbitrary.schema(ReturnedStep)],
+  [1, Arbitrary.schema(EnqueueStep)],
+  [1, Arbitrary.schema(DeliverStep)],
+  [1, Arbitrary.schema(CancelStep)],
+  [1, Arbitrary.schema(ForeignStep)],
+  [2, Arbitrary.schema(EndStep)],
+  [2, missed],
+  [14, Arbitrary.schema(ResumeStep)],
+  [2, Arbitrary.schema(TurnStep)]
+);
+
+/** A recovery sweep holding its first read of either session, overlapped by live steps. */
+const recoverCommand = Arbitrary.map(
+  Arbitrary.all({
+    during: Arbitrary.array(racingCommand, {
+      maxLength: MAX_DURING,
+      minLength: 1,
+    }),
+    hold: Arbitrary.schema(SessionNameSchema),
+  }),
+  ({ during, hold }) => RecoverStep.make({ during, hold })
+);
+
+const command = weighted<Command>(
+  [26, liveCommand],
+  [1, Arbitrary.schema(ReloadStep)],
+  [8, recoverCommand]
+);
 
 const scenarios = Arbitrary.all({
   after: Arbitrary.array(command, { maxLength: MAX_AFTER }),
@@ -496,10 +605,9 @@ const expectLive = (cmd: HostStep, pre: Rows, model: Model, at: number) =>
 
 // ---------- the oracle: the recovery sweep ----------
 
-/** The host record shows a settled session: idle, and not busy since. */
+/** The host record shows a settled session: it ended, and is not executing. */
 const isSettledRecord = (record: SessionRecord) =>
-  record.idle !== undefined &&
-  (record.busy === undefined || record.busy < record.idle);
+  record.idle !== undefined && !record.executing;
 
 /** A fresh run settles from a settled record it started before, read since it last became outstanding. */
 const expectFreshRecovery = (
@@ -562,53 +670,55 @@ const expectFollowUpRecovery = (
   return row.delivered ? {} : { c2: [withStatus(delivered, "running")] };
 };
 
-/** Two reads of a session's record show the same end: no turn began or ended between them. */
-const sameEnd = (a: SessionRecord, b: SessionRecord) =>
-  a.busy === b.busy && a.idle === b.idle;
-
 /**
- * What the sweep's write may do, given what it read from the host. A session's end is the settled record the sweep
- * read, while the host still shows it when the write is decided (its last read); a follow-up's is its own promoted
- * prompt and the first turn after it. Evidence read before a run last became outstanding belongs to an older execution.
+ * What the sweep's write for `sessions` may do, given what it read from the host and each session's revision when the
+ * write was decided (`now`). A session's end is a settled record the host still showed then: one of the reads made
+ * since the host last changed that session (the same revision, however many milliseconds apart). A follow-up's is its
+ * own promoted prompt in a history read since then, and the first turn after it. A sweep that saw the host change while
+ * it read may also leave the run to the next sweep; one that saw no change must settle it. Evidence read before a run
+ * last became outstanding belongs to an older execution.
  */
 const expectRecovery = (
   reads: readonly RecoveryRead[],
+  sessions: readonly SessionName[],
+  current: (session: SessionName) => number,
   pre: Rows,
   model: Model
 ) => {
   const expectation: Expectation = {};
 
-  for (const name of SessionNameSchema.literals) {
+  for (const name of sessions) {
     const session = SESSION[name];
+    const read = reads.filter((r) => r.session === session);
+    const revision = current(name);
 
-    const gets = reads.filter((r) => r.session === session && r.kind === "get");
-    const end = gets.find((r) => isSettledRecord(r.record));
-    const last = gets.at(-1);
-
-    const context = reads.find(
-      (r) => r.session === session && r.kind === "context"
+    const latest = read.slice(
+      read.findLastIndex((r) => r.record.revision !== revision) + 1
     );
+
+    const end = latest.find(
+      (r) => r.kind === "get" && isSettledRecord(r.record)
+    );
+
+    const context = latest.find((r) => r.kind === "context");
+    const quiet = latest.length === read.length;
 
     for (const call of CALL_NAMES) {
       const row = pre.get(call);
 
-      if (
-        !end ||
-        !last ||
-        !sameEnd(end.record, last.record) ||
-        !row ||
-        row.session !== session ||
-        !isOutstanding(row)
-      ) {
+      if (!end || !row || row.session !== session || !isOutstanding(row)) {
         continue;
       }
 
-      Object.assign(
-        expectation,
-        CALLS[call].followUp
-          ? expectFollowUpRecovery(row, end, context, model)
-          : expectFreshRecovery(call, row, end, model)
-      );
+      const settled = CALLS[call].followUp
+        ? expectFollowUpRecovery(row, end, context, model)
+        : expectFreshRecovery(call, row, end, model);
+
+      const allowed = settled[call];
+
+      if (allowed) {
+        expectation[call] = quiet ? allowed : [...allowed, row];
+      }
     }
   }
 
@@ -806,10 +916,13 @@ const applyInbox = (world: World, move: typeof InboxMove.Type) =>
     }
 
     if (state === from && move.action === "Deliver") {
-      const a = sessionRecord(world, "A");
       const at = yield* now;
-      a.history.push({ at, id: inboxID, kind: "input", text });
-      a.busy = at;
+      start(sessionRecord(world, "A"), at, {
+        at,
+        id: inboxID,
+        kind: "input",
+        text,
+      });
     }
 
     if (move.told) {
@@ -830,24 +943,13 @@ const applyInbox = (world: World, move: typeof InboxMove.Type) =>
 
 const applyEnd = (world: World, end: typeof HostEnd.Type) =>
   Effect.gen(function* ended() {
-    const record = sessionRecord(world, end.session);
-    const outcome = endingOutcome(end.ending);
-    const at = yield* now;
-
-    // An execution ends after it began: the host stamps its end after its last busy time.
-    if (record.busy !== undefined && record.busy >= at) {
-      yield* TestClock.adjust(record.busy - at + 1);
-    }
-
-    const idle = yield* now;
-    record.idle = idle;
-    record.outcome = outcome;
-    record.history.push({
-      at: idle,
-      id: `msg_turn_${world.model.moment}`,
-      kind: "turn",
-      outcome,
-    });
+    // An end may share the millisecond of its start; the host stamps it after the previous end all the same.
+    finish(
+      sessionRecord(world, end.session),
+      yield* now,
+      endingOutcome(end.ending),
+      `msg_turn_${world.model.moment}`
+    );
 
     if (end.told) {
       const [type, data] = END_EVENTS[end.ending];
@@ -862,7 +964,14 @@ const applyEnd = (world: World, end: typeof HostEnd.Type) =>
 
 const applyResume = (world: World, { session }: typeof ResumeStep.Type) =>
   Effect.gen(function* resumed() {
-    sessionRecord(world, session).busy = yield* now;
+    const at = yield* now;
+
+    // The step that calls the tool is the resumed execution's first message.
+    start(sessionRecord(world, session), at, {
+      at,
+      id: `msg_step_${world.model.moment}`,
+      kind: "step",
+    });
 
     yield* world.host.hook("execute.before", {
       agent: "directorate_auditor",
@@ -943,17 +1052,25 @@ const queuedFirst = (world: World, cmd: HostStep) =>
   );
 
 const hostStep = (world: World, generated: Generated, label: string) =>
-  Effect.gen(function* hosted() {
-    const cmd = hostStepOf(generated);
-    const first = queuedFirst(world, cmd);
+  Effect.forEach(
+    hostStepsOf(generated),
+    (cmd, i) =>
+      Effect.gen(function* hosted() {
+        const first = queuedFirst(world, cmd);
 
-    if (Option.isSome(first)) {
-      yield* liveStep(world, first.value, `${label} (queued first)`);
-      world.model.moment += 1;
-    }
+        if (i > 0) {
+          world.model.moment += 1;
+        }
 
-    yield* liveStep(world, cmd, label);
-  });
+        if (Option.isSome(first)) {
+          yield* liveStep(world, first.value, `${label} (queued first)`);
+          world.model.moment += 1;
+        }
+
+        yield* liveStep(world, cmd, label);
+      }),
+    { discard: true }
+  );
 
 /** Live steps run while the sweep holds its read, or after it finished without reading anything. */
 const runDuring = (
@@ -973,17 +1090,32 @@ const runDuring = (
     { discard: true }
   );
 
+const readList = (reads: readonly RecoveryRead[]) =>
+  reads.map((r) => `${r.kind} ${r.session}@step${r.moment}`).join(", ") ||
+  "nothing";
+
+/** The sessions `reads` read, by name. */
+const readSessions = (reads: readonly RecoveryRead[]) =>
+  SessionNameSchema.literals.filter((name) =>
+    reads.some((r) => r.session === SESSION[name])
+  );
+
 /**
- * The recovery sweep, forced to overlap: a barrier holds its first host read until the overlapping live steps have run
- * and been checked, then the sweep writes from what it read.
+ * The recovery sweep, forced to overlap: a barrier holds its first read of session `hold` until the overlapping live
+ * steps have run and been checked, then the sweep writes from what it read. What it wrote for the sessions it finished
+ * before that read is judged when the barrier holds it.
  */
 const recoverStep = (
   world: World,
-  during: readonly Generated[],
+  { during, hold }: typeof RecoverStep.Type,
   label: string
 ) =>
   Effect.gen(function* recovering() {
     const { host, model } = world;
+
+    const revisionOf = (name: SessionName) =>
+      host.record(SESSION[name]).revision;
+
     const pre = yield* rowsOf(world.plugin);
     const reading = yield* Deferred.make<true>();
     const release = yield* Deferred.make<true>();
@@ -991,20 +1123,45 @@ const recoverStep = (
     host.reads.length = 0;
     host.state.moment = model.moment;
     host.state.recording = true;
-    host.state.barrier = Option.some({ reading, release });
-    model.trace.push(`${label} Recover (sweep reads the host)`);
+    host.state.barrier = Option.some({
+      reading,
+      release,
+      session: SESSION[hold],
+    });
+    model.trace.push(
+      `${label} Recover (sweep reads the host, holding its first read of ${hold})`
+    );
 
     const fiber = yield* world.plugin.recover(SEAL);
 
-    // Held at its first host read, or finished without reading any session.
+    // Held at its first read of the session, or finished without reading it.
     const held = yield* Effect.raceFirst(
       Deferred.await(reading),
       Effect.as(finishRecovery(host, fiber), false)
     );
 
     host.state.barrier = Option.none();
+    let from = pre;
+    let judged: readonly SessionName[] = [];
 
     if (held) {
+      const earlier = host.reads.filter((r) => r.session !== SESSION[hold]);
+      const atHold = yield* rowsOf(world.plugin);
+      judged = readSessions(earlier);
+
+      model.trace.push(
+        `${label} Recover (sweep wrote ${judged.join(", ") || "nothing"} before holding) after reading ${readList(earlier)}`
+      );
+
+      yield* judge(
+        model,
+        `${label} (sweep write before the hold)`,
+        pre,
+        atHold,
+        expectRecovery(earlier, judged, revisionOf, pre, model)
+      );
+
+      from = atHold;
       yield* runDuring(world, during, label, "overlapping the sweep");
     }
 
@@ -1021,17 +1178,21 @@ const recoverStep = (
     );
 
     const reads = [...host.reads];
-
     model.trace.push(
-      `${label} Recover (sweep writes) after reading ${
-        reads.map((r) => `${r.kind} ${r.session}@step${r.moment}`).join(", ") ||
-        "nothing"
-      }`
+      `${label} Recover (sweep writes) after reading ${readList(reads)}`
     );
 
     // Unless it was held, the sweep wrote before anything else ran: judge it against the runs it started from.
-    const written = held ? beforeWrite : pre;
-    const expectation = expectRecovery(reads, written, model);
+    const written = held ? beforeWrite : from;
+
+    // Nothing changes the host from the barrier's release until the sweep ends: what it shows now, it showed then.
+    const expectation = expectRecovery(
+      reads,
+      SessionNameSchema.literals.filter((name) => !judged.includes(name)),
+      revisionOf,
+      written,
+      model
+    );
 
     yield* judge(
       model,
@@ -1127,12 +1288,13 @@ const runStep = (world: World, step: TraceStep, label: string) =>
       Foreign: live,
       Launch: (launched) => setupStep(world, launched, label),
       Missed: live,
-      Recover: ({ during }) =>
-        recoverStep(world, during, label).pipe(Effect.asVoid),
+      Recover: (recover) =>
+        recoverStep(world, recover, label).pipe(Effect.asVoid),
       Reload: () => reloadStep(world, label),
       Resume: live,
       Returned: live,
       Tick: live,
+      Turn: live,
     });
   });
 
@@ -1154,14 +1316,10 @@ const freshWorld = Effect.gen(function* freshWorld() {
   });
 
   const host = yield* makeHost;
-  host.sessions.set(LEAD, { agent: "directorate_liaison", history: [] });
+  host.sessions.set(LEAD, newSession("directorate_liaison"));
 
   for (const session of Object.values(SESSION)) {
-    host.sessions.set(session, {
-      agent: "directorate_auditor",
-      history: [],
-      parent: LEAD,
-    });
+    host.sessions.set(session, newSession("directorate_auditor", LEAD));
   }
 
   const plugin = yield* loadPlugin(host, stateDir);
@@ -1206,10 +1364,10 @@ const freshWorld = Effect.gen(function* freshWorld() {
 
 /**
  * Runs a scenario on a fresh host, state directory, clock, and plugin: setup, `before`, the follow-up to session A, then
- * `after`, checking every saved run after each step; then, if given, a recovery sweep overlapped by `overlap`. Returns
- * the saved runs at the end, the sweep's reads, and the world for inspection.
+ * `after`, checking every saved run after each step; then, if given, a final recovery sweep. Returns the saved runs at
+ * the end, the sweep's reads, and the world for inspection.
  */
-const runScenario = (scenario: Scenario, overlap: readonly Generated[] = []) =>
+const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
   Effect.gen(function* scenarioRun() {
     const world = yield* freshWorld;
 
@@ -1226,14 +1384,13 @@ const runScenario = (scenario: Scenario, overlap: readonly Generated[] = []) =>
 
     const label = `#${steps.length + 1}`;
 
-    const reads =
-      overlap.length > 0
-        ? yield* Effect.suspend(() => {
-            world.model.moment += 1;
+    const reads = recover
+      ? yield* Effect.suspend(() => {
+          world.model.moment += 1;
 
-            return recoverStep(world, overlap, label);
-          })
-        : [];
+          return recoverStep(world, recover, label);
+        })
+      : [];
 
     const rows = yield* rowsOf(world.plugin);
     yield* world.plugin.close;
@@ -1247,7 +1404,7 @@ const runScenario = (scenario: Scenario, overlap: readonly Generated[] = []) =>
 // ---------- the specification ----------
 
 const SEED = 20_261_127;
-const RUNS = 200;
+const RUNS = 600;
 
 test("generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence", () =>
   runPromise(
@@ -1335,7 +1492,10 @@ test("a recovery sweep that read a settled record before a live failure arrived 
           ],
           before: [],
         },
-        [EndStep.make({ ending: "failed", session: "A" })]
+        RecoverStep.make({
+          during: [EndStep.make({ ending: "failed", session: "A" })],
+          hold: "A",
+        })
       );
 
       // The sweep's first read came before the live failure and saw success; its write came after the failure.
@@ -1371,11 +1531,13 @@ test("a recovery sweep that read a settled record before its run completed live 
           ],
           before: [],
         },
-        [
-          EndStep.make({ ending: "succeeded", session: "B" }),
-          TickStep.make({}),
-          ResumeStep.make({ session: "B" }),
-        ]
+        RecoverStep.make({
+          during: [
+            EndStep.make({ ending: "succeeded", session: "B" }),
+            ResumeStep.make({ session: "B" }),
+          ],
+          hold: "B",
+        })
       );
 
       assert.equal(reads[0]?.session, SESSION.B);
@@ -1403,18 +1565,104 @@ test("a recovery sweep whose settled read the host no longer shows when it write
           before: [],
         },
         // Another turn of session B ends unheard while the sweep holds its read of the earlier one.
-        [
-          TickStep.make({}),
-          MissedStep.make({
-            step: EndStep.make({ ending: "failed", session: "B" }),
-          }),
-        ]
+        RecoverStep.make({
+          during: [
+            TickStep.make({}),
+            MissedStep.make({
+              step: EndStep.make({ ending: "failed", session: "B" }),
+            }),
+          ],
+          hold: "B",
+        })
       );
 
       assert.equal(reads[0]?.session, SESSION.B);
       assert.equal(reads[0]?.record.outcome, "succeeded");
       assert.deepEqual(statuses(rows), {
         c1: "completed @ses_a",
+        c2: "absent",
+        c3: "running @ses_b",
+      });
+    })
+  ));
+
+test("a recovery sweep whose settled read a new execution resumed within the same millisecond leaves the run to the next sweep", () =>
+  runPromise(
+    Effect.gen(function* resumedInTheSameMillisecond() {
+      // Nothing moves the clock: session B runs two turns, both unheard, and resumes, all in one millisecond.
+      const turn = [
+        ResumeStep.make({ session: "B" }),
+        MissedStep.make({
+          step: EndStep.make({ ending: "succeeded", session: "B" }),
+        }),
+      ];
+
+      const { reads, rows, world } = yield* runScenario(
+        {
+          after: [
+            ReturnedStep.make({ call: "c1", outcome: "completed" }),
+            ReturnedStep.make({ call: "c2", outcome: "error" }),
+            ...turn,
+            ...turn,
+          ],
+          before: [],
+        },
+        RecoverStep.make({
+          during: [ResumeStep.make({ session: "B" })],
+          hold: "B",
+        })
+      );
+
+      // The record the sweep read still shows the same busy and idle times when it writes; only the history moved on.
+      const b = reads.filter((r) => r.session === SESSION.B);
+      const [read] = b;
+      const last = b.at(-1);
+      assert.ok(read && last);
+      assert.equal(read.record.busy, last.record.busy);
+      assert.equal(read.record.idle, last.record.idle);
+      assert.ok(read.record.revision < last.record.revision);
+      assert.equal(world.host.record(SESSION.B).executing, true);
+      assert.equal(read.record.busy, STARTED);
+      assert.equal(read.record.idle, STARTED + 1);
+
+      assert.deepEqual(statuses(rows), {
+        c1: "completed @ses_a",
+        c2: "absent",
+        c3: "running @ses_b",
+      });
+    })
+  ));
+
+test("a recovery sweep leaves a run alone while its session executes, though a start within the millisecond of two ends looks older than they do", () =>
+  runPromise(
+    Effect.gen(function* startedBehindItsEnd() {
+      const { reads, rows, world } = yield* runScenario(
+        {
+          after: [
+            ReturnedStep.make({ call: "c2", outcome: "error" }),
+            // Two turns of session A end unheard, and a third begins, all in one millisecond.
+            MissedStep.make({
+              step: EndStep.make({ ending: "succeeded", session: "A" }),
+            }),
+            MissedStep.make({
+              step: EndStep.make({ ending: "failed", session: "A" }),
+            }),
+            ResumeStep.make({ session: "A" }),
+          ],
+          before: [],
+        },
+        RecoverStep.make({ during: [], hold: "A" })
+      );
+
+      // The host stamped the second end a millisecond past the first, so the start looks older than the end.
+      const read = reads.find((r) => r.session === SESSION.A);
+      assert.ok(read);
+      assert.equal(read.record.busy, STARTED);
+      assert.equal(read.record.idle, STARTED + 1);
+      assert.equal(world.host.record(SESSION.A).executing, true);
+
+      assert.deepEqual(statuses(rows), {
+        c1: "running @ses_a",
         c2: "absent",
         c3: "running @ses_b",
       });

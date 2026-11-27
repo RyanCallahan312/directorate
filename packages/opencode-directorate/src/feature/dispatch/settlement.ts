@@ -2,9 +2,10 @@
 // follow-up is queued, delivered, or cancelled, its execution ends, it resumes, the subagent tool returns, or a reload
 // reads the host's record. Each step is pure: it restores a machine from the stored run and computes the next one, so
 // every callback decides from the record it just read under `Sessions.mutate`, and a failed write leaves nothing behind.
+import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { setupEffect } from "@xstate/effect";
-import { DateTime, Schema } from "effect";
+import { DateTime, Equal, Schema } from "effect";
 import { initialTransition, transition } from "xstate";
 import type { EventFromLogic } from "xstate";
 
@@ -60,6 +61,59 @@ const RunEndSchema = Schema.Struct({
 });
 
 const RunSchema = Schema.Struct({ run: Dispatch });
+
+// ---------- Recovery reads: what the host showed, and whether it still shows it ----------
+
+/**
+ * What one read of the host showed of a session: when its latest execution began and when its latest one ended, in
+ * milliseconds that several executions can share; the id of its history's last message, which no other message has;
+ * and whether that message marks a turn's end.
+ */
+const SightingSchema = Schema.Struct({
+  busy: Schema.optional(Schema.DateTimeUtc),
+  ended: Schema.Boolean,
+  idle: Schema.optional(Schema.DateTimeUtc),
+  last: Schema.optional(MessageIdSchema),
+});
+
+/**
+ * A recovery read: the session's record and history, read before the lock, and both read again under it (none if the
+ * host no longer has the session). `orphaned`: the sweep found it left mid-turn by a restart, with no end to show.
+ */
+const RereadSchema = Schema.Struct({
+  again: Schema.optional(SightingSchema),
+  orphaned: Schema.Boolean,
+  read: SightingSchema,
+});
+
+export type Reread = typeof RereadSchema.Type;
+
+/** What the host showed of a session in its record `info` and its history `messages`. */
+export const sighted = (
+  info: Session.Info,
+  messages: readonly SessionMessage.Info[]
+) => ({
+  busy: info.time.busy,
+  ended: turns(messages.slice(-1)).length > 0,
+  idle: info.time.idle,
+  last: messages.at(-1)?.id,
+});
+
+/**
+ * A recovery read is still the session's latest word: the end it read is the session's last message, unless a restart
+ * orphaned the turn, and the host still shows it, with no execution begun or ended since. Times alone cannot tell
+ * either: the host stamps each end past the last, even within one millisecond, so an execution that began in that
+ * millisecond can follow an end yet look older than it, or leave the times as they were. Every execution leaves
+ * messages, so the history's last message must be the same one (or none, both times). A history the host could not
+ * read again proves nothing. A live event (no read) always stands.
+ */
+const stands = (seen: Reread | undefined) =>
+  seen === undefined ||
+  ((seen.orphaned || seen.read.ended) &&
+    seen.again !== undefined &&
+    seen.read.last === seen.again.last &&
+    Equal.equals(seen.read.busy, seen.again.busy) &&
+    Equal.equals(seen.read.idle, seen.again.idle));
 
 // ---------- Follow-up evidence: kept apart from the run's status ----------
 
@@ -212,16 +266,16 @@ const settlement = setupEffect({
         session: SessionIdSchema,
       }),
       /**
-       * A session's execution ended. `latest`: this is the session's last run the end is evidence for. `standing`: the
-       * host still shows this end, as a live event always does; a record read before a run resumed no longer does.
+       * A session's execution ended. `latest`: this is the session's last run the end is evidence for. `seen`: the
+       * recovery read the end came from, if it came from the host's record rather than a live event.
        */
       end: Schema.Struct({
         endedAt: Schema.DateTimeUtc,
         ending: TerminalStatusSchema,
         latest: Schema.Boolean,
         marker: EndMarkerSchema,
+        seen: Schema.optional(RereadSchema),
         session: SessionIdSchema,
-        standing: Schema.Boolean,
       }),
       /** The child's inbox queued the marked prompt `text` as `inbox`. */
       enqueue: Schema.Struct({
@@ -230,14 +284,14 @@ const settlement = setupEffect({
         text: Schema.String,
       }),
       /**
-       * After a reload, the host's record shows this run's follow-up promoted as `inbox`, and how its turn ended.
-       * `standing`: the host still shows the end the record was read at.
+       * After a reload, the host's record shows this run's follow-up promoted as `inbox`, and how its turn ended, as the
+       * recovery read `seen` showed it.
        */
       recover: Schema.Struct({
         ended: Schema.optional(RunEndSchema),
         inbox: MessageIdSchema,
+        seen: RereadSchema,
         session: SessionIdSchema,
-        standing: Schema.Boolean,
       }),
       /** The child called a tool. `latest`: this is its session's latest run. */
       resume: Schema.Struct({
@@ -311,14 +365,14 @@ const settlement = setupEffect({
         // The host's record settles only the outstanding runs that were no follow-up, and only while it still stands: a
         // resumed run keeps its start, so an end read before it resumed would otherwise pass for its own.
         end: ({ context: { run }, event }) =>
-          event.standing &&
+          stands(event.seen) &&
           endsRun(run, event.session, event.endedAt, event.marker) &&
           (!isRecordEnd(event.marker) || !run.followUp)
             ? ended(run, event.ending, event.endedAt)
             : undefined,
         // The session's last outcome is not proof of how an exact follow-up ended; its own turn is.
         recover: ({ context: { run }, event }) =>
-          event.standing &&
+          stands(event.seen) &&
           run.session === event.session &&
           run.followUp &&
           (event.ended || !delivered(run))
@@ -462,8 +516,8 @@ export const inboxSettled = (
   );
 
 /**
- * Session `session`'s execution ended as `ending` at `endedAt`, as `marker` reports it; `standing` unless the host has
- * shown otherwise since.
+ * Session `session`'s execution ended as `ending` at `endedAt`, as `marker` reports it; `seen`: the recovery read it
+ * came from, unless a live event reported it.
  */
 export const finished = (
   seal: Seal,
@@ -471,7 +525,7 @@ export const finished = (
   ending: TerminalStatus,
   endedAt: DateTime.Utc,
   marker: EndMarker,
-  standing = true
+  seen?: Reread
 ) => {
   const latest = seal.children.findLast((c) =>
     endsRun(c, session, endedAt, marker)
@@ -482,8 +536,8 @@ export const finished = (
     ending,
     latest: run === latest,
     marker,
+    seen,
     session,
-    standing,
     type: "end",
   }));
 };
@@ -528,8 +582,8 @@ export const returned = (
 
 /**
  * After a reload, the host's record says session `session` ended as `ending` at `endedAt`: settle each promoted
- * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up. `standing`: the host's
- * record, read again under the lock, still shows that end.
+ * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up, while the host, read again
+ * under the lock, still shows what `seen` read.
  */
 export const reconciled = (
   seal: Seal,
@@ -537,16 +591,16 @@ export const reconciled = (
   messages: readonly SessionMessage.Info[],
   ending: TerminalStatus,
   endedAt: DateTime.Utc,
-  standing: boolean
+  seen: Reread
 ) => {
   const followed = settle(seal, (run) => {
     const promoted = run.followUp && promotedInput(run, messages);
 
-    return promoted && { ...promoted, session, standing, type: "recover" };
+    return promoted && { ...promoted, seen, session, type: "recover" };
   });
 
   return (
-    finished(followed ?? seal, session, ending, endedAt, "record", standing) ??
+    finished(followed ?? seal, session, ending, endedAt, "record", seen) ??
     followed
   );
 };
