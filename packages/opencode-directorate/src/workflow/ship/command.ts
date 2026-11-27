@@ -4,7 +4,7 @@ import { Effect, Match, Schema } from "effect";
 
 import { agentNamed } from "../../feature/agents/agent.ts";
 import { startsWithRecheck } from "../review/request.ts";
-import { isPaused, statusOf } from "./state.ts";
+import { isPaused } from "./state.ts";
 import type { ShipFields, ShipState } from "./state.ts";
 
 export const restartAttached =
@@ -29,7 +29,7 @@ export const describe = (state: ShipState) => {
   const pending = queued(state);
 
   return [
-    `Directorate ship ${statusOf(state)}${pending ? " (queued input can still execute)" : ""}.`,
+    `Directorate ship ${state.status}${pending ? " (queued input can still execute)" : ""}.`,
     `Request: ${state.request.trim() || "(configured defaults)"}`,
     `Rounds this run: ${state.rounds}`,
     `Seals: ${state.chain.join(" → ") || "none"}`,

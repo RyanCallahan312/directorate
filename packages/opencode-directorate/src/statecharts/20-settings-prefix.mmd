@@ -1,0 +1,18 @@
+stateDiagram-v2
+    %% Title: Prompt settings freeze
+    %% See: The first successful seal-bound read freezes the prompt prefix for that seal—even when the result is no settings line. Plugin reload starts an empty map.
+    %% Owns: Each activation owns a per-seal cache map. Report filing deletes the key, but a successful read already in flight can repopulate it.
+    %% Rule: A later successful read reuses the first cached result, even `undefined`, while the key remains present.
+    %% Question: Should filing prevent an in-flight read from repopulating the deleted key?
+    %% Source: feature/settings/prefix.ts#L14-L84 workflow/review/prefix.ts#L23-L43 feature/report/filing.ts#L268-L279
+    %% Tests: settings-prefix.test.ts#L72-L132 plugin.test.ts#L5025-L5077
+    state "Key absent" as Empty
+    state "Settings read in flight" as Loading
+    state "Key present: text or undefined" as Frozen
+    [*] --> Empty
+    Empty --> Loading: Liaison hook with seal / misses key
+    Loading --> Empty: typed read failure with no frozen value / show unreadable for this request
+    Loading --> Frozen: successful read / cache text or undefined
+    Frozen --> Frozen: cache hit or later successful read / reuse frozen value
+    Frozen --> Frozen: outstanding read fails / show unreadable for that request, keep frozen value
+    Frozen --> Empty: filing deletes key or activation reloads map

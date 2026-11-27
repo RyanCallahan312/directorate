@@ -1,0 +1,26 @@
+stateDiagram-v2
+    %% Title: Session-to-seal routing
+    %% See: Routing hints tell a session which seal to load; the persisted seal still decides whether that session belongs to it.
+    %% Owns: Sessions holds an in-memory cache; OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
+    %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
+    %% Question: Can a late bind or takeover erase or recreate a stale in-memory entry after a newer review is already bound?
+    %% Source: seal/sessions.ts#L218-L359 seal/sessions.ts#L525-L584 feature/dispatch/events.ts#L216-L255
+    %% Tests: dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L6053-L6107 review.test.ts#L3923-L4005
+    state "No cached seal" as Uncached
+    state "Cached seal" as Cached
+    state "Check cache and own marker" as Check
+    state "Inspect host parent marker" as Parent
+    state "Search open seals for child" as Scan
+    [*] --> Uncached
+    Uncached --> Check: active lookup
+    Cached --> Check: active lookup / revalidate
+    Check --> Cached: open seal lists this participant
+    Check --> Parent: no valid own route
+    Parent --> Cached: parent's seal lists this participant
+    Parent --> Scan: dispatchable child and no valid parent marker
+    Parent --> Uncached: no qualifying parent or child
+    Scan --> Cached: newest open matching seal
+    Scan --> Uncached: no match
+    Uncached --> Cached: owner setup or persisted child claim
+    Cached --> Cached: later bind replaces the hint
+    Cached --> Uncached: matching report cleanup, takeover, or reload

@@ -1,0 +1,24 @@
+stateDiagram-v2
+    %% Title: Cross-process mutation lock
+    %% See: Moving a stale lock aside does not acquire it. Only a successful placement rename admits the waiting operation.
+    %% Owns: The filesystem holds a canonical directory, holder record, and reclaim gate. Each attempt owns its staged directory and scoped release.
+    %% Rule: One live writer per path; a dead owner must not block recovery indefinitely.
+    %% Question: What stops an expired but live holder from writing after a successor enters? What clears the reclaim gate if its reclaimer dies?
+    %% Source: records/locks.ts#L83-L223 platform/process-identity.ts#L3-L20
+    %% Tests: review.test.ts#L3172-L3336 records-fixes.test.ts#L96-L125
+    [*] --> Stage
+    Stage --> Place: write holder in sibling directory
+    Stage --> Failed: staging fails / discard if allocated
+    Place --> Held: rename into canonical path / register release
+    Place --> Judge: rename fails / discard staging and inspect incumbent
+    Judge --> Gate: dead PID or over ten minutes old, using mtime if undecodable
+    Judge --> Busy: not reclaimable
+    Gate --> Busy: gate unavailable or holder changed / do not move lock
+    Gate --> Busy: holder unchanged / move stale lock aside and attempt cleanup
+    Busy --> Stage: waiting enabled and retry remains / wait 50 ms
+    Busy --> Refused: nonwaiting caller or retries exhausted
+    Busy --> Interrupted: waiter cancelled
+    Held --> Release: body succeeds, fails, defects, or is interrupted
+    Release --> [*]: holder still matches / move aside and remove
+    Release --> [*]: holder differs, unreadable, or gone / leave alone
+    Release --> Failed: unexpected cleanup error

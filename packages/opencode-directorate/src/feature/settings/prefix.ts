@@ -42,6 +42,11 @@ export const settingsLines = Effect.fnUntraced(function* settingsLines() {
     const line = describe(loaded.success.effective);
 
     if (seal) {
+      // Another read may have frozen the line (even undefined) while this one was loading.
+      if (sealSettingsLine.has(seal.id)) {
+        return sealSettingsLine.get(seal.id);
+      }
+
       sealSettingsLine.set(seal.id, line);
     }
 

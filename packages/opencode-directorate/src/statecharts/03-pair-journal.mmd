@@ -1,0 +1,23 @@
+stateDiagram-v2
+    %% Title: Seal and ledger journal
+    %% See: Renaming `commit.json` into place commits both seal and ledger together. Rewriting `ledger.json` and `seal.json` afterward only materializes an already-committed revision.
+    %% Owns: Records manages `commit.json`, `ledger.json`, and `seal.json`. Each lockless reader resolves its own view.
+    %% Rule: Do not discard a committed pair, and retire its journal only after replacing both files.
+    %% Question: Should a journal-only first commit survive interrupted creation? Is a caller that reads seal and ledger separately promised one snapshot?
+    %% Source: records/repository.ts#L193-L254 records/repository.ts#L288-L347 records/repository.ts#L474-L495 seal/sessions.ts#L616-L637
+    %% Tests: records-fixes.test.ts#L160-L228 records-find.test.ts#L59-L122
+    state "No journal" as Clear
+    state "Candidate pair encoded" as Prepared
+    state "Journal authoritative" as Journal
+    state "Ledger file replaced" as AppliedLedger
+    state "Both files replaced" as AppliedBoth
+    [*] --> Clear
+    Clear --> Prepared: open or save both
+    Prepared --> Clear: write fails before journal rename
+    Prepared --> Journal: complete journal renamed / new pair visible
+    Journal --> AppliedLedger: replace ledger file
+    AppliedLedger --> AppliedBoth: replace seal file
+    AppliedBoth --> Clear: retire journal
+    Journal --> Journal: apply fails / retain journal
+    AppliedLedger --> Journal: next lock holder replays from ledger step
+    AppliedBoth --> Journal: retirement failed / next holder replays

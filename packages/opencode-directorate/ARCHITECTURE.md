@@ -207,10 +207,10 @@ export const Compliance = Agent.make({
 
 Each Auditor, Seat, or Compliance run the Liaison sends out in _this_ review.
 
-- **Owns:** the `Dispatch` entity as a tagged union (`Launching → Running → Completed | Failed`, and a completed run that works again is `Running` again) and its transitions; seat assignments (`Seat`: model and variant), `ModelRef`, the default panel (`DEFAULT_PANEL`); follow-ups (a follow-up to a finished run is a new run; to a running one, it joins); failures and unanswered questions.
+- **Owns:** the `Dispatch` entity (`launching → running → completed | failed`, and a completed run that works again is `running` again) and its transitions; seat assignments (`Seat`: model and variant), `ModelRef`, the default panel (`DEFAULT_PANEL`); follow-ups (a follow-up to a finished run is a new run; to a running one, it joins); failures and unanswered questions.
 - **Agents:** a dispatch stores the id of the agent it runs (`DispatchableIdSchema`: Auditor, Seat, or Compliance). Where behavior depends on the agent (seat status, unanswered questions, display names), it asks that `Agent` (`Seat.is`, `Auditor.is`, `Compliance.is`).
 - **Tools and hooks:** `directorate_wait`; subagent `execute.before` (assigns the next open seat) and `execute.after`; the **one** ordered session-event consumer, which hands each event to the ship loop's listener first and then applies it to the runs (`session.created` is always handled before a child's terminal events); settling runs after a reload (`settleChildren`).
-- **Launches in flight:** which seal and Liaison session each subagent call was launched for, until the subagent tool returns, so a child that appears after its review was reported is stopped rather than adopted. `registerDispatch` allocates it and hands it to the subagent hooks and the event consumer; it is not part of `Sessions`, which keeps only the session ↔ seal bindings and the door.
+- **Launches in flight:** which seal and Liaison session each subagent call was launched for, so a child that appears after its review was reported is stopped rather than adopted. The subagent return hook takes and removes the launch origin in one operation. `registerDispatch` allocates the registry for the subagent hooks and the event consumer; `Sessions` keeps only the session ↔ seal bindings and the door.
 - **Field group:** Dispatches (stored as `children`).
 
 **Agents or dispatch?** If it is true of every Auditor, it belongs in `agents/`. If it is true of _this_ Auditor in _this_ review, it belongs in `dispatch/`. The `directorate_seat` agent is knowledge; a seat assignment (one model on one panel position) is operational.
@@ -253,7 +253,7 @@ The budget belongs to the review, not to agents: its length varies per review (m
 
 Review, fix, and re-check until the Directive is clean or the loop pauses.
 
-- **Owns:** ship state as a tagged union (`Waiting`, `Active`, `Paused`, `Complete`) decoded from its stored `status` shape, with its named transitions in `state.ts` (`started`, `enqueued`, `admitting`, `admitted`, `planned`, `planRendered`, `unplanned`, `delivered`, `noticeQueued`, `awaited`, `woken`, `hostFailed`, `consumed`, `settled`, `claimed`, `traced`, `attached`, `observed`, `rewound`, `paused`, `unqueued`, `resumed`, `proceeding`, `stopped`, `completed`), which the runner calls instead of choosing fields itself, and the step it records as a typed union (`ReviewStep`, `FixStep`, `RecheckStep`, `FinishStep`, `ResumeStep`) stored as its text, where a string no form reads fails to decode; the per-session ship lock, shared by every plugin instance in the process; the next-step policy and its decisions (`Proceed`, `Pause`, `Conclude`), read from the saved Directive and never from the model's reply; the 6-review and 30-round limits; the kickoff text.
+- **Owns:** `ShipState`, with a stored `status` (`waiting`, `active`, `paused`, `complete`) and named transitions in `state.ts` that the runner calls instead of choosing fields itself; the step it records as a typed union (`ReviewStep`, `FixStep`, `RecheckStep`, `FinishStep`, `ResumeStep`) stored as text, where unrecognized text fails to decode; the per-session ship lock, shared by every plugin instance in the process; the next-step policy and its decisions (`Proceed`, `Pause`, `Conclude`), read from the saved Directive and never from the model's reply; the 6-review and 30-round limits; the kickoff text.
 - **Commands and hooks:** `/directorate-ship`; its own `context` and `experimental.idle` session hooks; a session-event listener that dispatch's one ordered consumer calls before its own handler; auto-resume after reload or restart.
 - **Storage:** `ship:<sessionID>` in OpenCode plugin storage. Ship is its own aggregate.
 
@@ -265,7 +265,7 @@ The runner (`runner.ts`) holds the hooks and the loop's effects. What the host's
 
 Where review records live, how long they stay, and how they leave.
 
-- **Owns:** the review-record repository `Records` (`seal.json`, `ledger.json`, `report.md`, patches, snapshots), typed with codecs from the owners' primitives; `StateRoot`; the cross-process lock (`mutationLocks`: a holder record, reclaimed when its process is gone or it is stale) behind `mutation.lock`, the ship locks, and `SettingsStore`'s `directorate.json.lock`; atomic writes, and the ledger-and-seal pair commit through `commit.json`; 31-day retention, which evicts a review only under its lock after re-checking its record files' age; listing, with `Records.find` for a seal that may be missing or damaged (it reads as none) where `load` would fail; the unredacted export ZIP of the committed generations, its manifest, and transcript collection; the `ActiveSeal` port.
+- **Owns:** the review-record repository `Records` (`seal.json`, `ledger.json`, `report.md`, patches, snapshots), typed with codecs from the owners' primitives; `StateRoot`; the cross-process lock (`mutationLocks`: a holder record, reclaimed when its process is gone or it is stale) behind `mutation.lock`, the ship locks, and `SettingsStore`'s `directorate.json.lock`; atomic writes, and the ledger-and-seal pair commit through `commit.json`; 31-day retention, which checks the canonical files and pair journal under the mutation lock before deleting a review; listing, with `Records.find` for a seal that may be missing or damaged (it reads as none) where `load` would fail; the unredacted export ZIP of the committed generations, its manifest, and transcript collection; the `ActiveSeal` port.
 - **Tools and commands:** `directorate_export`, `directorate_export_list`, `/directorate-export`.
 
 ### `platform/`: seams and the OpenCode adapter
@@ -305,11 +305,10 @@ openReview(id, attempt); // a review that does not exist yet: its first seal and
 | Writer | Who | On an open seal | On a reported seal |
 | --- | --- | --- | --- |
 | `ToolCall` | a tool call by an `Actor` | guards below | refused (`SealReported`), or with `reported: "shown"`, run and nothing saved |
-| `HostEvent` | the ordered session-event consumer, subagent hooks, settling runs after a reload | written | left alone silently |
+| `BackgroundWrite` | session events, subagent hooks, run recovery, and filing without the Liaison (abandon or deadline) | written | left alone silently |
 | `RecoveryWake` | the watchdog waking a stalled Liaison (uninterruptible once loaded) | written | left alone silently |
-| `AutoReport` | filing without the Liaison (abandon, deadline) | written | left alone silently |
 | `ShipLink` | `shipStamp` stamping the ship's id | written | written |
-| `Takeover` | `directorate_seal resume` by an `Actor` | written | run and nothing saved; the transition refuses it itself |
+| `Takeover` | `directorate_seal resume`; binds the new owner only after the transition | written | run and nothing saved; the transition refuses it itself |
 
 A `ToolCall` carries three options, each with a default. The door reads them through `ToolCall`'s getters `ownerOnly`, `catalogChecked`, and `showsReported`:
 
@@ -340,7 +339,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...StoredWindow.fields, // workflow/review
       ...Custody.fields, // workflow/review
       ...Protocol.fields, // feature/report
-      children: list(DispatchFromStored), // feature/dispatch
+      children: list(Dispatch), // feature/dispatch
       ship: opt(ShipIdSchema), // the Ship link
     })
     // Spreading StoredWindow's fields drops its check; the root re-applies it.
@@ -435,10 +434,9 @@ The mechanics are in [`src/AGENTS.md`](src/AGENTS.md). The architectural choices
 
 - **Value objects** are immutable, compared by value, and rebuilt on change: `Agent`, `Window`, `Target`, `Seat`, `Verdict`, `Note`. They are branded `Schema.Class`es.
 - **Entities** have identity and a lifecycle: `Seal`, `Region`, `Dispatch`, `Entry`, ship state.
-- **Stored lifecycles are tagged unions over one field set.** `Dispatch` (`Launching`, `Running`, `Completed`, `Failed`) and ship state (`Waiting`, `Active`, `Paused`, `Complete`) are unions of branded `Schema.TaggedClass`es. Every state shares one field set, so a stored record round-trips losslessly whatever state it is in; what each state actually sets is up to its transitions. Changes are named transitions that build the next state through its class. A transition that does not apply returns no change (dispatch transitions return `undefined`) or rebuilds the same state, rather than raising an invalid-transition error.
-- **Stored unions keep stored shapes.** Both are stored with a `status` field, not `_tag`, and decode from and encode to that shape with `Schema.decodeTo` (`DispatchFromStored` from `StoredDispatch`, `ShipStateFromStored` from `StoredShipState`).
-- **One class when the shape does not change.** Every `Entry` status carries the same fields, so `Entry` is one class with a `status` field.
-- **Stored field groups and codecs are named for the stored shape.** `Containment`, `Custody`, `StoredWindow`, `Protocol`, `StoredDispatch`, and `StoredShipState` are non-class schemas without the `Schema` suffix, on purpose: each is a fixed piece of a stored contract, not a domain type.
+- **One class when the shape does not change.** `Dispatch`, `ShipState`, and `Entry` each carry the same fields across their lifecycle and store `status` directly. Named transitions decide when and how those fields change.
+- **Use a tagged union when the shape varies.** Ship's step variants track different data. `StepFromStored` still reads and writes the existing text format.
+- **Stored field groups and codecs are named for the stored shape.** `Containment`, `Custody`, `StoredWindow`, and `Protocol` are non-class schemas without the `Schema` suffix: each is a fixed piece of a stored contract, not a domain type.
 - **Specifications** are named pure predicates on primitives: the protocol gates, decision authority, and access policy. Test them without services.
 - **Application services stay inside the aggregate.** Refresh reopens ledger entries, carries coverage marks, and clears drift in one transition under one lock. It does not publish events to do it.
 - **Events cross aggregates.** Ship reacts to host events and to the review's saved Directive; it never takes the seal's lock itself.
@@ -498,7 +496,7 @@ What is **not** mechanically checked:
 ## Where new code goes
 
 - **A new tool:** in the slice that owns what it changes, registered from that slice's tool registration and added to the tool list in `index.ts` (its position is part of the prompt prefix). Declare its `lockdown` agents. Write through `Sessions.mutate` with a `ToolCall`, and update `test/stored/surface.json`.
-- **A new stored field on the seal:** in the owning field group (`Containment` in `seal/record.ts`, under `Pins` if the review sets it at sealing or `Captured` if capture writes it; `StoredWindow`, `Custody`, `Protocol`, or `StoredDispatch`), optional, or with a decoding default (`Schema.withDecodingDefaultKey`) so seals already written decode. Change it only through that owner's transitions and its `with<Group>` method, and add it to `test/stored/seal.json` (the first fixture of each contract must set every encoded field).
+- **A new stored field on the seal:** in the owning field group (`Containment` in `seal/record.ts`, under `Pins` if the review sets it at sealing or `Captured` if capture writes it; `StoredWindow`, `Custody`, `Protocol`, or the `Dispatch` record), optional, or with a decoding default (`Schema.withDecodingDefaultKey`) so seals already written decode. Change it only through that owner's transitions and its `with<Group>` method, and add it to `test/stored/seal.json` (the first fixture of each contract must set every encoded field).
 - **A new host hook:** in the slice that owns the behavior, registered from its entry. If it needs a higher slice or a sibling, take a registration parameter and wire it in `index.ts`. Work on the session prefix goes into `sessionPrefix`'s order, not a new prefix hook. Update `test/stored/surface.json`.
 - **A new setting:** in `SettingsSchema` (`feature/settings/file.ts`, a GUI-safe primitive). The owning slice publishes its default; settings only resolves precedence. Add fixtures under `test/stored/`.
 - **A new agent rule:** on `Agent` in `feature/agents/agent.ts`, as data (`orders`, `dispatches`, `launchableIn`) or a method, with permission checks in `feature/agents/access.ts`. Never keep a name-keyed table beside it.

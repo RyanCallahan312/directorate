@@ -11,6 +11,7 @@
   "files": [
     "src",
     "!src/AGENTS.md",
+    "!src/statecharts",
     "dist/gui-experimental.cjs",
     "agents",
     "skills",

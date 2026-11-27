@@ -1,0 +1,20 @@
+stateDiagram-v2
+    %% Title: Host activity observation
+    %% See: An observed `Running` result can mean the session wasn't safe to treat as settled, not that live execution was confirmed.
+    %% Owns: The observer compares two stored timestamp snapshots and a process-local wait result; it never mutates host execution.
+    %% Rule: A failed or cancelled observation must never authorize a recovery action.
+    %% Question: Can equal-millisecond timestamps hide a successor turn or misattribute the prior outcome?
+    %% Source: platform/host-record.ts#L22-L89 feature/dispatch/events.ts#L87-L142 workflow/ship/runner.ts#L713-L773
+    %% Tests: plugin.test.ts#L3502-L3525 plugin.test.ts#L7086-L7107 plugin.test.ts#L7200-L7251
+    state "Reread host record" as Reread
+    state "No classification" as NoResult
+    [*] --> Snapshot
+    Snapshot --> Idle: idle exists and is later than busy, or busy is absent
+    Snapshot --> Probe: otherwise / wait up to 250 ms
+    Probe --> Running: deadline or typed failure / return original snapshot
+    Probe --> Reread: local wait succeeds
+    Probe --> NoResult: interruption or defect
+    Reread --> Idle: idle later than busy, no busy, or equal to both busy samples
+    Reread --> Orphaned: no qualifying idle and busy unchanged
+    Reread --> Running: no qualifying idle and busy changed
+    Reread --> NoResult: read fails, defects, or is cancelled

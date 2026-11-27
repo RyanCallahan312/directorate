@@ -1,0 +1,18 @@
+stateDiagram-v2
+    %% Title: Unified-patch scanner
+    %% See: A line's meaning depends on whether a hunk header has been seen. Because this state is synchronous and local to one call, it is worth leaving implicit.
+    %% Owns: One file piece owns `inHunk`, binary latch, stats, and boundary offsets; no state outlives the call.
+    %% Rule: Count content lines only inside hunks, and withhold excluded files without losing the original patch's statistics.
+    %% Question: Should any line starting with `@@` act as a hunk boundary even when the hunk-header parser rejects it?
+    %% Source: seal/diff.ts#L127-L136 seal/diff.ts#L232-L337
+    %% Tests: review.test.ts#L842-L872 seal-fixes.test.ts#L96-L137
+    state "Outside hunk" as Outside
+    state "Inside hunk" as Inside
+    [*] --> Outside: reset file statistics
+    Outside --> Outside: binary marker / retain binary flag
+    Outside --> Inside: hunk header / count hunk
+    Inside --> Inside: new hunk header or body / count accordingly
+    Inside --> Outside: diff section header / leave hunk
+    Outside --> Emit: end of file piece
+    Inside --> Emit: end of file piece
+    Emit --> [*]: keep original or withheld stub / resolve hunk ends

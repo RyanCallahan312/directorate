@@ -22,12 +22,7 @@ import {
   shipMark,
   superseded,
 } from "../src/workflow/ship/evidence.ts";
-import {
-  Active,
-  FixStep,
-  paused,
-  Waiting,
-} from "../src/workflow/ship/state.ts";
+import { FixStep, paused, ShipState } from "../src/workflow/ship/state.ts";
 
 const SHIP = ShipIdSchema.make("8e651aab-1f61-43d4-8a2d-9890bdb86d2b");
 
@@ -181,15 +176,16 @@ test("checkpointHidesPlan: only a newer checkpoint that hides the marker or its 
 });
 
 test("proven: a missing input waits while undelivered and fails once delivered", () => {
-  const queued = Waiting.make({
+  const queued = ShipState.make({
     ...fields,
     inbox: { continuation: true, id: MessageIdSchema.make("msg_marker") },
     plan,
+    status: "waiting",
   });
 
   assert.equal(proven(queued, [origin]), undefined);
 
-  const delivered = Active.make({
+  const delivered = ShipState.make({
     ...fields,
     inbox: {
       continuation: true,
@@ -197,6 +193,7 @@ test("proven: a missing input waits while undelivered and fails once delivered",
       id: MessageIdSchema.make("msg_marker"),
     },
     plan,
+    status: "active",
   });
 
   assert.deepEqual(proven(delivered, [origin]), Result.fail(noProvenance));
@@ -207,20 +204,22 @@ test("proven: a missing input waits while undelivered and fails once delivered",
 });
 
 test("proven: no settled turn since the input proves nothing yet", () => {
-  const state = Active.make({
+  const state = ShipState.make({
     ...fields,
     inbox: { deliveredAt: 5, id: MessageIdSchema.make("msg_origin") },
     origin: MessageIdSchema.make("msg_origin"),
+    status: "active",
   });
 
   assert.equal(proven(state, [origin]), undefined);
 });
 
 test("proven: a failed turn among later successes is reported", () => {
-  const state = Active.make({
+  const state = ShipState.make({
     ...fields,
     inbox: { deliveredAt: 5, id: MessageIdSchema.make("msg_origin") },
     origin: MessageIdSchema.make("msg_origin"),
+    status: "active",
   });
 
   const clean = proven(state, [origin, idle("succeeded")]);
@@ -311,7 +310,10 @@ test("noticed: a completion notice counts only after its subagent was seen runni
 });
 
 test("describe: a paused ship says how to recover; a queued one says to cancel its input first", () => {
-  const stopped = paused(Active.make(fields), "Paused by the user.");
+  const stopped = paused(
+    ShipState.make({ ...fields, status: "active" }),
+    "Paused by the user."
+  );
 
   assert.equal(
     describe(stopped),
@@ -325,12 +327,13 @@ test("describe: a paused ship says how to recover; a queued one says to cancel i
     ].join("\n")
   );
 
-  const queued = Waiting.make({
+  const queued = ShipState.make({
     ...fields,
     chain: [],
     inbox: { id: MessageIdSchema.make("msg_queued") },
     lastHostFailure: "The session failed: overloaded.",
     request: " ",
+    status: "waiting",
   });
 
   const text = describe(queued).split("\n");

@@ -1,5 +1,5 @@
 // Retention: seals not written for KEEP_DAYS are removed.
-import { Clock, Effect, FileSystem, Option, Path, Schema } from "effect";
+import { Clock, Effect, FileSystem, Option, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { ignore } from "../platform/error.ts";
@@ -20,13 +20,13 @@ export const mtimeOf = (fs: FileSystem.FileSystem, path: string) =>
   );
 
 /**
- * Pruning of the seal directories `ids` lists; `file(id)` is a seal's directory, `isRecordFile` names the files its
- * writes replace, and `lockReview` runs a body under the review's mutation lock without waiting for a busy one.
+ * Pruning of the seal directories `ids` lists; `file(id)` is a seal's directory, `writeFiles` names the files
+ * that mark a write, and `lockReview` takes the review's mutation lock without waiting for a busy one.
  */
 export const retentionOf = <E>(
-  file: (id: string) => string,
+  file: (id: string, ...names: string[]) => string,
   ids: Effect.Effect<SealId[]>,
-  isRecordFile: (name: string) => boolean,
+  writeFiles: readonly string[],
   lockReview: (
     id: SealId,
     body: Effect.Effect<void, PlatformError>
@@ -34,54 +34,44 @@ export const retentionOf = <E>(
 ) =>
   Effect.gen(function* retention() {
     const fs = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
-
-    const modified = (path: string) => mtimeOf(fs, path);
-
-    /**
-     * When the review was last written: its newest record file. Taking the lock changes the directory's own mtime, so
-     * under the lock only the record files count; a directory without one keeps the mtime seen before locking.
-     */
-    const lastWritten = Effect.fnUntraced(function* lastWritten(
-      id: string,
-      seen: number
-    ) {
-      const names = (yield* fs
-        .readDirectory(file(id))
-        .pipe(Effect.orElseSucceed((): string[] => []))).filter((name) =>
-        isRecordFile(name)
-      );
-
-      const times = yield* Effect.forEach(
-        names,
-        (name) => modified(paths.join(file(id), name)),
-        { concurrency: IO_CONCURRENCY }
-      );
-
-      const known = times.filter((t): t is number => t !== undefined);
-
-      return known.length ? Math.max(...known) : seen;
-    });
 
     /**
      * Removes seals not written for KEEP_DAYS. Each removal holds the review's lock and checks the age again under it,
      * so a writer that made the review current first keeps it; a review whose lock is busy stays until the next sweep.
      */
     const gc = Effect.fn("Records.gc")(function* gc() {
-      const now = yield* Clock.currentTimeMillis;
+      const cutoff = (yield* Clock.currentTimeMillis) - KEEP_MS;
       yield* Effect.forEach(
         yield* ids,
         Effect.fnUntraced(function* prune(id) {
-          const seen = yield* modified(file(id));
+          const seen = yield* mtimeOf(fs, file(id));
 
-          if (seen === undefined || now - seen <= KEEP_MS) {
+          if (!(seen !== undefined && seen < cutoff)) {
             return;
           }
 
           yield* lockReview(
             id,
             Effect.gen(function* evict() {
-              if (now - (yield* lastWritten(id, seen)) > KEEP_MS) {
+              // Taking the lock changes the directory mtime; only absent files can fall back to its pre-lock age.
+              const old = yield* Effect.forEach(
+                writeFiles,
+                (name) =>
+                  fs.stat(file(id, name)).pipe(
+                    Effect.map((info) =>
+                      Option.exists(
+                        info.mtime,
+                        (time) => time.getTime() < cutoff
+                      )
+                    ),
+                    Effect.catchReason("PlatformError", "NotFound", () =>
+                      Effect.succeed(true)
+                    )
+                  ),
+                { concurrency: IO_CONCURRENCY }
+              );
+
+              if (old.every(Boolean)) {
                 yield* fs.remove(file(id), { force: true, recursive: true });
               }
             })

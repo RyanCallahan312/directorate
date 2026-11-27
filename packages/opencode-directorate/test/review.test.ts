@@ -29,13 +29,12 @@ import { TestClock } from "effect/testing";
 import { isSecret } from "../src/exclusions.ts";
 import { Actor, agentOf, budgetLine } from "../src/feature/agents/agent.ts";
 import {
-  Completed,
-  Failed,
+  Dispatch,
   failedDispatches,
   followUpPrompt,
   mayBeFollowUp,
-  Running,
 } from "../src/feature/dispatch/lifecycle.ts";
+import type { TerminalStatus } from "../src/feature/dispatch/lifecycle.ts";
 import {
   currentSeverity,
   decide,
@@ -619,12 +618,13 @@ test("only a subsequent successful retry clears a failed question", async () => 
     startedAt: T0,
   } as const;
 
-  const first = new Completed(fields);
+  const first = new Dispatch({ ...fields, status: "completed" });
 
-  const failed = new Failed({
+  const failed = new Dispatch({
     ...fields,
     call: CallIdSchema.make("failed"),
     prompt: "question: same\ncheck the guard",
+    status: "failed",
   });
 
   const reviewed = Seal.make({
@@ -641,7 +641,11 @@ test("only a subsequent successful retry clears a failed question", async () => 
         ...reviewed,
         children: [
           ...reviewed.children,
-          new Completed({ ...fields, call: CallIdSchema.make("retry") }),
+          new Dispatch({
+            ...fields,
+            call: CallIdSchema.make("retry"),
+            status: "completed",
+          }),
         ],
       }),
       emptyLedger,
@@ -655,11 +659,12 @@ test("only a subsequent successful retry clears a failed question", async () => 
 test("the Liaison's answer settles a twice-failed Auditor question", async () => {
   const seal = await local(repo());
 
-  const failed = new Failed({
+  const failed = new Dispatch({
     agent: "directorate_auditor",
     call: CallIdSchema.make("failed"),
     prompt: "seal: x\nquestion: same\ncheck the guard",
     startedAt: T0,
+    status: "failed",
   });
 
   const reviewed = Seal.make({ ...seal, children: [failed], regions: [] });
@@ -699,18 +704,24 @@ test("re-check: carries an Auditor question the earlier review never answered", 
   const prior = Seal.make({
     ...regions(sealed, () => ({ ownerRead: true, readBy: ["owner"] })),
     children: [
-      new Failed(run1),
-      new Failed({ ...run1, call: CallIdSchema.make("a2") }),
-      new Running({
+      new Dispatch({ ...run1, status: "failed" }),
+      new Dispatch({
+        ...run1,
+        call: CallIdSchema.make("a2"),
+        status: "failed",
+      }),
+      new Dispatch({
         ...run1,
         call: CallIdSchema.make("s1"),
         prompt: "seal: x\nquestion: still running",
+        status: "running",
       }),
-      new Failed({
+      new Dispatch({
         ...run1,
         agent: "directorate_compliance",
         call: CallIdSchema.make("c1"),
         prompt: "seal: x\nentries: [F9]",
+        status: "failed",
       }),
     ],
     reportedAt: T0,
@@ -782,24 +793,21 @@ const entry = (id: string, o: Partial<Entry> = {}) =>
 test("a failed Compliance batch is answered once narrowed retries decide every entry on it", async () => {
   const seal = await local(repo());
 
-  const batch = (
-    call: string,
-    ids: string,
-    ending: typeof Completed | typeof Failed
-  ) =>
-    new ending({
+  const batch = (call: string, ids: string, status: TerminalStatus) =>
+    new Dispatch({
       agent: "directorate_compliance",
       call: CallIdSchema.make(call),
       prompt: `seal: ${seal.id}\nentries: [${ids}]`,
       startedAt: T0,
+      status,
     });
 
   const reviewed = Seal.make({
     ...seal,
     children: [
-      batch("batch", "F1, F2", Failed),
-      batch("first", "F1", Completed),
-      batch("second", "F2", Completed),
+      batch("batch", "F1, F2", "failed"),
+      batch("first", "F1", "completed"),
+      batch("second", "F2", "completed"),
     ],
     regions: [],
   });
@@ -3834,12 +3842,13 @@ test("render: a failed Auditor on a missing Seat's model is still reported", asy
   const seal = Seal.make({
     ...sealed,
     children: [
-      new Failed({
+      new Dispatch({
         agent: "directorate_auditor",
         call: CallIdSchema.make("a1"),
         model: "other/gamma",
         prompt: "seal: x\nquestion: is div ever called with 0?",
         startedAt: T0,
+        status: "failed",
       }),
     ],
     panel: ["other/gamma"],
@@ -3950,12 +3959,13 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
   const reported = bareSeal({
     children: [
-      new Running({
+      new Dispatch({
         agent: "directorate_auditor",
         call: CallIdSchema.make("a1"),
         prompt: "question: q",
         session: SessionIdSchema.make("ses_kid"),
         startedAt: T0,
+        status: "running",
       }),
     ],
     id: SealIdSchema.make("directorate-20260101000000-aaaaaa"),

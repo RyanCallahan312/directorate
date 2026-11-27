@@ -1,0 +1,33 @@
+stateDiagram-v2
+    %% Title: Child-process execution and timeout
+    %% See: A numeric exit code alone does not complete a command: execution joins both output drains and scoped cleanup, while the timeout races the entire sequence.
+    %% Owns: Command owns capped byte accumulators and exit classification. The spawner owns native handles, exit notification, and process cleanup.
+    %% Rule: Never return truncated diff bytes as success, and always release owned handles on interruption.
+    %% Question: How long can scoped cleanup extend a caller's deadline, and what stays alive if child descendants keep a pipe open?
+    %% Source: platform/command.ts#L38-L126 platform/platform.ts#L79-L107
+    %% Tests: review.test.ts#L235-L306
+    state "Three concurrent branches" as Collect {
+        state "Standard output" as Out {
+            [*] --> ReadOut
+            ReadOut --> ReadOut: append chunk within cap
+            ReadOut --> [*]: EOF
+        }
+        --
+        state "Standard error" as Err {
+            [*] --> ReadErr
+            ReadErr --> ReadErr: append chunk within cap
+            ReadErr --> [*]: EOF
+        }
+        --
+        state "Leader exit" as Exit {
+            [*] --> WaitExit
+            WaitExit --> [*]: numeric exit recorded
+        }
+    }
+    [*] --> Spawn
+    Spawn --> Collect: spawn acknowledged / register scoped release
+    Spawn --> Closing: spawn fails
+    Collect --> Closing: all three finish / classify exit and bytes
+    Collect --> Closing: overflow, pipe error, or signal exit / cancel peers
+    Collect --> Closing: deadline or caller interruption / interrupt and join
+    Closing --> [*]: deliver scoped result, timeout, failure, or interruption

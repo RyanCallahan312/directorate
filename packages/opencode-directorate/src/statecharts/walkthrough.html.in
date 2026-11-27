@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+  <title>Directorate statecharts</title>
+  <link rel="stylesheet" href="kit.css">
+  <style>
+    /* Page layout & editorial hierarchy on top of explain-domain kit tokens */
+    main { padding-top: 2.25rem; gap: 3.25rem; }
+    .eyebrow {
+      font-size: var(--t-small);
+      font-weight: 600;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      color: var(--u1);
+    }
+    .caveat-strip {
+      max-width: 65ch;
+      padding: .75rem 1rem;
+      border-left: 3px solid var(--u3);
+      border-radius: 0 var(--r-2) var(--r-2) 0;
+      background: color-mix(in oklab, var(--u3) 6%, var(--bg));
+      font-size: var(--t-small);
+      color: var(--text);
+    }
+
+    /* Ship handoff and contrasts */
+    .ship-steps, .split-grid {
+      display: grid;
+      gap: 1rem;
+      max-width: none;
+    }
+    .ship-steps {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+      padding: 0;
+    }
+    .split-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    }
+    .callout-card {
+      padding: 1rem 1.15rem;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--c, var(--u1));
+      border-radius: var(--r-2);
+      background: var(--bg);
+      display: grid;
+      gap: .45rem;
+      align-content: start;
+    }
+    .callout-card h3 {
+      font-size: .95rem;
+      color: var(--c, var(--text));
+    }
+    .callout-card p {
+      font-size: var(--t-small);
+      max-width: none;
+    }
+    .ship-steps li {
+      display: list-item;
+      list-style-position: inside;
+      margin: 0;
+    }
+    .ship-steps li::marker { font-weight: 600; }
+    .ship-steps h3 { display: inline; }
+    .ship-steps .step-owner {
+      margin: .2rem 0 .4rem;
+      color: var(--text-dim);
+    }
+    .callout-links {
+      font-size: var(--t-small);
+      color: var(--text-dim);
+      margin-top: .15rem;
+    }
+
+    .reading-key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem 1.25rem;
+      padding: .75rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--r-2);
+      background: var(--surface);
+      font-size: var(--t-small);
+      color: var(--text-dim);
+      max-width: none;
+    }
+    .reading-key strong { color: var(--text); }
+
+    /* Ranked directory */
+    .inventory {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      gap: 1rem;
+      max-width: none;
+      padding: 0;
+      list-style: none;
+    }
+    .band-card {
+      margin: 0;
+      padding: 1rem;
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--c, var(--u1));
+      border-radius: var(--r-2);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: .5rem;
+    }
+    .band-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: .5rem;
+    }
+    .band-card-title {
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .band-card-title:hover { text-decoration: underline; }
+    .band-range {
+      font-size: var(--t-label);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--c, var(--text-dim));
+      background: color-mix(in oklab, var(--c, var(--text)) 10%, var(--bg));
+      padding: .1rem .5rem;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .band-links {
+      list-style: none;
+      padding: .25rem 0 0;
+      margin: 0;
+      display: grid;
+      gap: .28rem;
+      border-top: 1px solid var(--border);
+    }
+    .band-links a {
+      display: grid;
+      grid-template-columns: 1.65rem minmax(0, 1fr);
+      gap: .35rem;
+      font-size: var(--t-small);
+      line-height: 1.35;
+      text-decoration: none;
+      padding: .15rem 0;
+    }
+    .band-links a:hover { text-decoration: underline; }
+    .rank-num {
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+      font-family: var(--mono);
+      font-size: .8rem;
+      padding-top: .1rem;
+    }
+
+    /* Band sections */
+    .band-section {
+      display: grid;
+      gap: 1.5rem;
+    }
+    .band-section > * + * { margin-top: 0; }
+    .band-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: .75rem 1rem;
+      padding-bottom: .75rem;
+      border-bottom: 2px solid var(--c, var(--border));
+    }
+    .band-kicker {
+      font-size: var(--t-label);
+      font-weight: 600;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      color: var(--c, var(--text-dim));
+      margin-bottom: .15rem;
+    }
+    .band-desc {
+      margin-top: .35rem;
+      color: var(--text-dim);
+      font-size: var(--t-small);
+    }
+    .back-top {
+      font-size: var(--t-small);
+      color: var(--text-dim);
+      text-decoration: none;
+      padding: .25rem .6rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .back-top:hover { background: var(--surface); color: var(--text); }
+
+    /* Chart cards: directly visible, zero dropdowns */
+    .chart-list {
+      display: grid;
+      gap: 2rem;
+    }
+    .chart-card {
+      scroll-margin-top: 72px;
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--c, var(--border-bright));
+      border-radius: var(--r-2);
+      background: var(--bg);
+      padding: 1.25rem;
+      display: grid;
+      gap: 1rem;
+      min-width: 0;
+    }
+    .chart-head {
+      display: grid;
+      gap: .4rem;
+    }
+    .chart-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: .65rem;
+    }
+    .chart-rank {
+      flex: none;
+      font-family: var(--mono);
+      font-size: var(--t-label);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--c, var(--text));
+      background: color-mix(in oklab, var(--c, var(--text)) 11%, var(--bg));
+      border: 1px solid color-mix(in oklab, var(--c, var(--text)) 30%, transparent);
+      border-radius: var(--r-1);
+      padding: .1rem .45rem;
+    }
+    .chart-card h3 {
+      font-size: 1.2rem;
+      font-weight: 600;
+      line-height: 1.25;
+      margin: 0;
+    }
+    .chart-summary {
+      font-size: .98rem;
+      color: var(--text);
+      max-width: 72ch;
+    }
+
+    /* Diagram stage with fit-to-frame default and 1-click 100% zoom/pan */
+    .diagram-figure {
+      margin: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--r-2);
+      overflow: hidden;
+      background: #fff;
+    }
+    .diagram-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .5rem .75rem;
+      padding: .45rem .75rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: var(--t-label);
+      color: var(--text-dim);
+    }
+    .diagram-meta {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .diagram-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .5rem;
+    }
+    .zoom-btn {
+      display: none;
+      align-items: center;
+      gap: .35rem;
+      padding: .22rem .65rem;
+      border: 1px solid var(--border-bright);
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--text);
+      font: 500 var(--t-label)/1.3 var(--font);
+      cursor: pointer;
+    }
+    .zoom-btn:hover { background: var(--surface); }
+    .zoom-btn[aria-pressed="true"] {
+      background: var(--text);
+      border-color: var(--text);
+      color: #fff;
+    }
+    .js-ready .zoom-btn { display: inline-flex; }
+    .mmd-link {
+      font-weight: 500;
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: .18em;
+    }
+
+    .diagram-viewport {
+      padding: .75rem;
+      overflow-x: auto;
+      overflow-y: hidden;
+      background: #fff;
+    }
+    .diagram-viewport img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      max-height: 34rem;
+      margin-inline: auto;
+    }
+    .js-ready .diagram-viewport img { cursor: zoom-in; }
+    .diagram-viewport.is-zoomed {
+      max-height: 75vh;
+      overflow: auto;
+    }
+    .diagram-viewport.is-zoomed img {
+      max-width: none;
+      max-height: none;
+      width: auto;
+      height: auto;
+      margin-inline: 0;
+      cursor: zoom-out;
+    }
+    .diagram-viewport:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: -3px;
+    }
+
+    /* Structured 3-column notes */
+    .chart-notes {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: .75rem;
+    }
+    .note-box {
+      padding: .75rem .85rem;
+      border-radius: var(--r-1);
+      border-left: 3px solid var(--border-bright);
+      background: var(--surface);
+      display: grid;
+      gap: .3rem;
+      align-content: start;
+      min-width: 0;
+    }
+    .note-box h4 {
+      margin: 0;
+      font-size: var(--t-label);
+      font-weight: 600;
+      letter-spacing: .03em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .note-box p {
+      font-size: var(--t-small);
+      line-height: 1.5;
+      max-width: none;
+      overflow-wrap: break-word;
+    }
+    .note-rule {
+      border-left-color: var(--u2);
+      background: color-mix(in oklab, var(--u2) 6%, var(--bg));
+    }
+    .note-rule h4 { color: var(--u2); }
+    .note-question {
+      border-left-color: var(--u3);
+      background: color-mix(in oklab, var(--u3) 6%, var(--bg));
+    }
+    .note-question h4 { color: var(--u3); }
+
+    /* Citations footer */
+    .chart-citations {
+      padding-top: .75rem;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: .25rem;
+      font-size: var(--t-label);
+      color: var(--text-dim);
+      overflow-wrap: anywhere;
+    }
+    .chart-citations p { max-width: none; }
+    .chart-citations strong { color: var(--text); font-weight: 600; }
+    .chart-citations a { color: var(--text-dim); }
+    .chart-citations a:hover { color: var(--text); }
+
+    /* Verification cards */
+    .check-list {
+      list-style: none;
+      padding: 0;
+      display: grid;
+      gap: .9rem;
+      max-width: none;
+    }
+    .check-list li {
+      padding: 1rem 1.15rem;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--u1);
+      border-radius: var(--r-2);
+      background: var(--bg);
+    }
+    .check-list h3 {
+      font-size: 1rem;
+      margin-bottom: .3rem;
+    }
+    .check-list p {
+      font-size: var(--t-small);
+      max-width: 72ch;
+    }
+
+    @media (max-width: 52rem) {
+      .chart-notes { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 40rem) {
+      .chart-card { padding: .9rem; }
+      .diagram-viewport { padding: .45rem; }
+      .chart-card h3 { font-size: 1.08rem; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Generated from the ranked .mmd sources by build.py. -->
+  <a class="skip" href="#main">Skip to the content</a>
+  <nav class="toc" aria-label="On this page">
+    <p>On this page</p>
+    <div>
+      <a href="#overview">Two key splits</a>
+      <a href="#inventory">Directory (@COUNT@)</a>
+      @NAV@
+      <a href="#verification">Regression and open question</a>
+      <svg class="rail" aria-hidden="true"><path></path></svg><svg class="rail thumb" aria-hidden="true"><path></path></svg>
+    </div>
+  </nav>
+  <main id="main">
+    <header>
+      <p class="eyebrow">Directorate architecture reference · @COUNT@ charts</p>
+      <h1>Directorate statecharts</h1>
+      <p class="lead">A status saved by Directorate tells you what the plugin recorded—not always what OpenCode executed or what the filesystem materialized.</p>
+      <p class="caveat-strip"><strong>Source estimates, not proofs.</strong> Every diagram below is inferred from TypeScript source rather than formal model-checking or runtime replays. Rules and open questions flag assumptions worth checking, not verified bugs.</p>
+    </header>
+
+    <section id="overview">
+      <h2>Two splits that explain most of the system</h2>
+      <p>Suppose Ship has a reviewed fix to send. Queuing its prompt and advancing the loop are separate decisions:</p>
+      <ol class="ship-steps">
+        <li class="callout-card u1">
+          <h3>Save intent</h3>
+          <p class="step-owner">Directorate</p>
+          <p>Ship saves the exact input ID before calling OpenCode, so it can identify the intended input after a retry or reload.</p>
+        </li>
+        <li class="callout-card u2">
+          <h3>Admit to inbox</h3>
+          <p class="step-owner">OpenCode host</p>
+          <p>The host acknowledges queuing the input, not promoting it into history or executing it.</p>
+        </li>
+        <li class="callout-card u2">
+          <h3>Promote and render</h3>
+          <p class="step-owner">OpenCode host</p>
+          <p>The host promotes the input into history. The primary context can render the plan into a model request before Directorate receives the delivery callback.</p>
+        </li>
+        <li class="callout-card u1">
+          <h3>Attribute the outcome</h3>
+          <p class="step-owner">Directorate</p>
+          <p>Ship advances on a successful terminal outcome only when it can match the turn to that exact input or to a qualifying child-notice wake.</p>
+        </li>
+      </ol>
+      <div class="split-grid">
+        <div class="callout-card u3">
+          <h3>Near miss: an unrelated turn finishes</h3>
+          <p>While Ship is waiting for delivery, another turn in the same session can finish cleanly. The session looks idle, but that completion does not show that the fix ran.</p>
+          <p class="callout-links">Compare <a href="#01-ship-prompt">Chart 01 (Ship prompt)</a> with <a href="#13-event-subscription">Chart 13 (Event subscription)</a>.</p>
+        </div>
+        <div class="callout-card u2">
+          <h3>Same split on disk: the pair journal</h3>
+          <p>Renaming <code>commit.json</code> into place commits the seal and ledger together; rewriting <code>ledger.json</code> and <code>seal.json</code> afterward only materializes that revision. Retention checks the journal's modification time under lock, so a fresh commit protects the review even if the canonical files still look old.</p>
+          <p class="callout-links">Compare <a href="#03-pair-journal">Chart 03 (Pair journal)</a> with <a href="#09-retention">Chart 09 (Retention)</a>.</p>
+        </div>
+      </div>
+      <div class="reading-key">
+        <span><strong>Arrows:</strong> <code>event or guard / effect</code></span>
+        <span><strong>Diagrams:</strong> fit to frame by default; with JavaScript, click a diagram or activate <strong>Actual size (100%)</strong> to zoom. Focus the diagram region to pan with the keyboard.</span>
+        <span><strong>Mermaid text:</strong> direct link to each <code>.mmd</code> file in the diagram bar</span>
+      </div>
+    </section>
+
+    <section id="inventory">
+      <h2>Ranked directory</h2>
+      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists.</p>
+      <ul class="inventory">
+        @INDEX@
+      </ul>
+    </section>
+
+    @CHARTS@
+
+    <section id="verification">
+      <h2>Regression and open question</h2>
+      <ul class="check-list">
+        <li>
+          <h3>Regression: retention preserves a freshly journaled review</h3>
+          <p>The <a href="#09-retention">retention test</a> publishes a fresh <a href="#03-pair-journal">pair journal</a> after the sweep observes an old directory, then makes the first canonical file replacement fail. It checks that the review survives and readers still see the new revision.</p>
+        </li>
+        <li>
+          <h3>Can Ship recover a missed delivery callback without reloading?</h3>
+          <p>Trace one exact prompt through a missed delivery event, a primary-context render, and a terminal turn outcome in <a href="#01-ship-prompt">Chart 01</a>. Check whether a promoted and settled input advances once or reaches an actionable pause without requiring a plugin reload.</p>
+        </li>
+      </ul>
+    </section>
+  </main>
+  <script src="kit.js"></script>
+  <script>
+    (() => {
+      document.documentElement.classList.add('js-ready');
+      document.querySelectorAll('.diagram-figure').forEach((fig) => {
+        const btn = fig.querySelector('[data-zoom]');
+        const viewport = fig.querySelector('.diagram-viewport');
+        const img = viewport && viewport.querySelector('img');
+        if (!btn || !viewport || !img) return;
+        const setZoom = (zoomed, focus) => {
+          viewport.classList.toggle('is-zoomed', zoomed);
+          btn.setAttribute('aria-pressed', String(zoomed));
+          btn.textContent = zoomed ? 'Fit to frame' : 'Actual size (100%)';
+          if (zoomed) {
+            const rx = focus ? focus.x : 0.5;
+            const ry = focus ? focus.y : 0;
+            viewport.scrollLeft = Math.max(0, Math.round(rx * viewport.scrollWidth - viewport.clientWidth / 2));
+            viewport.scrollTop = focus ? Math.max(0, Math.round(ry * viewport.scrollHeight - viewport.clientHeight / 2)) : 0;
+          }
+        };
+        btn.addEventListener('click', () => setZoom(!viewport.classList.contains('is-zoomed')));
+        img.addEventListener('click', (e) => {
+          if (viewport.classList.contains('is-zoomed')) return setZoom(false);
+          const r = img.getBoundingClientRect();
+          setZoom(true, {
+            x: r.width ? (e.clientX - r.left) / r.width : 0.5,
+            y: r.height ? (e.clientY - r.top) / r.height : 0,
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

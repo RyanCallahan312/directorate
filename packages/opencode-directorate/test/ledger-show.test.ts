@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DateTime } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { Completed } from "../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import {
   Carried,
   Entry,
@@ -82,13 +82,14 @@ const entry = Entry.make({
 const seal = bareSeal({
   baseSha: "0123456789abcdef",
   children: [
-    new Completed({
+    new Dispatch({
       agent: "directorate_seat",
       call: CallIdSchema.make("c1"),
       model: "openai/gpt",
       prompt: "review",
       session: SessionIdSchema.make("ses_seat"),
       startedAt: T0,
+      status: "completed",
     }),
   ],
   headSha: "fedcba9876543210",

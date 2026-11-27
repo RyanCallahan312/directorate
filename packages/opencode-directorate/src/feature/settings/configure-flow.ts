@@ -768,48 +768,6 @@ const menuAction = (item: Exclude<MenuItem, "save">) =>
     Match.exhaustive
   );
 
-/** How a Save ended: written, refused (the draft stays to fix), or refused because the file changed since it was read. */
-const SaveOutcomeSchema = Schema.Literals(["saved", "refused", "changed"]);
-
-const isSaved = Schema.is(SaveOutcomeSchema.pick(["saved"]));
-
-const isChangedOutcome = Schema.is(SaveOutcomeSchema.pick(["changed"]));
-
-const saveSettings = Effect.fnUntraced(function* saveSettings(
-  ctx: FlowContext,
-  draft: Settings
-) {
-  const saved = yield* ctx.directorate
-    .write({
-      previous: ctx.now[ctx.scope],
-      scope: ctx.scope,
-      settings: draft,
-    })
-    .pipe(Effect.result);
-
-  if (Result.isFailure(saved)) {
-    const changed = isSettingsChanged(saved.failure.reason);
-
-    yield* ctx.dialog.alert({
-      description: changed
-        ? `${ctx.dialog.path(ctx.now.files[ctx.scope] ?? "")} changed since it was read. It is shown as it is now: reapply your changes and save again.`
-        : saved.failure.message,
-      title: "Directorate settings <rejected/not saved>",
-    });
-
-    return SaveOutcomeSchema.make(changed ? "changed" : "refused");
-  }
-
-  const out = saved.success;
-  yield* ctx.dialog.toast({
-    description: `${out.removed ? "Revoked" : "<Filed/Saved>"} ${ctx.dialog.path(out.path)}. Effective: ${out.effective}.`,
-    title: "The Directorate",
-    variant: "success",
-  });
-
-  return SaveOutcomeSchema.make("saved");
-});
-
 const confirmDiscard = Effect.fnUntraced(function* confirmDiscard(
   dialog: Dialogs,
   changed: boolean
@@ -830,12 +788,11 @@ const confirmDiscard = Effect.fnUntraced(function* confirmDiscard(
 
 const runMenu = Effect.fnUntraced(function* runMenu(start: FlowContext) {
   let ctx = start;
-  let saved = ctx.now[ctx.scope];
-  let draft = normalizeSettings(saved);
+  let draft = normalizeSettings(ctx.now[ctx.scope]);
   let at: MenuItem | undefined;
 
   while (true) {
-    const changed = !sameSettings(draft, saved);
+    const changed = !sameSettings(draft, ctx.now[ctx.scope]);
 
     const item = yield* ctx.dialog.select<MenuItem>({
       current: at,
@@ -858,22 +815,41 @@ const runMenu = Effect.fnUntraced(function* runMenu(start: FlowContext) {
         return;
       }
 
-      const outcome = yield* saveSettings(ctx, draft);
+      const result = yield* ctx.directorate
+        .write({
+          previous: ctx.now[ctx.scope],
+          scope: ctx.scope,
+          settings: draft,
+        })
+        .pipe(Effect.result);
 
-      if (isSaved(outcome)) {
+      if (Result.isSuccess(result)) {
+        const out = result.success;
+        yield* ctx.dialog.toast({
+          description: `${out.removed ? "Revoked" : "<Filed/Saved>"} ${ctx.dialog.path(out.path)}. Effective: ${out.effective}.`,
+          title: "The Directorate",
+          variant: "success",
+        });
+
         return;
       }
 
-      // The file changed under the dialog: continue from what it holds now.
-      if (isChangedOutcome(outcome)) {
+      const conflict = isSettingsChanged(result.failure.reason);
+      yield* ctx.dialog.alert({
+        description: conflict
+          ? `${ctx.dialog.path(ctx.now.files[ctx.scope] ?? "")} changed since it was read. It is shown as it is now: reapply your changes and save again.`
+          : result.failure.message,
+        title: "Directorate settings <rejected/not saved>",
+      });
+
+      if (conflict) {
         ctx = flowContext(
           ctx.dialog,
           ctx.directorate,
           yield* ctx.directorate.settings,
           ctx.scope
         );
-        saved = ctx.now[ctx.scope];
-        draft = normalizeSettings(saved);
+        draft = normalizeSettings(ctx.now[ctx.scope]);
       }
 
       continue;

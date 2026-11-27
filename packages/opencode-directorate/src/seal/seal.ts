@@ -23,12 +23,11 @@ export type { Current } from "./ends.ts";
 export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
-  AutoReport,
+  BackgroundWrite,
   done,
   openReview,
   RecoveryWake,
   sealLayer,
-  HostEvent,
   Sessions,
   ShipLink,
   Takeover,

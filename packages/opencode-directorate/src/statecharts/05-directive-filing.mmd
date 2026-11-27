@@ -1,0 +1,22 @@
+stateDiagram-v2
+    %% Title: Directive filing and remembered holds
+    %% See: When a filing gate holds, Directorate records the seen gap before warning the caller. The next filing attempt still checks from Coverage onward rather than resuming from a saved gate index.
+    %% Owns: Report owns gate memory, `reportedAt`, Directive status and freshness, and `report.md`. Sessions and Records own the mutation lock and cleanup.
+    %% Rule: A filed Directive stays fixed; only the winning filer performs post-publication cleanup.
+    %% Question: Should warning memory survive a cancelled reply? What retries cleanup if publishing `report.md` succeeds but cleanup fails?
+    %% Source: feature/report/gates.ts#L101-L173 feature/report/filing.ts#L144-L188 feature/report/filing.ts#L198-L282 records/repository.ts#L385-L400
+    %% Tests: gates.test.ts#L72-L259 plugin.test.ts#L3850-L3974 plugin.test.ts#L6521-L6595
+    [*] --> Open
+    Open --> Open: changed refresh / reset remembered gaps
+    Open --> Check: owner report / lock, read ledger and phase
+    Check --> Hold: unseen Coverage, Seats, or Personnel gap and not locked
+    Check --> Probe: no hold or locked / check freshness
+    Probe --> Hold: unseen Drift or Dossier gap and sampled phase not locked
+    Probe --> Publish: no hold or locked
+    Hold --> Open: save remembered gap, then return hold
+    Hold --> Open: save fails or reply interrupted / next call reloads
+    Open --> Publish: owner abandons, or current deadline plus grace elapsed
+    Check --> Open: load or admission fails / no filing
+    Publish --> Open: seal replacement fails / markdown may remain
+    Publish --> Filed: write markdown then reported seal
+    Filed --> Filed: winner attempts cleanup, later calls show saved result

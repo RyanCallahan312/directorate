@@ -16,11 +16,11 @@ import {
   SettingsJson,
 } from "../src/feature/settings/file.ts";
 import { SealJson } from "../src/seal/record.ts";
-import { ShipStateFromStored } from "../src/workflow/ship/state.ts";
+import { ShipState, toStored } from "../src/workflow/ship/state.ts";
 // ---------- end stored codecs ----------
 
 /** The host's plugin storage holds ship state as a JSON value under `ship:<sessionID>`; it is stored as this text. */
-const ShipJson = Schema.fromJsonString(ShipStateFromStored, { space: 2 });
+const ShipJson = Schema.fromJsonString(ShipState, { space: 2 });
 
 const read = (name: string) =>
   readFileSync(new URL(`stored/${name}`, import.meta.url), "utf-8");
@@ -261,6 +261,37 @@ test("ship state: every step form round-trips byte for byte; any other step stri
     const text = JSON.stringify({ ...stored, step }, undefined, 2);
 
     assert.throws(() => shipRoundTrip(text), /not a ship step/u, step);
+  }
+});
+
+test("ship state: the plugin writer keeps its key order and drops unknown fields", () => {
+  for (const name of [
+    "ship.json",
+    "ship.waiting.json",
+    "ship.paused.json",
+    "ship.complete.json",
+  ]) {
+    const { step, ...fields } = JSON.parse(read(name));
+    const expected = step === undefined ? fields : { ...fields, step };
+    const input = JSON.stringify({ ...expected, unexpected: true });
+
+    assert.equal(
+      JSON.stringify(toStored(Schema.decodeSync(ShipJson)(input))),
+      JSON.stringify(expected),
+      name
+    );
+  }
+});
+
+test("ship state: a missing or unknown status and a null step do not decode", () => {
+  const stored = JSON.parse(read("ship.json"));
+
+  for (const invalid of [
+    { ...stored, status: undefined },
+    { ...stored, status: "Active" },
+    { ...stored, step: null },
+  ]) {
+    assert.throws(() => shipRoundTrip(JSON.stringify(invalid)));
   }
 });
 

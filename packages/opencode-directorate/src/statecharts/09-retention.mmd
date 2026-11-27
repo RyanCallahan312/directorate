@@ -1,0 +1,21 @@
+stateDiagram-v2
+    %% Title: Record retention
+    %% See: Starting a fresh review triggers retention. It checks directory age first, then takes a nonwaiting lock and checks the canonical files and `commit.json` before deleting. A recent journal protects the pair even if neither canonical file was replaced.
+    %% Owns: Records owns the review directory and its mutation lock. The sweep time and initial mtime are transient observations, not persisted statuses.
+    %% Rule: Never delete a review that became current before the locked recheck.
+    %% Question: If filesystem timestamps move backward, can a newly written record appear older than the cutoff?
+    %% Source: records/retention.ts#L37-L89 records/repository.ts#L25-L35 records/repository.ts#L222-L228 workflow/review/tools.ts#L362-L395
+    %% Tests: records-fixes.test.ts#L242-L308 records-fixes.test.ts#L310-L401
+    state "Observe directory age" as Observe
+    state "Try nonwaiting lock" as Lock
+    state "Check canonical files and journal" as Check
+    state "Deletion not established" as Unknown
+    [*] --> Observe: fresh review starts
+    Observe --> Keep: missing, unreadable, or at most 31 days old
+    Observe --> Lock: older than 31 days
+    Lock --> Keep: busy or acquisition failed / skip this pass
+    Lock --> Check: acquired / do not settle journal
+    Check --> Keep: newest mtime is recent, or age cannot be read
+    Check --> Remove: newest mtime is old, or all files absent and original directory is old
+    Remove --> Absent: recursive removal succeeds
+    Remove --> Unknown: failure or interruption / no rollback

@@ -31,6 +31,9 @@ const RecordFileSchema = Schema.Literals([
 
 export const isRecordFile = Schema.is(RecordFileSchema);
 
+// An unsettled journal is already a committed write, but isn't an archive artifact.
+const retentionFiles = [...RecordFileSchema.literals, "commit.json"];
+
 /** A generation's diff: diff.patch for the first, diff.g<N>.patch after a refresh. */
 export const diffName = (gen: number) =>
   gen ? `diff.g${gen}.patch` : "diff.patch";
@@ -349,7 +352,7 @@ const make = Effect.gen(function* make() {
     Effect.map((names) => names.filter(isSealId).toSorted().toReversed())
   );
 
-  const { gc } = yield* retentionOf(file, ids, isRecordFile, lockReview);
+  const { gc } = yield* retentionOf(file, ids, retentionFiles, lockReview);
 
   /** Seals in the store, newest first. */
   const list = Effect.fn("Records.list")(function* list(

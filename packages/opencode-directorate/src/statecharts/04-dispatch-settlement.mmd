@@ -1,0 +1,38 @@
+stateDiagram-v2
+    %% Title: Dispatch launch, linking, and settlement
+    %% See: Running is a stored status, not evidence that a follow-up prompt actually left the inbox.
+    %% Owns: Dispatch holds run status, call/session IDs, and follow-up evidence. A memory-only registry records the launch origin for the child event and the tool return; OpenCode supplies the child and inbox events.
+    %% Rule: Settle a run only with evidence for that run. Never let an older result settle newer work.
+    %% Question: Can recovery read an older idle timestamp, then settle the same row after it resumes without a fresh `startedAt`?
+    %% Source: feature/dispatch/launch.ts#L107-L138 feature/dispatch/launch.ts#L154-L338 feature/dispatch/events.ts#L43-L142 feature/dispatch/events.ts#L181-L337 feature/dispatch/lifecycle.ts#L350-L484
+    %% Tests: dispatch-fixes.test.ts#L94-L147 dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L5502-L5710 plugin.test.ts#L5954-L6244
+    state Dispatch {
+        state "Saved run" as Run {
+            [*] --> Absent
+            Absent --> Launching: before hook saves a fresh or follow-up call
+            Launching --> Running: exact child claim, tool result, or follow-up delivery
+            Launching --> Absent: tool error and still launching / withdraw
+            Launching --> Failed: matching follow-up cancelled or eligible failure
+            Launching --> Completed: eligible completion
+            Running --> Completed: eligible completion
+            Running --> Failed: matching follow-up cancelled or eligible failure
+            Completed --> Failed: later failure qualifies for latest ordinary run
+            Completed --> Running: latest run resumes / clear end time
+            Failed --> Running: return names a different child and still running
+        }
+        --
+        state "Follow-up evidence" as Evidence {
+            [*] --> Unknown
+            Unknown --> Queued: exact marked prompt enqueued / remember ID
+            Queued --> Delivered: exact ID and outstanding run / mark delivered
+            Queued --> Cancelled: exact ID and outstanding run / fail run
+            Unknown --> Delivered: recovery finds exact promoted text after start
+            Queued --> Delivered: recovery finds exact promoted ID
+        }
+        --
+        state "Launch registry" as Registry {
+            [*] --> Untracked
+            Untracked --> Tracked: launch save succeeds / remember call origin
+            Tracked --> Untracked: after hook takes and removes origin together, or plugin reloads
+        }
+    }

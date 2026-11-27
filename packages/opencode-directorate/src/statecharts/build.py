@@ -1,0 +1,219 @@
+"""Render the ranked Mermaid sources into the offline walkthrough."""
+
+from base64 import b64encode
+from html import escape
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
+import sys
+
+
+HERE = Path(__file__).resolve().parent
+BANDS = [
+    (
+        1,
+        "core",
+        "Core handoffs",
+        "u3",
+        "Cross-boundary commits, locks, and turn attribution where a wrong transition can strand work or lose durable state.",
+    ),
+    (
+        5,
+        "review",
+        "Review lifecycle",
+        "u1",
+        "Filing gates, review custody, stalled-Liaison wakes, and how sessions resolve their active seal.",
+    ),
+    (
+        9,
+        "coordination",
+        "Records and Ship",
+        "u2",
+        "Retention sweeps, staged capture generations, Ship-to-review attachment, child notices, live events, and stop limits.",
+    ),
+    (
+        15,
+        "evidence",
+        "Settings and evidence",
+        "u4",
+        "Settings writes and dialogs, prompt prefix caching, panel seats, ledger verdicts, region receipts, wait polling, host probes, obligations, and time windows.",
+    ),
+    (
+        25,
+        "resources",
+        "Resources and local state",
+        "u5",
+        "ZIP staging, child-process drains, keyed permits, plugin activation scope, and the local diff scanner.",
+    ),
+]
+
+def rich(text):
+    """HTML-escape prose and render inline backtick spans as <code>."""
+    escaped = escape(text)
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+
+
+def references(entries, folder):
+    links = []
+    for entry in entries.split():
+        name, line_range = entry.split("#")
+        path = HERE / folder / name
+        start, end = map(int, re.fullmatch(r"L(\d+)-L(\d+)", line_range).groups())
+        if not 0 < start <= end <= len(path.read_text().splitlines()):
+            raise ValueError(f"Invalid citation: {entry}")
+        href = escape(f"{folder}/{entry}", quote=True)
+        links.append(f'<a href="{href}">{escape(name)}:{start}–{end}</a>')
+    return ", ".join(links)
+
+
+def chart(source, renderer, scratch, rank, unit):
+    raw = source.read_text()
+    if not source.name.startswith(f"{rank:02}-"):
+        raise ValueError(f"Missing chart {rank:02} before {source.name}")
+    fields = dict(re.findall(r"^\s*%% (\w+): (.+)$", raw, re.M))
+    code = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("%%"))
+    svg = scratch / source.with_suffix(".svg").name
+    subprocess.run(
+        ["sh", str(renderer), "render", str(source), "--out", str(svg)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    payload = svg.read_bytes()
+    drawing = ElementTree.fromstring(payload)
+    edges = sum(
+        "pele-transition" in element.get("class", "").split() for element in drawing.iter()
+    )
+    if not edges or edges != sum("-->" in line for line in code.splitlines()):
+        raise ValueError(f"{source.name}: unexpected transition count in SVG")
+    title = escape(fields["Title"])
+    slug = source.stem
+    image = b64encode(payload).decode("ascii")
+    width, height = int(drawing.get("width")), int(drawing.get("height"))
+    return (
+        f'<a href="#{slug}"><span class="rank-num">{rank:02}</span><span>{title}</span></a>',
+        f"""
+      <article class="chart-card {unit}" id="{slug}" aria-labelledby="h-{slug}">
+        <div class="chart-head">
+          <div class="chart-title-row">
+            <span class="chart-rank" aria-hidden="true">{rank:02}</span>
+            <h3 id="h-{slug}">{title}</h3>
+          </div>
+          <p class="chart-summary">{rich(fields["See"])}</p>
+        </div>
+        <figure class="diagram-figure">
+          <div class="diagram-bar">
+            <span class="diagram-meta">{width} × {height} px</span>
+            <div class="diagram-actions">
+              <button type="button" class="zoom-btn" data-zoom aria-pressed="false">Actual size (100%)</button>
+              <a class="mmd-link" href="{escape(source.name, quote=True)}">Mermaid source</a>
+            </div>
+          </div>
+          <div class="diagram-viewport" tabindex="0" role="region" aria-label="{title} statechart">
+            <img width="{width}" height="{height}" alt="{title} statechart. Open {escape(source.name, quote=True)} for the Mermaid text."
+                 src="data:image/svg+xml;base64,{image}">
+          </div>
+        </figure>
+        <div class="chart-notes">
+          <div class="note-box note-owns">
+            <h4>State ownership</h4>
+            <p>{rich(fields["Owns"])}</p>
+          </div>
+          <div class="note-box note-rule">
+            <h4>Rule to preserve</h4>
+            <p>{rich(fields["Rule"])}</p>
+          </div>
+          <div class="note-box note-question">
+            <h4>Unverified question</h4>
+            <p>{rich(fields["Question"])}</p>
+          </div>
+        </div>
+        <footer class="chart-citations">
+          <p><strong>Source:</strong> {references(fields["Source"], "..")}</p>
+          <p><strong>Inspected tests (not run):</strong> {references(fields["Tests"], "../../test")}</p>
+        </footer>
+      </article>""",
+    )
+
+
+def main(renderer, explain):
+    with TemporaryDirectory(prefix="directorate-charts-") as temporary:
+        scratch = Path(temporary)
+        sources = sorted(HERE.glob("[0-9][0-9]-*.mmd"))
+        if not sources or len(sources) < BANDS[-1][0]:
+            raise ValueError("Ranked chart inventory is incomplete")
+
+        band_ranges = list(
+            zip(BANDS, [band[0] for band in BANDS[1:]] + [len(sources) + 1])
+        )
+        unit_by_rank = {}
+        for (start, _slug, _title, unit, _desc), end in band_ranges:
+            for r in range(start, end):
+                unit_by_rank[r] = unit
+
+        charts = [
+            chart(source, renderer, scratch, rank, unit_by_rank[rank])
+            for rank, source in enumerate(sources, 1)
+        ]
+
+        groups, index, nav = [], [], []
+        for (start, slug, title, unit, desc), end in band_ranges:
+            rows = charts[start - 1 : end - 1]
+            span = f"{start:02}–{end - 1:02}"
+            nav.append(f'<a href="#{slug}">{escape(title)}</a>')
+            index.append(
+                f"""<li class="band-card {unit}">
+          <div class="band-card-head">
+            <a class="band-card-title" href="#{slug}">{escape(title)}</a>
+            <span class="band-range">{span}</span>
+          </div>
+          <ul class="band-links">"""
+                + "".join(f"<li>{link}</li>" for link, _ in rows)
+                + "</ul></li>"
+            )
+            groups.append(
+                f"""<section class="band-section {unit}" id="{slug}">
+        <div class="band-head">
+          <div>
+            <p class="band-kicker">Charts {span}</p>
+            <h2>{escape(title)}</h2>
+            <p class="band-desc">{escape(desc)}</p>
+          </div>
+          <a class="back-top" href="#inventory">↑ Directory</a>
+        </div>
+        <div class="chart-list">"""
+                + "".join(body for _, body in rows)
+                + "</div></section>"
+            )
+
+        page = scratch / "page.src.html"
+        template = (HERE / "walkthrough.html.in").read_text()
+        page.write_text(
+            template.replace("@COUNT@", str(len(charts)))
+            .replace("@NAV@", "\n".join(nav))
+            .replace("@INDEX@", "\n".join(index))
+            .replace("@CHARTS@", "\n".join(groups))
+        )
+        output = HERE / "index.html"
+        subprocess.run(
+            [
+                sys.executable,
+                str(explain / "scripts/figures.py"),
+                "inline",
+                str(page),
+                str(output),
+            ],
+            check=True,
+        )
+        subprocess.run(
+            ["bun", "run", "oxfmt", str(output)], cwd=HERE.parents[3], check=True
+        )
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(
+            "Usage: python3 build.py PATH/TO/stately-check PATH/TO/explain-domain"
+        )
+    main(*(Path(arg).expanduser().resolve() for arg in sys.argv[1:]))

@@ -1,0 +1,24 @@
+stateDiagram-v2
+    %% Title: Region receipts and Liaison disposition
+    %% See: Reading a region and recording a Liaison disposition are independent: reading does not undo a skip, and marking reviewed without a receipt records skimmed.
+    %% Owns: Each reader tracks an offset and a completion receipt; each region also stores `ownerRead`, disposition, and note.
+    %% Rule: Never award a completion receipt for missing or partial content. Refresh may carry matching receipts and dispositions, never partial read cursors.
+    %% Question: Should an explicit region ID remembered before a refresh still be accepted after the new generation renumbers regions?
+    %% Source: seal/region.ts#L51-L142 seal/coverage.ts#L64-L190 seal/tools.ts#L247-L301 seal/views.ts#L216-L306
+    %% Tests: review.test.ts#L1658-L1737 plugin.test.ts#L6597-L6666 plugin.test.ts#L7867-L7929
+    state Coverage {
+        state "One reader" as Reader {
+            [*] --> Unread
+            Unread --> Partial: available page stops early / save next offset
+            Partial --> Partial: another partial page / advance offset
+            Unread --> Receipted: available page completes
+            Partial --> Receipted: available page completes
+            Receipted --> Receipted: explicit reread / retain receipt
+        }
+        --
+        state "Liaison disposition" as Disposition {
+            [*] --> Unset
+            Unset --> Set: coverage call / record disposition and note
+            Set --> Set: another coverage call / replace disposition and note
+        }
+    }

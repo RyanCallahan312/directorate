@@ -1,0 +1,28 @@
+stateDiagram-v2
+    %% Title: Keyed permit and map eviction
+    %% See: A key stays in the map as long as any caller is registered—including the window between permit release, waking the next waiter, and final deregistration.
+    %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup.
+    %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
+    %% Question: Do any callers need exclusion across separate plugin instances or a reentrancy guarantee from the host?
+    %% Source: platform/keyed-lock.ts#L5-L41 seal/sessions.ts#L222-L236 workflow/review/tools.ts#L269-L278 workflow/ship/runner.ts#L143-L146
+    %% Tests: keyed-lock.test.ts#L13-L100 plugin.test.ts#L6476-L6519
+    state Key {
+        state Registry {
+            [*] --> Missing
+            Missing --> Present: first caller registers / create permit, users is one
+            Present --> Present: another caller registers / reuse permit
+            Present --> Present: caller leaves and other users remain
+            Present --> Missing: last registered caller leaves / delete key
+        }
+        --
+        state "One caller" as Caller {
+            [*] --> Registered
+            Registered --> Running: acquire free permit
+            Registered --> Waiting: permit unavailable
+            Waiting --> Running: eligible wake / acquire permit
+            Waiting --> Leaving: interrupt / remove waiter
+            Running --> Leaving: any exit / return permit
+            Registered --> Leaving: pending interruption before acquiring permit
+            Leaving --> [*]: deregister, preserve outcome
+        }
+    }

@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
 
-import { ConfigProvider, Effect, FileSystem, Layer, Schema } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
+import { badArgument } from "effect/PlatformError";
 
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
@@ -241,6 +249,15 @@ test("retention removes an aged review", async () => {
   assert.equal(existsSync(join(state, ID)), false);
 });
 
+test("retention uses the pre-lock directory age when no record files exist", async () => {
+  const { run, state } = fresh();
+
+  sealed(state);
+  age(state);
+  await run(Records.use((st) => st.gc()));
+  assert.equal(existsSync(join(state, ID)), false);
+});
+
 test("retention keeps an aged review that a writer made current after retention first saw it", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
@@ -289,6 +306,99 @@ test("retention keeps an aged review that a writer made current after retention 
   const kept = await run(Records.use((st) => st.load(ID)));
   assert.equal(kept.ownerSession, "ses_takeover");
 });
+
+test("retention keeps a newly committed pair even if its first canonical replacement fails", async () => {
+  const { run, state } = fresh();
+  const seal = sealed(state);
+  const next = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
+  const review = join(state, ID);
+
+  await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+  age(state);
+  const oldSeal = readFileSync(join(review, "seal.json"), "utf-8");
+  const oldLedger = readFileSync(join(review, "ledger.json"), "utf-8");
+
+  expectWarnings(/finishing the pair commit of \S+: [\s\S]*rename/u);
+  await run(
+    Effect.gen(function* raced() {
+      const real = yield* FileSystem.FileSystem;
+      const writer = yield* recordsWith(yield* failingRename("ledger.json"));
+
+      const publish = yield* Effect.cached(
+        writer
+          .withLock(ID, writer.saveBoth(next, fixtureLedger))
+          .pipe(Effect.orDie)
+      );
+
+      const pausing = FileSystem.FileSystem.of({
+        ...real,
+        stat: (path) =>
+          real.stat(path).pipe(
+            // Hand the sweep the old stat only after the journal has been published.
+            Effect.tap(() => (path === review ? publish : Effect.void))
+          ),
+      });
+
+      yield* (yield* recordsWith(pausing)).gc();
+    })
+  );
+
+  assert.equal(existsSync(join(review, "commit.json")), true);
+  assert.equal(readFileSync(join(review, "seal.json"), "utf-8"), oldSeal);
+  assert.equal(readFileSync(join(review, "ledger.json"), "utf-8"), oldLedger);
+
+  const kept = await run(
+    Records.use((st) => Effect.all([st.load(ID), st.loadLedger(ID)]))
+  );
+
+  assert.equal(kept[0].gen, 1);
+  assert.deepEqual(kept[1], fixtureLedger);
+});
+
+for (const fault of ["stat fails", "mtime is missing"]) {
+  test(`retention keeps an aged review when its seal ${fault}`, async () => {
+    const { run, state } = fresh();
+    const seal = sealed(state);
+    const path = join(state, ID, "seal.json");
+
+    await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+    age(state);
+
+    if (fault === "stat fails") {
+      expectWarnings(/evicting aged seal \S+[\s\S]*injected stat failure/u);
+    }
+
+    await run(
+      Effect.gen(function* uncertain() {
+        const real = yield* FileSystem.FileSystem;
+
+        const faulted =
+          fault === "stat fails"
+            ? Effect.fail(
+                badArgument({
+                  description: "injected stat failure",
+                  method: "stat",
+                  module: "FileSystem",
+                })
+              )
+            : real.stat(path).pipe(
+                Effect.map((info) => ({
+                  ...info,
+                  mtime: Option.none<Date>(),
+                }))
+              );
+
+        const unreadable = FileSystem.FileSystem.of({
+          ...real,
+          stat: (at) => (at === path ? faulted : real.stat(at)),
+        });
+
+        yield* (yield* recordsWith(unreadable)).gc();
+      })
+    );
+    assert.equal(existsSync(path), true);
+  });
+}
 
 test("an unreadable ledger is damage naming its seal, not an empty dossier", async () => {
   const { run, state } = fresh();

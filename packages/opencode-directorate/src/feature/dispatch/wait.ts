@@ -12,7 +12,6 @@ import {
   dispatchName,
   outstandingDispatches,
   perSession,
-  statusOf,
 } from "./lifecycle.ts";
 import type { Dispatch } from "./lifecycle.ts";
 
@@ -125,7 +124,7 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
 
       const lines = perSession(ended(seal)).map(
         (x) =>
-          `- ${dispatchName(x)} ${statusOf(x)}${x.session ? ` (${x.session})` : ""}: ${recorded(x)}`
+          `- ${dispatchName(x)} ${x.status}${x.session ? ` (${x.session})` : ""}: ${recorded(x)}`
       );
 
       if (isLocked(phaseNow)) {

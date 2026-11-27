@@ -5,11 +5,11 @@ import { Effect, Option, Schema } from "effect";
 import { asSessionId } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { locationKey } from "../../platform/platform.ts";
-import { paused, ShipStateFromStored, toStored, unqueued } from "./state.ts";
-import type { ShipFields, ShipState } from "./state.ts";
+import { paused, ShipState, toStored, unqueued } from "./state.ts";
+import type { ShipFields } from "./state.ts";
 
-const decode = Schema.decodeUnknownEffect(ShipStateFromStored);
-const decodeSnapshot = Schema.decodeUnknownOption(ShipStateFromStored);
+const decode = Schema.decodeUnknownEffect(ShipState);
+const decodeSnapshot = Schema.decodeUnknownOption(ShipState);
 const prefix = "ship:";
 const storageKey = (id: SessionId) => `${prefix}${id}`;
 

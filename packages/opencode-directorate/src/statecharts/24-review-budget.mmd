@@ -1,0 +1,19 @@
+stateDiagram-v2
+    %% Title: Review budget and lockdown
+    %% See: `normal`, `drain`, and `locked` are clock projections sampled independently by each caller. The two-minute grace delays watchdog auto-filing, not lockdown.
+    %% Owns: The seal stores start time, deadline, and budget minutes. Permission, prefix, mutation, poll, and report paths each sample the window.
+    %% Rule: Never admit an operation forbidden in the sampled phase. This forward-time model assumes a nondecreasing clock.
+    %% Question: Is lockdown meant to block only new admissions, or should it also stop an already-admitted write or report hold from finishing?
+    %% Source: workflow/review/window.ts#L81-L140 feature/agents/access.ts#L109-L154 seal/sessions.ts#L363-L398 feature/report/filing.ts#L222-L258
+    %% Tests: review.test.ts#L3411-L3441 plugin.test.ts#L6668-L6889 plugin.test.ts#L7392-L7493
+    state Classify <<choice>>
+    [*] --> Classify: observe fresh or reloaded window
+    Classify --> Normal: now before drain threshold
+    Classify --> Drain: drain threshold reached / Compliance may launch
+    Classify --> Locked: deadline reached / no subagent dispatch
+    Normal --> Drain: observe drain threshold before deadline
+    Normal --> Locked: next observation at or past deadline
+    Drain --> Locked: observe deadline
+    Normal --> Normal: resume with explicit budget
+    Drain --> Normal: eligible resume replaces window
+    Locked --> Normal: unreported resume replaces window

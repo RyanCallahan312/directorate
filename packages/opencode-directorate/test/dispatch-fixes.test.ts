@@ -24,10 +24,13 @@ import {
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { registerDispatch } from "../src/feature/dispatch/dispatch.ts";
+import { launchRegistry } from "../src/feature/dispatch/launch.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { sealLayer, Sessions } from "../src/seal/seal.ts";
 import { createSeal } from "../src/workflow/review/lifecycle.ts";
@@ -87,6 +90,55 @@ const repo = () => {
 
 const LEAD = SessionIdSchema.make("ses_lead");
 const lead = Actor.make({ agent: "directorate_liaison", session: LEAD });
+
+test("a launch's origin can be taken only once and disappears from the parent lookup", () =>
+  runPromise(
+    Effect.gen(function* takeOriginOnce() {
+      const launches = yield* launchRegistry;
+      const call = CallIdSchema.make("call");
+      const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
+
+      yield* launches.launch(call, seal, LEAD);
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set([seal]));
+
+      const taken = yield* Effect.all(
+        [launches.takeOrigin(call), launches.takeOrigin(call)],
+        { concurrency: "unbounded" }
+      );
+
+      assert.deepEqual(
+        taken.filter((origin) => origin !== undefined),
+        [seal]
+      );
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
+    })
+  ));
+
+test("stored Dispatch preserves optional time decoding and encoded key order", () => {
+  const decode = Schema.decodeUnknownSync(Dispatch);
+  const encode = Schema.encodeSync(Dispatch);
+
+  const stored = {
+    agent: "directorate_auditor",
+    call: "call",
+    prompt: "question: q",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    status: "failed",
+  };
+
+  assert.equal(JSON.stringify(encode(decode(stored))), JSON.stringify(stored));
+
+  const absent = decode({ ...stored, endedAt: undefined });
+  assert.equal(absent.endedAt, undefined);
+  assert.equal(JSON.stringify(encode(absent)), JSON.stringify(stored));
+  assert.throws(() => decode({ ...stored, endedAt: null }));
+
+  const ended = decode({ ...stored, endedAt: "2026-01-01T01:00:00+01:00" });
+  assert.equal(
+    JSON.stringify(encode(ended)),
+    '{"agent":"directorate_auditor","call":"call","endedAt":"2026-01-01T00:00:00.000Z","prompt":"question: q","startedAt":"2026-01-01T00:00:00.000Z","status":"failed"}'
+  );
+});
 
 /** The Liaison's subagent call `id`, as the subagent tool's execute.before sees it. */
 const subagentCall = (id: string) => ({

@@ -21,15 +21,13 @@ import {
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
-import { HostEvent, Sessions } from "../../seal/seal.ts";
+import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import type { Launches } from "./launch.ts";
 import {
   claimed,
-  Completed,
   enqueued,
-  Failed,
   finished,
   followUpPrompt,
   followUpRecovered,
@@ -40,7 +38,7 @@ import {
   perSession,
   update,
 } from "./lifecycle.ts";
-import type { EndMarker } from "./lifecycle.ts";
+import type { EndMarker, TerminalStatus } from "./lifecycle.ts";
 
 /** A promoted follow-up belongs to the first terminal marker after that exact input. */
 const recoverFollowUps = (
@@ -123,21 +121,25 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         : [];
 
       // The session's last outcome is not proof of how an exact follow-up ended.
-      yield* sessions.mutate(seal.id, HostEvent.make({}), ({ seal: s }) => {
-        const followed = recoverFollowUps(s, session, messages);
+      yield* sessions.mutate(
+        seal.id,
+        BackgroundWrite.make({}),
+        ({ seal: s }) => {
+          const followed = recoverFollowUps(s, session, messages);
 
-        return Effect.succeed({
-          out: undefined,
-          seal:
-            finished(
-              followed ?? s,
-              session,
-              completed ? Completed : Failed,
-              endedAt,
-              "record"
-            ) ?? followed,
-        });
-      });
+          return Effect.succeed({
+            out: undefined,
+            seal:
+              finished(
+                followed ?? s,
+                session,
+                completed ? "completed" : "failed",
+                endedAt,
+                "record"
+              ) ?? followed,
+          });
+        }
+      );
     }
   }
 );
@@ -213,7 +215,7 @@ export const consumeSessionEvents = Effect.fnUntraced(
 
       // Linked once the seal saved the claim, or if it already held the child.
       const linked = yield* sessions
-        .mutate(seal.id, HostEvent.make({}), ({ seal: s }) => {
+        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
           const next = claimed(s, sessionID, agent, title);
 
           return Effect.succeed({
@@ -245,7 +247,7 @@ export const consumeSessionEvents = Effect.fnUntraced(
       }
 
       yield* sessions
-        .mutate(id, HostEvent.make({}), ({ seal }) =>
+        .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
           Effect.succeed({ out: undefined, seal: change(seal) })
         )
         .pipe(ignore(`could not update ${sessionID} in ${id}`, "Warn"));
@@ -254,7 +256,7 @@ export const consumeSessionEvents = Effect.fnUntraced(
     /** A session's execution ended as `ending`: settle its runs. The user stopping the Liaison itself halts the review. */
     const ended = (
       event: SessionEvent,
-      ending: typeof Completed | typeof Failed,
+      ending: TerminalStatus,
       marker: EndMarker,
       stopped: boolean
     ) => {
@@ -285,15 +287,20 @@ export const consumeSessionEvents = Effect.fnUntraced(
             : Effect.void,
         "session.deleted": () => Effect.void,
         "session.execution.failed": (event) =>
-          ended(event, Failed, "execution", false),
+          ended(event, "failed", "execution", false),
         "session.execution.interrupted": (event) =>
           // OpenCode restores suspended executions and jobs after shutdown.
           isShutdown(event.data.reason)
             ? Effect.void
-            : ended(event, Failed, "execution", isUserStop(event.data.reason)),
+            : ended(
+                event,
+                "failed",
+                "execution",
+                isUserStop(event.data.reason)
+              ),
         "session.execution.succeeded": (event) =>
-          ended(event, Completed, "execution", false),
-        "session.idle": (event) => ended(event, Completed, "idle", false),
+          ended(event, "completed", "execution", false),
+        "session.idle": (event) => ended(event, "completed", "idle", false),
         "session.inbox.cancelled": ({
           created,
           data: { inboxID, sessionID },

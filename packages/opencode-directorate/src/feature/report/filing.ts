@@ -9,7 +9,7 @@ import { Records, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
-  AutoReport,
+  BackgroundWrite,
   changesSinceSeal,
   currentFingerprint,
   FreshnessUnchecked,
@@ -147,30 +147,33 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
     reason: string,
     abandonedBy?: SessionId
   ) {
-    const saved = yield* sessions.mutate(id, AutoReport.make({}), (review) =>
-      Effect.gen(function* fileUnattended() {
-        const { seal } = review;
+    const saved = yield* sessions.mutate(
+      id,
+      BackgroundWrite.make({}),
+      (review) =>
+        Effect.gen(function* fileUnattended() {
+          const { seal } = review;
 
-        if (abandonedBy && seal.ownerSession !== abandonedBy) {
-          return yield* new AbandonRefused({ seal: id });
-        }
+          if (abandonedBy && seal.ownerSession !== abandonedBy) {
+            return yield* new AbandonRefused({ seal: id });
+          }
 
-        if (
-          !abandonedBy &&
-          (yield* Clock.currentTimeMillis) <
-            DateTime.toEpochMillis(seal.deadline) + GRACE_MS
-        ) {
-          return { out: undefined };
-        }
+          if (
+            !abandonedBy &&
+            (yield* Clock.currentTimeMillis) <
+              DateTime.toEpochMillis(seal.deadline) + GRACE_MS
+          ) {
+            return { out: undefined };
+          }
 
-        const directive = yield* finalize(
-          abandonedBy ? abandoned(seal) : seal,
-          yield* review.ledger,
-          { auto: true, extraReasons: [reason] }
-        );
+          const directive = yield* finalize(
+            abandonedBy ? abandoned(seal) : seal,
+            yield* review.ledger,
+            { auto: true, extraReasons: [reason] }
+          );
 
-        return { out: directive, report: directive.md, seal: directive.seal };
-      })
+          return { out: directive, report: directive.md, seal: directive.seal };
+        })
     );
 
     if (!saved) {

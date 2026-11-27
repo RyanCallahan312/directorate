@@ -1,7 +1,7 @@
 // Dispatches: the Directorate Auditor, Seat, and Compliance runs a review sends out, stored in seal.json's children, as a
 // region of the review's state chart: launching → running → completed | failed, and a completed run that works again is
 // running again. Each transition returns the new seal, or undefined if nothing changed, so callers write only changes.
-import { DateTime, Match, Schema, SchemaGetter } from "effect";
+import { DateTime, Schema } from "effect";
 
 import {
   CallIdSchema,
@@ -29,68 +29,6 @@ const FollowUpSchema = Schema.Struct({
   inbox: opt(MessageIdSchema),
 });
 
-/**
- * What every run carries in every state, so a stored run round-trips whatever state it is in: a run that never linked its
- * session can still complete, and a follow-up keeps its inbox record.
- */
-const dispatchFields = {
-  /** The agent it runs: an Auditor, Seat, or Compliance. */
-  agent: DispatchableIdSchema,
-  call: CallIdSchema,
-  /** The human-readable part of the OpenCode child session's title. */
-  description: opt(Schema.String),
-  /** When it ended: every transition to completed or failed sets it, and none to launching or running keeps it. */
-  endedAt: opt(Schema.DateTimeUtc),
-  /** A follow-up to an existing child session: a new run of it, or joined to its running one. */
-  followUp: opt(FollowUpSchema),
-  /** The model the launch named, which for a Directorate Seat is its seat. */
-  model: opt(Schema.String),
-  prompt: Schema.String,
-  session: opt(SessionIdSchema),
-  startedAt: Schema.DateTimeUtc,
-};
-
-const DispatchFieldsSchema = Schema.Struct(dispatchFields);
-
-type DispatchFields = typeof DispatchFieldsSchema.Type;
-
-/** Registered by the subagent tool's hook, before OpenCode creates its session (a follow-up already has one). */
-export class Launching extends Schema.TaggedClass<
-  Launching,
-  { readonly brand: unique symbol }
->()("Launching", dispatchFields) {}
-
-/** Its session is working: linked at session.created, or a delivered follow-up, or a completed run working again. */
-export class Running extends Schema.TaggedClass<
-  Running,
-  { readonly brand: unique symbol }
->()("Running", dispatchFields) {}
-
-export class Completed extends Schema.TaggedClass<
-  Completed,
-  { readonly brand: unique symbol }
->()("Completed", dispatchFields) {}
-
-export class Failed extends Schema.TaggedClass<
-  Failed,
-  { readonly brand: unique symbol }
->()("Failed", dispatchFields) {}
-
-/** One run the Liaison sends out in this review. */
-export const DispatchSchema = Schema.Union([
-  Launching,
-  Running,
-  Completed,
-  Failed,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type Dispatch = typeof DispatchSchema.Type;
-
-export const isOutstanding = DispatchSchema.isAnyOf(["Launching", "Running"]);
-export const isLaunching = DispatchSchema.isAnyOf(["Launching"]);
-const isCompleted = DispatchSchema.isAnyOf(["Completed"]);
-export const isFailed = DispatchSchema.isAnyOf(["Failed"]);
-
 /** A dispatch's state, as seal.json names it. */
 const DispatchStatusSchema = Schema.Literals([
   "launching",
@@ -99,12 +37,57 @@ const DispatchStatusSchema = Schema.Literals([
   "failed",
 ]);
 
-type DispatchStatus = typeof DispatchStatusSchema.Type;
+const TerminalStatusSchema = DispatchStatusSchema.pick(["completed", "failed"]);
+
+export type TerminalStatus = typeof TerminalStatusSchema.Type;
+
+type ReturnStatus = Exclude<typeof DispatchStatusSchema.Type, "launching">;
+
+/**
+ * One run the Liaison sends out in this review, stored in seal.json's children. Every status round-trips the same fields:
+ * a run that never linked its session can still complete, and a follow-up keeps its inbox record.
+ */
+export class Dispatch extends Schema.Class<
+  Dispatch,
+  { readonly brand: unique symbol }
+>("directorate/Dispatch")({
+  /** The agent it runs: an Auditor, Seat, or Compliance. */
+  agent: DispatchableIdSchema,
+  call: CallIdSchema,
+  /** The human-readable part of the OpenCode child session's title. */
+  description: opt(Schema.String),
+  /** When it ended: every transition to completed or failed sets it, and none to launching or running keeps it. */
+  endedAt: opt(Time),
+  /** A follow-up to an existing child session: a new run of it, or joined to its running one. */
+  followUp: opt(FollowUpSchema),
+  /** The model the launch named, which for a Directorate Seat is its seat. */
+  model: opt(Schema.String),
+  prompt: Schema.String,
+  session: opt(SessionIdSchema),
+  startedAt: Time,
+  status: DispatchStatusSchema,
+}) {}
+
+const isLaunchingStatus = Schema.is(DispatchStatusSchema.pick(["launching"]));
+const isRunningStatus = Schema.is(DispatchStatusSchema.pick(["running"]));
+const isCompletedStatus = Schema.is(DispatchStatusSchema.pick(["completed"]));
+const isFailedStatus = Schema.is(DispatchStatusSchema.pick(["failed"]));
+
+const isOutstandingStatus = Schema.is(
+  DispatchStatusSchema.pick(["launching", "running"])
+);
+
+const isTerminalStatus = Schema.is(TerminalStatusSchema);
+
+export const isOutstanding = (c: Dispatch) => isOutstandingStatus(c.status);
+export const isLaunching = (c: Dispatch) => isLaunchingStatus(c.status);
+const isCompleted = (c: Dispatch) => isCompletedStatus(c.status);
+export const isFailed = (c: Dispatch) => isFailedStatus(c.status);
 
 /** How a run ended: its final state, as seal.json names it, and when. */
 const RunEndSchema = Schema.Struct({
   endedAt: Schema.DateTimeUtc,
-  status: DispatchStatusSchema.pick(["completed", "failed"]),
+  status: TerminalStatusSchema,
 });
 
 type RunEnd = typeof RunEndSchema.Type;
@@ -125,65 +108,6 @@ const settlesDelivered = Schema.is(
 
 /** An end read from the host's record after a reload. */
 const isRecordEnd = Schema.is(EndMarkerSchema.pick(["record"]));
-
-/**
- * A dispatch in seal.json's children: every run field, with its times stored as Time, and its state as a `status` field,
- * not a tag. The overrides keep each field's place in the stored key order.
- */
-const StoredDispatch = Schema.Struct({
-  ...dispatchFields,
-  endedAt: opt(Time),
-  startedAt: Time,
-  status: DispatchStatusSchema,
-});
-
-/** The state class a dispatch is in. */
-const stateOf = (d: Dispatch) =>
-  DispatchSchema.match(d, {
-    Completed: () => Completed,
-    Failed: () => Failed,
-    Launching: () => Launching,
-    Running: () => Running,
-  });
-
-/** A dispatch's state as seal.json and readers name it. */
-export const statusOf = (d: Dispatch) =>
-  DispatchSchema.match(d, {
-    Completed: () => "completed" as const,
-    Failed: () => "failed" as const,
-    Launching: () => "launching" as const,
-    Running: () => "running" as const,
-  });
-
-const stateFor = (status: DispatchStatus) =>
-  Match.value(status).pipe(
-    Match.when("launching", () => Launching),
-    Match.when("running", () => Running),
-    Match.when("completed", () => Completed),
-    Match.when("failed", () => Failed),
-    Match.exhaustive
-  );
-
-/** A dispatch's fields without its state: what carries over when it changes state. */
-const fieldsOf = (d: Dispatch) => DispatchFieldsSchema.make(d);
-
-/** The same state with some fields changed. */
-const rebuilt = (d: Dispatch, change: Partial<DispatchFields>) =>
-  new (stateOf(d))({ ...fieldsOf(d), ...change });
-
-/** A dispatch as seal.json stores it. */
-export const DispatchFromStored = StoredDispatch.pipe(
-  Schema.decodeTo(Schema.toType(DispatchSchema), {
-    decode: SchemaGetter.transform(
-      (stored) =>
-        new (stateFor(stored.status))(DispatchFieldsSchema.make(stored))
-    ),
-    encode: SchemaGetter.transform((d) => ({
-      ...fieldsOf(d),
-      status: statusOf(d),
-    })),
-  })
-);
 
 export const outstandingDispatches = (seal: Seal) =>
   seal.children.filter(isOutstanding);
@@ -243,7 +167,7 @@ const seatStatus = (
     return "partial";
   }
 
-  return latest ? statusOf(latest) : "not launched";
+  return latest?.status ?? "not launched";
 };
 
 /**
@@ -370,8 +294,10 @@ export const update = (seal: Seal, step: (c: Dispatch) => Dispatch) => {
 };
 
 /** The Liaison launched an Auditor, Seat, or Compliance run. */
-export const launched = (seal: Seal, launch: Launching) =>
-  seal.withDispatches([...seal.children, launch]);
+export const launched = (seal: Seal, launch: Dispatch) =>
+  isLaunching(launch)
+    ? seal.withDispatches([...seal.children, launch])
+    : undefined;
 
 /** A launch the subagent tool rejected before it ran: there is no child, and no failure to report. */
 export const withdrawn = (seal: Seal, launch: Dispatch) =>
@@ -403,7 +329,7 @@ export const claimed = (
   return (
     claim &&
     update(seal, (c) =>
-      c === claim ? new Running({ ...fieldsOf(c), session }) : c
+      c === claim ? new Dispatch({ ...c, session, status: "running" }) : c
     )
   );
 };
@@ -432,7 +358,7 @@ export const enqueued = (
     c.followUp &&
     !c.followUp.inbox &&
     followUpPrompt(c) === text
-      ? rebuilt(c, { followUp: { inbox } })
+      ? new Dispatch({ ...c, followUp: { inbox } })
       : c
   );
 
@@ -454,8 +380,12 @@ export const inboxSettled = (
     }
 
     return delivered
-      ? new Running({ ...fieldsOf(c), followUp: { delivered: true, inbox } })
-      : new Failed({ ...fieldsOf(c), endedAt: at });
+      ? new Dispatch({
+          ...c,
+          followUp: { delivered: true, inbox },
+          status: "running",
+        })
+      : new Dispatch({ ...c, endedAt: at, status: "failed" });
   });
 
 /**
@@ -466,19 +396,19 @@ export const followUpRecovered = (
   c: Dispatch,
   inbox: MessageId,
   ended?: RunEnd
-) => {
-  const fields = { ...fieldsOf(c), followUp: { delivered: true, inbox } };
-
-  return ended
-    ? new (stateFor(ended.status))({ ...fields, endedAt: ended.endedAt })
-    : new Running(fields);
-};
+) =>
+  new Dispatch({
+    ...c,
+    followUp: { delivered: true, inbox },
+    status: "running",
+    ...ended,
+  });
 
 /** An execution can drain several delivered prompts, but never settles one still in the inbox. */
 export const finished = (
   seal: Seal,
   session: SessionId,
-  ending: typeof Completed | typeof Failed,
+  ending: TerminalStatus,
   endedAt: DateTime.Utc,
   marker: EndMarker
 ) => {
@@ -498,11 +428,11 @@ export const finished = (
     (!isRecordEnd(marker) || !c.followUp) &&
     (isOutstanding(c) ||
       (!isRecordEnd(marker) &&
-        ending === Failed &&
+        isFailedStatus(ending) &&
         c === latestRun &&
         !c.followUp &&
         isCompleted(c)))
-      ? new ending({ ...fieldsOf(c), endedAt })
+      ? new Dispatch({ ...c, endedAt, status: ending })
       : c
   );
 };
@@ -513,7 +443,7 @@ export const resumed = (seal: Seal, session: SessionId) => {
 
   return update(seal, (c) =>
     c === run && isCompleted(c)
-      ? new Running({ ...fieldsOf(c), endedAt: undefined })
+      ? new Dispatch({ ...c, endedAt: undefined, status: "running" })
       : c
   );
 };
@@ -526,7 +456,7 @@ export const returned = (
   seal: Seal,
   call: CallId,
   session: SessionId | undefined,
-  outcome: typeof Running | typeof Completed | typeof Failed,
+  outcome: ReturnStatus,
   endedAt: DateTime.Utc
 ) =>
   update(seal, (c) => {
@@ -536,19 +466,19 @@ export const returned = (
 
     const linked = session ?? c.session;
     const sameSession = linked === c.session;
-    const settled = sameSession && (isFailed(c) || isCompleted(c));
-    const state = outcome === Failed || !settled ? outcome : stateOf(c);
+    const settled = sameSession && isTerminalStatus(c.status);
+    const status = isFailedStatus(outcome) || !settled ? outcome : c.status;
 
-    if (sameSession && stateOf(c) === state) {
+    if (sameSession && c.status === status) {
       return c;
     }
 
-    return new state({
-      ...fieldsOf(c),
-      endedAt:
-        state === Running
-          ? undefined
-          : ((sameSession ? c.endedAt : undefined) ?? endedAt),
+    return new Dispatch({
+      ...c,
+      endedAt: isRunningStatus(status)
+        ? undefined
+        : ((sameSession ? c.endedAt : undefined) ?? endedAt),
       session: linked,
+      status,
     });
   });

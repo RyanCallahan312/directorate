@@ -7,7 +7,7 @@ Rules for everything under `packages/opencode-directorate/src/`. Read the root `
 Every domain concept starts as an Effect Schema: values, identifiers, enums, states, events, errors, and tool inputs.
 
 - **Named domain concepts**: branded `Schema.Class<Self, { readonly brand: unique symbol }>("directorate/Name")(...)`. Pass a `.check(Schema.makeFilter(...))` struct for cross-field invariants.
-- **Variants & state machines**: branded `Schema.TaggedClass` members combined with `Schema.Union([...]).pipe(Schema.toTaggedUnion("_tag"))` (or `Schema.TaggedUnion` for plain records).
+- **Variants with different fields**: branded `Schema.TaggedClass` members combined with `Schema.Union([...]).pipe(Schema.toTaggedUnion("_tag"))` (or `Schema.TaggedUnion` for plain records). If every state carries the same fields, use one branded class with a `Schema.Literals` status.
 - **Expected failures**: branded `Schema.TaggedError<Self, { readonly brand: unique symbol }>()("Tag", fields)`.
 - **Closed name sets & total tables**: `Schema.Literals([...])` and `Schema.Record(KeySchema, ValueSchema)` constructed via `.make(...)` so missing keys fail at compile time and module load.
 - **Anonymous shapes & tool inputs**: `Schema.Struct({ ... })`.
@@ -21,7 +21,7 @@ Why branding and re-construction matter: nominal brands block plain objects from
 - **Names are never compared raw.** A name is a member of a literal schema, a host union's discriminant, or a marker we invented. Never compare one with `===` or `!==`, `switch`/`case`, or `[...].includes(...)`. Ask its owner instead:
   - a **predicate**: `export const isLocked = Schema.is(PhaseSchema.pick(["locked"]))` (`workflow/review/window.ts`);
   - a **getter or method** on the owning class, built on a predicate: `ToolCall.ownerOnly` (`seal/sessions.ts`), `Seal.pinsCommit`;
-  - exhaustive **`Match`** for multi-way branching: `stateFor` in `feature/dispatch/lifecycle.ts` (`Match.value(status).pipe(Match.when("launching", () => Launching), ..., Match.exhaustive)`);
+  - exhaustive **`Match`** for multi-way branching: `menuAction` in `feature/settings/configure-flow.ts`;
   - a total **`Schema.Record(...).make`** for per-name data: `SCOPE_TITLES` in `feature/settings/configure-flow.ts`.
 - **Host unions** branch with `Match` on the discriminant (`idleAt`: `Match.when({ state: "idle" }, ...)`) or a named predicate (`isUserInput`: `Schema.is(Schema.Struct({ type: Schema.Literal("user") }))`). Predicates over host records that several slices use live in `platform/host-record.ts`.
 - **Where predicates live**: beside the schema that owns the name. Reuse the owner's predicate; never define a second one elsewhere. Build each once at module level, never inside a loop, a function body, or a getter.
@@ -36,7 +36,7 @@ A hand-written data type means a schema is missing.
 
 - **Classes** (`Schema.Class`, `Schema.TaggedClass`, `Schema.TaggedError`) are both the schema and the type — no `Schema` suffix and no separate `type` alias.
 - **Non-class schemas** (`Schema.Literals`, `Schema.Union`, `Schema.Struct`) use a `Schema` suffix with a derived alias (`export type Phase = typeof PhaseSchema.Type`), because lint enforces `no-redeclare`. Omit the alias when nothing would use it.
-- **Stored field groups and stored codecs** are the exception: they are named for the stored shape and take no `Schema` suffix (`Containment`, `Custody`, `StoredWindow`, `Protocol`, `StoredDispatch`, `StoredShipState`).
+- **Stored field groups and stored codecs** are the exception: they are named for the stored shape and take no `Schema` suffix (`Containment`, `Custody`, `StoredWindow`, `Protocol`).
 - Annotate function parameters with the class or derived type (`Agent`, `Window`, `Phase`); let locals, return types, and generators infer. Do not narrow locals with annotations (`const phase: Phase = ...`) or type assertions (`as T`, `!`, `any`). `as const` and `satisfies` are fine, though prefer `PhaseSchema.literals` over separate `as const` arrays.
 - **Argument objects** are a named `Schema.Struct` or derived from one: `createSeal`'s `input` is `typeof SealRequestSchema.Type`, and `Dialogs.prompt` takes `typeof PromptDialogSchema.Type`. With at most three simple parameters, pass them positionally instead.
 - **Generic types** let a schema own every non-generic field and add only the generic slot: `DialogChoice<V>` is `ChoiceLabelSchema`'s type plus `{ readonly value: V }`, and the door's `Revision<A>` is `RevisedSchema`'s or `FiledSchema`'s type plus `{ readonly out: A }`.
@@ -156,95 +156,11 @@ export const budgetLine = Effect.fnUntraced(function* budgetLine(
 
 ### Example B: Stateful Transitions (dispatches and the ship loop)
 
-Derive values when time is the source of truth (`Window.phaseAt`). For genuinely stateful records, model the states as branded `Schema.TaggedClass` members of one tagged union, and keep I/O in the surrounding service. `Dispatch` (`feature/dispatch/lifecycle.ts`) and ship state (`workflow/ship/state.ts`) follow the same pattern:
+Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outside transitions, and choose the state representation by what the data needs:
 
-- **States share the stored field set.** A round trip must be lossless whatever state a record is in, so every state carries every field. What a state actually sets is up to the transitions into it.
-- **The union decodes from the stored shape.** The record stores its state as a `status` field, not a `_tag`; `Schema.decodeTo` maps the stored struct to the union and back.
-- **Changes are named transitions** that build the next state through its class, branching with exhaustive `match`.
-- **A transition that does not apply returns no change.** Dispatch transitions return `undefined`, so callers write only real changes; ship transitions rebuild the same state. Neither raises an invalid-transition error.
-
-Abridged from `feature/dispatch/lifecycle.ts`:
-
-```ts
-/** What every run carries in every state. */
-const dispatchFields = {
-  agent: DispatchableIdSchema, // an Auditor, Seat, or Compliance
-  call: CallIdSchema,
-  endedAt: opt(Schema.DateTimeUtc),
-  prompt: Schema.String,
-  session: opt(SessionIdSchema),
-  startedAt: Schema.DateTimeUtc,
-  // …
-};
-
-export class Running extends Schema.TaggedClass<
-  Running,
-  { readonly brand: unique symbol }
->()("Running", dispatchFields) {}
-
-export class Completed extends Schema.TaggedClass<
-  Completed,
-  { readonly brand: unique symbol }
->()("Completed", dispatchFields) {}
-
-// … Launching and Failed alike.
-
-export const DispatchSchema = Schema.Union([
-  Launching,
-  Running,
-  Completed,
-  Failed,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type Dispatch = typeof DispatchSchema.Type;
-
-export const statusOf = (d: Dispatch) =>
-  DispatchSchema.match(d, {
-    Completed: () => "completed" as const,
-    Failed: () => "failed" as const,
-    Launching: () => "launching" as const,
-    Running: () => "running" as const,
-  });
-
-/** A dispatch in seal.json's children: its state is a `status` field, not a tag. */
-const StoredDispatch = Schema.Struct({
-  // … the same fields, with endedAt and startedAt as Time …
-  status: DispatchStatusSchema,
-});
-
-export const DispatchFromStored = StoredDispatch.pipe(
-  Schema.decodeTo(Schema.toType(DispatchSchema), {
-    decode: SchemaGetter.transform(
-      (stored) =>
-        new (stateFor(stored.status))(DispatchFieldsSchema.make(stored))
-    ),
-    encode: SchemaGetter.transform((d) => ({
-      ...fieldsOf(d),
-      status: statusOf(d),
-    })),
-  })
-);
-
-/** The new seal, or undefined when no run changed. */
-export const update = (seal: Seal, step: (c: Dispatch) => Dispatch) => {
-  const children = seal.children.map(step);
-
-  return children.some((c, i) => c !== seal.children[i])
-    ? seal.withDispatches(children)
-    : undefined;
-};
-
-/** A completed run doing more work without a new launch is running again. */
-export const resumed = (seal: Seal, session: SessionId) => {
-  const run = latest(seal, session);
-
-  return update(seal, (c) =>
-    c === run && isCompleted(c)
-      ? new Running({ ...fieldsOf(c), endedAt: undefined })
-      : c
-  );
-};
-```
+- `Dispatch` (`feature/dispatch/lifecycle.ts`) and `ShipState` (`workflow/ship/state.ts`) each carry one field set and store their `status` directly. There is no second tag to translate.
+- Ship's steps have different fields. They stay a tagged union in memory; `StepFromStored` decodes the existing text format.
+- Use named transitions that check their guards and rebuild through the owning class. A dispatch that cannot transition leaves the seal unchanged; an inapplicable Ship transition leaves its status and fields unchanged.
 
 - **Identifiers are branded schemas, converted once at the boundary**: seal, session, message, tool-call, ship, and ledger entry ids are `SealIdSchema`, `SessionIdSchema`, `MessageIdSchema`, `CallIdSchema`, `ShipIdSchema`, and `EntryIdSchema`, in stored fields and parameters alike, so swapping two ids fails to compile. A string becomes one only where it enters (a tool input through `sealIdOf`, `asShipId`, or `asEntryId`, hook metadata or a storage key through `asSessionId`); the host's own records already carry the mirrored types.
 - **Resolve names once**: decode agent names at the host boundary into an `Actor` (platform's `actor`), resolve them with `agentNamed` or `dispatchableNamed` (both through `agentOf`) or `Actor.role`, and pass `Agent` inward. Reject unknown names wherever authority or permissions are checked; allow a display fallback (e.g., Liaison copy) only at the presentation boundary.

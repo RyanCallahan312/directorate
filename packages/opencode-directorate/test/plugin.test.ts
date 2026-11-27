@@ -46,7 +46,7 @@ import { Yaml, Zip } from "effect/encoding";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import { Completed, statusOf } from "../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LensSchema } from "../src/feature/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Worktree } from "../src/platform/worktree.ts";
@@ -1741,16 +1741,18 @@ test("directorate_export archives every generation and available session trace f
       Seal.make({
         ...s,
         children: [
-          new Completed({ ...run, session: child }),
-          new Completed({
+          new Dispatch({ ...run, session: child, status: "completed" }),
+          new Dispatch({
             ...run,
             call: CallIdSchema.make("call-2"),
             session: child,
+            status: "completed",
           }),
-          new Completed({
+          new Dispatch({
             ...run,
             call: CallIdSchema.make("call-3"),
             session: absent,
+            status: "completed",
           }),
         ],
         reportedAt: s.createdAt,
@@ -3870,7 +3872,7 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
 
   assert.deepEqual(
     [
-      statusOf(present(sealJson(seal).children[0])),
+      present(sealJson(seal).children[0]).status,
       present(sealJson(seal).children[0]).session,
     ],
     ["running", S("child1")],
@@ -5233,7 +5235,7 @@ test("child events: early completion is reconciled; failure overrides idle", asy
 
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await fin1();
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "completed");
+  assert.equal(present(sealJson(seal).children[0]).status, "completed");
 
   const fin2 = await launch(
     "c2",
@@ -5249,7 +5251,7 @@ test("child events: early completion is reconciled; failure overrides idle", asy
     type: "session.execution.failed",
   });
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
-  assert.equal(statusOf(present(sealJson(seal).children[1])), "failed");
+  assert.equal(present(sealJson(seal).children[1]).status, "failed");
   const contentResult29 = await call("directorate_report", { seal });
   assert.match(
     contentResult29.content,
@@ -5334,7 +5336,7 @@ test("directorate_note answered: a failed run that is not an Auditor's has no qu
     data: { error: { message: "execution failed" }, sessionID: S("r") },
     type: "session.execution.failed",
   });
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "failed");
+  assert.equal(present(sealJson(seal).children[0]).status, "failed");
 
   await assert.rejects(
     call("directorate_note", { kind: "answered", seal, text: "q4" }),
@@ -5528,7 +5530,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   );
 
   const runs = () =>
-    sealJson(seal).children.map((k) => [k.call, k.session, statusOf(k)]);
+    sealJson(seal).children.map((k) => [k.call, k.session, k.status]);
 
   await launch(
     "c1",
@@ -5699,12 +5701,12 @@ test("a queued terminal event from a background run cannot finish an undelivered
 
   await next.enqueue();
   await bus.emit({ ...oldEvent, type: "session.execution.succeeded" });
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "completed");
+  assert.equal(present(sealJson(seal).children[0]).status, "completed");
   await next.returned();
-  assert.equal(statusOf(present(sealJson(seal).children[1])), "running");
+  assert.equal(present(sealJson(seal).children[1]).status, "running");
   await next.deliver();
   await bus.emit({ data: { sessionID }, type: "session.execution.succeeded" });
-  assert.equal(statusOf(present(sealJson(seal).children[1])), "completed");
+  assert.equal(present(sealJson(seal).children[1]).status, "completed");
 });
 
 test("directorate_wait: a budget that locks while it waits says to report, not to wait again", () =>
@@ -5969,7 +5971,7 @@ test("child events: a failure reported by the subagent tool beats an earlier idl
 
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await fin();
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "failed");
+  assert.equal(present(sealJson(seal).children[0]).status, "failed");
 });
 
 test("parallel launches with the same description link even when the second launch creates and returns first", async () => {
@@ -6032,7 +6034,7 @@ test("parallel launches with the same description link even when the second laun
   await returned("c2", "b");
   await create("a", titleA);
   assert.deepEqual(
-    sealJson(seal).children.map((c) => [c.call, c.session, statusOf(c)]),
+    sealJson(seal).children.map((c) => [c.call, c.session, c.status]),
     [
       ["c1", S("a"), "running"],
       ["c2", S("b"), "running"],
@@ -6042,10 +6044,10 @@ test("parallel launches with the same description link even when the second laun
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await returned("c1", "a");
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
-  assert.deepEqual(sealJson(seal).children.map(statusOf), [
-    "completed",
-    "completed",
-  ]);
+  assert.deepEqual(
+    sealJson(seal).children.map((c) => c.status),
+    ["completed", "completed"]
+  );
 });
 
 test("after a plugin reload, a child's events reach its review through the parent session's record", async () => {
@@ -6065,7 +6067,7 @@ test("after a plugin reload, a child's events reach its review through the paren
     data: { error: { message: "execution failed" }, sessionID: h2.S("a") },
     type: "session.execution.failed",
   });
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "failed");
+  assert.equal(present(sealJson(seal).children[0]).status, "failed");
 });
 
 test("a child still reports completion after a Liaison takeover and plugin reload", async () => {
@@ -6094,7 +6096,7 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     "next"
   );
   assert.equal(entries.get(first.S("lead"))?.has("directorate-seal"), false);
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "running");
+  assert.equal(present(sealJson(seal).children[0]).status, "running");
   await runPromise(Scope.close(first.scope, Exit.void));
 
   const reloaded = await harness(dir, "takeover");
@@ -6102,7 +6104,7 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     data: { sessionID: first.S("a") },
     type: "session.execution.succeeded",
   });
-  assert.equal(statusOf(present(sealJson(seal).children[0])), "completed");
+  assert.equal(present(sealJson(seal).children[0]).status, "completed");
 });
 
 test("a launch the Directive was filed before it linked is stopped when its child appears", async () => {
@@ -6230,7 +6232,7 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
       sessionID: S("lead"),
       tool: "subagent",
     });
-    assert.equal(statusOf(present(sealJson(seal).children[0])), "launching");
+    assert.equal(present(sealJson(seal).children[0]).status, "launching");
     await present(hooks["tool.execute.after"])({
       error: { message: "Subagent denied: directorate_auditor" },
       id: "denied",
@@ -7230,7 +7232,7 @@ test(
           (run) => run.session === h.S(child)
         );
 
-        return found && statusOf(found);
+        return found?.status;
       };
 
       assert.equal(status("finished"), "running");
@@ -7292,7 +7294,7 @@ test(
       const reloaded = await load(dir, "review-child-follow-up");
       await sweep();
       assert.notEqual(
-        statusOf(run()),
+        run().status,
         "completed",
         "the earlier success does not settle queued input"
       );
@@ -7303,7 +7305,7 @@ test(
       reloaded.projectOutcome("failed", "child");
       await sweep();
       assert.equal(run().followUp?.delivered, true);
-      assert.equal(statusOf(run()), "completed");
+      assert.equal(run().status, "completed");
     })
 );
 

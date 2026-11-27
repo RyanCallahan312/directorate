@@ -1,0 +1,54 @@
+stateDiagram-v2
+    %% Title: Ship prompt and turn attribution
+    %% See: Ship saves exact prompt intent first; OpenCode admits it to the inbox separately from promoting it into history, and a model request can render the plan before Directorate receives the delivery callback.
+    %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID. OpenCode owns the inbox queue, promoted message, and turn outcome.
+    %% Rule: Advance at most once per attributable success; do not resend an input whose admission is uncertain.
+    %% Question: If the delivery event is missed but the primary context renders the plan, can the current-boot ship stay Waiting after a successful turn?
+    %% Source: workflow/ship/runner.ts#L305-L402 workflow/ship/runner.ts#L483-L573 workflow/ship/runner.ts#L673-L813 workflow/ship/runner.ts#L1081-L1186 workflow/ship/evidence.ts#L194-L239
+    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164
+    state "No ship" as Absent
+    state "Manual prompt intent" as Manual
+    state "Automatic marker intent" as Automatic
+    state "Waiting for exact delivery" as Waiting
+    state "Active: delivery recorded" as Active
+    state "Waiting for child work" as Children
+    state "Reassess review evidence" as Decide
+    state "Prior-boot reconciliation" as Recovery
+    state "Paused, input still tracked" as Pending
+    state "Paused, no input pending" as Paused
+    [*] --> Absent
+    Absent --> Manual: valid start / save exact input ID
+    Paused --> Decide: eligible resume / reset allowance
+    Paused --> Manual: valid replacement start
+    Complete --> Manual: valid replacement start
+    Decide --> Manual: manual continuation
+    Decide --> Automatic: automatic continuation with valid origin
+    Manual --> Waiting: host accepts prompt / save acknowledgment
+    Automatic --> Waiting: host accepts inert marker / save acknowledgment
+    Manual --> Paused: typed refusal / clear pending ID
+    Automatic --> Paused: typed refusal / clear pending ID
+    Manual --> Pending: uncertain send / retain pending ID
+    Automatic --> Pending: uncertain send / retain pending ID
+    Waiting --> Waiting: context can render early, host failures are unattributed
+    Waiting --> Active: exact delivery / record origin and delivery time
+    Waiting --> Paused: exact cancellation or checkpoint hides promoted plan
+    Waiting --> Pending: move or user takeover while input may still deliver
+    Active --> Active: render proven plan or ignore stale terminal
+    Active --> Paused: attributable failure, handoff, or unrendered plan
+    Active --> Decide: attributable success / consume input, no children remain
+    Active --> Children: attributable success / consume input, children remain
+    Children --> Decide: notice-woken parent succeeds, no children remain
+    Waiting --> Recovery: prior boot and recovery eligible
+    Active --> Recovery: prior boot and recovery eligible
+    Children --> Recovery: prior boot and recovery eligible
+    Recovery --> Recovery: busy or insufficient proof / defer
+    Recovery --> Pending: admission unprovable / keep exact ID
+    Recovery --> Decide: success proven without blockers / adopt boot
+    Recovery --> Paused: stop or provenance failure
+    Pending --> Paused: exact delivery or cancellation settles pending input
+    Pending --> Absent: forget exact ID / do not cancel host input
+    Waiting --> Absent: forget exact ID / do not cancel host input
+    Active --> Absent: stop with no input pending
+    Paused --> Absent: stop
+    Decide --> Paused: progress policy pauses
+    Decide --> Complete: current review evidence is clean

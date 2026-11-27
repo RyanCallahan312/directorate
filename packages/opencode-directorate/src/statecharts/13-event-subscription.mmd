@@ -1,0 +1,27 @@
+stateDiagram-v2
+    %% Title: Session-event subscription
+    %% See: Ship processes each live event before review Dispatch sees it. In-order delivery on one subscription does not guarantee replay across disconnects.
+    %% Owns: The activation scope owns the background worker. Each subscription attempt owns its own stream buffer and in-flight event.
+    %% Rule: Pull the next event only after both handlers finish the current one, and stop resubscribing once the activation scope closes.
+    %% Question: Which missed events can persisted records reconstruct after a gap, and what happens if one handler hangs indefinitely?
+    %% Source: feature/dispatch/events.ts#L147-L169 feature/dispatch/events.ts#L339-L346 platform/error.ts#L19-L33 index.ts#L80-L87
+    %% Tests: stored/surface.json#L388-L400 plugin.test.ts#L7253-L7310
+    state "Waiting for live events" as Listen
+    state "Ship handles event" as Ship
+    state "Review handles event" as Review
+    state "No subscription for five seconds" as Delay
+    [*] --> Subscribe: activation forks consumer
+    Subscribe --> Listen: first pull acquires live subscription
+    Subscribe --> Delay: acquisition fails / warn
+    Listen --> Ship: next matching event
+    Ship --> Review: Ship returns
+    Review --> Listen: review handler returns
+    Listen --> Delay: clean EOF or stream failure
+    Ship --> Delay: uncaught non-interruption failure
+    Review --> Delay: uncaught non-interruption failure
+    Delay --> Subscribe: retry without replay cursor
+    Subscribe --> Stopped: scope closes
+    Listen --> Stopped: scope closes
+    Ship --> Stopped: scope closes
+    Review --> Stopped: scope closes
+    Delay --> Stopped: scope closes

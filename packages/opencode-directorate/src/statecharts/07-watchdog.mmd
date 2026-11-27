@@ -1,0 +1,27 @@
+stateDiagram-v2
+    %% Title: Watchdog wake and deadline filing
+    %% See: Before deadline plus grace, the watchdog can wake a stalled Liaison. At or after the cutoff, it tries to file, not wake.
+    %% Owns: The watchdog keeps sweep caches and `loadedAt` in memory. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
+    %% Rule: Reuse an unacknowledged wake ID and recheck the current deadline under lock before auto-filing.
+    %% Question: Once a wake is acknowledged, should its absence from visible context keep suppressing another wake even if the item was cancelled or compacted away?
+    %% Source: workflow/review/watchdog.ts#L103-L294 workflow/review/custody.ts#L115-L129 feature/report/filing.ts#L144-L188
+    %% Tests: plugin.test.ts#L7031-L7197 plugin.test.ts#L7312-L7494
+    state "Settle children and probe owner" as Probe
+    state "Exact wake intent saved" as Intent
+    state "Wake admission acknowledged" as Ack
+    state "Check deadline under lock" as Deadline
+    [*] --> Sleep
+    Sleep --> Scan: after 30 seconds / recover ships, then scan seals
+    Scan --> Sleep: sweep ends after skipping out-of-scope or reported records
+    Scan --> Probe: before cutoff, owner process not foreign and live
+    Probe --> Sleep: ineligible, not stalled, or marker differs
+    Probe --> Intent: still eligible under lock / save or reuse ID
+    Intent --> Sleep: send or acknowledgment fails / retain intent
+    Intent --> Ack: host admits same ID or ID already visible
+    Ack --> Sleep: same boot admission or ID not visible / suppress
+    Ack --> Intent: prior-boot ID visible and qualifying owner stalls again
+    Scan --> Deadline: deadline plus grace reached
+    Deadline --> Sleep: already filed, deadline moved, or filing fails
+    Deadline --> Filed: still overdue and open / publish then attempt cleanup
+    Filed --> Sleep: continue scheduled work
+    Sleep --> [*]: activation closes

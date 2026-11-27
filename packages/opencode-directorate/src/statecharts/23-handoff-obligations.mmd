@@ -1,0 +1,23 @@
+stateDiagram-v2
+    %% Title: Auditor and Compliance handoff obligations
+    %% See: An Auditor answer or a Compliance batch decision can clear report gaps without changing any dispatch's recorded status.
+    %% Owns: Dispatch provides attempt order, retry identity, and outcome. The Dossier provides exact answer notes and current entry statuses.
+    %% Rule: An earlier success or an unfinished retry must not hide a later recorded failure.
+    %% Question: Should a Compliance batch count as covered when an entry is a non-open duplicate that is still unresolved in the Dossier?
+    %% Source: feature/dispatch/lifecycle.ts#L220-L286 feature/ledger/tools.ts#L379-L429 feature/ledger/decide.ts#L32-L62 feature/report/directive.ts#L165-L172
+    %% Tests: review.test.ts#L611-L839 plugin.test.ts#L5262-L5345
+    state "Failure still visible" as Visible
+    state "Failure covered" as Covered
+    [*] --> Outstanding: attempt recorded
+    Outstanding --> Completed: qualifying completion
+    Outstanding --> Visible: failure without covering evidence
+    Outstanding --> Covered: failure with covering evidence
+    Outstanding --> [*]: withdraw launch before settlement
+    Visible --> Covered: later same agent, model, and question completes
+    Visible --> Covered: Auditor and exact Liaison answer exists
+    Visible --> Covered: Compliance and every listed ID exists and is non-open
+    Covered --> Visible: cover no longer qualifies / run resumes or entry reopens
+    Visible --> Frozen: file Directive with current gaps
+    Covered --> Frozen: file Directive with current projection
+    Completed --> Outstanding: child resumes same run
+    Completed --> Visible: eligible failure overrides completion without coverage

@@ -19,24 +19,21 @@ import { adapter, Host, isSubagentTool } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { HostEvent, Sessions } from "../../seal/seal.ts";
+import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import {
   dispatchableNamed,
   DispatchableIdSchema,
   Seat as SeatAgent,
 } from "../agents/agent.ts";
 import {
-  Completed,
-  Failed,
+  Dispatch,
   followUpPrompt,
+  isLaunching,
   launchTitle,
   launched,
-  Launching,
-  isLaunching,
   openSeat,
   resumed,
   returned,
-  Running,
   seatName,
   withdrawn,
 } from "./lifecycle.ts";
@@ -82,21 +79,21 @@ const subagentOutcome = (
   text: string
 ) => {
   if (errored) {
-    return Failed;
+    return "failed";
   }
 
   if (reportsCompleted(reported) || /state=\\?"completed/u.test(text)) {
-    return Completed;
+    return "completed";
   }
 
   if (
     /state=\\?"(?:failed|error|interrupted)/u.test(text) ||
     reportsFailed(reported)
   ) {
-    return Failed;
+    return "failed";
   }
 
-  return Running;
+  return "running";
 };
 
 /** The seal and Liaison session a subagent call was launched for. */
@@ -115,14 +112,9 @@ export const launchRegistry = Effect.gen(function* launchRegistry() {
   );
 
   return {
-    /** A subagent call the Liaison of `parent` made for `seal`, open until `settled`. */
+    /** A subagent call the Liaison of `parent` made for `seal`, open until its origin is taken. */
     launch: (call: CallId, seal: SealId, parent: SessionId) =>
       Ref.update(launches, HashMap.set(call, { parent, seal })),
-    /** The seal a subagent call was launched for, if it has not settled. */
-    launchedFor: (call: CallId) =>
-      Ref.get(launches).pipe(
-        Effect.map((m) => Option.getOrUndefined(HashMap.get(m, call))?.seal)
-      ),
     /** Seal ids of the unsettled subagent calls `parent` made. */
     launchesBy: (parent: SessionId) =>
       Ref.get(launches).pipe(
@@ -135,7 +127,12 @@ export const launchRegistry = Effect.gen(function* launchRegistry() {
             )
         )
       ),
-    settled: (call: CallId) => Ref.update(launches, HashMap.remove(call)),
+    /** Remove and return the seal a subagent call was launched for. */
+    takeOrigin: (call: CallId) =>
+      Ref.modify(launches, (m) => [
+        Option.getOrUndefined(HashMap.get(m, call))?.seal,
+        HashMap.remove(m, call),
+      ]),
   };
 });
 
@@ -169,7 +166,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
         }
 
         yield* sessions
-          .mutate(id, HostEvent.make({}), ({ seal: s }) =>
+          .mutate(id, BackgroundWrite.make({}), ({ seal: s }) =>
             Effect.succeed({ out: undefined, seal: resumed(s, ev.sessionID) })
           )
           .pipe(
@@ -196,14 +193,14 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
       // Assign seats under the seal lock so parallel launches take different models. Only a launch the seal saved is
       // registered and sent on.
       const launch = yield* sessions
-        .mutate(seal.id, HostEvent.make({}), ({ seal: s }) => {
+        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
           // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
           const prior = assignment.sessionID
             ? s.children.findLast((c) => c.session === assignment.sessionID)
             : undefined;
 
           if (assignment.sessionID) {
-            const followUp = new Launching({
+            const followUp = new Dispatch({
               agent: assignment.agent,
               call: ev.id,
               description: assignment.description ?? prior?.description,
@@ -212,6 +209,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
               prompt: assignment.prompt ?? "",
               session: assignment.sessionID,
               startedAt,
+              status: "launching",
             });
 
             return Effect.succeed({
@@ -225,7 +223,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
               ? openSeat(s)
               : undefined;
 
-          const fresh = new Launching({
+          const fresh = new Dispatch({
             agent: assignment.agent,
             call: ev.id,
             description: model
@@ -234,6 +232,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
             model: model ?? assignment.model,
             prompt: assignment.prompt ?? "",
             startedAt,
+            status: "launching",
           });
 
           return Effect.succeed({ out: fresh, seal: launched(s, fresh) });
@@ -292,8 +291,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      const launchedFor = yield* launches.launchedFor(ev.id);
-      yield* launches.settled(ev.id);
+      const launchedFor = yield* launches.takeOrigin(ev.id);
       const seal = yield* sessions.active(ev.sessionID);
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.
@@ -309,7 +307,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
 
       // The child session the saved result names, if any.
       const child = yield* sessions
-        .mutate(seal.id, HostEvent.make({}), ({ seal: s }) =>
+        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
           Effect.sync(() => {
             const launch = s.children.find((x) => x.call === ev.id);
 

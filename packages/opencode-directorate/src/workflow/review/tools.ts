@@ -311,7 +311,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   ) {
     const { seal, previousOwner } = yield* sessions.mutate(
       yield* sealIdOf(resume, "door"),
-      Takeover.make({ actor: a }),
+      Takeover.make({}),
       (review) =>
         Effect.gen(function* openContainment() {
           const s = review.seal;

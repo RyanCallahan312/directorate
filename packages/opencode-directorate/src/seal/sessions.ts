@@ -134,11 +134,11 @@ export class ToolCall extends Schema.TaggedClass<
   }
 }
 
-/** The ordered session-event consumer, and runs settled after a reload: a reported seal is left alone, silently. */
-export class HostEvent extends Schema.TaggedClass<
-  HostEvent,
+/** Dispatch updates and unattended filing: a reported seal is left alone, silently. */
+export class BackgroundWrite extends Schema.TaggedClass<
+  BackgroundWrite,
   { readonly brand: unique symbol }
->()("HostEvent", {}) {}
+>()("BackgroundWrite", {}) {}
 
 /**
  * The watchdog waking a stalled Liaison: a reported seal is left alone, silently, and once the seal is loaded nothing
@@ -155,24 +155,17 @@ export class ShipLink extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("ShipLink", {}) {}
 
-/** Filing the Directive without the Liaison, for an abandoned or expired review: a reported seal is left alone, silently. */
-export class AutoReport extends Schema.TaggedClass<
-  AutoReport,
-  { readonly brand: unique symbol }
->()("AutoReport", {}) {}
-
-/** `actor` resuming or taking over a review: its transition refuses a reported seal itself, which saves nothing. */
+/** Resuming or taking over a review: the transition knows the actor and refuses a reported seal itself. */
 export class Takeover extends Schema.TaggedClass<
   Takeover,
   { readonly brand: unique symbol }
->()("Takeover", { actor: Actor }) {}
+>()("Takeover", {}) {}
 
 const WriterSchema = Schema.Union([
   ToolCall,
-  HostEvent,
+  BackgroundWrite,
   RecoveryWake,
   ShipLink,
-  AutoReport,
   Takeover,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
@@ -183,7 +176,7 @@ const isToolCall = WriterSchema.isAnyOf(["ToolCall"]);
 const isRecoveryWake = WriterSchema.isAnyOf(["RecoveryWake"]);
 
 /** Writers that leave a reported seal alone: the door returns nothing for them then. */
-type Quiet = HostEvent | RecoveryWake | AutoReport;
+type Quiet = BackgroundWrite | RecoveryWake;
 
 /** What a transition changed: the seal and ledger it rebuilt (absent: unchanged, nothing written). */
 const RevisedSchema = Schema.Struct({
@@ -410,8 +403,7 @@ const make = Effect.gen(function* make() {
    */
   const admit = (seal: Seal, writer: Writer) =>
     WriterSchema.match(writer, {
-      AutoReport: () => quietly(seal),
-      HostEvent: () => quietly(seal),
+      BackgroundWrite: () => quietly(seal),
       RecoveryWake: () => quietly(seal),
       ShipLink: () => Effect.succeed(AdmissionSchema.make("write")),
       Takeover: () =>

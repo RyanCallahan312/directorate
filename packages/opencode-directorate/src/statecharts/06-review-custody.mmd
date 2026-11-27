@@ -1,0 +1,20 @@
+stateDiagram-v2
+    %% Title: Review custody and replacement
+    %% See: Refresh updates the same open seal. Re-check forks a new seal from a reported one. Replacement changes the old review only after the new one commits.
+    %% Owns: Custody stores current and prior owners, PID, and halt/resume records. The seal ID and `reportedAt` distinguish open, halted, and filed reviews.
+    %% Rule: A failed capture must not abandon the active review, and a reported seal cannot reopen.
+    %% Question: What happens if execution is interrupted after a replacement review commits, but before the old review is filed or the new owner marker is written?
+    %% Source: workflow/review/tools.ts#L271-L482 workflow/review/custody.ts#L48-L129 feature/dispatch/events.ts#L256-L300 workflow/review/interrupted.ts#L8-L23
+    %% Tests: plugin.test.ts#L6393-L6594 plugin.test.ts#L7109-L7164 plugin.test.ts#L7694-L7831
+    [*] --> Capturing: fresh review or re-check of filed review
+    Capturing --> Capturing: capture drift / retry twice at most
+    Capturing --> [*]: failure before publication / clean new directory
+    Capturing --> Open: first seal and ledger commit
+    Open --> Halted: current owner stops or matching interrupt found in history
+    Halted --> Open: explicit resume or takeover / clear halt
+    Open --> Open: resume or takeover / save custody and optional window
+    Open --> Open: refresh admitted / same ID, possibly new generation
+    Halted --> Halted: refresh admitted / halt is not a tool guard
+    Open --> Filed: report or abandon after replacement commits
+    Halted --> Filed: report or abandon after replacement commits
+    Filed --> Filed: re-check creates different ID, resume refused
