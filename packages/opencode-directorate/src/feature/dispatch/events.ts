@@ -1,7 +1,16 @@
 // Dispatch's host-event side: the one ordered session-event consumer, and what OpenCode's session records say about the
 // runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Effect, Match, Option, Schedule, Stream } from "effect";
+import type { Session } from "@opencode/schema/session";
+import {
+  DateTime,
+  Effect,
+  Equal,
+  Match,
+  Option,
+  Schedule,
+  Stream,
+} from "effect";
 
 import { ignore, orWarn, recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
@@ -36,6 +45,11 @@ import {
   reconciled,
 } from "./settlement.ts";
 import type { EndMarker } from "./settlement.ts";
+
+/** The host's record still shows what `read` showed: no execution began or ended since. */
+const unchanged = (read: Session.Info, now: Session.Info) =>
+  Equal.equals(read.time.busy, now.time.busy) &&
+  Equal.equals(read.time.idle, now.time.idle);
 
 /** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
@@ -73,17 +87,23 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         ? yield* host.session.context({ sessionID: act.session.id })
         : [];
 
-      // The session's last outcome is not proof of how an exact follow-up ended.
+      // The session's last outcome is not proof of how an exact follow-up ended. Read the record again under the lock,
+      // without waiting: an end the run resumed after, or any turn since, no longer settles it.
       yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
-        Effect.succeed({
-          out: undefined,
-          seal: reconciled(
-            s,
-            session,
-            messages,
-            completed ? "completed" : "failed",
-            endedAt
-          ),
+        Effect.gen(function* reconcile() {
+          const now = yield* sessions.info(session);
+
+          return {
+            out: undefined,
+            seal: reconciled(
+              s,
+              session,
+              messages,
+              completed ? "completed" : "failed",
+              endedAt,
+              now !== undefined && unchanged(act.session, now)
+            ),
+          };
         })
       );
     }
