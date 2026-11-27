@@ -23,6 +23,13 @@ import type { Plan, ShipState } from "./state.ts";
 /** How long a finished subagent's completion notice may stay undelivered before recovery stops waiting for it. */
 const NOTICE_GRACE_MS = 30_000;
 
+/** How long after a turn settles this plugin instance's own callbacks for it may still be on their way. */
+const CALLBACK_GRACE_MS = 10_000;
+
+/** Whether a turn the host recorded as settled at `settledAt` is too recent, at `now`, to make up for callbacks missed. */
+export const settling = (settledAt: number | undefined, now: number) =>
+  settledAt === undefined || now - settledAt < CALLBACK_GRACE_MS;
+
 /** The mark on every input Ship sends: its source, and the ship that sent it. */
 const ShipMarkSchema = Schema.Struct({
   shipID: ShipIdSchema,
