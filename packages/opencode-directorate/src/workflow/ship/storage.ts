@@ -5,7 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import { asSessionId } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { locationKey } from "../../platform/platform.ts";
-import { paused, ShipState, toStored, unqueued } from "./state.ts";
+import { paused, ShipState, toStored } from "./state.ts";
 import type { ShipFields } from "./state.ts";
 
 const decode = Schema.decodeUnknownEffect(ShipState);
@@ -29,18 +29,6 @@ export const shipStorage = (
     reason: string
   ) {
     const next = paused(state, reason);
-    yield* write(sessionID, next);
-
-    return next;
-  });
-
-  /** Pauses for `reason` a ship whose input is no longer queued. */
-  const unqueue = Effect.fnUntraced(function* unqueue(
-    sessionID: SessionId,
-    state: ShipFields,
-    reason: string
-  ) {
-    const next = unqueued(state, reason);
     yield* write(sessionID, next);
 
     return next;
@@ -93,7 +81,6 @@ export const shipStorage = (
     pause,
     read,
     scan,
-    unqueue,
     write,
   };
 };

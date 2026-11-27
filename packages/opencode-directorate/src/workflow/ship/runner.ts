@@ -72,21 +72,15 @@ import {
 } from "./command.ts";
 import type { ShipCommand } from "./command.ts";
 import {
-  BLOCKED,
   checkpointHidesPlan,
   checkpointID,
-  compacted,
   gone,
-  handoff,
   held,
   HoldSchema,
   inboxKind,
-  isBusy,
   isSubagentWork,
-  isUserKind,
   isUserTurn,
   messageKind,
-  noProvenance,
   noticed,
   proven,
   shipMark,
@@ -94,48 +88,44 @@ import {
 } from "./evidence.ts";
 import type { InboxKind } from "./evidence.ts";
 import {
-  admitted,
-  admitting,
+  continued,
+  handOff,
+  isAsk,
+  isRender,
+  isSubmit,
+  NeedSchema,
+  Traced,
+  Unproven,
+  Untraced,
+  VerdictSchema,
+  writeOf,
+} from "./handoff.ts";
+import type { Handoff, HandoffEvent } from "./handoff.ts";
+import {
   attached,
   awaited,
-  claimed,
   completed,
-  consumed,
-  delivered,
-  enqueued,
-  hostFailed,
   isActive,
   isComplete,
   isFinishStep,
   isPaused,
   isReviewStep,
   isRunning,
-  isWaiting,
   noticeQueued,
   observed as observedChain,
-  paused,
-  planned,
-  planRendered,
   proceeding,
   rechecks,
   resumed,
   ReviewStep,
   rewound,
-  settled,
   started,
   stopped,
-  traced,
-  unplanned,
-  woken,
 } from "./state.ts";
 import type { Plan, ShipState } from "./state.ts";
 import { decideShip, ShipDecisionSchema, shipKickoff } from "./step.ts";
 import { shipStorage } from "./storage.ts";
 
 const isProceed = ShipDecisionSchema.isAnyOf(["Proceed"]);
-
-const reached = (at: number, boundary: number | undefined) =>
-  boundary !== undefined && at >= boundary;
 
 const causeMessage = (cause: Cause.Cause<unknown>) =>
   Cause.prettyErrors(cause)[0]?.message ?? Cause.pretty(cause);
@@ -147,9 +137,6 @@ const guarded = guards.withLock;
 
 const MARKER =
   "Directorate Ship continuation marker. It does not request any action on its own.";
-
-const relocated =
-  "The session moved to another OpenCode location. Start a new ship there.";
 
 export const registerShip = Effect.fn("Ship.register")(
   function* registerShip() {
@@ -167,7 +154,7 @@ export const registerShip = Effect.fn("Ship.register")(
     const foreignOwner = (owner: number) =>
       foreign(owner).pipe(Effect.provideService(ProcessIdentity, identity));
 
-    const { drop, location, pause, read, scan, unqueue, write } = shipStorage(
+    const { drop, location, pause, read, scan, write } = shipStorage(
       host,
       foreignOwner
     );
@@ -312,85 +299,77 @@ export const registerShip = Effect.fn("Ship.register")(
         text: MARKER,
       });
 
-    /** Persists `intent`, sends, then persists `submitted`. A failed send pauses the ship. */
-    const commit = <E>(
-      sessionID: SessionId,
-      intent: ShipState,
-      submitted: ShipState,
-      send: Effect.Effect<unknown, E>
-    ) =>
-      write(sessionID, intent).pipe(
-        Effect.andThen(send),
-        Effect.andThen(write(sessionID, submitted)),
-        Effect.onError((cause) => {
-          // Typed admission failures precede host enqueue. A defect or interruption may have left an item queued.
-          const stop =
-            Cause.hasDies(cause) || Cause.hasInterrupts(cause)
-              ? pause
-              : unqueue;
+    /** This plugin instance's run, as the handoff sees it. */
+    const run = boot.pipe(Effect.map((current) => ({ boot: current, pid })));
 
-          return stop(
-            sessionID,
-            submitted,
-            `Could not send the ship prompt: ${causeMessage(cause)}`
-          ).pipe(recover("could not persist ship pause after prompt failure"));
-        })
-      );
+    /** The handoff for the stored `state` once it has taken `event`. */
+    const rehydrate = (state: ShipState, event: HandoffEvent) =>
+      run.pipe(Effect.map((current) => handOff(state, current, event)));
 
+    const persist = (sessionID: SessionId, state: ShipState | undefined) =>
+      state ? write(sessionID, state) : Effect.void;
+
+    /** Stores what the handoff decided to write, for a verdict that asks nothing more. */
+    const settleWith = (sessionID: SessionId, handoff: Handoff) =>
+      persist(sessionID, writeOf(handoff));
+
+    /** Submits the next input with its exact intent stored first; a failed send stops the ship as the handoff decides. */
     const admit = Effect.fn("Ship.admit")(function* admit(
       sessionID: SessionId,
       state: ShipState,
       text: string,
       input?: CommandInvocation
     ) {
-      const { origin } = state;
       const messages = input ? [] : yield* history(sessionID);
+      const id = SessionMessage.ID.create();
 
-      if (!input) {
-        const reason = superseded(messages, state.id, origin);
+      const handoff = yield* rehydrate(state, {
+        attachments: input ? hasAttachments(input.prompt) : false,
+        checkpoint: checkpointID(messages),
+        id,
+        manual: input !== undefined,
+        superseded: superseded(messages, state.id, state.origin),
+        text,
+        type: "admit",
+      });
 
-        if (reason) {
-          yield* pause(sessionID, state, reason);
+      const { verdict } = handoff.context;
 
-          return;
-        }
+      if (!isSubmit(verdict)) {
+        return yield* settleWith(sessionID, handoff);
       }
 
-      const id = SessionMessage.ID.create();
-      const checkpoint = checkpointID(messages);
+      const { intent, submitted } = verdict;
 
-      const waiting = enqueued(
-        state,
-        { continuation: input === undefined, id },
-        input ? hasAttachments(input.prompt) : false
-      );
-
-      /** The continuation's prompt, rendered once the host promotes its marker. */
-      const planFor = (from: MessageId) => {
-        const plan = { id, origin: from, rendered: false, text };
-
-        return checkpoint ? { ...plan, checkpoint } : plan;
-      };
-
-      const submitted =
-        !input && origin ? planned(waiting, planFor(origin)) : waiting;
+      /** Persists `intent`, sends, then persists `submitted`. */
+      const commit = <E>(send: Effect.Effect<unknown, E>) =>
+        write(sessionID, intent).pipe(
+          Effect.andThen(send),
+          Effect.andThen(write(sessionID, submitted)),
+          Effect.onError((cause) =>
+            persist(
+              sessionID,
+              writeOf(
+                continued(handoff, {
+                  message: causeMessage(cause),
+                  type: "refused",
+                  // Typed admission failures precede host enqueue. A defect or interruption may have left it queued.
+                  uncertain: Cause.hasDies(cause) || Cause.hasInterrupts(cause),
+                })
+              )
+            ).pipe(recover("could not persist ship pause after prompt failure"))
+          )
+        );
 
       if (!input) {
         // A reload must not interrupt automatic admission between enqueue and its checkpoint; a crash there leaves the
         // intent so recovery can confirm delivery or pause without reissuing it.
-        return yield* commit(
-          sessionID,
-          admitting(submitted),
-          submitted,
-          marker(sessionID, state, id)
-        ).pipe(Effect.uninterruptible);
+        return yield* commit(marker(sessionID, state, id)).pipe(
+          Effect.uninterruptible
+        );
       }
 
-      // The user is here to retry: do not leave an active loop behind if admission or its final storage write fails.
       yield* commit(
-        sessionID,
-        paused(submitted, "Could not send the ship prompt."),
-        submitted,
         host.session.prompt({
           ...input.prompt,
           delivery: input.delivery,
@@ -450,9 +429,10 @@ export const registerShip = Effect.fn("Ship.register")(
         locationKey((yield* host.session.get({ sessionID })).location) !==
         location
       ) {
-        yield* pause(sessionID, state, relocated);
-
-        return;
+        return yield* settleWith(
+          sessionID,
+          yield* rehydrate(state, { type: "moved" })
+        );
       }
 
       const { current, decision } = yield* decide(
@@ -489,116 +469,6 @@ export const registerShip = Effect.fn("Ship.register")(
       const { decision } = yield* decide(sessionID, rewound(state));
 
       return isProceed(decision) && decision.text === plan.text;
-    });
-
-    // The synthetic admission only wakes the runner; it does not wait for a model request.
-    const renderPlan = ({ sessionID, messages }: SessionContext) =>
-      guarded(
-        sessionID,
-        Effect.gen(function* gateContinuation() {
-          const state = yield* read(sessionID);
-          const plan = state?.plan;
-
-          if (
-            !state ||
-            !plan ||
-            state.inbox?.id !== plan.id ||
-            !isRunning(state)
-          ) {
-            return;
-          }
-
-          const index = messages.findIndex((message) => message.id === plan.id);
-
-          const stored = yield* history(sessionID);
-
-          const promoted =
-            index !== -1 ||
-            state.inbox.deliveredAt !== undefined ||
-            stored.some(
-              (message) => message.id === plan.id && isSynthetic(message)
-            );
-
-          if (!promoted) {
-            return;
-          }
-
-          // Completed checkpoints come from stored history, not the speculative compaction request.
-          if (checkpointHidesPlan(stored, plan)) {
-            yield* unqueue(sessionID, state, compacted);
-
-            return;
-          }
-
-          if (index === -1) {
-            return;
-          }
-
-          const reason = messages
-            .slice(0, index)
-            .some((message) => message.id === plan.origin)
-            ? superseded(stored, state.id, plan.origin, plan.id)
-            : noProvenance;
-
-          if (reason) {
-            yield* pause(sessionID, state, reason);
-
-            return;
-          }
-
-          // A plan that waited out a reload or restart may be for a tree that has since moved: leave its marker inert,
-          // and the settled turn is reassessed.
-          if (
-            !plan.rendered &&
-            state.boot !== (yield* boot) &&
-            !(yield* stillPlanned(sessionID, state, plan))
-          ) {
-            yield* write(sessionID, unplanned(state));
-
-            return;
-          }
-
-          const entry = messages[index];
-
-          if (isUserTurn(entry)) {
-            if (!plan.rendered) {
-              yield* write(sessionID, planRendered(state));
-            }
-
-            messages[index] = {
-              ...entry,
-              content: [{ text: plan.text, type: "text" }],
-            };
-          }
-        })
-      ).pipe(recover("could not render ship continuation"));
-
-    const resume = Effect.fn("Ship.resume")(function* resume(
-      input: CommandInvocation,
-      state: ShipState | undefined
-    ) {
-      if (!state || !isPaused(state)) {
-        return yield* new ShipCommandRefused({
-          message: "No paused Directorate ship to resume.",
-        });
-      }
-
-      if (state.location !== location) {
-        return yield* new ShipElsewhere({
-          message:
-            "This ship belongs to its original OpenCode location. Start a new ship here instead.",
-        });
-      }
-
-      if (state.needsAttachments) {
-        return yield* new ShipCommandRefused({ message: restartAttached });
-      }
-
-      return yield* advance(
-        input.sessionID,
-        resumed(state, { boot: yield* boot, location, pid }),
-        input
-      );
     });
 
     /** What the next step still waits on: an awaited subagent's notice, or the unreported review's Liaison. */
@@ -670,119 +540,308 @@ export const registerShip = Effect.fn("Ship.register")(
       }
     });
 
-    /** Recover a proven delivery, but never reissue an input that may have been cancelled. */
-    const confirmAdmission = Effect.fnUntraced(function* confirmAdmission(
+    /** An item may have been queued before this instance existed. Inspect its exact ID only for its type, not its outcome. */
+    const classify = Effect.fnUntraced(function* classify(
+      sessionID: SessionId,
+      id: MessageId
+    ) {
+      const message = (yield* history(sessionID)).find(
+        (entry) => entry.id === id
+      );
+
+      return message && messageKind(message);
+    });
+
+    /** The evidence the handoff asks for, read from the host's records, as the event that hands it back. */
+    const gather = (
+      sessionID: SessionId,
+      ship: ShipState,
+      need: typeof NeedSchema.Type,
+      records: Effect.Effect<
+        readonly SessionMessage.Info[],
+        Effect.Error<ReturnType<typeof host.session.context>>
+      >
+    ) =>
+      NeedSchema.match(need, {
+        Admission: () =>
+          records.pipe(
+            Effect.map(
+              (messages) =>
+                ({
+                  seen: messages.some(
+                    (message) => message.id === ship.inbox?.id
+                  ),
+                  superseded:
+                    ship.plan &&
+                    superseded(messages, ship.id, ship.plan.origin),
+                  type: "admission",
+                }) satisfies HandoffEvent
+            )
+          ),
+        Blockers: ({ origin }) =>
+          Effect.gen(function* blocked() {
+            const messages = yield* records;
+
+            const after = messages.slice(
+              messages.findIndex((message) => message.id === origin) + 1
+            );
+
+            return {
+              hold: yield* blocker(ship, after),
+              type: "blocked",
+            } satisfies HandoffEvent;
+          }),
+        Checkpoint: ({ plan }) =>
+          history(sessionID).pipe(
+            Effect.map(
+              (stored) =>
+                ({
+                  hidden: checkpointHidesPlan(stored, plan),
+                  type: "checkpoint",
+                }) satisfies HandoffEvent
+            )
+          ),
+        HostSession: () =>
+          Effect.gen(function* settledSession() {
+            const session = yield* host.session.get({ sessionID });
+            const elsewhere = locationKey(session.location) !== location;
+
+            return {
+              idle:
+                !elsewhere &&
+                !session.time.archived &&
+                !session.revert &&
+                isIdle((yield* activity(host, session)).state),
+              relocated: elsewhere,
+              type: "session",
+            } satisfies HandoffEvent;
+          }),
+        Kinds: ({ id }) =>
+          classify(sessionID, id).pipe(
+            Effect.map(
+              (kind) => ({ kind, type: "classified" }) satisfies HandoffEvent
+            )
+          ),
+        Promotion: ({ plan }) =>
+          history(sessionID).pipe(
+            Effect.map(
+              (stored) =>
+                ({
+                  hidden: checkpointHidesPlan(stored, plan),
+                  promoted: stored.some(
+                    (message) => message.id === plan.id && isSynthetic(message)
+                  ),
+                  superseded: superseded(stored, ship.id, plan.origin, plan.id),
+                  type: "promotion",
+                }) satisfies HandoffEvent
+            )
+          ),
+        Proof: ({ failed }) =>
+          records.pipe(
+            Effect.map((messages) => {
+              const proof = proven(ship, messages, failed);
+
+              if (!proof) {
+                return {
+                  proof: Unproven.make({}),
+                  type: "proof",
+                } satisfies HandoffEvent;
+              }
+
+              return {
+                proof: Result.isFailure(proof)
+                  ? Untraced.make({ reason: proof.failure })
+                  : Traced.make({
+                      origin: proof.success.origin,
+                      reason: proof.success.reason,
+                    }),
+                type: "proof",
+              } satisfies HandoffEvent;
+            })
+          ),
+        Replan: ({ plan }) =>
+          stillPlanned(sessionID, ship, plan).pipe(
+            Effect.map(
+              (still) => ({ still, type: "replanned" }) satisfies HandoffEvent
+            )
+          ),
+      });
+
+    /** Hands the stored `state` `event`, then the evidence it asks for, until it decides. */
+    const decideHandoff = Effect.fnUntraced(function* decideHandoff(
       sessionID: SessionId,
       state: ShipState,
-      messages: readonly SessionMessage.Info[]
+      event: HandoffEvent
     ) {
-      const submitted = admitted(state);
-      const { inbox, plan } = submitted;
+      // A reconciliation reads the session's history once, however many questions it answers from it.
+      const records = yield* Effect.cached(host.session.context({ sessionID }));
+      let handoff = yield* rehydrate(state, event);
+      let step = handoff.context.verdict;
 
-      if (!inbox || !plan) {
-        yield* pause(sessionID, submitted, noProvenance);
+      while (isAsk(step)) {
+        yield* persist(sessionID, step.write);
 
-        return;
+        const next = continued(
+          handoff,
+          yield* gather(sessionID, handoff.context.ship, step.need, records)
+        );
+
+        if (!next) {
+          return yield* Effect.die(
+            `The ship handoff did not take the evidence it asked for in ${sessionID}.`
+          );
+        }
+
+        handoff = next;
+        step = handoff.context.verdict;
       }
 
-      if (messages.some((message) => message.id === inbox.id)) {
-        yield* write(sessionID, submitted);
-
-        return submitted;
-      }
-
-      const reason = superseded(messages, state.id, plan.origin);
-
-      if (reason) {
-        yield* unqueue(sessionID, submitted, reason);
-
-        return;
-      }
-
-      yield* pause(
-        sessionID,
-        submitted,
-        "Could not confirm whether the queued Directorate ship prompt was delivered or cancelled. Check the exact inbox ID before resuming."
-      );
+      return step;
     });
 
-    /**
-     * A ship from before this plugin instance loaded, once its session is idle: decide from what the host recorded, not
-     * from events this instance may never have seen. Anything unproven waits or pauses.
-     */
-    const reconcile = Effect.fn("Ship.reconcile")(function* reconcile(
+    /** Carries out what the handoff decided; `reconcile` runs a reconciliation it delegates. */
+    const carryOut = <E>(
       sessionID: SessionId,
-      stored: ShipState,
-      failed?: string
-    ) {
-      const session = yield* host.session.get({ sessionID });
+      verdict: typeof VerdictSchema.Type,
+      reconcile: (failed?: string) => Effect.Effect<void, E>
+    ) =>
+      VerdictSchema.match(verdict, {
+        Advance: ({ from, pausesOnDefect }) =>
+          pausesOnDefect
+            ? advance(sessionID, from).pipe(
+                Effect.catchCauseIf(Cause.hasDies, (cause) =>
+                  read(sessionID).pipe(
+                    Effect.flatMap((current) =>
+                      current
+                        ? rehydrate(current, {
+                            message: causeMessage(cause),
+                            type: "faulted",
+                          }).pipe(
+                            Effect.flatMap((handoff) =>
+                              settleWith(sessionID, handoff)
+                            )
+                          )
+                        : Effect.void
+                    )
+                  )
+                )
+              )
+            : advance(sessionID, from),
+        Reconcile: ({ failed }) => reconcile(failed),
+        Render: ({ write: next }) => persist(sessionID, next),
+        Settle: ({ write: next }) => persist(sessionID, next),
+        // Only an admission submits, and it sends the input itself.
+        Submit: () =>
+          Effect.die(
+            `The ship handoff submitted outside an admission in ${sessionID}.`
+          ),
+      });
 
-      if (locationKey(session.location) !== location) {
-        return yield* pause(sessionID, stored, relocated);
-      }
-
-      // A turn the restart orphaned is the host's to resume.
-      if (
-        session.time.archived ||
-        session.revert ||
-        !isIdle((yield* activity(host, session)).state)
-      ) {
-        return;
-      }
-
-      const messages = yield* host.session.context({ sessionID });
-
-      const state = stored.admitting
-        ? yield* confirmAdmission(sessionID, stored, messages)
-        : stored;
-
-      const proof = state && proven(state, messages, failed);
-
-      if (!state || !proof) {
-        return;
-      }
-
-      const ours = claimed(settled(state), yield* boot, pid);
-
-      if (Result.isFailure(proof)) {
-        return yield* pause(sessionID, ours, proof.failure);
-      }
-
-      const found = proof.success;
-      const known = traced(ours, found.origin);
-
-      const blocked = found.reason
-        ? undefined
-        : yield* blocker(state, found.after);
-
-      if (isBusy(blocked)) {
-        return;
-      }
-
-      const reason = found.reason ?? (blocked && BLOCKED[blocked]);
-
-      if (reason) {
-        return yield* pause(sessionID, known, reason);
-      }
-
-      // Recompute the next step from the seal and current tree, not the old prompt text.
-      yield* advance(
-        sessionID,
-        state.plan?.rendered === false ? unplanned(known) : known
-      );
-    });
-
-    const recoverOne = (sessionID: SessionId, reason?: string) =>
+    /** A ship from before this plugin instance loaded, under its lock: the host's record decides, not missed events. */
+    const recoverOne = (sessionID: SessionId, failed?: string) =>
       store.withShipLock(
         sessionID,
         Effect.gen(function* claim() {
           const state = yield* read(sessionID);
 
-          if (state && isRunning(state) && state.boot !== (yield* boot)) {
-            yield* reconcile(sessionID, state, reason);
+          if (state) {
+            yield* carryOut(
+              sessionID,
+              yield* decideHandoff(sessionID, state, {
+                failed,
+                type: "reconcile",
+              }),
+              // Only a live terminal event hands a ship to reconciliation; reconciling never hands it on.
+              () =>
+                Effect.die(
+                  `The ship handoff delegated a reconciliation in ${sessionID}.`
+                )
+            );
           }
         })
       );
+
+    /** Hands the stored `state` `event`, carries out what the handoff decides, and returns that verdict. */
+    const handled = Effect.fnUntraced(function* handled(
+      sessionID: SessionId,
+      state: ShipState,
+      event: HandoffEvent
+    ) {
+      const verdict = yield* decideHandoff(sessionID, state, event);
+
+      yield* carryOut(sessionID, verdict, (failed) =>
+        recoverOne(sessionID, failed)
+      );
+
+      return verdict;
+    });
+
+    // The synthetic admission only wakes the runner; it does not wait for a model request.
+    const renderPlan = ({ sessionID, messages }: SessionContext) =>
+      guarded(
+        sessionID,
+        Effect.gen(function* gateContinuation() {
+          const state = yield* read(sessionID);
+
+          if (!state) {
+            return;
+          }
+
+          const { plan } = state;
+
+          const index = messages.findIndex(
+            (message) => message.id === plan?.id
+          );
+
+          const entry = messages[index];
+
+          const verdict = yield* handled(sessionID, state, {
+            listed: index !== -1,
+            originFirst:
+              index !== -1 &&
+              messages
+                .slice(0, index)
+                .some((message) => message.id === plan?.origin),
+            type: "render",
+            userTurn: isUserTurn(entry),
+          });
+
+          if (isRender(verdict) && isUserTurn(entry)) {
+            messages[index] = {
+              ...entry,
+              content: [{ text: verdict.text, type: "text" }],
+            };
+          }
+        })
+      ).pipe(recover("could not render ship continuation"));
+
+    const resume = Effect.fn("Ship.resume")(function* resume(
+      input: CommandInvocation,
+      state: ShipState | undefined
+    ) {
+      if (!state || !isPaused(state)) {
+        return yield* new ShipCommandRefused({
+          message: "No paused Directorate ship to resume.",
+        });
+      }
+
+      if (state.location !== location) {
+        return yield* new ShipElsewhere({
+          message:
+            "This ship belongs to its original OpenCode location. Start a new ship here instead.",
+        });
+      }
+
+      if (state.needsAttachments) {
+        return yield* new ShipCommandRefused({ message: restartAttached });
+      }
+
+      return yield* advance(
+        input.sessionID,
+        resumed(state, { boot: yield* boot, location, pid }),
+        input
+      );
+    });
 
     const recoverShips = Effect.gen(function* recoverShips() {
       const current = yield* boot;
@@ -993,91 +1052,6 @@ export const registerShip = Effect.fn("Ship.register")(
         })
       ).pipe(recover("could not record ship inbox enqueue"));
 
-    /** An item may have been queued before this instance existed. Inspect its exact ID only for its type, not its outcome. */
-    const classify = Effect.fnUntraced(function* classify(
-      sessionID: SessionId,
-      id: MessageId
-    ) {
-      const message = (yield* history(sessionID)).find(
-        (entry) => entry.id === id
-      );
-
-      return message && messageKind(message);
-    });
-
-    const recordDelivery = Effect.fnUntraced(function* recordDelivery(
-      sessionID: SessionId,
-      state: ShipState,
-      id: MessageId,
-      at: number
-    ) {
-      const { plan } = state;
-
-      // The primary hook can run before the stream supplies proof of exact promotion.
-      if (
-        plan?.id === id &&
-        checkpointHidesPlan(yield* history(sessionID), plan)
-      ) {
-        return yield* unqueue(sessionID, state, compacted);
-      }
-
-      yield* write(sessionID, delivered(state, id, at));
-    });
-
-    /** An input other than the ship's own settled: a user prompt hands control back, a subagent's notice is consumed. */
-    const otherSettled = Effect.fnUntraced(function* otherSettled(
-      sessionID: SessionId,
-      state: ShipState,
-      id: MessageId,
-      isDelivered: boolean,
-      at: number
-    ) {
-      const notice = state.notices?.[id];
-
-      let kind =
-        takeKind(sessionID, id) ?? (notice ? { child: notice } : undefined);
-
-      if (
-        isDelivered &&
-        (isActive(state) || (isWaiting(state) && state.inbox?.continuation))
-      ) {
-        kind ??= yield* classify(sessionID, id);
-
-        if (kind === undefined) {
-          return yield* pause(
-            sessionID,
-            state,
-            `Could not classify delivered input ${id}; Ship yielded control. Use /directorate-ship resume when ready.`
-          );
-        }
-
-        if (isUserKind(kind)) {
-          return yield* pause(sessionID, state, handoff);
-        }
-      }
-
-      if (!Predicate.isObject(kind)) {
-        return;
-      }
-
-      const observedAt = state.awaiting?.[kind.child];
-
-      // An older notice may be consumed by this subscriber after the same child was relaunched.
-      if (!reached(at, observedAt)) {
-        return;
-      }
-
-      if (isDelivered) {
-        yield* write(sessionID, woken(state, id, kind.child, at));
-      } else if (!queued(state)) {
-        yield* pause(
-          sessionID,
-          state,
-          "The waiting subagent's completion message was cancelled."
-        );
-      }
-    });
-
     const inboxSettled = (
       sessionID: SessionId,
       id: MessageId,
@@ -1089,29 +1063,15 @@ export const registerShip = Effect.fn("Ship.register")(
         Effect.gen(function* onInboxSettled() {
           const state = yield* read(sessionID);
 
-          if (!state) {
-            return;
+          if (state) {
+            yield* handled(sessionID, state, {
+              at,
+              delivered: isDelivered,
+              id,
+              kind: takeKind(sessionID, id),
+              type: "settled",
+            });
           }
-
-          if (state.inbox?.id !== id) {
-            return yield* otherSettled(sessionID, state, id, isDelivered, at);
-          }
-
-          takeKind(sessionID, id);
-
-          if (state.inbox.deliveredAt !== undefined) {
-            return;
-          }
-
-          if (isDelivered) {
-            return yield* recordDelivery(sessionID, state, id, at);
-          }
-
-          yield* unqueue(
-            sessionID,
-            state,
-            "The queued Directorate ship prompt was cancelled."
-          );
         })
       ).pipe(recover("could not handle ship inbox delivery"));
 
@@ -1125,63 +1085,9 @@ export const registerShip = Effect.fn("Ship.register")(
         Effect.gen(function* onTerminal() {
           const state = yield* read(sessionID);
 
-          if (!state || !isRunning(state)) {
-            return;
+          if (state) {
+            yield* handled(sessionID, state, { at, reason, type: "terminal" });
           }
-
-          // This instance did not see the whole turn: the host's record decides, including how the turn ended.
-          if (state.boot !== (yield* boot)) {
-            return yield* recoverOne(sessionID, reason);
-          }
-
-          if (isWaiting(state)) {
-            // The host does not attribute a busy period to any one queued input.
-            if (reason !== undefined) {
-              yield* write(sessionID, hostFailed(state, reason));
-            }
-
-            return;
-          }
-
-          const related = reached(at, state.inbox?.deliveredAt);
-          const wokeForChild = !state.inbox && reached(at, state.wokeAt);
-
-          if (!related && !wokeForChild) {
-            return;
-          }
-
-          if (reason !== undefined) {
-            return yield* pause(sessionID, state, reason);
-          }
-
-          if (state.plan && !state.plan.rendered) {
-            yield* pause(sessionID, state, noProvenance);
-
-            return;
-          }
-
-          // Consume this input's successful execution before deciding or waiting for a child result.
-          const used = consumed(state);
-
-          if (Object.keys(used.awaiting ?? {}).length) {
-            yield* write(sessionID, used);
-
-            return;
-          }
-
-          yield* advance(sessionID, used).pipe(
-            Effect.catchCauseIf(Cause.hasDies, (cause) =>
-              read(sessionID).pipe(
-                Effect.flatMap((current) =>
-                  current && isActive(current)
-                    ? pause(sessionID, current, causeMessage(cause)).pipe(
-                        Effect.asVoid
-                      )
-                    : Effect.void
-                )
-              )
-            )
-          );
         })
       ).pipe(recover("could not settle ship session execution"));
 
@@ -1206,8 +1112,8 @@ export const registerShip = Effect.fn("Ship.register")(
 
           const state = yield* read(sessionID);
 
-          if (state && isRunning(state)) {
-            yield* pause(sessionID, state, relocated);
+          if (state) {
+            yield* handled(sessionID, state, { type: "moved" });
           }
         })
       ).pipe(recover("could not pause ship after moving session"));
