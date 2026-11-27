@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup.
     %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
     %% Question: Do any callers need exclusion across separate plugin instances or a reentrancy guarantee from the host?
-    %% Source: platform/keyed-lock.ts#L5-L41 seal/sessions.ts#L222-L236 workflow/review/tools.ts#L269-L278 workflow/ship/runner.ts#L143-L146
+    %% Source: platform/keyed-lock.ts#L5-L41 seal/sessions.ts#L222-L236 workflow/review/tools.ts#L269-L278 workflow/ship/runner.ts#L133-L136
     %% Tests: keyed-lock.test.ts#L13-L100 plugin.test.ts#L6476-L6519
     state Key {
         state Registry {
