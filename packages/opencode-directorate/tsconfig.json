@@ -18,6 +18,7 @@
         "ignoreEffectSuggestionsInTscExitCode": false,
         "allowedExperimentalApis": ["effect/encoding/Zip"],
         "allowedUnstableApis": [
+          "effect/Arbitrary",
           "effect/ByteSize#toNumber",
           "effect/Bytes",
           "effect/FileSystem",
