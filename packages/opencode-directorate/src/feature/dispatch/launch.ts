@@ -30,13 +30,10 @@ import {
   followUpPrompt,
   isLaunching,
   launchTitle,
-  launched,
   openSeat,
-  resumed,
-  returned,
   seatName,
-  withdrawn,
 } from "./lifecycle.ts";
+import { launched, resumed, returned } from "./settlement.ts";
 
 /** An Auditor, Seat, or Compliance launch, as the subagent tool's input; with a sessionID it continues an existing child. */
 const decodeAssignment = Schema.decodeUnknownOption(
@@ -305,27 +302,21 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
 
       const endedAt = yield* DateTime.now;
 
-      // The child session the saved result names, if any.
+      // The child session the saved result names, if any; none for a call that is no run of this review, or a launch
+      // the subagent tool rejected before it ran.
       const child = yield* sessions
         .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
           Effect.sync(() => {
-            const launch = s.children.find((x) => x.call === ev.id);
+            const settled = returned(
+              s,
+              ev.id,
+              meta.sessionID,
+              outcome,
+              endedAt,
+              errored
+            );
 
-            // Not an Auditor, Seat, or Compliance of this review.
-            if (!launch) {
-              return { out: undefined };
-            }
-
-            // Rejected before it ran: the subagent tool checks permission (drain, lockdown, rules) after this launch
-            // registered, so there is no child, and no failure to report.
-            if (errored && isLaunching(launch)) {
-              return { out: undefined, seal: withdrawn(s, launch) };
-            }
-
-            return {
-              out: meta.sessionID ?? launch.session,
-              seal: returned(s, ev.id, meta.sessionID, outcome, endedAt),
-            };
+            return { out: settled.child, seal: settled.seal };
           })
         )
         .pipe(orWarn(`could not record subagent result in ${seal.id}`));
