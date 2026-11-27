@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Ship prompt and turn attribution
     %% See: Ship saves exact prompt intent first; OpenCode admits it to the inbox separately from promoting it into history, and a model request can render the plan before Directorate receives the delivery callback.
-    %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID. OpenCode owns the inbox queue, promoted message, and turn outcome.
+    %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID. The handoff machine (`handoff.ts`) decides every move from the stored record and the host evidence it asks for; the runner gathers that evidence and stores the verdict under the session lock. OpenCode owns the inbox queue, promoted message, and turn outcome.
     %% Rule: Advance at most once per attributable success; do not resend an input whose admission is uncertain.
-    %% Question: If the delivery event is missed but the primary context renders the plan, can the current-boot ship stay Waiting after a successful turn?
-    %% Source: workflow/ship/runner.ts#L305-L402 workflow/ship/runner.ts#L483-L573 workflow/ship/runner.ts#L673-L813 workflow/ship/runner.ts#L1081-L1186 workflow/ship/evidence.ts#L194-L239
-    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164
+    %% Question: A missed delivery or success leaves a current-boot ship Waiting or Active, and its own sweep skips it, until a reload. Should the live instance reconcile it sooner?
+    %% Source: workflow/ship/handoff.ts#L360-L854 workflow/ship/runner.ts#L302-L382 workflow/ship/runner.ts#L555-L816 workflow/ship/runner.ts#L846-L872 workflow/ship/runner.ts#L1055-L1092 workflow/ship/evidence.ts#L194-L239
+    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164 ship-handoff.property.test.ts#L855-L951 ship-handoff.property.test.ts#L953-L1154
     state "No ship" as Absent
     state "Manual prompt intent" as Manual
     state "Automatic marker intent" as Automatic

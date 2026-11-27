@@ -41,13 +41,13 @@ src/
 │   └── capture.ts · ends.ts · diff.ts · content.ts · views.ts · tools.ts · repo-path.ts*
 ├── feature/
 │   ├── agents/             agents.ts · agent.ts* · registration.ts · access.ts
-│   ├── dispatch/           dispatch.ts · lifecycle.ts* · seat.ts* · events.ts · launch.ts · wait.ts
+│   ├── dispatch/           dispatch.ts · lifecycle.ts* · seat.ts* · events.ts · launch.ts · settlement.ts · wait.ts
 │   ├── ledger/             ledger.ts · entry.ts* · decide.ts* · show.ts* · tools.ts
 │   ├── report/             report.ts · directive.ts* · gates.ts* · render.ts* · filing.ts
 │   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts · prefix.ts
 └── workflow/
     ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts · watchdog.ts
-    └── ship/               ship.ts · state.ts* · step.ts* · runner.ts · evidence.ts · command.ts · storage.ts
+    └── ship/               ship.ts · state.ts* · step.ts* · runner.ts · handoff.ts · evidence.ts · command.ts · storage.ts
 ```
 
 `*` marks a **primitive module** (`PRIMITIVE_MODULES` in `test/architecture-graph.ts`). In each slice directory, the module named for the directory is its **entry**; every other unmarked module is **internal** to the slice. The test fails if this block and the tree disagree: every `.ts` file under `src/` must appear here, and the `*` marks must equal `PRIMITIVE_MODULES`.
@@ -257,7 +257,7 @@ Review, fix, and re-check until the Directive is clean or the loop pauses.
 - **Commands and hooks:** `/directorate-ship`; its own `context` and `experimental.idle` session hooks; a session-event listener that dispatch's one ordered consumer calls before its own handler; auto-resume after reload or restart.
 - **Storage:** `ship:<sessionID>` in OpenCode plugin storage. Ship is its own aggregate.
 
-The runner (`runner.ts`) holds the hooks and the loop's effects. What the host's records prove about the ship's inputs (Ship's mark, completion notices, provenance, compaction, and why recovery waits or stops) is pure and lives in `evidence.ts`; the command's parsing, its errors, and the status text in `command.ts`; reading and writing the stored record in `storage.ts`.
+The runner (`runner.ts`) holds the hooks and the loop's effects. Whether a prompt handoff waits, pauses, is consumed, or advances is decided by the pure handoff machine in `handoff.ts`: each callback rebuilds it from the stored `ShipState`, feeds it the host evidence it asks for, and carries out its verdict. What the host's records prove about the ship's inputs (Ship's mark, completion notices, provenance, compaction, and why recovery waits or stops) is pure and lives in `evidence.ts`; the command's parsing, its errors, and the status text in `command.ts`; reading and writing the stored record in `storage.ts`.
 
 **The Ship link.** A seal's `ship` field names the ship that owns the review. Ship never writes the seal. When ship attaches a new seal, it calls review's `shipStamp` (`workflow/review/lifecycle.ts`, exported from the review entry) with its id. `shipStamp` performs the write through the door with the `ShipLink` writer and the `shipped` transition (`workflow/review/ship-link.ts`).
 
@@ -365,7 +365,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 | Coverage marks | `seal` | `regions[].readBy` `ownerRead` `offsets` `disposition` `note` | `markShown`, `dispose`, `carryMarks` (`seal/coverage.ts`); `carryMarks` on refresh and re-check |
 | Window | `workflow/review` | `createdAt` `deadline` `budgetMinutes` | `Seal.open` with `Window.open` at sealing; `restarted` (`workflow/review/window.ts`) with `Window.takeover` or a named budget on resume |
 | Custody | `workflow/review` | `owner` `ownerSession` `previousOwnerSessions` `resumedAt` `halted` `abandoned` `host` `pid` `recovery` | `started` (through `Seal.open`), `resumedBy`, `halted`, `abandoned`, `waking`, `woken` (`workflow/review/custody.ts`) |
-| Dispatches | `feature/dispatch` | `children` | `launched`, `withdrawn`, `claimed`, `enqueued`, `inboxSettled`, `finished`, `resumed`, `returned`, and `update` (`feature/dispatch/lifecycle.ts`); `followUpRecovered` rebuilds one run for `update` when runs settle after a reload |
+| Dispatches | `feature/dispatch` | `children` | `launched`, `claimed`, `enqueued`, `inboxSettled`, `finished`, `resumed`, `returned`, and `reconciled` (`feature/dispatch/settlement.ts`): each rebuilds one settlement machine from the stored run and applies one pure step; `reconciled` settles runs from host records after a reload. `feature/dispatch/lifecycle.ts` keeps the `Dispatch` record, its predicates, and its builders |
 | Protocol & Directive | `feature/report` | `gates` `directive` `reportedAt` `autoReported` `freshnessUnverified` `staleFiles` | `pushedBack`, `freshnessChecked`, `directiveFiled`, `driftCleared` (`feature/report/directive.ts`); refresh composes `driftCleared` |
 | Ship link | `workflow/review`, for `workflow/ship` | `ship` | `shipped` (`workflow/review/ship-link.ts`), from `shipStamp` (`ShipLink` writer), with the id the ship hands it |
 

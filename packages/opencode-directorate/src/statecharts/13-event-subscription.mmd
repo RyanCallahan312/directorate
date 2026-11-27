@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The activation scope owns the background worker. Each subscription attempt owns its own stream buffer and in-flight event.
     %% Rule: Pull the next event only after both handlers finish the current one, and stop resubscribing once the activation scope closes.
     %% Question: Which missed events can persisted records reconstruct after a gap, and what happens if one handler hangs indefinitely?
-    %% Source: feature/dispatch/events.ts#L147-L169 feature/dispatch/events.ts#L339-L346 platform/error.ts#L19-L33 index.ts#L80-L87
+    %% Source: feature/dispatch/events.ts#L113-L135 feature/dispatch/events.ts#L305-L312 platform/error.ts#L19-L33 index.ts#L80-L87
     %% Tests: stored/surface.json#L388-L400 plugin.test.ts#L7253-L7310
     state "Waiting for live events" as Listen
     state "Ship handles event" as Ship

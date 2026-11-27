@@ -125,7 +125,7 @@ export const rechecks = (step: Step | undefined, seal: SealId) =>
   step !== undefined && isRecheck(step) && step.seal === seal;
 
 /** An automatic continuation's prompt, rendered in place of its inert marker once the host promotes the marker. */
-const PlanSchema = Schema.Struct({
+export const PlanSchema = Schema.Struct({
   checkpoint: Schema.optionalKey(MessageIdSchema),
   id: MessageIdSchema,
   origin: MessageIdSchema,

@@ -1,14 +1,21 @@
 // Dispatch's host-event side: the one ordered session-event consumer, and what OpenCode's session records say about the
 // runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import type { SessionMessage } from "@opencode/schema/session-message";
-import { DateTime, Effect, Match, Option, Schedule, Stream } from "effect";
+import type { Session } from "@opencode/schema/session";
+import {
+  DateTime,
+  Effect,
+  Equal,
+  Match,
+  Option,
+  Schedule,
+  Stream,
+} from "effect";
 
 import { ignore, orWarn, recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   activity,
-  createdAt,
   Host,
   idleAt,
   isOrphaned,
@@ -17,7 +24,6 @@ import {
   isSucceeded,
   isUserInput,
   isUserStop,
-  turns,
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -26,63 +32,24 @@ import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import type { Launches } from "./launch.ts";
 import {
-  claimed,
-  enqueued,
-  finished,
-  followUpPrompt,
-  followUpRecovered,
-  inboxSettled,
-  isOutstanding,
   mayBeFollowUp,
   outstandingDispatches,
   perSession,
-  update,
 } from "./lifecycle.ts";
-import type { EndMarker, TerminalStatus } from "./lifecycle.ts";
+import type { TerminalStatus } from "./lifecycle.ts";
+import {
+  claimed,
+  enqueued,
+  finished,
+  inboxSettled,
+  reconciled,
+} from "./settlement.ts";
+import type { EndMarker } from "./settlement.ts";
 
-/** A promoted follow-up belongs to the first terminal marker after that exact input. */
-const recoverFollowUps = (
-  seal: Seal,
-  session: SessionId,
-  messages: readonly SessionMessage.Info[]
-) =>
-  update(seal, (child) => {
-    if (child.session !== session || !child.followUp || !isOutstanding(child)) {
-      return child;
-    }
-
-    const { inbox } = child.followUp;
-
-    const input = messages.findIndex(
-      (message) =>
-        isUserInput(message) &&
-        (inbox
-          ? message.id === inbox
-          : message.text === followUpPrompt(child) &&
-            createdAt(message) >= DateTime.toEpochMillis(child.startedAt))
-    );
-
-    const delivered = messages[input];
-
-    if (!delivered) {
-      return child;
-    }
-
-    const [turn] = turns(messages.slice(input + 1));
-
-    if (!turn && child.followUp.delivered) {
-      return child;
-    }
-
-    return followUpRecovered(
-      child,
-      delivered.id,
-      turn && {
-        endedAt: turn.time.created,
-        status: isSucceeded(turn.outcome) ? "completed" : "failed",
-      }
-    );
-  });
+/** The host's record still shows what `read` showed: no execution began or ended since. */
+const unchanged = (read: Session.Info, now: Session.Info) =>
+  Equal.equals(read.time.busy, now.time.busy) &&
+  Equal.equals(read.time.idle, now.time.idle);
 
 /** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
@@ -120,25 +87,24 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         ? yield* host.session.context({ sessionID: act.session.id })
         : [];
 
-      // The session's last outcome is not proof of how an exact follow-up ended.
-      yield* sessions.mutate(
-        seal.id,
-        BackgroundWrite.make({}),
-        ({ seal: s }) => {
-          const followed = recoverFollowUps(s, session, messages);
+      // The session's last outcome is not proof of how an exact follow-up ended. Read the record again under the lock,
+      // without waiting: an end the run resumed after, or any turn since, no longer settles it.
+      yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
+        Effect.gen(function* reconcile() {
+          const now = yield* sessions.info(session);
 
-          return Effect.succeed({
+          return {
             out: undefined,
-            seal:
-              finished(
-                followed ?? s,
-                session,
-                completed ? "completed" : "failed",
-                endedAt,
-                "record"
-              ) ?? followed,
-          });
-        }
+            seal: reconciled(
+              s,
+              session,
+              messages,
+              completed ? "completed" : "failed",
+              endedAt,
+              now !== undefined && unchanged(act.session, now)
+            ),
+          };
+        })
       );
     }
   }

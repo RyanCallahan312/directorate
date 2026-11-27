@@ -62,7 +62,7 @@ const InputKindSchema = Schema.Literals(["user", "other"]);
 export const isUserKind = Schema.is(InputKindSchema.pick(["user"]));
 
 /** What an input is to Ship: the user's, a finished subagent's completion notice, or anything else. */
-const InboxKindSchema = Schema.Union([
+export const InboxKindSchema = Schema.Union([
   InputKindSchema,
   Schema.Struct({ child: SessionIdSchema }),
 ]);

@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The seal stores `ship` and `recheckOf`. Ship stores its ID, chain tip, step, requested scope, and location.
     %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain.
     %% Question: What repairs a seal stamped with a ship ID whose chain append never published? A stamped review is excluded from standalone watchdog wakes.
-    %% Source: workflow/ship/runner.ts#L206-L285 workflow/ship/state.ts#L229-L244 workflow/review/lifecycle.ts#L484-L495 workflow/review/watchdog.ts#L103-L112
+    %% Source: workflow/ship/runner.ts#L193-L272 workflow/ship/state.ts#L229-L244 workflow/review/lifecycle.ts#L484-L495 workflow/review/watchdog.ts#L103-L112
     %% Tests: plugin.test.ts#L2387-L2444 plugin.test.ts#L3194-L3279 ship-transitions.test.ts#L157-L184
     state "Review saved, not linked" as Unlinked
     state "Seal stamped, append pending" as Stamped

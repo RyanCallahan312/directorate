@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: One wait invocation holds the baseline call set, latest seal, and last mtime. It only observes dispatches and never stops them.
     %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding.
     %% Question: Should a withdrawn launch—or a run that completes and resumes between 1-second polls—wake the wait tool?
-    %% Source: feature/dispatch/wait.ts#L22-L148 records/repository.ts#L265-L281 feature/dispatch/launch.ts#L308-L335
+    %% Source: feature/dispatch/wait.ts#L22-L148 records/repository.ts#L265-L281 feature/dispatch/launch.ts#L305-L326
     %% Tests: plugin.test.ts#L5347-L5440 plugin.test.ts#L5712-L5760 records-find.test.ts#L100-L122
     [*] --> Baseline: owner admitted / fix call IDs and phase
     Baseline --> Reply: no calls outstanding or phase locked
