@@ -99,6 +99,8 @@ const freshTable = () => ({
   layout: LAYOUT,
   /** Child session → its parent session, as `session.created` named it. */
   parents: new Map<SessionId, SessionId>(),
+  /** Session → the seal it works on, a hint: the persisted seal stays the authority. */
+  seals: new Map<SessionId, SealId>(),
   /** Claim key → the handover in flight, so concurrent askers share one; it removes itself as it settles. */
   yielding: new Map<ClaimKey, Promise<void>>(),
   /** Claim key → its holder's yield thunk. */
@@ -209,6 +211,13 @@ const claimsOver = (table: Table) => {
           claimedUnsafe("review").flatMap((id) => Option.toArray(asSealId(id)))
         )
     ),
+    /** Drops the hint that `session` works on `seal`, if it still says so: a newer review's hint is left alone. */
+    dropSealHint: (session: SessionId, seal: SealId) =>
+      Effect.sync(() => {
+        if (table.seals.get(session) === seal) {
+          table.seals.delete(session);
+        }
+      }),
     /** From now on, the activation `epoch` claims nothing new; the claims it holds stay until it releases them. */
     fence: (epoch: string) =>
       Effect.sync(() => {
@@ -218,6 +227,11 @@ const claimsOver = (table: Table) => {
     hintParent: (child: SessionId, parent: SessionId) =>
       Effect.sync(() => {
         table.parents.set(child, parent);
+      }),
+    /** Records that `session` works on `seal`. */
+    hintSeal: (session: SessionId, seal: SealId) =>
+      Effect.sync(() => {
+        table.seals.set(session, seal);
       }),
     /** Who holds `key`, if anyone. */
     holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(key)),
@@ -240,6 +254,9 @@ const claimsOver = (table: Table) => {
             : [];
         })
       ),
+    /** The seal a hint says `session` works on, if any. */
+    sealHint: (session: SessionId) =>
+      Effect.sync(() => table.seals.get(session)),
     /**
      * Asks `key`'s holder to step down and waits until it has: the holder finishes its command in flight, stops its
      * actor, and releases. The handover is the holder's, shared by concurrent askers: an asker that is interrupted only
