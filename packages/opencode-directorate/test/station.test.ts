@@ -14,7 +14,7 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -334,6 +334,49 @@ test("the host's location.shutdown drains the activation: its writers stop and r
   await eventually(async () => (await reviewHolder(seal)) === undefined);
 
   await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+});
+
+test("during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back", async () => {
+  const h = await harness(repo(), "overlap-tap");
+  const seal = await openReview(h);
+
+  await h.launch(
+    "c1",
+    "directorate_auditor",
+    "seal: x\nquestion: q1",
+    "a",
+    "running"
+  );
+
+  // The successor is built while the old activation still runs, as `reload(h, true)` builds it, and adopts the review.
+  const { commandsLayer, deny, dir, existing, ids, run } = h.built;
+  const successor = await harness(dir, ids, run, deny, existing, commandsLayer);
+  await settled();
+
+  const adopted = present(await reviewHolder(seal));
+
+  // The host routes the Location's events to both; the old activation hears this one first.
+  const finished = {
+    created: Date.now(),
+    data: { sessionID: h.S("a") },
+    id: "evt-overlap-finished",
+    type: "session.execution.succeeded",
+  };
+
+  h.projectOutcome("succeeded", "a");
+  await h.bus.emit(finished);
+  await successor.bus.emit(finished);
+  await settled();
+
+  assert.deepEqual(
+    await reviewHolder(seal),
+    adopted,
+    "no writer passed back and forth"
+  );
+  assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
+  await run(Scope.close(h.scope, Exit.void));
+  await successor.call("directorate_diff", { seal });
+  assert.deepEqual(await reviewHolder(seal), adopted);
 });
 
 test("an overlapping reload hands an open review to the new activation, one writer at a time, and fences the old one", async () => {

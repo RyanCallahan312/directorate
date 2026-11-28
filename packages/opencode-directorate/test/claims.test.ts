@@ -140,6 +140,38 @@ test("session hints are strings: a child's parent, as session.created named it",
     })
   ));
 
+test("session hints stay bounded: the oldest go past a few thousand, and a deleted session's parent goes", () =>
+  withClaims((claims) =>
+    Effect.gen(function* bounded() {
+      const parent = freshSession();
+      const first = freshSession();
+      yield* claims.hintParent(first, parent);
+
+      for (let n = 0; n < 4096; n += 1) {
+        yield* claims.hintParent(freshSession(), parent);
+      }
+
+      assert.equal(yield* claims.parentHint(first), undefined, "the oldest");
+
+      const deleted = freshSession();
+      yield* claims.hintParent(deleted, parent);
+      yield* claims.dropParentHint(deleted);
+      assert.equal(yield* claims.parentHint(deleted), undefined);
+    })
+  ));
+
+test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", () =>
+  withClaims((claims) =>
+    Effect.gen(function* forgotten() {
+      const epoch = `epoch-gone-${(unique += 1)}`;
+
+      yield* claims.fence(epoch);
+      assert.equal(yield* claims.isFenced(epoch), true);
+      yield* claims.releaseAll(epoch);
+      assert.equal(yield* claims.isFenced(epoch), false);
+    })
+  ));
+
 test("spike 6: two independently loaded copies of the module share one table, exclude each other, and hand a claim over", async () => {
   const a = await loadCopy("a");
   const b = await loadCopy("b");
