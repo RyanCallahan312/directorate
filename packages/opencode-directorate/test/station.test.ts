@@ -1,0 +1,188 @@
+// The Station: one OpenCode server per state root. A second server's activation succeeds on standby, with inert hooks
+// and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
+// server that loses its lease stops every writer at once.
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import type { Duration } from "effect";
+import { TestClock } from "effect/testing";
+
+import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { LEASE_FILE } from "../src/records/lease.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { isolatedEnv } from "./env.ts";
+import {
+  globalSettings,
+  harness,
+  permissionEvent,
+  present,
+  repo,
+  sealOf,
+  settled,
+  state,
+} from "./harness.ts";
+import type { Harness } from "./harness.ts";
+import { expectWarnings, runPromise } from "./logs.ts";
+
+/** Every root the server lease covers in this test file: the default root, then the state root. */
+const leaseRoots = [
+  path.join(
+    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+    "opencode-directorate"
+  ),
+  state,
+];
+
+/** A live server process on this host other than this one: the test runner that started it. */
+const holder = process.ppid;
+
+/** Places another live server's lease in every covered root, freshly heartbeaten at `at`. */
+const plantForeign = (at: number) => {
+  for (const root of leaseRoots) {
+    const file = path.join(root, LEASE_FILE);
+
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        acquiredAt: at,
+        host: hostname(),
+        pid: holder,
+        token: `planted-${holder}`,
+      })
+    );
+    utimesSync(file, new Date(at), new Date(at));
+  }
+};
+
+/** The other server goes: its lease files with it. */
+const removeForeign = () => {
+  for (const root of leaseRoots) {
+    rmSync(path.join(root, LEASE_FILE), { force: true });
+  }
+};
+
+const elsewhere = new RegExp(
+  `already running in OpenCode server process ${holder}\\b`,
+  "u"
+);
+
+/** Runs `body` on a test clock, with a runner for the plugin and a way to move the clock on. */
+const onTestClock = (
+  body: (clock: {
+    readonly adjust: (duration: Duration.Input) => Promise<void>;
+    readonly load: (dir: string) => Promise<Harness>;
+    readonly run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+  }) => Promise<void>
+) =>
+  runPromise(
+    Effect.gen(function* testClock() {
+      yield* TestClock.setTime(Date.now());
+      const context = yield* Effect.context<never>();
+
+      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.runPromiseWith(context)(effect);
+
+      const adjust = (duration: Duration.Input) =>
+        run(TestClock.adjust(duration));
+
+      yield* Effect.promise(() =>
+        body({
+          adjust,
+          load: async (dir) => {
+            const loaded = await harness(dir, undefined, run);
+            await settled(adjust);
+
+            return loaded;
+          },
+          run,
+        })
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+/** What the permission hook decides for `agent` dispatching `target`. */
+const decide = async (h: Harness, agent: string, target: string) => {
+  const event = permissionEvent(agent, "subagent", target);
+  await present(h.hooks["permission.evaluate"])(event);
+
+  return event.effect;
+};
+
+test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", () =>
+  onTestClock(async ({ adjust, load }) => {
+    plantForeign(Date.now());
+
+    const h = await load(repo());
+
+    await assert.rejects(
+      h.call("directorate_seal", {
+        mode: "default",
+        target: { kind: "local" },
+      }),
+      elsewhere
+    );
+    await assert.rejects(h.ship("status"), elsewhere);
+    assert.equal(
+      await decide(h, "build", "directorate_auditor"),
+      "allow",
+      "the access hook is inert on standby"
+    );
+
+    // Still held: the next check stays on standby.
+    await adjust("15 seconds");
+    await settled(adjust);
+    await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
+
+    removeForeign();
+    await adjust("15 seconds");
+    await settled(adjust);
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    assert.ok(sealOf(sealed.content));
+    assert.equal(
+      await decide(h, "build", "directorate_auditor"),
+      "deny",
+      "the access hook runs once this server holds the lease"
+    );
+  }));
+
+test("a server that loses its lease stops every writer at once and stands by, naming the new holder", () =>
+  onTestClock(async ({ adjust, load, run }) => {
+    expectWarnings(/this server lost its lease/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = SealIdSchema.make(sealOf(sealed.content));
+
+    const holderOf = () =>
+      run(
+        Effect.flatMap(Effect.service(Claims), (claims) =>
+          claims.holderOf(reviewClaim(seal))
+        ).pipe(Effect.provide(Claims.layer))
+      );
+
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf(), "the review's writer runs here");
+
+    // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it.
+    plantForeign(Date.now());
+    await adjust("15 seconds");
+    await settled(adjust);
+
+    assert.equal(await holderOf(), undefined, "the review's writer stopped");
+    await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
+  }));
