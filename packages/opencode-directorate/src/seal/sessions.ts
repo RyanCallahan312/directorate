@@ -18,6 +18,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import type { PlatformError } from "effect/PlatformError";
 
 import {
   budgetLine,
@@ -172,17 +173,23 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   });
 
   /** The seal, with a participating session bound to it. */
-  const sealFor = Effect.fn("Sessions.sealFor")(function* sealFor(
+  /** Binds `sessionID` to `seal` if it takes part in the open review; the seal is handed back. */
+  const attend = Effect.fnUntraced(function* attend(
     sessionID: SessionId,
-    sealId: SealId
+    seal: Seal
   ) {
-    const seal = yield* store.load(sealId);
-
     if (participant(seal, sessionID) && !seal.reportedAt) {
       yield* bind(sessionID, seal.id);
     }
 
     return seal;
+  });
+
+  const sealFor = Effect.fn("Sessions.sealFor")(function* sealFor(
+    sessionID: SessionId,
+    sealId: SealId
+  ) {
+    return yield* attend(sessionID, yield* store.load(sealId));
   });
 
   /** Records the Liaison's review on its session: the model reads it, and `active` finds the seal by it after a reload. */
@@ -339,6 +346,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     /** The session's agent, as the host falls back to when a permission request names none. */
     agent: (sessionID: SessionId) =>
       info(sessionID).pipe(Effect.map((i) => i?.agent)),
+    attend,
     bind,
     /** Seal ids some session is bound to. */
     boundSeals: Ref.get(bindings).pipe(
@@ -521,7 +529,7 @@ const make = Effect.gen(function* make() {
     sealId: SealId
   ): Stream.Stream<
     typeof ObservedSchema.Type,
-    Effect.Error<ReturnType<typeof store.load>> | MailroomError
+    Effect.Error<ReturnType<typeof store.load>> | PlatformError | MailroomError
   > =>
     Stream.suspend(() => {
       let seenAt: number | undefined | null = null;

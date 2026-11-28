@@ -8,6 +8,7 @@ import { DateTime, Duration, Schema } from "effect";
 
 import { outstandingDispatches } from "../../feature/dispatch/lifecycle.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
+import { StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import {
@@ -60,7 +61,7 @@ export const ReviewInputSchema = Schema.Struct({
   lingers: Schema.Boolean,
   loadedAt: Schema.Finite,
   seal: Seal,
-  version: Schema.UndefinedOr(Schema.Finite),
+  version: StoreVersion,
 });
 
 /**
@@ -80,7 +81,7 @@ const ReviewContextSchema = Schema.Struct({
   loadedAt: Schema.Finite,
   seal: Seal,
   serving: Schema.UndefinedOr(RequestIdSchema),
-  version: Schema.UndefinedOr(Schema.Finite),
+  version: StoreVersion,
 });
 
 type ReviewContext = typeof ReviewContextSchema.Type;

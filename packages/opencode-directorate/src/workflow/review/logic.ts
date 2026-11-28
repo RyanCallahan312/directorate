@@ -37,7 +37,7 @@ import {
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
-import { Records } from "../../records/records.ts";
+import { Records, sameVersion, StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
@@ -71,7 +71,7 @@ export const TransactedSchema = Schema.Struct({
   lingers: Schema.Boolean,
   outcome: OutcomeSchema,
   seal: Schema.UndefinedOr(Seal),
-  version: Schema.UndefinedOr(Schema.Finite),
+  version: Schema.UndefinedOr(StoreVersion),
 });
 
 export type Transacted = typeof TransactedSchema.Type;
@@ -133,7 +133,10 @@ export const adopted = Effect.fnUntraced(function* adopted(
     lingers: yield* desk.lingering(sealId),
     outcome,
     seal,
-    version: yield* store.modifiedAt(sealId),
+    // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
+    version: yield* store
+      .version(sealId)
+      .pipe(Effect.orElseSucceed(Function.constUndefined)),
   });
 });
 
@@ -181,14 +184,14 @@ export const transactLogic = createEffectLogic({
 /** `freshening`: whether the stored seal was written since the actor read it (a repair, another process). */
 export const freshLogic = createEffectLogic({
   effect: ({ input }) =>
-    Records.use((store) => store.modifiedAt(input.id)).pipe(
-      Effect.map((version) => version !== input.version),
+    Records.use((store) => store.version(input.id)).pipe(
+      Effect.map((version) => !sameVersion(version, input.version)),
       Effect.orElseSucceed(() => false)
     ),
   schemas: {
     input: Schema.Struct({
       id: SealIdSchema,
-      version: Schema.UndefinedOr(Schema.Finite),
+      version: StoreVersion,
     }),
   },
 });

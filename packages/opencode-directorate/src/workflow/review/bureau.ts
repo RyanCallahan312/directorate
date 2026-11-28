@@ -25,7 +25,12 @@ import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import { Git, Host, Mailroom, reviewClaim } from "../../platform/platform.ts";
 import type { MailroomError, RequestId } from "../../platform/platform.ts";
-import { ActiveSeal, Records, SealUnavailable } from "../../records/records.ts";
+import {
+  ActiveSeal,
+  Records,
+  sameVersion,
+  SealUnavailable,
+} from "../../records/records.ts";
 import { isRecoveryWake } from "../../seal/door.ts";
 import type { Quiet, Revision, ToolCall, Writer } from "../../seal/door.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -158,7 +163,8 @@ const make = Effect.gen(function* make() {
       hydrate: (id: SealId) =>
         Effect.gen(function* hydrate() {
           const sessions = yield* Deferred.await(ready);
-          const seal = yield* store.load(id);
+          // One consistent read: the seal and the store version it came from.
+          const { seal, version } = yield* store.open(id);
 
           return yield* createEffectActor(reviewMachine, {
             input: {
@@ -167,15 +173,15 @@ const make = Effect.gen(function* make() {
               lingers: yield* lingering(id),
               loadedAt,
               seal,
-              version: yield* store.modifiedAt(id),
+              version,
             },
           }).pipe(Effect.provideService(Sessions, sessions));
         }),
       // An out-of-band change to the stored seal (a repair, another process) is adopted before the next command.
       stale: (id, snapshot) =>
-        store.modifiedAt(id).pipe(
+        store.version(id).pipe(
           Effect.map((version) =>
-            version === snapshot.context.version
+            sameVersion(version, snapshot.context.version)
               ? Option.none()
               : Option.some({ type: "STORE_CHANGED" as const })
           ),
@@ -360,15 +366,29 @@ const make = Effect.gen(function* make() {
     });
   }
 
-  /** Runs `body` on the seal through the door, after the guards `call` is subject to; it hands back no change, so nothing is written. */
+  /**
+   * Runs `body` on the committed seal after the guards `call` is subject to, writing nothing and claiming nothing: the
+   * live actor's seal when this activation holds the review, the stored seal otherwise. It never waits behind a command.
+   */
   const read = <A, E, R>(
     sealId: SealId,
     call: ToolCall,
     body: (seal: Seal) => Effect.Effect<A, E, R>
   ) =>
-    mutate(sealId, call, ({ seal }) =>
-      Effect.map(body(seal), (out) => ({ out }))
-    );
+    Effect.gen(function* lockless() {
+      const held = yield* office.peek(sealId);
+
+      const seal = yield* base.attend(
+        call.actor.session,
+        Option.isSome(held)
+          ? held.value.context.seal
+          : yield* store.load(sealId)
+      );
+
+      yield* base.admitted(seal, call);
+
+      return yield* body(seal);
+    });
 
   // ---------- observing ----------
 
