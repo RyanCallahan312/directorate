@@ -24,7 +24,7 @@ import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
 import { readTools, Sessions } from "../src/seal/seal.ts";
-import { reviewTools } from "../src/workflow/review/review.ts";
+import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -105,6 +105,8 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.succeed(Sessions, sessions),
     Layer.succeed(Host, host),
+    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at.
+    Layer.succeed(ReviewBureau, Object.create(null) as ReviewBureau["Service"]),
     Layer.succeed(
       ActiveSeal,
       ActiveSeal.of({

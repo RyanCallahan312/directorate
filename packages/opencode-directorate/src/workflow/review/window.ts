@@ -28,7 +28,7 @@ export const BudgetMinutesSchema = Schema.Finite.check(
 
 export const isBudgetMinutes = Schema.is(BudgetMinutesSchema);
 
-/** How long after the deadline the watchdog waits for the Liaison's own report. */
+/** How long after the deadline the review waits for the Liaison's own report before it files unattended. */
 export const GRACE_MS = 120_000;
 
 /** A taken-over review whose budget was spent restarts with half of it, at least this many minutes. */

@@ -120,7 +120,7 @@ export class BackgroundWrite extends Schema.TaggedClass<
 >()("BackgroundWrite", {}) {}
 
 /**
- * The watchdog waking a stalled Liaison: a reported seal is left alone, silently, and once the seal is loaded nothing
+ * The review's own recovery wake for a stalled Liaison: a reported seal is left alone, silently, and once the seal is loaded nothing
  * interrupts the change, so a wake is never sent without its intent and acknowledgement around it.
  */
 export class RecoveryWake extends Schema.TaggedClass<

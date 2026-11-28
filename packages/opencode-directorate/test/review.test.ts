@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { after, afterEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
@@ -77,11 +76,13 @@ import {
   nextRegions,
 } from "../src/seal/coverage.ts";
 import { assemble, buildRegions, RawDiff } from "../src/seal/diff.ts";
+import { BackgroundWrite } from "../src/seal/door.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
 import { Seal } from "../src/seal/record.ts";
 import { Anchor, readerOf, Region } from "../src/seal/region.ts";
 import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import type { SealId } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
 import { Sessions } from "../src/seal/sessions.ts";
 import {
@@ -93,14 +94,17 @@ import {
   readLines,
   renderRegions,
 } from "../src/seal/views.ts";
-import {
-  createSeal,
-  recheckSeal,
-  refreshSeal,
-} from "../src/workflow/review/lifecycle.ts";
+import { refreshSeal } from "../src/workflow/review/lifecycle.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget, Window } from "../src/workflow/review/window.ts";
-import { bareSeal, commandFixture, emptyLedger } from "./fixtures.ts";
+import {
+  bareSeal,
+  commandFixture,
+  createSeal,
+  emptyLedger,
+  recheckSeal,
+} from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -1469,7 +1473,7 @@ test("store: malformed seals and ledgers are damaged, not defaults", async () =>
   const stored = JSON.parse(readFileSync(file, "utf-8"));
   const { gen: _gen, ...withoutGen } = stored;
 
-  // A non-ISO deadline used to parse as NaN, which made the watchdog report at once.
+  // A non-ISO deadline used to parse as NaN, which made the deadline filing report at once.
   const rejectsSeal = async (json: string) => {
     writeFileSync(file, json);
     await assert.rejects(run(loadSeal(seal.id)), /is damaged/u);
@@ -3169,67 +3173,110 @@ test("quote snapping prefers the nearest match, not the first one above", async 
   );
 });
 
-test("interrupting a mutation releases its lock", async () => {
-  const seal = await local(repo());
-  await run(
-    Effect.gen(function* interruptLock() {
-      const locked = yield* Deferred.make<boolean>();
-      const st = yield* Records;
-
-      const first = yield* st
-        .withLock(
-          seal.id,
-          Deferred.succeed(locked, true).pipe(Effect.andThen(Effect.never))
-        )
-        .pipe(Effect.forkChild);
-
-      yield* Deferred.await(locked);
-      yield* Fiber.interrupt(first);
-      yield* st.withLock(seal.id, Effect.void).pipe(Effect.timeout("1 second"));
-    })
+/** The live Review bureau over a host no write here reaches: the door's commands run on each review's actor. */
+const withBureau = <A, E>(
+  effect: Effect.Effect<A, E, Platform | Sessions>
+): Effect.Effect<A, E, Platform> =>
+  effect.pipe(
+    Effect.provide(Layer.fresh(bureauLayer)),
+    // SAFETY: a background write's door reaches the store and the clock, never the host.
+    Effect.provideService(Host, Object.create(null) as Plugin.Context)
   );
-});
 
-test("an orphaned mutation lock is taken over", async () => {
-  const seal = await local(repo());
-  const lock = join(state, seal.id, "mutation.lock");
-
-  const takeOver = store.pipe(
-    Effect.flatMap((st) =>
-      st.withLock(seal.id, Effect.void).pipe(Effect.timeout("1 second"))
+/** A background write through the door that runs `body` before it saves nothing. */
+const doorWrite = <E>(sealId: SealId, body: Effect.Effect<void, E>) =>
+  Sessions.use((sessions) =>
+    sessions.mutate(sealId, BackgroundWrite.make({}), () =>
+      body.pipe(Effect.as({ out: undefined }))
     )
   );
 
-  // A lock without a holder record, left long ago.
-  mkdirSync(lock);
-  const old = new Date(Date.now() - 60 * 60_000);
-  fs.utimesSync(lock, old, old);
-  await run(takeOver);
-  assert.equal(fs.existsSync(lock), false);
+test("interrupting a door command frees the review for the next one", async () => {
+  const seal = await local(repo());
 
-  // A fresh lock whose holder process is gone.
-  mkdirSync(lock);
-  writeFileSync(
-    join(lock, "holder"),
-    JSON.stringify({ at: Date.now(), pid: 2 ** 22 + 1, token: "x" })
+  await run(
+    withBureau(
+      Effect.gen(function* interruptCommand() {
+        const started = yield* Deferred.make<boolean>();
+
+        const first = yield* doorWrite(
+          seal.id,
+          Deferred.succeed(started, true).pipe(Effect.andThen(Effect.never))
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(first);
+        yield* doorWrite(seal.id, Effect.void).pipe(Effect.timeout("1 second"));
+      })
+    )
   );
-  await run(takeOver);
-  assert.equal(fs.existsSync(lock), false);
 });
 
-test("concurrent takeovers of an orphaned mutation lock admit one writer at a time", async () => {
+test("a mutation.lock an older version left in a seal's directory holds up none of its writes, and is left alone", async () => {
   const seal = await local(repo());
   const lock = join(state, seal.id, "mutation.lock");
 
+  // A lock with a live holder record, as a 0.1 server left it: nothing takes it now.
   mkdirSync(lock);
   writeFileSync(
     join(lock, "holder"),
-    JSON.stringify({ at: Date.now(), pid: 2 ** 22 + 1, token: "x" })
+    JSON.stringify({ at: Date.now(), pid: process.pid, token: "x" })
   );
+
+  await run(
+    withBureau(doorWrite(seal.id, Effect.void).pipe(Effect.timeout("1 second")))
+  );
+  assert.equal(fs.existsSync(lock), true);
+});
+
+test("cancelling a refresh stops it before its commit: the review stays on its generation, and the next refresh commits", async () => {
+  const dir = repo();
+  const seal = await local(dir);
+  write(dir, "src/math.ts", `${MATH}// moved\n`);
+
+  /** The refresh through the door: its capture's first attempt waits on `hold`. */
+  const refresh = (hold: Effect.Effect<void>) =>
+    Sessions.use((sessions) =>
+      sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+        Effect.gen(function* refreshing() {
+          const r = yield* refreshSeal(
+            review.seal,
+            yield* review.ledger,
+            () => hold
+          );
+
+          return { ledger: r.ledger, out: r.seal.gen, seal: r.seal };
+        })
+      )
+    );
+
+  const gens = await run(
+    withBureau(
+      Effect.gen(function* cancelled() {
+        const st = yield* Records;
+        const started = yield* Deferred.make<true>();
+
+        const slow = yield* refresh(
+          Deferred.succeed(started, true).pipe(Effect.andThen(Effect.never))
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(slow);
+        const kept = (yield* st.load(seal.id)).gen;
+
+        return [kept, yield* refresh(Effect.void)] as const;
+      })
+    )
+  );
+
+  assert.deepEqual(gens, [0, 1]);
+});
+
+test("concurrent door commands on one review run one at a time", async () => {
+  const seal = await local(repo());
 
   let active = 0;
   let most = 0;
-  let asides = 0;
 
   const writer = Effect.gen(function* writer() {
     active += 1;
@@ -3238,101 +3285,17 @@ test("concurrent takeovers of an orphaned mutation lock admit one writer at a ti
     active -= 1;
   });
 
-  // Late reclaimers: each later move of the lock aside, and any move back, lands after other writers have retried.
-  const delay = (from: string, to: string) => {
-    if (to.includes(".stale-")) {
-      asides += 1;
-
-      return (asides - 1) * 40;
-    }
-
-    return from.includes(".stale-") ? 100 : 0;
-  };
-
-  const slowRenames = Effect.gen(function* slowRenames() {
-    const real = yield* FileSystem.FileSystem;
-
-    return FileSystem.FileSystem.of({
-      ...real,
-      rename: (from, to) =>
-        Effect.sleep(delay(from, to)).pipe(
-          Effect.andThen(real.rename(from, to))
-        ),
-    });
-  });
-
   await run(
-    Effect.gen(function* takeOvers() {
-      const st = yield* Records.pipe(
-        Effect.provide(Layer.fresh(Records.layer)),
-        Effect.provideService(FileSystem.FileSystem, yield* slowRenames)
-      );
-
-      yield* Effect.forEach(
+    withBureau(
+      Effect.forEach(
         Array.from({ length: 4 }),
-        () => st.withLock(seal.id, writer),
+        () => doorWrite(seal.id, writer),
         { concurrency: "unbounded", discard: true }
-      );
-    }).pipe(Effect.timeout("10 seconds"))
+      ).pipe(Effect.timeout("10 seconds"))
+    )
   );
 
   assert.equal(most, 1);
-  assert.deepEqual(
-    fs
-      .readdirSync(join(state, seal.id))
-      .filter((name) => name.includes("mutation.lock")),
-    []
-  );
-});
-
-test("mutation lock excludes a separate process", async () => {
-  const seal = await local(repo());
-  const exec = promisify(execFile);
-
-  const probe = (method: "withLock" | "withShipLock", id: string, ms: number) =>
-    exec(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-    import { Effect } from "effect"
-    import { platformLayer } from "./src/index.ts"
-    import { Records } from "./src/records/records.ts"
-    console.log(await Effect.runPromise(Effect.flatMap(Effect.service(Records), (store) => store.${method}(process.argv[1], Effect.succeed("acquired"))).pipe(
-      Effect.timeoutOrElse({ duration: ${ms}, orElse: () => Effect.succeed("waiting") }),
-      Effect.provide(platformLayer),
-    )))
-  `,
-        id,
-      ],
-      {
-        cwd: new URL("../", import.meta.url),
-        env: { ...process.env, DIRECTORATE_STATE_DIR: state },
-        timeout: 5000,
-      }
-    );
-
-  const excludes = async (method: "withLock" | "withShipLock", id: string) => {
-    const result = await run(
-      Effect.gen(function* lockedProbe() {
-        const st = yield* store;
-
-        const held = Effect.tryPromise(() => probe(method, id, 150));
-
-        return yield* method === "withLock"
-          ? st.withLock(SealIdSchema.make(id), held)
-          : st.withShipLock(id, held);
-      })
-    );
-
-    assert.equal(result.stdout.trim(), "waiting", method);
-    const released = await probe(method, id, 2000);
-    assert.equal(released.stdout.trim(), "acquired", method);
-  };
-
-  await excludes("withLock", seal.id);
-  await excludes("withShipLock", "ses-shared");
 });
 
 test("PR freshness with a fake gh: unfetched base move is unverified; unfetched head move is stale", async () => {
@@ -3914,10 +3877,10 @@ test("worktree signatures keep their stored form: deleted, withheld, and mode wi
   });
 });
 
-/** The seal a fresh Sessions, as after a plugin reload, finds recorded on a session. */
+/** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
 const recordedBy = (sessionID: SessionId) =>
   Sessions.use((s) => s.recordedSeal(sessionID)).pipe(
-    Effect.provide(Layer.fresh(Sessions.layer))
+    Effect.provide(Layer.fresh(bureauLayer))
   );
 
 test("closing a reported seal keeps the record of a review its Liaison started while a child was being stopped", async () => {
@@ -3995,7 +3958,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
     }).pipe(
-      Effect.provide(Layer.fresh(Sessions.layer)),
+      Effect.provide(Layer.fresh(bureauLayer)),
       Effect.provideService(Host, host)
     )
   );

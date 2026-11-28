@@ -167,7 +167,7 @@ test("export copies only generations up to the committed one", async () => {
   assert.equal(existsSync(join(staging, "seal", "snapshot.g1")), false);
 });
 
-test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and the next lock finishes it", async () => {
+test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and settling finishes it", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
   const next = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
@@ -201,8 +201,9 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
     list: [1],
   });
 
-  // The next lock holder finishes the commit, leaving both files on the new pair.
-  await run(Records.use((st) => st.withLock(ID, Effect.void)));
+  // Settling the review (as its next write or a copy of it does first) finishes the commit, leaving both files on the
+  // new pair.
+  await run(Records.use((st) => st.settle(ID)));
   assert.equal(existsSync(join(review, "commit.json")), false);
   assert.match(readFileSync(join(review, "seal.json"), "utf-8"), /"gen": 1/u);
   assert.equal(
@@ -259,7 +260,7 @@ test("retention removes an aged review", async () => {
   assert.equal(existsSync(join(state, ID)), false);
 });
 
-test("retention uses the pre-lock directory age when no record files exist", async () => {
+test("retention uses the directory's age when no record files exist", async () => {
   const { run, state } = fresh();
 
   sealed(state);
@@ -298,10 +299,7 @@ test("retention keeps an aged review that a writer made current after retention 
               path === review && !paused
                 ? Effect.sync(() => {
                     paused = true;
-                  }).pipe(
-                    Effect.andThen(writer.withLock(ID, writer.save(resumed))),
-                    Effect.orDie
-                  )
+                  }).pipe(Effect.andThen(writer.save(resumed)), Effect.orDie)
                 : Effect.void
             )
           ),
@@ -335,9 +333,7 @@ test("retention keeps a newly committed pair even if its first canonical replace
       const writer = yield* recordsWith(yield* failingRename("ledger.json"));
 
       const publish = yield* Effect.cached(
-        writer
-          .withLock(ID, writer.saveBoth(next, fixtureLedger))
-          .pipe(Effect.orDie)
+        writer.saveBoth(next, fixtureLedger).pipe(Effect.orDie)
       );
 
       const pausing = FileSystem.FileSystem.of({

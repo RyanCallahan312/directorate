@@ -45,16 +45,6 @@ export const settingsUnavailable = (
     message: `${what}: ${error.message}${advice ? `. ${advice}` : ""}`,
   });
 
-/** Another writer held the settings lock for as long as a save waits. Saves no longer take a cross-process lock. */
-export class SettingsBusy extends Schema.TaggedError<
-  SettingsBusy,
-  { readonly brand: unique symbol }
->()("SettingsBusy", { lock: Schema.String }) {
-  override get message() {
-    return `Settings are busy. Retry the save; if all writers have stopped, remove the lock directory at ${this.lock}.`;
-  }
-}
-
 /** The settings file changed since the dialog that edits it opened. */
 export class SettingsChanged extends Schema.TaggedError<
   SettingsChanged,
@@ -228,7 +218,7 @@ const make = Effect.gen(function* make() {
       path.basename(at)
     );
 
-    yield* saving.withLock(
+    yield* saving.withPermit(
       canonical,
       Effect.gen(function* replaceFile() {
         // The edit was based on `previous`: a file changed since (by hand, or another dialog) is not written over.

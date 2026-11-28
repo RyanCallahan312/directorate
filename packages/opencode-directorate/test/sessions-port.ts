@@ -1,6 +1,6 @@
-// The Sessions port's conformance suite: the contract of the members the live Review actor will provide (`observe`, the
-// launch origins, `memo`, ActiveSeal's `quiesced` and `claimed`), checked against any implementation. Today's lock-based
-// door runs it in sessions-port.test.ts; the actor-backed layer runs the same suite when it replaces it.
+// The Sessions port's conformance suite: the contract of the members the live Review actor provides (`observe`, the
+// launch origins, ActiveSeal's `quiesced` and `claimed`), checked against any implementation. The live Review bureau
+// runs it in review-actor-port.test.ts.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +39,7 @@ export type MakePortLayer = <E>(
   stateDir: string
 ) => Layer.Layer<PortServices, E>;
 
-/** A failure a memo's load reports, so the suite can tell it from the port's own. */
+/** A failure a quiesced body reports, so the suite can tell it from the port's own. */
 class LoadFailed extends Data.TaggedError("LoadFailed")<{
   readonly attempt: number;
 }> {}
@@ -243,64 +243,6 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         );
         assert.equal(yield* sessions.lingering(seal), false);
         assert.deepEqual([...(yield* sessions.launchesBy(parent))], [other]);
-      })
-    ));
-
-  test(`${name}: a memo keeps the first successful load, undefined included, never a failure, and forgets a reported review`, () =>
-    run(
-      Effect.gen(function* memo() {
-        const sessions = yield* Sessions;
-        const seal = yield* storeSeal(T0, 60);
-        const loads = yield* Ref.make(0);
-        const line = yield* sessions.memo<string | undefined>();
-
-        const loading = (value?: string, fail = false) =>
-          Ref.updateAndGet(loads, (n) => n + 1).pipe(
-            Effect.flatMap((attempt) =>
-              fail
-                ? Effect.fail(new LoadFailed({ attempt }))
-                : Effect.succeed(value)
-            )
-          );
-
-        const failed = yield* line(seal.id, loading("x", true)).pipe(
-          Effect.flip
-        );
-
-        assert.equal(failed.attempt, 1, "a failure is not kept");
-        assert.equal(
-          yield* line(seal.id, loading()),
-          undefined,
-          "undefined is kept"
-        );
-        assert.equal(
-          yield* line(seal.id, loading("later")),
-          undefined,
-          "undefined is kept"
-        );
-        assert.equal(yield* Ref.get(loads), 2);
-
-        // Two loads that race keep the first to finish.
-        const other = yield* storeSeal(T0, 60);
-        const slow = yield* Deferred.make<true>();
-
-        const waiting = yield* line(
-          other.id,
-          Deferred.await(slow).pipe(Effect.as("slow"))
-        ).pipe(Effect.forkChild);
-
-        assert.equal(yield* line(other.id, loading("fast")), "fast");
-        yield* Deferred.succeed(slow, true);
-        assert.equal(yield* Fiber.join(waiting), "fast");
-
-        // Reporting the review frees its entry.
-        yield* sessions.close(Seal.make({ ...seal, reportedAt: T0 }));
-        assert.equal(yield* line(seal.id, loading("fresh")), "fresh");
-        assert.equal(
-          yield* line(other.id, loading("no")),
-          "fast",
-          "others stay"
-        );
       })
     ));
 

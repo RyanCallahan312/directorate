@@ -202,8 +202,8 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
       );
 
       yield* st.saveLedger(ID, emptyLedger);
-      // A later lock holder finds no journal to replay over the ledger just saved.
-      yield* st.withLock(ID, Effect.void);
+      // A later settle finds no journal to replay over the ledger just saved.
+      yield* st.settle(ID);
 
       return {
         entries: (yield* st.loadLedger(ID)).entries.length,

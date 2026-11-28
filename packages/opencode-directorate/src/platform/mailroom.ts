@@ -396,7 +396,7 @@ const make = Effect.gen(function* make() {
       const pumpFor = (key: K) => {
         const claim = spec.claim(key);
 
-        return locks.withLock(
+        return locks.withPermit(
           claim,
           Effect.gen(function* hydrated() {
             if ((yield* Ref.get(closing)) || suspended) {

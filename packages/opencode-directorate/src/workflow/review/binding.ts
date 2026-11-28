@@ -48,13 +48,14 @@ import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import { done, RepoScope, Sessions, Takeover } from "../../seal/seal.ts";
 import { TargetKindSchema } from "../../seal/target.ts";
+import { ReviewBureau } from "./bureau.ts";
 import { AbandonRefused, resumedBy } from "./custody.ts";
 import {
-  createSeal,
   recheckable,
-  recheckSeal,
+  rechecking,
   ReviewConflict,
   sealId,
+  sealing,
 } from "./lifecycle.ts";
 import {
   DEFAULT_REVIEW_SCOPE,
@@ -218,7 +219,9 @@ const sealSummary = (seal: Seal) => {
 /** What a re-check seal tells the Liaison: what changed, which carried findings to re-decide, and what was left open. */
 const recheckSummary = (
   earlier: Seal,
-  r: Effect.Success<ReturnType<typeof recheckSeal>>
+  r: Effect.Success<
+    Effect.Success<ReturnType<typeof rechecking>>["attempt"]
+  >["out"]
 ) => {
   const cov = coverageSummary(r.seal);
 
@@ -529,11 +532,15 @@ const reserveLogic = createEffectLogic({
   schemas: { input: StepInputSchema },
 });
 
-/** `openOrTake`: the new review is sealed (fresh or a re-check), or the named one taken over through its door. */
+/**
+ * `openOrTake`: the new review is sealed (fresh or a re-check), captured and committed by its own Review actor, or the
+ * named one taken over through its door.
+ */
 const openLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* open() {
       const host = yield* Host;
+      const bureau = yield* ReviewBureau;
       const sessions = yield* Sessions;
       const store = yield* Records;
       const settings = yield* SettingsStore;
@@ -550,7 +557,7 @@ const openLogic = createEffectLogic({
       const { actor: a, request } = start.value;
 
       if (plan.earlier) {
-        const r = yield* recheckSeal({
+        const recheck = yield* rechecking({
           budgetMinutes: request.budget_minutes,
           id: plan.proposed,
           ledger: yield* store.loadLedger(plan.earlier.id),
@@ -558,6 +565,8 @@ const openLogic = createEffectLogic({
           prior: plan.earlier,
           question: request.question,
         });
+
+        const r = yield* bureau.capture(recheck.id, recheck.attempt);
 
         return OpenedSchema.make({
           seal: r.seal,
@@ -632,7 +641,7 @@ const openLogic = createEffectLogic({
         panelModels: request.panel_models,
       });
 
-      const seal = yield* createSeal({
+      const fresh = yield* sealing({
         budgetMinutes,
         id: plan.proposed,
         lensesOff,
@@ -647,6 +656,8 @@ const openLogic = createEffectLogic({
           ],
         },
       });
+
+      const seal = yield* bureau.capture(fresh.id, fresh.attempt);
 
       return OpenedSchema.make({
         seal,

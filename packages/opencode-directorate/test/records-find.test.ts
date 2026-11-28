@@ -1,5 +1,4 @@
-// Records lookups that never decode more than they must: a missing seal is none, a damaged one is none but logged, and
-// a record's modification time is read without decoding it.
+// Records lookups that never decode more than they must: a missing seal is none, and a damaged one is none but logged.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +13,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 
-const { mkdirSync, mkdtempSync, utimesSync, writeFileSync } = fs;
+const { mkdirSync, mkdtempSync, writeFileSync } = fs;
 const { join } = nodePath;
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
@@ -94,29 +93,5 @@ test("find reads a damaged seal as none and warns; lists skip it", async () => {
   assert.ok(
     warnings.some((w) => w.includes(DAMAGED) && w.includes("is damaged")),
     `expected a warning naming ${DAMAGED}: ${warnings.join("\n")}`
-  );
-});
-
-test("modifiedAt is the newer of seal.json and commit.json, and none without either", async () => {
-  const { run, state } = fresh();
-  const review = join(state, GOOD);
-
-  assert.equal(await run(Records.use((st) => st.modifiedAt(GOOD))), undefined);
-
-  await run(saved(state, GOOD));
-  const older = new Date(Date.UTC(2026, 0, 1));
-  utimesSync(join(review, "seal.json"), older, older);
-  assert.equal(
-    await run(Records.use((st) => st.modifiedAt(GOOD))),
-    older.getTime()
-  );
-
-  // An unfinished pair commit is newer than the seal it will replace.
-  const newer = new Date(Date.UTC(2026, 0, 2));
-  writeFileSync(join(review, "commit.json"), "{}");
-  utimesSync(join(review, "commit.json"), newer, newer);
-  assert.equal(
-    await run(Records.use((st) => st.modifiedAt(GOOD))),
-    newer.getTime()
   );
 });

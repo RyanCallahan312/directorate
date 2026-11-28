@@ -5,12 +5,12 @@ import { Effect, Semaphore } from "effect";
 /** One key's lock: its permit, and how many fibers hold or wait for it. */
 const makeEntry = () => ({ permit: Semaphore.makeUnsafe(1), users: 0 });
 
-/** A keyed lock outside any Effect, for one that must outlive a plugin instance; prefer `keyedLock`. */
-export const keyedLockUnsafe = () => {
+/** A keyed lock that lasts as long as whatever made it. */
+export const keyedLock = Effect.sync(() => {
   const entries = new Map<string, ReturnType<typeof makeEntry>>();
 
   /** Runs body while holding key's permit. */
-  const withLock = <A, E, R>(key: string, body: Effect.Effect<A, E, R>) =>
+  const withPermit = <A, E, R>(key: string, body: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
         const entry = entries.get(key) ?? makeEntry();
@@ -34,8 +34,5 @@ export const keyedLockUnsafe = () => {
   /** How many keys are held or waited for now. */
   const size = Effect.sync(() => entries.size);
 
-  return { size, withLock };
-};
-
-/** A keyed lock that lasts as long as whatever made it. */
-export const keyedLock = Effect.sync(keyedLockUnsafe);
+  return { size, withPermit };
+});

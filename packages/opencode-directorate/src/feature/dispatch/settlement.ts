@@ -77,8 +77,8 @@ const SightingSchema = Schema.Struct({
 });
 
 /**
- * A recovery read: the session's record and history, read before the lock, and both read again under it (none if the
- * host no longer has the session). `orphaned`: the sweep found it left mid-turn by a restart, with no end to show.
+ * A recovery read: the session's record and history, read before the door, and both read again inside it (none if
+ * the host no longer has the session). `orphaned`: the sweep found it left mid-turn by a restart, with no end to show.
  */
 const RereadSchema = Schema.Struct({
   again: Schema.optional(SightingSchema),
@@ -583,7 +583,7 @@ export const returned = (
 /**
  * After a reload, the host's record says session `session` ended as `ending` at `endedAt`: settle each promoted
  * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up, while the host, read again
- * under the lock, still shows what `seen` read.
+ * inside the door, still shows what `seen` read.
  */
 export const reconciled = (
   seal: Seal,

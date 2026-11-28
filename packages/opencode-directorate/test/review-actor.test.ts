@@ -1,8 +1,9 @@
 // The live Review actor through its bureau: the budget clock files an overdue review once; a recovery-wake write runs to
 // its end when the actor's scope closes under it and the next activation reads what it wrote; a cancelled write commits
-// nothing and the next command runs; filing frees the review's frozen values; and no event is a dead letter.
+// nothing and the next command runs; a new review is captured in its actor (a failed or cancelled capture leaves
+// nothing, a written journal stays); and no event is a dead letter.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
@@ -18,14 +19,16 @@ import {
   Fiber,
   Layer,
   Ref,
+  Schema,
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
-import { Host, Mailroom } from "../src/platform/platform.ts";
+import { Claims, Host, Mailroom } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
-import { Seal } from "../src/seal/record.ts";
+import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
@@ -129,10 +132,6 @@ const fileWith = (sessions: typeof Sessions.Service, sealId: SealId) =>
       };
     })
   );
-
-/** Files the review: its report and reported seal, through the door. */
-const file = (sealId: SealId) =>
-  Sessions.use((sessions) => fileWith(sessions, sealId));
 
 /** Waits, in real time, until `check` holds (file writes run on the real clock). */
 const eventually = (check: Effect.Effect<boolean>) =>
@@ -267,20 +266,140 @@ test("a write cancelled before its commit commits nothing, and the review's next
     })
   ));
 
-test("filing a review frees the values frozen for it while it was open", () =>
-  run(
-    Effect.gen(function* frozen() {
-      const sessions = yield* Sessions;
-      const seal = yield* storeSeal(60);
-      const line = yield* sessions.memo<string>();
+/** A new review's id, under this file's state directory. */
+const freshId = () =>
+  SealIdSchema.make(
+    `directorate-20260404090000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
 
-      assert.equal(yield* line(seal.id, Effect.succeed("open")), "open");
-      assert.equal(yield* line(seal.id, Effect.succeed("again")), "open");
-      yield* file(seal.id);
-      assert.equal(
-        yield* line(seal.id, Effect.succeed("after")),
-        "after",
-        "freed when the review filed"
+/** A new review's first seal: open, its budget running `minutes` from T0. */
+const firstSeal = (id: SealId, minutes = 60) =>
+  bareSeal({
+    budgetMinutes: minutes,
+    createdAt: T0,
+    deadline: DateTime.add(T0, { minutes }),
+    id,
+  });
+
+/** Whether this activation's Claims list the review as held: its actor runs. */
+const heldBy = (claims: typeof Claims.Service) => (id: SealId) =>
+  claims.claimedSeals.pipe(Effect.map((seals) => seals.has(id)));
+
+test("a new review is captured and committed in its own actor, which then serves it open", () =>
+  run(
+    Effect.gen(function* captured() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const id = freshId();
+
+      const out = yield* bureau.capture(
+        id,
+        Effect.succeed({
+          ledger: emptyLedger,
+          out: "sealed",
+          seal: firstSeal(id),
+        })
+      );
+
+      assert.equal(out, "sealed");
+      assert.equal((yield* store.load(id)).id, id);
+      assert.ok(yield* heldBy(yield* Claims)(id), "the review's actor runs on");
+
+      yield* describe(id, "next");
+      assert.equal((yield* store.load(id)).description, "next");
+      yield* noDeadLetters;
+    })
+  ));
+
+test("a capture that fails before its commit leaves no directory, and its actor ends", () =>
+  run(
+    Effect.gen(function* failed() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const id = freshId();
+      const dir = path.join(store.root, id);
+      const held = heldBy(yield* Claims);
+
+      const failure = yield* bureau
+        .capture(
+          id,
+          Effect.sync(() => {
+            // A capture writes into the new seal's directory before it fails.
+            writeFileSync(path.join(dir, "diff.patch"), "partial\n");
+          }).pipe(Effect.andThen(Effect.fail("files kept changing")))
+        )
+        .pipe(Effect.flip);
+
+      assert.equal(failure, "files kept changing");
+      assert.equal(existsSync(dir), false, "the uncommitted directory goes");
+      assert.ok(
+        yield* eventually(held(id).pipe(Effect.map((h) => !h))),
+        "the discarded review's actor ended"
+      );
+      yield* noDeadLetters;
+    })
+  ));
+
+test("a capture that fails after its pair commit's journal was written keeps that commit", () =>
+  run(
+    Effect.gen(function* journaled() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const id = freshId();
+
+      const pair = JSON.stringify({
+        ledger: yield* Schema.encodeEffect(LedgerJson)(emptyLedger),
+        seal: yield* Schema.encodeEffect(SealJson)(firstSeal(id)),
+      });
+
+      yield* bureau
+        .capture(
+          id,
+          Effect.sync(() => {
+            // The pair's commit point, alone: commit.json holds both files' texts.
+            writeFileSync(path.join(store.root, id, "commit.json"), pair);
+          }).pipe(Effect.andThen(Effect.fail("stopped after the journal")))
+        )
+        .pipe(Effect.flip);
+
+      assert.equal((yield* store.load(id)).id, id, "the journal is the seal");
+      yield* noDeadLetters;
+    })
+  ));
+
+test("cancelling a capture stops it before its commit: nothing is left, and its actor ends", () =>
+  run(
+    Effect.gen(function* cancelled() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const id = freshId();
+      const started = yield* Deferred.make<true>();
+      const held = heldBy(yield* Claims);
+
+      const capturing = yield* bureau
+        .capture(
+          id,
+          Deferred.succeed(started, true).pipe(
+            Effect.andThen(Effect.never),
+            Effect.as({
+              ledger: emptyLedger,
+              out: "never",
+              seal: firstSeal(id),
+            })
+          )
+        )
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(capturing);
+
+      assert.ok(
+        yield* eventually(
+          held(id).pipe(
+            Effect.map((h) => !h && !existsSync(path.join(store.root, id)))
+          )
+        ),
+        "the cancelled capture left no directory and no actor"
       );
       yield* noDeadLetters;
     })

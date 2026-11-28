@@ -55,7 +55,6 @@ export { Host } from "./host.ts";
 export {
   activity,
   createdAt,
-  foreign,
   idleAt,
   isFailed,
   isIdle,
@@ -73,7 +72,7 @@ export {
 
 export type { Activity } from "./host-record.ts";
 
-export { keyedLock, keyedLockUnsafe } from "./keyed-lock.ts";
+export { keyedLock } from "./keyed-lock.ts";
 
 export {
   AskTimedOut,

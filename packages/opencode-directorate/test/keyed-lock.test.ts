@@ -19,8 +19,8 @@ test("starts from many sessions, finished, failed, or interrupted, leave the loc
       // Two starts per session at once, one of each pair failing.
       const exits = yield* Effect.forEach(
         sessions.flatMap((session) => [
-          lock.withLock(session, Effect.yieldNow.pipe(Effect.as(session))),
-          lock.withLock(session, Effect.fail(`refused ${session}`)),
+          lock.withPermit(session, Effect.yieldNow.pipe(Effect.as(session))),
+          lock.withPermit(session, Effect.fail(`refused ${session}`)),
         ]),
         Effect.exit,
         { concurrency: "unbounded" }
@@ -33,7 +33,7 @@ test("starts from many sessions, finished, failed, or interrupted, leave the loc
       const entered = yield* Deferred.make<boolean>();
 
       const holder = yield* Effect.forkChild(
-        lock.withLock(
+        lock.withPermit(
           "ses_0",
           Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never))
         )
@@ -42,7 +42,7 @@ test("starts from many sessions, finished, failed, or interrupted, leave the loc
       yield* Deferred.await(entered);
 
       const waiter = yield* Effect.forkChild(
-        lock.withLock("ses_0", Effect.void)
+        lock.withPermit("ses_0", Effect.void)
       );
 
       yield* Effect.yieldNow;
@@ -64,7 +64,7 @@ test("one start at a time per session; other sessions do not wait", () =>
       const order: string[] = [];
 
       const first = yield* Effect.forkChild(
-        lock.withLock(
+        lock.withPermit(
           "a",
           Effect.sync(() => order.push("a1")).pipe(
             Effect.andThen(Deferred.await(release)),
@@ -76,13 +76,13 @@ test("one start at a time per session; other sessions do not wait", () =>
       yield* Effect.yieldNow;
 
       const second = yield* Effect.forkChild(
-        lock.withLock(
+        lock.withPermit(
           "a",
           Effect.sync(() => order.push("a2"))
         )
       );
 
-      yield* lock.withLock(
+      yield* lock.withPermit(
         "b",
         Effect.sync(() => order.push("b"))
       );
