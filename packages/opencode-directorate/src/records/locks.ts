@@ -1,5 +1,4 @@
 // The cross-process mutation lock: a directory that appears with its holder record, reclaimed when its holder is gone.
-// Files a lock guards are replaced whole, through a renamed temporary sibling.
 import {
   Clock,
   Effect,
@@ -50,13 +49,7 @@ const encodeHolder = Schema.encodeSync(LockHolder);
 /** Whether a busy lock is waited for (the default) or fails at once. */
 const LockWaitSchema = Schema.Struct({ wait: Schema.Boolean });
 
-/** How a locked file is replaced: its temporary sibling's name prefix, and the mode the text is written with. */
-const ReplaceSchema = Schema.Struct({
-  mode: Schema.optionalKey(Schema.Finite),
-  prefix: Schema.String,
-});
-
-/** Locking with the store's filesystem and this process's identity, and replacing the files a lock guards. */
+/** Locking with the store's filesystem and this process's identity. */
 export const mutationLocks = Effect.gen(function* mutationLocks() {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
@@ -64,21 +57,6 @@ export const mutationLocks = Effect.gen(function* mutationLocks() {
 
   const removeDir = (dir: string) =>
     fs.remove(dir, { force: true, recursive: true });
-
-  /** Replaces `path` whole: the text goes to a temporary sibling first, renamed over `path` once written. */
-  const replace = Effect.fnUntraced(function* replace(
-    path: string,
-    text: string,
-    options: typeof ReplaceSchema.Type
-  ) {
-    const tmp = yield* fs.makeTempFileScoped({
-      directory: paths.dirname(path),
-      prefix: options.prefix,
-    });
-
-    yield* fs.writeFileString(tmp, text, { mode: options.mode });
-    yield* fs.rename(tmp, path);
-  }, Effect.scoped);
 
   const locked = Effect.fnUntraced(function* locked<A, E, R>(
     id: string,
@@ -223,5 +201,5 @@ export const mutationLocks = Effect.gen(function* mutationLocks() {
     );
   });
 
-  return { locked, replace };
+  return { locked };
 });

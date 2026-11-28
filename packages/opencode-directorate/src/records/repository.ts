@@ -85,6 +85,35 @@ const encodeLedger = (l: Ledger) =>
 
 export const emptyLedger = Ledger.make({ entries: [], notes: [] });
 
+/** How a file is replaced: its temporary sibling's name prefix, and the mode the text is written with. */
+const ReplaceSchema = Schema.Struct({
+  mode: Schema.optionalKey(Schema.Finite),
+  prefix: Schema.String,
+});
+
+/**
+ * Replacing files whole with the given filesystem: the text goes to a temporary sibling first, renamed over the file
+ * once written, so a reader sees the old text or the new, never part of either.
+ */
+export const replacer = Effect.gen(function* replacer() {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
+
+  return Effect.fnUntraced(function* replace(
+    path: string,
+    text: string,
+    options: typeof ReplaceSchema.Type
+  ) {
+    const tmp = yield* fs.makeTempFileScoped({
+      directory: paths.dirname(path),
+      prefix: options.prefix,
+    });
+
+    yield* fs.writeFileString(tmp, text, { mode: options.mode });
+    yield* fs.rename(tmp, path);
+  }, Effect.scoped);
+});
+
 /**
  * No seal by that id: a malformed id (with a `hint` saying what to do instead), or one with no record under the state
  * `root` searched.
@@ -158,7 +187,8 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const root = yield* StateRoot;
-  const { locked, replace } = yield* mutationLocks;
+  const { locked } = yield* mutationLocks;
+  const replace = yield* replacer;
 
   const file = (id: string, ...names: string[]) =>
     paths.join(root, id, ...names);

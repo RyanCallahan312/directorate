@@ -13,7 +13,7 @@ import {
 import type { PlatformError } from "effect/PlatformError";
 
 import { Git } from "../../platform/platform.ts";
-import { mutationLocks } from "../../records/records.ts";
+import { mutationLocks, replacer } from "../../records/records.ts";
 import {
   isGlobalScope,
   isUnset,
@@ -72,7 +72,8 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* Git;
-  const { locked, replace } = yield* mutationLocks;
+  const { locked } = yield* mutationLocks;
+  const replace = yield* replacer;
   /**
    * DIRECTORATE_SETTINGS, else directorate.json in OpenCode's global config directory: OPENCODE_CONFIG_DIR, else
    * $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. None without any of them.

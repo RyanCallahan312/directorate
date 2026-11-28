@@ -14,6 +14,6 @@ export {
 
 export { mutationLocks } from "./locks.ts";
 
-export { emptyLedger, Records, sealIdOf } from "./repository.ts";
+export { emptyLedger, Records, replacer, sealIdOf } from "./repository.ts";
 
 export { StateRoot } from "./state-root.ts";
