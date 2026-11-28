@@ -19,6 +19,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
   Ref,
   Result,
   Schema,
@@ -28,7 +29,11 @@ import {
 import { TestClock } from "effect/testing";
 
 import { Claims, reviewClaim } from "../src/platform/claims.ts";
-import { Mailroom, RequestIdSchema } from "../src/platform/mailroom.ts";
+import {
+  AskTimedOut,
+  Mailroom,
+  RequestIdSchema,
+} from "../src/platform/mailroom.ts";
 import type { Channel } from "../src/platform/mailroom.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
@@ -50,6 +55,7 @@ class Desk extends Context.Service<
   Desk,
   {
     readonly commit: (key: string, total: number) => Effect.Effect<void>;
+    readonly flush: (key: string) => Effect.Effect<void>;
     readonly gate: Effect.Effect<void>;
     readonly reply: Channel<number, Refused>["reply"];
   }
@@ -89,10 +95,16 @@ const work = createEffectLogic({
 /** Busy without a command, as a timer the machine set for itself would be. */
 const pause = createEffectLogic({ effect: Desk.use((desk) => desk.gate) });
 
+/** What a toy told it is being stopped finishes first: it records that it flushed. */
+const flushing = createEffectLogic({
+  effect: ({ input }) => Desk.use((desk) => desk.flush(input.key)),
+  schemas: { input: Schema.Struct({ key: Schema.String }) },
+});
+
 const NONE = RequestIdSchema.make("none");
 
 const toy = setupEffect({
-  actors: { pause, work },
+  actors: { flushing, pause, work },
   schemas: {
     events: {
       ADD: Schema.Struct({
@@ -102,6 +114,7 @@ const toy = setupEffect({
       }),
       PAUSE: Schema.Struct({}),
       STOP: Schema.Struct({}),
+      YIELD: Schema.Struct({}),
       cancel: Schema.Struct({ requestId: RequestIdSchema }),
     },
     input: Schema.Struct({ key: Schema.String, total: Schema.Finite }),
@@ -133,6 +146,7 @@ const toy = setupEffect({
         PAUSE: { target: "pausing" },
         STOP: { target: "stopped" },
         TICK: { target: "idle" },
+        YIELD: { target: "yielding" },
       },
     },
     pausing: {
@@ -166,6 +180,14 @@ const toy = setupEffect({
         }),
       },
       tags: ["busy"],
+    },
+    // Told it is being stopped, it finishes what it queued, then ends.
+    yielding: {
+      invoke: {
+        input: ({ context }) => ({ key: context.key }),
+        onDone: { target: "stopped" },
+        src: "flushing",
+      },
     },
   },
 });
@@ -226,6 +248,8 @@ const makeWorld = Effect.gen(function* makeWorld() {
   return {
     actors: Array.of<EffectActor<typeof toy>>(),
     disk: new Map<string, number>(),
+    /** The keys whose toy flushed before it stopped. */
+    flushed: Array.of<string>(),
     /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
     hold: committing.hold,
     /** Holds the next hydration before it creates its actor. */
@@ -256,6 +280,10 @@ const activate = (world: World) =>
       commit: (key, total) =>
         Effect.sync(() => {
           world.disk.set(key, total);
+        }),
+      flush: (key) =>
+        Effect.sync(() => {
+          world.flushed.push(key);
         }),
       gate: world.passGate,
       reply: adds.reply,
@@ -290,6 +318,7 @@ const activate = (world: World) =>
 
             return actor;
           }),
+        yielding: () => ({ type: "YIELD" as const }),
       })
       .pipe(Effect.provideService(Desk, desk));
 
@@ -359,7 +388,13 @@ test("a command that meets a busy actor waits for it and is offered again", () =
       yield* gate.entered;
 
       const asked = yield* Effect.forkChild(a.add(key, 1));
-      yield* Effect.yieldNow;
+
+      // The command reaches the busy actor before it is idle again.
+      yield* Effect.yieldNow.pipe(
+        Effect.repeat({
+          until: () => rootSteps(steps).includes('ADD → "pausing"'),
+        })
+      );
       yield* gate.release;
 
       assert.equal(yield* Fiber.join(asked), 2);
@@ -795,4 +830,116 @@ test("standing down while a key hydrates waits for the hydration, which register
       assert.equal(yield* a.add(key, 2), 2);
       yield* a.close;
     })
+  ));
+
+test("a command that times out fails at its deadline, while the commit it started still runs", () =>
+  scenario((world) =>
+    Effect.gen(function* timedOut() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const quick = yield* a.mailroom.channel<number, Refused>("1 second");
+      const gate = yield* world.hold;
+
+      const asked = yield* Effect.forkChild(
+        a.office.ask(quick, key, (requestId) => ({
+          fail: false,
+          n: 1,
+          requestId,
+          type: "ADD",
+        }))
+      );
+
+      yield* gate.entered;
+      yield* TestClock.adjust("1 second");
+      yield* flush;
+
+      const early = asked.pollUnsafe();
+
+      assert.ok(early !== undefined, "the caller has its answer already");
+      assert.ok(Exit.isFailure(early));
+      assert.match(String(early.cause), /AskTimedOut/u);
+
+      yield* gate.release;
+      assert.equal(yield* a.add(key, 0), 1, "the commit still landed");
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("a timed-out command's message says it may still complete, and how its caller finds out", () => {
+  const requestId = RequestIdSchema.make("r");
+
+  for (const [key, how] of [
+    ["review:directorate-x", /directorate_wait/u],
+    ["ship:ses_x", /\/directorate-ship status/u],
+    ["binding:ses_x", /directorate_wait before starting another/u],
+  ] as const) {
+    const { message } = new AskTimedOut({ key, requestId });
+
+    assert.match(message, /may still complete/u);
+    assert.match(message, how);
+    assert.doesNotMatch(message, /was cancelled/u);
+  }
+});
+
+test("closing an activation, or standing it down, tells each actor it is being stopped, and it finishes what it queued first", () =>
+  scenario((world) =>
+    Effect.gen(function* flushed() {
+      const a = yield* activate(world);
+      const closed = freshSeal();
+      const stoodDown = freshSeal();
+
+      yield* a.add(stoodDown, 1);
+      yield* a.mailroom.suspend;
+      assert.deepEqual(world.flushed, [stoodDown], "standing down");
+
+      yield* a.mailroom.resume;
+      yield* a.add(closed, 1);
+      yield* a.close;
+      assert.deepEqual(world.flushed, [stoodDown, closed], "closing");
+    })
+  ));
+
+test("a tell or an observe for a key a holder never hands over gives up within a tool's deadline", () =>
+  scenario((world) =>
+    Effect.gen(function* foreign() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const services = yield* Effect.context<never>();
+
+      yield* Claims.use((claims) =>
+        claims.claim(reviewClaim(key), "foreign#1", "epoch-foreign", () =>
+          Effect.runPromiseWith(services)(Effect.never)
+        )
+      ).pipe(Effect.provide(Claims.layer));
+
+      const told = yield* Effect.forkChild(
+        Effect.flip(a.office.tell(key, { type: "PAUSE" }))
+      );
+
+      const observed = yield* Effect.forkChild(
+        Effect.flip(Stream.runDrain(a.office.observe(key)))
+      );
+
+      for (let step = 0; step < 4; step += 1) {
+        yield* flush;
+        yield* TestClock.adjust("30 seconds");
+      }
+
+      for (const failure of [
+        yield* Fiber.join(told),
+        yield* Fiber.join(observed),
+      ]) {
+        assert.ok(
+          Predicate.isTagged(failure, "ClaimContested") ||
+            Predicate.isTagged(failure, "AskTimedOut"),
+          String(failure)
+        );
+      }
+
+      assert.equal(world.hydrations.get(key), undefined, "no second writer");
+      yield* Claims.use((claims) =>
+        claims.release(reviewClaim(key), "foreign#1")
+      ).pipe(Effect.provide(Claims.layer));
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
   ));
