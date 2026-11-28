@@ -4,7 +4,7 @@
 // commands; this module builds the Layers, registers the slices in order, connects the handles they hand each other,
 // and starts the activation's Station with the duties it does through them.
 import { Plugin } from "@opencode/plugin/effect";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option, Schema } from "effect";
 
 import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
 import {
@@ -22,6 +22,7 @@ import {
   SettingsStore,
 } from "./feature/settings/settings.ts";
 import { ignore } from "./platform/error.ts";
+import { SessionIdSchema } from "./platform/host-id.ts";
 import {
   adapter,
   Claims,
@@ -47,8 +48,7 @@ import {
   StateRoot,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools } from "./seal/seal.ts";
-import type { Sessions } from "./seal/seal.ts";
+import { readTools, Sessions } from "./seal/seal.ts";
 import {
   bureauLayer,
   reviewCommand,
@@ -58,12 +58,23 @@ import {
 } from "./workflow/review/review.ts";
 import { registerShip } from "./workflow/ship/ship.ts";
 
+/** The sessions a host event names: its own, and a new child's parent. */
+const decodeSessions = Schema.decodeUnknownOption(
+  Schema.Struct({
+    data: Schema.Struct({
+      parentID: Schema.optional(SessionIdSchema),
+      sessionID: SessionIdSchema,
+    }),
+  })
+);
+
 const register = Effect.fn("Directorate.register")(function* register() {
   const host = yield* Host;
   const bureau = yield* ReviewBureau;
   const lease = yield* ServerLease;
   const station = yield* Station;
   const store = yield* Records;
+  const sessions = yield* Sessions;
   const services = yield* Effect.context<Services>();
   const { command, tools } = yield* adapter<Services>();
   const loadedAt = yield* Clock.currentTimeMillis;
@@ -152,7 +163,38 @@ const register = Effect.fn("Directorate.register")(function* register() {
                 : Refused.make({ host: held.host, pid: held.pid })
             )
           )
-        )
+        ),
+        // A share that failed or overran: the ships reconcile, and so does the review each session the event names
+        // works on, from the host's record.
+        (event) =>
+          Effect.all(
+            [
+              ship.gap,
+              Effect.forEach(
+                Option.match(decodeSessions(event), {
+                  onNone: () => [],
+                  onSome: ({ data }) =>
+                    data.parentID === undefined
+                      ? [data.sessionID]
+                      : [data.sessionID, data.parentID],
+                }),
+                (sessionID) =>
+                  Effect.gen(function* reconcileReview() {
+                    const sealId =
+                      (yield* sessions.boundTo(sessionID)) ??
+                      (yield* sessions.active(sessionID))?.id;
+
+                    if (sealId !== undefined) {
+                      yield* bureau.reconcile(sealId);
+                    }
+                  }).pipe(
+                    ignore("could not mark a review to reconcile", "Warn")
+                  ),
+                { discard: true }
+              ),
+            ],
+            { concurrency: "unbounded", discard: true }
+          )
       )
     )
   );
