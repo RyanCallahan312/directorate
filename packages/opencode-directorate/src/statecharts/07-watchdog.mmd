@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The Review actor keeps what is due in context (`fresh`, `overdue`, `reconcile`, `vigil`) and the activation's load time on its desk. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
     %% Rule: Adopt an external change before acting on the seal. Check the deadline again at filing. Save the wake's intent before sending it, bound its admission to 20 s, and never send an uncertain wake again.
     %% Question: Once a wake is acknowledged, its absence from visible context keeps suppressing another wake in the same boot. Should a wake the host cancelled or compacted away allow one more?
-    %% Source: workflow/review/actor.ts#L41-L60 workflow/review/actor.ts#L448-L477 workflow/review/actor.ts#L540-L727 workflow/review/logic.ts#L229-L505 workflow/review/bureau.ts#L718-L785
-    %% Tests: review-actor.test.ts#L157-L455 plugin.test.ts#L5808-L6309 station.test.ts#L230-L285
+    %% Source: workflow/review/actor.ts#L45-L46 workflow/review/actor.ts#L514-L543 workflow/review/actor.ts#L609-L797 workflow/review/logic.ts#L266-L522 workflow/review/bureau.ts#L958-L1042
+    %% Tests: review-actor.test.ts#L177-L631 review-wake-bound.test.ts#L97-L152 plugin.test.ts#L5808-L6309 station.test.ts#L230-L285
     state open {
         state work {
             state "idle" as wIdle
