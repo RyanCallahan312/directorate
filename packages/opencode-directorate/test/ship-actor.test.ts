@@ -27,6 +27,7 @@ import {
   sealOf,
   settled,
   storage,
+  storageReads,
   twoLocations,
 } from "./harness.ts";
 import type { Harness, SyntheticPrompt, SubmittedPrompt } from "./harness.ts";
@@ -487,3 +488,133 @@ test("a resume whose caller cancelled before its intent stops at the latch: noth
   assert.equal(h.prompts.length, prompts + 1);
   assert.equal(shipOf(lead).status, "waiting");
 });
+
+test("a render whose write is held while the session is deleted never brings the deleted ship back", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  const key = `ship:${lead}`;
+  await reportedShip(h);
+
+  // The continuation is sent and its marker promoted; the model request that renders it has not been assembled yet.
+  await h.finish();
+  const marker = present(h.synthetics[0]).id;
+  projectInput(present(inbox.find(({ id }) => id === marker)));
+  assert.equal(shipOf(lead).plan?.rendered, false);
+
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // Hold the render's write of the plan's render, after it re-read the stored ship.
+  h.beforeSet(async (written, value) => {
+    if (
+      written === key &&
+      Schema.decodeUnknownSync(ShipState)(value).plan?.rendered
+    ) {
+      h.beforeSet();
+      await runPromise(
+        Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release))
+        )
+      );
+    }
+  });
+
+  const rendering = h.modelContext(lead);
+  await runPromise(Deferred.await(entered));
+
+  // The host deletes the session while the render's write is in flight.
+  const deleting = h.deleteSession("lead");
+  await delay(20);
+  await runPromise(Deferred.succeed(release, true));
+  await Promise.all([rendering, deleting]);
+
+  assert.equal(storage.has(key), false, "the deleted ship stays deleted");
+});
+
+test(
+  "a gap in the host's event stream while a watch job is in flight is reconciled once, as soon as that job ends",
+  { timeout: 20_000 },
+  () =>
+    onTestClock(async ({ adjust, load, settle }) => {
+      expectWarnings(/event stream/u);
+
+      const dir = repo();
+      const h = await load(dir, "ship-actor-gap");
+      const lead = h.S("lead");
+      await reportedShip(h);
+      await h.finish();
+      assert.match((await h.deliver()) ?? "", /Fix all confirmed findings/u);
+      await settle();
+
+      const entered = Deferred.makeUnsafe<true>();
+      const release = Deferred.makeUnsafe<true>();
+
+      // The watch's reconciliation reads the session's record: hold it there.
+      h.beforeGet(async (sessionID) => {
+        if (sessionID === lead) {
+          h.beforeGet();
+          await runPromise(
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release))
+            )
+          );
+        }
+      });
+
+      await adjust(30_000);
+      await runPromise(Deferred.await(entered));
+
+      // The host drops the event stream; the tap subscribes again after its backoff, and marks the gap meanwhile.
+      h.bus.drop();
+      await adjust(5000);
+      await delay(50);
+
+      // Each job of the ship reads its stored record once, first.
+      const before = storageReads.filter(
+        (key) => key === `ship:${lead}`
+      ).length;
+
+      await runPromise(Deferred.succeed(release, true));
+      await settle();
+
+      assert.equal(
+        storageReads.filter((key) => key === `ship:${lead}`).length - before,
+        1,
+        "exactly one reconciliation followed the watch job, for the gap"
+      );
+      assert.equal(h.synthetics.length, 1, "nothing was resent");
+    })
+);
+
+test(
+  "a running ship a prior boot drove reconciles from the host's record as soon as it is restored, without waiting for its watch",
+  { timeout: 20_000 },
+  () =>
+    onTestClock(async ({ adjust, load }) => {
+      const dir = repo();
+      const h = await load(dir, "ship-actor-restore");
+      const lead = h.S("lead");
+      await reportedShip(h);
+      await h.finish();
+      assert.match((await h.deliver()) ?? "", /Fix all confirmed findings/u);
+
+      // The fix lands and its turn succeeds while no instance listens.
+      writeFileSync(path.join(dir, "src/a.ts"), FIXED_SOURCE);
+      await runPromise(Scope.close(h.scope, Exit.void));
+      await adjust(1000);
+      h.projectOutcome("succeeded");
+
+      // Booting adopts the ship, and its restore reconciles at once: the host's record moves it on, once.
+      const reloaded = await load(dir, "ship-actor-restore");
+      await eventually(
+        () => reloaded.synthetics.length === 1,
+        "the restored ship advanced"
+      );
+
+      const recheck = shipOf(lead);
+
+      assert.equal(recheck.rounds, 2);
+      assert.ok(recheck.step && StepSchema.isAnyOf(["Recheck"])(recheck.step));
+      assert.equal(h.synthetics.length + reloaded.synthetics.length, 2);
+    })
+);

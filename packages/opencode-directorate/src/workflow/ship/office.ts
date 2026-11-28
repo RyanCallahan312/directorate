@@ -338,13 +338,7 @@ export const registerShip = Effect.fn("Ship.register")(
         ids,
         (sessionID) =>
           office
-            .tell(sessionID, {
-              failed: undefined,
-              requestId: RequestIdSchema.make(
-                `${mailroom.epoch}:gap:${sessionID}`
-              ),
-              type: "RECONCILE" as const,
-            })
+            .tell(sessionID, { type: "RECONCILE" as const })
             .pipe(recover(`could not reconcile ship in ${sessionID}`)),
         { discard: true }
       );

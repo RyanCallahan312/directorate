@@ -151,8 +151,11 @@ const ContextSchema = Schema.Struct({
   accepted: Schema.optional(RequestIdSchema),
   /** The last request a caller cancelled: its job still finishes (a commit is never abandoned), and nobody hears it. */
   cancelled: Schema.optional(RequestIdSchema),
-  /** A running ship is due for reconciliation: the `watch` region's timer fired. */
-  due: Schema.Boolean,
+  /**
+   * What is due once `progress` rests: `reconcile`, a reconciliation from the host's record, set by the `watch` timer, by
+   * the Station's gap (in any state, coalesced while a job runs), and on restore for a running ship a prior boot drove.
+   */
+  due: Schema.Struct({ reconcile: Schema.Boolean }),
   /** The command's session runs a Directorate agent, which may not drive a ship. */
   fromAgent: Schema.Boolean,
   job: Schema.optional(JobSchema),
@@ -279,6 +282,24 @@ const restingFor = (ship: ShipState | undefined) => {
 
   return "resting.complete" as const;
 };
+
+/**
+ * Whether a restored ship reconciles as soon as it rests: a running ship of this location a prior boot drove, whose
+ * callbacks this boot never heard, is reconciled from the host's record at once (never resent). One whose admission the
+ * prior boot left uncertain waits for the watch instead: confirming it is final (an input the history does not show
+ * pauses the ship, and Ship never resends it), so the host gets the watch's interval to deliver an input it may still
+ * hold queued after the restart.
+ */
+const restoresDue = (
+  owned: boolean,
+  run: typeof RunSchema.Type,
+  ship: ShipState | undefined
+) =>
+  owned &&
+  ship !== undefined &&
+  isRunning(ship) &&
+  ship.boot !== run.boot &&
+  !ship.admitting;
 
 /** Back to rest: the job's effect already answered it. */
 const restored = (context: Context) =>
@@ -801,7 +822,7 @@ export const shipMachine = setupEffect({
       ENQUEUED: Schema.Struct({ ...TriggerFields.enqueued, ...Requested }),
       IDLE: Schema.Struct({ ...TriggerFields.idle, ...Requested }),
       MOVED: Schema.Struct(Requested),
-      RECONCILE: Schema.Struct({ ...TriggerFields.reconcile, ...Requested }),
+      RECONCILE: Schema.Struct({}),
       RENDER_PLAN: RenderRequestSchema,
       SEALED: Schema.Struct({ ...TriggerFields.sealed, ...Requested }),
       SETTLED: Schema.Struct({ ...TriggerFields.settled, ...Requested }),
@@ -897,7 +918,7 @@ export const shipMachine = setupEffect({
     ...input,
     accepted: undefined,
     cancelled: undefined,
-    due: false,
+    due: { reconcile: restoresDue(input.owned, input.run, input.ship) },
     fromAgent: false,
     job: undefined,
     kinds: {},
@@ -909,6 +930,14 @@ export const shipMachine = setupEffect({
   id: "ship",
   initial: "live",
   on: {
+    /**
+     * The Station's gap: the host's event stream restarted, and whatever it missed is reconciled from the host's record
+     * once `progress` rests. Heard in every state: a job in flight leaves it due, coalesced with any reconciliation
+     * already due, and `resting` takes it up as soon as the job ends.
+     */
+    RECONCILE: ({ context }) => ({
+      context: { ...context, due: { reconcile: true } },
+    }),
     /** A caller stopped waiting: its job still finishes, and its answer is dropped. */
     cancel: ({ context, event }) => ({
       context: { ...context, cancelled: event.requestId },
@@ -1579,11 +1608,11 @@ export const shipMachine = setupEffect({
             /** The ship waits for its next job here; each job reads the stored ship first. */
             resting: {
               always: ({ context }) =>
-                context.due
+                context.due.reconcile
                   ? {
                       context: {
                         ...context,
-                        due: false,
+                        due: { reconcile: false },
                         job: JobSchema.make({
                           inquired: false,
                           kind: "internal",
@@ -1645,14 +1674,6 @@ export const shipMachine = setupEffect({
                     "event",
                     "could not pause ship after moving session",
                     MovedTrigger.make({})
-                  ),
-                RECONCILE: ({ context, event }) =>
-                  admitJob(
-                    context,
-                    event.requestId,
-                    "event",
-                    `could not recover ship in ${context.sessionID}`,
-                    ReconcileTrigger.make({ failed: event.failed })
                   ),
                 SEALED: ({ context, event }) =>
                   admitJob(
@@ -1750,10 +1771,13 @@ export const shipMachine = setupEffect({
                 watch: ({ context }) => ({
                   context: {
                     ...context,
-                    due:
-                      context.owned &&
-                      context.ship !== undefined &&
-                      isRunning(context.ship),
+                    due: {
+                      reconcile:
+                        context.due.reconcile ||
+                        (context.owned &&
+                          context.ship !== undefined &&
+                          isRunning(context.ship)),
+                    },
                   },
                   reenter: true,
                   target: "armed",

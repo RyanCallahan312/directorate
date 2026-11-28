@@ -2111,6 +2111,8 @@ test(
       const dir = repo();
       const h = await load(dir, "ship-notice-cancel");
       const lead = await shipAwaitingWorker(h);
+      // The worker settled and its notice was queued: the reloaded ship's own reconciliation waits for that notice.
+      h.projectOutcome("succeeded", "worker");
       const queued = await h.notice("worker");
 
       const reloaded = await load(dir, "ship-notice-cancel");
@@ -2132,6 +2134,8 @@ test(
       const dir = repo();
       const h = await load(dir, "ship-notice-stop");
       const lead = await shipAwaitingWorker(h);
+      // The worker settled; its notice follows: the reloaded ship's own reconciliation waits for it.
+      h.projectOutcome("succeeded", "worker");
 
       const reloaded = await load(dir, "ship-notice-stop");
       await reloaded.promote(await reloaded.notice("worker"));

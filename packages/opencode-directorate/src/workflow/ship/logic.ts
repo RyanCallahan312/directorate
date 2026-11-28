@@ -35,10 +35,10 @@ import {
   isInterrupted,
   isRunning as isExecuting,
   isSynthetic,
-  keyedLock,
   locationKey,
   Mailroom,
   ProcessIdentity,
+  processLock,
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId, Worktree } from "../../platform/platform.ts";
@@ -330,7 +330,12 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const uuid = random.uuidV4();
   const boot = yield* uuid;
   const { pid } = yield* ProcessIdentity;
-  const locks = yield* keyedLock;
+  /**
+   * Each session's write permit, shared by every activation in the process: progress's writes, the render's, and the
+   * record's removal take turns on it, so a write that re-checks the stored record under it never lands after a
+   * removal, even one an activation handing the ship over is still finishing.
+   */
+  const locks = yield* processLock("ship");
 
   const storage = shipStorage(host);
   const { location } = storage;
@@ -693,8 +698,9 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         })
       ),
     decide,
-    /** Removes the ship's record. */
-    drop: storage.drop,
+    /** Removes the ship's record, under the session's write permit: a render in flight lands first, or not at all. */
+    drop: (sessionID: SessionId) =>
+      locks.withPermit(sessionID, storage.drop(sessionID)),
     finish,
     history,
     /** The host's session record: where the session is now, and whether its turn has settled. */
