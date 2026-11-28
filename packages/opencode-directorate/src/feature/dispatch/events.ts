@@ -7,7 +7,6 @@ import {
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Match,
   Option,
   Predicate,
@@ -20,6 +19,8 @@ import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
   activity,
+  AskTimedOut,
+  ClaimContested,
   Claims,
   HOOK_DEADLINE,
   Host,
@@ -31,12 +32,18 @@ import {
   isSucceeded,
   isUserInput,
   isUserStop,
+  MailroomClosed,
+  NotAdmitted,
+  oweEvent,
+  WriterStopped,
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
+import type { Revision } from "../../seal/door.ts";
 import type { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
+import type { DoorReview } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import {
@@ -55,32 +62,56 @@ import {
 } from "./settlement.ts";
 import type { EndMarker } from "./settlement.ts";
 
+/** Whether a write's failure is the Mailroom's: the write never ran, or its writer stopped before it answered. */
+const isMailroomFailure = Schema.is(
+  Schema.Union([
+    AskTimedOut,
+    ClaimContested,
+    MailroomClosed,
+    NotAdmitted,
+    WriterStopped,
+  ])
+);
+
+/** Whether `cause` says the write never reached its review: it may not have run, and what it carried is still owed. */
+const undelivered = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.some(
+    (reason) => Cause.isFailReason(reason) && isMailroomFailure(reason.error)
+  );
+
+/** What a write a hook or the tap queued does once it committed: nothing, unless its caller says. */
+const nothingAfter = () => Effect.void;
+
 /**
- * A write a host hook or the event tap makes to review `sealId`, started now. It runs on its own fiber: the host or the
- * tap waits for it at most HOOK_DEADLINE (`answered`), but the write is never withdrawn at that deadline. It keeps its
- * place in the review's queue, behind a long refresh or filing, bounded by the door's own deadline; one that fails is
+ * A write a host hook makes to review `sealId`, queued now on the review (`Sessions.post`): from then on it belongs to
+ * the review's Pump and the activation, never to the hook, which waits for it at most HOOK_DEADLINE (`answered`). It is
+ * never withdrawn at that deadline: it keeps its place in the review's queue, behind a long refresh or filing, bounded by
+ * the door's own deadline. `after` runs once it committed, in the same ownership; one that fails, or never runs, is
  * logged as `label` and marks the review due to settle its runs from the host's record, so what it carried is not lost.
+ * `settled`: the write's outcome, which the hook waits on.
  */
-export const hookWrite = <A, E, R>(
+export const hookWrite = <T extends Revision<unknown>, E>(
   sessions: typeof Sessions.Service,
   sealId: SealId,
   label: string,
-  write: Effect.Effect<A, E, R>
+  transition: (review: DoorReview) => Effect.Effect<T, E>,
+  after: (out: T["out"] | undefined) => Effect.Effect<void> = nothingAfter
 ) =>
-  write.pipe(
-    Effect.tapCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.void
-        : Effect.logWarning(
-            `[directorate] ${label}: ${Cause.pretty(cause)}`
-          ).pipe(Effect.andThen(sessions.reconcile(sealId)))
-    ),
-    Effect.forkDetach
+  sessions.post(sealId, BackgroundWrite.make({}), transition, (exit) =>
+    Exit.match(exit, {
+      onFailure: (cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning(
+              `[directorate] ${label}: ${Cause.pretty(cause)}`
+            ).pipe(Effect.andThen(sessions.reconcile(sealId))),
+      onSuccess: after,
+    })
   );
 
 /** A hook write's answer if it came within HOOK_DEADLINE; none if it failed or is still queued. */
-export const answered = <A, E>(write: Fiber.Fiber<A, E>) =>
-  Fiber.join(write).pipe(
+export const answered = <A, E>(write: Effect.Effect<A, E>) =>
+  write.pipe(
     Effect.timeoutOption(HOOK_DEADLINE),
     Effect.orElseSucceed(() => Option.none<A>())
   );
@@ -95,39 +126,50 @@ export class TapWriteFailed extends Schema.TaggedError<
 >()("TapWriteFailed", { message: Schema.String, seal: SealIdSchema }) {}
 
 /**
- * The tap's write to review `sealId`, started now on its own fiber, and the tap's wait for it: at most HOOK_DEADLINE.
- * A write that fails while the tap waits fails the tap's share (the Station then marks the review to reconcile from the
- * host's record); one still queued at the deadline (behind a long refresh or filing) keeps its place, is never
- * withdrawn, and is durably on its way: if it fails later, it marks the review due to reconcile itself, logged as
- * `label`. Whichever comes first, the failure or the deadline, decides who answers for it, so it is answered once.
+ * The tap's write of `event`'s news to review `sealId`, queued now on the review (`Sessions.post`), and the tap's wait
+ * for it: at most HOOK_DEADLINE. From then on the write belongs to the review's Pump and the activation, never to the
+ * tap. A write that fails while the tap waits fails the tap's share (the Station then marks the review to reconcile from
+ * the host's record); one still queued at the deadline (behind a long refresh or filing) keeps its place, is never
+ * withdrawn, and answers for itself: if it fails later, it marks the review due to reconcile, logged as `label`.
+ * Whichever comes first, the failure or the deadline, decides who answers for it, so it is answered once. A write that
+ * never reached its review (the activation closed or stood down, or its writer stopped first) owes `event` again: the
+ * next tap of the process applies it once more, since the host's record does not show everything it carried.
  */
-export const tapWrite = <A, E, R>(
+export const tapWrite = <T extends Revision<unknown>, E>(
   sessions: typeof Sessions.Service,
+  event: SessionEvent,
   sealId: SealId,
   label: string,
-  write: Effect.Effect<A, E, R>
+  transition: (review: DoorReview) => Effect.Effect<T, E>,
+  after: (out: T["out"] | undefined) => Effect.Effect<void> = nothingAfter
 ) =>
   Effect.gen(function* tapped() {
     const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
 
-    const writing = yield* write.pipe(
-      Effect.tapCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Deferred.succeed(answers, "write").pipe(
-              Effect.flatMap((tapWaits) =>
-                tapWaits
-                  ? Effect.void
-                  : Effect.logWarning(
-                      `[directorate] ${label}: ${Cause.pretty(cause)}`
-                    ).pipe(Effect.andThen(sessions.reconcile(sealId)))
-              )
-            )
-      ),
-      Effect.forkDetach
+    const { settled: writing } = yield* sessions.post(
+      sealId,
+      BackgroundWrite.make({}),
+      transition,
+      (exit) =>
+        Exit.match(exit, {
+          onFailure: (cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : (undelivered(cause) ? oweEvent(event) : Effect.void).pipe(
+                  Effect.andThen(Deferred.succeed(answers, "write")),
+                  Effect.flatMap((tapWaits) =>
+                    tapWaits
+                      ? Effect.void
+                      : Effect.logWarning(
+                          `[directorate] ${label}: ${Cause.pretty(cause)}`
+                        ).pipe(Effect.andThen(sessions.reconcile(sealId)))
+                  )
+                ),
+          onSuccess: after,
+        })
     );
 
-    const ended = yield* Fiber.await(writing).pipe(
+    const ended = yield* Effect.exit(writing).pipe(
       Effect.timeoutOption(HOOK_DEADLINE)
     );
 
@@ -139,7 +181,7 @@ export const tapWrite = <A, E, R>(
     // The deadline came first, but the write failed in the same moment: its failure is still the tap's.
     const exit = Option.isSome(ended)
       ? ended.value
-      : yield* Fiber.await(writing);
+      : yield* Effect.exit(writing);
 
     if (Exit.isSuccess(exit)) {
       return exit.value;
@@ -266,6 +308,7 @@ export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
 // Running: a child's session is created by the subagent tool before it runs; link it to its launch now, so every later
 // event for it finds the review.
 const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
+  event: SessionEvent,
   sessionID: SessionId,
   parentID: SessionId,
   agent: string,
@@ -302,28 +345,24 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   // Linked once the seal saved the claim, or if it already held the child; the tap waits at most HOOK_DEADLINE.
   yield* tapWrite(
     sessions,
+    event,
     seal.id,
     `could not link ${agent} ${sessionID} to ${seal.id}`,
-    sessions
-      .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
-        const next = claimed(s, sessionID, agent, title);
+    ({ seal: s }) => {
+      const next = claimed(s, sessionID, agent, title);
 
-        return Effect.succeed({
-          out:
-            next !== undefined ||
-            s.children.some((c) => c.session === sessionID),
-          seal: next,
-        });
-      })
-      .pipe(
-        Effect.tap((linked) =>
-          linked ? sessions.bind(sessionID, seal.id) : Effect.void
-        )
-      )
+      return Effect.succeed({
+        out:
+          next !== undefined || s.children.some((c) => c.session === sessionID),
+        seal: next,
+      });
+    },
+    (linked) => (linked ? sessions.bind(sessionID, seal.id) : Effect.void)
   );
 });
 
 const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
+  event: SessionEvent,
   sessionID: SessionId,
   change: (s: Seal) => Seal | undefined
 ) {
@@ -340,11 +379,10 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   // The tap waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
   yield* tapWrite(
     sessions,
+    event,
     id,
     `could not update ${sessionID} in ${id}`,
-    sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
-      Effect.succeed({ out: undefined, seal: change(seal) })
-    )
+    ({ seal }) => Effect.succeed({ out: undefined, seal: change(seal) })
   );
 });
 
@@ -358,7 +396,7 @@ const ended = (
   const { sessionID } = event.data;
   const at = DateTime.makeUnsafe(event.created);
 
-  return childEvent(sessionID, (s) => {
+  return childEvent(event, sessionID, (s) => {
     const next = finished(s, sessionID, ending, at, marker);
 
     // The user stopped the Liaison itself: a later successful turn must not read as the review's own.
@@ -371,13 +409,14 @@ const ended = (
 /** The review's share of one event. */
 const forRuns = Match.type<SessionEvent>().pipe(
   Match.discriminatorsExhaustive("type")({
-    "session.created": ({ data }) =>
-      data.parentID
+    "session.created": (event) =>
+      event.data.parentID
         ? claimChild(
-            data.sessionID,
-            data.parentID,
-            String(data.agent ?? ""),
-            data.title
+            event,
+            event.data.sessionID,
+            event.data.parentID,
+            String(event.data.agent ?? ""),
+            event.data.title
           )
         : Effect.void,
     // A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
@@ -403,28 +442,32 @@ const forRuns = Match.type<SessionEvent>().pipe(
     "session.execution.succeeded": (event) =>
       ended(event, "completed", "execution", false),
     "session.idle": (event) => ended(event, "completed", "idle", false),
-    "session.inbox.cancelled": ({ created, data: { inboxID, sessionID } }) => {
-      const at = DateTime.makeUnsafe(created);
+    "session.inbox.cancelled": (event) => {
+      const { inboxID, sessionID } = event.data;
+      const at = DateTime.makeUnsafe(event.created);
 
-      return childEvent(sessionID, (s) =>
+      return childEvent(event, sessionID, (s) =>
         inboxSettled(s, sessionID, inboxID, false, at)
       );
     },
-    "session.inbox.delivered": ({ created, data: { inboxID, sessionID } }) => {
-      const at = DateTime.makeUnsafe(created);
+    "session.inbox.delivered": (event) => {
+      const { inboxID, sessionID } = event.data;
+      const at = DateTime.makeUnsafe(event.created);
 
-      return childEvent(sessionID, (s) =>
+      return childEvent(event, sessionID, (s) =>
         inboxSettled(s, sessionID, inboxID, true, at)
       );
     },
-    "session.inbox.enqueued": ({ data: { inboxID, item, sessionID } }) => {
+    "session.inbox.enqueued": (event) => {
+      const { inboxID, item, sessionID } = event.data;
+
       if (!isUserInput(item) || !mayBeFollowUp(item.payload.text)) {
         return Effect.void;
       }
 
       const { text } = item.payload;
 
-      return childEvent(sessionID, (s) =>
+      return childEvent(event, sessionID, (s) =>
         enqueued(s, sessionID, inboxID, text)
       );
     },

@@ -80,6 +80,8 @@ const ReviewInputSchema = Schema.Struct({
   capture: Schema.UndefinedOr(RequestIdSchema),
   id: SealIdSchema,
   loadedAt: Schema.Finite,
+  /** A write its previous writer queued never reached it: it reconciles as it comes up, whatever else it owes. */
+  owed: Schema.Boolean,
   quiet: Schema.Boolean,
   seal: Schema.UndefinedOr(Seal),
   version: Schema.UndefinedOr(StoreVersion),
@@ -88,7 +90,8 @@ const ReviewInputSchema = Schema.Struct({
 /**
  * What a review owes as it comes up (R5): one brought up by a command, the Station's boot, a gap, a handover or a
  * reload settles its outstanding runs from the host's record at once (an event may have been missed while no writer
- * held it). A new review, a reported one, and one brought up only to serve a read owe nothing yet. The probe for a
+ * held it), and so does one a lost write left owed. A new review, a reported one, and one brought up only to serve a
+ * read owe nothing yet. The probe for a
  * stalled Liaison waits for the review's own watch (30 seconds) in every case: after a restart the host restores the
  * executions it suspended, and a probe at once would find a Liaison the host is about to resume looking stalled.
  */
@@ -103,7 +106,7 @@ const dueOnStart = (input: typeof ReviewInputSchema.Type) => {
     : DueSchema.make({
         fresh: false,
         overdue: false,
-        reconcile: outstandingDispatches(seal).length > 0,
+        reconcile: input.owed || outstandingDispatches(seal).length > 0,
         vigil: false,
       });
 };

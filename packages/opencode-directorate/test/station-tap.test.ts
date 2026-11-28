@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import { createEffectActor, setupEffect } from "@xstate/effect";
 import {
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -20,9 +22,9 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims } from "../src/platform/claims.ts";
+import { Claims, claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Mailroom } from "../src/platform/mailroom.ts";
+import { Mailroom, RequestIdSchema } from "../src/platform/mailroom.ts";
 import {
   Leased,
   SHARE_DEADLINE,
@@ -88,11 +90,13 @@ const duties = (
     readonly boot?: Effect.Effect<void, unknown>;
     readonly gap?: (resubscribed: boolean) => Effect.Effect<void>;
     readonly hear?: (event: HostEvent) => Effect.Effect<void, unknown>;
+    readonly apply?: (event: HostEvent) => Effect.Effect<void, unknown>;
+    readonly lost?: (token: string) => Effect.Effect<void>;
   } = {}
 ) =>
   stationDuties(
     parts.acquire ?? Effect.succeed(Leased.make({ token: "granted" })),
-    () => Effect.never,
+    parts.lost ?? (() => Effect.never),
     parts.boot ?? Effect.void,
     (resubscribed) =>
       Ref.update(world.gaps, (n) => n + 1).pipe(
@@ -102,7 +106,7 @@ const duties = (
       Effect.map(PubSub.subscribe(world.host), Stream.fromSubscription)
     ),
     parts.hear ?? ((event) => record(world.heard, event)),
-    (event) => record(world.applied, event),
+    parts.apply ?? ((event) => record(world.applied, event)),
     Effect.succeedNone,
     (share, event) =>
       Ref.update(world.missed, (seen) => [...seen, `${share}:${idOf(event)}`])
@@ -380,3 +384,137 @@ test("a deleted session's parent hint goes once both shares heard it", () =>
       yield* a.close;
     })
   ));
+
+/** A writer that does nothing, which a test's Office keeps live; it takes no command. */
+const still = setupEffect({
+  schemas: {
+    context: Schema.Struct({ accepted: Schema.UndefinedOr(RequestIdSchema) }),
+    events: { cancel: Schema.Struct({ requestId: RequestIdSchema }) },
+  },
+}).createMachine({
+  context: { accepted: undefined },
+  initial: "idle",
+  states: { idle: { on: { cancel: {} } } },
+});
+
+/**
+ * An Office of `still` writers on `mailroom`, each of whose stops waits for `landed` (as a ship's waits for a storage
+ * write still on its way); `up` brings key `key`'s writer up.
+ */
+const officeOf = (mailroom: Mailroom["Service"], landed: Effect.Effect<void>) =>
+  mailroom
+    .office({
+      accepted: (snapshot) => snapshot.context.accepted,
+      busy: () => false,
+      cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+      claim: (key: string) => claimKey("ship", key),
+      hydrate: () =>
+        Effect.addFinalizer(() => landed).pipe(
+          Effect.andThen(createEffectActor(still))
+        ),
+    })
+    .pipe(
+      Effect.map((office) => ({
+        office,
+        up: (key: string) =>
+          office.observe(key).pipe(Stream.take(1), Stream.runDrain),
+      }))
+    );
+
+test("a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried", () => {
+  expectWarnings(
+    /this server lost its lease/u,
+    /standing down took longer than 30 seconds/u
+  );
+
+  return scenario((world) =>
+    Effect.gen(function* releaseWhileDraining() {
+      const lose = yield* Deferred.make<true>();
+      const landed = yield* Deferred.make<true>();
+      const grants = yield* Ref.make(0);
+      /** Whether the activation took commands each time the boot ran. */
+      const boots = yield* Ref.make(Array.of<boolean>());
+      const mailroomOf = yield* Deferred.make<Mailroom["Service"]>();
+
+      const a = yield* activate(
+        `loc-release-${(unique += 1)}`,
+        duties(world, {
+          acquire: Ref.updateAndGet(grants, (n) => n + 1).pipe(
+            Effect.map((n) => Leased.make({ token: `grant-${n}` }))
+          ),
+          boot: Deferred.await(mailroomOf).pipe(
+            Effect.flatMap((mailroom) => mailroom.taking),
+            Effect.flatMap((taking) =>
+              Ref.update(boots, (seen) => [...seen, taking])
+            )
+          ),
+          lost: (token) =>
+            token === "grant-1" ? Deferred.await(lose) : Effect.never,
+        })
+      );
+
+      yield* Deferred.succeed(mailroomOf, a.mailroom);
+      yield* flush;
+      yield* a.gate.admit();
+      assert.deepEqual(yield* Ref.get(boots), [true]);
+
+      // A writer whose stop waits for a write still on its way.
+      const { up } = yield* officeOf(a.mailroom, Deferred.await(landed));
+      yield* up("ses_relet");
+
+      // The lease is lost: the writer cannot stop yet, and the Station stops waiting for it after 30 seconds.
+      yield* Deferred.succeed(lose, true);
+      yield* flush;
+      yield* TestClock.adjust("30 seconds");
+      yield* flush;
+
+      // 15 seconds on, the lease is taken again while the stand-down still drains.
+      yield* TestClock.adjust("15 seconds");
+      yield* flush;
+      assert.equal(yield* Ref.get(grants), 2, "the lease was taken again");
+      assert.equal(yield* a.mailroom.taking, false, "still standing down");
+      assert.deepEqual(
+        yield* Ref.get(boots),
+        [true],
+        "no boot ran while the activation refused its writers"
+      );
+
+      // The write lands: the stand-down ends, the activation opens, and only then does the boot run, and succeed.
+      yield* Deferred.succeed(landed, true);
+      yield* flush;
+      yield* a.gate.admit();
+      assert.equal(yield* a.mailroom.taking, true);
+      assert.deepEqual(yield* Ref.get(boots), [true, true]);
+      yield* a.close;
+    })
+  );
+});
+
+test("reconciling a gap that runs past the share deadline holds new events no longer than that", () => {
+  expectWarnings(/reconciling after the event stream ran past 30s/u);
+
+  return scenario((world) =>
+    Effect.gen(function* boundedGap() {
+      const next = hostEvent("session.idle", { sessionID: "ses_after-gap" });
+
+      const a = yield* activate(
+        `loc-gap-wedged-${(unique += 1)}`,
+        duties(world, { gap: () => Effect.never })
+      );
+
+      yield* gapsReach(world, 1);
+      yield* PubSub.publish(world.host, next);
+      yield* flush;
+      assert.deepEqual(yield* Ref.get(world.heard), [], "new events wait");
+
+      yield* TestClock.adjust(SHARE_DEADLINE);
+      yield* flush;
+      assert.deepEqual(
+        yield* Ref.get(world.heard),
+        [idOf(next)],
+        "the gap held the tap past the share deadline"
+      );
+      yield* a.close;
+    })
+  );
+});

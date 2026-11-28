@@ -1,6 +1,7 @@
 // A subagent launch's origin is its review's own (the Review actor's `launches`), not one activation's: the subagent
-// tool can return to another activation of the process (a reload between its two hooks), which still takes the origin
-// once, from the review, and the review lingers until then.
+// tool can return to another activation of the process (a reload between its two hooks), which still finds the review
+// the call was launched for, once, from the process's hint, without bringing the review up or taking its writer: the
+// review's writer keeps the claim and the origin until the call's result moves the review.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,10 +14,15 @@ import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { Host } from "../src/platform/platform.ts";
+import {
+  Claims,
+  Host,
+  Mailroom,
+  reviewClaim,
+} from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -46,7 +52,7 @@ const activation = () =>
     )
   );
 
-test("a launch heard in one activation is taken once in another, from its review, which lingers until then", () =>
+test("a launch heard in one activation is taken once in another, which never brings its review up: its writer keeps the claim and the origin", () =>
   runPromise(
     Effect.gen(function* acrossActivations() {
       const first = yield* Layer.build(activation());
@@ -79,9 +85,16 @@ test("a launch heard in one activation is taken once in another, from its review
         )
       ).pipe(Effect.provide(first));
 
-      yield* Sessions.use((sessions) => sessions.launch(CALL, id, LEAD)).pipe(
-        Effect.provide(first)
-      );
+      // The registration's write ran the review in the first activation, which recorded the launch.
+      yield* Sessions.use((sessions) =>
+        sessions
+          .mutate(id, BackgroundWrite.make({}), () =>
+            Effect.succeed({ out: undefined })
+          )
+          .pipe(Effect.andThen(sessions.launch(CALL, id, LEAD)))
+      ).pipe(Effect.provide(first));
+
+      const firstEpoch = (yield* Mailroom.pipe(Effect.provide(first))).epoch;
       assert.equal(
         yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
           Effect.provide(first)
@@ -92,8 +105,8 @@ test("a launch heard in one activation is taken once in another, from its review
       // The subagent tool returns to the other activation.
       const taken = yield* Effect.all(
         [
-          Sessions.use((sessions) => sessions.takeOrigin(CALL, LEAD)),
-          Sessions.use((sessions) => sessions.takeOrigin(CALL, LEAD)),
+          Sessions.use((sessions) => sessions.takeOrigin(CALL)),
+          Sessions.use((sessions) => sessions.takeOrigin(CALL)),
         ],
         { concurrency: "unbounded" }
       ).pipe(Effect.provide(second));
@@ -101,14 +114,28 @@ test("a launch heard in one activation is taken once in another, from its review
       assert.deepEqual(
         taken.filter((origin) => origin !== undefined),
         [id],
-        "taken once, from its review"
+        "taken once"
+      );
+      assert.equal(
+        (yield* Claims.use((claims) => claims.holderOf(reviewClaim(id))).pipe(
+          Effect.provide(second)
+        ))?.epoch,
+        firstEpoch,
+        "the writer stays where it was"
       );
       assert.equal(
         yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
           Effect.provide(second)
         ),
         false,
-        "the review lingers no longer"
+        "no review was brought up here"
+      );
+      assert.equal(
+        yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
+          Effect.provide(first)
+        ),
+        true,
+        "its writer keeps the origin until the call's result moves the review"
       );
     }).pipe(Effect.scoped)
   ));

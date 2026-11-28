@@ -223,6 +223,90 @@ const changeBulletin = {
   },
 };
 
+// ---------- what a writer left owed ----------
+// A writer that stops with work it never applied (a write a hook or the tap queued, which the drain or a handover cut
+// off) leaves the aggregate owed a reconciliation, and the next writer of it in the process, in any activation or module
+// copy, takes the mark as it comes up and reconciles at once. The subagent calls a Liaison launched are hinted here too,
+// so a hook finds the review a call was made for without bringing any review up. Plain strings only, on a table of
+// their own, so the claims table's layout is unchanged.
+
+const OWED = Symbol.for("@rc312/opencode-directorate/owed@1");
+
+const freshOwed = () => ({
+  /** Subagent call → the seal it was launched for, a hint until the call returns. */
+  launches: new Map<string, SealId>(),
+  layout: 1,
+  /** Claim key → what its last writer handed its next one, encoded as text by the family that reads it. */
+  left: new Map<string, string>(),
+  /** Claim keys whose next writer reconciles as it comes up. */
+  reconcile: new Set<string>(),
+});
+
+type Owed = ReturnType<typeof freshOwed>;
+
+const isOwed = (u: unknown): u is Owed =>
+  Predicate.hasProperty(u, "layout") && u.layout === 1;
+
+/** The process's owed table, installed by the first copy that asks: fixed on `globalThis`, never replaced. */
+const owedTable = () => {
+  const found = Object.getOwnPropertyDescriptor(globalThis, OWED)?.value;
+
+  if (isOwed(found)) {
+    return found;
+  }
+
+  const made = freshOwed();
+  Object.defineProperty(globalThis, OWED, { value: made });
+
+  return made;
+};
+
+/** What a stopped writer owes its aggregate, and the launches in flight: see above. */
+const owedOver = (owed: Owed) => ({
+  /** Records that subagent call `call` was launched for `seal`; the oldest hints go past a few thousand. */
+  hintLaunch: (call: string, seal: SealId) =>
+    Effect.sync(() => {
+      hint(owed.launches, call, seal);
+    }),
+  /** Leaves `text` for `key`'s next writer in the process, replacing what was left before. */
+  leave: (key: ClaimKey, text: string) =>
+    Effect.sync(() => {
+      hint(owed.left, key, text);
+    }),
+  /** Marks `key` owed a reconciliation: its next writer in the process reconciles as it comes up. */
+  oweReconcile: (key: ClaimKey) =>
+    Effect.sync(() => {
+      owed.reconcile.add(key);
+
+      for (const oldest of owed.reconcile) {
+        if (owed.reconcile.size <= HINTS_KEPT) {
+          break;
+        }
+
+        owed.reconcile.delete(oldest);
+      }
+    }),
+  /** The seal subagent call `call` was launched for, if a hint still says so; the hint goes with the answer. */
+  takeLaunchHint: (call: string) =>
+    Effect.sync(() => {
+      const seal = owed.launches.get(call);
+      owed.launches.delete(call);
+
+      return seal;
+    }),
+  /** What `key`'s last writer left for the writer coming up, taking it. */
+  takeLeft: (key: ClaimKey) =>
+    Effect.sync(() => {
+      const text = owed.left.get(key);
+      owed.left.delete(key);
+
+      return text;
+    }),
+  /** Whether `key` is owed a reconciliation, taking the mark: the writer coming up reconciles it. */
+  takeReconcile: (key: ClaimKey) =>
+    Effect.sync(() => owed.reconcile.delete(key)),
+});
+
 /** The claims API over `table`. */
 const claimsOver = (table: Table) => {
   /** Drops the claim if `holder` still has it. */
@@ -357,6 +441,7 @@ const claimsOver = (table: Table) => {
     /** Every session → seal hint now: the seals some session of the process is bound to. */
     sealHints: Effect.sync(() => new Map(table.seals)),
     ...changeBulletin,
+    ...owedOver(owedTable()),
     /**
      * Asks `key`'s holder to step down and waits until it has: the holder finishes its command in flight, stops its
      * actor, and releases. The handover is the holder's, shared by concurrent askers: an asker that is interrupted only

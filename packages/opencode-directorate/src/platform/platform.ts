@@ -94,6 +94,7 @@ export { ProcessIdentity } from "./process-identity.ts";
 export {
   LeaseUnavailable,
   Leased,
+  oweEvent,
   Refused,
   isShipShare,
   ServerElsewhere,

@@ -9,12 +9,25 @@ import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  PubSub,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
   applySessionEvent,
+  isSessionEvent,
   sealsTouched,
 } from "../src/feature/dispatch/dispatch.ts";
 import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
@@ -23,12 +36,22 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   AskTimedOut,
   ClaimContested,
+  Mailroom,
   MailroomClosed,
   NotAdmitted,
   RequestIdSchema,
   WriterStopped,
 } from "../src/platform/mailroom.ts";
+import type { MailroomError } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";
+import {
+  Leased,
+  Station,
+  StationDuties,
+  stationDuties,
+  takeOwed,
+} from "../src/platform/station.ts";
+import type { HostEvent } from "../src/platform/station.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
@@ -170,7 +193,7 @@ const childSucceeded =
  * Sessions over one review, `SEAL`, to which the child is bound: its door fails as `door` says, and the reviews marked
  * to reconcile are recorded.
  */
-const sessionsOver = (door: Effect.Effect<never, unknown>) => {
+const sessionsOver = (door: Effect.Effect<never, MailroomError>) => {
   const reconciled: SealId[] = [];
 
   const sessions = Sessions.of({
@@ -179,6 +202,21 @@ const sessionsOver = (door: Effect.Effect<never, unknown>) => {
     active: () => Effect.undefined,
     boundTo: (session) => Effect.succeed(session === CHILD ? SEAL : undefined),
     mutate: () => door,
+    // As the activation owns a posted write: it runs on a fiber no caller owns, and `then` hears how it ended first.
+    post: (_seal, _writer, _transition, then) =>
+      Effect.gen(function* posted() {
+        const outcome = yield* Deferred.make<never, MailroomError>();
+
+        yield* door.pipe(
+          Effect.exit,
+          Effect.flatMap((exit) =>
+            then(exit).pipe(Effect.ensuring(Deferred.done(outcome, exit)))
+          ),
+          Effect.forkDetach
+        );
+
+        return { settled: Deferred.await(outcome) };
+      }),
     reconcile: (seal) =>
       Effect.sync(() => {
         reconciled.push(seal);
@@ -225,6 +263,11 @@ for (const failure of failures) {
         assert.match(String(exit.cause), /TapWriteFailed/u);
         assert.match(String(exit.cause), new RegExp(failure._tag, "u"));
         assert.deepEqual(reconciled, [], "the write marked nothing itself");
+        assert.deepEqual(
+          yield* takeOwed,
+          [childSucceeded],
+          "its event is owed again: the write never reached its review"
+        );
 
         const touched = yield* sealsTouched(childSucceeded).pipe(
           Effect.provideService(Sessions, sessions)
@@ -239,7 +282,7 @@ for (const failure of failures) {
     ));
 }
 
-test("a review write still queued at the hook deadline is durably on its way: the share is done, and if it fails later the write marks its review itself", () => {
+test("a review write still queued at the hook deadline is the activation's: the share is done, and if it fails later the write marks its review itself", () => {
   expectWarnings(
     /could not update ses_tap-child in directorate-20261128100000-7a95e5:[\s\S]*ClaimContested/u
   );
@@ -319,3 +362,126 @@ test(
     });
   }
 );
+
+test("a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one", () => {
+  expectWarnings(
+    /could not update ses_tap-child in directorate-20261128100000-7a95e5:[\s\S]*MailroomClosed/u
+  );
+
+  return runPromise(
+    Effect.gen(function* owed() {
+      // What earlier tests' failed writes owed is not this test's.
+      yield* takeOwed;
+
+      const host = yield* PubSub.unbounded<HostEvent>();
+      let posts = 0;
+
+      /** The review's door: the first write is cut off 15 seconds in (its activation closed first); the next commits. */
+      const door = (): Effect.Effect<undefined, MailroomError> =>
+        Effect.suspend(() => {
+          posts += 1;
+
+          return posts === 1
+            ? Effect.sleep("15 seconds").pipe(
+                Effect.andThen(Effect.fail(new MailroomClosed({ key })))
+              )
+            : Effect.undefined;
+        });
+
+      const sessions = Sessions.of({
+        // SAFETY: the review's share of a child's ending reaches only the session's binding, its door, and reconcile.
+        ...(Object.create(null) as Sessions["Service"]),
+        active: () => Effect.undefined,
+        boundTo: (session) =>
+          Effect.succeed(session === CHILD ? SEAL : undefined),
+        mutate: () => door(),
+        post: (_seal, _writer, _transition, then) =>
+          Effect.gen(function* posted() {
+            const outcome = yield* Deferred.make<undefined, MailroomError>();
+
+            yield* door().pipe(
+              Effect.exit,
+              Effect.flatMap((exit) =>
+                then(exit).pipe(Effect.ensuring(Deferred.done(outcome, exit)))
+              ),
+              Effect.forkDetach
+            );
+
+            return { settled: Deferred.await(outcome) };
+          }),
+        reconcile: () => Effect.void,
+      });
+
+      const services = Layer.mergeAll(
+        Layer.succeed(Sessions, sessions),
+        // SAFETY: a child's ending reaches neither the host nor the records directly.
+        Layer.succeed(Host, Object.create(null) as Plugin.Context),
+        // SAFETY: as above, the records are never reached.
+        Layer.succeed(Records, Object.create(null) as Records["Service"]),
+        Claims.layer
+      );
+
+      const scope = yield* Scope.make();
+
+      const built = yield* Layer.buildWithScope(
+        Station.layerAt(`loc-owed-${SEAL}`).pipe(
+          Layer.provideMerge(Mailroom.layer),
+          Layer.provideMerge(Claims.layer)
+        ),
+        scope
+      );
+
+      yield* Context.get(built, Station).start.pipe(
+        Effect.provideService(
+          StationDuties,
+          stationDuties(
+            Effect.succeed(Leased.make({ token: "granted" })),
+            () => Effect.never,
+            Effect.void,
+            () => Effect.void,
+            Stream.unwrap(
+              Effect.map(PubSub.subscribe(host), Stream.fromSubscription)
+            ),
+            () => Effect.void,
+            (event) =>
+              isSessionEvent(event)
+                ? applySessionEvent(event).pipe(Effect.provide(services))
+                : Effect.void,
+            Effect.succeedNone,
+            () => Effect.void
+          )
+        ),
+        Scope.provide(scope)
+      );
+
+      const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
+
+      yield* flush;
+      yield* PubSub.publish(host, childSucceeded);
+      yield* flush;
+      yield* TestClock.adjust("10 seconds");
+      yield* flush;
+      assert.equal(posts, 1, "the tap moved on, its write still queued");
+
+      yield* TestClock.adjust("5 seconds");
+      yield* flush;
+
+      // The next event, for a session no review owns: the owed one is applied first.
+      yield* PubSub.publish(
+        host,
+        // SAFETY: as `childSucceeded`.
+        Object.assign(Object.create(null) as HostEvent, {
+          created: 0,
+          data: { sessionID: SessionIdSchema.make("ses_tap-other") },
+          id: "evt-tap-other",
+          type: "session.execution.succeeded",
+        })
+      );
+      yield* flush;
+
+      assert.equal(posts, 2, "the owed event was applied again");
+      assert.deepEqual(yield* takeOwed, [], "and is owed no more");
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});

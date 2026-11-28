@@ -31,7 +31,7 @@ import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
@@ -106,11 +106,15 @@ test("a launch's origin can be taken only once and disappears from the parent lo
         store.saveBoth(bareSeal({ id: seal, ownerSession: LEAD }), emptyLedger)
       );
 
+      // A launch is recorded once the registration's write ran on its review, which then runs here.
+      yield* launches.mutate(seal, BackgroundWrite.make({}), () =>
+        Effect.succeed({ out: undefined })
+      );
       yield* launches.launch(call, seal, LEAD);
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set([seal]));
 
       const taken = yield* Effect.all(
-        [launches.takeOrigin(call, LEAD), launches.takeOrigin(call, LEAD)],
+        [launches.takeOrigin(call), launches.takeOrigin(call)],
         { concurrency: "unbounded" }
       );
 

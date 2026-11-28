@@ -16,7 +16,8 @@ import type { CallId, SessionId } from "../../platform/host-id.ts";
 import { adapter, Host, isSubagentTool } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
+import { Sessions } from "../../seal/seal.ts";
+import type { DoorReview } from "../../seal/seal.ts";
 import {
   dispatchableNamed,
   DispatchableIdSchema,
@@ -130,16 +131,15 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         }
 
         // The host waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
-        yield* answered(
-          yield* hookWrite(
-            sessions,
-            id,
-            `could not mark ${ev.sessionID} running in ${id}`,
-            sessions.mutate(id, BackgroundWrite.make({}), ({ seal: s }) =>
-              Effect.succeed({ out: undefined, seal: resumed(s, ev.sessionID) })
-            )
-          )
+        const marked = yield* hookWrite(
+          sessions,
+          id,
+          `could not mark ${ev.sessionID} running in ${id}`,
+          ({ seal: s }) =>
+            Effect.succeed({ out: undefined, seal: resumed(s, ev.sessionID) })
         );
+
+        yield* answered(marked.settled);
 
         return;
       }
@@ -164,67 +164,61 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       // then (behind a long refresh or filing) commits in its turn, recorded as the child will run, with the input the
       // host already sent: no seat model is assigned to it. Whichever comes first, the transition taking the seat or the
       // hook giving up, decides.
-      const registration = sessions
-        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
-          Effect.gen(function* register() {
-            const waited = yield* Ref.modify(waiting, (now) =>
-              isWaiting(now)
-                ? [true, HookWaitSchema.make("taken")]
-                : [false, now]
-            );
+      const registration = ({ seal: s }: DoorReview) =>
+        Effect.gen(function* register() {
+          const waited = yield* Ref.modify(waiting, (now) =>
+            isWaiting(now) ? [true, HookWaitSchema.make("taken")] : [false, now]
+          );
 
-            // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
-            const prior = assignment.sessionID
-              ? s.children.findLast((c) => c.session === assignment.sessionID)
-              : undefined;
+          // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
+          const prior = assignment.sessionID
+            ? s.children.findLast((c) => c.session === assignment.sessionID)
+            : undefined;
 
-            if (assignment.sessionID) {
-              const followUp = new Dispatch({
-                agent: assignment.agent,
-                call: ev.id,
-                description: assignment.description ?? prior?.description,
-                followUp: {},
-                model: assignment.model ?? prior?.model,
-                prompt: assignment.prompt ?? "",
-                session: assignment.sessionID,
-                startedAt,
-                status: "launching",
-              });
-
-              return { out: followUp, seal: launched(s, followUp) };
-            }
-
-            const model =
-              waited && SeatAgent.is(assignment.agent) && !assignment.model
-                ? openSeat(s)
-                : undefined;
-
-            const fresh = new Dispatch({
+          if (assignment.sessionID) {
+            const followUp = new Dispatch({
               agent: assignment.agent,
               call: ev.id,
-              description: model
-                ? `${assignment.description ?? SeatAgent.title} · ${seatName(model)}`
-                : assignment.description,
-              model: model ?? assignment.model,
+              description: assignment.description ?? prior?.description,
+              followUp: {},
+              model: assignment.model ?? prior?.model,
               prompt: assignment.prompt ?? "",
+              session: assignment.sessionID,
               startedAt,
               status: "launching",
             });
 
-            return { out: fresh, seal: launched(s, fresh) };
-          })
-        )
-        .pipe(
-          Effect.tap((saved) =>
-            saved ? sessions.launch(ev.id, seal.id, ev.sessionID) : Effect.void
-          )
-        );
+            return { out: followUp, seal: launched(s, followUp) };
+          }
 
-      const write = yield* hookWrite(
+          const model =
+            waited && SeatAgent.is(assignment.agent) && !assignment.model
+              ? openSeat(s)
+              : undefined;
+
+          const fresh = new Dispatch({
+            agent: assignment.agent,
+            call: ev.id,
+            description: model
+              ? `${assignment.description ?? SeatAgent.title} · ${seatName(model)}`
+              : assignment.description,
+            model: model ?? assignment.model,
+            prompt: assignment.prompt ?? "",
+            startedAt,
+            status: "launching",
+          });
+
+          return { out: fresh, seal: launched(s, fresh) };
+        });
+
+      // Only a launch the seal saved is recorded as the review's own, once it is.
+      const { settled: write } = yield* hookWrite(
         sessions,
         seal.id,
         `could not register ${assignment.agent} in ${seal.id}`,
-        registration
+        registration,
+        (saved) =>
+          saved ? sessions.launch(ev.id, seal.id, ev.sessionID) : Effect.void
       );
 
       const launch = yield* answered(write).pipe(
@@ -312,7 +306,8 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      const launchedFor = yield* sessions.takeOrigin(ev.id, ev.sessionID);
+      // Found without bringing any review up or claiming it: a review another activation holds keeps its writer.
+      const launchedFor = yield* sessions.takeOrigin(ev.id);
       const seal = yield* sessions.active(ev.sessionID);
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.
@@ -330,33 +325,35 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       // the subagent tool rejected before it ran.
       // The host waits at most HOOK_DEADLINE; a result still queued then is recorded in its turn, and one that cannot
       // be recorded leaves the run to the review's reconciliation from the host's record.
-      yield* answered(
-        yield* hookWrite(
-          sessions,
-          seal.id,
-          `could not record subagent result in ${seal.id}`,
-          sessions
-            .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
-              Effect.sync(() => {
-                const settled = returned(
-                  s,
-                  ev.id,
-                  meta.sessionID,
-                  outcome,
-                  endedAt,
-                  errored
-                );
+      const recorded = yield* hookWrite(
+        sessions,
+        seal.id,
+        `could not record subagent result in ${seal.id}`,
+        ({ seal: s }) =>
+          Effect.sync(() => {
+            const settled = returned(
+              s,
+              ev.id,
+              meta.sessionID,
+              outcome,
+              endedAt,
+              errored
+            );
 
-                return { out: settled.child, seal: settled.seal };
-              })
-            )
-            .pipe(
-              Effect.tap((child) =>
-                child ? sessions.bind(child, seal.id) : Effect.void
-              )
-            )
-        )
+            return { out: settled.child, seal: settled.seal };
+          }),
+        // The review recorded the result here, so it runs here now: the call's origin goes from its actor.
+        (child) =>
+          Effect.all(
+            [
+              child ? sessions.bind(child, seal.id) : Effect.void,
+              sessions.takeOrigin(ev.id),
+            ],
+            { discard: true }
+          )
       );
+
+      yield* answered(recorded.settled);
     })
   );
 });

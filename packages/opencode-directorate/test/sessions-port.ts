@@ -223,6 +223,13 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         const first = CallIdSchema.make("call-1");
         const second = CallIdSchema.make("call-2");
 
+        // A launch is recorded once the registration's write ran on its review, which then runs here.
+        for (const id of [seal, other]) {
+          yield* sessions.mutate(id, BackgroundWrite.make({}), () =>
+            Effect.succeed({ out: undefined })
+          );
+        }
+
         yield* sessions.launch(first, seal, parent);
         yield* sessions.launch(second, other, parent);
 
@@ -236,9 +243,9 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
           0
         );
         assert.equal(yield* sessions.lingering(seal), true);
-        assert.equal(yield* sessions.takeOrigin(first, parent), seal);
+        assert.equal(yield* sessions.takeOrigin(first), seal);
         assert.equal(
-          yield* sessions.takeOrigin(first, parent),
+          yield* sessions.takeOrigin(first),
           undefined,
           "taken once"
         );

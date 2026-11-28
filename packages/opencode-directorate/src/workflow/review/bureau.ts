@@ -43,6 +43,7 @@ import {
   HOOK_DEADLINE,
   IO_CONCURRENCY,
   Mailroom,
+  MailroomClosed,
   RequestIdSchema,
   reviewClaim,
   WriterStopped,
@@ -536,12 +537,17 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           const armed = yield* Deferred.isDone(armedAt);
           const quiet = reading.delete(id) || !armed;
 
+          // A write its last writer queued and never applied: this writer reconciles at once (a quiet one leaves the mark
+          // for the next).
+          const owed = !quiet && (yield* claims.takeReconcile(key));
+
           const actor = yield* createEffectActor(reviewMachine, {
             input: {
               at: yield* Clock.currentTimeMillis,
               capture,
               id,
               loadedAt: yield* Ref.get(loaded),
+              owed,
               quiet,
               seal: stored?.seal,
               version: stored?.version,
@@ -640,6 +646,80 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
     return yield* Deferred.await(reply);
   });
+
+  /**
+   * A write to the review that its caller does not own: a hook's or the tap's (`Sessions.post`). It is queued on the
+   * review's Pump (Mailroom `post`) and runs as the review's next command in its turn, then `then` hears how it ended:
+   * its output, its failure, or why it never ran (the activation closed or stood down first, its writer stopped, or it
+   * ran out of time). The write and `then` belong to the activation from now on, so a caller that stops waiting loses
+   * nothing, and `then` answers for it. `settled`: the write's outcome, for a caller that waits on it.
+   */
+  const post = <T extends Revision<unknown>, E>(
+    sealId: SealId,
+    writer: Quiet,
+    transition: (review: DoorReview) => Effect.Effect<T, E>,
+    then: (
+      exit: Exit.Exit<T["out"] | undefined, DoorError | E>
+    ) => Effect.Effect<void>
+  ) =>
+    Effect.gen(function* posted() {
+      const reply = yield* Deferred.make<T["out"] | undefined, DoorError | E>();
+
+      /** The write's outcome once `then` has heard it: what a waiting caller hears. */
+      const settled = yield* Deferred.make<
+        T["out"] | undefined,
+        DoorError | E
+      >();
+
+      const cancel = yield* Deferred.make<true>();
+      let taken: RequestId | undefined;
+
+      const work = doorWork(sealId, writer, transition);
+
+      const heard = (exit: Exit.Exit<unknown, DoorError | E>) =>
+        Effect.gen(function* heardOutcome() {
+          // Never taken (its Pump stopped before it ran): nothing will run it.
+          if (taken !== undefined && jobs.delete(taken)) {
+            cancels.delete(taken);
+          }
+
+          const outcome = Exit.isSuccess(exit)
+            ? yield* Effect.exit(Deferred.await(reply))
+            : Exit.failCause(exit.cause);
+
+          yield* then(outcome).pipe(
+            Effect.ensuring(Deferred.done(settled, outcome))
+          );
+        });
+
+      yield* office.post(
+        doors,
+        sealId,
+        (requestId) => {
+          taken = requestId;
+          cancels.set(requestId, cancel);
+          jobs.set(
+            requestId,
+            jobOf(
+              sealId,
+              false,
+              cancel,
+              (exit) =>
+                Deferred.done(reply, exit).pipe(
+                  Effect.andThen(doors.reply(requestId, Exit.succeed(true))),
+                  Effect.andThen(forgetLatch(requestId))
+                ),
+              work
+            )
+          );
+
+          return { requestId, type: "TRANSACT" as const };
+        },
+        heard
+      );
+
+      return { settled: Deferred.await(settled) };
+    });
 
   /**
    * Sends the review a command its own busy state runs (`REPORT`, `AUTO_REPORT`, `REFRESH`) and waits for the answer on
@@ -1054,19 +1134,16 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
 
   /**
-   * Sends `event` straight to the review's actor, bringing it up here if it does not run here (taking it over from
-   * another activation if it must), never behind a command: launches are heard in every state. The snapshot after it,
-   * or none if the review cannot be reached.
+   * Sends `event` straight to the review's actor while it runs here, never behind a command (launches are heard in
+   * every state); it never brings the review up and never claims it. The snapshot after it, or none if the review does
+   * not run here: its writer elsewhere, or the next one, starts from the committed seal, whose launching runs are its
+   * launches.
    */
   const toReview = (
     sealId: SealId,
     event: EventFromLogic<typeof reviewMachine>
   ) =>
     Effect.gen(function* reach() {
-      if ((yield* running(sealId)) === undefined) {
-        yield* adopt(sealId).pipe(Effect.ignore);
-      }
-
       const actor = yield* running(sealId);
 
       return actor
@@ -1108,9 +1185,17 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     );
   });
 
-  /** Records on the review that the Liaison of `parent` made subagent call `call` for it, open until `takeOrigin(call)`. */
+  /**
+   * Records on the review that the Liaison of `parent` made subagent call `call` for it, open until `takeOrigin(call)`,
+   * and hints the call process-wide, so the subagent tool's return finds the review without bringing any review up.
+   */
   const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    toReview(seal, { call, parent, type: "LAUNCH" }).pipe(Effect.asVoid);
+    claims
+      .hintLaunch(call, seal)
+      .pipe(
+        Effect.andThen(toReview(seal, { call, parent, type: "LAUNCH" })),
+        Effect.asVoid
+      );
 
   /**
    * The seals with subagent calls `parent` made still open, reported seals included: those running here, from their
@@ -1160,26 +1245,23 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     );
 
   /**
-   * Removes `call`'s origin from the review it was launched for and returns that seal, in one step of its actor: two
-   * takes of one call get it once. The review is found among the reviews running here, then (the launch was heard
-   * by another activation, or before a reload) as `parent`'s stored review that still records the call launching, whose actor comes up with its origin. None if it was taken, never made, or its review
-   * cannot be reached.
+   * Removes `call`'s origin and returns the seal it was launched for: two takes of one call get it once. It never brings
+   * a review up, claims one, or reads the store, so a hook may ask it: the origin is taken from the review's actor in one
+   * step where that review runs here, and otherwise only the process's hint of the call names the review (the Liaison
+   * launched it in another activation, or before a reload). The review's writer elsewhere keeps the origin until the
+   * call's result moves the review here, or it ends. None if it was taken, never made here, or the hint is gone.
    */
-  const takeOrigin = (call: CallId, parent: SessionId) =>
+  const takeOrigin = (call: CallId) =>
     Effect.gen(function* take() {
       const reviews = yield* runningSnapshots;
+      const hinted = yield* claims.takeLaunchHint(call);
 
-      const launchedFor = (seal: Seal) =>
-        seal.ownerSession === parent &&
-        seal.children.some((run) => run.call === call && isLaunching(run));
-
-      const sealId =
-        reviews.find((snapshot) =>
-          snapshot.context.launches.some((l) => l.call === call)
-        )?.context.id ?? (yield* store.list()).find(launchedFor)?.id;
+      const sealId = reviews.find((snapshot) =>
+        snapshot.context.launches.some((l) => l.call === call)
+      )?.context.id;
 
       if (sealId === undefined) {
-        return;
+        return hinted;
       }
 
       const requestId = nextRequest("origin");
@@ -1300,30 +1382,35 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     );
 
   /**
-   * `RECONCILE` told to a review not running here, bringing it up: an activation that is closing takes no new writer,
-   * and the review's next writer reconciles as it comes up.
+   * `RECONCILE` told to a review not running here, bringing it up, on a fiber of the activation's own (Mailroom
+   * `detach`) that no caller waits for: an activation that is closing takes no new writer, and the owed mark the caller
+   * left makes the review's next writer reconcile as it comes up.
    */
   const told = (sealId: SealId) =>
-    office.tell(sealId, { type: "RECONCILE" as const }).pipe(
-      Effect.catchTag("MailroomClosed", () => Effect.void),
-      recover(`could not reconcile review ${sealId}`)
+    mailroom.detach(
+      office.tell(sealId, { type: "RECONCILE" as const }).pipe(
+        Effect.catchTag("MailroomClosed", () => Effect.void),
+        recover(`could not reconcile review ${sealId}`)
+      )
     );
 
   /**
    * Marks a gap in the review's events: it settles its runs from the host's record once it is idle. Never waits behind
-   * a command: a review running here hears `RECONCILE` at once, in any state (its root handles it); one that does not is
-   * brought up without waiting for it, and a freshly brought-up review with runs outstanding reconciles anyway.
+   * a command, nor for a review to come up: a review running here hears `RECONCILE` at once, in any state (its root
+   * handles it); one that does not is marked owed (its next writer in the process reconciles as it comes up) and brought
+   * up without anyone waiting for it.
    */
   const reconcile = (sealId: SealId) =>
-    office
-      .direct(sealId, { type: "RECONCILE" })
-      .pipe(
-        Effect.flatMap((heard) =>
-          heard
-            ? Effect.void
-            : told(sealId).pipe(Effect.forkDetach, Effect.asVoid)
-        )
-      );
+    office.direct(sealId, { type: "RECONCILE" }).pipe(
+      Effect.flatMap((heard) =>
+        heard
+          ? Effect.void
+          : claims
+              .oweReconcile(reviewClaim(sealId))
+              .pipe(Effect.andThen(told(sealId)))
+      ),
+      Effect.asVoid
+    );
 
   /** directorate_report: the review's `filing` state runs the Liaison's filing. */
   const report = (
@@ -1387,6 +1474,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     mutate,
     notify: base.notify,
     observe,
+    post,
     read,
     reconcile,
     recordedSeal: base.recordedSeal,
@@ -1458,13 +1546,29 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         Effect.forEach(
           seals,
           (seal) =>
-            adopt(seal.id).pipe(recover(`could not adopt review ${seal.id}`)),
-          { discard: true }
+            adopt(seal.id).pipe(
+              Effect.as(false),
+              // The activation took no new writer (it stood down or closes): the boot failed, and runs again.
+              Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
+              recover(`could not adopt review ${seal.id}`),
+              Effect.map((refused) => refused === true)
+            ),
+          { concurrency: IO_CONCURRENCY }
         )
+      ),
+      Effect.flatMap((refused) =>
+        refused.some(Function.identity)
+          ? Effect.fail(new MailroomClosed({ key: "this Location's reviews" }))
+          : Effect.void
       ),
       Effect.withSpan("Review.boot")
     ),
     capture,
+    /**
+     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
+     * open review settles its runs from the host's records. It never waits for a review to come up: one running here
+     * hears it at once, any other is marked owed and brought up on the activation's own fiber.
+     */
     gap: Effect.gen(function* gap() {
       const reviews = yield* office.keys;
 
@@ -1473,22 +1577,11 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         ...(yield* home).map((seal) => seal.id),
       ]);
 
-      // The gap waits until each review heard it (one not running here is brought up first).
-      yield* Effect.forEach(
-        ids,
-        (sealId) =>
-          office
-            .direct(sealId, { type: "RECONCILE" })
-            .pipe(
-              Effect.flatMap((heard) => (heard ? Effect.void : told(sealId)))
-            ),
-        { discard: true }
-      );
+      yield* Effect.forEach(ids, reconcile, {
+        concurrency: IO_CONCURRENCY,
+        discard: true,
+      });
     }).pipe(Effect.withSpan("Review.gap")),
-    /**
-     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
-     * open review settles its runs from the host's records.
-     */
     /**
      * The session markers' raw steps, for the session's Binding alone, which serializes them process-wide: put a review
      * on the session's marker, remove it if it still names a seal, and move a taken-over review's session binding.

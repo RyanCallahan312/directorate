@@ -1966,6 +1966,59 @@ const make = Effect.gen(function* make() {
             )
           ),
         /**
+         * Queues the command `event(requestId)` on the key's Pump, FIFO with its other commands, and hands it to the
+         * activation: from now on the command is the Pump's and the activation's, never its caller's, so a caller that
+         * stops waiting (a hook at its deadline) neither withdraws nor orphans it. It is served in its turn within the
+         * channel's deadline (queueing included), moved to a fresh Pump if the one it queued on stops first, and `then`
+         * hears how it ended, on the same fiber: its answer, or why it never got one (the activation closed or stood down
+         * before it ran, its writer stopped, or it ran out of time), so its owner can mark what it carried owed. That
+         * fiber runs in the activation's root scope, which closes only after every Pump has stopped: nothing of it outlives
+         * the activation. `settled`: the command's outcome, for a caller that waits on it.
+         */
+        post: <A, E>(
+          channel: Channel<A, E>,
+          key: K,
+          event: (requestId: RequestId) => EventFromLogic<TLogic>,
+          then: (
+            exit: Exit.Exit<A, E | HE | MailroomError>
+          ) => Effect.Effect<void>
+        ) =>
+          Effect.gen(function* posted() {
+            const requestId = nextId();
+            const reply = yield* channel.open(requestId);
+
+            const delivered = submit(
+              key,
+              "ask",
+              () => Option.some(event(requestId)),
+              requestId,
+              Deferred.isDone(reply),
+              Deferred.await(reply).pipe(Effect.asVoid)
+            ).pipe(
+              (effect) => bounded(effect, key, requestId, channel.deadline),
+              Effect.andThen(Deferred.await(reply)),
+              Effect.flatten,
+              Effect.exit,
+              Effect.tap(then),
+              Effect.ensuring(channel.forget(requestId)),
+              Effect.flatten
+            );
+
+            // A closing activation's root scope may be gone: refused now, the owner hears it at once.
+            if (yield* refusing) {
+              const closed = new MailroomClosed({ key: spec.claim(key) });
+
+              yield* channel.forget(requestId);
+              yield* then(Exit.fail(closed));
+
+              return { settled: Effect.fail(closed) };
+            }
+
+            return {
+              settled: Fiber.join(yield* Effect.forkIn(delivered, root)),
+            };
+          }),
+        /**
          * Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer; claiming,
          * hydrating, and queueing wait at most a tool's deadline.
          */
@@ -2057,12 +2110,36 @@ const make = Effect.gen(function* make() {
       Effect.sync(() => channelOf<A, E>(deadline)),
     /** How many events this activation's actors could not deliver: zero unless a machine has a protocol bug. */
     deadLetters: Ref.get(deadLetterCount),
+    /**
+     * Runs `effect` on a fiber of the activation's own, which no caller waits for: it lives in the activation's root
+     * scope, beside its Pumps, and is interrupted only once every Pump has stopped, as the activation closes. What it
+     * does must be bounded or interruptible; nothing of it outlives the activation.
+     */
+    detach: <A, E>(effect: Effect.Effect<A, E>) => Effect.forkIn(effect, root),
     /** Resolves once the activation, fenced, has stopped every Pump. */
     drained,
     epoch,
     /** Fences the activation now, ahead of closing: no new command or claim, and every Pump stops after its command. */
     fence,
     office,
+    /**
+     * Resolves once the activation takes commands: at once while it is open, and once a stand-down still draining has
+     * finished and a resume opened it. True if it is open then; false if it was fenced or stopped instead.
+     */
+    opened: until(
+      (snapshot) =>
+        snapshot.matches("open") ||
+        snapshot.matches("fenced") ||
+        snapshot.matches("drained")
+    ).pipe(
+      Effect.andThen(
+        Effect.sync(
+          () =>
+            isActive(activation.getSnapshot()) &&
+            activation.getSnapshot().matches("open")
+        )
+      )
+    ),
     /** Resumes an activation that stood down (once it has): actors start on demand again. */
     resume: tellActivation({ type: "RESUME" }),
     /** Whether the activation is quiet now: nothing asked or told in flight, and no Pump or actor busy. */

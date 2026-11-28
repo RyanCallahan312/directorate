@@ -6,7 +6,7 @@
 // `test/sessions-port.ts` checks the port's contract.
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { Context, Effect, Option, Predicate, Schema } from "effect";
-import type { Stream } from "effect";
+import type { Exit, Stream } from "effect";
 
 import {
   budgetLine,
@@ -500,13 +500,27 @@ interface LiveSessions {
     R
   >;
   /**
-   * Removes `call`'s origin (a call the Liaison of `parent` made) and returns the seal it was launched for, in one step
-   * of that review's actor; none if it was taken or never made.
+   * Removes `call`'s origin and returns the seal it was launched for, once: from that review's actor where it runs here,
+   * otherwise from the process's hint of the call. None if it was taken or never made. It never brings a review up,
+   * claims one, or reads the store, so a hook may ask it.
    */
-  readonly takeOrigin: (
-    call: CallId,
-    parent: SessionId
-  ) => Effect.Effect<SealId | undefined>;
+  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
+  /**
+   * The door, for a write its caller does not own (a hook's, or the tap's): it is queued on the review in its turn and
+   * belongs to the activation from then on, so a caller that stops waiting (a hook at its deadline) loses nothing.
+   * `then` hears how it ended, in the same ownership: its output, its failure, or why it never ran. `settled`: the
+   * write's outcome, for a caller that waits on it.
+   */
+  readonly post: <T extends Revision<unknown>, E>(
+    sealId: SealId,
+    writer: Quiet,
+    transition: (review: DoorReview) => Effect.Effect<T, E>,
+    then: (
+      exit: Exit.Exit<T["out"] | undefined, DoorError | E>
+    ) => Effect.Effect<void>
+  ) => Effect.Effect<{
+    readonly settled: Effect.Effect<T["out"] | undefined, DoorError | E>;
+  }>;
 }
 
 /** The Sessions port: the session bindings and host records of `sessionsBase`, the door, and the live views of a review. */

@@ -238,6 +238,59 @@ const firstHearing = (id: string) => {
   return true;
 };
 
+/** Where every module copy in the process keeps the events a review never got; the version names the shape. */
+const OWED = Symbol.for("@rc312/opencode-directorate/owed-events@1");
+
+/** How many owed events the process keeps: the oldest goes first, and its review reconciles instead. */
+const OWED_KEPT = 512;
+
+const freshOwed = () => ({ events: Array.of<HostEvent>(), layout: 1 });
+
+type OwedEvents = ReturnType<typeof freshOwed>;
+
+const isOwedEvents = (u: unknown): u is OwedEvents =>
+  Schema.is(Schema.Struct({ layout: Schema.Literal(1) }))(u);
+
+/**
+ * The process's owed events, oldest first: host events (plain data, as the host sent them) whose review write a drain,
+ * a stand-down, or a handover cut off before it ran. A reconciliation from the host's record does not recover what such
+ * an event carried (a follow-up's queueing, delivery, or cancellation in a child's inbox), so the tap of whichever
+ * activation hears its Location's events next applies them again, before its next event and as it subscribes.
+ */
+const owedEvents = () => {
+  const found = Object.getOwnPropertyDescriptor(globalThis, OWED)?.value;
+
+  if (isOwedEvents(found)) {
+    return found;
+  }
+
+  const made = freshOwed();
+  Object.defineProperty(globalThis, OWED, { value: made });
+
+  return made;
+};
+
+/**
+ * Owes the review's share of `event` again: its write never ran. The next tap in the process applies it again, ahead of
+ * new events; a review's share is idempotent, so one applied twice changes nothing the second time.
+ */
+export const oweEvent = (event: HostEvent) =>
+  Effect.sync(() => {
+    const owed = owedEvents();
+
+    owed.events = [...owed.events, event].slice(-OWED_KEPT);
+  });
+
+/** Takes every owed event, oldest first: the tap that applies them again owns them from then on. */
+export const takeOwed = Effect.sync(() => {
+  const owed = owedEvents();
+  const { events } = owed;
+
+  owed.events = [];
+
+  return events;
+});
+
 /** Where every module copy in the process records which activations tap each Location; the version names the shape. */
 const TAPS = Symbol.for("@rc312/opencode-directorate/taps@1");
 
@@ -385,6 +438,15 @@ const deskOf = (
       )
     );
 
+  /** The review's share of every owed event, again, oldest first, each bounded: one that fails again reconciles. */
+  const replay = Effect.gen(function* replay() {
+    const duties = yield* StationDuties;
+
+    for (const event of yield* takeOwed) {
+      yield* shared("review", event, duties.apply(event));
+    }
+  });
+
   return {
     /** Takes the lease in a scope of its own, kept while the grant holds and closed when it does not. */
     acquire: Effect.gen(function* acquire() {
@@ -408,6 +470,7 @@ const deskOf = (
 
       return outcome;
     }),
+    replay,
     /**
      * Handles one item: a child's parent is hinted, then, unless a newer activation taps this Location or another one
      * heard the event first, the ship loop hears it and the review applies it, each bounded. True for this Location's
@@ -447,6 +510,9 @@ const deskOf = (
         if (superseded(location, activation)) {
           return false;
         }
+
+        // What a review never got comes before what happened since.
+        yield* replay;
 
         const id = decodeId(event);
 
@@ -594,9 +660,22 @@ const guardLogic = createEffectLogic({
   schemas: { input: Schema.Struct({ lease: Schema.String }) },
 });
 
-/** The boot scan; a failure is logged, and the scan runs again 15 seconds later. */
+/**
+ * The boot scan, once the activation takes commands again: a stand-down still draining (the lease was lost, then taken
+ * again before every writer stopped) is waited for, since a writer the boot adopts meanwhile would be refused. A boot
+ * whose adoptions the activation refused fails; a failure is logged, and the scan runs again 15 seconds later.
+ */
 const bootLogic = createEffectLogic({
-  effect: StationDuties.use((duties) => duties.boot).pipe(
+  effect: Effect.gen(function* boot() {
+    const mailroom = yield* Mailroom;
+    const duties = yield* StationDuties;
+
+    if (!(yield* mailroom.opened)) {
+      return yield* new MailroomClosed({ key: "the Directorate" });
+    }
+
+    yield* duties.boot;
+  }).pipe(
     Effect.tapCause((cause) =>
       Effect.logWarning(
         "[directorate] the boot scan failed; it runs again in 15 seconds",
@@ -606,7 +685,12 @@ const bootLogic = createEffectLogic({
   ),
 });
 
-/** Reconciles what the stream may have missed before this subscription, unless a newer activation taps the Location. */
+/**
+ * Reconciles what the stream may have missed before this subscription, unless a newer activation taps the Location:
+ * the events a review never got are applied again first, then the gap marks every aggregate to reconcile, within the
+ * share deadline in all (new events wait for it). The gap never waits for an aggregate to come up; one past the
+ * deadline is left to its own watch, or to its next writer, which reconciles as it comes up.
+ */
 const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
@@ -615,8 +699,20 @@ const markLogic = createEffectLogic({
 
       yield* desk.tapping;
 
-      if (!superseded(input.location, input.activation)) {
-        yield* duties.gap(input.resubscribed);
+      if (superseded(input.location, input.activation)) {
+        return;
+      }
+
+      yield* desk.replay;
+
+      const marked = yield* duties
+        .gap(input.resubscribed)
+        .pipe(Effect.timeoutOption(SHARE_DEADLINE));
+
+      if (Option.isNone(marked)) {
+        yield* Effect.logWarning(
+          `[directorate] reconciling after the event stream ran past ${Duration.format(SHARE_DEADLINE)}; what it did not reach reconciles on its own watch`
+        );
       }
     }).pipe(
       Effect.catchCause((cause) =>
