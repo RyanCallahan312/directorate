@@ -309,10 +309,22 @@ test("the Gate waits with deadlines: a tool is refused as still starting after 1
       yield* flush;
 
       yield* TestClock.adjust("10 seconds");
+      yield* flush;
+      assert.notEqual(
+        hook.pollUnsafe(),
+        undefined,
+        "the hook stopped waiting at its 10-second deadline"
+      );
       assert.equal(yield* Fiber.join(hook), false, "the hook stays inert");
       assert.equal(tool.pollUnsafe(), undefined, "the tool still waits");
 
       yield* TestClock.adjust("110 seconds");
+      yield* flush;
+      assert.notEqual(
+        tool.pollUnsafe(),
+        undefined,
+        "the tool stopped waiting at its 120-second deadline"
+      );
 
       const refused = yield* Fiber.join(tool);
 

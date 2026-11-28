@@ -9,10 +9,12 @@
 // review the test holds, on the test clock, with every root in the harness's temporary directory.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import {
+  Cause,
   Deferred,
   Effect,
   Exit,
@@ -346,7 +348,17 @@ test(
         );
 
         // The close stops the ask at once: no time passes on the test clock.
-        yield* Scope.close(scope, Exit.void);
+        // The close runs on its own: a close the review held would never end, and only the wait for it is raced.
+        const closing = yield* Effect.forkDetach(Scope.close(scope, Exit.void));
+
+        assert.equal(
+          yield* Effect.raceFirst(
+            Fiber.await(closing).pipe(Effect.as("closed")),
+            Effect.promise(() => delay(2000, "held"))
+          ),
+          "closed",
+          "the actor's close did not wait for the review's answer"
+        );
         assert.deepEqual(storedShip(fake.values).chain, [], "nothing adopted");
 
         // The restored ship asks the review again: it stamps the seal now, which joins the chain.
@@ -611,5 +623,28 @@ test("the attach intent is stored as one seal id under ship-attach:<session>", (
       Schema.decodeUnknownOption(AttachIntent)({ extra: 1, seal: SEAL })
     )?.seal,
     SEAL
+  );
+});
+
+test("an automatic admission OpenCode never answers fails typed at its 20-second cap, AdmissionTimedOut, never a defect: the ship reads it as uncertain", () => {
+  const fake = fakeHost();
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(fake.host, review.sessions, (services) =>
+    Effect.gen(function* capped() {
+      const desk = yield* ShipDesk.pipe(Effect.provideContext(services));
+      const admitting = yield* Effect.forkChild(desk.capped(Effect.never));
+
+      yield* TestClock.adjust("20 seconds");
+
+      const exit = yield* Fiber.await(admitting);
+
+      assert.ok(Exit.isFailure(exit), "it failed");
+      assert.equal(Cause.hasDies(exit.cause), false, "not a defect");
+      assert.equal(
+        Option.getOrUndefined(Cause.findErrorOption(exit.cause))?._tag,
+        "AdmissionTimedOut"
+      );
+    })
   );
 });

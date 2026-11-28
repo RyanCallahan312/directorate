@@ -242,18 +242,32 @@ test("a takeover that fails after it committed still finishes: the review it rep
   // The takeover commits through the door, then its summary reads the ledger, which can no longer be read.
   writeFileSync(underState(a, "ledger.json"), "{ not json");
 
-  await h.call(
-    "directorate_seal",
-    { abandon: true, resume: a },
-    "directorate_liaison",
-    "s2"
-  );
+  // Whatever the Liaison hears, what is on disk decides: the change committed, so it must go on to its end.
+  const answered = await h
+    .call(
+      "directorate_seal",
+      { abandon: true, resume: a },
+      "directorate_liaison",
+      "s2"
+    )
+    .then(
+      () => true,
+      () => false
+    );
 
   assert.equal(stored(a).ownerSession, s2, "the takeover committed");
-  assert.ok(stored(c).reportedAt, "the review it replaces is filed");
+  assert.ok(
+    stored(c).reportedAt,
+    "the committed change went on: the review it replaces is filed"
+  );
   assert.equal(stored(c).abandoned, true);
-  assert.match(marker(s2), new RegExp(a, "u"));
+  assert.match(
+    marker(s2),
+    new RegExp(a, "u"),
+    "the committed change went on: the marker moved"
+  );
   assert.equal(existsSync(intentFile(s2)), false, "the change finished");
+  assert.ok(answered, "the Liaison hears the takeover went through");
 });
 
 test("abandoning files the old review without erasing the new review's marker", async () => {

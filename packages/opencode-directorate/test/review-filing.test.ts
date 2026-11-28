@@ -12,7 +12,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
-import { Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
@@ -199,13 +199,18 @@ test("directorate_refresh runs in the review's `refreshing` state and re-pins th
 
       writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
 
-      const { content } = yield* bureau.refresh(seal.id, refreshCall);
+      // Run in its own state, not as a generic door job: its answer comes from `refreshing`, or not at all.
+      const answered = yield* Effect.raceFirst(
+        bureau.refresh(seal.id, refreshCall).pipe(Effect.asSome),
+        Effect.promise(() => delay(10_000)).pipe(Effect.as(Option.none()))
+      );
 
-      assert.match(content, /Re-contained/u);
       assert.ok(
         seen.includes("open.work.refreshing"),
         "it ran in `refreshing`"
       );
+      assert.ok(Option.isSome(answered), "and `refreshing` answered it");
+      assert.match(answered.value.content, /Re-contained/u);
       assert.equal((yield* store.load(seal.id)).refreshes, 1);
 
       // Once only: a second refresh is refused, and nothing more is written.

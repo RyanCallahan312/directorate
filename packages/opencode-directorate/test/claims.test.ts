@@ -140,6 +140,29 @@ test("session hints are strings: a child's parent, as session.created named it",
     })
   ));
 
+test("a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays", () =>
+  withClaims((claims) =>
+    Effect.gen(function* sealHints() {
+      const session = freshSession();
+      const older = freshSeal();
+      const newer = freshSeal();
+
+      yield* claims.hintSeal(session, older);
+      yield* claims.hintSeal(session, newer);
+
+      // The older review's close drops its own hint: the session works on the newer review now, and that hint stays.
+      yield* claims.dropSealHint(session, older);
+      assert.equal(
+        yield* claims.sealHint(session),
+        newer,
+        "the newer review's hint stays"
+      );
+
+      yield* claims.dropSealHint(session, newer);
+      assert.equal(yield* claims.sealHint(session), undefined);
+    })
+  ));
+
 test("session hints stay bounded: the oldest go past a few thousand, and a deleted session's parent goes", () =>
   withClaims((claims) =>
     Effect.gen(function* bounded() {
