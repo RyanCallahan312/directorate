@@ -2,17 +2,25 @@
 // (an uncommitted new review is cleaned away and never captured again; a committed one finishes), an old review's filing
 // never erases a newer review's marker, and a takeover commits before the review it replaces is filed.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { BindingIntent } from "../src/workflow/review/binding.ts";
 import { entries, harness, reload, repo, state } from "./harness.ts";
 import type { Harness } from "./harness.ts";
+import { runPromise } from "./logs.ts";
 
 /** A path under the harness's temporary state root; the tests never touch anything else. */
 const underState = (...parts: string[]) => {
@@ -59,6 +67,15 @@ const sealFor = async (h: Harness, session = "lead", input = {}) => {
   );
 
   return h.sealOf(sealed.content);
+};
+
+/** Waits, in real time and at most two seconds, while `check` holds. */
+const whileTrue = async (check: () => boolean, tries = 400): Promise<void> => {
+  if (tries > 0 && check()) {
+    await delay(5);
+
+    return whileTrue(check, tries - 1);
+  }
 };
 
 const marker = (session: string) =>
@@ -133,6 +150,73 @@ test("a replacement stopped after its new review committed finishes: the prior r
   assert.equal(stored(a).abandoned, true);
   assert.match(marker(lead), new RegExp(b, "u"));
   assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
+});
+
+test("a start whose caller cancels it before the new review commits changes nothing: the prior review stays, unfiled", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  const a = await sealFor(h);
+
+  const sealsBefore = readdirSync(state).filter((n) =>
+    n.startsWith("directorate-")
+  );
+
+  // The start is held inside openOrTake, before its capture (it reads the session's record first).
+  const entered = Promise.withResolvers<null>();
+  const release = Promise.withResolvers<null>();
+  const cancel = Promise.withResolvers<null>();
+
+  h.beforeGet(async (sessionID) => {
+    if (sessionID === lead) {
+      entered.resolve(null);
+      await release.promise;
+    }
+  });
+
+  const starting = h
+    .call(
+      "directorate_seal",
+      { abandon: true, target: { kind: "local" } },
+      "directorate_liaison",
+      "lead",
+      (effect) =>
+        runPromise(
+          Effect.raceFirst(
+            effect,
+            Effect.promise(() => cancel.promise).pipe(
+              Effect.andThen(Effect.interrupt)
+            )
+          )
+        )
+    )
+    .then(
+      () => "answered",
+      () => "cancelled"
+    );
+
+  await entered.promise;
+  cancel.resolve(null);
+  // The cancel reaches the Binding as its caller is interrupted; the caller returns once the Binding is idle again.
+  await delay(50);
+  h.beforeGet();
+  release.resolve(null);
+  assert.equal(await starting, "cancelled");
+
+  // The Binding goes back to idle having written nothing: its intent is gone with it.
+  await whileTrue(() => existsSync(intentFile(lead)));
+  await delay(50);
+  assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
+  assert.equal(
+    stored(a).reportedAt,
+    undefined,
+    "the prior review is not filed"
+  );
+  assert.match(marker(lead), new RegExp(a, "u"), "its marker stays");
+  assert.deepEqual(
+    readdirSync(state).filter((n) => n.startsWith("directorate-")),
+    sealsBefore,
+    "no new review"
+  );
 });
 
 test("abandoning files the old review without erasing the new review's marker", async () => {

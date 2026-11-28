@@ -365,14 +365,17 @@ const make = Effect.gen(function* make() {
    * Captures the new review `capture` describes in its own actor (Review.capturing): the attempt runs in the new seal's
    * directory, then its first seal and ledger are committed as one pair, and the review opens. Interrupting the caller
    * cancels the capture before its commit, never inside it; a capture that fails or is cancelled before it commits leaves
-   * nothing behind (its directory goes; a pair commit that was written stays) and the actor ends. The attempt's output.
+   * nothing behind (its directory goes; a pair commit that was written stays) and the actor ends. `cancel`, when given,
+   * is a latch its caller trips to cancel it the same way without being interrupted: the caller then still hears
+   * whether it committed. The attempt's output.
    */
   const capture = Effect.fn("Review.capture")(function* capture<A, E, R>(
     id: SealId,
-    attempt: Effect.Effect<Opened<A>, E, R>
+    attempt: Effect.Effect<Opened<A>, E, R>,
+    latch?: Deferred.Deferred<true>
   ) {
     const caller = yield* Effect.context<R>();
-    const cancel = yield* Deferred.make<true>();
+    const cancel = latch ?? (yield* Deferred.make<true>());
     const requestId = nextRequest("capture");
 
     /** The attempt, until the latch trips, in the new seal's directory, then the pair it captured, committed. */

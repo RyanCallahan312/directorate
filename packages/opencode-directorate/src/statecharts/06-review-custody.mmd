@@ -2,7 +2,7 @@ stateDiagram-v2
     %% Title: Binding: custody changes and replacement
     %% See: The Binding actor takes a review on for one session, one change at a time: started fresh, re-checked, resumed, taken over, or restarted by abandoning. A replacement opens the new review before it retires the old one, and a crash between the two records is repaired from a pending-binding intent.
     %% Owns: Binding's context holds the start request, the plan it validated, and the review it opened; every `changing` state is busy. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link) only while a change touches two reviews. The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
-    %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen.
+    %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen. A cancel of the START being served trips its latch: steps stop before the new review commits, never inside its commit, and a committed change finishes.
     %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
     %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L304-L354 workflow/review/binding.ts#L436-L885 workflow/review/binding.ts#L924-L1105 workflow/review/tools.ts#L34-L122
     %% Tests: binding.test.ts#L67-L178 plugin.test.ts#L5170-L5297
@@ -20,11 +20,11 @@ stateDiagram-v2
     idle --> validate: START
     conflict --> validate: START
     validate --> reserve: request valid, abandon rules pass
-    validate --> idle: refused / caller hears why, review untouched
+    validate --> idle: refused, or its caller cancelled / caller hears why, review untouched
     reserve --> openOrTake: id reserved, intent written first for a replacement or takeover
-    reserve --> idle: intent write failed
+    reserve --> idle: intent write failed, or its caller cancelled / the intent goes
     openOrTake --> retirePrior: new review captured and committed by its own Review actor (`bureau.capture`), or takeover committed through the door
-    openOrTake --> idle: nothing committed / clear the intent
+    openOrTake --> idle: nothing committed (failed, or cancelled before the capture's commit) / clear the intent
     retirePrior --> mark: prior filed as abandoned, already reported, or no longer this session's
     retirePrior --> idle: filing failed / intent kept for the next Binding
     mark --> link: bind the session and move the marker

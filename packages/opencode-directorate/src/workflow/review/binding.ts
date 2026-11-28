@@ -12,6 +12,7 @@ import {
 import {
   Context,
   DateTime,
+  Deferred,
   Effect,
   Exit,
   FileSystem,
@@ -354,7 +355,16 @@ const intents = Effect.gen(function* intents() {
 
 // ---------- the desk ----------
 
-/** A Binding's desk: the answer to a START, the filer that retires a replaced review, and the ship loop's handle. */
+/** A START its caller cancelled before the change committed: nothing was written, and no one is answered. */
+export class StartCancelled extends Schema.TaggedError<
+  StartCancelled,
+  { readonly brand: unique symbol }
+>()("StartCancelled", { message: Schema.String }) {}
+
+/**
+ * A Binding's desk: the answer to a START, the filer that retires a replaced review, the ship loop's handle, and each
+ * served START's cancellation latch (by request id, from its first step until its change ends).
+ */
 const deskOf = (
   answer: (
     requestId: RequestId | undefined,
@@ -362,11 +372,58 @@ const deskOf = (
   ) => Effect.Effect<void>,
   autoReport: AutoReporter,
   sealed: Sealed
-) => ({ answer, autoReport, sealed });
+) => {
+  const latches = new Map<RequestId, Deferred.Deferred<true>>();
+
+  /** The START's latch, made on first use. */
+  const latch = (requestId: RequestId) => {
+    const found = latches.get(requestId);
+
+    if (found) {
+      return found;
+    }
+
+    const made = Deferred.makeUnsafe<true>();
+    latches.set(requestId, made);
+
+    return made;
+  };
+
+  return {
+    answer,
+    autoReport,
+    /** Fails with StartCancelled if the START's caller cancelled it; a repair (no request) is never cancelled. */
+    checkCancelled: (requestId: RequestId | undefined) =>
+      requestId === undefined
+        ? Effect.void
+        : Deferred.isDone(latch(requestId)).pipe(
+            Effect.flatMap((cancelled) =>
+              cancelled
+                ? Effect.fail(
+                    new StartCancelled({
+                      message:
+                        "The review was not started: its caller cancelled it before it committed.",
+                    })
+                  )
+                : Effect.void
+            )
+          ),
+    latch,
+    /** The START's change ended: its latch goes. */
+    release: (requestId: RequestId) =>
+      Effect.sync(() => {
+        latches.delete(requestId);
+      }),
+    sealed,
+    /** The START's caller cancelled it: steps that have not committed stop. */
+    trip: (requestId: RequestId) =>
+      Deferred.succeed(latch(requestId), true).pipe(Effect.asVoid),
+  };
+};
 
 /**
  * What a Binding's effects reach outside its context: the unattended filer that retires a replaced review, the ship
- * loop's handle for a new seal, and the answer to a START.
+ * loop's handle for a new seal, the answer to a START, and its cancellation latch.
  */
 export class BindingDesk extends Context.Service<
   BindingDesk,
@@ -475,6 +532,8 @@ const validateLogic = createEffectLogic({
           }
         }
 
+        yield* (yield* BindingDesk).checkCancelled(input.requestId);
+
         return PlanSchema.make({
           earlier,
           prior: replaced,
@@ -505,6 +564,8 @@ const reserveLogic = createEffectLogic({
 
         const { request } = start.value;
         const { plan } = input;
+        const desk = yield* BindingDesk;
+        yield* desk.checkCancelled(input.requestId);
 
         const proposed = plan.resume ?? (yield* sealId(yield* DateTime.now));
 
@@ -524,6 +585,17 @@ const reserveLogic = createEffectLogic({
               version: 1,
             })
           );
+
+          // Cancelled while the intent was written: it goes, and nothing else was.
+          yield* desk
+            .checkCancelled(input.requestId)
+            .pipe(
+              Effect.tapError(() =>
+                intents.pipe(
+                  Effect.flatMap((pending) => pending.clear(input.session))
+                )
+              )
+            );
         }
 
         return PlanSchema.make({ ...plan, proposed });
@@ -555,6 +627,12 @@ const openLogic = createEffectLogic({
       }
 
       const { actor: a, request } = start.value;
+      const desk = yield* BindingDesk;
+      yield* desk.checkCancelled(input.requestId);
+
+      // A capture its caller cancels stops before its commit, never inside it: once committed, the change goes on.
+      const latch =
+        input.requestId === undefined ? undefined : desk.latch(input.requestId);
 
       if (plan.earlier) {
         const recheck = yield* rechecking({
@@ -566,7 +644,7 @@ const openLogic = createEffectLogic({
           question: request.question,
         });
 
-        const r = yield* bureau.capture(recheck.id, recheck.attempt);
+        const r = yield* bureau.capture(recheck.id, recheck.attempt, latch);
 
         return OpenedSchema.make({
           seal: r.seal,
@@ -632,6 +710,7 @@ const openLogic = createEffectLogic({
         host.location.directory;
 
       yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
+      yield* desk.checkCancelled(input.requestId);
       const configured = (yield* settings.load(repo)).effective;
 
       const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
@@ -657,7 +736,7 @@ const openLogic = createEffectLogic({
         },
       });
 
-      const seal = yield* bureau.capture(fresh.id, fresh.attempt);
+      const seal = yield* bureau.capture(fresh.id, fresh.attempt, latch);
 
       return OpenedSchema.make({
         seal,
@@ -921,7 +1000,14 @@ const settled = (context: BindingContext): BindingContext => ({
   start: undefined,
 });
 
+const RequestSchema = Schema.Struct({ requestId: RequestIdSchema });
+
 export const bindingMachine = setupEffect({
+  actions: {
+    release: ({ requestId }) =>
+      BindingDesk.use((desk) => desk.release(requestId)),
+    trip: ({ requestId }) => BindingDesk.use((desk) => desk.trip(requestId)),
+  },
   actors: {
     finish: finishLogic,
     link: linkLogic,
@@ -933,13 +1019,17 @@ export const bindingMachine = setupEffect({
     validate: validateLogic,
   },
   schemas: {
+    actions: {
+      release: { params: RequestSchema },
+      trip: { params: RequestSchema },
+    },
     context: BindingContextSchema,
     events: {
       START: Schema.Struct({
         ...StartSchema.fields,
         requestId: RequestIdSchema,
       }),
-      cancel: Schema.Struct({ requestId: RequestIdSchema }),
+      cancel: RequestSchema,
     },
     input: Schema.Struct({ session: SessionIdSchema }),
   },
@@ -954,8 +1044,15 @@ export const bindingMachine = setupEffect({
   }),
   id: "binding",
   initial: "recovering",
-  // A start's steps commit one at a time and are never abandoned halfway; a cancel is not acted on.
-  on: { cancel: {} },
+  // A cancel of the START being served trips its latch: a step that has not committed stops (a capture before its
+  // commit, never inside it), and once the new review is committed the change finishes. Any other cancel is stale.
+  on: {
+    cancel: ({ actions, context, event, self }, enq) => {
+      if (context.serving === event.requestId) {
+        enq(actions.trip, { requestId: event.requestId, self });
+      }
+    },
+  },
   states: {
     changing: {
       initial: "validate",
@@ -963,14 +1060,20 @@ export const bindingMachine = setupEffect({
         finish: {
           invoke: {
             input: ({ context }) => openedInput(context),
-            onDone: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
-            onError: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
+            onDone: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
+            onError: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
             src: "finish",
           },
         },
@@ -997,10 +1100,13 @@ export const bindingMachine = setupEffect({
               context: { ...context, opened: event.output },
               target: "retirePrior",
             }),
-            onError: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
+            onError: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
             src: "open",
           },
         },
@@ -1011,10 +1117,13 @@ export const bindingMachine = setupEffect({
               context: { ...context, plan: event.output },
               target: "openOrTake",
             }),
-            onError: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
+            onError: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
             src: "reserve",
           },
         },
@@ -1023,10 +1132,13 @@ export const bindingMachine = setupEffect({
           invoke: {
             input: ({ context }) => openedInput(context),
             onDone: { target: "mark" },
-            onError: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
+            onError: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
             src: "retire",
           },
         },
@@ -1037,10 +1149,13 @@ export const bindingMachine = setupEffect({
               context: { ...context, plan: event.output },
               target: "reserve",
             }),
-            onError: ({ context }) => ({
-              context: settled(context),
-              target: "#binding.idle",
-            }),
+            onError: ({ actions, context, self }, enq) => {
+              if (context.serving) {
+                enq(actions.release, { requestId: context.serving, self });
+              }
+
+              return { context: settled(context), target: "#binding.idle" };
+            },
             src: "validate",
           },
         },
