@@ -15,7 +15,7 @@ import { stationMachine } from "../src/platform/station.ts";
 import { holdingMachine } from "../src/records/lease.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
 import { bindingMachine } from "../src/workflow/review/binding.ts";
-import { observerMachine } from "../src/workflow/review/observer.ts";
+import { observerMachine } from "../src/workflow/review/bureau.ts";
 import { shipMachine } from "../src/workflow/ship/actor.ts";
 
 type Node = StateNode;
