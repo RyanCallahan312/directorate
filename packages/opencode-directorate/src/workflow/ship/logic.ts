@@ -9,6 +9,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -393,6 +394,17 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
     ),
   };
 
+  /**
+   * Done once the activation starts to close: a manual prompt still waiting on the host stops waiting then, and its
+   * outcome is an input that may be queued (written, like its intent, uninterruptibly), so a reload never waits on a
+   * wedged host.
+   */
+  const closing = yield* Deferred.make<true>();
+
+  yield* mailroom.beforeClose(
+    Deferred.succeed(closing, true).pipe(Effect.asVoid)
+  );
+
   /** Each command's invocation, by its request, while it runs: the prompt a manual submission sends. */
   const invocations = new Map<RequestId, CommandInvocation>();
 
@@ -658,14 +670,25 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       const invocation = requestId && invocations.get(requestId);
 
       return invocation
-        ? host.session.prompt({
-            ...invocation.prompt,
-            delivery: invocation.delivery,
-            id,
-            metadata: shipMark(state.id),
-            sessionID,
-            text,
-          })
+        ? Effect.raceFirst(
+            host.session.prompt({
+              ...invocation.prompt,
+              delivery: invocation.delivery,
+              id,
+              metadata: shipMark(state.id),
+              sessionID,
+              text,
+            }),
+            Deferred.await(closing).pipe(
+              Effect.andThen(
+                Effect.die(
+                  new Error(
+                    "The Directorate reloaded before OpenCode answered the admission."
+                  )
+                )
+              )
+            )
+          )
         : Effect.die(new Error("The ship command's prompt is gone."));
     });
 

@@ -484,11 +484,19 @@ const resuming = (context: Context, state: ShipState | undefined) => {
       );
 };
 
-/** A command acting on the ship as stored, once any queued input it still named has been checked. */
+/**
+ * A command acting on the ship as stored, once any queued input it still named has been checked. A command whose caller
+ * cancelled stops here, at the latch, before its own write, removal, or submission; what its inquiry found the host
+ * did is already stored.
+ */
 const act = (context: Context, command: ShipCommand, attachments: boolean) => {
   const current = { ...context, job: { ...jobOf(context), inquired: true } };
   const { ship: state } = context;
   const pending = state && queued(state);
+
+  if (callerCancelled(context)) {
+    return finished(current);
+  }
 
   const refuse = (message: string) =>
     refused(current, ShipCommandRefused.make({ message }));
