@@ -1,9 +1,10 @@
 // Directorate sessions: which seal each OpenCode session works on, the host operations on those sessions, and the door
 // every write to a review (its seal and its ledger) goes through.
 //
-// `Sessions` is a port. `Sessions.layer` is today's implementation, the lock-based door over Records; the live Review
-// actor provides the same shape later. Members added for that swap (`observe`, the launch origins, `memo`, `quiesced`,
-// `claimed`) state a contract both implementations keep: `test/sessions-port.ts` checks it against either.
+// `Sessions` is a port. The plugin provides it with the live Review bureau (workflow/review/bureau.ts), one Review actor
+// per seal; `Sessions.layer` is the lock-based door over Records it replaced, kept for tests that build it directly until
+// it is deleted. Both share `sessionsBase`: the session bindings and markers, and the door's steps (load, admit,
+// transition, commit). `test/sessions-port.ts` checks the port's contract against either.
 import {
   Context,
   Effect,
@@ -63,7 +64,12 @@ const participant = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||
   s.children.some((ch) => ch.session === sessionID);
 
-const make = Effect.gen(function* make() {
+/**
+ * What both doors share: which seal each session works on, the host's records of its sessions, the session's
+ * `directorate-seal` entry, and the door's own steps (load, admit, transition, then commit). The lock-based door below and
+ * the live Review actor each run those steps their own way.
+ */
+export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
   const store = yield* Records;
   const catalog = yield* ToolCatalog;
@@ -74,19 +80,6 @@ const make = Effect.gen(function* make() {
   const bindings = yield* Ref.make(HashMap.empty<SessionId, SealId>());
   /** Per session: writing, comparing, and removing its `directorate-seal` entry happen one at a time. */
   const markers = yield* keyedLock;
-
-  /**
-   * Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. A report can
-   * close the seal before the launch links to its child session; the late child is stopped, not left running unowned.
-   */
-  const launches = yield* Ref.make(
-    HashMap.empty<CallId, typeof LaunchSchema.Type>()
-  );
-
-  /** Seal id -> how many of this instance's fibers hold its lock in the door now. */
-  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
-  /** Each memo table's way to free a reported seal's entry. */
-  const memos = new Set<(sealId: SealId) => void>();
 
   const boundTo = (sessionID: SessionId) =>
     Ref.get(bindings).pipe(
@@ -219,13 +212,13 @@ const make = Effect.gen(function* make() {
       })
     );
 
-  // ---------- the door ----------
+  // ---------- the door's steps ----------
 
   /**
    * Whether `writer` may change `seal`: "write" runs the transition and saves what it hands back, "read" runs it on a
    * reported seal and saves nothing, "skip" leaves a reported seal alone without running it. A model step that began
-   * before the deadline still sees the tools stripped at lockdown, and the lock may have been held past it: the facts
-   * are read under the seal's lock.
+   * before the deadline still sees the tools stripped at lockdown, and the door may have been busy past it: the facts
+   * are read at admission.
    */
   const admitted = Effect.fnUntraced(function* admitted(
     seal: Seal,
@@ -258,11 +251,178 @@ const make = Effect.gen(function* make() {
     return revision.seal ? store.save(revision.seal) : Effect.void;
   };
 
-  /** The seal under its lock: a tool caller that participates in it is bound to it on the way. */
+  /** The seal as the door reads it: a tool caller that participates in it is bound to it on the way. */
   const loaded = (sealId: SealId, writer: Writer) =>
     isToolCall(writer)
       ? sealFor(writer.actor.session, sealId)
       : store.load(sealId);
+
+  /** The review a transition reads: the seal as loaded, its ledger when asked for, and a write-ahead save. */
+  const reviewOf = (
+    seal: Seal,
+    save: (
+      revision: Revision<undefined>
+    ) => Effect.Effect<void, Effect.Error<ReturnType<typeof persist>>>
+  ) => ({
+    /** Saves `next` now, before an outside effect the transition goes on to cause; the door still saves the result. */
+    checkpoint: (next: Seal) => save({ out: undefined, seal: next }),
+    ledger: store.loadLedger(seal.id),
+    seal,
+  });
+
+  type Review = ReturnType<typeof reviewOf>;
+
+  /**
+   * The door up to its commit: loads the seal, applies the guards `writer` is subject to, and runs `transition` on it
+   * (its checkpoints are saved as they come). A writer that leaves a reported seal alone is not run (`revision`
+   * undefined). `commit` then saves what the transition handed back.
+   */
+  const stage = Effect.fnUntraced(function* stage<
+    T extends Revision<unknown>,
+    E,
+    R,
+  >(
+    sealId: SealId,
+    writer: Writer,
+    transition: (review: Review) => Effect.Effect<T, E, R>
+  ) {
+    const seal = yield* loaded(sealId, writer);
+    const admission = yield* admitted(seal, writer);
+
+    if (skips(admission)) {
+      return { admission, revision: undefined, seal };
+    }
+
+    const revision = yield* transition(
+      reviewOf(seal, (r) =>
+        writes(admission) ? persist(sealId, r) : Effect.void
+      )
+    );
+
+    return { admission, revision, seal };
+  });
+
+  /** Saves what a staged transition changed, if its writer may write; the seal as committed. */
+  const commit = (
+    sealId: SealId,
+    staged: Effect.Success<ReturnType<typeof stage>>
+  ) =>
+    staged.revision && writes(staged.admission)
+      ? persist(sealId, staged.revision).pipe(
+          Effect.as(staged.revision.seal ?? staged.seal)
+        )
+      : Effect.succeed(staged.seal);
+
+  /** What `close` does in either door: running children stop, and the seal's bindings and record go. */
+  const release = Effect.fnUntraced(function* release(seal: Seal) {
+    yield* Effect.forEach(
+      outstandingDispatches(seal).flatMap((ch) =>
+        ch.session ? [ch.session] : []
+      ),
+      interrupt,
+      { concurrency: "unbounded", discard: true }
+    );
+    yield* Ref.update(
+      bindings,
+      HashMap.filter((id) => id !== seal.id)
+    );
+
+    if (seal.ownerSession) {
+      yield* forget(seal.ownerSession, seal.id);
+    }
+  });
+
+  return {
+    active,
+    admitted,
+    /** The session's agent, as the host falls back to when a permission request names none. */
+    agent: (sessionID: SessionId) =>
+      info(sessionID).pipe(Effect.map((i) => i?.agent)),
+    bind,
+    /** Seal ids some session is bound to. */
+    boundSeals: Ref.get(bindings).pipe(
+      Effect.map((m) => new Set(HashMap.values(m)))
+    ),
+    boundTo,
+    commit,
+    directory: (sessionID: SessionId) =>
+      info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
+    forget,
+    /** The host's record of a session, or none if it is gone or was never one. */
+    info,
+    interrupt,
+    loaded,
+    /** Tells the seal's owner session something without starting a turn. */
+    notify: (seal: Seal, text: string) =>
+      seal.ownerSession
+        ? host.session
+            .synthetic({ resume: false, sessionID: seal.ownerSession, text })
+            .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
+        : Effect.void,
+    persist,
+    record,
+    recordedSeal,
+    release,
+    sealFor,
+    stage,
+    store,
+    /** A resumed seal's new owner session takes it over from the previous one. */
+    takeOver: Effect.fn("Sessions.takeOver")(function* takeOver(
+      seal: Seal,
+      previousOwner: SessionId | undefined
+    ) {
+      const owner = seal.ownerSession;
+
+      if (!owner) {
+        return;
+      }
+
+      yield* Ref.update(bindings, (m) =>
+        HashMap.set(
+          previousOwner ? HashMap.remove(m, previousOwner) : m,
+          owner,
+          seal.id
+        )
+      );
+
+      if (previousOwner && previousOwner !== owner) {
+        yield* forget(previousOwner, seal.id);
+      }
+
+      yield* record(owner, seal);
+    }),
+  };
+});
+
+/** The review a door's transition reads: the seal as loaded, its ledger when asked for, and a write-ahead save. */
+export type DoorReview = Parameters<
+  Parameters<Effect.Success<typeof sessionsBase>["stage"]>[2]
+>[0];
+
+/** What a door's own steps may fail with, besides the transition's own failures. */
+export type DoorStepError =
+  | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["loaded"]>>
+  | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["admitted"]>>
+  | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["persist"]>>;
+
+const make = Effect.gen(function* make() {
+  const base = yield* sessionsBase;
+  const { store } = base;
+
+  /**
+   * Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. A report can
+   * close the seal before the launch links to its child session; the late child is stopped, not left running unowned.
+   */
+  const launches = yield* Ref.make(
+    HashMap.empty<CallId, typeof LaunchSchema.Type>()
+  );
+
+  /** Seal id -> how many of this instance's fibers hold its lock in the door now. */
+  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
+  /** Each memo table's way to free a reported seal's entry. */
+  const memos = new Set<(sealId: SealId) => void>();
+
+  // ---------- the door ----------
 
   /**
    * What the door itself may fail with, besides the transition's own failures. The actor-backed door fails with the
@@ -270,9 +430,7 @@ const make = Effect.gen(function* make() {
    */
   type DoorError =
     | Effect.Error<ReturnType<typeof store.withLock<never, never, never>>>
-    | Effect.Error<ReturnType<typeof loaded>>
-    | Effect.Error<ReturnType<typeof admitted>>
-    | Effect.Error<ReturnType<typeof persist>>
+    | DoorStepError
     | MailroomError;
 
   /** Counts the fiber in the door for `sealId` while `body` runs: `claimed` lists the seal meanwhile. */
@@ -296,21 +454,6 @@ const make = Effect.gen(function* make() {
         })
     );
 
-  /** The review a transition reads: the seal as loaded, its ledger when asked for, and a write-ahead save. */
-  const reviewOf = (
-    seal: Seal,
-    save: (
-      revision: Revision<undefined>
-    ) => Effect.Effect<void, Effect.Error<ReturnType<typeof persist>>>
-  ) => ({
-    /** Saves `next` now, before an outside effect the transition goes on to cause; the door still saves the result. */
-    checkpoint: (next: Seal) => save({ out: undefined, seal: next }),
-    ledger: store.loadLedger(seal.id),
-    seal,
-  });
-
-  type Review = ReturnType<typeof reviewOf>;
-
   /**
    * The one door: under the seal's cross-process lock it loads the review, applies the guards `writer` is subject to,
    * runs `transition`, saves what it changed, and returns its output. Writers that leave a reported seal alone get
@@ -319,33 +462,23 @@ const make = Effect.gen(function* make() {
   function mutate<T extends Revision<unknown>, E, R>(
     sealId: SealId,
     writer: Quiet,
-    transition: (review: Review) => Effect.Effect<T, E, R>
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
   ): Effect.Effect<T["out"] | undefined, DoorError | E, R>;
   function mutate<T extends Revision<unknown>, E, R>(
     sealId: SealId,
     writer: Writer,
-    transition: (review: Review) => Effect.Effect<T, E, R>
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
   ): Effect.Effect<T["out"], DoorError | E, R>;
   function mutate<T extends Revision<unknown>, E, R>(
     sealId: SealId,
     writer: Writer,
-    transition: (review: Review) => Effect.Effect<T, E, R>
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
   ) {
     const body = Effect.gen(function* review() {
-      const seal = yield* loaded(sealId, writer);
-      const admission = yield* admitted(seal, writer);
+      const staged = yield* base.stage(sealId, writer, transition);
+      yield* base.commit(sealId, staged);
 
-      if (skips(admission)) {
-        return;
-      }
-
-      const save = (revision: Revision<unknown>) =>
-        writes(admission) ? persist(sealId, revision) : Effect.void;
-
-      const revision = yield* transition(reviewOf(seal, save));
-      yield* save(revision);
-
-      return revision.out;
+      return staged.revision?.out;
     });
 
     return store.withLock(
@@ -515,25 +648,18 @@ const make = Effect.gen(function* make() {
    * session is bound to it. Another process's writer still shows only through the seal's lock.
    */
   const claimed = (sealId: SealId) =>
-    Effect.all([Ref.get(writing), Ref.get(bindings)]).pipe(
+    Effect.all([Ref.get(writing), base.boundSeals]).pipe(
       Effect.map(
-        ([door, bound]) =>
-          HashMap.has(door, sealId) ||
-          [...HashMap.values(bound)].some((id) => id === sealId)
+        ([door, bound]) => HashMap.has(door, sealId) || bound.has(sealId)
       )
     );
 
   return {
-    active,
-    /** The session's agent, as the host falls back to when a permission request names none. */
-    agent: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.agent)),
-    bind,
-    /** Seal ids some session is bound to. */
-    boundSeals: Ref.get(bindings).pipe(
-      Effect.map((m) => new Set(HashMap.values(m)))
-    ),
-    boundTo,
+    active: base.active,
+    agent: base.agent,
+    bind: base.bind,
+    boundSeals: base.boundSeals,
+    boundTo: base.boundTo,
     claimed,
     /**
      * Ends every session's work on a reported seal: running children stop, its bindings and record go, and its memo
@@ -544,71 +670,25 @@ const make = Effect.gen(function* make() {
         free(seal.id);
       }
 
-      yield* Effect.forEach(
-        outstandingDispatches(seal).flatMap((ch) =>
-          ch.session ? [ch.session] : []
-        ),
-        interrupt,
-        { concurrency: "unbounded", discard: true }
-      );
-      yield* Ref.update(
-        bindings,
-        HashMap.filter((id) => id !== seal.id)
-      );
-
-      if (seal.ownerSession) {
-        yield* forget(seal.ownerSession, seal.id);
-      }
+      yield* base.release(seal);
     }),
-    directory: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
-    /** The host's record of a session, or none if it is gone or was never one. */
-    info,
-    interrupt,
+    directory: base.directory,
+    info: base.info,
+    interrupt: base.interrupt,
     launch,
     launchesBy,
     lingering,
     memo,
     mutate,
-    /** Tells the seal's owner session something without starting a turn. */
-    notify: (seal: Seal, text: string) =>
-      seal.ownerSession
-        ? host.session
-            .synthetic({ resume: false, sessionID: seal.ownerSession, text })
-            .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
-        : Effect.void,
+    notify: base.notify,
     observe,
     quiesced,
     read,
-    record,
-    recordedSeal,
-    sealFor,
+    record: base.record,
+    recordedSeal: base.recordedSeal,
+    sealFor: base.sealFor,
     takeOrigin,
-    /** A resumed seal's new owner session takes it over from the previous one. */
-    takeOver: Effect.fn("Sessions.takeOver")(function* takeOver(
-      seal: Seal,
-      previousOwner: SessionId | undefined
-    ) {
-      const owner = seal.ownerSession;
-
-      if (!owner) {
-        return;
-      }
-
-      yield* Ref.update(bindings, (m) =>
-        HashMap.set(
-          previousOwner ? HashMap.remove(m, previousOwner) : m,
-          owner,
-          seal.id
-        )
-      );
-
-      if (previousOwner && previousOwner !== owner) {
-        yield* forget(previousOwner, seal.id);
-      }
-
-      yield* record(owner, seal);
-    }),
+    takeOver: base.takeOver,
   };
 });
 

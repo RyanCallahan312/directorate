@@ -90,6 +90,8 @@ const hostDirectory = Effect.serviceOption(Host).pipe(
 /** What a new review is asked to seal: the repository and target, its mode, and what the request set. */
 const SealRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
+  /** The new seal's id, when the caller reserved one before sealing. */
+  id: Schema.optional(SealIdSchema),
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -109,7 +111,7 @@ export const createSeal = Effect.fn("Directorate.createSeal")(
     const host = yield* hostDirectory;
     const { pid } = yield* ProcessIdentity;
     const createdAt = yield* DateTime.now;
-    const id = yield* sealId(createdAt);
+    const id = input.id ?? (yield* sealId(createdAt));
     const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
 
     const window = Window.open(
@@ -293,6 +295,8 @@ export const recheckable = (prior: Seal) =>
 /** What a re-check is asked to start from: the reported seal and its ledger, and what the request set. */
 const RecheckRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
+  /** The new seal's id, when the caller reserved one before sealing. */
+  id: Schema.optional(SealIdSchema),
   ledger: Ledger,
   owner: Schema.optionalKey(Actor),
   prior: Seal,
@@ -316,7 +320,7 @@ export const recheckSeal = Effect.fn("Directorate.recheckSeal")(
     const host = yield* hostDirectory;
     const { pid } = yield* ProcessIdentity;
     const createdAt = yield* DateTime.now;
-    const id = yield* sealId(createdAt);
+    const id = input.id ?? (yield* sealId(createdAt));
 
     const window = Window.open(
       createdAt,

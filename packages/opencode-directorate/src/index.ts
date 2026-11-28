@@ -32,9 +32,10 @@ import {
   Records,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools, sealLayer } from "./seal/seal.ts";
+import { readTools } from "./seal/seal.ts";
 import type { Sessions } from "./seal/seal.ts";
 import {
+  bureauLayer,
   notifyRecoveredReview,
   reviewCommand,
   reviewTools,
@@ -114,7 +115,7 @@ export default Plugin.define({
   // never the host's request context.
   effect: (ctx) =>
     Layer.build(
-      sealLayer.pipe(
+      bureauLayer.pipe(
         Layer.provideMerge(Layer.succeed(Host, ctx)),
         Layer.provideMerge(platformLayer)
       )

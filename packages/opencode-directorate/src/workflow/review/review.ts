@@ -10,4 +10,8 @@ export { sessionPrefix } from "./prefix.ts";
 
 export { reviewTools } from "./tools.ts";
 
-export { notifyRecoveredReview, watchdog } from "./watchdog.ts";
+export { bureauLayer, ReviewBureau } from "./bureau.ts";
+
+export { notifyRecoveredReview } from "./logic.ts";
+
+export { watchdog } from "./watchdog.ts";

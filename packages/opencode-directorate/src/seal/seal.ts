@@ -30,6 +30,16 @@ export {
   ToolCall,
 } from "./door.ts";
 
-export { done, openReview, sealLayer, Sessions } from "./sessions.ts";
+export {
+  done,
+  LaunchSchema,
+  ObservedSchema,
+  openReview,
+  sealLayer,
+  Sessions,
+  sessionsBase,
+} from "./sessions.ts";
+
+export type { DoorReview, DoorStepError } from "./sessions.ts";
 
 export { readTools } from "./tools.ts";
