@@ -10,6 +10,7 @@ import { after, afterEach, test } from "node:test";
 import type { Plugin } from "@opencode/plugin/effect";
 import {
   ConfigProvider,
+  DateTime,
   Deferred,
   Effect,
   FileSystem,
@@ -24,7 +25,6 @@ import {
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { registerDispatch } from "../src/feature/dispatch/dispatch.ts";
-import { launchRegistry } from "../src/feature/dispatch/launch.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -94,7 +94,7 @@ const lead = Actor.make({ agent: "directorate_liaison", session: LEAD });
 test("a launch's origin can be taken only once and disappears from the parent lookup", () =>
   runPromise(
     Effect.gen(function* takeOriginOnce() {
-      const launches = yield* launchRegistry;
+      const launches = yield* Sessions;
       const call = CallIdSchema.make("call");
       const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
 
@@ -111,7 +111,12 @@ test("a launch's origin can be taken only once and disappears from the parent lo
         [seal]
       );
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
-    })
+    }).pipe(
+      Effect.provide(sealLayer),
+      // SAFETY: recording and taking launch origins reaches no host domain.
+      Effect.provideService(Host, Object.create(null) as Plugin.Context),
+      Effect.provide(testPlatform)
+    )
   ));
 
 test("stored Dispatch preserves optional time decoding and encoded key order", () => {
@@ -193,6 +198,8 @@ type HookHandler = (
 /** A host with only what dispatch reaches: tool hooks, one event bus served an event per pull, and sessions. */
 const fakeHost = Effect.gen(function* fakeHost() {
   const hooks = new Map<string, HookHandler>();
+  /** Sessions the plugin stopped, in order. */
+  const interrupted: string[] = [];
 
   const queue = yield* Queue.unbounded<{
     event: BusEvent;
@@ -227,7 +234,10 @@ const fakeHost = Effect.gen(function* fakeHost() {
           remove: () => Effect.void,
         },
       },
-      interrupt: () => Effect.void,
+      interrupt: ({ sessionID }: { sessionID: string }) =>
+        Effect.sync(() => {
+          interrupted.push(sessionID);
+        }),
     },
     tool: {
       hook: (name: string, handler: HookHandler) =>
@@ -252,6 +262,7 @@ const fakeHost = Effect.gen(function* fakeHost() {
     emit,
     hook: (name: string) => present(hooks.get(name)),
     host,
+    interrupted,
   };
 });
 
@@ -404,3 +415,38 @@ test("a subagent result the seal failed to save does not bind the child it names
     })
   );
 });
+
+test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
+  withDispatch(({ emit, hook, interrupted, seal }) =>
+    Effect.gen(function* late() {
+      const sessions = yield* Sessions;
+      const store = yield* Records;
+      yield* hook("execute.before")(subagentCall("c-1"));
+
+      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set([seal]));
+
+      const open = yield* store.load(seal);
+      yield* store.publish(
+        open.withProtocol({ reportedAt: yield* DateTime.now }),
+        "the Directive"
+      );
+
+      assert.equal(yield* sessions.lingering(seal), true);
+
+      yield* emit("session.created", childCreated("ses_late", "probe · c-1"));
+
+      assert.deepEqual(interrupted, ["ses_late"]);
+      assert.equal(
+        yield* sessions.boundTo(SessionIdSchema.make("ses_late")),
+        undefined
+      );
+      assert.equal((yield* store.load(seal)).children[0]?.session, undefined);
+
+      // The subagent tool returns for the launch: its origin is taken, and the child it names is stopped again.
+      yield* hook("execute.after")(subagentReturned("c-1", "ses_late"));
+
+      assert.deepEqual(interrupted, ["ses_late", "ses_late"]);
+      assert.equal(yield* sessions.lingering(seal), false);
+      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set());
+    })
+  ));

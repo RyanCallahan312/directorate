@@ -1,23 +1,13 @@
 // Launching: the subagent tool's hooks. A launch is registered before the child runs, so a fast child is never missed,
 // and the subagent's result settles it even if session.created was missed.
 import type { ToolHooks } from "@opencode/plugin/effect/tool";
-import {
-  DateTime,
-  Effect,
-  HashMap,
-  Match,
-  Option,
-  Predicate,
-  Ref,
-  Schema,
-} from "effect";
+import { DateTime, Effect, Match, Option, Predicate, Schema } from "effect";
 
 import { ignore, orWarn } from "../../platform/error.ts";
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import { adapter, Host, isSubagentTool } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
-import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import {
@@ -93,51 +83,12 @@ const subagentOutcome = (
   return "running";
 };
 
-/** The seal and Liaison session a subagent call was launched for. */
-const LaunchSchema = Schema.Struct({
-  parent: SessionIdSchema,
-  seal: SealIdSchema,
-});
-
 /**
- * Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. A report can
- * close the seal before the launch links to its child session; the late child is stopped, not left running unowned.
+ * The subagent tool's hooks. A launch the seal saved is recorded with Sessions until the subagent tool returns: a report
+ * can close the seal before the launch links to its child session, and the late child is stopped, not left running
+ * unowned.
  */
-export const launchRegistry = Effect.gen(function* launchRegistry() {
-  const launches = yield* Ref.make(
-    HashMap.empty<CallId, typeof LaunchSchema.Type>()
-  );
-
-  return {
-    /** A subagent call the Liaison of `parent` made for `seal`, open until its origin is taken. */
-    launch: (call: CallId, seal: SealId, parent: SessionId) =>
-      Ref.update(launches, HashMap.set(call, { parent, seal })),
-    /** Seal ids of the unsettled subagent calls `parent` made. */
-    launchesBy: (parent: SessionId) =>
-      Ref.get(launches).pipe(
-        Effect.map(
-          (m) =>
-            new Set(
-              [...HashMap.values(m)].flatMap((l) =>
-                l.parent === parent ? [l.seal] : []
-              )
-            )
-        )
-      ),
-    /** Remove and return the seal a subagent call was launched for. */
-    takeOrigin: (call: CallId) =>
-      Ref.modify(launches, (m) => [
-        Option.getOrUndefined(HashMap.get(m, call))?.seal,
-        HashMap.remove(m, call),
-      ]),
-  };
-});
-
-export type Launches = Effect.Success<typeof launchRegistry>;
-
-export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
-  launches: Launches
-) {
+export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const sessions = yield* Sessions;
   const store = yield* Records;
@@ -237,7 +188,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
         .pipe(orWarn(`could not register ${assignment.agent} in ${seal.id}`));
 
       if (launch) {
-        yield* launches.launch(ev.id, seal.id, ev.sessionID);
+        yield* sessions.launch(ev.id, seal.id, ev.sessionID);
       }
 
       if (launch && Predicate.isObject(ev.input)) {
@@ -288,7 +239,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches(
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      const launchedFor = yield* launches.takeOrigin(ev.id);
+      const launchedFor = yield* sessions.takeOrigin(ev.id);
       const seal = yield* sessions.active(ev.sessionID);
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.
