@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Advance at most once per attributable success, and never past a failed turn or a user's input the history shows; do not resend an input whose admission is uncertain.
     %% Question: OpenCode exposes no inbox query. An input whose admission is uncertain and that the history does not hold may be queued or gone, so Ship keeps naming it until its delivery, its cancellation, or forget. Could the host report it?
     %% Source: workflow/ship/handoff.ts#L257-L312 workflow/ship/handoff.ts#L445-L985 workflow/ship/runner.ts#L303-L405 workflow/ship/runner.ts#L578-L842 workflow/ship/runner.ts#L872-L927 workflow/ship/runner.ts#L1116-L1153 workflow/ship/evidence.ts#L201-L246
-    %% Tests: plugin.test.ts#L2568-L2846 plugin.test.ts#L2980-L3164 ship-handoff.property.test.ts#L963-L1057 ship-handoff.property.test.ts#L1059-L1343
+    %% Tests: plugin.test.ts#L2578-L2856 plugin.test.ts#L2990-L3174 ship-handoff.property.test.ts#L1004-L1098 ship-handoff.property.test.ts#L1100-L1384
     state "No ship" as Absent
     state "Manual prompt intent" as Manual
     state "Automatic marker intent" as Automatic

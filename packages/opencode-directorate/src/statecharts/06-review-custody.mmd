@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Custody stores current and prior owners, PID, and halt/resume records. The seal ID and `reportedAt` distinguish open, halted, and filed reviews.
     %% Rule: A failed capture must not abandon the active review, and a reported seal cannot reopen.
     %% Question: What happens if execution is interrupted after a replacement review commits, but before the old review is filed or the new owner marker is written?
-    %% Source: workflow/review/tools.ts#L271-L482 workflow/review/custody.ts#L48-L129 feature/dispatch/events.ts#L234-L278 workflow/review/interrupted.ts#L8-L23
-    %% Tests: plugin.test.ts#L6393-L6594 plugin.test.ts#L7109-L7164 plugin.test.ts#L7694-L7831
+    %% Source: workflow/review/tools.ts#L271-L482 workflow/review/custody.ts#L48-L129 feature/dispatch/events.ts#L232-L276 workflow/review/interrupted.ts#L8-L23
+    %% Tests: plugin.test.ts#L6432-L6633 plugin.test.ts#L7178-L7233 plugin.test.ts#L7763-L7900
     [*] --> Capturing: fresh review or re-check of filed review
     Capturing --> Capturing: capture drift / retry twice at most
     Capturing --> [*]: failure before publication / clean new directory

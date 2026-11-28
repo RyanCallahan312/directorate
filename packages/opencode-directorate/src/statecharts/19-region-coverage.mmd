@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never award a completion receipt for missing or partial content. Refresh may carry matching receipts and dispositions, never partial read cursors.
     %% Question: Should an explicit region ID remembered before a refresh still be accepted after the new generation renumbers regions?
     %% Source: seal/region.ts#L51-L142 seal/coverage.ts#L64-L190 seal/tools.ts#L247-L301 seal/views.ts#L216-L306
-    %% Tests: review.test.ts#L1658-L1737 plugin.test.ts#L6597-L6666 plugin.test.ts#L7867-L7929
+    %% Tests: review.test.ts#L1658-L1737 plugin.test.ts#L6636-L6705 plugin.test.ts#L7936-L7998
     state Coverage {
         state "One reader" as Reader {
             [*] --> Unread

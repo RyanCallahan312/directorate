@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Conclude only on complete, current evidence, and never reset the automatic round allowance on plugin reload.
     %% Question: Should a proposed continuation that never renders into a model request still consume a round?
     %% Source: workflow/ship/step.ts#L182-L342 workflow/ship/runner.ts#L407-L495 workflow/ship/state.ts#L421-L469
-    %% Tests: ship.test.ts#L139-L364 ship.test.ts#L463-L579 plugin.test.ts#L3040-L3063
+    %% Tests: ship.test.ts#L139-L364 ship.test.ts#L463-L579 plugin.test.ts#L3050-L3073
     state "Inspect current dossier and tree" as Inspect
     state "Test proposed step against limits" as Proposal
     [*] --> Inspect: attributable success or eligible manual resume

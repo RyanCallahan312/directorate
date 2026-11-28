@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: An earlier success or an unfinished retry must not hide a later recorded failure.
     %% Question: Should a Compliance batch count as covered when an entry is a non-open duplicate that is still unresolved in the Dossier?
     %% Source: feature/dispatch/lifecycle.ts#L210-L276 feature/ledger/tools.ts#L379-L429 feature/ledger/decide.ts#L32-L62 feature/report/directive.ts#L165-L172
-    %% Tests: review.test.ts#L611-L839 plugin.test.ts#L5262-L5345
+    %% Tests: review.test.ts#L611-L839 plugin.test.ts#L5301-L5384
     state "Failure still visible" as Visible
     state "Failure covered" as Covered
     [*] --> Outstanding: attempt recorded

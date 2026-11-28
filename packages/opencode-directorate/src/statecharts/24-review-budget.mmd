@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never admit an operation forbidden in the sampled phase. This forward-time model assumes a nondecreasing clock.
     %% Question: Is lockdown meant to block only new admissions, or should it also stop an already-admitted write or report hold from finishing?
     %% Source: workflow/review/window.ts#L81-L140 feature/agents/access.ts#L109-L154 seal/sessions.ts#L363-L398 feature/report/filing.ts#L222-L258
-    %% Tests: review.test.ts#L3411-L3441 plugin.test.ts#L6668-L6889 plugin.test.ts#L7392-L7493
+    %% Tests: review.test.ts#L3411-L3441 plugin.test.ts#L6707-L6928 plugin.test.ts#L7461-L7562
     state Classify <<choice>>
     [*] --> Classify: observe fresh or reloaded window
     Classify --> Normal: now before drain threshold
