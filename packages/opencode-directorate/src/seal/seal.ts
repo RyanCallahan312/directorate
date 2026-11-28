@@ -24,6 +24,8 @@ export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
   BackgroundWrite,
+  ProseSchema,
+  ProtocolHold,
   RecoveryWake,
   ShipLink,
   Takeover,

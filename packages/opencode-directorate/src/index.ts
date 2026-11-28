@@ -85,7 +85,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
 
   // The deadline filing and a replaced review file through report's unattended filer.
   const report = yield* registerReport();
-  yield* bureau.arm(loadedAt, report.autoReport);
+  yield* bureau.arm(loadedAt);
 
   // Abandoning files through report; a new seal goes to the ship loop, which may own it.
   const seal = yield* reviewTools(report.autoReport, ship.sealed);

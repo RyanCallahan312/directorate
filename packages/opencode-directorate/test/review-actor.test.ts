@@ -4,10 +4,12 @@
 // nothing, a written journal stays); and no event is a dead letter.
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -26,9 +28,9 @@ import {
   Exit,
   Fiber,
   Layer,
-  Ref,
   Schema,
   Scope,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -43,9 +45,8 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
-import { GRACE_MS } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
-import { runPromise, verifyLogs } from "./logs.ts";
+import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
@@ -141,18 +142,6 @@ const describe = (sealId: SealId, description: string) =>
     )
   );
 
-/** Files the review through `sessions`' door: its report and reported seal. */
-const fileWith = (sessions: typeof Sessions.Service, sealId: SealId) =>
-  sessions.mutate(sealId, BackgroundWrite.make({}), (review) =>
-    Effect.gen(function* filed() {
-      return {
-        out: undefined,
-        report: "# Directive",
-        seal: Seal.make({ ...review.seal, reportedAt: yield* DateTime.now }),
-      };
-    })
-  );
-
 /** Waits, in real time, until `check` holds (file writes run on the real clock). */
 const eventually = (check: Effect.Effect<boolean>) =>
   Effect.gen(function* poll() {
@@ -174,105 +163,108 @@ const noDeadLetters = Effect.gen(function* noDeadLetters() {
   assert.equal(yield* (yield* Mailroom).deadLetters, 0, "no dead letters");
 });
 
-test("the budget clock files an overdue review once, past the deadline and its grace period", () =>
+/** Whether `store` holds the seal reported. */
+const isReported = (store: typeof Records.Service, sealId: SealId) =>
+  store.load(sealId).pipe(
+    Effect.map((s) => s.reportedAt !== undefined),
+    Effect.orElseSucceed(() => false)
+  );
+
+test("the budget clock files an overdue review once, past the deadline and its grace period, in its `filing` state", () =>
   run(
     Effect.gen(function* overdue() {
       yield* TestClock.setTime(DateTime.toEpochMillis(T0));
       const bureau = yield* ReviewBureau;
       const store = yield* Records;
-      const sessions = yield* Sessions;
-      const filings = yield* Ref.make(0);
       const seal = yield* storeSeal(10);
+      const states: string[] = [];
 
-      yield* bureau.arm(DateTime.toEpochMillis(T0), (id) =>
-        Ref.update(filings, (n) => n + 1).pipe(
-          Effect.andThen(fileWith(sessions, id))
-        )
-      );
+      yield* bureau.arm(DateTime.toEpochMillis(T0));
       yield* bureau.adopt(seal.id);
+
+      const watched = yield* Stream.runForEach(bureau.states(seal.id), (now) =>
+        Effect.sync(() => states.push(...now))
+      ).pipe(Effect.forkScoped);
 
       // Locked at minute 10, still inside the two-minute grace period at minute 11.
       yield* TestClock.adjust("11 minutes");
       yield* Effect.promise(() => delay(20));
-      assert.equal(yield* Ref.get(filings), 0);
+      assert.equal(yield* isReported(store, seal.id), false);
 
       yield* TestClock.adjust("1 minute");
 
-      const reported = yield* eventually(
-        store.load(seal.id).pipe(
-          Effect.map((s) => s.reportedAt !== undefined),
-          Effect.orElseSucceed(() => false)
-        )
+      assert.ok(
+        yield* eventually(isReported(store, seal.id)),
+        "filed at the deadline plus grace"
+      );
+      assert.ok(
+        states.includes("open.work.filing"),
+        "the deadline filing ran in the review's own `filing` state"
       );
 
-      assert.ok(reported, "filed at the deadline plus grace");
-      assert.equal(yield* Ref.get(filings), 1);
+      const filed = yield* store.load(seal.id);
 
       yield* TestClock.adjust("30 minutes");
       yield* Effect.promise(() => delay(20));
-      assert.equal(yield* Ref.get(filings), 1, "filed once");
+      assert.deepEqual(
+        (yield* store.load(seal.id)).reportedAt,
+        filed.reportedAt,
+        "filed once"
+      );
+      yield* Fiber.interrupt(watched);
       yield* noDeadLetters;
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
-/**
- * Arms the bureau with a deadline filer that fails or declines on its first call (`first`), then files: the filing stays
- * owed, so the review's next watch tick files it.
- */
-const retriedFiling = (first: (seal: Seal) => Effect.Effect<void, string>) =>
-  run(
+test("a deadline filing that fails once is filed again on the review's next watch tick", () => {
+  expectWarnings(/could not save the deadline report/u);
+
+  return run(
     Effect.gen(function* retried() {
       yield* TestClock.setTime(DateTime.toEpochMillis(T0));
       const bureau = yield* ReviewBureau;
       const store = yield* Records;
-      const sessions = yield* Sessions;
-      const filings = yield* Ref.make(0);
       const seal = yield* storeSeal(10);
+      const dir = path.join(store.root, seal.id);
+      const states: (readonly string[])[] = [];
 
-      const isReported = store.load(seal.id).pipe(
-        Effect.map((s) => s.reportedAt !== undefined),
-        Effect.orElseSucceed(() => false)
-      );
-
-      yield* bureau.arm(DateTime.toEpochMillis(T0), (id) =>
-        Ref.getAndUpdate(filings, (n) => n + 1).pipe(
-          Effect.flatMap((n): Effect.Effect<unknown, unknown> =>
-            n ? fileWith(sessions, id) : first(seal)
-          )
-        )
-      );
+      yield* bureau.arm(DateTime.toEpochMillis(T0));
       yield* bureau.adopt(seal.id);
+      yield* Stream.runForEach(bureau.states(seal.id), (now) =>
+        Effect.sync(() => states.push(now))
+      ).pipe(Effect.forkScoped);
+      // The permission bits, to restore them as they were.
+      const mode = statSync(dir).mode % 0o1000;
+      // A seal directory that cannot be written fails the filing's commit, which leaves the review open.
+      chmodSync(dir, 0o500);
 
-      // Past the deadline and its grace period: the first filing fails or declines.
+      // Past the deadline and its grace period: the first filing fails, and the review is back at idle.
       yield* TestClock.adjust("12 minutes");
-      assert.ok(
-        yield* eventually(Ref.get(filings).pipe(Effect.map((n) => n === 1))),
-        "the first filing ran"
-      );
-      yield* Effect.promise(() => delay(20));
-      assert.equal(yield* isReported, false, "the first filing left it open");
 
-      // The filing is still owed: the review's next watch tick files it.
+      assert.ok(
+        yield* eventually(
+          Effect.sync(
+            () =>
+              states.some((now) => now.includes("open.work.filing")) &&
+              (states.at(-1)?.includes("open.work.idle") ?? false)
+          )
+        ),
+        "the first filing ran and ended"
+      );
+      assert.equal(yield* isReported(store, seal.id), false, "left open");
+
+      // The filing is still owed: once the directory can be written, the review's next watch tick files it.
+      chmodSync(dir, mode);
       yield* TestClock.adjust("30 seconds");
 
-      assert.ok(yield* eventually(isReported), "filed on the next tick");
-      assert.equal(yield* Ref.get(filings), 2);
+      assert.ok(
+        yield* eventually(isReported(store, seal.id)),
+        "filed on the next tick"
+      );
       yield* noDeadLetters;
     }).pipe(Effect.provide(TestClock.layer()))
   );
-
-test("a deadline filing that fails once is filed again on the review's next watch tick", () =>
-  retriedFiling(() => Effect.fail("the ledger could not be written")));
-
-test("a deadline filing declined because its clock read a millisecond early is filed again on the next tick", () =>
-  retriedFiling((seal) =>
-    Effect.gen(function* early() {
-      // The unattended filer re-checks the deadline itself; a clock that reads a millisecond early declines.
-      const now = (yield* Clock.currentTimeMillis) - 1;
-
-      assert.ok(now < DateTime.toEpochMillis(seal.deadline) + GRACE_MS);
-    })
-  ));
+});
 
 /** Ages the seal's directory and every file in it `days` days into the past. */
 const age = (dir: string, days: number) => {
@@ -629,3 +621,74 @@ test("a gap marked on a review without runs to settle leaves it serving the door
       yield* noDeadLetters;
     })
   ));
+
+test("a wall clock that passed a budget boundary while the machine slept re-arms the review's window from now", () => {
+  let skew = 0;
+
+  return runPromise(
+    Effect.gen(function* slept() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+      const base = yield* Clock.Clock;
+
+      // Sleeps run on the test clock; the wall clock reads `skew` ahead of it, as after the machine slept.
+      const wall: Clock.Clock = {
+        currentTimeMillis: Effect.sync(
+          () => base.currentTimeMillisUnsafe() + skew
+        ),
+        currentTimeMillisUnsafe: () => base.currentTimeMillisUnsafe() + skew,
+        currentTimeNanos: Effect.sync(
+          () => base.currentTimeNanosUnsafe() + BigInt(skew) * 1_000_000n
+        ),
+        currentTimeNanosUnsafe: () =>
+          base.currentTimeNanosUnsafe() + BigInt(skew) * 1_000_000n,
+        monotonicTimeNanos: base.monotonicTimeNanos,
+        monotonicTimeNanosUnsafe: () => base.monotonicTimeNanosUnsafe(),
+        sleep: (duration) => base.sleep(duration),
+      };
+
+      yield* Effect.gen(function* review() {
+        const bureau = yield* ReviewBureau;
+        const seal = yield* storeSeal(60);
+        const states: (readonly string[])[] = [];
+
+        yield* bureau.adopt(seal.id);
+        yield* Stream.runForEach(bureau.states(seal.id), (now) =>
+          Effect.sync(() => states.push(now))
+        ).pipe(Effect.forkScoped);
+
+        assert.ok(
+          yield* eventually(
+            Effect.sync(
+              () => states.at(-1)?.includes("open.window.normal") ?? false
+            )
+          )
+        );
+
+        // The machine slept 61 minutes: the deadline passed, but no timer fired. The next watch tick notices.
+        skew = 61 * 60_000;
+        yield* TestClock.adjust("30 seconds").pipe(
+          Effect.provideService(Clock.Clock, base)
+        );
+
+        assert.ok(
+          yield* eventually(
+            Effect.sync(
+              () =>
+                states
+                  .at(-1)
+                  ?.some(
+                    (at) =>
+                      at.startsWith("open.window.") && !at.endsWith("normal")
+                  ) ?? false
+            )
+          ),
+          `the window left \`normal\` from the wall clock: ${JSON.stringify(states.at(-1))}`
+        );
+        yield* noDeadLetters;
+      }).pipe(
+        Effect.provide(bureauOver()),
+        Effect.provideService(Clock.Clock, wall)
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+});

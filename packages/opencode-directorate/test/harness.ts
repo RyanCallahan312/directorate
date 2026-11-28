@@ -291,6 +291,9 @@ export const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
 export const entries = new Map<string, Map<string, string>>();
 export const parents = new Map<string, string>();
 
+/** Sessions whose instruction-entry writes the host refuses, while a test leaves them here. */
+export const failingEntries = new Set<string>();
+
 /** Each session's agent, which the host records when the session is created. */
 export const sessionAgents = new Map<string, string>();
 export const movedSessions = new Map<string, string>();
@@ -768,11 +771,19 @@ export const harness = async (
             sessionID: string;
             value: string;
           }) =>
-            Effect.sync(() => {
-              const map = entries.get(sessionID) ?? new Map<string, string>();
-              entries.set(sessionID, map);
-              map.set(key, value);
-            }),
+            failingEntries.has(sessionID)
+              ? Effect.fail(
+                  new Denied({
+                    message: `the host refused ${key} for ${sessionID}`,
+                  })
+                )
+              : Effect.sync(() => {
+                  const map =
+                    entries.get(sessionID) ?? new Map<string, string>();
+
+                  entries.set(sessionID, map);
+                  map.set(key, value);
+                }),
           remove: ({ sessionID, key }: { key: string; sessionID: string }) =>
             Effect.sync(() => {
               entries.get(sessionID)?.delete(key);

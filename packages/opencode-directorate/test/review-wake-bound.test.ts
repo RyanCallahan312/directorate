@@ -123,9 +123,7 @@ test("a host read that never answers during a recovery wake does not keep the wr
       const loadedAt = DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }));
 
       yield* ReviewBureau.use((bureau) =>
-        bureau
-          .arm(loadedAt, () => Effect.void)
-          .pipe(Effect.andThen(bureau.adopt(ID)))
+        bureau.arm(loadedAt).pipe(Effect.andThen(bureau.adopt(ID)))
       ).pipe(Effect.provide(services));
 
       // The review's watch finds the stalled Liaison and starts the wake, which reads the session's history.

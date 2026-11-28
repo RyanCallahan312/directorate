@@ -34,6 +34,7 @@ import {
   changedBetween,
   currentFingerprint,
   depsOf,
+  done,
   inDependencyDir,
   readable,
   repinned,
@@ -294,6 +295,41 @@ export const refreshSeal = Effect.fn("Directorate.refreshSeal")(
     });
   }
 );
+
+/**
+ * directorate_refresh, the door transition its review's `refreshing` state runs: the moved target is re-pinned once and
+ * captured again (`refreshSeal`), and the new seal and ledger are handed back to commit with what to tell the Liaison. A
+ * seal re-contained once already is refused; one that did not drift is left as it is.
+ */
+export const refreshed = Effect.fn("Directorate.refreshed")(function* refreshed<
+  E,
+>(review: { readonly ledger: Effect.Effect<Ledger, E>; readonly seal: Seal }) {
+  const { seal } = review;
+
+  if (seal.refreshes >= 1) {
+    return yield* new ReviewConflict({
+      message:
+        "This seal was already re-contained once. Call directorate_report; it marks the directive stale if the artifact moved again.",
+    });
+  }
+
+  const r = yield* refreshSeal(seal, yield* review.ledger);
+
+  if (r.seal === seal) {
+    return {
+      out: yield* done(seal, "No drift detected since containment."),
+    };
+  }
+
+  return {
+    ledger: r.ledger,
+    out: yield* done(
+      r.seal,
+      `Re-contained. Changed: ${r.files.join(", ") || "none"}. Regions to read: ${r.newRegions.map((x) => x.id).join(" ") || "none"}. Reopened for re-verification: ${r.reopened.join(" ") || "none"}.`
+    ),
+    seal: r.seal,
+  };
+});
 
 /** Only a reported review can be re-checked; an unreported one is resumed. */
 export const recheckable = (prior: Seal) =>

@@ -1,7 +1,7 @@
 stateDiagram-v2
     %% Title: The Review actor
-    %% See: One live actor per seal is the only writer of its seal and ledger. A new review is captured and committed in it (`capturing`) before it opens; an open one serves the door one command at a time, keeps the budget's clock and its own watch, freezes the Liaison's settings line, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything.
-    %% Owns: Context holds the committed seal and the store version it was read at (none only while `capturing`), when it was last read, what unattended work is due, the command admitted last and the one in hand, recent cancels, the subagent calls still open (`launches`, heard as `LAUNCH` and `TAKE_ORIGIN` in every state; `closing` lingers 10 minutes while any is), the frozen settings line, and the requests waiting for it. The desk holds door jobs and the capture by request id, their cancellation latches, the settings line's reply Channel, and the unattended filer. The flat files stay the only durable state.
+    %% See: One live actor per seal is the only writer of its seal and ledger. A new review is captured and committed in it (`capturing`) before it opens; an open one serves the door's pure mutations one at a time (`transacting`), files its Directive (`filing`: the Liaison's `REPORT`, an `AUTO_REPORT`, or its own deadline) and re-pins a moved target (`refreshing`: `REFRESH`) in their own busy states, keeps the budget's clock and its own watch, freezes the Liaison's settings line, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything, and every commit and phase move is announced on the Claims bulletin.
+    %% Owns: Context holds the committed seal and the store version it was read at (none only while `capturing`), when it was last read, what unattended work is due (a review brought up armed, not only for a read, owes `reconcile` at once if runs are outstanding), the command admitted last and the one in hand (the filing or refresh request as Schema data), recent cancels, the subagent calls still open (`launches`, heard as `LAUNCH` and `TAKE_ORIGIN` in every state; `closing` lingers 10 minutes while any is), the frozen settings line, and the requests waiting for it. The desk holds the pure mutations' door jobs and the capture by request id, each command's cancellation latch while its caller waits, and the reply Channels (door, report, auto-report, refresh, settings line). The flat files stay the only durable state.
     %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state, and `GET_SETTINGS_LINE` in every state that can be live (outside `open.settings` it answers "not served"); tag every state that cannot take a command `busy`.
     %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
     %% Source: workflow/review/actor.ts#L1-L6 workflow/review/actor.ts#L39-L205 workflow/review/actor.ts#L207-L812 workflow/review/logic.ts#L65-L229 workflow/review/bureau.ts#L234-L292 workflow/review/bureau.ts#L293-L357 workflow/review/bureau.ts#L359-L460 workflow/review/bureau.ts#L700-L855 seal/sessions.ts#L519-L542
@@ -11,11 +11,15 @@ stateDiagram-v2
             state "idle" as wIdle
             state "restoring" as wRestoring
             [*] --> wIdle
-            wIdle --> transacting: TRANSACT / accepted, serving
+            wIdle --> transacting: TRANSACT (a pure mutation) / accepted, serving
             transacting --> wIdle: onDone, adopt the committed seal
+            wIdle --> filing: REPORT or AUTO_REPORT / the request in hand
+            filing --> wIdle: a gate held (gaps committed, ProtocolHold answered), declined, or failed
+            wIdle --> refreshing: REFRESH / the request in hand
+            refreshing --> wIdle: re-pinned and committed, or refused, failed, or cancelled before the commit
             wIdle --> freshening: due fresh
             freshening --> wRestoring: store version moved
-            freshening --> wIdle: unchanged
+            freshening --> wIdle: unchanged (CLOCK_SYNC raised if the wall clock passed a boundary no timer fired for)
             wIdle --> wRestoring: STORE_CHANGED
             wRestoring --> wIdle: adopt / WINDOW_CHANGED
             wIdle --> filing: due overdue
@@ -30,6 +34,7 @@ stateDiagram-v2
         --
         state window {
             [*] --> classify
+            classify --> classify: WINDOW_CHANGED or CLOCK_SYNC
             classify --> normal
             classify --> drain
             classify --> locked
@@ -63,10 +68,16 @@ stateDiagram-v2
         state "idle" as cIdle
         state "transacting" as cTransacting
         state "restoring" as cRestoring
+        state "filing" as cFiling
+        state "refreshing" as cRefreshing
         [*] --> finishing: entry answers settings waiters "not served"
         finishing --> cIdle: epilogue done or logged
         cIdle --> cTransacting: TRANSACT, read-only views or the ship link
         cTransacting --> cIdle: adopt
+        cIdle --> cFiling: REPORT shows the saved Directive, AUTO_REPORT leaves it alone
+        cFiling --> cIdle: answered, nothing written
+        cIdle --> cRefreshing: REFRESH
+        cRefreshing --> cIdle: refused (SealReported)
         cIdle --> cRestoring: STORE_CHANGED
         cRestoring --> cIdle: still reported
     }
@@ -76,7 +87,7 @@ stateDiagram-v2
     restore --> closing: seal reported
     capturing --> open: capture and first pair committed / adopt
     capturing --> discarded: capture failed, cancelled, or none left / its directory goes
-    open --> closing: a commit or filing reported the seal
+    open --> closing: `filing` (or a commit) reported the seal
     closing --> open: restoring found the report dropped
     closing --> sealed: idle 60 s, or 10 min while launches are open
     open --> yielded: YIELD, handed over

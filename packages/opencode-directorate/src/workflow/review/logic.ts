@@ -27,6 +27,7 @@ import {
 import { describe } from "../../feature/settings/file.ts";
 import { SettingsStore } from "../../feature/settings/settings.ts";
 import { ignore, recover } from "../../platform/error.ts";
+import { SessionIdSchema } from "../../platform/host-id.ts";
 import {
   activity,
   Host,
@@ -43,7 +44,12 @@ import { Records, sameVersion, StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { RecoveryWake, Sessions } from "../../seal/seal.ts";
+import {
+  ProseSchema,
+  RecoveryWake,
+  Sessions,
+  ToolCall,
+} from "../../seal/seal.ts";
 import { halted, Recovery, waking, woken } from "./custody.ts";
 import { interruptedReview } from "./interrupted.ts";
 import { GRACE_MS } from "./window.ts";
@@ -87,23 +93,60 @@ export type Transacted = typeof TransactedSchema.Type;
 /** A door job a caller left for the actor: it runs the caller's transition, commits, and answers the caller itself. */
 export type DoorJob = Effect.Effect<Transacted>;
 
+/** directorate_report, as the review's `filing` state takes it: the Liaison's call, its prose, and the request. */
+export const ReportRequestSchema = Schema.TaggedStruct("Report", {
+  call: ToolCall,
+  prose: ProseSchema,
+  requestId: RequestIdSchema,
+});
+
+/**
+ * An unattended filing: the review abandoned for a new one by `abandonedBy`, or past its deadline. Its request is the
+ * caller's (a Binding retiring the review); the deadline's own filing has none, and answers no one.
+ */
+export const AutoReportRequestSchema = Schema.TaggedStruct("AutoReport", {
+  abandonedBy: Schema.UndefinedOr(SessionIdSchema),
+  reason: Schema.String,
+  requestId: Schema.UndefinedOr(RequestIdSchema),
+});
+
+/** What the review's `filing` state files: the Liaison's Directive, or an unattended one. */
+export const FilingRequestSchema = Schema.Union([
+  ReportRequestSchema,
+  AutoReportRequestSchema,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type FilingRequest = typeof FilingRequestSchema.Type;
+
+/** directorate_refresh, as the review's `refreshing` state takes it: the Liaison's call and the request. */
+export const RefreshRequestSchema = Schema.Struct({
+  call: ToolCall,
+  requestId: RequestIdSchema,
+});
+
+export type RefreshRequest = typeof RefreshRequestSchema.Type;
+
 /**
  * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
- * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, and
- * its unattended filer.
+ * the latch a cancel trips in one), the filing and the refresh its own states run (each answers its caller on its reply
+ * Channel), the answer to the requests for the settings line, and when this activation loaded.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
   {
     readonly cancel: (requestId: RequestId) => Effect.Effect<void>;
-    readonly autoReport: (
+    readonly file: (
       sealId: SealId,
-      reason: string
-    ) => Effect.Effect<void>;
+      request: FilingRequest | undefined
+    ) => Effect.Effect<Transacted>;
     readonly line: (
       answer: typeof LineAnswerSchema.Type
     ) => Effect.Effect<void>;
     readonly loadedAt: () => number;
+    readonly refresh: (
+      sealId: SealId,
+      request: RefreshRequest | undefined
+    ) => Effect.Effect<Transacted>;
     readonly take: (
       requestId: RequestId
     ) => Effect.Effect<Option.Option<DoorJob>>;
@@ -228,17 +271,23 @@ export const transactLogic = createEffectLogic({
   schemas: { input: RequestInputSchema },
 });
 
-/** `freshening`: whether the stored seal was written since the actor read it (a repair, another process). */
+/**
+ * `freshening`: whether the stored seal was written since the actor read it (a repair, another process), and the time
+ * now on the Effect Clock, which the review checks its budget's phase against.
+ */
 export const freshLogic = createEffectLogic({
   effect: ({ input }) => {
     const held = input.version;
 
-    return held === undefined
-      ? Effect.succeed(false)
-      : Records.use((store) => store.version(input.id)).pipe(
-          Effect.map((version) => !sameVersion(version, held)),
-          Effect.orElseSucceed(() => false)
-        );
+    const changed =
+      held === undefined
+        ? Effect.succeed(false)
+        : Records.use((store) => store.version(input.id)).pipe(
+            Effect.map((version) => !sameVersion(version, held)),
+            Effect.orElseSucceed(() => false)
+          );
+
+    return Effect.all({ at: Clock.currentTimeMillis, changed });
   },
   schemas: {
     input: Schema.Struct({
@@ -263,26 +312,39 @@ export const restoreLogic = createEffectLogic({
 });
 
 /**
- * `filing`: past the deadline and its grace period, the unattended Directive. The filer re-checks the time itself under
- * the door; a failure is logged and leaves the review open.
+ * `filing`: the review files its Directive: the Liaison's (`REPORT`: the protocol gates, the freshness check, drift, the
+ * dossier), or an unattended one (`AUTO_REPORT`, or past the deadline and its grace period, which the filer checks again
+ * itself). Everything up to the commit runs interruptibly, stopped by its caller's cancel; the commit, the publish of
+ * `report.md` with the reported seal, and the answer run in one uninterruptible region. A gate that holds commits the
+ * gaps it remembered and answers ProtocolHold. A failure is answered (or, for the deadline's own filing, logged) and
+ * leaves the review open.
  */
 export const fileLogic = createEffectLogic({
   effect: ({ input }) =>
-    Effect.gen(function* file() {
-      const desk = yield* ReviewDesk;
-
-      const seal = yield* behindInnerDoor(
-        input.id,
-        desk
-          .autoReport(input.id, OVERDUE_REASON)
-          .pipe(
-            ignore(`could not save the deadline report for ${input.id}`, "Warn")
-          )
-      );
-
-      return yield* adopted(input.id, seal ? "filed" : "unchanged", seal);
+    ReviewDesk.use((desk) => desk.file(input.id, input.filing)),
+  schemas: {
+    input: Schema.Struct({
+      filing: Schema.UndefinedOr(FilingRequestSchema),
+      id: SealIdSchema,
     }),
-  schemas: { input: IdInputSchema },
+  },
+});
+
+/**
+ * `refreshing`: directorate_refresh re-pins the moved target and captures it again (three attempts against drift);
+ * unchanged regions keep their marks, drift is cleared, and entries resting on what moved reopen. The capture runs
+ * interruptibly, stopped by its caller's cancel before the commit; the commit of the new seal and ledger and the answer
+ * run in one uninterruptible region.
+ */
+export const refreshLogic = createEffectLogic({
+  effect: ({ input }) =>
+    ReviewDesk.use((desk) => desk.refresh(input.id, input.refresh)),
+  schemas: {
+    input: Schema.Struct({
+      id: SealIdSchema,
+      refresh: Schema.UndefinedOr(RefreshRequestSchema),
+    }),
+  },
 });
 
 /**
