@@ -29,6 +29,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
   Ref,
   Schema,
   Scope,
@@ -131,6 +132,38 @@ class Rehydrate extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Rehydrate", {}) {}
 
+/** Where every module copy in the process records its Mailrooms' telemetry; the version names the shape. */
+const INSPECT = Symbol.for("@rc312/opencode-directorate/inspect@1");
+
+/**
+ * The process's Mailroom telemetry, plain data and thunks only: how many events any activation's actors could not
+ * deliver, and each open activation's synchronous quiescence probe, by epoch.
+ */
+const freshInspection = () => ({
+  deadLetters: 0,
+  layout: 1,
+  settled: new Map<string, () => boolean>(),
+});
+
+type Inspection = ReturnType<typeof freshInspection>;
+
+const isInspection = (u: unknown): u is Inspection =>
+  Predicate.hasProperty(u, "layout") && u.layout === 1;
+
+/** The process's telemetry, installed by the first copy that asks: fixed on `globalThis`, never replaced. */
+export const inspection = () => {
+  const found = Object.getOwnPropertyDescriptor(globalThis, INSPECT)?.value;
+
+  if (isInspection(found)) {
+    return found;
+  }
+
+  const made = freshInspection();
+  Object.defineProperty(globalThis, INSPECT, { value: made });
+
+  return made;
+};
+
 /** A typed reply table: who waits for which command's answer, and how long a command may take. */
 const channelOf = <A, E>(deadline: Duration.Input) => {
   /** Each answer is held as an Exit, so the Mailroom's own failures never mix with the command's. */
@@ -199,9 +232,35 @@ const make = Effect.gen(function* make() {
   const root = yield* Scope.make();
   const closing = yield* Ref.make(false);
   const deadLetterCount = yield* Ref.make(0);
-  /** Each Office's drain, run on close. */
+  /** Each Office's drain, run on close and when the activation stands down. */
   const drains: Effect.Effect<void>[] = [];
+  /** Synchronous probes, each true while its source is quiet: every Office's actors, and any `watch`ed source. */
+  const quiet: (() => boolean)[] = [];
+  /** Commands and events asked or told and not yet finished, queueing included. */
+  let inflight = 0;
+  /** While true, the activation stands down: no actor starts, and none runs. */
+  let suspended = false;
+  /** What stops on close before the fence: the sources of new work, such as the event tap. */
+  const closers: Effect.Effect<void>[] = [];
+
   let count = 0;
+
+  const settledUnsafe = () => inflight === 0 && quiet.every((probe) => probe());
+
+  inspection().settled.set(epoch, settledUnsafe);
+
+  /** Counts `effect` as in flight while it runs. */
+  const counted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        inflight += 1;
+      }),
+      () => effect,
+      () =>
+        Effect.sync(() => {
+          inflight -= 1;
+        })
+    );
 
   const nextId = () => `${epoch}:${(count += 1)}`;
 
@@ -265,6 +324,13 @@ const make = Effect.gen(function* make() {
             Effect.uninterruptible
           );
         });
+
+      // Quiet while no actor of this family is in a state that cannot take a command.
+      quiet.push(() =>
+        [...pumps.values()].every(
+          (pump) => pump.closed || !spec.busy(pump.actor.getSnapshot())
+        )
+      );
 
       // Closing drains every Pump: its command in flight ends, then its actor stops.
       drains.push(
@@ -333,7 +399,7 @@ const make = Effect.gen(function* make() {
         return locks.withLock(
           claim,
           Effect.gen(function* hydrated() {
-            if (yield* Ref.get(closing)) {
+            if ((yield* Ref.get(closing)) || suspended) {
               return yield* new MailroomClosed({ key: claim });
             }
 
@@ -383,6 +449,11 @@ const make = Effect.gen(function* make() {
             yield* deadLetters(actor).pipe(
               Stream.runForEach((rejection) =>
                 Ref.update(deadLetterCount, (n) => n + 1).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      inspection().deadLetters += 1;
+                    })
+                  ),
                   Effect.andThen(
                     Effect.logWarning(
                       `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`
@@ -553,7 +624,7 @@ const make = Effect.gen(function* make() {
             )
           );
 
-        return attempt(REQUEUES, 1);
+        return counted(attempt(REQUEUES, 1));
       };
 
       return {
@@ -593,6 +664,10 @@ const make = Effect.gen(function* make() {
 
             return pump ? pump.permit.withPermit(evict(pump)) : Effect.void;
           }),
+        /** The keys whose actors run in this activation now. */
+        keys: Effect.sync(() =>
+          [...pumps.values()].flatMap((pump) => (pump.closed ? [] : [pump.key]))
+        ),
         /** A live Stream of the key's actor's snapshots, hydrating it if it does not run; it ends when the actor stops. */
         observe: (key: K) =>
           Stream.unwrap(
@@ -632,16 +707,27 @@ const make = Effect.gen(function* make() {
       };
     });
 
-  // Closing: no new commands from now on; each Pump's command in flight finishes, then its actor stops, within the cap.
+  /** No new commands and no new claims from now on; the actors running keep running until the drain. */
+  const fence = Ref.set(closing, true).pipe(
+    Effect.andThen(claims.fence(epoch))
+  );
+
+  /** Every Office's Pumps drain: each command in flight ends, then its actor stops and its claim goes. */
+  const drainAll = Effect.suspend(() =>
+    Effect.all(drains, { concurrency: "unbounded", discard: true })
+  );
+
+  // Closing: the sources of new work stop, no new commands from now on, and each Pump's command in flight finishes, then
+  // its actor stops, within the cap.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* close() {
-      yield* Ref.set(closing, true);
-      yield* claims.fence(epoch);
+      yield* Effect.all(closers, { concurrency: "unbounded", discard: true });
+      yield* fence;
 
-      const drained = yield* Effect.all(drains, {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.andThen(Scope.close(root, Exit.void)), Effect.forkDetach);
+      const drained = yield* drainAll.pipe(
+        Effect.andThen(Scope.close(root, Exit.void)),
+        Effect.forkDetach
+      );
 
       const finished = yield* Fiber.join(drained).pipe(
         Effect.timeoutOption(CLOSE_DEADLINE)
@@ -654,17 +740,43 @@ const make = Effect.gen(function* make() {
       }
 
       yield* claims.releaseAll(epoch);
+      inspection().settled.delete(epoch);
     })
   );
 
   return {
+    /** Stops a source of new work on close, first: before new commands are fenced and any actor drains. */
+    beforeClose: (effect: Effect.Effect<void>) =>
+      Effect.sync(() => {
+        closers.push(effect);
+      }),
     /** A reply channel for one kind of command, whose `ask` waits at most `deadline` (TOOL_DEADLINE by default). */
     channel: <A, E>(deadline: Duration.Input = TOOL_DEADLINE) =>
       Effect.sync(() => channelOf<A, E>(deadline)),
     /** How many events this activation's actors could not deliver: zero unless a machine has a protocol bug. */
     deadLetters: Ref.get(deadLetterCount),
     epoch,
+    /** Fences the activation now, ahead of closing: no new command or claim; the actors running drain on close. */
+    fence,
     office,
+    /** Resumes an activation that stood down: actors start on demand again. */
+    resume: Effect.sync(() => {
+      suspended = false;
+    }),
+    /** Whether the activation is quiet now: nothing asked or told in flight, and no actor in a busy state. */
+    settled: Effect.sync(settledUnsafe),
+    /**
+     * Stands the activation down at once (the server lost its lease): no actor starts from now on, and every running
+     * one stops (a commit in flight finishes first) and releases its claim. `resume` lifts it.
+     */
+    suspend: Effect.sync(() => {
+      suspended = true;
+    }).pipe(Effect.andThen(drainAll)),
+    /** Counts a source of work beside the actors: the activation is settled only while `probe` is true. */
+    watch: (probe: () => boolean) =>
+      Effect.sync(() => {
+        quiet.push(probe);
+      }),
   };
 });
 

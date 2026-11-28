@@ -1,6 +1,6 @@
 // Platform: process and host capabilities with no review policy, and the OpenCode adapter. The slice's entry: the Node
 // layer, Git, Worktree, Host, ProcessIdentity, the host-record readers, the keyed lock, the process-wide Claims, the
-// Mailroom that fronts each activation's actors, and the tool adapter.
+// Mailroom that fronts each activation's actors, the Station that runs each activation, and the tool adapter.
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -93,8 +93,21 @@ export type { Channel, MailroomError, RequestId } from "./mailroom.ts";
 export { ProcessIdentity } from "./process-identity.ts";
 
 export {
+  LeaseUnavailable,
+  Leased,
+  Refused,
+  ServerElsewhere,
+  Station,
+  StationDuties,
+  stationDuties,
+} from "./station.ts";
+
+export type { HostEvent } from "./station.ts";
+
+export {
   actor,
   adapter,
+  Gate,
   isSubagentTool,
   optional,
   positiveInt,

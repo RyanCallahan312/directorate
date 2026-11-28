@@ -8,7 +8,6 @@ export {
   Granted,
   HeldElsewhere,
   LeaseOutcomeSchema,
-  ServerElsewhere,
   ServerLease,
 } from "./lease.ts";
 

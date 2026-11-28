@@ -38,7 +38,7 @@ import {
 } from "effect";
 
 import { ignore } from "../platform/error.ts";
-import { ProcessIdentity } from "../platform/platform.ts";
+import { ProcessIdentity, ServerElsewhere } from "../platform/platform.ts";
 import { defaultStateRoot, StateRoot } from "./state-root.ts";
 
 /** The lease file inside each covered root. */
@@ -52,21 +52,6 @@ export const STALE_MS = 90_000;
 
 /** Placements tried before giving up when reclaimers race. */
 const PLACE_ATTEMPTS = 3;
-
-/** Another OpenCode server process holds the lease: the text a model or user reads in place of a refused tool. */
-export class ServerElsewhere extends Schema.TaggedError<
-  ServerElsewhere,
-  { readonly brand: unique symbol }
->()("ServerElsewhere", {
-  host: Schema.optionalKey(Schema.String),
-  pid: Schema.Finite,
-}) {
-  override get message() {
-    const on = this.host === undefined ? "" : ` on ${this.host}`;
-
-    return `The Directorate is already running in OpenCode server process ${this.pid}${on}; this server stays on standby and takes over once that process exits. Use the Directorate in that server, or stop it.`;
-  }
-}
 
 /** This process holds the lease; `token` identifies the grant to `ServerLease.lost`. */
 export class Granted extends Schema.TaggedClass<

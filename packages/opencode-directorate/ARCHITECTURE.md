@@ -21,7 +21,7 @@ src/
 ├── tui.ts · gui.ts · rpc.ts package entries (rpc.ts re-exports feature/settings/rpc.ts by name)
 ├── exclusions.ts*          shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/               process and host capabilities, and the OpenCode adapter
-│   ├── platform.ts         entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, tool adapter
+│   ├── platform.ts         entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
 │   ├── stored.ts*          Time · Count · sortedFields · invalid
 │   ├── error.ts* · utf8.ts* · hash.ts
 │   ├── host-id.ts*         SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
@@ -30,6 +30,7 @@ src/
 │   ├── keyed-lock.ts       one permit per key, such as a session id, evicted when its last user leaves
 │   ├── claims.ts           the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, and session hints
 │   ├── mailroom.ts         Mailroom: Offices of Pumps fronting each activation's actors, typed ask over reply Channels, tell, peek, observe
+│   ├── station.ts          Station: the activation's lease, boot scan, and backpressured event tap; the Gate tools, commands, and hooks pass
 │   └── tool.ts             adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
 ├── records/                review records: where they live, how long they stay, how they leave
 │   ├── records.ts          entry: Records, StateRoot, ServerLease, mutationLocks, the ActiveSeal port, export tools and command
