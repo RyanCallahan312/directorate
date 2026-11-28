@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { Effect } from "effect";
 import type { Duration } from "effect";
@@ -105,6 +106,21 @@ const onTestClock = (
     }).pipe(Effect.provide(TestClock.layer()))
   );
 
+/** Resolves once `done` holds, looking every 5 ms of real time, for at most five seconds. */
+const eventually = async (
+  done: () => Promise<boolean>,
+  tries = 1000
+): Promise<void> => {
+  if (await done()) {
+    return;
+  }
+
+  assert.ok(tries > 0, "it never happened");
+  await delay(5);
+
+  return eventually(done, tries - 1);
+};
+
 /** What the permission hook decides for `agent` dispatching `target`. */
 const decide = async (h: Harness, agent: string, target: string) => {
   const event = permissionEvent(agent, "subagent", target);
@@ -178,9 +194,11 @@ test("a server that loses its lease stops every writer at once and stands by, na
     await h.call("directorate_diff", { seal });
     assert.ok(await holderOf(), "the review's writer runs here");
 
-    // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it.
+    // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it. The
+    // heartbeat reads the lease file in real time, outside any actor, so wait for the fail-stop itself.
     plantForeign(Date.now());
     await adjust("15 seconds");
+    await eventually(async () => (await holderOf()) === undefined);
     await settled(adjust);
 
     assert.equal(await holderOf(), undefined, "the review's writer stopped");

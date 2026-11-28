@@ -1,10 +1,12 @@
 // Filing the Directive: directorate_report through its protocol gates, and automatic reporting for abandoned or expired
 // reviews. Either way the report is rendered and saved once, and the seal is reported from then on.
-import { Clock, DateTime, Effect, Function, Result, Schema } from "effect";
+import { SessionMessage } from "@opencode/schema/session-message";
+import { Clock, DateTime, Effect, Result, Schema } from "effect";
+import type { Digest } from "effect/crypto";
 
 import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import { actor, optional, str } from "../../platform/platform.ts";
+import { actor, optional, sha256, str } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
@@ -269,11 +271,41 @@ interface EpilogueWires {
   readonly recovered: (
     seal: Seal,
     md: string
-  ) => Effect.Effect<void, never, Host>;
+  ) => Effect.Effect<void, never, Host | Digest.Digest>;
 }
 
 /** Each Sessions' seals whose epilogue has sent its notice: a second run for the same seal tells no one again. */
 const noticesSent = new WeakMap<Sessions["Service"], Set<SealId>>();
+
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/** Which notice a filing sends: the owner's of an unattended filing, or the caller's of a recovered review. */
+export const NoticeSchema = Schema.Literals(["unattended", "recovered"]);
+
+/**
+ * The host message id of `notice` for the filed `seal`, the same every time it is derived: an ascending id at the
+ * filing's time, its random part a hash of the seal and the notice. The host admits a message id once, so a notice sent
+ * again, by a reload that runs the epilogue again, is the one already queued or shown.
+ */
+export const noticeId = Effect.fnUntraced(function* noticeId(
+  seal: Seal,
+  notice: typeof NoticeSchema.Type
+) {
+  const at = BigInt(
+    seal.reportedAt ? DateTime.toEpochMillis(seal.reportedAt) : 0
+  );
+
+  const time = (at * 0x10_00n + 1n).toString(16).padStart(12, "0").slice(-12);
+  const digest = yield* sha256(`${seal.id}:${notice}`);
+
+  const random = Array.from({ length: 14 }, (_, index) =>
+    BASE62.charAt(
+      Number.parseInt(digest.slice(index * 2, index * 2 + 2), 16) % 62
+    )
+  ).join("");
+
+  return SessionMessage.ID.make(`msg_${time}${random}`);
+});
 
 /** Whether this is the first notice for `sealId` through `sessions`, which it then records. */
 const firstNotice = (sessions: Sessions["Service"], sealId: SealId) =>
@@ -318,9 +350,14 @@ export const epilogue = (wires: EpilogueWires) =>
           ? wires.recovered(seal, md)
           : undefined,
       Unattended: ({ reason }) =>
-        sessions.notify(
-          seal,
-          `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`
+        noticeId(seal, "unattended").pipe(
+          Effect.flatMap((id) =>
+            sessions.notify(
+              seal,
+              `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`,
+              id
+            )
+          )
         ),
     });
 
@@ -330,19 +367,12 @@ export const epilogue = (wires: EpilogueWires) =>
   });
 
 /**
- * Directive filing for this plugin instance. `recovered` tells the caller of a review the review woke that the Liaison
- * filed it.
+ * Directive filing for this plugin instance: directorate_report, and the unattended filer. What follows a filing (the
+ * epilogue) is the review's own actor's to run, once the filing is committed and its caller answered.
  */
-export const registerReport = Effect.fnUntraced(function* registerReport(
-  recovered: (seal: Seal, md: string) => Effect.Effect<void, never, Host>
-) {
+export const registerReport = Effect.fnUntraced(function* registerReport() {
   const store = yield* Records;
   const sessions = yield* Sessions;
-  const filedHere = epilogue({ filed: Function.constVoid, recovered });
-
-  /** The epilogue, through this instance's Sessions. */
-  const after = (seal: Seal, md: string, filing: FilingKind) =>
-    filedHere(seal, md, filing).pipe(Effect.provideService(Sessions, sessions));
 
   /** Reported, without the Liaison: abandoned for a new review, or past the deadline and its grace period. */
   const autoReport = Effect.fn("Directorate.autoReport")(function* autoReport(
@@ -350,17 +380,9 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
     reason: string,
     abandonedBy?: SessionId
   ) {
-    const saved = yield* sessions.mutate(
-      id,
-      BackgroundWrite.make({}),
-      (review) => fileUnattended(review, reason, abandonedBy)
+    yield* sessions.mutate(id, BackgroundWrite.make({}), (review) =>
+      fileUnattended(review, reason, abandonedBy)
     );
-
-    if (!saved) {
-      return;
-    }
-
-    yield* after(saved.seal, saved.md, UnattendedFiling.make({ reason }));
   });
 
   const reportTool = (
@@ -386,14 +408,10 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
             )
         );
 
-        const { md, seal: reported } = yield* Effect.fromResult<
+        const { md } = yield* Effect.fromResult<
           typeof ReportedSchema.Type,
           ProtocolHold
         >(filing);
-
-        if (reported) {
-          yield* after(reported, md, LiaisonFiling.make({}));
-        }
 
         return { content: md };
       },

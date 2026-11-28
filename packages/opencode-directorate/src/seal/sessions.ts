@@ -5,6 +5,7 @@
 // per seal; `Sessions.layer` is the lock-based door over Records it replaced, kept for tests that build it directly until
 // it is deleted. Both share `sessionsBase`: the session bindings and markers, and the door's steps (load, admit,
 // transition, commit). `test/sessions-port.ts` checks the port's contract against either.
+import type { SessionMessage } from "@opencode/schema/session-message";
 import {
   Context,
   Effect,
@@ -352,11 +353,18 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     info,
     interrupt,
     loaded,
-    /** Tells the seal's owner session something without starting a turn. */
-    notify: (seal: Seal, text: string) =>
+    /**
+     * Tells the seal's owner session something without starting a turn. With `id`, the host admits it once: a notice
+     * sent again under the same id is the one already queued or shown.
+     */
+    notify: (seal: Seal, text: string, id?: SessionMessage.ID) =>
       seal.ownerSession
         ? host.session
-            .synthetic({ resume: false, sessionID: seal.ownerSession, text })
+            .synthetic(
+              id === undefined
+                ? { resume: false, sessionID: seal.ownerSession, text }
+                : { id, resume: false, sessionID: seal.ownerSession, text }
+            )
             .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
         : Effect.void,
     persist,

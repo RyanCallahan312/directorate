@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Effect } from "effect";
 
@@ -58,7 +59,9 @@ const recording = (closing: () => boolean = () => true) => {
       after(seal, "# Directive", filing).pipe(
         Effect.provideService(Sessions, sessions),
         // SAFETY: the recorded `recovered` never reads the host.
-        Effect.provideService(Host, Object.create(null) as Plugin.Context)
+        Effect.provideService(Host, Object.create(null) as Plugin.Context),
+        // A notice's host message id hashes the seal.
+        Effect.provide(NodeCrypto.layer)
       )
     );
 

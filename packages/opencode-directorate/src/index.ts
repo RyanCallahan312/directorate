@@ -51,7 +51,6 @@ import { readTools } from "./seal/seal.ts";
 import type { Sessions } from "./seal/seal.ts";
 import {
   bureauLayer,
-  notifyRecoveredReview,
   reviewCommand,
   ReviewBureau,
   reviewTools,
@@ -73,9 +72,8 @@ const register = Effect.fn("Directorate.register")(function* register() {
   yield* configureRpc();
   const ship = yield* registerShip();
 
-  // A recovered review's caller hears the Liaison's Directive; the deadline filing and a replaced review file through
-  // report's unattended filer.
-  const report = yield* registerReport(notifyRecoveredReview);
+  // The deadline filing and a replaced review file through report's unattended filer.
+  const report = yield* registerReport();
   yield* bureau.arm(loadedAt, report.autoReport);
 
   // Abandoning files through report; a new seal goes to the ship loop, which may own it.

@@ -9,6 +9,7 @@ import {
   DateTime,
   Effect,
   Fiber,
+  Function,
   Option,
   Ref,
   Schema,
@@ -16,6 +17,12 @@ import {
 
 import { Liaison } from "../../feature/agents/agent.ts";
 import { settleChildren } from "../../feature/dispatch/dispatch.ts";
+import {
+  epilogue,
+  LiaisonFiling,
+  noticeId,
+  UnattendedFiling,
+} from "../../feature/report/report.ts";
 import { ignore, recover } from "../../platform/error.ts";
 import {
   activity,
@@ -463,7 +470,9 @@ export const notifyRecoveredReview = Effect.fnUntraced(
       !parent.time.archived &&
       !parent.revert
     ) {
+      // Once: the host admits the notice's id once, however often the closing epilogue runs.
       yield* host.session.synthetic({
+        id: yield* noticeId(seal, "recovered"),
         resume: false,
         sessionID: parentID,
         text: `The Directorate finished the recovered review ${seal.id}:\n\n${md}`,
@@ -472,3 +481,33 @@ export const notifyRecoveredReview = Effect.fnUntraced(
   },
   recover("could not deliver the recovered Directive")
 );
+
+/**
+ * `closing`'s epilogue, once the filing is committed and its caller answered: the review's sessions close (running
+ * children stop, bindings and the seal marker go, memo entries are freed), then the notice the filing calls for: the
+ * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. It runs again after
+ * a reload, which changes nothing already done: each notice has one host message id. A failure is logged; nothing here
+ * reopens the seal.
+ */
+export const epilogueLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* finish() {
+      const store = yield* Records;
+      const { seal } = input;
+      const md = yield* store.readReport(seal.id);
+
+      yield* epilogue({
+        filed: Function.constVoid,
+        recovered: notifyRecoveredReview,
+      })(
+        seal,
+        md,
+        seal.autoReported
+          ? UnattendedFiling.make({
+              reason: seal.directive?.reasons.at(-1) ?? "",
+            })
+          : LiaisonFiling.make({})
+      );
+    }).pipe(ignore(`could not finish the filing of ${input.seal.id}`, "Warn")),
+  schemas: { input: SealInputSchema },
+});

@@ -6,6 +6,8 @@ export {
   FilingKindSchema,
   issueDirective,
   LiaisonFiling,
+  noticeId,
+  NoticeSchema,
   registerReport,
   UnattendedFiling,
 } from "./filing.ts";

@@ -11,6 +11,7 @@ import { RequestIdSchema } from "../../platform/platform.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import {
+  epilogueLogic,
   fileLogic,
   freshLogic,
   overdueAt,
@@ -125,6 +126,7 @@ export const reviewMachine = setupEffect({
     trip: ({ requestId }) => ReviewDesk.use((desk) => desk.cancel(requestId)),
   },
   actors: {
+    epilogue: epilogueLogic,
     file: fileLogic,
     fresh: freshLogic,
     probe: probeLogic,
@@ -199,8 +201,18 @@ export const reviewMachine = setupEffect({
   },
   states: {
     closing: {
-      initial: "idle",
+      initial: "finishing",
       states: {
+        // The filing's epilogue, after its caller was answered: no command runs before it is done.
+        finishing: {
+          invoke: {
+            input: ({ context }) => ({ seal: context.seal }),
+            onDone: { target: "idle" },
+            onError: { target: "idle" },
+            src: "epilogue",
+          },
+          tags: ["busy"],
+        },
         idle: {
           after: { linger: { target: "#review.sealed" } },
           always: ({ actions, context, self }, enq) => {

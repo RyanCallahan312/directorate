@@ -133,7 +133,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     Effect.gen(function* registerEvery() {
       const { tools } = yield* adapter<Services>();
 
-      const report = yield* registerReport(() => Effect.void);
+      const report = yield* registerReport();
 
       const { tools: sealTools } = yield* reviewTools(
         report.autoReport,
