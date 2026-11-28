@@ -7,6 +7,7 @@
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import {
+  Cause,
   Clock,
   Context,
   Deferred,
@@ -384,24 +385,34 @@ const make = Effect.gen(function* make() {
 
     const reply = yield* Deferred.make<
       A,
-      Effect.Error<ReturnType<typeof committed>>
+      Effect.Error<ReturnType<typeof committed>> | WriterStopped
     >();
 
-    const job: DoorJob = Effect.uninterruptibleMask(committed).pipe(
-      Effect.exit,
-      Effect.flatMap((exit) =>
-        Effect.gen(function* answered() {
-          yield* Deferred.done(reply, exit.pipe(Exit.map(({ out }) => out)));
-          cancels.delete(requestId);
+    // Only the attempt is interruptible: the latch or the actor stopping ends it before the commit, never inside it.
+    const job: DoorJob = Effect.uninterruptibleMask((restore) =>
+      committed(restore).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          Effect.gen(function* answered() {
+            // Stopped with its actor (a reload, a handover): nothing was committed, and the caller hears the writer
+            // stopped.
+            yield* Deferred.done(
+              reply,
+              Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+                ? Exit.fail(new WriterStopped({ key: reviewClaim(id) }))
+                : exit.pipe(Exit.map(({ out }) => out))
+            );
+            cancels.delete(requestId);
 
-          return yield* Exit.match(exit, {
-            onFailure: () => adopted(id, "refused"),
-            onSuccess: ({ seal, version }) =>
-              adopted(id, "revised", { seal, version }),
-          });
-        })
-      ),
-      Effect.uninterruptible,
+            return yield* Exit.match(exit, {
+              onFailure: () => adopted(id, "refused"),
+              onSuccess: ({ seal, version }) =>
+                adopted(id, "revised", { seal, version }),
+            });
+          })
+        )
+      )
+    ).pipe(
       Effect.provideService(ReviewDesk, desk),
       Effect.provideService(Records, store)
     );

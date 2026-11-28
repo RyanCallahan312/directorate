@@ -405,6 +405,39 @@ test("cancelling a capture stops it before its commit: nothing is left, and its 
     })
   ));
 
+test("a capture stopped by its activation closing commits nothing, and its caller hears the writer stopped", () =>
+  runPromise(
+    Effect.gen(function* closed() {
+      const scope = yield* Scope.make();
+      const services = yield* Layer.buildWithScope(bureauOver(), scope);
+      const { root } = yield* Records.pipe(Effect.provide(services));
+      const id = freshId();
+      const started = yield* Deferred.make<true>();
+
+      const capturing = yield* ReviewBureau.use((bureau) =>
+        bureau.capture(
+          id,
+          Deferred.succeed(started, true).pipe(
+            Effect.andThen(Effect.never),
+            Effect.as({
+              ledger: emptyLedger,
+              out: "never",
+              seal: firstSeal(id),
+            })
+          )
+        )
+      ).pipe(Effect.provide(services), Effect.forkChild);
+
+      yield* Deferred.await(started);
+      yield* Scope.close(scope, Exit.void);
+
+      const failure = yield* Fiber.join(capturing).pipe(Effect.flip);
+
+      assert.equal(failure._tag, "WriterStopped");
+      assert.equal(existsSync(path.join(root, id)), false);
+    }).pipe(Effect.scoped)
+  ));
+
 test("a gap marked on a review without runs to settle leaves it serving the door", () =>
   run(
     Effect.gen(function* gap() {
