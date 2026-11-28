@@ -10,7 +10,9 @@
 // Asking a holder in another module copy to step down: a claim carries the holder's `yield` thunk, which returns a native
 // Promise built with the holder's own runtime. The asking copy calls it and awaits the Promise; no Effect runtime crosses
 // between copies. The holder finishes the command in flight, stops its actor, and releases the claim before the Promise
-// resolves; whatever the thunk does, the claim it named is dropped once it settles.
+// resolves. The handover is the holder's: it is started once, shared by every asker, and runs to its end however many of
+// them stop waiting. Only the holder releases its claim. A thunk that rejects or never settles leaves the claim where it
+// is, since its writer may still commit: the asker meets the same holder again and gives up on its own deadline.
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 import { asSealId } from "../seal/seal-id.ts";
@@ -97,9 +99,7 @@ const freshTable = () => ({
   layout: LAYOUT,
   /** Child session → its parent session, as `session.created` named it. */
   parents: new Map<SessionId, SessionId>(),
-  /** Session → the seal it works on, a hint: the persisted seal stays the authority. */
-  seals: new Map<SessionId, SealId>(),
-  /** Claim key → the handover in flight, so concurrent askers share one. */
+  /** Claim key → the handover in flight, so concurrent askers share one; it removes itself as it settles. */
   yielding: new Map<ClaimKey, Promise<void>>(),
   /** Claim key → its holder's yield thunk. */
   yields: new Map<ClaimKey, YieldThunk>(),
@@ -125,12 +125,14 @@ const shared = () => {
   return table;
 };
 
-/** Calls a holder's thunk; one that rejects still ends the handover. */
-const handOver = async (thunk: YieldThunk | undefined) => {
+/** Calls a holder's thunk, then `settled`: once the holder stepped down, or failed to. Never rejects. */
+const handOver = async (thunk: YieldThunk | undefined, settled: () => void) => {
   try {
     await thunk?.();
   } catch {
-    // The holder did not step down cleanly: its claim is dropped all the same.
+    // The holder did not step down cleanly: its claim stays, and so does the asker's wait for it to go.
+  } finally {
+    settled();
   }
 };
 
@@ -207,13 +209,6 @@ const claimsOver = (table: Table) => {
           claimedUnsafe("review").flatMap((id) => Option.toArray(asSealId(id)))
         )
     ),
-    /** The session's seal hint, if the binding that wrote it did not drop it. */
-    dropSealHint: (session: SessionId, seal: SealId) =>
-      Effect.sync(() => {
-        if (table.seals.get(session) === seal) {
-          table.seals.delete(session);
-        }
-      }),
     /** From now on, the activation `epoch` claims nothing new; the claims it holds stay until it releases them. */
     fence: (epoch: string) =>
       Effect.sync(() => {
@@ -223,11 +218,6 @@ const claimsOver = (table: Table) => {
     hintParent: (child: SessionId, parent: SessionId) =>
       Effect.sync(() => {
         table.parents.set(child, parent);
-      }),
-    /** Records that `session` works on `seal`; the persisted seal stays the authority. */
-    hintSeal: (session: SessionId, seal: SealId) =>
-      Effect.sync(() => {
-        table.seals.set(session, seal);
       }),
     /** Who holds `key`, if anyone. */
     holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(key)),
@@ -250,39 +240,33 @@ const claimsOver = (table: Table) => {
             : [];
         })
       ),
-    /** The seal a hint says `session` works on, if any. */
-    sealHint: (session: SessionId) =>
-      Effect.sync(() => table.seals.get(session)),
     /**
-     * Asks `key`'s holder to step down and resolves once the claim is free: the holder finishes its command in flight,
-     * stops its actor, and releases. Concurrent askers share one handover. Once the holder's thunk settles, resolved or
-     * rejected, the claim it held is dropped even if it did not release it. Free keys resolve at once.
+     * Asks `key`'s holder to step down and waits until it has: the holder finishes its command in flight, stops its
+     * actor, and releases. The handover is the holder's, shared by concurrent askers: an asker that is interrupted only
+     * stops waiting, and the claim stays the holder's until its own step-down releases it. A thunk that fails leaves the
+     * claim held. Free keys resolve at once.
      */
     yield: (key: ClaimKey) =>
       Effect.suspend(() => {
-        const holder = table.holders.get(key);
-
-        if (holder === undefined) {
+        if (!table.holders.has(key)) {
           return Effect.void;
         }
 
         const pending = table.yielding.get(key);
 
-        const handover = pending ?? handOver(table.yields.get(key));
+        if (pending !== undefined) {
+          return Effect.promise(() => pending);
+        }
+
+        const handover = handOver(table.yields.get(key), () => {
+          if (table.yielding.get(key) === handover) {
+            table.yielding.delete(key);
+          }
+        });
 
         table.yielding.set(key, handover);
 
-        return Effect.promise(() => handover).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              releaseUnsafe(key, holder);
-
-              if (table.yielding.get(key) === handover) {
-                table.yielding.delete(key);
-              }
-            })
-          )
-        );
+        return Effect.promise(() => handover);
       }),
   };
 };

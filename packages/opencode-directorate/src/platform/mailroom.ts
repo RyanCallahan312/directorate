@@ -53,7 +53,10 @@ export const TOOL_DEADLINE = Duration.seconds(120);
 /** How long a hook's command may take, queueing included. */
 export const HOOK_DEADLINE = Duration.seconds(10);
 
-/** How long closing an activation may take: draining commands in flight and stopping every actor. */
+/**
+ * How long closing an activation waits for its commands in flight to drain and its actors to stop. It caps the closer's
+ * wait, not ownership: a writer still committing past it keeps its claim (and this server its lease) until it stops.
+ */
 export const CLOSE_DEADLINE = Duration.seconds(30);
 
 /** How often a command is offered to an actor that is busy each time it arrives. */
@@ -230,7 +233,11 @@ const make = Effect.gen(function* make() {
   const epoch = crypto.randomUUID();
   /** Every Pump's scope forks from here, outside the Layer's scope, so closing drains before anything stops. */
   const root = yield* Scope.make();
-  const closing = yield* Ref.make(false);
+  /** Closed only once every writer of this activation has stopped: what must outlive them (the server lease) forks here. */
+  const afterDrain = yield* Scope.make();
+  const lasting: Scope.Scope = afterDrain;
+  /** Set as the activation is fenced: no new command and no new claim from now on. */
+  let fenced = false;
   const deadLetterCount = yield* Ref.make(0);
   /** Each Office's drain, run on close and when the activation stands down. */
   const drains: Effect.Effect<void>[] = [];
@@ -246,6 +253,9 @@ const make = Effect.gen(function* make() {
   let count = 0;
 
   const settledUnsafe = () => inflight === 0 && quiet.every((probe) => probe());
+
+  /** Whether the activation takes no new command now: it is fenced, or it stands down. */
+  const refusing = () => fenced || suspended;
 
   inspection().settled.set(epoch, settledUnsafe);
 
@@ -300,6 +310,12 @@ const make = Effect.gen(function* make() {
       const pumps = new Map<ClaimKey, Pump>();
 
       /**
+       * The hydrations in flight, each done once it registered its Pump or gave its claim back. One is counted before it
+       * claims, so a drain that waits for them leaves no claim of this activation behind it.
+       */
+      const hydrating = new Set<Deferred.Deferred<true>>();
+
+      /**
        * Stops the Pump's actor, joining any commit it runs, then releases its claim; a second eviction waits for the
        * first. The Pump stays listed until then, so no new actor for its key starts before this one has stopped.
        */
@@ -332,38 +348,55 @@ const make = Effect.gen(function* make() {
         )
       );
 
-      // Closing drains every Pump: its command in flight ends, then its actor stops.
+      // Closing drains every Pump (its command in flight ends, then its actor stops) and waits for every hydration in
+      // flight, which registers nothing once the activation refuses commands and gives its claim back instead.
       drains.push(
         Effect.suspend(() =>
-          Effect.forEach(
-            [...pumps.values()],
-            (pump) => pump.permit.withPermit(evict(pump)),
+          Effect.all(
+            [
+              Effect.forEach(
+                [...pumps.values()],
+                (pump) => pump.permit.withPermit(evict(pump)),
+                { concurrency: "unbounded", discard: true }
+              ),
+              Effect.forEach([...hydrating], Deferred.await, {
+                concurrency: "unbounded",
+                discard: true,
+              }),
+            ],
             { concurrency: "unbounded", discard: true }
           )
         )
       );
 
-      /** Hands the key over to another activation: the command in flight ends first, then the actor stops. */
+      /**
+       * Hands the key over to another activation: a hydration in flight for it finishes first (it holds the key's
+       * permit), then the command in flight ends, then the actor stops and its claim goes. A holder with no Pump by then
+       * has no writer, and gives its claim back if it still has it.
+       */
       const stepDown = (claim: ClaimKey, holder: string) =>
-        Effect.suspend(() => {
-          const pump = pumps.get(claim);
+        locks.withPermit(
+          claim,
+          Effect.suspend(() => {
+            const pump = pumps.get(claim);
 
-          if (!pump || pump.holder !== holder) {
-            return claims.release(claim, holder).pipe(Effect.asVoid);
-          }
+            if (!pump || pump.holder !== holder) {
+              return claims.release(claim, holder).pipe(Effect.asVoid);
+            }
 
-          return pump.permit.withPermit(
-            Effect.suspend(() => {
-              const { yielding } = spec;
+            return pump.permit.withPermit(
+              Effect.suspend(() => {
+                const { yielding } = spec;
 
-              return (
-                yielding && !pump.closed
-                  ? sendAndAwait(pump.actor, yielding()).pipe(Effect.ignore)
-                  : Effect.void
-              ).pipe(Effect.andThen(evict(pump)));
-            })
-          );
-        });
+                return (
+                  yielding && !pump.closed
+                    ? sendAndAwait(pump.actor, yielding()).pipe(Effect.ignore)
+                    : Effect.void
+                ).pipe(Effect.andThen(evict(pump)));
+              })
+            );
+          })
+        );
 
       /** Claims the key, asking another holder to step down first if it must. */
       const claimed = Effect.fnUntraced(function* claimed(
@@ -392,40 +425,66 @@ const make = Effect.gen(function* make() {
         });
       });
 
-      /** The key's live Pump, hydrating it under its claim if there is none. */
-      const pumpFor = (key: K) => {
-        const claim = spec.claim(key);
+      /** Counts a hydration in flight, unless the activation refuses commands now. */
+      const begin = Effect.sync(() => {
+        if (refusing()) {
+          return Option.none<Deferred.Deferred<true>>();
+        }
 
-        return locks.withPermit(
-          claim,
-          Effect.gen(function* hydrated() {
-            if ((yield* Ref.get(closing)) || suspended) {
+        const done = Deferred.makeUnsafe<true>();
+        hydrating.add(done);
+
+        return Option.some(done);
+      });
+
+      /** Ends a hydration's count. */
+      const end = (done: Deferred.Deferred<true>) =>
+        Effect.suspend(() => {
+          hydrating.delete(done);
+
+          return Deferred.succeed(done, true);
+        });
+
+      /**
+       * Claims the key and creates its actor in a fresh Scope. A writer is registered only while the activation takes
+       * commands and the claim is still this holder's; otherwise its Scope closes and the claim goes back.
+       */
+      const hydrate = (key: K, claim: ClaimKey) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* claimAndHydrate() {
+            const holder = nextId();
+            yield* restore(claimed(claim, holder));
+            const scope = yield* Scope.fork(root, "sequential");
+
+            const giveBack = Scope.close(scope, Exit.void).pipe(
+              Effect.andThen(claims.release(claim, holder))
+            );
+
+            const actor = yield* restore(
+              spec
+                .hydrate(key)
+                .pipe(
+                  Effect.provideService(Scope.Scope, scope),
+                  Effect.provideContext(services)
+                )
+            ).pipe(Effect.onError(() => giveBack));
+
+            const kept = yield* claims.holderOf(claim);
+
+            if (refusing()) {
+              yield* giveBack;
+
               return yield* new MailroomClosed({ key: claim });
             }
 
-            const live = pumps.get(claim);
+            if (kept?.holder !== holder) {
+              yield* giveBack;
 
-            if (live && !live.closed) {
-              return live;
+              return yield* new ClaimContested({
+                holder: kept?.holder ?? "",
+                key: claim,
+              });
             }
-
-            if (live) {
-              yield* Deferred.await(live.stopped);
-            }
-
-            const holder = nextId();
-            yield* claimed(claim, holder);
-            const scope = yield* Scope.fork(root, "sequential");
-
-            const actor = yield* spec.hydrate(key).pipe(
-              Effect.provideService(Scope.Scope, scope),
-              Effect.provideContext(services),
-              Effect.onError(() =>
-                Scope.close(scope, Exit.void).pipe(
-                  Effect.andThen(claims.release(claim, holder))
-                )
-              )
-            );
 
             const pump = pumpOf(key, claim, holder, actor, scope);
             pumps.set(claim, pump);
@@ -472,6 +531,39 @@ const make = Effect.gen(function* make() {
             );
 
             return pump;
+          })
+        );
+
+      /** The key's live Pump, hydrating it under its claim if there is none. */
+      const pumpFor = (key: K) => {
+        const claim = spec.claim(key);
+
+        return locks.withPermit(
+          claim,
+          Effect.gen(function* hydrated() {
+            if (refusing()) {
+              return yield* new MailroomClosed({ key: claim });
+            }
+
+            const live = pumps.get(claim);
+
+            if (live && !live.closed) {
+              return live;
+            }
+
+            if (live) {
+              yield* Deferred.await(live.stopped);
+            }
+
+            const slot = yield* begin;
+
+            if (Option.isNone(slot)) {
+              return yield* new MailroomClosed({ key: claim });
+            }
+
+            return yield* hydrate(key, claim).pipe(
+              Effect.ensuring(end(slot.value))
+            );
           })
         );
       };
@@ -708,17 +800,19 @@ const make = Effect.gen(function* make() {
     });
 
   /** No new commands and no new claims from now on; the actors running keep running until the drain. */
-  const fence = Ref.set(closing, true).pipe(
-    Effect.andThen(claims.fence(epoch))
-  );
+  const fence = Effect.sync(() => {
+    fenced = true;
+  }).pipe(Effect.andThen(claims.fence(epoch)));
 
-  /** Every Office's Pumps drain: each command in flight ends, then its actor stops and its claim goes. */
+  /** Every Office's Pumps drain, each command in flight ending before its actor stops and its claim goes. */
   const drainAll = Effect.suspend(() =>
     Effect.all(drains, { concurrency: "unbounded", discard: true })
   );
 
   // Closing: the sources of new work stop, no new commands from now on, and each Pump's command in flight finishes, then
-  // its actor stops, within the cap.
+  // its actor stops and releases its claim. The closer waits at most 30 seconds; a writer still committing then finishes
+  // in the background, keeping its claim, so no other activation can hydrate a second writer before it stops. Only once
+  // every writer has stopped does `afterDrain` close, and with it the server lease.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* close() {
       yield* Effect.all(closers, { concurrency: "unbounded", discard: true });
@@ -726,6 +820,15 @@ const make = Effect.gen(function* make() {
 
       const drained = yield* drainAll.pipe(
         Effect.andThen(Scope.close(root, Exit.void)),
+        // Nothing of this epoch runs now: whatever it still holds, it holds by mistake.
+        Effect.andThen(claims.releaseAll(epoch)),
+        Effect.andThen(
+          Effect.sync(() => {
+            inspection().settled.delete(epoch);
+          })
+        ),
+        Effect.ensuring(Scope.close(afterDrain, Exit.void)),
+        Effect.uninterruptible,
         Effect.forkDetach
       );
 
@@ -735,16 +838,18 @@ const make = Effect.gen(function* make() {
 
       if (Option.isNone(finished)) {
         yield* Effect.logWarning(
-          "[directorate] closing the mailroom took longer than 30 seconds; releasing its claims anyway"
+          "[directorate] closing the mailroom took longer than 30 seconds; its writers finish in the background and keep their claims until they stop"
         );
       }
-
-      yield* claims.releaseAll(epoch);
-      inspection().settled.delete(epoch);
     })
   );
 
   return {
+    /**
+     * A scope that closes only once every writer of this activation has stopped, after closing has drained them, even
+     * past the close's 30-second cap. What must outlive the writers, such as the server lease, forks from here.
+     */
+    afterDrain: lasting,
     /** Stops a source of new work on close, first: before new commands are fenced and any actor drains. */
     beforeClose: (effect: Effect.Effect<void>) =>
       Effect.sync(() => {
