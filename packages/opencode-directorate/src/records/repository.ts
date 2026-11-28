@@ -242,7 +242,10 @@ const make = Effect.gen(function* make() {
       Effect.andThen(fs.remove(file(id, "commit.json"), { force: true }))
     );
 
-  /** Finishes a pair commit a stopped writer left behind; under the lock, before anything reads or writes the files. */
+  /**
+   * Finishes a pair commit a stopped writer left behind: under the lock, and before any single-file write, so nothing
+   * writes beside an older journal.
+   */
   const settle = (id: SealId) =>
     pending(id).pipe(
       Effect.flatMap((pair) => (pair ? apply(id, pair) : Effect.void)),
@@ -310,9 +313,18 @@ const make = Effect.gen(function* make() {
     return times.length ? Math.max(...times) : undefined;
   });
 
+  /**
+   * Writes one file of the pair once any unfinished pair commit is finished: left in place, the older journal would
+   * shadow the write for readers and undo it when the next writer finished it.
+   */
+  const settled = <A, E, R>(id: SealId, write: Effect.Effect<A, E, R>) =>
+    settle(id).pipe(Effect.andThen(write));
+
   const save = (s: Seal) =>
     encodeSeal(s).pipe(
-      Effect.flatMap((text) => writeText(file(s.id, "seal.json"), text))
+      Effect.flatMap((text) =>
+        settled(s.id, writeText(file(s.id, "seal.json"), text))
+      )
     );
 
   const loadLedger = Effect.fn("Records.loadLedger")(function* loadLedger(
@@ -348,12 +360,15 @@ const make = Effect.gen(function* make() {
 
   const saveLedger = (id: SealId, l: Ledger) =>
     encodeLedger(l).pipe(
-      Effect.flatMap((text) => writeText(file(id, "ledger.json"), text))
+      Effect.flatMap((text) =>
+        settled(id, writeText(file(id, "ledger.json"), text))
+      )
     );
 
   /**
-   * A new seal's directory for `body`, which saves the seal. If body fails before seal.json is written, the directory
-   * is removed; once it is written, the seal is published and stays.
+   * A new seal's directory for `body`, which saves the seal. If body fails before anything is committed, the directory
+   * is removed; once seal.json or a pair's commit.json is written, the seal is published and stays (reads take an
+   * unsettled pair from commit.json, and the next writer finishes it).
    */
   const create = <A, E, R>(id: SealId, body: Effect.Effect<A, E, R>) =>
     fs.makeDirectory(root, { mode: 0o700, recursive: true }).pipe(
@@ -364,9 +379,15 @@ const make = Effect.gen(function* make() {
           (_, exit) =>
             Exit.isSuccess(exit)
               ? Effect.void
-              : fs.exists(file(id, "seal.json")).pipe(
-                  Effect.flatMap((published) =>
-                    published
+              : Effect.all(
+                  [
+                    fs.exists(file(id, "seal.json")),
+                    fs.exists(file(id, "commit.json")),
+                  ],
+                  { concurrency: 2 }
+                ).pipe(
+                  Effect.flatMap((committed) =>
+                    committed.some(Boolean)
                       ? Effect.void
                       : fs.remove(file(id), { force: true, recursive: true })
                   ),
@@ -422,9 +443,10 @@ const make = Effect.gen(function* make() {
         )
       );
 
-  /** The report and its reported seal, written together. */
+  /** The report and its reported seal, written together, once any unfinished pair commit is finished. */
   const publish = (s: Seal, md: string) =>
-    writeText(file(s.id, "report.md"), md).pipe(
+    settle(s.id).pipe(
+      Effect.andThen(writeText(file(s.id, "report.md"), md)),
       Effect.andThen(save(s)),
       Effect.uninterruptible
     );
