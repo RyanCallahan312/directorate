@@ -1,5 +1,5 @@
-// Records persistence: settings saves reclaim an orphaned lock, export keeps to committed generations, a ledger and
-// seal pair commits as one, and retention never removes a review another writer made current.
+// Records persistence: settings saves pass a lock an older version left, export keeps to committed generations, a ledger
+// and seal pair commits as one, and retention never removes a review another writer made current.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,7 +102,7 @@ const fixtureLedger = Schema.decodeSync(LedgerJson)(
   readFileSync(new URL("stored/ledger.json", import.meta.url), "utf-8")
 );
 
-test("a settings save reclaims a lock whose holder is gone or that is long stale", async () => {
+test("a settings save is not held up by a lock an older version left, whose holder is gone or that is long stale", async () => {
   const { dir, run } = fresh();
   const at = join(dir, "directorate.json");
   const lock = `${at}.lock`;
@@ -121,15 +121,14 @@ test("a settings save reclaims a lock whose holder is gone or that is long stale
     JSON.stringify({ at: Date.now(), pid: DEAD_PID, token: "x" })
   );
   await write("full");
-  assert.equal(existsSync(lock), false);
   assert.match(readFileSync(at, "utf-8"), /"full"/u);
 
-  // A lock without a holder record, left long ago.
-  mkdirSync(lock);
+  // A lock without a holder record, left long ago. Saves no longer take the lock, so it is left alone.
+  fs.rmSync(join(lock, "holder"));
   const old = new Date(Date.now() - 60 * 60_000);
   utimesSync(lock, old, old);
   await write("code-quality");
-  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(lock), true);
   assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
 });
 
