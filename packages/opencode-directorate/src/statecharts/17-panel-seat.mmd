@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Seat status is derived on the fly from the model reference, dispatch history, and current region receipts keyed by child session—there is no stored seat-status field.
     %% Rule: Never pool region coverage across different sessions, and never treat a missing seat as silently complete.
     %% Question: Can a past completed run plus receipts from a still-running continuation mark the seat complete before that continuation hands off?
-    %% Source: feature/dispatch/lifecycle.ts#L131-L208 feature/dispatch/launch.ts#L190-L250 feature/report/gates.ts#L53-L81
-    %% Tests: plugin.test.ts#L4000-L4223 plugin.test.ts#L5466-L5524 ship.test.ts#L299-L363
+    %% Source: feature/dispatch/lifecycle.ts#L131-L208 feature/dispatch/launch.ts#L260-L323 feature/report/gates.ts#L53-L81
+    %% Tests: plugin.test.ts#L4004-L4227 plugin.test.ts#L5470-L5527 ship.test.ts#L299-L363
     state "Project current status" as Evaluate
     state "Launching or running" as Reserved
     state "Not launched" as NotLaunched

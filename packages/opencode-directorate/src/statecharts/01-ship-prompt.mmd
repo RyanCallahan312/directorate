@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID in `ship:<sessionID>`. The actor keeps only the stored ship, the job in hand, and its write number in context; `handoff.ts` decides each move from the stored record and the evidence a state gathered. OpenCode owns the inbox queue, promoted message, and turn outcome; its history settles what a missed callback left, live and after a reload alike.
     %% Rule: Advance at most once per attributable success, never past a failed turn or a user's input the history shows, and never resend an input whose admission is uncertain. Adopt only what the submit effect wrote (Invariant W).
     %% Question: OpenCode exposes no inbox query. An input whose admission is uncertain and that the history does not hold may be queued or gone, so Ship keeps naming it in `paused.pending` until its delivery, its cancellation, or forget. Could the host report it?
-    %% Source: workflow/ship/actor.ts#L272-L477 workflow/ship/actor.ts#L633-L723 workflow/ship/actor.ts#L1398-L2092 workflow/ship/logic.ts#L127-L181 workflow/ship/logic.ts#L415-L445 workflow/ship/logic.ts#L1338-L1425 workflow/ship/handoff.ts#L139-L365
-    %% Tests: ship-actor.test.ts#L165-L327 ship-actor.test.ts#L556-L697 ship-actor.test.ts#L784-L834 ship-handoff.test.ts#L1-L60 plugin.test.ts#L1018-L1060
+    %% Source: workflow/ship/actor.ts#L277-L482 workflow/ship/actor.ts#L638-L728 workflow/ship/actor.ts#L1404-L2102 workflow/ship/logic.ts#L127-L180 workflow/ship/logic.ts#L415-L445 workflow/ship/logic.ts#L1375-L1461 workflow/ship/handoff.ts#L139-L363
+    %% Tests: ship-actor.test.ts#L165-L326 ship-actor.test.ts#L556-L696 ship-actor.test.ts#L784-L834 ship-handoff.test.ts#L1-L60 plugin.test.ts#L1018-L1060
     state "resting.absent" as absent
     state "resting.driving.waiting" as waiting
     state "resting.driving.active" as active

@@ -1,16 +1,17 @@
 stateDiagram-v2
     %% Title: The Liaison's wait tool
     %% See: The wait tool fixes its watched call IDs and starting phase at entry, then follows the review's committed snapshots instead of polling the store. The Review actor's clock moves the phase, so a phase change wakes it the moment the timer fires.
-    %% Owns: One wait invocation holds the baseline call set and starting phase. `Sessions.observe` streams the committed seal and its phase from the live Review actor, starting with the seal as it is now; when that actor stops before the seal is reported (a handover, a reload), it follows the writer wherever it is now (another activation's: the committed seal read again on each change that writer announces on the Claims bulletin, and at the next budget boundary; no timer looks at the store) and never takes it back. The wait only observes runs; it never stops them.
+    %% Owns: One wait invocation holds the baseline call set and starting phase. `Sessions.observe` streams the committed seal and its phase from the live Review actor, starting with the seal as it is now; when that actor stops before the seal is reported (a handover, a reload), it follows the writer wherever it is now (another activation's: the committed seal read again on each change that writer announces on the Claims bulletin, and at the next budget boundary; no timer looks at the store) and never takes it back; only when no activation holds the review, and none announced a handover within a 1 s grace, does it bring the review up here, as a writer that asks nothing of the host as it comes up. The wait only observes runs; it never stops them.
     %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding; never miss a change committed between the entry read and the first snapshot.
     %% Question: A run that ends and restarts within one commit is never seen ended. Can one transaction both end and restart a watched run?
-    %% Source: feature/dispatch/wait.ts#L18-L144 workflow/review/bureau.ts#L572-L698 workflow/review/actor.ts#L545-L608
+    %% Source: feature/dispatch/wait.ts#L18-L144 workflow/review/bureau.ts#L568-L684 workflow/review/actor.ts#L545-L608
     %% Tests: dispatch-wait.test.ts#L295-L390 review-observe-handover.test.ts#L102-L222 plugin.test.ts#L4166-L4298 plugin.test.ts#L4487-L4525
     [*] --> Baseline: owner admitted by a lockless read / fix call IDs and phase
     Baseline --> Reply: no runs outstanding or phase locked
     Baseline --> Observe: otherwise / follow Sessions.observe from the committed seal now
     Observe --> Observe: a commit or phase move that ends nothing watched
     Observe --> Observe: the followed writer stopped unreported / follow it where it is now, never claim it
+    Observe --> Observe: no writer anywhere, and no handover announced within 1 s / bring the review up here, asking nothing of the host
     Observe --> Reply: reported / read the saved Directive
     Observe --> Reply: phase moved on, or a watched run ended
     Observe --> Failed: the review cannot be observed, or the ledger read fails

@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The Station's context holds the activation (the Mailroom's epoch), the Location, the lease token, why it stands by, the item in hand, and how often the tap subscribed; whether it drains is its state, and whether a review is home is the Review bureau's to say, so no `repo` is kept. Its desk holds the lease's scope and the tap's pull. What it does through the slices above it is the `StationDuties` port; the `Gate` every tool, command, and hook passes reads its snapshot.
     %% Rule: No writer runs before the lease is held and the boot scan is done: tools and commands wait at most 120 s, then run, or fail (`StationNotReady` while starting or while a failed boot scan waits to run again, `ServerElsewhere` on standby, `MailroomClosed` once the Station stopped); hooks wait at most 10 s and stay inert otherwise. Losing the lease stands the activation down at once (fail-stop) and stands by after at most 30 s; the lease is released only after every writer of the activation has stopped: on deposition once the stand-down ends, on close once the drain ends (its scope forks from the Mailroom's `afterDrain`), each even past the 30-second cap.
     %% Question: `location.shutdown` is not proven to arrive before the activation's scope closes, so the scope stays the primary fence. Can a request captured by the old activation still reach a tool after the new one boots?
-    %% Source: platform/station.ts#L1-L22 platform/station.ts#L329-L403 platform/station.ts#L584-L716 platform/station.ts#L717-L945 platform/station.ts#L946-L1101 platform/mailroom.ts#L1955-L2052 index.ts#L114-L200 platform/tool.ts#L103-L116
-    %% Tests: station.test.ts#L142-L397 station-tap.test.ts#L153-L381 chaos.test.ts#L85-L403 harness.test.ts#L18-L47 smoke-bun.ts#L1-L59
+    %% Source: platform/station.ts#L1-L22 platform/station.ts#L343-L417 platform/station.ts#L598-L729 platform/station.ts#L731-L959 platform/station.ts#L960-L1115 platform/mailroom.ts#L1994-L2091 index.ts#L110-L180 platform/tool.ts#L103-L116
+    %% Tests: station.test.ts#L142-L397 station-tap.test.ts#L154-L382 chaos.test.ts#L85-L403 harness.test.ts#L18-L47 smoke-bun.ts#L1-L58
     state active {
         state boot {
             [*] --> scanning
@@ -24,7 +24,7 @@ stateDiagram-v2
                 opening --> marking: SUBSCRIBED, the subscription is open
                 marking --> tIdle: gap reconciled (none once a newer activation taps this Location) / settle, the stream pulls on
                 tIdle --> handling: ITEM, the gated stream's next event
-                handling --> tIdle: routed, each share bounded at 30 s / settle the item so the stream pulls the next
+                handling --> tIdle: routed, each share bounded at 30 s, a failed one reported to missed(share, event) / settle the item so the stream pulls the next
             }
         }
         --

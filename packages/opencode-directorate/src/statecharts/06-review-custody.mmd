@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Binding's context holds the start request, the plan it validated, the review it opened, whether `mark` wrote the marker, and the marker clears asked of it; every `changing` state and `clearing` is busy. It is the only writer of its session's `directorate-seal` marker, and keeps the session's Claims seal hint. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link, and the Location that wrote it) only while a change touches two reviews, or while a committed review's marker is left to repair (`repair`). Boot repairs only its own Location's intents (an intent written before they named one: when a review it names is home). The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
     %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen. A cancel of the START being served trips its latch: steps stop before the new review commits, never inside its commit, and a committed change finishes.
     %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
-    %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L307-L356 workflow/review/binding.ts#L498-L1069 workflow/review/binding.ts#L1071-L1374 workflow/review/tools.ts#L34-L122
-    %% Tests: binding.test.ts#L84-L285 binding-markers.test.ts#L185-L300 plugin.test.ts#L5170-L5297
+    %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L308-L356 workflow/review/binding.ts#L498-L1069 workflow/review/binding.ts#L1073-L1374 workflow/review/tools.ts#L31-L92
+    %% Tests: binding.test.ts#L86-L290 binding-markers.test.ts#L185-L300 plugin.test.ts#L5170-L5297
     state "changing.validate" as validate
     state "changing.reserve" as reserve
     state "changing.openOrTake" as openOrTake
@@ -28,7 +28,7 @@ stateDiagram-v2
     openOrTake --> idle: the store shows nothing committed (failed, or cancelled before the capture's commit) / clear the intent
     retirePrior --> mark: prior filed as abandoned, already reported, or no longer this session's
     retirePrior --> idle: filing failed / intent kept for the next Binding
-    mark --> link: hint the session and put its marker (a takeover tells the previous owner's Binding CLEAR_MARKER_IF); a refused or timed-out marker is noted, the committed seal stays
+    mark --> link: hint the session and put its marker, a takeover telling the previous owner's Binding CLEAR_MARKER_IF / a refused or timed-out marker is noted, the committed seal stays
     link --> finish: hand a re-check or a ship's kickoff seal to the ship loop
     finish --> idle: clear the intent, or keep it (link done) when the marker was not written / caller hears the summary
     idle --> clearing: CLEAR_MARKER_IF waiting (heard in every state, kept in context)

@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: The Ship actor
     %% See: One live actor per ship session runs three orthogonal regions in `live`. Every job-starting event (a command, a host event, the idle hook, a new seal, the session's deletion) is admitted in any state into the actor's inbox, which `resting` takes up in order. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, any busy state whose effect dies goes to `aborting`, and every state that only reads gives way to a pending deletion (`abandoning`). `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting, and writes nothing but the plan's render: any other finding is a render job it leaves to `progress`. `watch` marks a running ship due for reconciliation; the Station's gap (`RECONCILE`) does too, in every state, and restore does for a running ship a prior boot drove (unless its admission was left uncertain) and for any ship a stop left mid-attach.
-    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, the jobs queued (`inbox`), queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` is the ship's durable state; `ship-attach:<sessionID>` holds an attach in flight, from its intent until its outcome.
+    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, the jobs queued (`inbox`), queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, whether an attach is still undecided (`attachPending`, which keeps the watch reconciling until the review decides it), `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` is the ship's durable state; `ship-attach:<sessionID>` holds an attach in flight, from its intent until its outcome.
     %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; every plugin-storage step is waited for at most 10 s and, if OpenCode holds it longer, runs on to its end in order while its job assumes nothing; `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship hears is queued in `inbox` (the gap in `due.reconcile`), never left to its sender to retry.
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
-    %% Source: workflow/ship/actor.ts#L1-L11 workflow/ship/actor.ts#L139-L268 workflow/ship/actor.ts#L321-L349 workflow/ship/actor.ts#L770-L906 workflow/ship/actor.ts#L910-L2122 workflow/ship/office.ts#L1-L7 workflow/ship/office.ts#L68-L270
-    %% Tests: ship-actor.test.ts#L165-L834 ship-inbox.test.ts#L122-L225 ship-bounds.test.ts#L259-L441 xstate-effect-lifecycle.test.ts#L244-L332
+    %% Source: workflow/ship/actor.ts#L1-L11 workflow/ship/actor.ts#L139-L273 workflow/ship/actor.ts#L326-L353 workflow/ship/actor.ts#L775-L911 workflow/ship/actor.ts#L915-L2133 workflow/ship/office.ts#L1-L8 workflow/ship/office.ts#L80-L298
+    %% Tests: ship-actor.test.ts#L165-L834 ship-inbox.test.ts#L122-L225 ship-bounds.test.ts#L318-L613 xstate-effect-lifecycle.test.ts#L244-L331
     state live {
         state progress {
             state resting {
@@ -80,9 +80,10 @@ stateDiagram-v2
             deciding --> answering: Conclude with nothing to write
             committing --> restore: adopt
             committing --> deciding: a command whose inquiry wrote first acts now
-            attaching --> linking: the review stamped the seal / write the intent, ask within 30 s
-            attaching --> repairing: the stamp is not known to have landed
-            repairing --> linking: stamped for this ship / append; else pause, never stamp again
+            attaching --> linking: the review answered that the seal names this ship / write the intent, ask within 30 s
+            attaching --> repairing: the ask failed or timed out, or the seal names another ship
+            repairing --> linking: the review decided, asked again or read from its record / append for this ship, else pause with why
+            repairing --> restore: undecided, the record names no ship yet / attachPending, the watch asks again
             linking --> restore: adopt / intent removed
             submitting --> restore: adopt
             loading --> abandoning: DELETED queued

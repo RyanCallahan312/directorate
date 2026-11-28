@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Only an explicit dirty Save writes to disk, and ordinary Back must not discard unsaved edits without confirmation.
     %% Question: Should replacement by another host dialog behave like Back? If a conflict reload fails, can the wizard preserve the user's unsaved edits?
     %% Source: feature/settings/configure-flow.ts#L754-L875 feature/settings/configure-client.ts#L32-L74 gui.ts#L43-L55 tui.ts#L62-L70
-    %% Tests: settings-configure.test.ts#L102-L203 settings-standby.test.ts#L138-L198 plugin.test.ts#L4534-L4801
+    %% Tests: settings-configure.test.ts#L102-L203 settings-standby.test.ts#L138-L198 plugin.test.ts#L4535-L4801
     state "Choose available scope" as Scope
     state "Review and edit draft" as Draft
     state "Confirm discard" as Discard

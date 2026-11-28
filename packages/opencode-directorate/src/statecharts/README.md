@@ -25,7 +25,7 @@ The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](..
 | 05 Directive filing and its epilogue | Review's `open.work` filing paths and `closing` | live machine, one path |
 | 06 Binding: custody changes and replacement | the Binding actor | live machine, whole |
 | 07 Review unattended work: watch, deadline filing, and recovery wake | Review's `open.work` and `open.watch`; replaces the watchdog | live machine, two regions |
-| 08 Session-to-seal routing | `Sessions.active`, bindings written by Binding | plain Effect |
+| 08 Session-to-seal routing | `Sessions.active`, over the Claims hints and the markers Binding writes | plain Effect |
 | 09 Record retention | `Records.gc`, skipping reviews with a live writer | plain Effect |
 | 10 Capture generation publication | capture, run in Review's `capturing` or `transacting` | plain Effect |
 | 11 Ship-to-review attachment | Ship's `progress.attaching` | live machine, one path |
@@ -44,7 +44,7 @@ The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](..
 | 24 Review budget clock | Review's `open.window` | live machine, one region |
 | 25 ZIP export staging and publication | export, copying under `ActiveSeal.quiesced` | plain Effect |
 | 26 Child-process execution and timeout | `platform/command.ts` | plain Effect |
-| 27 Keyed permit and map eviction | `keyedLock` | plain Effect |
+| 27 Keyed permit and map eviction | `keyedLock` and `processLock` | plain Effect |
 | 28 Station: the activation's lease, boot, tap, and drain | the Station actor | live machine, whole |
 | 29 Unified-patch scanner | `seal/diff.ts` | call-local parser |
 | 30 The Review actor | the Review actor | live machine, whole |

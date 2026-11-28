@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Its context holds only whether a resume was asked while it still stood down. The process-wide Claims table holds the epoch's fence, set first, so a claim or a command racing the FENCE is refused at once. Its drain is every Office's: each Pump hears a close (chart 33).
     %% Rule: Only `open` takes commands; standing down, suspended, fenced, and drained refuse them (`MailroomClosed`) and claim nothing. Standing down and fencing each stop every Pump, its command in flight finishing first and its actor told first. The closer waits for `drained` at most 30 s; only once it is reached do the Pumps' Scopes close, the epoch's leftover claims and its fence go, and `afterDrain` (the server lease) closes.
     %% Question: A stand-down whose writer never stops keeps the activation from leasing again usefully: the Station stands by after 30 s, and a resume waits for the drain. Is a writer that never stops possible once every host call in a commit is bounded?
-    %% Source: platform/mailroom.ts#L1063-L1139 platform/mailroom.ts#L1140-L1224 platform/mailroom.ts#L1703-L1725 platform/mailroom.ts#L1955-L2060 platform/station.ts#L643-L707
-    %% Tests: mailroom.test.ts#L575-L610 mailroom.test.ts#L776-L834 mailroom.test.ts#L884-L901 chaos.test.ts#L320-L403 station.test.ts#L184-L271
+    %% Source: platform/mailroom.ts#L1063-L1138 platform/mailroom.ts#L1140-L1224 platform/mailroom.ts#L1706-L1728 platform/mailroom.ts#L1994-L2099 platform/station.ts#L657-L721
+    %% Tests: mailroom.test.ts#L588-L622 mailroom.test.ts#L834-L891 mailroom.test.ts#L974-L990 chaos.test.ts#L320-L403 station.test.ts#L184-L270
     [*] --> open
     open --> standingDown: SUSPEND, the server lost its lease
     open --> fenced: FENCE, the activation closes or the host shut its Location

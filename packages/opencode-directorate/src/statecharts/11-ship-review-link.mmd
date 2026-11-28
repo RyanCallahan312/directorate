@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Ship-to-review attachment
-    %% See: Attaching a review takes three steps of the Ship actor: `attaching` records the attach (`ship-attach:<sessionID>`, the seal's id) and then asks the review's actor to stamp the seal, interruptibly and for at most 30 seconds; `linking` appends the seal to the chain and removes the record in one write. A stamp not known to have landed, or an attach a stop cut short (found by a restored ship's reconciliation), is settled from the review's own record in `repairing`.
-    %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer). Ship stores its ID, chain tip, step, requested scope, and location, and the seal of an attach in flight.
-    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship. Ship never stamps a review a second time: the seal its record names is the single candidate, appended only if the review's record shows it stamped for this ship.
-    %% Question: A review stamped after Ship read its record unstamped (its answer later than the 30 s ask, its cancel too late) leaves a ship paused beside a review that names it; should resume look for that stamp before deciding?
-    %% Source: workflow/ship/actor.ts#L726-L773 workflow/ship/actor.ts#L820-L885 workflow/ship/actor.ts#L1427-L1461 workflow/ship/actor.ts#L1797-L1811 workflow/ship/actor.ts#L1933-L1971 workflow/ship/logic.ts#L800-L823 workflow/ship/logic.ts#L1427-L1505 workflow/ship/handoff.ts#L319-L360 workflow/ship/storage.ts#L84-L107 workflow/ship/office.ts#L98-L118 workflow/review/lifecycle.ts#L505-L512 workflow/review/logic.ts#L309-L318
-    %% Tests: ship-bounds.test.ts#L259-L441 ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L328-L393
+    %% See: Attaching a review takes three steps of the Ship actor: `attaching` records the attach (`ship-attach:<sessionID>`, the seal's id) and then asks the review's actor to stamp the seal, interruptibly and for at most 30 seconds; `linking` appends the seal to the chain and removes the record in one write. A stamp not known to have landed, or an attach a stop cut short (found by a restored ship's reconciliation), is decided by the review in `repairing`: asked again, its answer ordered after any stamp still on its way.
+    %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer, idempotent: a seal that names no ship is stamped, one that names a ship keeps it, and either answers with the ship it names). Ship stores its ID, chain tip, step, requested scope, and location, and the seal of an attach in flight; its context says whether an attach is still undecided (`attachPending`).
+    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship. The seal the attach record names is the single candidate, decided by the review: appended when the seal names this ship, the ship paused with why when it names another or is gone. A review that does not answer is read from its record; a record that names no ship yet decides nothing, and the attach stays pending until the watch's next reconciliation asks again, so a late stamp can never strand the ship.
+    %% Question: An attach whose review never answers again (its activation wedged, its record never stamped) stays pending, and the ship's watch asks every 30 s for as long as the ship runs. Should a pending attach give up once its review is reported?
+    %% Source: workflow/ship/actor.ts#L731-L778 workflow/ship/actor.ts#L825-L890 workflow/ship/actor.ts#L1433-L1467 workflow/ship/actor.ts#L1803-L1817 workflow/ship/actor.ts#L1942-L1981 workflow/ship/logic.ts#L801-L834 workflow/ship/logic.ts#L949-L982 workflow/ship/logic.ts#L1463-L1549 workflow/ship/handoff.ts#L319-L359 workflow/ship/storage.ts#L85-L106 workflow/ship/office.ts#L104-L118 workflow/review/lifecycle.ts#L543-L554 workflow/review/logic.ts#L373-L380
+    %% Tests: ship-bounds.test.ts#L318-L613 ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L328-L392
     state "progress.resting" as resting
     state "progress.attaching" as attaching
     state "Intent recorded, stamp asked" as Asked
@@ -19,12 +19,12 @@ stateDiagram-v2
     resting --> Paused: SEALED kickoff with the wrong scope
     resting --> attaching: SEALED eligible kickoff or exact-tip re-check
     attaching --> Asked: store ship-attach:<session> (bounded) / ask the review's actor, shipStamp, within 30 s
-    Asked --> linking: the review answered / append
-    Asked --> repairing: the ask failed or timed out / read the review's record
-    Asked --> repairing: a stop cut it short; the restored ship reconciles at once / read the review's record
-    repairing --> linking: the seal names this ship / append
-    repairing --> linking: the chain already holds it, or no ship to repair / nothing to write
-    repairing --> Unlinked: unstamped, unreadable, or another ship's / pause with why, never stamp again
+    Asked --> linking: the review answered: the seal names this ship / append
+    Asked --> repairing: the ask failed or timed out, or the seal names another ship / ask the review again
+    Asked --> repairing: a stop cut it short; the restored ship reconciles at once / ask the review again
+    repairing --> linking: the review answered, or its record shows, this ship; or the chain already holds it / append
+    repairing --> Unlinked: another ship's, or the seal is gone / store the ship paused with why, the seal as it is
+    repairing --> resting: no answer, and the record names no ship yet / attach pending, the watch asks again
     linking --> Linked: store the chain and remove the record in one write / adopt
     Unlinked --> resting: resume decides anew
     Linked --> Linked: repeat SEALED fails tip or empty-chain guard
