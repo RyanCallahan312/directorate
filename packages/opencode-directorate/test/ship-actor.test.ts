@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Deferred, Effect, Exit, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -439,4 +439,51 @@ test("the tap pulls the host's next event only once the one before was handled, 
   next.release();
   await finishing;
   assert.equal(h.synthetics.length, 1);
+});
+
+test("a resume whose caller cancelled before its intent stops at the latch: nothing is written or sent, and the next resume proceeds", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  await h.createSession("lead", "build");
+  await h.ship("");
+  await h.deliver();
+  await h.ship("pause");
+  assert.equal(shipOf(lead).status, "paused");
+  const prompts = h.prompts.length;
+
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // The resume's job reads the session once it is admitted: hold that read while its caller goes away.
+  h.beforeGet(async (sessionID) => {
+    if (sessionID === lead) {
+      h.beforeGet();
+      await runPromise(
+        Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release))
+        )
+      );
+    }
+  });
+
+  await runPromise(
+    Effect.gen(function* cancelled() {
+      const resuming = yield* Effect.forkChild(h.shipCommand("resume"));
+      yield* Deferred.await(entered);
+
+      // The interrupted caller sends the cancel at once, then waits for the job to end; only then is the read let go.
+      const stopping = yield* Effect.forkChild(Fiber.interrupt(resuming));
+      yield* Effect.promise(() => delay(20));
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(stopping);
+    })
+  );
+
+  assert.equal(h.prompts.length, prompts, "nothing was sent");
+  assert.equal(shipOf(lead).status, "paused", "nothing was written");
+  assert.equal(rawOf(lead).admitting, undefined, "no intent");
+
+  await h.ship("resume");
+  assert.equal(h.prompts.length, prompts + 1);
+  assert.equal(shipOf(lead).status, "waiting");
 });

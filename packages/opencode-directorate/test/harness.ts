@@ -124,7 +124,7 @@ export const { DirectorateRpc } = await import("../src/rpc.ts");
 export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
 
-// Each test closes its plugins, so no earlier watchdog or event consumer runs into a later test's seals.
+// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals.
 afterEach(() =>
   runPromise(
     Effect.forEach(scopes.splice(0), (scope) => Scope.close(scope, Exit.void), {
@@ -568,6 +568,9 @@ export const harness = async (
   const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
     Effect.promise(() => duringAdmission?.(input) ?? Promise.resolve());
 
+  /** Runs before each read of a session's record, and holds the read until it resolves. */
+  let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
+
   const enqueue = (item: InboxItem) => {
     const held = inbox.find(({ id }) => id === item.id);
 
@@ -700,17 +703,29 @@ export const harness = async (
           return checkpoint ? [checkpoint, ...messages] : messages;
         }),
       get: ({ sessionID }: { sessionID: string }) =>
-        Effect.suspend(() =>
-          deleted.has(sessionID)
-            ? Effect.fail(SessionNotFound.make({ sessionID }))
-            : Effect.succeed({
-                agent: sessionAgents.get(sessionID),
-                id: sessionID,
-                location: { directory: movedSessions.get(sessionID) ?? dir },
-                parentID: parents.get(sessionID),
-                time: {},
-                ...sessionRecords.get(sessionID),
-              })
+        Effect.suspend(() => {
+          const hold = beforeGet;
+
+          return hold === undefined
+            ? Effect.void
+            : Effect.promise(() => hold(sessionID));
+        }).pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              deleted.has(sessionID)
+                ? Effect.fail(SessionNotFound.make({ sessionID }))
+                : Effect.succeed({
+                    agent: sessionAgents.get(sessionID),
+                    id: sessionID,
+                    location: {
+                      directory: movedSessions.get(sessionID) ?? dir,
+                    },
+                    parentID: parents.get(sessionID),
+                    time: {},
+                    ...sessionRecords.get(sessionID),
+                  })
+            )
+          )
         ),
       hook: (
         name: "compaction" | "context" | "generate" | "experimental.idle",
@@ -1242,6 +1257,10 @@ export const harness = async (
     S,
     agents,
     asserted,
+    /** Holds each read of a session's record until `fn` resolves; none restores immediate reads. */
+    beforeGet: (fn?: (sessionID: string) => Promise<void>) => {
+      beforeGet = fn;
+    },
     /** What this activation was built from, so `reload` can build its successor the same way. */
     built: { commandsLayer, deny, dir, existing, ids: tag, run },
     bus,
@@ -1362,6 +1381,13 @@ export const harness = async (
           sessionID: Session.ID.make(S(session)),
         })
       ),
+    /** `/directorate-ship` as an effect not yet run, so a test can interrupt its caller, as the host cancels a command. */
+    shipCommand: (text: string, session = "lead") =>
+      present(commands.get("directorate-ship")).execute({
+        delivery: "queue",
+        prompt: { text },
+        sessionID: Session.ID.make(S(session)),
+      }),
     skills,
     synthetics,
     tools,
