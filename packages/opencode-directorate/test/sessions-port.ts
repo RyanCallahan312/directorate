@@ -60,8 +60,10 @@ const freshSeal = () =>
 const makeHost = () => {
   const entries = new Map<string, Map<string, string>>();
 
-  // SAFETY: Sessions touches only the session domain below.
+  // SAFETY: Sessions touches only the session domain below, and a live review's watch where this host runs: its
+  // sessions run elsewhere, so it wakes none of them.
   return Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: "/port-host" },
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
         Effect.succeed({

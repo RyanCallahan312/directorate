@@ -23,8 +23,10 @@ import {
 import { TestClock } from "effect/testing";
 
 import {
+  applySessionEvent,
   registerDispatch,
   settleChildren,
+  subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/platform.ts";
@@ -370,6 +372,20 @@ export const makeHost = Effect.gen(function* makeHost() {
 
 export type FakeHost = Effect.Success<typeof makeHost>;
 
+/**
+ * Dispatch's hooks, and an ordered consumer of the host's session events in the scope, as the Station's tap applies them
+ * without the ship loop: each event is applied before the next is read.
+ */
+export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
+  const host = yield* Host;
+
+  yield* registerDispatch();
+  yield* subscribeSessionEvents(host).pipe(
+    Stream.runForEach(applySessionEvent),
+    Effect.forkScoped
+  );
+});
+
 /** One plugin instance over `host` and the state directory: its services, and the scope a reload closes. */
 export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   fake: FakeHost,
@@ -391,10 +407,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     scope
   );
 
-  yield* registerDispatch(() => Effect.void).pipe(
-    Effect.provide(services),
-    Scope.provide(scope)
-  );
+  yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */

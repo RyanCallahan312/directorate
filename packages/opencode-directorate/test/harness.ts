@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { Agent } from "@opencode/plugin/effect";
 import type { Skill } from "@opencode/plugin/effect";
@@ -41,10 +42,11 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { Types } from "effect";
+import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { inspection } from "../src/platform/mailroom.ts";
 import { nodeLayer } from "../src/platform/platform.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
@@ -303,6 +305,34 @@ let waitsBlocked = 0;
 
 /** How many `session.wait` calls are blocked on an executing session now. */
 export const blockedWaits = () => waitsBlocked;
+
+/** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
+export const quiet = () =>
+  [...inspection().settled.values()].every((probe) => probe());
+
+/**
+ * Resolves once every activation is quiet, twice in a row a macrotask apart (an effect a timer or an event just woke
+ * runs in between). A check of an executing session waits out its timeout: `adjust` moves a virtual clock past it.
+ */
+export const settled = async (
+  adjust?: (duration: Duration.Input) => Promise<void>
+): Promise<void> => {
+  if (quiet()) {
+    await delay(1);
+
+    if (quiet()) {
+      return;
+    }
+  }
+
+  if (adjust && blockedWaits()) {
+    await adjust("250 millis");
+  }
+
+  await delay(1);
+
+  return settled(adjust);
+};
 
 afterEach(() => {
   storage.clear();

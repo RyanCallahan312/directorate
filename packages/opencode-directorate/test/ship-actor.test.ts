@@ -10,7 +10,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Clock, Deferred, Duration, Effect, Exit, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Schema, Scope } from "effect";
+import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
@@ -24,6 +25,7 @@ import {
   reload,
   repo,
   sealOf,
+  settled,
   storage,
   twoLocations,
 } from "./harness.ts";
@@ -182,67 +184,37 @@ test("a render the host requests from inside an automatic admission is answered 
 });
 
 /**
- * Virtual time for the reload and watch tests: `load` builds an activation on the test clock, `adjust` moves it on,
- * and `napped(before)` resolves once the watchdog's sweep has gone back to sleep after `before` naps (`naps()`).
+ * Virtual time for the reload and watch tests: `load` builds an activation on the test clock and resolves once it has
+ * booted and settled, `adjust` moves the clock on, and `settle` resolves once every activation is quiet again.
  */
 const onTestClock = (
   body: (clock: {
     readonly adjust: (millis: number) => Promise<void>;
     readonly load: (dir: string, ids: string) => Promise<Harness>;
-    readonly napped: (before: number) => Promise<void>;
-    readonly naps: () => number;
+    readonly settle: () => Promise<void>;
   }) => Promise<void>
 ) =>
   runPromise(
     Effect.gen(function* testClock() {
       yield* TestClock.setTime(Date.now());
-      const clock = yield* Clock.Clock;
       const context = yield* Effect.context<never>();
-      let naps = 0;
-
-      // Each sweep ends by sleeping until the next one, so counting those sleeps tells when a sweep has finished.
-      const watched: Clock.Clock = {
-        currentTimeMillis: clock.currentTimeMillis,
-        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-        currentTimeNanos: clock.currentTimeNanos,
-        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-        monotonicTimeNanos: clock.monotonicTimeNanos,
-        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-        sleep: (duration) => {
-          naps += Duration.toMillis(duration) === 30_000 ? 1 : 0;
-
-          return clock.sleep(duration);
-        },
-      };
 
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(
-          Effect.provideService(effect, Clock.Clock, watched)
-        );
+        Effect.runPromiseWith(context)(effect);
 
-      const napped = async (before: number): Promise<void> => {
-        if (naps !== before) {
-          return;
-        }
-
-        await delay(1);
-
-        return napped(before);
-      };
+      const adjust = (duration: Duration.Input) =>
+        run(TestClock.adjust(duration));
 
       yield* Effect.tryPromise(() =>
         body({
-          adjust: (millis) =>
-            Effect.runPromiseWith(context)(TestClock.adjust(millis)),
+          adjust,
           load: async (dir, ids) => {
-            const before = naps;
             const loaded = await harness(dir, ids, run);
-            await napped(before);
+            await settled(adjust);
 
             return loaded;
           },
-          napped,
-          naps: () => naps,
+          settle: () => settled(adjust),
         })
       );
     }).pipe(Effect.provide(TestClock.layer()))
@@ -305,7 +277,7 @@ test(
       h.duringAdmission();
       await runPromise(Deferred.succeed(release, true));
 
-      // Neither the reload, a sweep, nor the ship's own watch resends it.
+      // Neither the reload nor the ship's own watch resends it.
       await adjust(31_000);
       await reloaded.bus.emit({ data: {}, type: "test.flush" });
       await adjust(31_000);
@@ -400,7 +372,7 @@ test(
   "the ship's own watch reconciles a terminal callback the host never sent, once this instance's own callbacks are overdue",
   { timeout: 20_000 },
   () =>
-    onTestClock(async ({ adjust, load, napped, naps }) => {
+    onTestClock(async ({ adjust, load, settle }) => {
       const dir = repo();
       const h = await load(dir, "ship-actor-watch");
       const lead = h.S("lead");
@@ -414,21 +386,19 @@ test(
       await adjust(21_000);
       h.projectOutcome("succeeded");
 
-      // At 30 seconds the watchdog's sweep finds the turn too recent: this instance's own callback may be on its way.
-      const before = naps();
+      // At 30 seconds the ship's own watch finds the turn too recent: this instance's own callback may be on its way.
       await adjust(9000);
-      await napped(before);
+      await settle();
       assert.equal(h.synthetics.length, 1);
       assert.equal(shipOf(lead).status, "active");
 
-      // At 31 seconds the ship's own watch fires: the callback is overdue, and the host's record moves the ship on.
-      await adjust(1000);
+      // At 60 seconds it fires again: the callback is overdue, and the host's record moves the ship on.
+      await adjust(30_000);
       await eventually(() => h.synthetics.length === 2, "the watch advanced");
 
       const recheck = shipOf(lead);
 
       assert.equal(recheck.rounds, 2);
       assert.ok(recheck.step && StepSchema.isAnyOf(["Recheck"])(recheck.step));
-      assert.equal(naps(), before + 1, "no second sweep ran");
     })
 );

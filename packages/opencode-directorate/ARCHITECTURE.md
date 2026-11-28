@@ -51,7 +51,7 @@ src/
 │   ├── report/             report.ts · directive.ts* · gates.ts* · render.ts* · filing.ts
 │   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts · prefix.ts
 └── workflow/
-    ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · actor.ts · logic.ts · bureau.ts · binding.ts · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts · watchdog.ts
+    ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · actor.ts · logic.ts · bureau.ts · binding.ts · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts
     └── ship/               ship.ts · state.ts* · step.ts* · handoff.ts* · actor.ts · logic.ts · office.ts · evidence.ts · command.ts · storage.ts
 ```
 

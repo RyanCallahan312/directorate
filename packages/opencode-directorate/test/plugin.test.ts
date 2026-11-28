@@ -23,7 +23,6 @@ import {
   Clock,
   DateTime,
   Deferred,
-  Duration,
   Effect,
   Exit,
   Schema,
@@ -31,7 +30,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import type { Types } from "effect";
+import type { Duration, Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
@@ -49,7 +48,6 @@ import {
 } from "../src/workflow/review/request.ts";
 import { commandFixture } from "./fixtures.ts";
 import {
-  blockedWaits,
   dirs,
   entries,
   executing,
@@ -65,6 +63,7 @@ import {
   repo,
   runEach,
   sealOf,
+  settled,
   sessionAgents,
   sessionRecords,
   state,
@@ -1689,8 +1688,9 @@ const following = (signal: AbortSignal) => {
 };
 
 /**
- * Virtual time for recovery tests. `load` starts a plugin instance on it, closing the one before as a reload does;
- * `sweep` moves thirty seconds on and resolves once the recovery sweep it woke has finished.
+ * Virtual time for recovery tests. `load` starts a plugin instance on it, closing the one before as a reload does, and
+ * resolves once it has booted and settled; `sweep` moves thirty seconds on (each live review's and ship's own watch
+ * fires) and resolves once every activation has settled again.
  */
 const virtual = (
   body: (clock: {
@@ -1701,56 +1701,14 @@ const virtual = (
   runPromise(
     Effect.gen(function* virtualTime() {
       yield* TestClock.setTime(Date.now());
-      const clock = yield* Clock.Clock;
       const context = yield* Effect.context<never>();
-      let naps = 0;
       let current: Harness | undefined;
 
-      // Each sweep ends by sleeping until the next one, so counting those sleeps tells when a sweep has finished. The
-      // sweep sleeps in the watchdog's own span; 30-second timeouts inside the work it does (the Mailroom's) do not count.
-      const watched: Clock.Clock = {
-        currentTimeMillis: clock.currentTimeMillis,
-        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-        currentTimeNanos: clock.currentTimeNanos,
-        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-        monotonicTimeNanos: clock.monotonicTimeNanos,
-        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-        sleep: (duration) =>
-          Effect.currentSpan.pipe(
-            Effect.map((span) => span.name),
-            Effect.orElseSucceed(() => ""),
-            Effect.tap((span) =>
-              Effect.sync(() => {
-                naps +=
-                  Duration.toMillis(duration) === 30_000 &&
-                  span === "Directorate.watchdog"
-                    ? 1
-                    : 0;
-              })
-            ),
-            Effect.andThen(clock.sleep(duration))
-          ),
-      };
-
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(
-          Effect.provideService(effect, Clock.Clock, watched)
-        );
+        Effect.runPromiseWith(context)(effect);
 
-      /** Resolves once the sweep fiber sleeps again after `before` naps; a check of an executing session waits out its timeout. */
-      const napped = async (before: number): Promise<void> => {
-        if (naps !== before) {
-          return;
-        }
-
-        if (blockedWaits()) {
-          await Effect.runPromiseWith(context)(TestClock.adjust("250 millis"));
-        }
-
-        await delay(1);
-
-        return napped(before);
-      };
+      const adjust = (duration: Duration.Input) =>
+        run(TestClock.adjust(duration));
 
       yield* Effect.tryPromise(() =>
         body({
@@ -1758,25 +1716,17 @@ const virtual = (
             if (current) {
               await run(Scope.close(current.scope, Exit.void));
               // A seal or ship from before the reload is older than the instance that recovers it.
-              await Effect.runPromiseWith(context)(
-                TestClock.adjust("1 second")
-              );
+              await adjust("1 second");
             }
 
-            const before = naps;
             current = await harness(dir, ids, run);
-
-            // Its sweep fiber is asleep before the first `sweep` counts from here.
-            await napped(before);
+            await settled(adjust);
 
             return current;
           },
           sweep: async () => {
-            const before = naps;
-            await Effect.runPromiseWith(context)(
-              TestClock.adjust("30 seconds")
-            );
-            await napped(before);
+            await adjust("30 seconds");
+            await settled(adjust);
           },
         })
       );
@@ -2435,9 +2385,12 @@ test(
         )
       );
 
+      // That server is gone: with one server per state root, the next activation adopts the ship, and its watch
+      // drives it.
       patchShip(lead, { pid: gone });
+      const adopted = await load(dir, "ship-foreign");
       await sweep();
-      assert.equal(reloaded.synthetics.length, 1);
+      assert.equal(adopted.synthetics.length, 1);
       assert.equal(shipState(lead).pid, process.pid);
     })
 );

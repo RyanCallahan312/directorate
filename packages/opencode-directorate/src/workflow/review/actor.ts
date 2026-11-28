@@ -12,6 +12,7 @@ import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import {
   fileLogic,
+  freshLogic,
   overdueAt,
   probeLogic,
   reconcileLogic,
@@ -30,14 +31,22 @@ const LINGER = Duration.toMillis(Duration.seconds(60));
 /** How long it stays while subagent calls it made are still open, so a late child is stopped rather than adopted. */
 const LINGER_LAUNCHING = Duration.toMillis(Duration.minutes(10));
 
-/** What a review's unattended work owes: the deadline filing, settling runs, and a probe for a stalled Liaison. */
+/** How often an open review looks for unattended work it owes: runs to settle, or a stalled Liaison to wake. */
+export const WATCH = Duration.toMillis(Duration.seconds(30));
+
+/**
+ * What a review's unattended work owes: a look at the store for an out-of-band change, the deadline filing, settling
+ * runs, and a probe for a stalled Liaison.
+ */
 const DueSchema = Schema.Struct({
+  fresh: Schema.Boolean,
   overdue: Schema.Boolean,
   reconcile: Schema.Boolean,
   vigil: Schema.Boolean,
 });
 
 const NOTHING_DUE = DueSchema.make({
+  fresh: false,
   overdue: false,
   reconcile: false,
   vigil: false,
@@ -117,6 +126,7 @@ export const reviewMachine = setupEffect({
   },
   actors: {
     file: fileLogic,
+    fresh: freshLogic,
     probe: probeLogic,
     reconcile: reconcileLogic,
     restore: restoreLogic,
@@ -131,6 +141,7 @@ export const reviewMachine = setupEffect({
       Math.max(0, deadlineOf(context.seal) - context.at),
     untilOverdue: ({ context }) =>
       Math.max(0, deadlineOf(context.seal) + GRACE_MS - context.at),
+    watch: () => WATCH,
   },
   schemas: {
     actions: {
@@ -271,6 +282,34 @@ export const reviewMachine = setupEffect({
             },
           },
         },
+        // Its own watch: every 30 seconds, runs ended while no event said so are settled from the host's records, and a
+        // review sealed before this activation loaded is checked for a stalled Liaison (once `work` is idle).
+        watch: {
+          initial: "armed",
+          states: {
+            armed: {
+              after: {
+                watch: ({ context }) => ({
+                  context: {
+                    ...context,
+                    due: {
+                      ...context.due,
+                      fresh: true,
+                      reconcile:
+                        context.due.reconcile ||
+                        outstandingDispatches(context.seal).length > 0,
+                      vigil:
+                        context.due.vigil ||
+                        recoverable(context.seal, context.loadedAt),
+                    },
+                  },
+                  reenter: true,
+                  target: "armed",
+                }),
+              },
+            },
+          },
+        },
         // The budget's clock: each boundary is a timer from the last read; a moved deadline classifies it again.
         window: {
           initial: "classify",
@@ -333,9 +372,31 @@ export const reviewMachine = setupEffect({
               },
               tags: ["busy"],
             },
+            freshening: {
+              invoke: {
+                input: ({ context }) => ({
+                  id: context.id,
+                  version: context.version,
+                }),
+                onDone: ({ event }) => ({
+                  target: event.output ? "restoring" : "idle",
+                }),
+                onError: { target: "idle" },
+                src: "fresh",
+              },
+              tags: ["busy"],
+            },
             idle: {
               always: ({ actions, context, self }, enq) => {
                 const { due } = context;
+
+                // An external repair is adopted before any unattended work acts on the seal it read.
+                if (due.fresh) {
+                  return {
+                    context: { ...context, due: { ...due, fresh: false } },
+                    target: "freshening",
+                  };
+                }
 
                 if (due.overdue) {
                   return {
@@ -387,6 +448,7 @@ export const reviewMachine = setupEffect({
                       accepted: event.requestId,
                       checking: event.requestId,
                       due: {
+                        fresh: context.due.fresh,
                         overdue: context.due.overdue || overdue,
                         reconcile:
                           context.due.reconcile ||

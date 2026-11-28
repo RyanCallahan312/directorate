@@ -1,18 +1,12 @@
-// Dispatch's host-event side: the one ordered session-event consumer, and what OpenCode's session records say about the
-// runs a review dispatched.
+// Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
+// session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import {
-  DateTime,
-  Effect,
-  Match,
-  Option,
-  Schedule,
-  Schema,
-  Stream,
-} from "effect";
+import { DateTime, Effect, Match, Option, Schema } from "effect";
+import type { Stream } from "effect";
 
 import { ignore, orWarn, recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
+import type { HostEvent } from "../../platform/platform.ts";
 import {
   activity,
   Host,
@@ -127,7 +121,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
   }
 );
 
-/** The host's session events the consumer reads: every one a review's runs or the ship loop act on. */
+/** The host's session events the tap reads: every one a review's runs or the ship loop act on. */
 export const SessionEventTypeSchema = Schema.Literals([
   "session.created",
   "session.deleted",
@@ -141,11 +135,20 @@ export const SessionEventTypeSchema = Schema.Literals([
   "session.execution.interrupted",
 ]);
 
-const subscribe = (host: Plugin.Context) =>
+/** The host's stream of the session events the Station's tap reads. */
+export const subscribeSessionEvents = (host: Plugin.Context) =>
   host.event.subscribe({ types: SessionEventTypeSchema.literals });
 
-/** One of the session events the consumer reads, in the order the host emits them. */
-export type SessionEvent = Stream.Success<ReturnType<typeof subscribe>>;
+/** One of the session events the tap reads, in the order the host emits them. */
+export type SessionEvent = Stream.Success<
+  ReturnType<typeof subscribeSessionEvents>
+>;
+
+const isSessionEventType = Schema.is(SessionEventTypeSchema);
+
+/** Whether one of the host's events is a session event the review and the ship loop act on. */
+export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
+  isSessionEventType(event.type);
 
 // Running: a child's session is created by the subagent tool before it runs; link it to its launch now, so every later
 // event for it finds the review.
@@ -301,24 +304,3 @@ const forRuns = Match.type<SessionEvent>().pipe(
  */
 export const applySessionEvent = (event: SessionEvent) =>
   forRuns(event).pipe(recover("session event failed"));
-
-/**
- * The one session-event consumer, in event order: each event is applied before the next is read. `before` hears each
- * event first (the ship loop's share), then the review's runs take theirs.
- */
-export const consumeSessionEvents = Effect.fnUntraced(
-  function* consumeSessionEvents(
-    before: (event: SessionEvent) => Effect.Effect<void>
-  ) {
-    const host = yield* Host;
-
-    yield* Stream.suspend(() => subscribe(host)).pipe(
-      Stream.runForEach((event) =>
-        before(event).pipe(Effect.andThen(applySessionEvent(event)))
-      ),
-      recover("event subscription failed"),
-      Effect.repeat(Schedule.spaced("5 seconds")),
-      Effect.forkScoped
-    );
-  }
-);

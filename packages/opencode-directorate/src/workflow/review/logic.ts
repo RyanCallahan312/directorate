@@ -74,8 +74,8 @@ export type DoorJob = Effect.Effect<Transacted>;
 
 /**
  * What a Review actor's effects reach outside its context: the door jobs callers left by request id (and the latch a
- * cancel trips in one), the answer to a sweep's CHECK, when this activation loaded, its unattended filer (armed by the watchdog), the subagent calls still
- * open, and the memo entries freed when a review files.
+ * cancel trips in one), the answer to a CHECK, when this activation loaded, its unattended filer, the subagent calls
+ * still open, and the memo entries freed when a review files.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
@@ -169,6 +169,21 @@ export const transactLogic = createEffectLogic({
         : yield* adopted(input.id, "cancelled");
     }),
   schemas: { input: RequestInputSchema },
+});
+
+/** `freshening`: whether the stored seal was written since the actor read it (a repair, another process). */
+export const freshLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Records.use((store) => store.modifiedAt(input.id)).pipe(
+      Effect.map((version) => version !== input.version),
+      Effect.orElseSucceed(() => false)
+    ),
+  schemas: {
+    input: Schema.Struct({
+      id: SealIdSchema,
+      version: Schema.UndefinedOr(Schema.Finite),
+    }),
+  },
 });
 
 /** `restoring`: the seal as stored now, after an out-of-band change to it. */
@@ -424,7 +439,7 @@ export const wakeLogic = createEffectLogic({
 export const overdueAt = (seal: Seal, at: number) =>
   at >= DateTime.toEpochMillis(seal.deadline) + GRACE_MS;
 
-/** Tells the caller of a review the watchdog woke that its Liaison filed the Directive, if the caller is still here. */
+/** Tells the caller of a review its actor woke that its Liaison filed the Directive, if the caller is still here. */
 export const notifyRecoveredReview = Effect.fnUntraced(
   function* notifyRecoveredReview(seal: Seal, md: string) {
     const host = yield* Host;

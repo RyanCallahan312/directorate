@@ -1,23 +1,18 @@
 // The session prefix, as one hook per request kind: the Liaison's frozen settings line, then the lockdown notice and
 // tool stripping. One hook, so both read one active seal and the prefix is built in one pass, in this order.
-import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Effect } from "effect";
 
 import { lockdown, withholdHarness } from "../../feature/agents/agents.ts";
+import { settingsLines } from "../../feature/settings/settings.ts";
 import { adapter, Host } from "../../platform/platform.ts";
 import type { ToolCatalog } from "../../platform/platform.ts";
-import type { Seal } from "../../seal/record.ts";
 import { Sessions } from "../../seal/seal.ts";
 
-/** `settingsLine` pushes the Liaison's `[directorate settings]` line for its active seal, if any. */
-export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix(
-  settingsLine: (
-    event: SessionContext,
-    seal: Seal | undefined
-  ) => Effect.Effect<void>
-) {
+/** The session prefix hooks: the Liaison's `[directorate settings]` line for its active seal, then the lockdown. */
+export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const host = yield* Host;
   const sessions = yield* Sessions;
+  const settingsLine = (yield* settingsLines()).push;
   const { hook } = yield* adapter<ToolCatalog>();
 
   // Session prefix & lockdown: keep event.system and event.tools invariant across normal and drain so KV-cache prefixes

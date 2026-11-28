@@ -18,6 +18,7 @@ import {
   Option,
   Path,
   Schema,
+  Stream,
 } from "effect";
 
 import { Actor, Compliance, Seat } from "../../feature/agents/agent.ts";
@@ -29,7 +30,7 @@ import type { registerReport } from "../../feature/report/report.ts";
 import { resolve } from "../../feature/settings/file.ts";
 import { SettingsStore } from "../../feature/settings/settings.ts";
 import { ignore } from "../../platform/error.ts";
-import { SessionIdSchema } from "../../platform/host-id.ts";
+import { asSessionId, SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   bindingClaim,
@@ -308,6 +309,19 @@ const intents = Effect.gen(function* intents() {
     paths.join(dir, `${encodeURIComponent(session)}.json`);
 
   return {
+    /** The sessions an intent is left for, as their intent files name them; an unreadable directory has none. */
+    all: fs.readDirectory(dir).pipe(
+      Effect.map((names) =>
+        names.flatMap((name) =>
+          name.endsWith(".json")
+            ? Option.toArray(
+                asSessionId(decodeURIComponent(name.slice(0, -".json".length)))
+              )
+            : []
+        )
+      ),
+      Effect.orElseSucceed(() => [])
+    ),
     /** Removes the session's intent, if any. */
     clear: (session: SessionId) =>
       fs
@@ -1089,6 +1103,7 @@ export const bindings = Effect.fnUntraced(function* bindings(
 ) {
   const mailroom = yield* Mailroom;
   const starts = yield* mailroom.channel<string, Error>();
+  const pending = yield* intents;
 
   const desk = BindingDesk.of(
     deskOf(
@@ -1112,7 +1127,21 @@ export const bindings = Effect.fnUntraced(function* bindings(
     })
     .pipe(Effect.provideService(BindingDesk, desk));
 
+  /** Brings the session's Binding up and waits until it has repaired what its intent left, if anything. */
+  const recovered = (session: SessionId) =>
+    office.observe(session).pipe(
+      Stream.takeUntil((snapshot) => !snapshot.hasTag("busy")),
+      Stream.runDrain,
+      ignore(`could not repair the pending binding of ${session}`, "Warn")
+    );
+
   return {
+    /** Repairs every pending-binding intent a crash left, one session at a time. */
+    recover: pending.all.pipe(
+      Effect.flatMap((sessions) =>
+        Effect.forEach(sessions, recovered, { discard: true })
+      )
+    ),
     start: (actor: Actor, request: SealInput) =>
       office.ask(starts, actor.session, (requestId) => ({
         actor,

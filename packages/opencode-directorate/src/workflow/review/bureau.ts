@@ -1,8 +1,9 @@
 // The Review bureau: the live Sessions and ActiveSeal, backed by one Review actor per seal behind the activation's
 // Mailroom. Every write to a review is a command to its actor, which runs the caller's transition in `transacting`, under
 // the seal's lock, and commits before it answers; the session bindings, markers, and host records are the same as the
-// lock-based door's. ReviewBureau is the rest of the bureau's surface: arming the unattended filer, a sweep's look at a
-// review, and adopting one at boot.
+// lock-based door's. ReviewBureau is the rest of the bureau's surface: arming the unattended filer, a review's owed
+// unattended work on demand, and what the Station does with this Location's reviews: adopting them at boot and
+// reconciling them after a gap in the host's events.
 import { createEffectActor } from "@xstate/effect";
 import {
   Clock,
@@ -20,8 +21,9 @@ import {
 } from "effect";
 import type { Scope } from "effect";
 
+import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
-import { Mailroom, reviewClaim } from "../../platform/platform.ts";
+import { Git, Host, Mailroom, reviewClaim } from "../../platform/platform.ts";
 import type { MailroomError, RequestId } from "../../platform/platform.ts";
 import { ActiveSeal, Records, SealUnavailable } from "../../records/records.ts";
 import { isRecoveryWake } from "../../seal/door.ts";
@@ -41,7 +43,7 @@ import { budget, PhaseSchema } from "./window.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
 
-/** Files a review without its Liaison: the watchdog hands the report slice's filer to the bureau. */
+/** Files a review without its Liaison: the composition root hands the report slice's filer to the bureau. */
 type AutoReport = (
   sealId: SealId,
   reason: string,
@@ -61,10 +63,26 @@ const make = Effect.gen(function* make() {
   const base = yield* sessionsBase;
   const { store } = base;
   const mailroom = yield* Mailroom;
+  const host = yield* Host;
+  const git = yield* Git;
 
-  /** When this activation loaded: only reviews sealed before it may be woken. The watchdog sets it as it starts. */
+  // Outside a repository there is none to match; any other git failure leaves this Location with its own reviews only.
+  const myRepo = yield* Effect.cached(
+    Effect.suspend(() =>
+      git
+        .rootOption(host.location.directory)
+        .pipe(
+          Effect.map(Option.getOrUndefined),
+          orWarn(
+            `cannot find the repository of ${host.location.directory}; this instance recovers only its own reviews`
+          )
+        )
+    )
+  );
+
+  /** When this activation loaded: only reviews sealed before it may be woken. `arm` sets it as the plugin registers. */
   let loadedAt = yield* Clock.currentTimeMillis;
-  /** The report slice's unattended filer, once the watchdog hands it over. */
+  /** The report slice's unattended filer, once `arm` hands it over. */
   const filer = yield* Ref.make(Option.none<AutoReport>());
   /** Door jobs left for a review actor, by request id, until its `transacting` takes them. */
   const jobs = new Map<RequestId, DoorJob>();
@@ -512,15 +530,68 @@ const make = Effect.gen(function* make() {
 
   yield* Deferred.succeed(ready, sessions);
 
+  /**
+   * This Location's open reviews: a review bound to one of its sessions, one sealed here (after a reload no session is
+   * bound yet, wherever its repository is), and any review of its repository. Other instances' records are read quietly.
+   */
+  const home = Effect.gen(function* home() {
+    const bound = yield* base.boundSeals;
+    const repo = yield* myRepo;
+
+    return yield* store.openSeals(
+      (seal) =>
+        bound.has(seal.id) ||
+        seal.host === host.location.directory ||
+        (repo !== undefined && seal.repo === repo)
+    );
+  });
+
+  /** Brings a review's actor up without a command. */
+  const adopt = (sealId: SealId) =>
+    office
+      .observe(sealId)
+      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
+
+  /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
+  const reconcile = (sealId: SealId) =>
+    office.tell(sealId, { type: "RECONCILE" as const });
+
   return {
-    adopt: (sealId: SealId) =>
-      office
-        .observe(sealId)
-        .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt")),
-    arm: (at: number, autoReport: AutoReport) =>
-      Effect.sync(() => {
+    adopt,
+    /** Hands the bureau when this activation loaded and the report slice's unattended filer, with the caller's services. */
+    arm: <R>(
+      at: number,
+      autoReport: (
+        sealId: SealId,
+        reason: string,
+        abandonedBy?: SessionId
+      ) => Effect.Effect<void, unknown, R>
+    ) =>
+      Effect.gen(function* arm() {
+        const services = yield* Effect.context<R>();
+
         loadedAt = at;
-      }).pipe(Effect.andThen(Ref.set(filer, Option.some(autoReport)))),
+        yield* Ref.set(
+          filer,
+          Option.some<AutoReport>((sealId, reason, abandonedBy) =>
+            autoReport(sealId, reason, abandonedBy).pipe(
+              Effect.provideContext(services)
+            )
+          )
+        );
+      }),
+    /** The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on. */
+    boot: home.pipe(
+      Effect.flatMap((seals) =>
+        Effect.forEach(
+          seals,
+          (seal) =>
+            adopt(seal.id).pipe(recover(`could not adopt review ${seal.id}`)),
+          { discard: true }
+        )
+      ),
+      Effect.withSpan("Review.boot")
+    ),
     check: (sealId: SealId) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((at) =>
@@ -532,9 +603,24 @@ const make = Effect.gen(function* make() {
         ),
         Effect.withSpan("Review.check")
       ),
-    /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
-    reconcile: (sealId: SealId) =>
-      office.tell(sealId, { type: "RECONCILE" as const }),
+    /**
+     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
+     * open review settles its runs from the host's records.
+     */
+    gap: Effect.gen(function* gap() {
+      const live = yield* office.keys;
+      const ids = new Set([...live, ...(yield* home).map((seal) => seal.id)]);
+
+      yield* Effect.forEach(
+        ids,
+        (sealId) =>
+          reconcile(sealId).pipe(
+            recover(`could not reconcile review ${sealId}`)
+          ),
+        { discard: true }
+      );
+    }).pipe(Effect.withSpan("Review.gap")),
+    reconcile,
     sessions,
   };
 });
@@ -542,8 +628,9 @@ const make = Effect.gen(function* make() {
 /**
  * The bureau's surface beyond the Sessions port: `arm` hands it when this activation loaded and the report slice's
  * unattended filer, `check` runs a review's owed unattended work (the deadline filing, settling runs, a recovery wake)
- * and resolves once it is done, `adopt` brings a review's actor up without a command, and `reconcile` marks a gap in its
- * events (it settles runs from the host's record once idle). `sessions` is the live port.
+ * and resolves once it is done, `adopt` brings a review's actor up without a command, `reconcile` marks a gap in its
+ * events (it settles runs from the host's record once idle), and `boot` and `gap` do both for every home review.
+ * `sessions` is the live port.
  */
 export class ReviewBureau extends Context.Service<
   ReviewBureau,

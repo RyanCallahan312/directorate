@@ -1,6 +1,6 @@
 // Filing the Directive: directorate_report through its protocol gates, and automatic reporting for abandoned or expired
 // reviews. Either way the report is rendered and saved once, and the seal is reported from then on.
-import { Clock, DateTime, Effect, Result, Schema } from "effect";
+import { Clock, DateTime, Effect, Function, Result, Schema } from "effect";
 
 import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
@@ -330,16 +330,15 @@ export const epilogue = (wires: EpilogueWires) =>
   });
 
 /**
- * Directive filing for this plugin instance. `filed` hears of every seal reported here; `recovered` tells the caller of a
- * review the watchdog woke that the Liaison filed it.
+ * Directive filing for this plugin instance. `recovered` tells the caller of a review the review woke that the Liaison
+ * filed it.
  */
 export const registerReport = Effect.fnUntraced(function* registerReport(
-  filed: (sealId: SealId) => void,
   recovered: (seal: Seal, md: string) => Effect.Effect<void, never, Host>
 ) {
   const store = yield* Records;
   const sessions = yield* Sessions;
-  const filedHere = epilogue({ filed, recovered });
+  const filedHere = epilogue({ filed: Function.constVoid, recovered });
 
   /** The epilogue, through this instance's Sessions. */
   const after = (seal: Seal, md: string, filing: FilingKind) =>

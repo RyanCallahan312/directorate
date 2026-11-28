@@ -24,7 +24,6 @@ import {
 } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { registerDispatch } from "../src/feature/dispatch/dispatch.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -34,6 +33,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { sealLayer, Sessions } from "../src/seal/seal.ts";
 import { createSeal } from "../src/workflow/review/lifecycle.ts";
+import { dispatchConsumer } from "./dispatch-property-support.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -318,7 +318,7 @@ const withDispatch = <A, E>(
       return yield* Effect.gen(function* registered() {
         const sessions = yield* Sessions;
         yield* sessions.bind(LEAD, seal.id);
-        yield* registerDispatch(() => Effect.void);
+        yield* dispatchConsumer;
 
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(

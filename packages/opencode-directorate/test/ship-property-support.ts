@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { Agent } from "@opencode/plugin/effect";
 import type { Skill } from "@opencode/plugin/effect";
@@ -47,6 +48,7 @@ import type { Types } from "effect";
 import { TestClock } from "effect/testing";
 
 import directorate from "../src/index.ts";
+import { inspection } from "../src/platform/mailroom.ts";
 import { isolatedEnv } from "./env.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
@@ -334,14 +336,10 @@ const store = (host: Host, key: string, value: Schema.Json) =>
     return Effect.void;
   });
 
-/**
- * One plugin instance on `host`. It runs on the caller's clock and logger, so its background fibers do too; `napped`
- * runs each time its sweep goes back to sleep.
- */
+/** One plugin instance on `host`. It runs on the caller's clock and logger, so its background fibers do too. */
 const instance = Effect.fnUntraced(function* instance(
   host: Host,
   state: string,
-  napped: Effect.Effect<void>,
   waits: Queue.Queue<string>,
   drive: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
 ) {
@@ -619,27 +617,9 @@ const instance = Effect.fnUntraced(function* instance(
     )
   );
 
-  // Each sweep ends by sleeping until the next one, so that sleep tells when a sweep has finished.
-  const watched: Clock.Clock = {
-    currentTimeMillis: clock.currentTimeMillis,
-    currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-    currentTimeNanos: clock.currentTimeNanos,
-    currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-    monotonicTimeNanos: clock.monotonicTimeNanos,
-    monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-    sleep: (duration) =>
-      (Duration.toMillis(duration) === 30_000 ? napped : Effect.void).pipe(
-        Effect.andThen(clock.sleep(duration))
-      ),
-  };
-
   yield* directorate
     .effect(hostContext)
-    .pipe(
-      Effect.provideService(Scope.Scope, scope),
-      Effect.provide(config),
-      Effect.provideService(Clock.Clock, watched)
-    );
+    .pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(config));
 
   const command = (sessionID: string, text: string) =>
     Effect.suspend(() => {
@@ -702,20 +682,34 @@ const instance = Effect.fnUntraced(function* instance(
 
 export type Instance = Effect.Success<ReturnType<typeof instance>>;
 
+/** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
+const quiet = () =>
+  [...inspection().settled.values()].every((probe) => probe());
+
+/** Waits until every activation is quiet, twice in a row a macrotask apart (an effect just woken runs in between). */
+const quiesced: Effect.Effect<void> = Effect.gen(function* quiesced() {
+  for (;;) {
+    const before = quiet();
+    yield* Effect.promise(() => delay(1));
+
+    if (before && quiet()) {
+      return;
+    }
+  }
+});
+
 /**
- * The plugin on `host`, reloadable. `load` closes the instance before it and returns once the new one's sweep sleeps;
- * `sweep` moves the clock to the next sweep and returns once it has finished.
+ * The plugin on `host`, reloadable. `load` closes the instance before it and returns once the new one has booted and
+ * settled; `sweep` moves the clock thirty seconds on (each live ship's own watch fires) and returns once every
+ * activation has settled again.
  */
 export const plugins = Effect.fnUntraced(function* plugins(
   host: Host,
   state: string
 ) {
   let current: Instance | undefined;
-  let nap = yield* Deferred.make<true>();
   /** Each `wait` on a session that is executing, which only the caller's timeout ends. */
   const waits = yield* Queue.unbounded<string>();
-
-  const napped = Effect.suspend(() => Deferred.succeed(nap, true));
 
   /** Runs `effect`, moving the clock past the wait's timeout whenever the plugin waits on an executing session. */
   const drive = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -736,13 +730,8 @@ export const plugins = Effect.fnUntraced(function* plugins(
       }
     });
 
-  const untilNap = Effect.fnUntraced(function* untilNap(
-    start: Effect.Effect<void>
-  ) {
-    const next = yield* Deferred.make<true>();
-    nap = next;
-    yield* drive(start.pipe(Effect.andThen(Deferred.await(next))));
-  });
+  const untilSettled = (start: Effect.Effect<void>) =>
+    drive(start.pipe(Effect.andThen(quiesced)));
 
   /** The current instance. */
   const live = Effect.suspend(() =>
@@ -765,7 +754,7 @@ export const plugins = Effect.fnUntraced(function* plugins(
       return closing;
     }),
     live,
-    load: untilNap(
+    load: untilSettled(
       Effect.gen(function* load() {
         const closing = current;
         current = undefined;
@@ -776,12 +765,12 @@ export const plugins = Effect.fnUntraced(function* plugins(
 
         host.crashed = false;
         host.ackPending = false;
-        current = yield* instance(host, state, napped, waits, drive);
+        current = yield* instance(host, state, waits, drive);
       })
     ),
-    sweep: untilNap(TestClock.adjust("30 seconds")),
-    /** Releases a caller waiting for a sweep that a reload cut short. */
-    wake: napped,
+    sweep: untilSettled(TestClock.adjust("30 seconds")),
+    /** Nothing waits on a sweep a reload cut short: settling never depends on one instance. */
+    wake: Effect.void,
   };
 });
 

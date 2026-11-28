@@ -21,6 +21,7 @@ import { recover } from "../../platform/error.ts";
 import { MessageIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
+  adapter,
   HOOK_DEADLINE,
   Host,
   isShutdown,
@@ -307,18 +308,47 @@ export const registerShip = Effect.fn("Ship.register")(
       return found;
     });
 
-    /** Each of this location's running ships reconciles from the host's record now, for the callbacks it missed. */
-    const recoverShips = Effect.gen(function* recoverShips() {
-      for (const sessionID of yield* runningShips) {
-        yield* office
-          .ask(replies.events, sessionID, (requestId) => ({
-            failed: undefined,
-            requestId,
-            type: "RECONCILE" as const,
-          }))
-          .pipe(recover(`could not recover ship in ${sessionID}`));
-      }
-    });
+    /** The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. */
+    const adopt = runningShips.pipe(
+      Effect.flatMap((found) =>
+        Effect.forEach(
+          found,
+          (sessionID) =>
+            office
+              .observe(sessionID)
+              .pipe(
+                Stream.take(1),
+                Stream.runDrain,
+                recover(`could not adopt ship in ${sessionID}`)
+              ),
+          { discard: true }
+        )
+      ),
+      recover("could not adopt this location's ships")
+    );
+
+    /**
+     * The Station's gap: the host's event stream restarted with no replay, so each ship live here and each of this
+     * location's running ships reconciles from the host's record once it can, for the callbacks it missed.
+     */
+    const gap = Effect.gen(function* gap() {
+      const ids = new Set([...(yield* office.keys), ...(yield* runningShips)]);
+
+      yield* Effect.forEach(
+        ids,
+        (sessionID) =>
+          office
+            .tell(sessionID, {
+              failed: undefined,
+              requestId: RequestIdSchema.make(
+                `${mailroom.epoch}:gap:${sessionID}`
+              ),
+              type: "RECONCILE" as const,
+            })
+            .pipe(recover(`could not reconcile ship in ${sessionID}`)),
+        { discard: true }
+      );
+    }).pipe(recover("could not reconcile this location's ships"));
 
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
@@ -417,37 +447,30 @@ export const registerShip = Effect.fn("Ship.register")(
       })
     );
 
-    yield* host.session.hook("experimental.idle", idle);
-    yield* host.session.hook("context", renderPlan);
+    const { hook } = yield* adapter<never>();
 
-    // This location's running ships get their actors now, so each one's watch keeps reconciling it.
-    yield* runningShips.pipe(
-      Effect.flatMap((found) =>
-        Effect.forEach(
-          found,
-          (sessionID) =>
-            office
-              .observe(sessionID)
-              .pipe(
-                Stream.take(1),
-                Stream.runDrain,
-                recover(`could not adopt ship in ${sessionID}`)
-              ),
-          { discard: true }
-        )
-      ),
-      recover("could not adopt this location's ships"),
-      Effect.forkScoped
+    yield* host.session.hook(
+      "experimental.idle",
+      hook("shipIdle", function* onIdle(event: SessionIdle) {
+        yield* idle(event);
+      })
+    );
+    yield* host.session.hook(
+      "context",
+      hook("shipContext", function* onContext(event: SessionContext) {
+        yield* renderPlan(event);
+      })
     );
 
     return {
+      adopt,
       command: {
         description:
           "Review, fix, and re-check until the Directive is clean [request, --scope branch|local|repository] | status | pause | resume | stop | forget <pending-id>",
         execute,
         name: "directorate-ship",
       } satisfies CommandDefinition,
-      recoverShips,
+      gap,
       sealed,
       sessionEvent,
     };

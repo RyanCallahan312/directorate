@@ -27,7 +27,10 @@ const RECHECK_FIXED = [
 
 type SealServices = Effect.Services<ReturnType<typeof refreshSeal>>;
 
-/** directorate_seal and directorate_refresh. `sealed` hands each new seal to the ship loop, which may own it. */
+/**
+ * directorate_seal and directorate_refresh, and `recover`, which repairs the pending-binding intents a crash left (the
+ * Station's boot scan runs it). `sealed` hands each new seal to the ship loop, which may own it.
+ */
 export const reviewTools = Effect.fnUntraced(function* reviewTools(
   autoReport: AutoReporter,
   sealed: Sealed
@@ -37,7 +40,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   /** One change at a time per session, so two starts can't both find no active seal and each seal one. */
   const binding = yield* bindings(autoReport, sealed);
 
-  return (tool: DefineTool<SealServices>) => {
+  const tools = (tool: DefineTool<SealServices>) => {
     // Sealed: one review per session, started fresh, resumed from another session, or restarted by abandoning.
     tool({
       description:
@@ -114,4 +117,6 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
       name: "directorate_refresh",
     });
   };
+
+  return { recover: binding.recover, tools };
 });

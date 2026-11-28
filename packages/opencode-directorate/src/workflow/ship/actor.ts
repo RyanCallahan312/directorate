@@ -125,11 +125,8 @@ const Ship = Schema.toType(ShipState);
 const MessageID = Schema.toType(MessageIdSchema);
 const SessionID = Schema.toType(SessionIdSchema);
 
-/**
- * How often a running ship reconciles unasked. Not the review watchdog's 30 seconds: while that sweep still runs, the
- * two never fire together.
- */
-export const WATCH_MS = 31_000;
+/** How often a running ship reconciles unasked, for the callbacks it may have missed. */
+export const WATCH_MS = 30_000;
 
 const RunSchema = Schema.Struct({
   boot: Schema.String,

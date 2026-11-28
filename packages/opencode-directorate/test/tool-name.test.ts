@@ -12,7 +12,7 @@ import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
-import { ConfigProvider, Effect, Function, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { ledgerTools } from "../src/feature/ledger/ledger.ts";
@@ -133,12 +133,9 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     Effect.gen(function* registerEvery() {
       const { tools } = yield* adapter<Services>();
 
-      const report = yield* registerReport(
-        Function.constVoid,
-        () => Effect.void
-      );
+      const report = yield* registerReport(() => Effect.void);
 
-      const sealTools = yield* reviewTools(
+      const { tools: sealTools } = yield* reviewTools(
         report.autoReport,
         () => Effect.void
       );

@@ -511,6 +511,27 @@ const make = Effect.gen(function* make() {
     return opts.limit ? out.slice(0, opts.limit) : out;
   });
 
+  /**
+   * The open seals in the store `keep` accepts, newest first, read without a word: a missing, damaged, or unreadable seal
+   * is skipped quietly (a scan of the whole store meets other instances' records, which are not its to report).
+   */
+  const openSeals = Effect.fn("Records.openSeals")(function* openSeals(
+    keep: (seal: Seal) => boolean
+  ) {
+    const seals = yield* Effect.forEach(
+      yield* ids,
+      (id) => load(id).pipe(Effect.option),
+      { concurrency: IO_CONCURRENCY }
+    );
+
+    return seals.flatMap((found) =>
+      Option.match(found, {
+        onNone: () => [],
+        onSome: (seal) => (!seal.reportedAt && keep(seal) ? [seal] : []),
+      })
+    );
+  });
+
   /** Seals in the store except the `skip` ids, newest first, without reading the skipped ones. */
   const listWithout = Effect.fn("Records.listWithout")(function* listWithout(
     skip: ReadonlySet<SealId>
@@ -655,6 +676,7 @@ const make = Effect.gen(function* make() {
     loadLedger,
     modifiedAt,
     open,
+    openSeals,
     publish,
     readDiff,
     readReport,
