@@ -1,5 +1,9 @@
 // Directorate sessions: which seal each OpenCode session works on, the host operations on those sessions, and the door
 // every write to a review (its seal and its ledger) goes through.
+//
+// `Sessions` is a port. `Sessions.layer` is today's implementation, the lock-based door over Records; the live Review
+// actor provides the same shape later. Members added for that swap (`observe`, the launch origins, `memo`, `quiesced`,
+// `claimed`) state a contract both implementations keep: `test/sessions-port.ts` checks it against either.
 import {
   Context,
   Effect,
@@ -8,7 +12,9 @@ import {
   Option,
   Predicate,
   Ref,
+  Schedule,
   Schema,
+  Stream,
 } from "effect";
 
 import {
@@ -20,10 +26,12 @@ import type { Actor } from "../feature/agents/agent.ts";
 import { outstandingDispatches } from "../feature/dispatch/lifecycle.ts";
 import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
-import type { SessionId } from "../platform/host-id.ts";
+import { SessionIdSchema } from "../platform/host-id.ts";
+import type { CallId, SessionId } from "../platform/host-id.ts";
 import { Host, keyedLock, ToolCatalog } from "../platform/platform.ts";
-import { ActiveSeal, Records } from "../records/records.ts";
-import { budget } from "../workflow/review/window.ts";
+import type { MailroomError } from "../platform/platform.ts";
+import { ActiveSeal, Records, SealUnavailable } from "../records/records.ts";
+import { budget, PhaseSchema } from "../workflow/review/window.ts";
 import {
   admit,
   AdmissionFactsSchema,
@@ -34,10 +42,22 @@ import {
 } from "./door.ts";
 import type { Quiet, Revision, ToolCall, Writer } from "./door.ts";
 import { Seal } from "./record.ts";
-import { sealIdIn } from "./seal-id.ts";
+import { SealIdSchema, sealIdIn } from "./seal-id.ts";
 import type { SealId } from "./seal-id.ts";
 
 const SEAL_ENTRY = "directorate-seal";
+
+/** The seal and Liaison session a subagent call was launched for. */
+export const LaunchSchema = Schema.Struct({
+  parent: SessionIdSchema,
+  seal: SealIdSchema,
+});
+
+/** What `observe` sees: a committed seal, and its budget phase when it was seen. */
+export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
+
+/** How often the lock-based door looks at a seal it observes. */
+const OBSERVE_EVERY = "1 second";
 
 const participant = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||
@@ -54,6 +74,19 @@ const make = Effect.gen(function* make() {
   const bindings = yield* Ref.make(HashMap.empty<SessionId, SealId>());
   /** Per session: writing, comparing, and removing its `directorate-seal` entry happen one at a time. */
   const markers = yield* keyedLock;
+
+  /**
+   * Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. A report can
+   * close the seal before the launch links to its child session; the late child is stopped, not left running unowned.
+   */
+  const launches = yield* Ref.make(
+    HashMap.empty<CallId, typeof LaunchSchema.Type>()
+  );
+
+  /** Seal id -> how many of this instance's fibers hold its lock in the door now. */
+  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
+  /** Each memo table's way to free a reported seal's entry. */
+  const memos = new Set<(sealId: SealId) => void>();
 
   const boundTo = (sessionID: SessionId) =>
     Ref.get(bindings).pipe(
@@ -231,12 +264,37 @@ const make = Effect.gen(function* make() {
       ? sealFor(writer.actor.session, sealId)
       : store.load(sealId);
 
-  /** What the door itself may fail with, besides the transition's own failures. */
+  /**
+   * What the door itself may fail with, besides the transition's own failures. The actor-backed door fails with the
+   * Mailroom's errors too (a command that timed out, a writer that stopped, a reload); this one never does.
+   */
   type DoorError =
     | Effect.Error<ReturnType<typeof store.withLock<never, never, never>>>
     | Effect.Error<ReturnType<typeof loaded>>
     | Effect.Error<ReturnType<typeof admitted>>
-    | Effect.Error<ReturnType<typeof persist>>;
+    | Effect.Error<ReturnType<typeof persist>>
+    | MailroomError;
+
+  /** Counts the fiber in the door for `sealId` while `body` runs: `claimed` lists the seal meanwhile. */
+  const inDoor = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Ref.update(writing, (m) =>
+        HashMap.set(
+          m,
+          sealId,
+          Option.getOrElse(HashMap.get(m, sealId), () => 0) + 1
+        )
+      ),
+      () => body,
+      () =>
+        Ref.update(writing, (m) => {
+          const left = Option.getOrElse(HashMap.get(m, sealId), () => 1) - 1;
+
+          return left > 0
+            ? HashMap.set(m, sealId, left)
+            : HashMap.remove(m, sealId);
+        })
+    );
 
   /** The review a transition reads: the seal as loaded, its ledger when asked for, and a write-ahead save. */
   const reviewOf = (
@@ -292,7 +350,10 @@ const make = Effect.gen(function* make() {
 
     return store.withLock(
       sealId,
-      isRecoveryWake(writer) ? Effect.uninterruptible(body) : body
+      inDoor(
+        sealId,
+        isRecoveryWake(writer) ? Effect.uninterruptible(body) : body
+      )
     );
   }
 
@@ -306,6 +367,162 @@ const make = Effect.gen(function* make() {
       Effect.map(body(seal), (out) => ({ out }))
     );
 
+  // ---------- observing ----------
+
+  /**
+   * The committed seal now, then again after every committed change to it and whenever its budget phase moves on (the
+   * same seal, the new phase), until a reported seal ends the stream. Consecutive elements may repeat a seal; none is
+   * skipped for a change that is committed and read. Interrupting the consumer stops it. A seal that cannot be read
+   * fails it. This implementation looks every second, rereading the seal only when its record was written since (a
+   * stat, then a read); the actor-backed one follows the live review.
+   */
+  const observe = (
+    sealId: SealId
+  ): Stream.Stream<
+    typeof ObservedSchema.Type,
+    Effect.Error<ReturnType<typeof store.load>> | MailroomError
+  > =>
+    Stream.suspend(() => {
+      let seenAt: number | undefined | null = null;
+      let current: Seal | undefined;
+      let shown: typeof ObservedSchema.Type | undefined;
+
+      const look = Effect.gen(function* look() {
+        const at = yield* store.modifiedAt(sealId);
+        const written = at !== seenAt || current === undefined;
+
+        if (written) {
+          current = yield* store.load(sealId);
+          seenAt = at;
+        }
+
+        const seal = current ?? (yield* store.load(sealId));
+        const { phase } = yield* budget(seal.window);
+
+        if (!written && shown && shown.phase === phase) {
+          return Option.none();
+        }
+
+        shown = ObservedSchema.make({ phase, seal });
+
+        return Option.some(shown);
+      });
+
+      return Stream.fromEffectSchedule(
+        look,
+        Schedule.spaced(OBSERVE_EVERY)
+      ).pipe(
+        Stream.filter(Option.isSome),
+        Stream.map((seen) => seen.value),
+        Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
+      );
+    });
+
+  // ---------- launches in flight ----------
+
+  /**
+   * Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. Recording
+   * a call again replaces its origin. A reload forgets every launch in flight.
+   */
+  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
+    Ref.update(launches, HashMap.set(call, { parent, seal }));
+
+  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
+  const launchesBy = (parent: SessionId) =>
+    Ref.get(launches).pipe(
+      Effect.map(
+        (m) =>
+          new Set(
+            [...HashMap.values(m)].flatMap((l) =>
+              l.parent === parent ? [l.seal] : []
+            )
+          )
+      )
+    );
+
+  /** Removes `call`'s origin and returns the seal it was launched for, in one step; none if it was taken or never made. */
+  const takeOrigin = (call: CallId) =>
+    Ref.modify(launches, (m) => [
+      Option.getOrUndefined(HashMap.get(m, call))?.seal,
+      HashMap.remove(m, call),
+    ]);
+
+  /**
+   * Whether `sealId` still has subagent calls open: a reported review lingers while it does, so a child that appears
+   * after the report is stopped rather than adopted.
+   */
+  const lingering = (sealId: SealId) =>
+    Ref.get(launches).pipe(
+      Effect.map((m) => [...HashMap.values(m)].some((l) => l.seal === sealId))
+    );
+
+  // ---------- per-review memo ----------
+
+  /**
+   * A memo table for values that stay fixed while a review is open (the Liaison's frozen settings line). Each table's
+   * `(sealId, load)` runs `load` until it first succeeds for that seal, then answers with that value, `undefined`
+   * included, until the review is reported; a failure is not kept, so the next call loads again. Two loads that race
+   * keep the first to finish. Reporting a seal (`close`) frees its entry in every table. Make tables once, at
+   * registration: each lives as long as this Sessions.
+   */
+  const memo = <A>() =>
+    Effect.sync(() => {
+      const frozen = new Map<SealId, { readonly value: A }>();
+
+      memos.add((sealId) => {
+        frozen.delete(sealId);
+      });
+
+      return <E, R>(sealId: SealId, load: Effect.Effect<A, E, R>) =>
+        Effect.suspend(() => {
+          const kept = frozen.get(sealId);
+
+          return kept
+            ? Effect.succeed(kept.value)
+            : load.pipe(
+                Effect.map((value) => {
+                  const raced = frozen.get(sealId);
+
+                  if (raced) {
+                    return raced.value;
+                  }
+
+                  frozen.set(sealId, { value });
+
+                  return value;
+                })
+              );
+        });
+    });
+
+  // ---------- live writers ----------
+
+  /**
+   * Runs `body` while the review stands still: ActiveSeal's `quiesced`. Here it holds the seal's lock, which finishes
+   * an unfinished pair commit first; failing to take it is SealUnavailable with the lock's own message.
+   */
+  const quiesced = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
+    store.withLock(sealId, Effect.exit(body)).pipe(
+      Effect.mapError(
+        (failure) =>
+          new SealUnavailable({ message: failure.message, seal: sealId })
+      ),
+      Effect.flatten
+    );
+
+  /**
+   * ActiveSeal's `claimed`: whether the seal has a live writer. Here: this instance's door holds its lock now, or a
+   * session is bound to it. Another process's writer still shows only through the seal's lock.
+   */
+  const claimed = (sealId: SealId) =>
+    Effect.all([Ref.get(writing), Ref.get(bindings)]).pipe(
+      Effect.map(
+        ([door, bound]) =>
+          HashMap.has(door, sealId) ||
+          [...HashMap.values(bound)].some((id) => id === sealId)
+      )
+    );
+
   return {
     active,
     /** The session's agent, as the host falls back to when a permission request names none. */
@@ -317,8 +534,16 @@ const make = Effect.gen(function* make() {
       Effect.map((m) => new Set(HashMap.values(m)))
     ),
     boundTo,
-    /** Ends every session's work on a reported seal: running children stop, and its bindings and record go. */
+    claimed,
+    /**
+     * Ends every session's work on a reported seal: running children stop, its bindings and record go, and its memo
+     * entries are freed.
+     */
     close: Effect.fn("Sessions.close")(function* close(seal: Seal) {
+      for (const free of memos) {
+        free(seal.id);
+      }
+
       yield* Effect.forEach(
         outstandingDispatches(seal).flatMap((ch) =>
           ch.session ? [ch.session] : []
@@ -340,6 +565,10 @@ const make = Effect.gen(function* make() {
     /** The host's record of a session, or none if it is gone or was never one. */
     info,
     interrupt,
+    launch,
+    launchesBy,
+    lingering,
+    memo,
     mutate,
     /** Tells the seal's owner session something without starting a turn. */
     notify: (seal: Seal, text: string) =>
@@ -348,10 +577,13 @@ const make = Effect.gen(function* make() {
             .synthetic({ resume: false, sessionID: seal.ownerSession, text })
             .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
         : Effect.void,
+    observe,
+    quiesced,
     read,
     record,
     recordedSeal,
     sealFor,
+    takeOrigin,
     /** A resumed seal's new owner session takes it over from the previous one. */
     takeOver: Effect.fn("Sessions.takeOver")(function* takeOver(
       seal: Seal,
@@ -391,7 +623,12 @@ export class Sessions extends Context.Service<
 export const sealLayer = Layer.effect(
   ActiveSeal,
   Effect.map(Effect.service(Sessions), (sessions) =>
-    ActiveSeal.of({ active: sessions.active, directory: sessions.directory })
+    ActiveSeal.of({
+      active: sessions.active,
+      claimed: sessions.claimed,
+      directory: sessions.directory,
+      quiesced: sessions.quiesced,
+    })
   )
 ).pipe(Layer.provideMerge(Sessions.layer));
 

@@ -109,7 +109,9 @@ test("every door-guarded tool hands the door the name it registered under", asyn
       ActiveSeal,
       ActiveSeal.of({
         active: () => Effect.undefined,
+        claimed: () => Effect.succeed(false),
         directory: () => Effect.undefined,
+        quiesced: (_seal, body) => body,
       })
     )
   ).pipe(

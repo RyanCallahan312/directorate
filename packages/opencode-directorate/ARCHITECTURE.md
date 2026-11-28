@@ -40,7 +40,7 @@ src/
 │   ├── seal.ts             entry: Sessions and the door, its writers, openReview, read tools, capture
 │   ├── record.ts* · seal-id.ts* · target.ts* · region.ts* · coverage.ts*
 │   ├── door.ts*            the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── sessions.ts         session ↔ seal bindings and the door
+│   ├── sessions.ts         the Sessions port (session ↔ seal bindings, the door, observe, launch origins, memo) and its lock-based implementation
 │   └── capture.ts · ends.ts · diff.ts · content.ts · views.ts · tools.ts · repo-path.ts*
 ├── feature/
 │   ├── agents/             agents.ts · agent.ts* · registration.ts · access.ts
@@ -140,7 +140,7 @@ When a lower slice needs something from a higher one, or a feature needs somethi
 
 | What | Declared by | Supplied by | How |
 | --- | --- | --- | --- |
-| `ActiveSeal` (a session's active seal and directory) | `records/` | `seal/` (`sealLayer`, from `Sessions`) | service port |
+| `ActiveSeal` (a session's active seal and directory; `quiesced`, a review held still for a copy; `claimed`, whether a review has a live writer) | `records/` | `seal/` (`sealLayer`, from `Sessions`) | service port |
 | `filed`: forget a reported seal's frozen settings line | `registerReport` (`feature/report`) | `settingsLines().forget` (`feature/settings`) | registration parameter |
 | `recovered`: tell a recovered review's caller its Directive | `registerReport` (`feature/report`) | `notifyRecoveredReview` (`workflow/review`) | registration parameter |
 | `autoReport`: file a Directive without the Liaison (abandon, deadline) | `reviewTools` and `watchdog` (`workflow/review`) | `registerReport(…).autoReport` (`feature/report`) | registration parameter |
@@ -213,7 +213,7 @@ Each Auditor, Seat, or Compliance run the Liaison sends out in _this_ review.
 - **Owns:** the `Dispatch` entity (`launching → running → completed | failed`, and a completed run that works again is `running` again) and its transitions; seat assignments (`Seat`: model and variant), `ModelRef`, the default panel (`DEFAULT_PANEL`); follow-ups (a follow-up to a finished run is a new run; to a running one, it joins); failures and unanswered questions.
 - **Agents:** a dispatch stores the id of the agent it runs (`DispatchableIdSchema`: Auditor, Seat, or Compliance). Where behavior depends on the agent (seat status, unanswered questions, display names), it asks that `Agent` (`Seat.is`, `Auditor.is`, `Compliance.is`).
 - **Tools and hooks:** `directorate_wait`; subagent `execute.before` (assigns the next open seat) and `execute.after`; the **one** ordered session-event consumer, which hands each event to the ship loop's listener first and then applies it to the runs (`session.created` is always handled before a child's terminal events); settling runs after a reload (`settleChildren`).
-- **Launches in flight:** which seal and Liaison session each subagent call was launched for, so a child that appears after its review was reported is stopped rather than adopted. The subagent return hook takes and removes the launch origin in one operation. `registerDispatch` allocates the registry for the subagent hooks and the event consumer; `Sessions` keeps only the session ↔ seal bindings and the door.
+- **Launches in flight:** which seal and Liaison session each subagent call was launched for, so a child that appears after its review was reported is stopped rather than adopted. The subagent return hook takes and removes the launch origin in one operation. `registerDispatch` allocates the registry for the subagent hooks and the event consumer. The `Sessions` port offers the same registry (`launch`, `launchesBy`, `takeOrigin`, `lingering`) for the review to own once it is a live actor; dispatch keeps its own until it moves to it.
 - **Field group:** Dispatches (stored as `children`).
 
 **Agents or dispatch?** If it is true of every Auditor, it belongs in `agents/`. If it is true of _this_ Auditor in _this_ review, it belongs in `dispatch/`. The `directorate_seat` agent is knowledge; a seat assignment (one model on one panel position) is operational.
