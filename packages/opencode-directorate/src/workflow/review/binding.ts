@@ -1,0 +1,1124 @@
+// Binding: one short-lived actor per session that takes a review on (started fresh, re-checked, resumed or taken over)
+// one change at a time. It opens or takes the new review first, then retires the one it replaces, records the session's
+// marker, and hands a new seal to the ship loop. A replacement or takeover touches two reviews, so before the first
+// write it leaves a pending-binding intent under the state root; a crash between the two records is repaired from it
+// the next time the session's Binding comes up: an uncommitted new review is cleaned away (never captured again), and a
+// committed one resumes the remaining steps.
+import {
+  createEffectActor,
+  createEffectLogic,
+  setupEffect,
+} from "@xstate/effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+
+import { Actor, Compliance, Seat } from "../../feature/agents/agent.ts";
+import { seatName } from "../../feature/dispatch/lifecycle.ts";
+import { ModelRef } from "../../feature/dispatch/seat.ts";
+import { currentSeverity, unresolved } from "../../feature/ledger/decide.ts";
+import type { EntryId } from "../../feature/ledger/entry.ts";
+import type { registerReport } from "../../feature/report/report.ts";
+import { resolve } from "../../feature/settings/file.ts";
+import { SettingsStore } from "../../feature/settings/settings.ts";
+import { ignore } from "../../platform/error.ts";
+import { SessionIdSchema } from "../../platform/host-id.ts";
+import type { SessionId } from "../../platform/host-id.ts";
+import {
+  bindingClaim,
+  Host,
+  Mailroom,
+  optional,
+  ProcessIdentity,
+  RequestIdSchema,
+  str,
+} from "../../platform/platform.ts";
+import type { RequestId } from "../../platform/platform.ts";
+import { Records, sealIdOf } from "../../records/records.ts";
+import { coverageSummary } from "../../seal/coverage.ts";
+import { Seal } from "../../seal/record.ts";
+import { SealIdSchema } from "../../seal/seal-id.ts";
+import { done, RepoScope, Sessions, Takeover } from "../../seal/seal.ts";
+import { TargetKindSchema } from "../../seal/target.ts";
+import { AbandonRefused, resumedBy } from "./custody.ts";
+import {
+  createSeal,
+  recheckable,
+  recheckSeal,
+  ReviewConflict,
+  sealId,
+} from "./lifecycle.ts";
+import {
+  DEFAULT_REVIEW_SCOPE,
+  ModeSchema,
+  REVIEW_SCOPE_TARGET,
+  ReviewScopeSchema,
+} from "./request.ts";
+import type { ReviewScope } from "./request.ts";
+import { asShipId } from "./ship-link.ts";
+import type { ShipId } from "./ship-link.ts";
+import {
+  budget,
+  BudgetMinutesSchema,
+  isNormal,
+  restarted,
+  Window,
+} from "./window.ts";
+
+/** Files a review without its Liaison: abandoned for a new one, or past its deadline. */
+export type AutoReporter = Effect.Success<
+  ReturnType<typeof registerReport>
+>["autoReport"];
+
+/** Hands a new seal to the ship loop, which may own it. */
+export type Sealed = (
+  seal: Seal,
+  shipID?: ShipId,
+  scope?: ReviewScope
+) => Effect.Effect<void>;
+
+/** directorate_seal's input. */
+export const SealInputSchema = Schema.Struct({
+  abandon: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Close this session's unreported review (its partial report is saved) and seal a new one.",
+    })
+  ),
+  budget_minutes: optional(BudgetMinutesSchema),
+  mode: optional(
+    ModeSchema.annotate({
+      description:
+        "Omit to use the configured default (directorate.json), else default.",
+    })
+  ),
+  panel: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Panel review: several models (Directorate Seats) each review the whole change independently. true when the user asks for a panel or several models, false when they ask for one model; omit to use the configured default.",
+    })
+  ),
+  panel_models: optional(
+    Schema.Array(ModelRef).annotate({
+      description:
+        "The panel's models, only when the user names them (implies panel).",
+    })
+  ),
+  question: optional(
+    str.annotate({
+      description: "The user's focus, if any; shown in the report.",
+    })
+  ),
+  recheck: optional(
+    str.annotate({
+      description:
+        "Seal id of a reported review to re-check after fixes: seals its target as it is now, keeps what was read in unchanged regions, and carries its findings for re-decision. Takes no target, scope, mode, or panel.",
+    })
+  ),
+  repo: optional(
+    str.annotate({
+      description: "Repository directory; defaults to the session's directory.",
+    })
+  ),
+  resume: optional(
+    str.annotate({
+      description:
+        "Seal id of an unreported review to take over instead of sealing a new one.",
+    })
+  ),
+  scope: optional(ReviewScopeSchema),
+  ship: optional(
+    str.annotate({
+      description:
+        "Only for an initial /directorate-ship review: copy the ship ID from the calling session. Omit on other reviews and re-checks.",
+    })
+  ),
+  target: optional(
+    Schema.Struct({
+      base: optional(str),
+      commit: optional(str),
+      head: optional(str),
+      kind: TargetKindSchema,
+      paths: optional(
+        Schema.Array(RepoScope).annotate({
+          description:
+            "Literal file or directory restrictions, supported only by local and paths targets.",
+        })
+      ),
+      pr: optional(str),
+    })
+  ),
+});
+
+type SealInput = typeof SealInputSchema.Type;
+
+// ---------- what a start tells the Liaison ----------
+
+/** A seal's pinned ends: its base, and its head commit or the snapshotted working tree. */
+const endsLine = (seal: Seal) =>
+  `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+
+/** The lenses directorate.json disabled for a seal, if any. */
+const lensesOffLine = (seal: Seal) =>
+  seal.lensesOff
+    ? `Lenses disabled by directorate.json: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
+    : undefined;
+
+/** What a new seal tells the Liaison: its ends, the changed files and their regions, and what to do next. */
+const sealSummary = (seal: Seal) => {
+  const changedFiles = seal.files.filter((f) => f.isChanged);
+  const regionIds = Map.groupBy(seal.regions, (r) => r.file);
+
+  const rows = changedFiles.slice(0, 300).map(
+    (f) =>
+      `| ${f.path}${f.oldPath ? ` (from ${f.oldPath})` : ""} | ${f.status} | +${f.added} −${f.removed} | ${
+        regionIds
+          .get(f.path)
+          ?.map((r) => r.id)
+          .join(" ") || "—"
+      } | ${f.excluded ?? ""} |`
+  );
+
+  const unchanged = seal.files.length - changedFiles.length;
+
+  return [
+    `Containment sealed \`${seal.id}\`: ${seal.description}.`,
+    `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
+    lensesOffLine(seal),
+    seal.panel && seal.regions.length
+      ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${Seat.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
+      : undefined,
+    "",
+    "| File | Status | Lines | Regions | Excluded |",
+    "|---|---|---|---|---|",
+    ...rows,
+    changedFiles.length > rows.length
+      ? `| … ${changedFiles.length - rows.length} more files | | | | |`
+      : undefined,
+    unchanged
+      ? `\n${unchanged} unchanged files in scope (whole-file regions; directorate_ls lists them).`
+      : undefined,
+    "",
+    seal.regions.length
+      ? "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk)."
+      : "Nothing to review in this target. Inform the requester, or seal a different target.",
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
+};
+
+/** What a re-check seal tells the Liaison: what changed, which carried findings to re-decide, and what was left open. */
+const recheckSummary = (
+  earlier: Seal,
+  r: Effect.Success<ReturnType<typeof recheckSeal>>
+) => {
+  const cov = coverageSummary(r.seal);
+
+  const carried = (ids: readonly EntryId[]) =>
+    r.ledger.entries
+      .filter((e) => ids.includes(e.id))
+      .map(
+        (e) =>
+          `- ${e.id} (${currentSeverity(e)}, ${e.carried?.id} in the earlier review) ${e.title}`
+      )
+      .join("\n");
+
+  return [
+    `Containment sealed \`${r.seal.id}\`, a re-check of \`${earlier.id}\` (${r.seal.mode}): ${r.seal.description}.`,
+    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.read} already read in the earlier review and unchanged · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
+    earlier.panel
+      ? "The earlier review had a panel; a re-check runs without Directorate Seats."
+      : undefined,
+    lensesOffLine(r.seal),
+    "",
+    r.files.length
+      ? `Changed since the earlier review: ${r.files.join(", ")}`
+      : "Nothing changed since the earlier review: its findings stand unless a change elsewhere fixes one.",
+    r.reopened.length
+      ? `\nReopened for re-decision (route to ${Compliance.id}):\n${carried(r.reopened)}`
+      : undefined,
+    r.kept.length
+      ? `\nStill confirmed (nothing they rest on changed; route one to ${Compliance.id} only if a change elsewhere may fix it):\n${carried(r.kept)}`
+      : undefined,
+    r.unanswered.length
+      ? `\nUnanswered in the earlier review (answer them if the change touched them, else note them again):\n${r.unanswered.map((t) => `- ${t}`).join("\n")}`
+      : undefined,
+    "",
+    `Next: read the unread regions with directorate_diff, look for new defects only in code changed since the earlier review, and route the reopened findings to ${Compliance.id}: confirmed (re-anchored) if still present, resolved with the fixing lines if fixed, refuted if it never held.`,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
+};
+
+// ---------- the pending-binding intent ----------
+
+/** Which change an intent covers: a new review replacing the session's review, or a review taken over. */
+const IntentKindSchema = Schema.Literals(["replace", "takeover"]);
+
+const isTakeover = Schema.is(IntentKindSchema.pick(["takeover"]));
+
+/** How a committed review is handed to the ship loop: not at all, as a re-check, or as a ship's kickoff review. */
+const LinkSchema = Schema.Literals(["none", "recheck", "ship"]);
+
+const linksRecheck = Schema.is(LinkSchema.pick(["recheck"]));
+
+const linksShip = Schema.is(LinkSchema.pick(["ship"]));
+
+/**
+ * A change in flight that touches two reviews: the session, the review it replaces (and that review's owner then), the
+ * review it brings in, and how that one is handed to the ship loop. Written before the first record changes, removed
+ * once the session's marker and the ship link are settled.
+ */
+export class BindingIntent extends Schema.Class<
+  BindingIntent,
+  { readonly brand: unique symbol }
+>("directorate/BindingIntent")({
+  kind: IntentKindSchema,
+  link: LinkSchema,
+  priorOwner: Schema.optional(SessionIdSchema),
+  priorSeal: Schema.optional(SealIdSchema),
+  proposed: SealIdSchema,
+  scope: Schema.optional(ReviewScopeSchema),
+  session: SessionIdSchema,
+  ship: Schema.optional(Schema.String),
+  version: Schema.Literal(1),
+}) {}
+
+const IntentJson = Schema.fromJsonString(BindingIntent);
+
+const decodeIntent = Schema.decodeUnknownOption(IntentJson);
+
+const encodeIntent = Schema.encodeSync(IntentJson);
+
+/** Where the session's pending-binding intents live: `<StateRoot>/.bindings/`, private to the user. */
+const intents = Effect.gen(function* intents() {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
+  const { root } = yield* Records;
+  const dir = paths.join(root, ".bindings");
+
+  const fileOf = (session: SessionId) =>
+    paths.join(dir, `${encodeURIComponent(session)}.json`);
+
+  return {
+    /** Removes the session's intent, if any. */
+    clear: (session: SessionId) =>
+      fs
+        .remove(fileOf(session), { force: true })
+        .pipe(ignore(`could not remove the binding intent of ${session}`)),
+    /** The session's intent, if one is left; an unreadable one reads as none. */
+    load: (session: SessionId) =>
+      fs.readFileString(fileOf(session)).pipe(
+        Effect.map(decodeIntent),
+        Effect.orElseSucceed(() => Option.none<BindingIntent>())
+      ),
+    /** Writes the session's intent whole: to a private temporary sibling first, renamed over the intent once written. */
+    save: (intent: BindingIntent) =>
+      Effect.gen(function* save() {
+        yield* fs.makeDirectory(dir, { mode: 0o700, recursive: true });
+
+        const tmp = yield* fs.makeTempFileScoped({
+          directory: dir,
+          prefix: ".intent-",
+        });
+
+        yield* fs.writeFileString(tmp, encodeIntent(intent), { mode: 0o600 });
+        yield* fs.rename(tmp, fileOf(intent.session));
+      }).pipe(Effect.scoped),
+  };
+});
+
+// ---------- the desk ----------
+
+/** A Binding's desk: the answer to a START, the filer that retires a replaced review, and the ship loop's handle. */
+const deskOf = (
+  answer: (
+    requestId: RequestId | undefined,
+    exit: Exit.Exit<string, Error>
+  ) => Effect.Effect<void>,
+  autoReport: AutoReporter,
+  sealed: Sealed
+) => ({ answer, autoReport, sealed });
+
+/**
+ * What a Binding's effects reach outside its context: the unattended filer that retires a replaced review, the ship
+ * loop's handle for a new seal, and the answer to a START.
+ */
+export class BindingDesk extends Context.Service<
+  BindingDesk,
+  ReturnType<typeof deskOf>
+>()("directorate/BindingDesk") {}
+
+// ---------- the steps ----------
+
+/** A START: who asks, and the directorate_seal request. */
+const StartSchema = Schema.Struct({ actor: Actor, request: SealInputSchema });
+
+/**
+ * What validating a start found: the reported review to re-check, the review it replaces, the review to resume, and the
+ * reserved id of a new one.
+ */
+const PlanSchema = Schema.Struct({
+  earlier: Schema.optional(Seal),
+  prior: Schema.optional(Seal),
+  proposed: Schema.optional(SealIdSchema),
+  resume: Schema.optional(SealIdSchema),
+});
+
+/** A review opened or taken: its seal, what to tell the Liaison, and the owner a takeover took it from. */
+const OpenedSchema = Schema.Struct({
+  previousOwner: Schema.optional(SessionIdSchema),
+  seal: Seal,
+  takeover: Schema.Boolean,
+  text: Schema.String,
+});
+
+const StepInputSchema = Schema.Struct({
+  plan: PlanSchema,
+  requestId: Schema.UndefinedOr(RequestIdSchema),
+  session: SessionIdSchema,
+  start: Schema.UndefinedOr(StartSchema),
+});
+
+const OpenedInputSchema = Schema.Struct({
+  ...StepInputSchema.fields,
+  opened: Schema.UndefinedOr(OpenedSchema),
+});
+
+/** A failed step answers its START with the failure; a repair has no caller. */
+const answering = <A, E extends Error, R>(
+  requestId: RequestId | undefined,
+  step: Effect.Effect<A, E, R>
+) =>
+  step.pipe(
+    Effect.tapError((failure) =>
+      BindingDesk.use((desk) => desk.answer(requestId, Exit.fail(failure)))
+    )
+  );
+
+/** How a new review is handed to the ship loop: every re-check, and a ship's own kickoff review. */
+const linkOf = (recheck: boolean, shipID: ShipId | undefined) => {
+  if (recheck) {
+    return LinkSchema.make("recheck");
+  }
+
+  return LinkSchema.make(shipID ? "ship" : "none");
+};
+
+/** The steps' own start: one recovered from an intent has none, and its steps read the intent instead. */
+const startOf = (start: typeof StartSchema.Type | undefined) =>
+  Option.fromNullishOr(start);
+
+/** `validate`: checks the request against the session's review and the one it names; nothing is written. */
+const validateLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(
+      input.requestId,
+      Effect.gen(function* validate() {
+        const store = yield* Records;
+        const sessions = yield* Sessions;
+        const start = startOf(input.start);
+
+        if (Option.isNone(start)) {
+          return input.plan;
+        }
+
+        const { actor, request } = start.value;
+
+        // Checked before abandoning, so a bad re-check target never files the active review.
+        const earlier = request.recheck
+          ? yield* store.load(yield* sealIdOf(request.recheck, "lookup"))
+          : undefined;
+
+        if (earlier) {
+          yield* recheckable(earlier);
+        }
+
+        const prior = yield* sessions.active(actor.session);
+
+        const replaced =
+          prior && prior.id !== request.resume ? prior : undefined;
+
+        if (replaced) {
+          if (!request.abandon) {
+            return yield* new ReviewConflict({
+              message: `This session already holds an active containment seal ${replaced.id}. Close it with directorate_report, or pass abandon: true to file its partial directive and start over.`,
+            });
+          }
+
+          if (replaced.ownerSession !== actor.session) {
+            return yield* new AbandonRefused({ seal: replaced.id });
+          }
+        }
+
+        return PlanSchema.make({
+          earlier,
+          prior: replaced,
+          resume:
+            !earlier && request.resume
+              ? yield* sealIdOf(request.resume, "door")
+              : undefined,
+        });
+      })
+    ),
+  schemas: { input: StepInputSchema },
+});
+
+/**
+ * `reserve`: a new review's id, and for a change that touches two reviews (a replacement or a takeover), the
+ * pending-binding intent, written before either record changes.
+ */
+const reserveLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(
+      input.requestId,
+      Effect.gen(function* reserve() {
+        const start = startOf(input.start);
+
+        if (Option.isNone(start)) {
+          return input.plan;
+        }
+
+        const { request } = start.value;
+        const { plan } = input;
+
+        const proposed = plan.resume ?? (yield* sealId(yield* DateTime.now));
+
+        const shipID = Option.getOrUndefined(asShipId(request.ship));
+
+        if (plan.prior || plan.resume) {
+          yield* (yield* intents).save(
+            BindingIntent.make({
+              kind: plan.resume ? "takeover" : "replace",
+              link: linkOf(plan.earlier !== undefined, shipID),
+              priorOwner: plan.prior?.ownerSession,
+              priorSeal: plan.prior?.id,
+              proposed,
+              scope: request.scope,
+              session: input.session,
+              ship: shipID,
+              version: 1,
+            })
+          );
+        }
+
+        return PlanSchema.make({ ...plan, proposed });
+      })
+    ),
+  schemas: { input: StepInputSchema },
+});
+
+/** `openOrTake`: the new review is sealed (fresh or a re-check), or the named one taken over through its door. */
+const openLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* open() {
+      const host = yield* Host;
+      const sessions = yield* Sessions;
+      const store = yield* Records;
+      const settings = yield* SettingsStore;
+      const { pid } = yield* ProcessIdentity;
+      const { plan } = input;
+      const start = startOf(input.start);
+
+      if (Option.isNone(start)) {
+        return yield* new ReviewConflict({
+          message: "A recovered binding has nothing to open.",
+        });
+      }
+
+      const { actor: a, request } = start.value;
+
+      if (plan.earlier) {
+        const r = yield* recheckSeal({
+          budgetMinutes: request.budget_minutes,
+          id: plan.proposed,
+          ledger: yield* store.loadLedger(plan.earlier.id),
+          owner: a,
+          prior: plan.earlier,
+          question: request.question,
+        });
+
+        return OpenedSchema.make({
+          seal: r.seal,
+          takeover: false,
+          text: recheckSummary(plan.earlier, r),
+        });
+      }
+
+      if (plan.resume) {
+        const { seal, previousOwner } = yield* sessions.mutate(
+          plan.resume,
+          Takeover.make({}),
+          (review) =>
+            Effect.gen(function* openContainment() {
+              const s = review.seal;
+
+              if (s.reportedAt) {
+                return yield* new ReviewConflict({
+                  message: `${s.id} was already reported; directorate_report with this seal shows the saved directive. To re-check it after fixes, pass recheck: "${s.id}" instead.`,
+                });
+              }
+
+              // A spent budget gets more time (Window.takeover), unless the caller names a budget.
+              const now = yield* DateTime.now;
+              const { window } = s;
+              const { phase } = yield* budget(window);
+
+              const takeover =
+                s.ownerSession === a.session || isNormal(phase)
+                  ? undefined
+                  : window.takeover(now);
+
+              const restart =
+                request.budget_minutes === undefined
+                  ? takeover
+                  : Window.open(now, request.budget_minutes);
+
+              const resumed = resumedBy(s, a, pid, now);
+
+              const updated =
+                restart === undefined ? resumed : restarted(resumed, restart);
+
+              return {
+                out: { previousOwner: s.ownerSession, seal: updated },
+                seal: updated,
+              };
+            })
+        );
+
+        const cov = coverageSummary(seal);
+
+        return OpenedSchema.make({
+          previousOwner,
+          seal,
+          takeover: true,
+          text: `Resumed containment \`${seal.id}\` (${seal.mode}): ${seal.description}. Observed ${cov.read}/${cov.total}; ${unresolved(yield* store.loadLedger(seal.id)).length} entries unresolved. Continue where it stopped: directorate_diff for unread regions, directorate_ledger_list for entries.`,
+        });
+      }
+
+      const repo =
+        request.repo ||
+        (yield* sessions.directory(a.session)) ||
+        host.location.directory;
+
+      yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
+      const configured = (yield* settings.load(repo)).effective;
+
+      const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
+        budgetMinutes: request.budget_minutes,
+        mode: request.mode,
+        panel: request.panel,
+        panelModels: request.panel_models,
+      });
+
+      const seal = yield* createSeal({
+        budgetMinutes,
+        id: plan.proposed,
+        lensesOff,
+        mode,
+        owner: a,
+        panel,
+        question: request.question,
+        repo,
+        target: request.target ?? {
+          kind: REVIEW_SCOPE_TARGET[
+            request.scope ?? configured.default_scope ?? DEFAULT_REVIEW_SCOPE
+          ],
+        },
+      });
+
+      return OpenedSchema.make({
+        seal,
+        takeover: false,
+        text: sealSummary(seal),
+      });
+    }).pipe(
+      // Nothing was committed: the intent goes, and the session's review is left as it was.
+      Effect.tapError(() =>
+        intents.pipe(Effect.flatMap((store) => store.clear(input.session)))
+      ),
+      (step) => answering(input.requestId, step)
+    ),
+  schemas: { input: StepInputSchema },
+});
+
+/**
+ * `retirePrior`: the review the new one replaces is filed as abandoned by its owner (strictly after the new review
+ * committed). One already reported, or no longer this session's, is left alone.
+ */
+const retireLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(
+      input.requestId,
+      Effect.gen(function* retire() {
+        const desk = yield* BindingDesk;
+        const store = yield* Records;
+        const { prior } = input.plan;
+
+        if (!prior) {
+          return;
+        }
+
+        const current = yield* store.find(prior.id);
+
+        if (
+          !current ||
+          current.reportedAt ||
+          current.ownerSession !== input.session
+        ) {
+          return;
+        }
+
+        yield* desk.autoReport(
+          prior.id,
+          "abandoned for a new review",
+          input.session
+        );
+      })
+    ),
+  schemas: { input: OpenedInputSchema },
+});
+
+/**
+ * `mark`: the session is bound to the review, and its `directorate-seal` marker records it (a takeover moves the
+ * marker from the previous owner). A failed marker write never unpublishes the committed seal.
+ */
+const markLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* mark() {
+      const sessions = yield* Sessions;
+      const { opened, session } = input;
+
+      if (!opened) {
+        return;
+      }
+
+      if (opened.takeover) {
+        yield* sessions.takeOver(opened.seal, opened.previousOwner);
+
+        return;
+      }
+
+      yield* sessions.bind(session, opened.seal.id);
+      yield* sessions.record(session, opened.seal);
+    }),
+  schemas: { input: OpenedInputSchema },
+});
+
+/** `link`: a new seal goes to the ship loop: every re-check, and a ship's own kickoff review. */
+const linkLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* link() {
+      const desk = yield* BindingDesk;
+      const { opened } = input;
+      const start = startOf(input.start);
+
+      if (!opened) {
+        return;
+      }
+
+      if (Option.isNone(start)) {
+        const intent = Option.getOrUndefined(
+          yield* (yield* intents).load(input.session)
+        );
+
+        if (intent && linksRecheck(intent.link)) {
+          yield* desk.sealed(opened.seal);
+        }
+
+        if (intent && linksShip(intent.link)) {
+          yield* desk.sealed(
+            opened.seal,
+            Option.getOrUndefined(asShipId(intent.ship)),
+            intent.scope
+          );
+        }
+
+        return;
+      }
+
+      const { request } = start.value;
+
+      if (input.plan.earlier) {
+        yield* desk.sealed(opened.seal);
+
+        return;
+      }
+
+      // A ship id that is not one names no ship, so the new seal is no ship's.
+      const shipID = Option.getOrUndefined(asShipId(request.ship));
+
+      if (!opened.takeover && shipID) {
+        yield* desk.sealed(opened.seal, shipID, request.scope);
+      }
+    }),
+  schemas: { input: OpenedInputSchema },
+});
+
+/** `finish`: the intent goes, and the START hears the committed review's summary. */
+const finishLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* finish() {
+      const desk = yield* BindingDesk;
+      yield* (yield* intents).clear(input.session);
+
+      if (input.opened) {
+        const { content } = yield* done(input.opened.seal, input.opened.text);
+        yield* desk.answer(input.requestId, Exit.succeed(content));
+      }
+    }),
+  schemas: { input: OpenedInputSchema },
+});
+
+/** What recovering found: nothing to repair, a committed change to finish, or custody that moved on meanwhile. */
+const RecoveredSchema = Schema.Struct({
+  conflict: Schema.Boolean,
+  opened: Schema.UndefinedOr(OpenedSchema),
+  plan: PlanSchema,
+});
+
+/**
+ * `recovering`: a pending-binding intent a crash left. An uncommitted new review is cleaned away and never captured
+ * again; a committed one resumes at `retirePrior`, which skips what is already done. A taken-over review the session no
+ * longer owns, or a replaced review whose owner changed, is a conflict: the intent stays for a person to look at.
+ */
+const recoverLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* recover() {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const store = yield* Records;
+      const pending = yield* intents;
+      const intent = Option.getOrUndefined(yield* pending.load(input.session));
+
+      const nothing = RecoveredSchema.make({
+        conflict: false,
+        opened: undefined,
+        plan: PlanSchema.make({}),
+      });
+
+      if (!intent) {
+        return nothing;
+      }
+
+      const proposed = yield* store.find(intent.proposed);
+
+      const prior = intent.priorSeal
+        ? yield* store.find(intent.priorSeal)
+        : undefined;
+
+      const plan = PlanSchema.make({ prior, proposed: intent.proposed });
+
+      if (isTakeover(intent.kind)) {
+        if (!proposed || proposed.ownerSession !== input.session) {
+          yield* pending.clear(input.session);
+
+          return nothing;
+        }
+      } else if (!proposed) {
+        // Never committed: whatever a stopped capture left is removed; it is not captured again.
+        const dir = paths.join(store.root, intent.proposed);
+
+        if (!(yield* fs.exists(paths.join(dir, "commit.json")))) {
+          yield* fs
+            .remove(dir, { force: true, recursive: true })
+            .pipe(ignore(`could not remove the abandoned capture ${dir}`));
+        }
+
+        yield* pending.clear(input.session);
+
+        return nothing;
+      }
+
+      if (!proposed) {
+        return nothing;
+      }
+
+      const conflict =
+        prior !== undefined &&
+        !prior.reportedAt &&
+        prior.ownerSession !== intent.priorOwner;
+
+      return RecoveredSchema.make({
+        conflict,
+        opened: OpenedSchema.make({
+          seal: proposed,
+          takeover: isTakeover(intent.kind),
+          text: "",
+        }),
+        plan,
+      });
+    }),
+  schemas: { input: Schema.Struct({ session: SessionIdSchema }) },
+});
+
+// ---------- the machine ----------
+
+const BindingContextSchema = Schema.Struct({
+  accepted: Schema.UndefinedOr(RequestIdSchema),
+  opened: Schema.UndefinedOr(OpenedSchema),
+  plan: PlanSchema,
+  serving: Schema.UndefinedOr(RequestIdSchema),
+  session: SessionIdSchema,
+  start: Schema.UndefinedOr(StartSchema),
+});
+
+type BindingContext = typeof BindingContextSchema.Type;
+
+/** How long an idle Binding stays up before it is released. */
+const IDLE_MS = 30_000;
+
+const stepInput = (context: BindingContext) => ({
+  plan: context.plan,
+  requestId: context.serving,
+  session: context.session,
+  start: context.start,
+});
+
+const openedInput = (context: BindingContext) => ({
+  ...stepInput(context),
+  opened: context.opened,
+});
+
+/** Back to idle, the change done or refused: nothing of it stays in context. */
+const settled = (context: BindingContext): BindingContext => ({
+  ...context,
+  opened: undefined,
+  plan: PlanSchema.make({}),
+  serving: undefined,
+  start: undefined,
+});
+
+export const bindingMachine = setupEffect({
+  actors: {
+    finish: finishLogic,
+    link: linkLogic,
+    mark: markLogic,
+    open: openLogic,
+    recover: recoverLogic,
+    reserve: reserveLogic,
+    retire: retireLogic,
+    validate: validateLogic,
+  },
+  schemas: {
+    context: BindingContextSchema,
+    events: {
+      START: Schema.Struct({
+        ...StartSchema.fields,
+        requestId: RequestIdSchema,
+      }),
+      cancel: Schema.Struct({ requestId: RequestIdSchema }),
+    },
+    input: Schema.Struct({ session: SessionIdSchema }),
+  },
+}).createMachine({
+  context: ({ input }) => ({
+    accepted: undefined,
+    opened: undefined,
+    plan: PlanSchema.make({}),
+    serving: undefined,
+    session: input.session,
+    start: undefined,
+  }),
+  id: "binding",
+  initial: "recovering",
+  // A start's steps commit one at a time and are never abandoned halfway; a cancel is not acted on.
+  on: { cancel: {} },
+  states: {
+    changing: {
+      initial: "validate",
+      states: {
+        finish: {
+          invoke: {
+            input: ({ context }) => openedInput(context),
+            onDone: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            onError: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            src: "finish",
+          },
+        },
+        link: {
+          invoke: {
+            input: ({ context }) => openedInput(context),
+            onDone: { target: "finish" },
+            onError: { target: "finish" },
+            src: "link",
+          },
+        },
+        mark: {
+          invoke: {
+            input: ({ context }) => openedInput(context),
+            onDone: { target: "link" },
+            onError: { target: "link" },
+            src: "mark",
+          },
+        },
+        openOrTake: {
+          invoke: {
+            input: ({ context }) => stepInput(context),
+            onDone: ({ context, event }) => ({
+              context: { ...context, opened: event.output },
+              target: "retirePrior",
+            }),
+            onError: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            src: "open",
+          },
+        },
+        reserve: {
+          invoke: {
+            input: ({ context }) => stepInput(context),
+            onDone: ({ context, event }) => ({
+              context: { ...context, plan: event.output },
+              target: "openOrTake",
+            }),
+            onError: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            src: "reserve",
+          },
+        },
+        // A failure here leaves the intent: the next time the session's Binding comes up, it finishes the change.
+        retirePrior: {
+          invoke: {
+            input: ({ context }) => openedInput(context),
+            onDone: { target: "mark" },
+            onError: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            src: "retire",
+          },
+        },
+        validate: {
+          invoke: {
+            input: ({ context }) => stepInput(context),
+            onDone: ({ context, event }) => ({
+              context: { ...context, plan: event.output },
+              target: "reserve",
+            }),
+            onError: ({ context }) => ({
+              context: settled(context),
+              target: "#binding.idle",
+            }),
+            src: "validate",
+          },
+        },
+      },
+      tags: ["busy"],
+    },
+    // Custody moved on while the change was pending: the intent stays, and a new start goes ahead as usual.
+    conflict: {
+      after: { [IDLE_MS]: { target: "released" } },
+      on: {
+        START: ({ context, event }) => ({
+          context: {
+            ...settled(context),
+            accepted: event.requestId,
+            serving: event.requestId,
+            start: { actor: event.actor, request: event.request },
+          },
+          target: "changing",
+        }),
+      },
+    },
+    idle: {
+      after: { [IDLE_MS]: { target: "released" } },
+      on: {
+        START: ({ context, event }) => ({
+          context: {
+            ...settled(context),
+            accepted: event.requestId,
+            serving: event.requestId,
+            start: { actor: event.actor, request: event.request },
+          },
+          target: "changing",
+        }),
+      },
+    },
+    recovering: {
+      invoke: {
+        input: ({ context }) => ({ session: context.session }),
+        onDone: ({ context, event }) => {
+          if (event.output.conflict) {
+            return { context, target: "conflict" };
+          }
+
+          return event.output.opened
+            ? {
+                context: {
+                  ...context,
+                  opened: event.output.opened,
+                  plan: event.output.plan,
+                },
+                target: "changing.retirePrior",
+              }
+            : { context, target: "idle" };
+        },
+        onError: { target: "idle" },
+        src: "recover",
+      },
+      tags: ["busy"],
+    },
+    released: { type: "final" },
+  },
+});
+
+/**
+ * The session's Binding, behind this activation's Mailroom: `start` takes a review on for `actor`'s session, one change
+ * at a time per session, and answers with what to tell the Liaison.
+ */
+export const bindings = Effect.fnUntraced(function* bindings(
+  autoReport: AutoReporter,
+  sealed: Sealed
+) {
+  const mailroom = yield* Mailroom;
+  const starts = yield* mailroom.channel<string, Error>();
+
+  const desk = BindingDesk.of(
+    deskOf(
+      (requestId, exit) =>
+        requestId === undefined
+          ? Effect.void
+          : starts.reply(requestId, exit).pipe(Effect.asVoid),
+      autoReport,
+      sealed
+    )
+  );
+
+  const office = yield* mailroom
+    .office({
+      accepted: (snapshot) => snapshot.context.accepted,
+      busy: (snapshot) => snapshot.hasTag("busy"),
+      cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+      claim: bindingClaim,
+      hydrate: (session: SessionId) =>
+        createEffectActor(bindingMachine, { input: { session } }),
+    })
+    .pipe(Effect.provideService(BindingDesk, desk));
+
+  return {
+    start: (actor: Actor, request: SealInput) =>
+      office.ask(starts, actor.session, (requestId) => ({
+        actor,
+        request,
+        requestId,
+        type: "START" as const,
+      })),
+  };
+});

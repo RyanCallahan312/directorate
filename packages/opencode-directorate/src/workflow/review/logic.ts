@@ -115,6 +115,11 @@ export const adopted = Effect.fnUntraced(function* adopted(
   const store = yield* Records;
   const desk = yield* ReviewDesk;
 
+  // A filed review's frozen values go with its `open` state.
+  if (seal?.reportedAt) {
+    yield* desk.filed(sealId);
+  }
+
   return TransactedSchema.make({
     at: yield* Clock.currentTimeMillis,
     lingers: yield* desk.lingering(sealId),
