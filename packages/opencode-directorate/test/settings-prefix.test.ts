@@ -1,4 +1,5 @@
-// The Liaison's `[directorate settings]` line: frozen per seal once read, but a failed read is not frozen.
+// The Liaison's `[directorate settings]` line: frozen per seal once read (in a Sessions memo table), but a failed read
+// is not frozen.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
@@ -20,6 +21,36 @@ import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
+/**
+ * The Sessions memo's contract, kept here so the line's freezing is tested on its own: the first load to succeed is
+ * kept for the seal, `undefined` included, and a failure is not kept.
+ */
+const frozenFirst = <A>() =>
+  Effect.sync(() => {
+    const kept = new Map<string, { readonly value: A }>();
+
+    return <E, R>(sealId: string, load: Effect.Effect<A, E, R>) =>
+      Effect.suspend(() => {
+        const first = kept.get(sealId);
+
+        return first
+          ? Effect.succeed(first.value)
+          : load.pipe(
+              Effect.map((value) => {
+                const raced = kept.get(sealId);
+
+                if (raced) {
+                  return raced.value;
+                }
+
+                kept.set(sealId, { value });
+
+                return value;
+              })
+            );
+      });
+  });
+
 const sealedPush = async (
   load: Effect.Effect<Settings, SettingsUnavailable>
 ) => {
@@ -39,8 +70,12 @@ const sealedPush = async (
 
   // SAFETY: with a seal, the directory is the seal's repository: the host is never asked.
   const host = Object.create(null) as Plugin.Context;
-  // SAFETY: with a seal, the directory is the seal's repository: sessions are never asked.
-  const sessions = Object.create(null) as Sessions["Service"];
+
+  const sessions = Sessions.of({
+    // SAFETY: with a seal, the directory is the seal's repository: sessions are asked only for a memo table.
+    ...(Object.create(null) as Sessions["Service"]),
+    memo: frozenFirst,
+  });
 
   const lines = await runPromise(
     settingsLines().pipe(
