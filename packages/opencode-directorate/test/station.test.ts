@@ -215,6 +215,48 @@ test("a server that loses its lease stops every writer at once and stands by, na
     await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
   }));
 
+test("a server whose lease vanished stops every writer and stands by until its next check, then takes the lease again", () =>
+  onTestClock(async ({ adjust, load, run }) => {
+    expectWarnings(/this server lost its lease/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = SealIdSchema.make(sealOf(sealed.content));
+
+    const holderOf = () =>
+      run(
+        Effect.flatMap(Effect.service(Claims), (claims) =>
+          claims.holderOf(reviewClaim(seal))
+        ).pipe(Effect.provide(Claims.layer))
+      );
+
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf());
+
+    // Someone removed this server's lease: the next heartbeat finds it gone.
+    removeForeign();
+    await adjust("15 seconds");
+    await eventually(async () => (await holderOf()) === undefined);
+    await settled(adjust);
+
+    // Fail-stop: on standby, not straight back to leasing.
+    await assert.rejects(
+      h.call("directorate_ledger_list", {}),
+      /lost its lease\); this server stays on standby/u
+    );
+
+    await adjust("15 seconds");
+    await settled(adjust);
+    await h.call("directorate_ledger_list", {});
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf(), "the writer runs here again");
+  }));
+
 /** A seal's children as stored now: each run's call and status. */
 const childrenOf = (seal: string) =>
   Schema.decodeSync(

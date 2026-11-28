@@ -4,7 +4,7 @@
 // commands; this module builds the Layers, registers the slices in order, connects the handles they hand each other,
 // and starts the activation's Station with the duties it does through them.
 import { Plugin } from "@opencode/plugin/effect";
-import { Clock, Effect, Layer } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 
 import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
 import {
@@ -143,7 +143,16 @@ const register = Effect.fn("Directorate.register")(function* register() {
         (event) =>
           isSessionEvent(event)
             ? applySessionEvent(event).pipe(Effect.provideContext(services))
-            : Effect.void
+            : Effect.void,
+        lease.holder.pipe(
+          Effect.map(
+            Option.map((held) =>
+              held.host === undefined
+                ? Refused.make({ pid: held.pid })
+                : Refused.make({ host: held.host, pid: held.pid })
+            )
+          )
+        )
       )
     )
   );
