@@ -10,7 +10,17 @@ import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
-import { Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+  Semaphore,
+} from "effect";
 import type { Context } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -46,6 +56,7 @@ afterEach(verifyLogs);
 
 const LEAD = SessionIdSchema.make("ses_bounds-lead");
 const SHIP = ShipIdSchema.make("6f0c2b1e-3d4a-4c5b-9e8f-7a6b5c4d3e2f");
+const OTHER = ShipIdSchema.make("0b7e2a1c-9d8f-4e6a-8c5b-3a2f1e0d9c8b");
 
 /** Each test's seal: the state root is shared by the file's tests. */
 let SEAL = SealIdSchema.make("directorate-20261128090000-b0a700");
@@ -104,16 +115,18 @@ const fakeHost = () => {
 };
 
 /**
- * The review's door as the ship's stamp reaches it: `answer` runs in place of the review's work (held, or recording the
- * stamp), and `asked` counts the stamps the ship asked for.
+ * The review's door as the ship's stamp reaches it, over the stored seal: each ask first waits its turn as `queued(n)`
+ * says (interruptibly: a caller that gives up takes it out of the queue), then runs one at a time, as the review's FIFO
+ * does, on a fiber of its own that its caller's interruption does not stop: `committing(n)` holds it there, then the
+ * transition runs on the stored seal and what it hands back is saved. `asked` counts the stamps the ship asked for.
  */
-const fakeReview = (answer: () => Effect.Effect<void>) => {
+const doorReview = (
+  queued: (n: number) => Effect.Effect<void>,
+  committing: (n: number) => Effect.Effect<void> = () => Effect.void
+) => {
   const asked: string[] = [];
-
-  // SAFETY: the ship stamp's transition reads only the review's seal.
-  const review = Object.assign(Object.create(null) as DoorReview, {
-    seal: bareSeal({}),
-  });
+  const permit = Semaphore.makeUnsafe(1);
+  let services: Services | undefined;
 
   const sessions = Sessions.of({
     // SAFETY: the Ship desk uses only the door's `mutate`, through the review's ship stamp.
@@ -123,14 +136,48 @@ const fakeReview = (answer: () => Effect.Effect<void>) => {
       _writer: Writer,
       transition: (door: DoorReview) => Effect.Effect<T, E, R>
     ) =>
-      Effect.sync(() => asked.push(seal)).pipe(
-        Effect.andThen(answer()),
-        Effect.andThen(transition(review)),
-        Effect.map((revised) => revised.out)
-      ),
+      Effect.gen(function* door() {
+        const n = asked.push(seal);
+        yield* queued(n);
+
+        const turn = permit.withPermits(1)(
+          Effect.gen(function* commit() {
+            yield* committing(n);
+
+            const store = yield* Records;
+            const current = yield* store.load(seal).pipe(Effect.orDie);
+
+            // SAFETY: the ship stamp's transition reads only the review's seal.
+            const review = Object.assign(Object.create(null) as DoorReview, {
+              seal: current,
+            });
+
+            const revised = yield* transition(review);
+
+            if (revised.seal) {
+              yield* store.save(revised.seal).pipe(Effect.orDie);
+            }
+
+            return revised.out;
+          })
+        );
+
+        const built = yield* Effect.fromNullishOr(services).pipe(Effect.orDie);
+
+        return yield* Fiber.join(
+          yield* Effect.forkDetach(Effect.provideContext(turn, built))
+        );
+      }),
   });
 
-  return { asked, sessions };
+  return {
+    asked,
+    /** Hands the door the desk's services, once they are built. */
+    over: (built: Services) => {
+      services = built;
+    },
+    sessions,
+  };
 };
 
 type Services = Context.Context<ShipDesk | Records>;
@@ -238,13 +285,23 @@ const sealedKickoff = (services: Services, values: Map<string, Schema.Json>) =>
     return launched;
   }).pipe(Effect.provideContext(services));
 
-/** The review commits the stamp after all, as a review whose cancel came too late would. */
-const reviewStamps = (services: Services) =>
+/** A ship's stamp lands on the stored seal, as a review that committed it would. */
+const reviewStamps = (services: Services, ship = SHIP) =>
   Records.use((store) =>
     store
       .load(SEAL)
-      .pipe(Effect.flatMap((seal) => store.save(seal.withShip(SHIP))))
+      .pipe(Effect.flatMap((seal) => store.save(seal.withShip(ship))))
   ).pipe(Effect.provideContext(services));
+
+/** The ship id the stored seal names. */
+const stampOf = (services: Services) =>
+  Records.use((store) => store.load(SEAL)).pipe(
+    Effect.map((seal) => seal.ship),
+    Effect.provideContext(services)
+  );
+
+/** Lets every fiber the last step woke run as far as it can. */
+const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
 
 /** Waits until the actor rests with nothing queued or due. */
 const rests = (actor: Effect.Success<ReturnType<typeof startActor>>["actor"]) =>
@@ -257,18 +314,22 @@ const rests = (actor: Effect.Success<ReturnType<typeof startActor>>["actor"]) =>
   );
 
 test(
-  "an attach whose review never answers does not hold the actor's close; the restored ship finds the late stamp and adds the seal",
+  "an attach whose review never answers does not hold the actor's close; the restored ship asks the review again, and the seal joins the chain",
   { timeout: 10_000 },
   () => {
     const fake = fakeHost();
     const asked = Deferred.makeUnsafe<true>();
 
-    const review = fakeReview(() =>
-      Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never))
+    // The first ask never reaches its turn; the next is answered.
+    const review = doorReview((n) =>
+      n === 1
+        ? Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never))
+        : Effect.void
     );
 
     return withDesk(fake.host, review.sessions, (services) =>
       Effect.gen(function* wedgedReview() {
+        review.over(services);
         const { scope } = yield* sealedKickoff(services, fake.values);
         yield* Deferred.await(asked);
 
@@ -284,15 +345,15 @@ test(
         yield* Scope.close(scope, Exit.void);
         assert.deepEqual(storedShip(fake.values).chain, [], "nothing adopted");
 
-        // The review committed the stamp after all; the restored ship repairs the attach from its record.
-        yield* reviewStamps(services);
+        // The restored ship asks the review again: it stamps the seal now, which joins the chain.
         const restored = yield* startActor(services, fake.values);
         yield* rests(restored.actor);
 
         assert.deepEqual(storedShip(fake.values).chain, [SEAL]);
         assert.equal(storedShip(fake.values).status, "paused");
+        assert.equal(yield* stampOf(services), SHIP);
         assert.equal(fake.values.has(INTENT_KEY), false, "the intent is gone");
-        assert.equal(review.asked.length, 1, "the review was never re-stamped");
+        assert.equal(review.asked.length, 2, "asked once more, to decide");
 
         yield* Scope.close(restored.scope, Exit.void);
       })
@@ -301,25 +362,31 @@ test(
 );
 
 test(
-  "an attach a stop cut short before the review stamped pauses the restored ship with why, and never stamps the review again",
+  "an attach whose seal names another ship pauses the restored ship with why, and leaves the seal as it is",
   { timeout: 10_000 },
   () => {
     expectWarnings(
-      /could not recover ship in ses_bounds-lead: .*did not join it: The Directorate stopped before the review recorded the ship/u
+      /could not recover ship in ses_bounds-lead: .*did not join it: it names another ship/u
     );
 
     const fake = fakeHost();
     const asked = Deferred.makeUnsafe<true>();
 
-    const review = fakeReview(() =>
-      Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never))
+    const review = doorReview((n) =>
+      n === 1
+        ? Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never))
+        : Effect.void
     );
 
     return withDesk(fake.host, review.sessions, (services) =>
-      Effect.gen(function* neverStamped() {
+      Effect.gen(function* otherShip() {
+        review.over(services);
         const { scope } = yield* sealedKickoff(services, fake.values);
         yield* Deferred.await(asked);
         yield* Scope.close(scope, Exit.void);
+
+        // Another ship's stamp landed meanwhile.
+        yield* reviewStamps(services, OTHER);
 
         const restored = yield* startActor(services, fake.values);
         yield* rests(restored.actor);
@@ -327,9 +394,9 @@ test(
         const ship = storedShip(fake.values);
 
         assert.deepEqual(ship.chain, []);
-        assert.match(ship.reason, /did not join it/u);
+        assert.match(ship.reason, /did not join it: it names another ship/u);
+        assert.equal(yield* stampOf(services), OTHER, "never re-stamped");
         assert.equal(fake.values.has(INTENT_KEY), false, "the intent is gone");
-        assert.equal(review.asked.length, 1, "the review was never re-stamped");
 
         yield* Scope.close(restored.scope, Exit.void);
       })
@@ -338,29 +405,30 @@ test(
 );
 
 test(
-  "an attach whose review does not answer within its deadline reads the review's record: the stamp it finds joins the chain",
+  "an attach whose review stamped but did not answer within its deadline is decided from the review's record: the seal joins the chain",
   { timeout: 10_000 },
   () => {
     const fake = fakeHost();
     const asked = Deferred.makeUnsafe<true>();
-    let services: Services | undefined;
 
-    // The review commits the stamp, then never answers: the answer was lost on its way.
-    const review = fakeReview(() =>
-      Effect.suspend(() =>
-        services ? reviewStamps(services).pipe(Effect.orDie) : Effect.void
-      ).pipe(
-        Effect.andThen(Deferred.succeed(asked, true)),
-        Effect.andThen(Effect.never)
-      )
+    // The review commits the stamp, then never answers: it holds its turn, and the answer is lost on its way.
+    const review = doorReview(
+      () => Effect.void,
+      (n) =>
+        n === 1
+          ? Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.void))
+          : Effect.never
     );
 
     return withDesk(fake.host, review.sessions, (built) =>
       Effect.gen(function* lateAnswer() {
-        services = built;
+        review.over(built);
         const { actor, scope } = yield* sealedKickoff(built, fake.values);
         yield* Deferred.await(asked);
 
+        // The first ask stamped; the second, the repair's, never gets its turn: the record decides.
+        yield* TestClock.adjust("30 seconds");
+        yield* settle;
         yield* TestClock.adjust("30 seconds");
         yield* rests(actor);
 
@@ -368,6 +436,107 @@ test(
         assert.equal(fake.values.has(INTENT_KEY), false);
 
         yield* Scope.close(scope, Exit.void);
+      })
+    );
+  }
+);
+
+test(
+  "a stamp that lands after its attach gave up is ordered before the repair's own ask: the seal joins the chain, and the ship is never left beside a review that names it",
+  { timeout: 10_000 },
+  () => {
+    const fake = fakeHost();
+    const committing = Deferred.makeUnsafe<true>();
+    const late = Deferred.makeUnsafe<true>();
+
+    // The attach's own stamp holds the review's turn past its deadline, then lands.
+    const review = doorReview(
+      () => Effect.void,
+      (n) =>
+        n === 1
+          ? Deferred.succeed(committing, true).pipe(
+              Effect.andThen(Deferred.await(late))
+            )
+          : Effect.void
+    );
+
+    return withDesk(fake.host, review.sessions, (services) =>
+      Effect.gen(function* lateStamp() {
+        review.over(services);
+        const { actor, scope } = yield* sealedKickoff(services, fake.values);
+        yield* Deferred.await(committing);
+
+        // The attach gives up at its deadline; its repair asks the review, which is still on the first stamp.
+        yield* TestClock.adjust("30 seconds");
+        yield* settle;
+        assert.equal(review.asked.length, 2, "the repair asked the review");
+        assert.equal(yield* stampOf(services), undefined, "not stamped yet");
+
+        // The late stamp lands; the repair's ask, ordered after it, finds the seal this ship's.
+        yield* Deferred.succeed(late, true);
+        yield* rests(actor);
+
+        const ship = storedShip(fake.values);
+
+        assert.equal(yield* stampOf(services), SHIP);
+        assert.deepEqual(ship.chain, [SEAL], "the seal joined the chain");
+        assert.doesNotMatch(ship.reason, /did not join/u);
+        assert.equal(fake.values.has(INTENT_KEY), false);
+
+        yield* Scope.close(scope, Exit.void);
+      })
+    );
+  }
+);
+
+test(
+  "a repair the review does not answer, whose seal names no ship yet, leaves the attach pending, and the watch asks again until the review decides",
+  { timeout: 10_000 },
+  () => {
+    expectWarnings(
+      /could not recover ship in ses_bounds-lead: StampUnanswered: The review did not record the ship within 30 seconds/u
+    );
+
+    const fake = fakeHost();
+    const asked = Deferred.makeUnsafe<true>();
+    const answer = Deferred.makeUnsafe<true>();
+
+    // The first ask never reaches its turn; later ones wait until the review answers again.
+    const review = doorReview((n) =>
+      n === 1
+        ? Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never))
+        : Deferred.await(answer)
+    );
+
+    return withDesk(fake.host, review.sessions, (services) =>
+      Effect.gen(function* undecided() {
+        review.over(services);
+        const { scope } = yield* sealedKickoff(services, fake.values);
+        yield* Deferred.await(asked);
+        yield* Scope.close(scope, Exit.void);
+
+        const restored = yield* startActor(services, fake.values);
+        yield* settle;
+
+        // The repair gives up undecided: nothing is written, and the attach stays pending.
+        yield* TestClock.adjust("30 seconds");
+        yield* settle;
+
+        assert.equal(storedShip(fake.values).reason, "Paused by the user.");
+        assert.deepEqual(storedShip(fake.values).chain, []);
+        assert.equal(fake.values.has(INTENT_KEY), true, "still pending");
+        assert.equal(restored.actor.getSnapshot().context.attachPending, true);
+
+        // The review answers again; the watch's next reconciliation asks it, and the seal joins.
+        yield* Deferred.succeed(answer, true);
+        yield* TestClock.adjust("30 seconds");
+        yield* rests(restored.actor);
+
+        assert.deepEqual(storedShip(fake.values).chain, [SEAL]);
+        assert.equal(fake.values.has(INTENT_KEY), false);
+        assert.equal(restored.actor.getSnapshot().context.attachPending, false);
+
+        yield* Scope.close(restored.scope, Exit.void);
       })
     );
   }
@@ -382,10 +551,11 @@ test(
     );
 
     const fake = fakeHost();
-    const review = fakeReview(() => Effect.void);
+    const review = doorReview(() => Effect.void);
 
     return withDesk(fake.host, review.sessions, (services) =>
       Effect.gen(function* wedgedStorage() {
+        review.over(services);
         const permits = yield* processLock("ship");
         const release = fake.hold(SHIP_KEY);
         const { actor, scope } = yield* sealedKickoff(services, fake.values);

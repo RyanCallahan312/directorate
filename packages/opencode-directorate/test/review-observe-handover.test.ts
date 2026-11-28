@@ -309,3 +309,63 @@ test("an observer in one activation wakes on a commit another activation's write
       );
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
+
+test("after a handover, the activation that gave the review up never reaches the actor it stopped: its direct sends reach no one and claim nothing, and a reconcile brings a fresh actor up", () =>
+  runPromise(
+    Effect.gen(function* direct() {
+      yield* TestClock.setTime(
+        DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
+      );
+
+      const here = yield* Layer.build(activation());
+      const there = yield* Layer.build(activation());
+      const store = yield* Records.pipe(Effect.provide(here));
+      const claims = yield* Claims.pipe(Effect.provide(here));
+      const hereEpoch = (yield* Mailroom.pipe(Effect.provide(here))).epoch;
+      const thereEpoch = (yield* Mailroom.pipe(Effect.provide(there))).epoch;
+      const id = SealIdSchema.make("directorate-20260505090000-d1ec70");
+      const key = reviewClaim(id);
+
+      yield* store.create(
+        id,
+        store.saveBoth(
+          bareSeal({
+            budgetMinutes: 60,
+            createdAt: T0,
+            deadline: DateTime.add(T0, { minutes: 60 }),
+            id,
+            ownerSession: LEAD,
+          }),
+          emptyLedger
+        )
+      );
+
+      const line = ReviewBureau.use((b) => b.settingsLine(id));
+
+      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(here));
+      assert.ok(
+        Option.isSome(yield* line.pipe(Effect.provide(here))),
+        "served here"
+      );
+
+      // The other activation takes the review over: the actor here stops.
+      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(there));
+      assert.equal((yield* claims.holderOf(key))?.epoch, thereEpoch);
+
+      // Here, the settings line reaches no one, and takes nothing back.
+      assert.ok(Option.isNone(yield* line.pipe(Effect.provide(here))));
+      assert.equal((yield* claims.holderOf(key))?.epoch, thereEpoch);
+
+      // A reconcile asked here brings a fresh actor up here, which serves the line again.
+      yield* ReviewBureau.use((b) => b.reconcile(id)).pipe(
+        Effect.provide(here)
+      );
+      assert.ok(
+        yield* eventually(
+          line.pipe(Effect.provide(here), Effect.map(Option.isSome))
+        ),
+        "a fresh actor serves it"
+      );
+      assert.equal((yield* claims.holderOf(key))?.epoch, hereEpoch);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));

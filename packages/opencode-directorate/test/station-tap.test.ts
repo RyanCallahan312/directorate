@@ -104,7 +104,8 @@ const duties = (
     parts.hear ?? ((event) => record(world.heard, event)),
     (event) => record(world.applied, event),
     Effect.succeedNone,
-    (event) => record(world.missed, event)
+    (share, event) =>
+      Ref.update(world.missed, (seen) => [...seen, `${share}:${idOf(event)}`])
   );
 
 /** One activation of Location `location`: its Mailroom, its Station started with `given`, and its Gate. */
@@ -194,7 +195,7 @@ test("a share that fails marks the event to reconcile, and the next event is sti
       yield* PubSub.publish(world.host, good);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.missed), [idOf(bad)]);
+      assert.deepEqual(yield* Ref.get(world.missed), [`ship:${idOf(bad)}`]);
       assert.deepEqual(yield* Ref.get(world.heard), [idOf(good)]);
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(bad), idOf(good)]);
       yield* a.close;
@@ -232,7 +233,7 @@ test("a share that runs past its deadline is cancelled and marked to reconcile; 
       yield* TestClock.adjust(SHARE_DEADLINE);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.missed), [idOf(stuck)]);
+      assert.deepEqual(yield* Ref.get(world.missed), [`ship:${idOf(stuck)}`]);
       assert.deepEqual(yield* Ref.get(world.heard), [idOf(next)]);
       yield* a.close;
     })

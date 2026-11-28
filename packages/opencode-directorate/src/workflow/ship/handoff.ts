@@ -325,10 +325,10 @@ export const unstamped =
   "The Directorate stopped before the review recorded the ship.";
 
 /**
- * What an attach left unfinished comes to, read from the review's own record, `stamp` (the ship id its seal names, or
- * none when the seal cannot be read). The seal the attach named is the single candidate: stamped for this ship, it
- * joins the chain; already in the chain, nothing changes. Anything else stops a ship that is still going, for `why`
- * when the attach said why, and Ship never stamps the review again: `write` is what to store, `failure` what to tell.
+ * What an attach left unfinished comes to, as the review decided it, `stamp` (the ship id its seal names, or none when
+ * the seal is gone). The seal the attach named is the single candidate: stamped for this ship, it joins the chain;
+ * already in the chain, nothing changes. Anything else stops a ship that is still going, for `why` when the attach said
+ * why: `write` is what to store, `failure` what to tell.
  */
 export const relinked = (
   ship: ShipState | undefined,
@@ -345,7 +345,7 @@ export const relinked = (
   }
 
   const reason = Option.match(stamp, {
-    onNone: () => "its seal could not be read.",
+    onNone: () => "its seal is gone.",
     onSome: (named) =>
       named === undefined ? (why ?? unstamped) : "it names another ship.",
   });

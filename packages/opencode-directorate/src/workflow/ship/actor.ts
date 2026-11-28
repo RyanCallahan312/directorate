@@ -164,6 +164,11 @@ const AtFields = {
 
 const ContextSchema = Schema.Struct({
   accepted: Schema.optional(RequestIdSchema),
+  /**
+   * An attach is left undecided (a stop cut it short, or its review did not answer and its record names no ship yet):
+   * the `watch` keeps reconciling, so its repair asks the review again, until the review's answer decides it.
+   */
+  attachPending: Schema.Boolean,
   /** The last request a caller cancelled: its job still finishes (a commit is never abandoned), and nobody hears it. */
   cancelled: Schema.optional(RequestIdSchema),
   /**
@@ -1066,6 +1071,7 @@ export const shipMachine = setupEffect({
 }).createMachine({
   context: ({ input }) => ({
     accepted: undefined,
+    attachPending: input.attaching,
     cancelled: undefined,
     due: {
       reconcile:
@@ -1438,7 +1444,7 @@ export const shipMachine = setupEffect({
 
                   return failure === undefined
                     ? ({
-                        context,
+                        context: { ...context, attachPending: false },
                         input: { write: input.write },
                         target: "linking",
                       } as const)
@@ -1927,8 +1933,11 @@ export const shipMachine = setupEffect({
               },
             },
             /**
-             * What an attach left unfinished, from the seal's review's own record: a seal stamped for this ship joins
-             * the chain; anything else stops a ship still going, and the review is never stamped again.
+             * What an attach left unfinished, decided by the seal's review: asked again to stamp the seal for this ship
+             * unless it names a ship already, ordered after any stamp still on its way. A seal that names this ship
+             * joins the chain; one that names another, or is gone, stops a ship still going. Undecided (the review did
+             * not answer, and its record names no ship yet), nothing is written and the attach stays pending: the watch
+             * reconciles again, so a stamp that lands late still joins the chain.
              */
             repairing: {
               always: ({ context }) => giveWay(context),
@@ -1937,13 +1946,14 @@ export const shipMachine = setupEffect({
                   job: jobOf(context),
                   seal: input.seal,
                   sessionID: context.sessionID,
+                  ship: context.owned ? context.ship?.id : undefined,
                   why: input.why,
                 }),
                 onDone: ({ context, event }) => {
                   const { input, value } = event.output;
 
                   if (Option.isNone(value)) {
-                    return restored(context);
+                    return restored({ ...context, attachPending: true });
                   }
 
                   const { failure, write } = relinked(
@@ -1954,7 +1964,7 @@ export const shipMachine = setupEffect({
                   );
 
                   return {
-                    context,
+                    context: { ...context, attachPending: false },
                     input: { failure, write },
                     target: "linking",
                   } as const;
@@ -2101,6 +2111,7 @@ export const shipMachine = setupEffect({
                     due: {
                       reconcile:
                         context.due.reconcile ||
+                        context.attachPending ||
                         (context.owned &&
                           context.ship !== undefined &&
                           isRunning(context.ship)),

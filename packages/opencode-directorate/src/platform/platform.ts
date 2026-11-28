@@ -95,6 +95,7 @@ export {
   LeaseUnavailable,
   Leased,
   Refused,
+  isShipShare,
   ServerElsewhere,
   Station,
   StationDuties,

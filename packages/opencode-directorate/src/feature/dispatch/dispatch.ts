@@ -3,6 +3,7 @@
 export {
   applySessionEvent,
   isSessionEvent,
+  sealsTouched,
   SessionEventTypeSchema,
   settleChildren,
   subscribeSessionEvents,

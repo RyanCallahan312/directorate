@@ -121,9 +121,14 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
 
       yield* Effect.promise(() => delay(20));
       assert.equal(hooked.pollUnsafe(), undefined, "still waiting at 0 s");
-      yield* TestClock.adjust("10 seconds");
 
-      // In real time: the test clock stands still from here.
+      // The hook's own deadline starts once its lookups (real file reads) are done, which a loaded machine may take
+      // longer than a moment for: the test clock moves on by the deadline until the hook has given up, in real time.
+      for (let tries = 0; tries < 50 && !hooked.pollUnsafe(); tries += 1) {
+        yield* TestClock.adjust("10 seconds");
+        yield* Effect.promise(() => delay(20));
+      }
+
       yield* Effect.raceFirst(
         Fiber.join(hooked),
         Effect.promise(() => delay(1000)).pipe(

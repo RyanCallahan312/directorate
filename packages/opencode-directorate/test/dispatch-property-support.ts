@@ -6,6 +6,7 @@
 // state directory and builds a new instance over them, as OpenCode does.
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Cause,
   ConfigProvider,
   DateTime,
   Deferred,
@@ -376,14 +377,26 @@ export type FakeHost = Effect.Success<typeof makeHost>;
 
 /**
  * Dispatch's hooks, and an ordered consumer of the host's session events in the scope, as the Station's tap applies them
- * without the ship loop: each event is applied before the next is read.
+ * without the ship loop: each event is applied before the next is read, and a share that fails is logged as the tap logs
+ * it (the suites settle runs themselves, so it marks nothing to reconcile).
  */
 export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
   const host = yield* Host;
 
   yield* registerDispatch();
   yield* subscribeSessionEvents(host).pipe(
-    Stream.runForEach(applySessionEvent),
+    Stream.runForEach((event) =>
+      applySessionEvent(event).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning(
+              `[directorate] the review's share of a ${event.type} event failed`,
+              cause
+            )
+        )
+      )
+    ),
     Effect.forkScoped
   );
 });

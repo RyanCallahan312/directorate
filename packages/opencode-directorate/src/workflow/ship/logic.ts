@@ -798,11 +798,31 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
           );
     });
 
+  /**
+   * Asks the review of `seal` to stamp it for `ship` unless it names a ship already, for at most `STAMP_DEADLINE`: the
+   * ship the seal names once the review's door ran the ask, ordered after every stamp asked before it.
+   */
+  const stamped = (
+    seal: typeof SealIdSchema.Type,
+    ship: typeof ShipIdSchema.Type
+  ) =>
+    stampShip(seal, ship).pipe(
+      Effect.timeoutOrElse({
+        duration: STAMP_DEADLINE,
+        orElse: () =>
+          Effect.fail(
+            new StampUnanswered({
+              message: `The review did not record the ship within ${STAMP_DEADLINE}.`,
+            })
+          ),
+      })
+    );
+
   return {
     /**
      * Records the attach of seal `seal` to ship `ship` first, so a stop at any point after leaves it to repair, then asks
-     * the seal's review to stamp it, for at most `STAMP_DEADLINE`. The record is written to its end whatever happens to
-     * the caller; the ask is interruptible, and it fails when the stamp is not known to have landed.
+     * the seal's review to stamp it (`stamped`): the ship the seal names. The record is written to its end whatever
+     * happens to the caller; the ask is interruptible, and it fails when the review did not answer.
      */
     attach: (
       sessionID: SessionId,
@@ -810,19 +830,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       ship: typeof ShipIdSchema.Type
     ) =>
       guarded(sessionID, storage.intend(sessionID, seal)).pipe(
-        Effect.andThen(
-          stampShip(seal, ship).pipe(
-            Effect.timeoutOrElse({
-              duration: STAMP_DEADLINE,
-              orElse: () =>
-                Effect.fail(
-                  new StampUnanswered({
-                    message: `The review did not record the ship within ${STAMP_DEADLINE}.`,
-                  })
-                ),
-            })
-          )
-        )
+        Effect.andThen(stamped(seal, ship))
       ),
     blocker,
     boot,
@@ -938,11 +946,39 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         }))
       ),
     settled,
-    /** The ship id seal `seal` names, as its review recorded it; none when the seal cannot be read. */
-    stampOf: (seal: typeof SealIdSchema.Type) =>
-      store.load(seal).pipe(
-        Effect.map((found) => Option.some(found.ship)),
-        Effect.orElseSucceed(() => Option.none<ShipId | undefined>())
+    /**
+     * The ship id the seal of an unfinished attach names, decided by its review: asked again to stamp it for `ship`
+     * unless it names a ship already (`stamped`), so a stamp still on its way lands first and is seen. A review that
+     * does not answer is read from its record instead: a seal that names a ship says which, and one that is gone is
+     * none; a seal that names none yet is undecided (a stamp may still land), which fails StampUnanswered.
+     */
+    stampOf: (seal: typeof SealIdSchema.Type, ship: ShipId | undefined) =>
+      (ship === undefined
+        ? Effect.fail(
+            new StampUnanswered({ message: "The ship is not this location's." })
+          )
+        : stamped(seal, ship).pipe(Effect.map(Option.some<ShipId | undefined>))
+      ).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) =>
+            store.find(seal).pipe(
+              Effect.mapError(
+                () => new StampUnanswered({ message: causeMessage(cause) })
+              ),
+              Effect.flatMap((found) => {
+                if (found === undefined) {
+                  return Effect.succeed(Option.none<ShipId | undefined>());
+                }
+
+                return found.ship === undefined
+                  ? Effect.fail(
+                      new StampUnanswered({ message: causeMessage(cause) })
+                    )
+                  : Effect.succeedSome<ShipId | undefined>(found.ship);
+              })
+            )
+        )
       ),
     stillPlanned,
     storage,
@@ -1432,7 +1468,11 @@ export const attached = createEffectLogic({
   effect: ({ input }) =>
     ShipDesk.use((desk) =>
       desk.attach(input.sessionID, input.seal, input.write.id).pipe(
-        Effect.as(Option.none<string>()),
+        Effect.map((named) =>
+          named === input.write.id
+            ? Option.none<string>()
+            : Option.some("it names another ship.")
+        ),
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterrupts(cause),
           (cause) => Effect.succeedSome(causeMessage(cause))
@@ -1449,16 +1489,20 @@ export const attached = createEffectLogic({
   },
 });
 
-/** The ship id the seal of an unfinished attach names, read from its review's own record (none when unreadable). */
+/**
+ * The ship id the seal of an unfinished attach names, decided by its review (none when the seal is gone). Undecided (the
+ * review did not answer, and its record names no ship yet), the job is answered with why and the value is none.
+ */
 export const repaired = createEffectLogic({
   effect: ({ input }) =>
     ShipDesk.use((desk) =>
-      desk.settled(input.job, desk.stampOf(input.seal))
+      desk.settled(input.job, desk.stampOf(input.seal, input.ship))
     ).pipe(Effect.map((value) => ({ input, value }))),
   schemas: {
     input: Schema.Struct({
       ...JobInput,
       seal: SealIdSchema,
+      ship: Schema.optional(ShipIdSchema),
       why: Schema.optional(Schema.String),
     }),
   },

@@ -44,7 +44,11 @@ import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import {
+  armedBureauLayer,
+  bureauLayer,
+  ReviewBureau,
+} from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
@@ -83,8 +87,12 @@ const makeHost = (interrupted: string[] = [], directory = "/review-actor") =>
   });
 
 /** The bureau over a fake host and this file's own temporary state directory, never the user's. */
-const bureauOver = (interrupted: string[] = [], directory?: string) =>
-  bureauLayer.pipe(
+const bureauOver = (
+  interrupted: string[] = [],
+  directory?: string,
+  layer = bureauLayer
+) =>
+  layer.pipe(
     Layer.provideMerge(Layer.succeed(Host, makeHost(interrupted, directory))),
     Layer.provideMerge(platformLayer),
     Layer.provide(
@@ -214,6 +222,35 @@ test("the budget clock files an overdue review once, past the deadline and its g
       yield* Fiber.interrupt(watched);
       yield* noDeadLetters;
     }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("the activation's bureau is armed as it is built: a review it brings up does its unattended work with no arm call", () =>
+  runPromise(
+    Effect.gen(function* armedOnBuild() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+
+      assert.equal(yield* bureau.armed, true, "armed before anything ran");
+
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+      const seal = yield* storeSeal(10);
+      yield* bureau.adopt(seal.id);
+      yield* TestClock.adjust("12 minutes");
+
+      assert.ok(
+        yield* eventually(isReported(store, seal.id)),
+        "the deadline filing ran"
+      );
+      yield* noDeadLetters;
+    }).pipe(
+      // Built on the test clock at its start, long before the review was sealed: none of its reviews may be woken.
+      Effect.provide(
+        bureauOver([], undefined, armedBureauLayer).pipe(
+          Layer.provideMerge(TestClock.layer())
+        )
+      ),
+      Effect.scoped
+    )
   ));
 
 test("a deadline filing that fails once is filed again on the review's next watch tick", () => {
