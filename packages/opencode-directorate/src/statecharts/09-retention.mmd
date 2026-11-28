@@ -1,20 +1,20 @@
 stateDiagram-v2
     %% Title: Record retention
-    %% See: Starting a fresh review triggers retention. It checks directory age first, then takes a nonwaiting lock and checks the canonical files and `commit.json` before deleting. A recent journal protects the pair even if neither canonical file was replaced.
-    %% Owns: Records owns the review directory and its mutation lock. The sweep time and initial mtime are transient observations, not persisted statuses.
-    %% Rule: Never delete a review that became current before the locked recheck.
-    %% Question: If filesystem timestamps move backward, can a newly written record appear older than the cutoff?
-    %% Source: records/retention.ts#L37-L89 records/repository.ts#L25-L35 records/repository.ts#L222-L228 workflow/review/tools.ts#L362-L395
-    %% Tests: records-fixes.test.ts#L242-L308 records-fixes.test.ts#L310-L401
+    %% See: The Station's boot and each fresh review run retention. It checks directory age first, then asks `ActiveSeal` whether a live writer holds the review, then checks the canonical files and `commit.json` before deleting. A recent journal protects the pair even if neither canonical file was replaced.
+    %% Owns: Records owns the review directory. `ActiveSeal.claimed` (a command at the review's actor, or a session bound to it) is asked right before removal. The sweep time and initial mtime are transient observations, not persisted statuses.
+    %% Rule: Never delete a review a live writer holds, or one that became current before the recheck.
+    %% Question: `claimed` is asked just before removal, and a review may gain a writer just after. Should retention claim `review:<sealId>` itself while it removes the directory?
+    %% Source: records/retention.ts#L1-L112 records/repository.ts#L36-L40 records/repository.ts#L490-L500 workflow/review/bureau.ts#L509-L515 index.ts#L124-L132
+    %% Tests: records-fixes.test.ts#L242-L401
     state "Observe directory age" as Observe
-    state "Try nonwaiting lock" as Lock
+    state "Ask for a live writer" as Claimed
     state "Check canonical files and journal" as Check
     state "Deletion not established" as Unknown
-    [*] --> Observe: fresh review starts
+    [*] --> Observe: Station boot or a fresh review
     Observe --> Keep: missing, unreadable, or at most 31 days old
-    Observe --> Lock: older than 31 days
-    Lock --> Keep: busy or acquisition failed / skip this pass
-    Lock --> Check: acquired / do not settle journal
+    Observe --> Claimed: older than 31 days
+    Claimed --> Keep: a live writer holds it / next sweep
+    Claimed --> Check: no live writer / do not settle journal
     Check --> Keep: newest mtime is recent, or age cannot be read
     Check --> Remove: newest mtime is old, or all files absent and original directory is old
     Remove --> Absent: recursive removal succeeds

@@ -1,18 +1,18 @@
 stateDiagram-v2
     %% Title: Prompt settings freeze
-    %% See: The first successful seal-bound read freezes the prompt prefix for that seal—even when the result is no settings line. Plugin reload starts an empty map.
-    %% Owns: Each activation owns a per-seal cache map. Report filing deletes the key, but a successful read already in flight can repopulate it.
-    %% Rule: A later successful read reuses the first cached result, even `undefined`, while the key remains present.
-    %% Question: Should filing prevent an in-flight read from repopulating the deleted key?
-    %% Source: feature/settings/prefix.ts#L14-L84 workflow/review/prefix.ts#L23-L43 feature/report/filing.ts#L268-L279
-    %% Tests: settings-prefix.test.ts#L72-L132 plugin.test.ts#L5064-L5116
-    state "Key absent" as Empty
-    state "Settings read in flight" as Loading
-    state "Key present: text or undefined" as Frozen
-    [*] --> Empty
-    Empty --> Loading: Liaison hook with seal / misses key
-    Loading --> Empty: typed read failure with no frozen value / show unreadable for this request
-    Loading --> Frozen: successful read / cache text or undefined
-    Frozen --> Frozen: cache hit or later successful read / reuse frozen value
-    Frozen --> Frozen: outstanding read fails / show unreadable for that request, keep frozen value
-    Frozen --> Empty: filing deletes key or activation reloads map
+    %% See: The Review actor's `open.settingsFreeze` region loads the Liaison's settings line once per open review and keeps it, even when the result is no line, so mid-review edits never change the prompt prefix. The region exits with `open`: a filed review keeps nothing, and no read in flight can bring it back.
+    %% Owns: The region holds the frozen line for its review; `SettingsStore` reads the files. The session prefix hook (`workflow/review/prefix.ts`) pushes the line on each Liaison request.
+    %% Rule: A later read reuses the first successful result, even `undefined`, for as long as the review is open; a failed read is not kept.
+    %% Question: A Liaison request can arrive while `work` is busy with a wake. Does the region answer at once from its frozen value, and what does a request see while it is still `loading`?
+    %% Source: workflow/review/prefix.ts#L1-L41 workflow/review/actor.ts#L282-L297 workflow/review/bureau.ts#L440-L476 workflow/review/logic.ts#L117-L141 feature/settings/store.ts#L170-L185
+    %% Tests: settings-prefix.test.ts#L72-L132 review-actor.test.ts#L270-L288
+    state "settingsFreeze.unloaded" as unloaded
+    state "settingsFreeze.loading" as loading
+    state "settingsFreeze.frozen" as frozen
+    [*] --> unloaded: review opens
+    unloaded --> loading: Liaison's prefix hook asks for the line
+    loading --> frozen: read succeeds / freeze text or no line
+    loading --> unloaded: read fails / this request shows the settings unreadable
+    frozen --> frozen: later requests reuse the frozen line
+    frozen --> [*]: filing leaves open, or the actor stops
+    unloaded --> [*]: filing leaves open, or the actor stops

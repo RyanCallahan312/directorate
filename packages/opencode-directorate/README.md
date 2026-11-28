@@ -23,7 +23,7 @@ The plugin enforces the parts of a review that should not depend on judgment:
 - **Coverage:** every changed region must be read, or skipped with a reason.
 - **Verification:** a finding reaches the Directive only after a _different session_ confirms it.
 - **Freshness (Containment Drift):** a Directive on code that moved after the seal is marked stale.
-- **Time:** the window drains (`EVACUATION`), then locks (`LOCKDOWN`). A watchdog intervenes and files a Directive for a Liaison that never does.
+- **Time:** the window drains (`EVACUATION`), then locks (`LOCKDOWN`). Past the deadline, The Directorate intervenes and files a Directive for a Liaison that never does.
 
 ## Install from npm
 
@@ -54,6 +54,14 @@ Add the absolute path in `$package` to the `plugins` array in `~/.config/opencod
 The plugin registers its four agents and the `directorate-lenses` skill when it loads. No separate installation is required. If you previously linked the bundled files into OpenCode's config directory, remove those links to let the plugin supply the definitions; existing definitions with the same IDs take precedence.
 
 `directorate.example.json` is optional. Copy it as `directorate.json` into the global config directory only if you want those defaults and don't already have a settings file. Keep the live file separate: `/directorate-configure` replaces it on save.
+
+### One OpenCode server at a time
+
+The Directorate runs in one OpenCode server process at a time. Reviews, ships, and settings live in your user-wide state directory and OpenCode's plugin storage, which every server you start shares, so the first server to load the plugin takes a lease (`server.lease` in the state directory) and writes alone. Every worktree and session that server opens uses the same Directorate.
+
+A second OpenCode server stands by: its Directorate hooks do nothing, and every Directorate tool and command answers with `ServerElsewhere`, naming the process that holds the lease. Use the Directorate in that server, or stop it; the standby server checks again every 15 seconds and takes over once the holder exits. A holder that crashed is replaced at once if its process is gone on this machine, otherwise after 90 seconds without a heartbeat. A custom `DIRECTORATE_STATE_DIR` does not get around this: the server also takes the default state directory's lease.
+
+**Upgrading from 0.1.x.** Earlier versions do not honor the lease. Stop every OpenCode server running an older Directorate before you start one with this version, and do not run the two side by side.
 
 ## Start a review
 
@@ -96,7 +104,7 @@ While Ship is **waiting**, `status` shows the exact inbox ID and the latest Open
 
 When OpenCode delivers a new ordinary user prompt after Ship's input, Ship pauses and hands control back to you. Background notices do not count as user input. Once your work is done, use `resume` to reassess and continue. The loop also pauses if a step makes no progress, an execution carrying Ship's input fails or is interrupted by the user, or the session moves. After a move, stop or replace the old ship from the session's new location rather than resuming the old review there.
 
-Ship resumes automatically after an OpenCode reload or restart. It checks the saved seal and current working tree once the in-flight turn has settled, without resetting its limits or sending a second copy of queued input. If a crash left it unable to tell whether a continuation was queued or cancelled, Ship pauses instead of sending it again. It also pauses when a turn it missed was interrupted or failed, a user prompt arrived while the plugin was away, the review's Liaison was interrupted or its session is gone, or a subagent's completion notice never arrived. Reviews a ship started are continued only by that ship, even after it is stopped. A ship or review driven by another live OpenCode server process on the same database is left to that process. Explicit pauses still require `resume`.
+Ship resumes automatically after an OpenCode reload or restart. It checks the saved seal and current working tree once the in-flight turn has settled, without resetting its limits or sending a second copy of queued input. If a crash left it unable to tell whether a continuation was queued or cancelled, Ship pauses instead of sending it again. It also pauses when a turn it missed was interrupted or failed, a user prompt arrived while the plugin was away, the review's Liaison was interrupted or its session is gone, or a subagent's completion notice never arrived. Reviews a ship started are continued only by that ship, even after it is stopped. Explicit pauses still require `resume`.
 
 If OpenCode installs a checkpoint that hides an automatic continuation or its origin after promotion, Ship pauses rather than sending fix instructions from a summary. Precomputing a summary alone does not pause Ship. Use `/directorate-ship resume` to reassess from the saved Directive; the old continuation is not needed.
 
@@ -164,7 +172,7 @@ stateDiagram-v2
     Reviewing --> Refreshing: directorate_refresh, once<br/>(the drift gate suggests it)
     Refreshing --> Reviewing: target re-pinned: changed regions unread,<br/>affected findings reopen
 
-    Reviewing --> Reported: directorate_seal abandon, or<br/>deadline + 2 min (the watchdog intervenes)
+    Reviewing --> Reported: directorate_seal abandon, or<br/>deadline + 2 min (filed automatically)
     Reported --> [*]: report.md saved,<br/>running children stopped
 
     classDef start fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
@@ -203,7 +211,7 @@ stateDiagram-v2
 | Containment Drift (Freshness) | the code moved since the seal | `directorate_refresh` (allowed once; a move that is not refreshed makes the Directive stale) |
 | Unverified Dossier (Open entries) | findings are unverified | verdicts, mostly from `directorate_compliance` |
 
-**Resume.** After an OpenCode reload or restart, a review can resume in its existing Liaison session with the same seal and deadline. If the Liaison is idle after a successful turn but hasn't reported, or a restart left it mid-turn (OpenCode does not resume subagent sessions), the plugin sends one recovery prompt. Child runs that finished while the plugin was away are settled from OpenCode's record. A review you interrupted stays stopped until an explicit `directorate_seal resume`, and reviews owned by a ship are left to that ship. `directorate_seal resume: <id>` still lets another session manually take over an unreported review. On takeover in drain or locked, the clock restarts with half the current budget (at least 5 minutes). A session resuming its own review keeps its deadline unless the call explicitly passes `budget_minutes`.
+**Resume.** After an OpenCode reload or restart, a review can resume in its existing Liaison session with the same seal and deadline. If the Liaison is idle after a successful turn but hasn't reported, or a restart left it mid-turn (OpenCode does not resume subagent sessions), the plugin sends one recovery prompt. If OpenCode does not acknowledge that prompt within 20 seconds, it is never sent again, since it may still be queued: continue with `directorate_seal resume`, or let the deadline file the Directive. Child runs that finished while the plugin was away are settled from OpenCode's record. A review you interrupted stays stopped until an explicit `directorate_seal resume`, and reviews owned by a ship are left to that ship. `directorate_seal resume: <id>` still lets another session manually take over an unreported review. On takeover in drain or locked, the clock restarts with half the current budget (at least 5 minutes). A session resuming its own review keeps its deadline unless the call explicitly passes `budget_minutes`.
 
 ### Auditors, Seats, and Compliance
 
@@ -377,10 +385,10 @@ Who may decide an entry:
 
 ## How the code is laid out
 
-The plugin is one Effect program organized as vertical slices: each directory under `src/` owns one part of a review, with its schemas, services, tools, hooks, and prompt text kept together. Services are Effect `Context.Service`s with a `Layer`, built once when the plugin starts. `src/index.ts` builds those layers, runs each slice's registration in order, and connects the slices to each other.
+The plugin is one Effect program organized as vertical slices: each directory under `src/` owns one part of a review, with its schemas, services, tools, hooks, and prompt text kept together. Services are Effect `Context.Service`s with a `Layer`, built once when the plugin starts. `src/index.ts` builds those layers, runs each slice's registration in order, and connects the slices to each other. Four long-lived `@xstate/effect` actors do the work that waits, retries, or must not happen twice: a Station per activation (the server lease, the boot scan, and the session-event stream), a Review per open seal (the only writer of its seal and ledger, with the budget clock, the deadline filing, and recovery), a Binding per session while it takes a review on, and a Ship per ship session.
 
-- **Seams.** `platform/` wraps Git, the working tree, the OpenCode host, and the tool adapter. `records/` keeps review records (`Records`): the seal directory, its lock, retention, and export.
-- **The review.** `seal/` is what is under review: capture, the read tools, and `Sessions`, the one door every write to a review goes through.
+- **Seams.** `platform/` wraps Git, the working tree, the OpenCode host, and the tool adapter, and runs the actors: `Claims` (one live writer per review, ship, and session process-wide), the `Mailroom` that queues each actor's commands, and the `Station`. `records/` keeps review records (`Records`): the seal directory, the single-server lease, retention, and export.
+- **The review.** `seal/` is what is under review: capture, the read tools, and `Sessions`, the one door every write to a review goes through; each review's live actor serves it.
 - **Features.** Five siblings that never import each other: `agents` (who may do what), `dispatch` (Auditor, Seat, and Compliance runs), `ledger` (the dossier), `report` (protocol gates and the Directive), and `settings` (`directorate.json` and its RPC).
 - **Workflows.** `workflow/review` runs a review from seal to Directive; `workflow/ship` runs the review, fix, and re-check loop on top of it.
 
@@ -393,8 +401,8 @@ flowchart TB
     index["index.ts<br/>layers · registration order · wiring"]
 
     subgraph workflow["Workflows"]
-        ship["workflow/ship<br/>review → fix → re-check loop"]
-        review["workflow/review<br/>seal · refresh · budget · watchdog"]
+        ship["workflow/ship<br/>review → fix → re-check loop<br/>Ship actor"]
+        review["workflow/review<br/>seal · refresh · budget<br/>Review and Binding actors"]
     end
 
     subgraph feature["Features: siblings, no imports between them"]
@@ -408,8 +416,8 @@ flowchart TB
     seal["seal<br/>capture · read tools · the door"]
 
     subgraph seams["Seams"]
-        records["records<br/>seal directory · lock · export"]
-        platform["platform<br/>Git · Worktree · Host · tool adapter"]
+        records["records<br/>seal directory · lease · export"]
+        platform["platform<br/>Git · Host · tool adapter<br/>Claims · Mailroom · Station"]
     end
 
     prims[("Primitive modules<br/>schemas and rules: effect only")]
@@ -462,9 +470,10 @@ directorate-20261124071813-5eecd7/
 ├── diff.patch         the sealed diff (diff.g1.patch after a refresh)
 ├── snapshot/          changed working-tree files as sealed (snapshot.g1/ after a refresh)
 ├── report.md          written once, when the seal is reported
-├── commit.json        present only between the steps of saving the ledger and seal together
-└── mutation.lock      present only while a writer holds the seal
+└── commit.json        present only between the steps of saving the ledger and seal together
 ```
+
+Beside the seals, the state directory holds `server.lease` (see [One OpenCode server at a time](#one-opencode-server-at-a-time)), `.bindings/` (a session's pending review change, present only while a replacement or takeover is under way), and `exports/`.
 
 ## Export a review
 

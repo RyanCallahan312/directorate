@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Authors cannot confirm or resolve their own entries. Refuting or resolving a root reopens its dependent duplicates.
     %% Question: Should a past confirmation still require Compliance after a second re-check carries an immediately prior open entry as unverified?
     %% Source: feature/ledger/decide.ts#L28-L62 feature/ledger/decide.ts#L76-L286 feature/ledger/tools.ts#L213-L325 workflow/review/lifecycle.ts#L402-L448
-    %% Tests: ledger-decide.test.ts#L57-L92 review.test.ts#L2046-L2140 plugin.test.ts#L7763-L7900
+    %% Tests: ledger-decide.test.ts#L57-L92 review.test.ts#L2046-L2140 plugin.test.ts#L6526-L6665
     state Decision <<choice>>
     [*] --> Open: validate claim / append entry
     Open --> Decision: authorized verdict or eligible withdrawal

@@ -1,0 +1,84 @@
+stateDiagram-v2
+    %% Title: The Review actor
+    %% See: One live actor per seal is the only writer of its seal and ledger. It serves the door one command at a time, keeps the budget's clock and its own watch, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything.
+    %% Owns: Context holds the committed seal, the store version it was read at, when it was last read, what unattended work is due, the command admitted last and the one in hand, and recent cancels. The desk holds door jobs, cancellation latches, launches in flight, and the unattended filer. The flat files stay the only durable state.
+    %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state; tag every state that cannot take a command `busy`.
+    %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
+    %% Source: workflow/review/actor.ts#L1-L5 workflow/review/actor.ts#L30-L122 workflow/review/actor.ts#L124-L589 workflow/review/logic.ts#L56-L182 workflow/review/bureau.ts#L157-L192 workflow/review/bureau.ts#L219-L297
+    %% Tests: review-actor.test.ts#L158-L303 review-actor-handover.test.ts#L38-L67 review-closing.test.ts#L8-L41
+    state open {
+        state work {
+            state "idle" as wIdle
+            state "restoring" as wRestoring
+            [*] --> wIdle
+            wIdle --> transacting: TRANSACT / accepted, serving
+            transacting --> wIdle: onDone, adopt the committed seal
+            wIdle --> freshening: due fresh
+            freshening --> wRestoring: store version moved
+            freshening --> wIdle: unchanged
+            wIdle --> wRestoring: STORE_CHANGED
+            wRestoring --> wIdle: adopt / WINDOW_CHANGED
+            wIdle --> filing: due overdue
+            filing --> wIdle: not filed
+            wIdle --> reconciling: due reconcile, runs outstanding
+            reconciling --> wIdle: adopt
+            wIdle --> probing: due vigil
+            probing --> waking: stalled Liaison
+            probing --> wIdle: nothing to wake
+            waking --> wIdle: adopt
+        }
+        --
+        state window {
+            [*] --> classify
+            classify --> normal
+            classify --> drain
+            classify --> locked
+            classify --> overdue
+            normal --> drain: after untilDrain
+            drain --> locked: after untilLock
+            locked --> overdue: after untilOverdue / due overdue
+        }
+        --
+        state watch {
+            [*] --> armed
+            armed --> armed: after 30 s / mark due
+        }
+        --
+        state hold {
+            [*] --> held
+            held --> halted: seal halted
+            halted --> held: resume or takeover cleared it
+        }
+        --
+        state settingsFreeze {
+            [*] --> unloaded
+            unloaded --> loading: settings line asked for
+            loading --> frozen: read succeeds
+            loading --> unloaded: read fails
+        }
+    }
+    state closing {
+        state "idle" as cIdle
+        state "transacting" as cTransacting
+        state "restoring" as cRestoring
+        [*] --> finishing
+        finishing --> cIdle: epilogue done or logged
+        cIdle --> cTransacting: TRANSACT, read-only views or the ship link
+        cTransacting --> cIdle: adopt
+        cIdle --> cRestoring: STORE_CHANGED
+        cRestoring --> cIdle: still reported
+    }
+    [*] --> restore
+    restore --> capturing: a new review
+    restore --> open: seal not reported
+    restore --> closing: seal reported
+    capturing --> open: capture and first pair committed / adopt
+    capturing --> discarded: capture failed / clean the uncommitted directory
+    open --> closing: a commit or filing reported the seal
+    closing --> open: restoring found the report dropped
+    closing --> sealed: idle 60 s, or 10 min while launches are open
+    open --> yielded: YIELD, handed over
+    closing --> yielded: YIELD, handed over
+    sealed --> [*]
+    yielded --> [*]
+    discarded --> [*]

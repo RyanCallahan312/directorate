@@ -1,6 +1,6 @@
 # Directorate statecharts
 
-Open [the standalone walkthrough](./index.html) in a browser. All 29 charts are visible offline without JavaScript. With JavaScript enabled, use the keyboard-accessible zoom controls to switch to actual size and pan wide diagrams. Each chart links to its `.mmd` source and cites source and test files in the checkout. These are source estimates, not formal model-check results.
+Open [the standalone walkthrough](./index.html) in a browser. All 32 charts are visible offline without JavaScript. With JavaScript enabled, use the keyboard-accessible zoom controls to switch to actual size and pan wide diagrams. Each chart links to its `.mmd` source and cites source and test files in the checkout. These are source estimates, not formal model-check results.
 
 Each ranked `.mmd` file is the source of truth for its diagram and notes. To regenerate the HTML from this directory, with the installed Stately and Explain Domain skills:
 
@@ -11,3 +11,44 @@ python3 build.py \
 ```
 
 The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. It checks that cited line ranges are within file bounds and that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
+
+## Charts and the live machines
+
+The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)). Four charts draw one actor whole; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
+
+| Chart | Draws | Kind |
+| --- | --- | --- |
+| 01 Ship progress: submission and turn attribution | Ship's `live.progress` region | live machine, one region |
+| 02 Single-server lease | `ServerLease` (`records/lease.ts`); replaces the cross-process mutation lock | plain Effect |
+| 03 Seal and ledger journal | `Records` pair commit | plain Effect |
+| 04 Dispatch launch, linking, and settlement | `settlement.ts`, rebuilt per step inside the Review actor's door | pure machine |
+| 05 Directive filing and its epilogue | Review's `open.work` filing paths and `closing` | live machine, one path |
+| 06 Binding: custody changes and replacement | the Binding actor | live machine, whole |
+| 07 Review unattended work: watch, deadline filing, and recovery wake | Review's `open.work` and `open.watch`; replaces the watchdog | live machine, two regions |
+| 08 Session-to-seal routing | `Sessions.active`, bindings written by Binding | plain Effect |
+| 09 Record retention | `Records.gc`, skipping reviews with a live writer | plain Effect |
+| 10 Capture generation publication | capture, run in Review's `capturing` or `transacting` | plain Effect |
+| 11 Ship-to-review attachment | Ship's `progress.attaching` | live machine, one path |
+| 12 Ship child notices and parent wake | Ship's `resting.driving.active` | live machine, one region |
+| 13 The Station's session-event tap | Station's `active.tap` | live machine, one region |
+| 14 Ship progress and stop limits | `decideShip`, invoked in Ship's `progress.deciding` | pure policy |
+| 15 Scoped settings replacement and reset | `SettingsStore`, permit per canonical path | plain Effect |
+| 16 Settings wizard | the configure flow (`gui.ts`, `tui.ts`: no `xstate`) | plain Effect |
+| 17 Panel seat allocation and coverage | seat status | projection |
+| 18 Ledger adjudication, duplicates, and carry | `Entry` and `Ledger` transitions | pure transitions |
+| 19 Region receipts and Liaison disposition | coverage transitions | pure transitions |
+| 20 Prompt settings freeze | Review's `open.settingsFreeze` | live machine, one region |
+| 21 The Liaison's wait tool | `directorate_wait` over `Sessions.observe`; replaces the 1 s poll | plain Effect |
+| 22 Host activity observation | `activity` (`platform/host-record.ts`) | plain Effect |
+| 23 Auditor and Compliance handoff obligations | report gaps | projection |
+| 24 Review budget clock | Review's `open.window` | live machine, one region |
+| 25 ZIP export staging and publication | export, copying under `ActiveSeal.quiesced` | plain Effect |
+| 26 Child-process execution and timeout | `platform/command.ts` | plain Effect |
+| 27 Keyed permit and map eviction | `keyedLock` | plain Effect |
+| 28 Station: the activation's lease, boot, tap, and drain | the Station actor | live machine, whole |
+| 29 Unified-patch scanner | `seal/diff.ts` | call-local parser |
+| 30 The Review actor | the Review actor | live machine, whole |
+| 31 The Ship actor | the Ship actor | live machine, whole |
+| 32 The Mailroom's ask and claim handover | `Mailroom` Pumps and `Claims` | plain Effect |
+
+The bands in `build.py` group the ranks: core handoffs (01–04), review lifecycle (05–08), records and Ship (09–14), settings and evidence (15–24), resources and local state (25–29), and live machines (30–32). A new chart takes the next rank, in the band it belongs to if that band ends the list, or in a new band otherwise; keep ranks contiguous, because the build checks each file's rank against its position.
