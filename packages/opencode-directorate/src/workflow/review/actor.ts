@@ -140,6 +140,7 @@ export const reviewMachine = setupEffect({
     context: ReviewContextSchema,
     events: {
       CHECK: Schema.Struct({ at: Schema.Finite, requestId: RequestIdSchema }),
+      RECONCILE: Schema.Struct({}),
       STORE_CHANGED: Schema.Struct({}),
       TRANSACT: RequestSchema,
       YIELD: Schema.Struct({}),
@@ -167,6 +168,10 @@ export const reviewMachine = setupEffect({
   // Any state: a handover stops the review, and a cancel trips its door job's latch, which stops the job before its
   // commit and never inside it.
   on: {
+    // Events may have been missed (an event-stream gap): runs are settled from the host's record once `work` is idle.
+    RECONCILE: ({ context }) => ({
+      context: { ...context, due: { ...context.due, reconcile: true } },
+    }),
     YIELD: { target: ".yielded" },
     cancel: ({ actions, context, event, self }, enq) => {
       enq(actions.trip, { requestId: event.requestId, self });
@@ -339,10 +344,19 @@ export const reviewMachine = setupEffect({
                   };
                 }
 
-                if (due.reconcile) {
+                if (
+                  due.reconcile &&
+                  outstandingDispatches(context.seal).length
+                ) {
                   return {
                     context: { ...context, due: { ...due, reconcile: false } },
                     target: "reconciling",
+                  };
+                }
+
+                if (due.reconcile) {
+                  return {
+                    context: { ...context, due: { ...due, reconcile: false } },
                   };
                 }
 

@@ -532,6 +532,9 @@ const make = Effect.gen(function* make() {
         ),
         Effect.withSpan("Review.check")
       ),
+    /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
+    reconcile: (sealId: SealId) =>
+      office.tell(sealId, { type: "RECONCILE" as const }),
     sessions,
   };
 });
@@ -539,7 +542,8 @@ const make = Effect.gen(function* make() {
 /**
  * The bureau's surface beyond the Sessions port: `arm` hands it when this activation loaded and the report slice's
  * unattended filer, `check` runs a review's owed unattended work (the deadline filing, settling runs, a recovery wake)
- * and resolves once it is done, and `adopt` brings a review's actor up without a command. `sessions` is the live port.
+ * and resolves once it is done, `adopt` brings a review's actor up without a command, and `reconcile` marks a gap in its
+ * events (it settles runs from the host's record once idle). `sessions` is the live port.
  */
 export class ReviewBureau extends Context.Service<
   ReviewBureau,

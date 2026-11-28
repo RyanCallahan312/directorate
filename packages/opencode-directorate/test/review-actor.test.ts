@@ -285,3 +285,19 @@ test("filing a review frees the values frozen for it while it was open", () =>
       yield* noDeadLetters;
     })
   ));
+
+test("a gap marked on a review without runs to settle leaves it serving the door", () =>
+  run(
+    Effect.gen(function* gap() {
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const seal = yield* storeSeal(60);
+
+      yield* bureau.adopt(seal.id);
+      yield* bureau.reconcile(seal.id);
+      yield* describe(seal.id, "after the gap");
+
+      assert.equal((yield* store.load(seal.id)).description, "after the gap");
+      yield* noDeadLetters;
+    })
+  ));

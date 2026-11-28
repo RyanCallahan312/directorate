@@ -1,9 +1,10 @@
 // Directorate sessions: which seal each OpenCode session works on, the host operations on those sessions, and the door
 // every write to a review (its seal and its ledger) goes through.
 //
-// `Sessions` is a port. `Sessions.layer` is today's implementation, the lock-based door over Records; the live Review
-// actor provides the same shape later. Members added for that swap (`observe`, the launch origins, `memo`, `quiesced`,
-// `claimed`) state a contract both implementations keep: `test/sessions-port.ts` checks it against either.
+// `Sessions` is a port. The plugin provides it with the live Review bureau (workflow/review/bureau.ts), one Review actor
+// per seal; `Sessions.layer` is the lock-based door over Records it replaced, kept for tests that build it directly until
+// it is deleted. Both share `sessionsBase`: the session bindings and markers, and the door's steps (load, admit,
+// transition, commit). `test/sessions-port.ts` checks the port's contract against either.
 import {
   Context,
   Effect,
