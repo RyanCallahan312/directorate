@@ -470,26 +470,30 @@ export const registerShip = Effect.fn("Ship.register")(
       }).pipe(recover("could not render ship continuation"));
 
     // ---------- recovery ----------
-    /** This location's running ships, by session, from every page of plugin storage. */
-    const runningShips = Effect.gen(function* runningShips() {
-      const found: SessionId[] = [];
-      let after: string | undefined;
-
-      do {
-        const page = yield* storage.scan(after);
-
-        for (const { sessionID, snapshot } of page.ships) {
+    /** This location's running ships, by session, from the page of plugin storage after `after` and every one after it. */
+    const runningFrom = (
+      after?: string
+    ): Effect.Effect<
+      SessionId[],
+      Effect.Error<ReturnType<typeof storage.scan>>
+    > =>
+      storage.scan(after).pipe(
+        Effect.flatMap((page) => {
           // Settled records and other locations' need no actor; one that changes is seen next time.
-          if (isRunning(snapshot) && storage.owns(snapshot)) {
-            found.push(sessionID);
-          }
-        }
+          const running = page.ships.flatMap(({ sessionID, snapshot }) =>
+            isRunning(snapshot) && storage.owns(snapshot) ? [sessionID] : []
+          );
 
-        after = page.next;
-      } while (after);
+          return page.next
+            ? runningFrom(page.next).pipe(
+                Effect.map((rest) => [...running, ...rest])
+              )
+            : Effect.succeed(running);
+        })
+      );
 
-      return found;
-    });
+    /** This location's running ships, by session, from every page of plugin storage. */
+    const runningShips = runningFrom();
 
     /**
      * The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. A ship

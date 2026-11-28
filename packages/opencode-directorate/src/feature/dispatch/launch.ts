@@ -3,11 +3,11 @@
 import type { ToolHooks } from "@opencode/plugin/effect/tool";
 import {
   DateTime,
+  Deferred,
   Effect,
   Match,
   Option,
   Predicate,
-  Ref,
   Schema,
 } from "effect";
 
@@ -46,12 +46,10 @@ const decodeAssignment = Schema.decodeUnknownOption(
 );
 
 /**
- * Where a launch hook stands with its registration: still waiting for it, the registration took a seat while it waited,
- * or the hook went on without it (past HOOK_DEADLINE).
+ * How a launch hook's wait for its registration was decided, once, by whichever came first: the registration took a
+ * seat while the hook waited, or the hook went on without it (past HOOK_DEADLINE).
  */
-const HookWaitSchema = Schema.Literals(["waiting", "taken", "abandoned"]);
-
-const isWaiting = Schema.is(HookWaitSchema.pick(["waiting"]));
+const HookWaitSchema = Schema.Literals(["taken", "abandoned"]);
 
 /** What the subagent tool reports about the child it ran. */
 const decodeChildMeta = Schema.decodeUnknownOption(
@@ -157,7 +155,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       }
 
       const startedAt = yield* DateTime.now;
-      const waiting = yield* Ref.make(HookWaitSchema.make("waiting"));
+      const decided = yield* Deferred.make<typeof HookWaitSchema.Type>();
 
       // Assign seats in the review's actor so parallel launches take different models. Only a launch the seal saved is
       // registered (its origin recorded) and sent on. The host waits at most HOOK_DEADLINE: a registration still queued
@@ -166,8 +164,9 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       // hook giving up, decides.
       const registration = ({ seal: s }: DoorReview) =>
         Effect.gen(function* register() {
-          const waited = yield* Ref.modify(waiting, (now) =>
-            isWaiting(now) ? [true, HookWaitSchema.make("taken")] : [false, now]
+          const waited = yield* Deferred.succeed(
+            decided,
+            HookWaitSchema.make("taken")
           );
 
           // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
@@ -225,11 +224,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         Effect.flatMap(
           Option.match({
             onNone: () =>
-              Ref.modify(waiting, (now) =>
-                isWaiting(now)
-                  ? [true, HookWaitSchema.make("abandoned")]
-                  : [false, now]
-              ).pipe(
+              Deferred.succeed(decided, HookWaitSchema.make("abandoned")).pipe(
                 // Gave up first: the input goes titled as the registration still queued will record it, with no seat
                 // model, so the child links to it when it appears. Taken first: the seat is committing; it is waited for.
                 Effect.flatMap((gaveUp) =>
