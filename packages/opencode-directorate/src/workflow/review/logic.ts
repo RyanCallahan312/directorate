@@ -51,6 +51,13 @@ import { GRACE_MS } from "./window.ts";
 /** How long a recovery wake may wait for the host to admit it; past that it is uncertain, and never sent again. */
 export const WAKE_TIMEOUT = "20 seconds";
 
+/**
+ * How long a host read in the probe or the recovery wake may take. The wake runs uninterruptibly (its intent and outcome
+ * are written in one region), so a read the host never answers would keep the review's writer alive through a reload
+ * or shutdown: past this, the read is given up and the Liaison is not woken this time.
+ */
+export const HOST_READ_TIMEOUT = "10 seconds";
+
 /** Why the deadline filing files a review the Liaison did not report. */
 export const OVERDUE_REASON =
   "the Liaison did not report before lockdown; filed automatically";
@@ -375,6 +382,9 @@ export const probeLogic = createEffectLogic({
         (yield* sessions.recordedSeal(sessionID)) === seal.id
       );
     }).pipe(
+      // A host that does not answer leaves the Liaison unwoken this time; the next watch tick looks again.
+      Effect.timeoutOption(HOST_READ_TIMEOUT),
+      Effect.map(Option.getOrElse(() => false)),
       Effect.catchCause((cause) =>
         Effect.logWarning(
           `[directorate] could not recover review ${input.id}`,
@@ -411,12 +421,24 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         !sessionID ||
         !recoverable(current, loadedAt) ||
         current.ownerSession !== sessionID ||
-        (yield* stalledOwner(current)) !== sessionID
+        Option.getOrUndefined(
+          yield* stalledOwner(current).pipe(
+            Effect.timeoutOption(HOST_READ_TIMEOUT)
+          )
+        ) !== sessionID
       ) {
         return { out: undefined };
       }
 
-      const messages = yield* host.session.context({ sessionID });
+      const history = yield* host.session
+        .context({ sessionID })
+        .pipe(Effect.timeoutOption(HOST_READ_TIMEOUT));
+
+      if (Option.isNone(history)) {
+        return { out: undefined };
+      }
+
+      const messages = history.value;
 
       if (interruptedReview(current, messages)) {
         return { out: undefined, seal: halted(current) };

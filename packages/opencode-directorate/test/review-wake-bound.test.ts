@@ -1,0 +1,152 @@
+// A recovery wake runs uninterruptibly, so every host call in it is bounded: a host that never answers a read during
+// the wake cannot keep the review's writer alive past its activation's close.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+import type { Plugin } from "@opencode/plugin/effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Ref,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { platformLayer } from "../src/index.ts";
+import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { Host } from "../src/platform/platform.ts";
+import { Records } from "../src/records/records.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { bareSeal, emptyLedger } from "./fixtures.ts";
+import { runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-wake-bound-"));
+
+after(() => rmSync(stateDir, { force: true, recursive: true }));
+
+const LEAD = SessionIdSchema.make("ses_wake-lead");
+const T0 = DateTime.makeUnsafe("2026-06-06T09:00:00.000Z");
+const ID = SealIdSchema.make("directorate-20260606090000-0a0a0a");
+
+/**
+ * A host whose Liaison session is stalled (its turn was orphaned) and records the review, and whose message history
+ * never answers once `asked` is done: the wake reads it after its own checks.
+ */
+const stalledHost = (asked: Deferred.Deferred<true>) =>
+  // SAFETY: the review's watch, probe, and wake touch only the session domain below.
+  Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: stateDir },
+    session: {
+      context: () =>
+        Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.never)),
+      get: ({ sessionID }: { sessionID: string }) =>
+        Effect.succeed({
+          agent: "directorate_liaison",
+          id: sessionID,
+          location: { directory: stateDir },
+          time: { busy: DateTime.toEpochMillis(T0) },
+        }),
+      instructions: {
+        entry: {
+          list: () =>
+            Effect.succeed([
+              { key: "directorate-seal", value: `Active seal ${ID}` },
+            ]),
+          put: () => Effect.void,
+          remove: () => Effect.void,
+        },
+      },
+      interrupt: () => Effect.void,
+      synthetic: () => Effect.void,
+      wait: () => Effect.void,
+    },
+  });
+
+/** `effect`, failing the test after two seconds of real time instead of hanging. */
+const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
+  Effect.raceFirst(
+    effect,
+    Effect.promise(() => delay(2000)).pipe(
+      Effect.andThen(Effect.die(`${what} did not happen`))
+    )
+  );
+
+const activation = (asked: Deferred.Deferred<true>) =>
+  bureauLayer.pipe(
+    Layer.provideMerge(Layer.succeed(Host, stalledHost(asked))),
+    Layer.provideMerge(platformLayer),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: stateDir })
+      )
+    )
+  );
+
+test("a host read that never answers during a recovery wake does not keep the writer alive past its activation's close", () =>
+  runPromise(
+    Effect.gen(function* bounded() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+      const asked = yield* Deferred.make<true>();
+      const scope = yield* Scope.make();
+      const services = yield* Layer.buildWithScope(activation(asked), scope);
+      const store = yield* Records.pipe(Effect.provide(services));
+
+      // Sealed before this activation loaded, by a Liaison whose turn a restart orphaned: it may be woken.
+      yield* store.create(
+        ID,
+        store.saveBoth(
+          bareSeal({
+            budgetMinutes: 60,
+            createdAt: T0,
+            deadline: DateTime.add(T0, { minutes: 60 }),
+            host: stateDir,
+            id: ID,
+            ownerSession: LEAD,
+          }),
+          emptyLedger
+        )
+      );
+
+      yield* TestClock.adjust("1 minute");
+      const loadedAt = DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }));
+
+      yield* ReviewBureau.use((bureau) =>
+        bureau
+          .arm(loadedAt, () => Effect.void)
+          .pipe(Effect.andThen(bureau.adopt(ID)))
+      ).pipe(Effect.provide(services));
+
+      // The review's watch finds the stalled Liaison and starts the wake, which reads the session's history.
+      yield* TestClock.adjust("30 seconds");
+      yield* within(Deferred.await(asked), "the wake reading the history");
+
+      const closed = yield* Ref.make(false);
+
+      const closing = yield* Scope.close(scope, Exit.void).pipe(
+        Effect.andThen(Ref.set(closed, true)),
+        // Detached: a close that never ends must fail this test, not hang it.
+        Effect.forkDetach
+      );
+
+      // Well inside the Mailroom's 30-second close cap, the wake gives the read up and the writer stops.
+      for (let tries = 0; tries < 25 && !(yield* Ref.get(closed)); tries += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* Effect.promise(() => delay(10));
+      }
+
+      assert.ok(yield* Ref.get(closed), "the activation closed");
+      yield* within(Fiber.join(closing), "closing");
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
