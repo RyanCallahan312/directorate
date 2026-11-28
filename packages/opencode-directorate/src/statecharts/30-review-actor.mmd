@@ -37,6 +37,7 @@ stateDiagram-v2
             normal --> drain: after untilDrain
             drain --> locked: after untilLock
             locked --> overdue: after untilOverdue / due overdue
+            overdue --> overdue: after watch / due overdue again until reported
         }
         --
         state watch {

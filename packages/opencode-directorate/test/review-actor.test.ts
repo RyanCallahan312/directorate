@@ -3,7 +3,14 @@
 // nothing and the next command runs; a new review is captured in its actor (a failed or cancelled capture leaves
 // nothing, a written journal stays); and no event is a dead letter.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
@@ -11,6 +18,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Clock,
   ConfigProvider,
   DateTime,
   Deferred,
@@ -33,6 +41,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { GRACE_MS } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -193,6 +202,115 @@ test("the budget clock files an overdue review once, past the deadline and its g
       assert.equal(yield* Ref.get(filings), 1, "filed once");
       yield* noDeadLetters;
     }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+/**
+ * Arms the bureau with a deadline filer that fails or declines on its first call (`first`), then files: the filing stays
+ * owed, so the review's next watch tick files it.
+ */
+const retriedFiling = (first: (seal: Seal) => Effect.Effect<void, string>) =>
+  run(
+    Effect.gen(function* retried() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const sessions = yield* Sessions;
+      const filings = yield* Ref.make(0);
+      const seal = yield* storeSeal(10);
+
+      const isReported = store.load(seal.id).pipe(
+        Effect.map((s) => s.reportedAt !== undefined),
+        Effect.orElseSucceed(() => false)
+      );
+
+      yield* bureau.arm(DateTime.toEpochMillis(T0), (id) =>
+        Ref.getAndUpdate(filings, (n) => n + 1).pipe(
+          Effect.flatMap(
+            (n): Effect.Effect<unknown, unknown> =>
+              n ? fileWith(sessions, id) : first(seal)
+          )
+        )
+      );
+      yield* bureau.adopt(seal.id);
+
+      // Past the deadline and its grace period: the first filing fails or declines.
+      yield* TestClock.adjust("12 minutes");
+      assert.ok(
+        yield* eventually(Ref.get(filings).pipe(Effect.map((n) => n === 1))),
+        "the first filing ran"
+      );
+      yield* Effect.promise(() => delay(20));
+      assert.equal(yield* isReported, false, "the first filing left it open");
+
+      // The filing is still owed: the review's next watch tick files it.
+      yield* TestClock.adjust("30 seconds");
+
+      assert.ok(yield* eventually(isReported), "filed on the next tick");
+      assert.equal(yield* Ref.get(filings), 2);
+      yield* noDeadLetters;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+test("a deadline filing that fails once is filed again on the review's next watch tick", () =>
+  retriedFiling(() => Effect.fail("the ledger could not be written")));
+
+test("a deadline filing declined because its clock read a millisecond early is filed again on the next tick", () =>
+  retriedFiling((seal) =>
+    Effect.gen(function* early() {
+      // The unattended filer re-checks the deadline itself; a clock that reads a millisecond early declines.
+      const now = (yield* Clock.currentTimeMillis) - 1;
+
+      assert.ok(now < DateTime.toEpochMillis(seal.deadline) + GRACE_MS);
+    })
+  ));
+
+/** Ages the seal's directory and every file in it `days` days into the past. */
+const age = (dir: string, days: number) => {
+  const then = new Date(Date.now() - days * 86_400_000);
+
+  for (const name of readdirSync(dir)) {
+    utimesSync(path.join(dir, name), then, then);
+  }
+
+  utimesSync(dir, then, then);
+};
+
+test("retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one", () =>
+  runPromise(
+    Effect.gen(function* retention() {
+      // Two activations of one process: each builds its own bureau over the shared Claims table.
+      const here = yield* Layer.build(bureauOver());
+      const there = yield* Layer.build(bureauOver());
+      const store = yield* Records.pipe(Effect.provide(here));
+      const live = yield* storeSeal(60).pipe(Effect.provide(here));
+      const elsewhere = yield* storeSeal(60).pipe(Effect.provide(here));
+      const unclaimed = yield* storeSeal(60).pipe(Effect.provide(here));
+
+      // Each live review's actor comes up with no command and no bound session.
+      yield* ReviewBureau.use((b) => b.adopt(live.id)).pipe(
+        Effect.provide(here)
+      );
+      yield* ReviewBureau.use((b) => b.adopt(elsewhere.id)).pipe(
+        Effect.provide(there)
+      );
+
+      for (const seal of [live, elsewhere, unclaimed]) {
+        age(path.join(store.root, seal.id), 32);
+      }
+
+      yield* store.gc().pipe(Effect.provide(here));
+
+      assert.ok(existsSync(path.join(store.root, live.id)), "held here");
+      assert.ok(
+        existsSync(path.join(store.root, elsewhere.id)),
+        "held by another activation"
+      );
+      assert.equal(
+        existsSync(path.join(store.root, unclaimed.id)),
+        false,
+        "no live writer: removed"
+      );
+    }).pipe(Effect.scoped)
   ));
 
 test("a recovery-wake write runs to its end when the actor's scope closes under it; the next activation reads it", () =>

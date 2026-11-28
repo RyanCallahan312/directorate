@@ -529,8 +529,11 @@ export const reviewMachine = setupEffect({
                 }),
               },
             },
-            // Past the deadline and its grace period: the unattended filing is owed.
+            // Past the deadline and its grace period: the unattended filing is owed until the seal is reported. A filing
+            // that failed or declined (its own clock read before the grace ended) is owed again at the next watch tick;
+            // a filed review leaves `open`, and this timer with it.
             overdue: {
+              after: { watch: { reenter: true, target: "overdue" } },
               entry: ({ context }) => ({
                 context: { ...context, due: { ...context.due, overdue: true } },
               }),

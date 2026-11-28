@@ -1,7 +1,7 @@
 stateDiagram-v2
     %% Title: Record retention
     %% See: The Station's boot and each fresh review run retention. It checks directory age first, then asks `ActiveSeal` whether a live writer holds the review, then checks the canonical files and `commit.json` before deleting. A recent journal protects the pair even if neither canonical file was replaced.
-    %% Owns: Records owns the review directory. `ActiveSeal.claimed` (a command at the review's actor, or a session bound to it) is asked right before removal. The sweep time and initial mtime are transient observations, not persisted statuses.
+    %% Owns: Records owns the review directory. `ActiveSeal.claimed` (any activation in the process holds the review's claim in `Claims`, its actor runs here, or a session is bound to it) is asked right before removal. The sweep time and initial mtime are transient observations, not persisted statuses.
     %% Rule: Never delete a review a live writer holds, or one that became current before the recheck.
     %% Question: `claimed` is asked just before removal, and a review may gain a writer just after. Should retention claim `review:<sealId>` itself while it removes the directory?
     %% Source: records/retention.ts#L1-L89 records/repository.ts#L37-L38 records/repository.ts#L451-L457 workflow/review/bureau.ts#L678-L684 index.ts#L124-L132

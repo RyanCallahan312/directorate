@@ -26,6 +26,7 @@ import type { Scope } from "effect";
 import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
+  Claims,
   Git,
   Host,
   HOOK_DEADLINE,
@@ -101,6 +102,7 @@ const make = Effect.gen(function* make() {
   const base = yield* sessionsBase;
   const { store } = base;
   const mailroom = yield* Mailroom;
+  const claims = yield* Claims;
   const host = yield* Host;
   const git = yield* Git;
 
@@ -147,8 +149,6 @@ const make = Effect.gen(function* make() {
     HashMap.empty<CallId, typeof LaunchSchema.Type>()
   );
 
-  /** Seal id -> how many of this instance's commands are at its actor now. */
-  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
   let asked = 0;
 
   /** A request id of this activation's own, for a capture or a settings line: never one the Mailroom hands out. */
@@ -259,27 +259,6 @@ const make = Effect.gen(function* make() {
     })
     .pipe(Effect.provideService(ReviewDesk, desk));
 
-  /** Counts a command at `sealId`'s actor while `body` runs: `claimed` lists the seal meanwhile. */
-  const inDoor = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
-    Effect.acquireUseRelease(
-      Ref.update(writing, (m) =>
-        HashMap.set(
-          m,
-          sealId,
-          Option.getOrElse(HashMap.get(m, sealId), () => 0) + 1
-        )
-      ),
-      () => body,
-      () =>
-        Ref.update(writing, (m) => {
-          const left = Option.getOrElse(HashMap.get(m, sealId), () => 1) - 1;
-
-          return left > 0
-            ? HashMap.set(m, sealId, left)
-            : HashMap.remove(m, sealId);
-        })
-    );
-
   /**
    * Runs `work` as the review's next command: its actor's `transacting` takes it and runs it uninterruptibly but for what
    * `work` runs through `guard` (unless `whole`), which a cancel (the caller interrupted) stops before its commit: `guard`
@@ -324,26 +303,25 @@ const make = Effect.gen(function* make() {
         Effect.provideService(Records, store)
       );
 
-    yield* inDoor(
-      sealId,
-      office.ask(doors, sealId, (requestId) => {
+    yield* office
+      .ask(doors, sealId, (requestId) => {
         taken = requestId;
         jobs.set(requestId, job(requestId));
         cancels.set(requestId, cancel);
 
         return { requestId, type: "TRANSACT" as const };
       })
-    ).pipe(
-      Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
-      Effect.ensuring(
-        Effect.sync(() => {
-          // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
-          if (taken !== undefined && jobs.delete(taken)) {
-            cancels.delete(taken);
-          }
-        })
-      )
-    );
+      .pipe(
+        Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
+            if (taken !== undefined && jobs.delete(taken)) {
+              cancels.delete(taken);
+            }
+          })
+        )
+      );
 
     return yield* Deferred.await(reply);
   });
@@ -433,10 +411,7 @@ const make = Effect.gen(function* make() {
     });
 
     // The actor starts capturing as it comes up; it answers through `reply`, or stops before it does.
-    return yield* inDoor(
-      id,
-      Effect.raceFirst(Deferred.await(reply), stopped)
-    ).pipe(
+    return yield* Effect.raceFirst(Deferred.await(reply), stopped).pipe(
       Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
       Effect.ensuring(
         Effect.sync(() => {
@@ -675,11 +650,19 @@ const make = Effect.gen(function* make() {
       });
     });
 
-  /** ActiveSeal's `claimed`: a command of this instance is at the seal's actor now, or a session is bound to it. */
+  /**
+   * ActiveSeal's `claimed`: the review has a live writer in this process (any activation holds its claim, or its actor
+   * runs here), or a session of this activation is bound to it.
+   */
   const claimed = (sealId: SealId) =>
-    Effect.all([Ref.get(writing), base.boundSeals]).pipe(
+    Effect.all([
+      claims.holderOf(reviewClaim(sealId)),
+      office.peek(sealId),
+      base.boundSeals,
+    ]).pipe(
       Effect.map(
-        ([door, bound]) => HashMap.has(door, sealId) || bound.has(sealId)
+        ([holder, local, bound]) =>
+          holder !== undefined || Option.isSome(local) || bound.has(sealId)
       )
     );
 
