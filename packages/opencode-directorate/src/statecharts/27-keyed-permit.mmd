@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
     %% Question: Do any callers need exclusion across separate plugin instances or a reentrancy guarantee from the host?
     %% Source: platform/keyed-lock.ts#L5-L41 seal/sessions.ts#L222-L236 workflow/review/tools.ts#L269-L278 workflow/ship/runner.ts#L134-L137
-    %% Tests: keyed-lock.test.ts#L13-L100 plugin.test.ts#L6476-L6519
+    %% Tests: keyed-lock.test.ts#L13-L100 plugin.test.ts#L6515-L6558
     state Key {
         state Registry {
             [*] --> Missing

@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Reuse an unacknowledged wake ID and recheck the current deadline under lock before auto-filing.
     %% Question: Once a wake is acknowledged, should its absence from visible context keep suppressing another wake even if the item was cancelled or compacted away?
     %% Source: workflow/review/watchdog.ts#L103-L294 workflow/review/custody.ts#L115-L129 feature/report/filing.ts#L144-L188
-    %% Tests: plugin.test.ts#L7031-L7197 plugin.test.ts#L7312-L7494
+    %% Tests: plugin.test.ts#L7070-L7266 plugin.test.ts#L7381-L7563
     state "Settle children and probe owner" as Probe
     state "Exact wake intent saved" as Intent
     state "Wake admission acknowledged" as Ack

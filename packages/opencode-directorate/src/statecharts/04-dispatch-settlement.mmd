@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Dispatch holds run status, call/session IDs, and follow-up evidence. The settlement machine (`settlement.ts`) decides every move from the run each callback reads under the seal lock. A memory-only registry records the launch origin for the child event and the tool return; OpenCode supplies the child and inbox events.
     %% Rule: Settle a run only with evidence for that run. Never let an older result settle newer work: recovery settles only from an end that is still the session's last message (or a turn a restart orphaned), and only while the host, read again under the lock, shows the same busy and idle times and the same last message. Times share a millisecond; message ids do not.
     %% Question: A message the host appends after an end without starting an execution (a synthetic notice, say) leaves recovery unable to settle that run; does OpenCode ever do that to a child session?
-    %% Source: feature/dispatch/settlement.ts#L65-L429 feature/dispatch/settlement.ts#L470-L606 feature/dispatch/launch.ts#L104-L135 feature/dispatch/launch.ts#L151-L329 feature/dispatch/events.ts#L42-L123 feature/dispatch/events.ts#L159-L315
-    %% Tests: dispatch-fixes.test.ts#L94-L147 dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L5502-L5710 plugin.test.ts#L5954-L6244 dispatch-settlement.property.test.ts#L1409-L1416 dispatch-settlement.property.test.ts#L1479-L1670
+    %% Source: feature/dispatch/settlement.ts#L65-L429 feature/dispatch/settlement.ts#L470-L606 feature/dispatch/launch.ts#L104-L135 feature/dispatch/launch.ts#L151-L329 feature/dispatch/events.ts#L42-L121 feature/dispatch/events.ts#L157-L313
+    %% Tests: dispatch-fixes.test.ts#L94-L147 dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L5541-L5749 plugin.test.ts#L5993-L6283 dispatch-settlement.property.test.ts#L1419-L1426 dispatch-settlement.property.test.ts#L1489-L1686
     state Dispatch {
         state "Saved run" as Run {
             [*] --> Absent

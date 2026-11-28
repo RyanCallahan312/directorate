@@ -1012,7 +1012,10 @@ const harness = async (
       sessionID: Session.ID.make(S(session)),
     });
 
-  /** What the host records when an execution starts or settles, without telling the plugin. */
+  /**
+   * What the host records when an execution starts or settles, without telling the plugin. As OpenCode projects it, a
+   * start takes this millisecond, and an end lands past the previous end, even within one millisecond.
+   */
   const projectOutcome = (
     outcome: "started" | "succeeded" | "interrupted" | "failed",
     session = "lead"
@@ -1028,11 +1031,18 @@ const harness = async (
         time: { ...previous?.time, busy: at },
       });
     } else {
+      const last = previous?.time.idle;
+
+      const ended =
+        last && DateTime.toEpochMillis(last) >= DateTime.toEpochMillis(at)
+          ? DateTime.add(last, { milliseconds: 1 })
+          : at;
+
       executing.delete(sessionID);
       sessionRecords.set(sessionID, {
         ...previous,
         outcome,
-        time: { ...previous?.time, idle: at },
+        time: { ...previous?.time, idle: ended },
       });
       projected.set(sessionID, [
         ...(projected.get(sessionID) ?? []),
@@ -3521,6 +3531,35 @@ test(
       reloaded.projectOutcome("succeeded");
       await sweep();
       assert.equal(reloaded.synthetics.length, 1);
+    })
+);
+
+test(
+  "/directorate-ship recovery waits out a turn that began in the millisecond two others settled, and stops if it fails",
+  { timeout: 20_000 },
+  () =>
+    virtual(async ({ load, sweep }) => {
+      const dir = repo();
+      const h = await load(dir, "ship-stamps");
+      const lead = h.S("lead");
+      await shipWithDeliveredFix(h);
+      writeFileSync(path.join(dir, "src/a.ts"), FIXED_SOURCE);
+
+      const reloaded = await load(dir, "ship-stamps");
+      reloaded.projectOutcome("succeeded");
+      reloaded.projectOutcome("started");
+      reloaded.projectOutcome("succeeded");
+      // Stamped with this millisecond, the start looks older than the last end, which landed a millisecond past it.
+      reloaded.projectOutcome("started");
+      await sweep();
+      assert.equal(reloaded.synthetics.length, 0);
+      assert.equal(shipState(lead).status, "active");
+
+      // The turn still executing after the fix's delivery fails: Ship stops instead of having moved on.
+      reloaded.projectOutcome("failed");
+      await sweep();
+      assert.equal(reloaded.synthetics.length, 0);
+      assert.equal(shipState(lead).status, "paused");
     })
 );
 
@@ -7103,6 +7142,36 @@ test(
         [h.S("lead")]
       );
       assert.equal(sealJson(seal).recovery?.admitted, true);
+    })
+);
+
+test(
+  "standalone reviews leave a Liaison executing a turn that began in the millisecond two others settled",
+  { timeout: 20_000 },
+  () =>
+    virtual(async ({ load, sweep }) => {
+      const dir = repo();
+      const h = await load(dir, "review-stamps");
+      await h.createSession("caller", "build");
+      const seal = await openReview(h);
+      h.projectOutcome("started");
+
+      const restarted = await load(dir, "review-stamps");
+      restarted.projectOutcome("succeeded");
+      restarted.projectOutcome("started");
+      restarted.projectOutcome("succeeded");
+      // Stamped with this millisecond, the start looks older than the last end, which landed a millisecond past it.
+      restarted.projectOutcome("started");
+      await sweep();
+      assert.equal(restarted.synthetics.length, 0, "the Liaison is running");
+      assert.equal(sealJson(seal).recovery, undefined);
+
+      restarted.projectOutcome("succeeded");
+      await sweep();
+      assert.deepEqual(
+        restarted.synthetics.map((sent) => sent.sessionID),
+        [h.S("lead")]
+      );
     })
 );
 

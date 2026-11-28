@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Declare the tool catalog before consumers run, and ensure a failed activation leaves no scoped registrations behind.
     %% Question: Can a tool executor or hook captured by an in-flight request overlap a new activation? Forking workers does not wait for readiness.
     %% Source: index.ts#L44-L119 feature/agents/registration.ts#L77-L138 platform/tool.ts#L153-L220
-    %% Tests: plugin.test.ts#L1443-L1491 tool-name.test.ts#L195-L269
+    %% Tests: plugin.test.ts#L1453-L1501 tool-name.test.ts#L195-L269
     [*] --> Setup: OpenCode opens child scope
     Setup --> Registered: build layers, register bundles and tools, fork workers, install late hooks
     Setup --> Closed: setup fails / host closes scope

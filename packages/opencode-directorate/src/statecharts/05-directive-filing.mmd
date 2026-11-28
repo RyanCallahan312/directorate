@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: A filed Directive stays fixed; only the winning filer performs post-publication cleanup.
     %% Question: Should warning memory survive a cancelled reply? What retries cleanup if publishing `report.md` succeeds but cleanup fails?
     %% Source: feature/report/gates.ts#L101-L173 feature/report/filing.ts#L144-L188 feature/report/filing.ts#L198-L282 records/repository.ts#L385-L400
-    %% Tests: gates.test.ts#L72-L259 plugin.test.ts#L3850-L3974 plugin.test.ts#L6521-L6595
+    %% Tests: gates.test.ts#L72-L259 plugin.test.ts#L3889-L4013 plugin.test.ts#L6560-L6634
     [*] --> Open
     Open --> Open: changed refresh / reset remembered gaps
     Open --> Check: owner report / lock, read ledger and phase

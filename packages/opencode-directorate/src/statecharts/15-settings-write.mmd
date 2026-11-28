@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: A conditional write must not overwrite changed content in the selected scope.
     %% Question: Is resetting an already-absent file intentionally treated as success even when the caller previously observed a nonempty file?
     %% Source: feature/settings/store.ts#L140-L255 feature/settings/file.ts#L88-L145 feature/settings/configure.ts#L249-L295
-    %% Tests: settings-store.test.ts#L77-L111 plugin.test.ts#L4820-L4881
+    %% Tests: settings-store.test.ts#L77-L111 plugin.test.ts#L4859-L4920
     [*] --> Snapshot: unlocked read of both scopes
     [*] --> Prepare: direct replacement or reset
     Snapshot --> Prepare: submit draft with selected scope's previous content

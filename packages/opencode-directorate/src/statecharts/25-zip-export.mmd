@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never publish a partial ZIP, and never hold the seal's writer lock during CLI trace lookups or compression.
     %% Question: Is a published ZIP without a returned path acceptable if the hard link overlaps interruption or staging cleanup defects?
     %% Source: records/export.ts#L142-L215 records/export.ts#L219-L329 records/archive.ts#L68-L92
-    %% Tests: plugin.test.ts#L1701-L1817 records-fixes.test.ts#L446-L478
+    %% Tests: plugin.test.ts#L1711-L1827 records-fixes.test.ts#L446-L478
     state "Archive ready in staging" as Ready
     state "No successful reply" as NoReply
     [*] --> Staged: authorize and load seal / obtain scoped temp dir
