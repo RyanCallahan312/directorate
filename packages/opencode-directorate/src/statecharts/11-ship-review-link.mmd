@@ -1,24 +1,31 @@
 stateDiagram-v2
     %% Title: Ship-to-review attachment
-    %% See: Attaching a review takes two writes in one uninterruptible effect of the Ship actor's `attaching`: the review's actor stamps the seal first, then Ship appends that seal ID to its chain.
-    %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer). Ship stores its ID, chain tip, step, requested scope, and location.
-    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship.
-    %% Question: What repairs a seal stamped with a ship ID whose chain append never landed? A stamped review is excluded from standalone recovery wakes.
-    %% Source: workflow/ship/actor.ts#L682-L725 workflow/ship/actor.ts#L1253-L1267 workflow/ship/logic.ts#L1253-L1274 workflow/review/lifecycle.ts#L505-L512 workflow/review/logic.ts#L309-L318
-    %% Tests: ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L326-L390
+    %% See: Attaching a review takes three steps of the Ship actor: `attaching` records the attach (`ship-attach:<sessionID>`, the seal's id) and then asks the review's actor to stamp the seal, interruptibly and for at most 30 seconds; `linking` appends the seal to the chain and removes the record in one write. A stamp not known to have landed, or an attach a stop cut short (found by a restored ship's reconciliation), is settled from the review's own record in `repairing`.
+    %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer). Ship stores its ID, chain tip, step, requested scope, and location, and the seal of an attach in flight.
+    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship. Ship never stamps a review a second time: the seal its record names is the single candidate, appended only if the review's record shows it stamped for this ship.
+    %% Question: A review stamped after Ship read its record unstamped (its answer later than the 30 s ask, its cancel too late) leaves a ship paused beside a review that names it; should resume look for that stamp before deciding?
+    %% Source: workflow/ship/actor.ts#L726-L773 workflow/ship/actor.ts#L820-L885 workflow/ship/actor.ts#L1427-L1461 workflow/ship/actor.ts#L1797-L1811 workflow/ship/actor.ts#L1933-L1971 workflow/ship/logic.ts#L800-L823 workflow/ship/logic.ts#L1427-L1505 workflow/ship/handoff.ts#L319-L360 workflow/ship/storage.ts#L84-L107 workflow/ship/office.ts#L98-L118 workflow/review/lifecycle.ts#L505-L512 workflow/review/logic.ts#L309-L318
+    %% Tests: ship-bounds.test.ts#L259-L441 ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L328-L393
     state "progress.resting" as resting
     state "progress.attaching" as attaching
-    state "Seal stamped, append pending" as Stamped
+    state "Intent recorded, stamp asked" as Asked
+    state "progress.repairing" as repairing
+    state "progress.linking" as linking
     state "Stamp and chain agree" as Linked
-    state "Only the stamp remains" as StampOnly
     state "progress.committing, paused" as Paused
+    state "Ship paused, review left alone" as Unlinked
     [*] --> resting
     resting --> resting: SEALED, wrong parent, ship, step, or tip / answering
     resting --> Paused: SEALED kickoff with the wrong scope
     resting --> attaching: SEALED eligible kickoff or exact-tip re-check
-    attaching --> Stamped: ask the review's actor / shipStamp
-    Stamped --> Linked: append seal ID and store Ship / adopt
-    Stamped --> StampOnly: append fails / caller hears the failure
+    attaching --> Asked: store ship-attach:<session> (bounded) / ask the review's actor, shipStamp, within 30 s
+    Asked --> linking: the review answered / append
+    Asked --> repairing: the ask failed or timed out / read the review's record
+    Asked --> repairing: a stop cut it short; the restored ship reconciles at once / read the review's record
+    repairing --> linking: the seal names this ship / append
+    repairing --> linking: the chain already holds it, or no ship to repair / nothing to write
+    repairing --> Unlinked: unstamped, unreadable, or another ship's / pause with why, never stamp again
+    linking --> Linked: store the chain and remove the record in one write / adopt
+    Unlinked --> resting: resume decides anew
     Linked --> Linked: repeat SEALED fails tip or empty-chain guard
-    Linked --> StampOnly: stop or forget drops the ship / stamp stays
-    StampOnly --> StampOnly: reload or resume reads the saved chain only
+    Linked --> resting: stop or forget drops the ship and its record / the stamp stays

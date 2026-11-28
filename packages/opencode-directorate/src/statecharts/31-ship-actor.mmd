@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, the jobs queued (`inbox`), queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` is the ship's durable state; `ship-attach:<sessionID>` holds an attach in flight, from its intent until its outcome.
     %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; every plugin-storage step is waited for at most 10 s and, if OpenCode holds it longer, runs on to its end in order while its job assumes nothing; `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship hears is queued in `inbox` (the gap in `due.reconcile`), never left to its sender to retry.
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
-    %% Source: workflow/ship/actor.ts#L1-L8 workflow/ship/actor.ts#L133-L248 workflow/ship/actor.ts#L298-L315 workflow/ship/actor.ts#L726-L838 workflow/ship/actor.ts#L841-L1909 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L247
-    %% Tests: ship-actor.test.ts#L165-L831 xstate-effect-lifecycle.test.ts#L244-L332
+    %% Source: workflow/ship/actor.ts#L1-L11 workflow/ship/actor.ts#L139-L268 workflow/ship/actor.ts#L321-L349 workflow/ship/actor.ts#L770-L906 workflow/ship/actor.ts#L910-L2122 workflow/ship/office.ts#L1-L7 workflow/ship/office.ts#L68-L270
+    %% Tests: ship-actor.test.ts#L165-L834 ship-inbox.test.ts#L122-L225 ship-bounds.test.ts#L259-L441 xstate-effect-lifecycle.test.ts#L244-L332
     state live {
         state progress {
             state resting {

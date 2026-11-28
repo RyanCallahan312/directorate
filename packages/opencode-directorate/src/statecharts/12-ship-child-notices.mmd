@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Ship child notices and parent wake
-    %% See: A child finishing, or its notice entering the inbox, cannot advance Ship on its own. A qualifying notice only arms the parent's next turn to advance. The three substates of the Ship actor's `resting.driving.active` are restored from the stored ship.
+    %% See: A child finishing, or its notice entering the inbox, cannot advance Ship on its own. A qualifying notice only arms the parent's next turn to advance. The three substates of the Ship actor's `resting.driving.active` are restored from the stored ship. `ENQUEUED`, `SETTLED`, `IDLE`, and `TERMINAL` reach the actor in any state, never behind a job: one that comes while it is busy waits in its inbox and is taken up, in order, once it rests.
     %% Owns: Ship tracks child observation times, notice inbox IDs, and `wokeAt`; the actor keeps a classifier cache (`kinds`) that a rehydrated actor forgets. OpenCode owns notice creation and delivery.
     %% Rule: Never clear a tracked child on stale or unrelated evidence, and never advance without an attributed parent success.
-    %% Question: Can a lost notice strand a same-boot ship until its watch reconciles? Can a notice from an earlier run of the same child arrive after a newer observation?
-    %% Source: workflow/ship/actor.ts#L270-L297 workflow/ship/actor.ts#L589-L631 workflow/ship/actor.ts#L784-L797 workflow/ship/actor.ts#L1829-L1858 workflow/ship/handoff.ts#L193-L222 workflow/ship/state.ts#L276-L300
-    %% Tests: ship-evidence.test.ts#L276-L310 ship-handoff.test.ts#L1-L60
+    %% Question: A notice the host never announced (its event missed in a gap) is made up only by the watch's reconciliation; can a notice from an earlier run of the same child arrive after a newer observation?
+    %% Source: workflow/ship/actor.ts#L293-L326 workflow/ship/actor.ts#L633-L675 workflow/ship/actor.ts#L825-L885 workflow/ship/actor.ts#L1107-L1190 workflow/ship/actor.ts#L1972-L2071 workflow/ship/handoff.ts#L197-L226 workflow/ship/state.ts#L276-L300
+    %% Tests: ship-evidence.test.ts#L276-L310 ship-handoff.test.ts#L1-L60 ship-inbox.test.ts#L142-L178
     state "active.executing" as executing
     state "active.parkedForChildren" as parked
     state "active.wokenByNotice" as woken

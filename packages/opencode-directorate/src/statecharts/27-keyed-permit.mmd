@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Keyed permit and map eviction
     %% See: A key stays in the map as long as any caller is registered, including the window between permit release, waking the next waiter, and final deregistration. A `keyedLock` excludes callers in one activation only; a `processLock` excludes callers of one family across every activation and module copy in the process; Claims excludes writers across activations.
-    %% Owns: Directorate tracks the registered-user count per key. For a `keyedLock`, Effect owns the semaphore permit, wait queue, and interruption cleanup; a `processLock` keeps each key's tail Promise and user count on `globalThis` (strings, native Promises, and resolve thunks only), and a caller that leaves, even while waiting, settles its own tail so the next waits for the one ahead. Callers: the Mailroom's hydration per claim key and the session markers (`keyedLock`); each ship's writes and settings saves per canonical path (`processLock`).
+    %% Owns: Directorate tracks the registered-user count per key. For a `keyedLock`, Effect owns the semaphore permit, wait queue, and interruption cleanup; a `processLock` keeps each key's tail Promise and user count on `globalThis` (strings, native Promises, and resolve thunks only), and a caller that leaves, even while waiting, settles its own tail so the next waits for the one ahead. Callers: the Mailroom's hydration per claim key and the session markers (`keyedLock`); each ship's storage steps and settings saves per canonical path (`processLock`). A ship's storage step holds its key in a fiber of its own until OpenCode answers, so a step whose caller stopped waiting (its 10 s deadline, or a reload) still lands before the session's next one; the caller's wait, never the step, is what ends.
     %% Rule: Allow at most one active body per key per `keyedLock` instance, or per family process-wide for a `processLock`, and evict the map entry only when the last caller deregisters.
     %% Question: Does any remaining `keyedLock` caller need exclusion across activations that Claims or the review's one live writer does not already give it?
-    %% Source: platform/keyed-lock.ts#L1-L130 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L377-L383 feature/settings/store.ts#L66-L72
-    %% Tests: keyed-lock.test.ts#L23-L239 settings-store.test.ts#L129-L214 settings-store.test.ts#L279-L345
+    %% Source: platform/keyed-lock.ts#L1-L130 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L461-L467 workflow/ship/logic.ts#L556-L571 feature/settings/store.ts#L66-L72
+    %% Tests: keyed-lock.test.ts#L23-L313 settings-store.test.ts#L129-L214 settings-store.test.ts#L279-L345
     state Key {
         state Registry {
             [*] --> Missing
