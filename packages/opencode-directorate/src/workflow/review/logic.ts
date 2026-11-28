@@ -547,9 +547,10 @@ export const notifyRecoveredReview = Effect.fnUntraced(
 /**
  * `closing`'s epilogue, once the filing is committed and its caller answered: the review's sessions close (running
  * children stop, and bindings and the seal marker go), then the notice the filing calls for: the
- * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. It runs again after
- * a reload, which changes nothing already done: each notice has one host message id. A failure is logged; nothing here
- * reopens the seal.
+ * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. Then the note that
+ * it is owed goes: a stop before that leaves it, and the next boot brings the review up to run it again. It runs again
+ * after a reload too, which changes nothing already done: each notice has one host message id. A failure is logged;
+ * nothing here reopens the seal.
  */
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -572,6 +573,9 @@ export const epilogueLogic = createEffectLogic({
             })
           : LiaisonFiling.make({})
       );
+
+      // Done, as far as it goes: a failure above was logged and is not tried again.
+      yield* store.epilogueDone(seal.id);
     }).pipe(ignore(`could not finish the filing of ${input.id}`, "Warn")),
   schemas: { input: SealInputSchema },
 });

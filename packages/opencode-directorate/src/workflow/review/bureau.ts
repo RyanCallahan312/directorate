@@ -39,6 +39,7 @@ import {
   Git,
   Host,
   HOOK_DEADLINE,
+  IO_CONCURRENCY,
   Mailroom,
   RequestIdSchema,
   reviewClaim,
@@ -823,19 +824,38 @@ const make = Effect.gen(function* make() {
 
   yield* Deferred.succeed(ready, sessions);
 
+  /** Whether a review is this Location's: bound to one of its sessions, sealed here, or of its repository. */
+  const isHome = Effect.gen(function* isHome() {
+    const bound = yield* base.boundSeals;
+    const repo = yield* myRepo;
+
+    return (seal: Seal) =>
+      bound.has(seal.id) ||
+      seal.host === host.location.directory ||
+      (repo !== undefined && seal.repo === repo);
+  });
+
   /**
    * This Location's open reviews: a review bound to one of its sessions, one sealed here (after a reload no session is
    * bound yet, wherever its repository is), and any review of its repository. Other Locations' records are read quietly.
    */
-  const home = Effect.gen(function* home() {
-    const bound = yield* base.boundSeals;
-    const repo = yield* myRepo;
+  const home = isHome.pipe(Effect.flatMap(store.openSeals));
 
-    return yield* store.openSeals(
-      (seal) =>
-        bound.has(seal.id) ||
-        seal.host === host.location.directory ||
-        (repo !== undefined && seal.repo === repo)
+  /** This Location's reported reviews whose filing's epilogue is still owed: a stop came between the two. */
+  const owed = Effect.gen(function* owed() {
+    const mine = yield* isHome;
+
+    const seals = yield* Effect.forEach(
+      yield* store.owedEpilogues,
+      store.find,
+      {
+        concurrency: IO_CONCURRENCY,
+      }
+    );
+
+    return seals.filter(
+      (seal): seal is Seal =>
+        seal !== undefined && seal.reportedAt !== undefined && mine(seal)
     );
   });
 
@@ -879,8 +899,12 @@ const make = Effect.gen(function* make() {
           )
         );
       }),
-    /** The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on. */
-    boot: home.pipe(
+    /**
+     * The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on, and
+     * every home reported review whose filing's epilogue a stop cut short comes up to finish it.
+     */
+    boot: Effect.all([home, owed]).pipe(
+      Effect.map(([open, reported]) => [...open, ...reported]),
       Effect.flatMap((seals) =>
         Effect.forEach(
           seals,

@@ -34,6 +34,12 @@ const RecordFileSchema = Schema.Literals([
 
 export const isRecordFile = Schema.is(RecordFileSchema);
 
+/**
+ * Beside a published review while its filing's epilogue is owed (sessions closed, notices sent): private to the store,
+ * never exported, and removed with the review's directory.
+ */
+const EPILOGUE_OWED = "epilogue.owed";
+
 // An unsettled journal is already a committed write, but isn't an archive artifact.
 const retentionFiles = [...RecordFileSchema.literals, "commit.json"];
 
@@ -539,12 +545,36 @@ const make = Effect.gen(function* make() {
   }, Effect.uninterruptible);
 
   /** The report and its reported seal, written together, once any unfinished pair commit is finished. */
+  /**
+   * Publishes a filing: first the note that its epilogue is owed (EPILOGUE_OWED), then the report, then the reported
+   * seal. The note stays until the review's epilogue has run (`epilogueDone`), so a stop between the two is finished at
+   * the next boot (`owedEpilogues`).
+   */
   const publish = (s: Seal, md: string) =>
     settle(s.id).pipe(
+      Effect.andThen(writeText(file(s.id, EPILOGUE_OWED), "")),
       Effect.andThen(writeText(file(s.id, "report.md"), md)),
       Effect.andThen(save(s)),
       Effect.uninterruptible
     );
+
+  /** The filing's epilogue has run: its note goes. */
+  const epilogueDone = (id: SealId) =>
+    fs.remove(file(id, EPILOGUE_OWED), { force: true });
+
+  /** The seals whose filing's epilogue is owed: published, and not finished since. */
+  const owedEpilogues = ids.pipe(
+    Effect.flatMap((all) =>
+      Effect.filter(
+        all,
+        (id) =>
+          fs
+            .exists(file(id, EPILOGUE_OWED))
+            .pipe(Effect.orElseSucceed(() => false)),
+        { concurrency: IO_CONCURRENCY }
+      )
+    )
+  );
 
   /**
    * Writes what a revision changed as one operation, the rule the door saves by: a report with its reported seal is
@@ -628,6 +658,7 @@ const make = Effect.gen(function* make() {
     create,
     diffFile,
     dropSnapshot,
+    epilogueDone,
     find,
     gc,
     list,
@@ -636,6 +667,7 @@ const make = Effect.gen(function* make() {
     loadLedger,
     open,
     openSeals,
+    owedEpilogues,
     publish,
     readDiff,
     readReport,

@@ -32,8 +32,10 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Claims, Host, Mailroom } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
@@ -52,10 +54,10 @@ const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-review-actor-"));
 after(() => rmSync(stateDir, { force: true, recursive: true }));
 
 /** The host as far as the bureau reaches it here: session records, instruction entries, interrupts, and notices. */
-const makeHost = () =>
+const makeHost = (interrupted: string[] = [], directory = "/review-actor") =>
   // SAFETY: the bureau touches only the session domain below in these tests.
   Object.assign(Object.create(null) as Plugin.Context, {
-    location: { directory: "/review-actor" },
+    location: { directory },
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
         Effect.succeed({
@@ -71,15 +73,18 @@ const makeHost = () =>
           remove: () => Effect.void,
         },
       },
-      interrupt: () => Effect.void,
+      interrupt: ({ sessionID }: { sessionID: string }) =>
+        Effect.sync(() => {
+          interrupted.push(sessionID);
+        }),
       synthetic: () => Effect.void,
     },
   });
 
 /** The bureau over a fake host and this file's own temporary state directory, never the user's. */
-const bureauOver = () =>
+const bureauOver = (interrupted: string[] = [], directory?: string) =>
   bureauLayer.pipe(
-    Layer.provideMerge(Layer.succeed(Host, makeHost())),
+    Layer.provideMerge(Layer.succeed(Host, makeHost(interrupted, directory))),
     Layer.provideMerge(platformLayer),
     Layer.provide(
       ConfigProvider.layer(
@@ -118,6 +123,12 @@ const storeSeal = (minutes: number) =>
 
     return seal;
   });
+
+/** A new review's id, under this file's state directory. */
+const freshId = () =>
+  SealIdSchema.make(
+    `directorate-20260404090000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
 
 /** A write that changes the seal's description. */
 const describe = (sealId: SealId, description: string) =>
@@ -312,6 +323,60 @@ test("retention keeps an aged review whose actor runs, here or in another activa
     }).pipe(Effect.scoped)
   ));
 
+test("boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes", () => {
+  const interrupted: string[] = [];
+  const child = SessionIdSchema.make("ses_epilogue-child");
+
+  return runPromise(
+    Effect.gen(function* owed() {
+      const store = yield* Records;
+      const bureau = yield* ReviewBureau;
+      const id = freshId();
+
+      const open = bareSeal({
+        budgetMinutes: 60,
+        children: [
+          new Dispatch({
+            agent: "directorate_auditor",
+            call: CallIdSchema.make("call-epilogue"),
+            prompt: "question: q",
+            session: child,
+            startedAt: T0,
+            status: "running",
+          }),
+        ],
+        createdAt: T0,
+        deadline: DateTime.add(T0, { minutes: 60 }),
+        // Sealed where this activation runs (a directory outside any repository).
+        host: stateDir,
+        id,
+        ownerSession: SessionIdSchema.make("ses_epilogue-lead"),
+      });
+
+      // As a stop right after the filing was published leaves it: reported, its epilogue not run.
+      yield* store.create(id, store.saveBoth(open, emptyLedger));
+      yield* store.publish(
+        Seal.make({ ...open, reportedAt: DateTime.add(T0, { minutes: 5 }) }),
+        "# Directive"
+      );
+
+      yield* bureau.boot;
+
+      assert.ok(
+        yield* eventually(
+          Effect.sync(
+            () =>
+              interrupted.includes(child) &&
+              !existsSync(path.join(store.root, id, "epilogue.owed"))
+          )
+        ),
+        "the epilogue ran: the child stopped, and the note went"
+      );
+      yield* noDeadLetters;
+    }).pipe(Effect.provide(bureauOver(interrupted, stateDir)), Effect.scoped)
+  );
+});
+
 test("a recovery-wake write runs to its end when the actor's scope closes under it; the next activation reads it", () =>
   runPromise(
     Effect.gen(function* wake() {
@@ -382,12 +447,6 @@ test("a write cancelled before its commit commits nothing, and the review's next
       yield* noDeadLetters;
     })
   ));
-
-/** A new review's id, under this file's state directory. */
-const freshId = () =>
-  SealIdSchema.make(
-    `directorate-20260404090000-${(unique += 1).toString(16).padStart(6, "0")}`
-  );
 
 /** A new review's first seal: open, its budget running `minutes` from T0. */
 const firstSeal = (id: SealId, minutes = 60) =>
