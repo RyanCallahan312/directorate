@@ -168,8 +168,9 @@ const SHARE_NAMES = Schema.Record(ShareSchema, Schema.String).make({
  * `gap` reconciles that work from the host's records each time the event stream (re)starts and may have missed events
  * (`resubscribed` is false the first time), `subscribe` opens the host's event stream, `hear` is the ship loop's share
  * of one event and `apply` the review's, heard in that order. A share is done once what the event carries is committed
- * or durably on its way to its aggregate, and fails otherwise; `missed` then marks exactly the aggregates that share
- * touches to reconcile from the host's record, as it does after a share ran past its deadline.
+ * or owned by its aggregate's writer (admitted into the ship's inbox, which a stopping ship hands to its next writer;
+ * queued on the review's Pump, whose loss owes the event again), and fails otherwise; `missed` then marks exactly the
+ * aggregates that share touches to reconcile from the host's record, as it does after a share ran past its deadline.
  */
 export const stationDuties = (
   acquire: Effect.Effect<Leased | Refused, unknown, Scope.Scope>,

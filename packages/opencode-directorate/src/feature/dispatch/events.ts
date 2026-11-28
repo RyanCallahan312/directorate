@@ -476,8 +476,9 @@ const forRuns = Match.type<SessionEvent>().pipe(
 );
 
 /**
- * The review's share of one session event: done once what the event changed in the review is committed, or durably on
- * its way (its write queued on the review, which reconciles if the write fails later). It fails when it is neither:
+ * The review's share of one session event: done once what the event changed in the review is committed, or its write
+ * is queued on the review's Pump and owned by the activation (one that fails later reconciles the review, and one that
+ * never reaches it owes the event again, for the next tap to apply). It fails when it is neither:
  * the review could not be found or reached, or its write failed while the tap waited; the Station then marks the
  * review to reconcile from the host's record (`sealsTouched`). Apply events one at a time, in the host's order: a
  * child's session.created must be applied before its terminal events.
