@@ -41,7 +41,7 @@ src/
 │   ├── seal.ts             entry: Sessions and the door, its writers, openReview, read tools, capture
 │   ├── record.ts* · seal-id.ts* · target.ts* · region.ts* · coverage.ts*
 │   ├── door.ts*            the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── sessions.ts         the Sessions port (session ↔ seal bindings, the door, observe, launch origins, memo) and its lock-based implementation
+│   ├── sessions.ts         the Sessions port (session ↔ seal bindings, the door, observe, launch origins, memo), the door's shared steps, and its lock-based implementation
 │   └── capture.ts · ends.ts · diff.ts · content.ts · views.ts · tools.ts · repo-path.ts*
 ├── feature/
 │   ├── agents/             agents.ts · agent.ts* · registration.ts · access.ts
@@ -50,7 +50,7 @@ src/
 │   ├── report/             report.ts · directive.ts* · gates.ts* · render.ts* · filing.ts
 │   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts · prefix.ts
 └── workflow/
-    ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts · watchdog.ts
+    ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · actor.ts · logic.ts · bureau.ts · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts · watchdog.ts
     └── ship/               ship.ts · state.ts* · step.ts* · runner.ts · handoff.ts · evidence.ts · command.ts · storage.ts
 ```
 

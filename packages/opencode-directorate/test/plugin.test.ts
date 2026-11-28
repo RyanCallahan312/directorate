@@ -1680,7 +1680,8 @@ const virtual = (
       let naps = 0;
       let current: Harness | undefined;
 
-      // Each sweep ends by sleeping until the next one, so counting those sleeps tells when a sweep has finished.
+      // Each sweep ends by sleeping until the next one, so counting those sleeps tells when a sweep has finished. The
+      // sweep sleeps in the watchdog's own span; 30-second timeouts inside the work it does (the Mailroom's) do not count.
       const watched: Clock.Clock = {
         currentTimeMillis: clock.currentTimeMillis,
         currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
@@ -1688,11 +1689,21 @@ const virtual = (
         currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
         monotonicTimeNanos: clock.monotonicTimeNanos,
         monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-        sleep: (duration) => {
-          naps += Duration.toMillis(duration) === 30_000 ? 1 : 0;
-
-          return clock.sleep(duration);
-        },
+        sleep: (duration) =>
+          Effect.currentSpan.pipe(
+            Effect.map((span) => span.name),
+            Effect.orElseSucceed(() => ""),
+            Effect.tap((span) =>
+              Effect.sync(() => {
+                naps +=
+                  Duration.toMillis(duration) === 30_000 &&
+                  span === "Directorate.watchdog"
+                    ? 1
+                    : 0;
+              })
+            ),
+            Effect.andThen(clock.sleep(duration))
+          ),
       };
 
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -4572,6 +4583,9 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
       "a",
       "running"
     );
+    // Wait from drain: the live review's budget clock crosses each boundary as its own step, so a wait begun before
+    // drain would wake there first, as it should.
+    await adjust("6 minutes");
     let returned: string | undefined;
 
     const waiting = call("directorate_wait", { seal }).then(({ content }) => {
@@ -4597,7 +4611,7 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
 
     // The budget locks while wait polls, not before it starts.
     await polled();
-    await adjust("10 minutes");
+    await adjust("4 minutes");
     const out = await waiting;
     assert.match(out, /^The budget is locked: call directorate_report now/mu);
     assert.doesNotMatch(out, /directorate_wait again/u);
@@ -6038,7 +6052,7 @@ test(
 );
 
 test(
-  "standalone review recovery sends a wake whose admission was lost, and does not repeat one whose acknowledgement was",
+  "standalone review recovery never sends again a wake whose admission is uncertain, and records one the host's history shows",
   { timeout: 20_000 },
   () =>
     virtual(async ({ load, sweep }) => {
@@ -6050,19 +6064,29 @@ test(
       const id = SessionMessage.ID.create();
       const intent = Recovery.make({ id, ownerSession: h.S("lead") });
 
-      // As a crash after the intent was saved and before the host admitted the wake leaves it.
+      // As a crash after the intent was saved and before the host's admission was saved leaves it: whether the wake
+      // reached the host is uncertain, so it is never sent again; an explicit resume or the deadline filing goes on.
       reviseSeal(seal, (s) => Seal.make({ ...s, recovery: intent }));
       const unsent = await load(dir, "review-intent");
       await sweep();
-      assert.deepEqual(
-        unsent.synthetics.map((sent) => sent.id),
-        [id]
-      );
-      assert.equal(sealJson(seal).recovery?.admitted, true);
+      assert.equal(unsent.synthetics.length, 0);
+      assert.equal(sealJson(seal).recovery?.id, id);
+      assert.equal(sealJson(seal).recovery?.admitted, undefined);
+      await sweep();
+      assert.equal(unsent.synthetics.length, 0, "not on a later sweep either");
 
-      // As a crash after the host admitted it and before that was saved: the Liaison ran it and idled again.
-      reviseSeal(seal, (s) => Seal.make({ ...s, recovery: intent }));
-      await unsent.promote(present(inbox.find((item) => item.id === id)));
+      // The host had admitted it after all: the Liaison ran it and idled again, and its history shows the wake.
+      const admittedWake = {
+        delivery: "queue" as const,
+        id,
+        payload: { text: `Continue the existing Directorate review ${seal}` },
+        sessionID: Session.ID.make(h.S("lead")),
+        time: { created: DateTime.nowUnsafe() },
+        type: "synthetic" as const,
+      };
+
+      inbox.push(admittedWake);
+      await unsent.promote(admittedWake);
       idled(unsent);
       const unacknowledged = await load(dir, "review-intent");
       await sweep();
