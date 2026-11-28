@@ -16,6 +16,7 @@ import { TestClock } from "effect/testing";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { noProvenance } from "../src/workflow/ship/evidence.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import {
   harness,
@@ -618,3 +619,57 @@ test(
       assert.equal(h.synthetics.length + reloaded.synthetics.length, 2);
     })
 );
+
+test("a render that stops the ship is not lost to a write the ship's job made from what it read before", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  const key = `ship:${lead}`;
+  await reportedShip(h);
+  await h.finish();
+
+  const marker = present(inbox.find(({ id }) => id === h.synthetics[0]?.id));
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // The marker's delivery: the ship's job records it, and that write is held.
+  h.beforeSet(async (written, value) => {
+    if (
+      written === key &&
+      Schema.decodeUnknownSync(ShipState)(value).inbox?.deliveredAt !==
+        undefined
+    ) {
+      h.beforeSet();
+      await runPromise(
+        Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release))
+        )
+      );
+    }
+  });
+
+  const delivering = h.promote(marker);
+  await runPromise(Deferred.await(entered));
+
+  // Meanwhile the host assembles a request that lists the marker without the input it follows: no provenance.
+  const rendering = present(h.hooks["session.context"])({
+    agent: "build",
+    messages: [
+      {
+        content: [{ text: "marker", type: "text" }],
+        id: marker.id,
+        role: "user",
+      },
+    ],
+    sessionID: lead,
+    system: [],
+    tools: {},
+  });
+
+  await delay(20);
+  await runPromise(Deferred.succeed(release, true));
+  await Promise.all([delivering, rendering]);
+  await eventually(() => shipOf(lead).status === "paused", "the ship stopped");
+
+  assert.equal(shipOf(lead).reason, noProvenance);
+  assert.equal(h.synthetics.length, 1, "nothing more was sent");
+});

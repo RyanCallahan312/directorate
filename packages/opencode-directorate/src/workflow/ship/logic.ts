@@ -76,7 +76,6 @@ import {
   InboxKindSchema,
   refusedWith,
   relocated,
-  sameShip,
   SettledSchema,
   Traced,
   Unproven,
@@ -119,14 +118,25 @@ const MARKER =
   "Directorate Ship continuation marker. It does not request any action on its own.";
 
 // ---------- jobs ----------
-/** Who waits for a job's answer: a command's caller, an event's or a hook's consumer, or no one (the ship's own timer). */
-const JobKindSchema = Schema.Literals(["command", "event", "hook", "internal"]);
+/**
+ * Who waits for a job's answer: a command's caller, an event's or a hook's consumer, a model request whose render left
+ * the job a verdict to write (answered with no replacement once it is written), or no one (the ship's own timer).
+ */
+const JobKindSchema = Schema.Literals([
+  "command",
+  "event",
+  "hook",
+  "render",
+  "internal",
+]);
 
 const isCommandJob = Schema.is(JobKindSchema.pick(["command"]));
 
 const isEventJob = Schema.is(JobKindSchema.pick(["event"]));
 
 const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
+
+const isRenderJob = Schema.is(JobKindSchema.pick(["render"]));
 
 /** What each trigger carries, as its event spells it. */
 export const TriggerFields = {
@@ -192,6 +202,39 @@ export class IdleTrigger extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Idle", TriggerFields.idle) {}
 
+/** A render found the plan's marker superseded or without provenance: the ship stops for `reason`. */
+export class PauseVerdict extends Schema.TaggedClass<
+  PauseVerdict,
+  { readonly brand: unique symbol }
+>()("Pause", { reason: Schema.String }) {}
+
+/** A render found a checkpoint hides the plan's promoted marker: the ship stops, its input no longer queued. */
+export class UnqueueVerdict extends Schema.TaggedClass<
+  UnqueueVerdict,
+  { readonly brand: unique symbol }
+>()("Unqueue", { reason: Schema.String }) {}
+
+/** A render found a prior boot's plan, never rendered, is no longer the step the seal and tree call for: it is dropped. */
+export class UnplanVerdict extends Schema.TaggedClass<
+  UnplanVerdict,
+  { readonly brand: unique symbol }
+>()("Unplan", {}) {}
+
+/** What a render found the plan needs besides its render, which `progress` writes, never the render itself. */
+export const VerdictSchema = Schema.Union([
+  PauseVerdict,
+  UnqueueVerdict,
+  UnplanVerdict,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type Verdict = typeof VerdictSchema.Type;
+
+/** A render's `verdict` on plan `plan`, for `progress` to write onto the ship as stored, if it still has that plan. */
+export class RenderedTrigger extends Schema.TaggedClass<
+  RenderedTrigger,
+  { readonly brand: unique symbol }
+>()("Rendered", { plan: MessageID, verdict: VerdictSchema }) {}
+
 /** Reconcile from the host's record what a missed callback or a prior instance left; `failed` is how the host said a turn ended. */
 export class ReconcileTrigger extends Schema.TaggedClass<
   ReconcileTrigger,
@@ -207,6 +250,7 @@ export const TriggerSchema = Schema.Union([
   MovedTrigger,
   IdleTrigger,
   ReconcileTrigger,
+  RenderedTrigger,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
 /** One unit of the ship's work: what started it, who waits for its answer, and what a failure logs. */
@@ -383,6 +427,15 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         : Effect.void;
 
       const channel = isHookJob(job.kind) ? replies.hooks : replies.events;
+
+      // A render's verdict is written: the model request goes on with the plan's marker left inert.
+      if (requestId && isRenderJob(job.kind)) {
+        return logged.pipe(
+          Effect.andThen(
+            replies.renders.reply(requestId, Exit.succeed(Option.none()))
+          )
+        );
+      }
 
       return logged.pipe(
         Effect.andThen(
@@ -640,15 +693,10 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       ),
     commit,
     /**
-     * Writes a render's `next` only if it still applies: the plan's render delta onto whatever is stored for the same
-     * plan, or any other write onto exactly the record it was decided from, and never while an admission is in flight.
+     * Records the render of `base`'s plan if `render`, onto whatever is stored for the same plan (a write by `progress`
+     * meanwhile is kept, and a record removed meanwhile stays removed); whether the stored plan is rendered now.
      */
-    commitRender: (
-      sessionID: SessionId,
-      base: ShipState,
-      next: ShipState | undefined,
-      sending: boolean
-    ) =>
+    commitRender: (sessionID: SessionId, base: ShipState, render: boolean) =>
       locks.withPermit(
         sessionID,
         Effect.gen(function* rendering() {
@@ -661,29 +709,15 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
             isRunning(current) &&
             current.plan?.id === plan.id;
 
-          if (next === undefined) {
-            return { applied: samePlan && current?.plan?.rendered === true };
-          }
-
-          const delta =
-            plan !== undefined && sameShip(next, planRendered(base));
-
-          let write: ShipState | undefined;
-
-          if (delta) {
-            write = samePlan && current ? planRendered(current) : undefined;
-          } else if (!sending && sameShip(current, base)) {
-            write = next;
-          }
-
-          if (!write) {
+          if (!samePlan || !current) {
             return { applied: false };
           }
 
-          if (sameShip(write, current)) {
-            return { applied: true };
+          if (!render || current.plan?.rendered) {
+            return { applied: current.plan?.rendered === true };
           }
 
+          const write = planRendered(current);
           yield* storage.write(sessionID, write);
           written += 1;
 
@@ -1365,7 +1399,7 @@ export const replanned = createEffectLogic({
 });
 
 /**
- * Stores a render's `write`, if it still applies, and answers the render: `text` in place of the marker only when the
+ * Records the plan's render, if it still applies, and answers the render: `text` in place of the marker only when the
  * plan is recorded as rendered.
  */
 export const renderCommitted = createEffectLogic({
@@ -1373,12 +1407,7 @@ export const renderCommitted = createEffectLogic({
     ShipDesk.use((desk) =>
       renderSettled(
         input.requestId,
-        desk.commitRender(
-          input.sessionID,
-          input.base,
-          input.write,
-          input.sending
-        )
+        desk.commitRender(input.sessionID, input.base, input.render)
       ).pipe(
         Effect.flatMap(
           Option.match({
@@ -1406,9 +1435,8 @@ export const renderCommitted = createEffectLogic({
     input: Schema.Struct({
       ...RenderInput,
       base: Ship,
-      sending: Schema.Boolean,
+      render: Schema.Boolean,
       text: Schema.optional(Schema.String),
-      write: Schema.optional(Ship),
     }),
   },
 });

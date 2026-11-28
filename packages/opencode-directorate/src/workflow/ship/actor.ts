@@ -81,6 +81,7 @@ import {
   ReconcileTrigger,
   recovery,
   RefusalSchema,
+  RenderedTrigger,
   renderCommitted,
   replanned,
   SealedTrigger,
@@ -91,7 +92,12 @@ import {
   TerminalTrigger,
   TriggerFields,
   TriggerSchema,
+  UnplanVerdict,
+  UnqueueVerdict,
+  PauseVerdict,
+  VerdictSchema,
 } from "./logic.ts";
+import type { Verdict } from "./logic.ts";
 import {
   admitted,
   attached as joined,
@@ -109,7 +115,6 @@ import {
   isWaiting,
   noticeQueued,
   paused,
-  planRendered,
   PlanSchema,
   queued,
   rechecks,
@@ -167,6 +172,12 @@ const ContextSchema = Schema.Struct({
   owned: Schema.Boolean,
   /** Model requests waiting for the `context` region. */
   renders: Schema.Array(RenderRequestSchema),
+  /**
+   * The jobs renders left `progress`, oldest first: what a render found its plan needs besides the render, written once
+   * `progress` rests, which then answers the render. The `context` region writes nothing but a plan's render, so no
+   * job's write ever overwrites, or is overwritten by, one of its own.
+   */
+  rulings: Schema.Array(JobSchema),
   run: RunSchema,
   /** `progress` is submitting: a render may only record the plan's render, never change the ship otherwise. */
   sending: Schema.Boolean,
@@ -703,6 +714,56 @@ const sealedFor = (context: Context, trigger: SealedTrigger) => {
   } as const;
 };
 
+/**
+ * A render's verdict on plan `plan`, left for `progress` to write once it rests; that job answers render `requestId`.
+ * While a submission is in flight a render changes nothing but the plan's render: the verdict is dropped, and the render
+ * is answered at once. The plan's marker stays inert either way.
+ */
+const ruled = (
+  context: Context,
+  requestId: RequestId,
+  plan: typeof MessageID.Type,
+  verdict: Verdict
+) =>
+  context.sending
+    ? undefined
+    : {
+        ...context,
+        rulings: [
+          ...context.rulings,
+          JobSchema.make({
+            inquired: false,
+            kind: "render",
+            label: `could not apply a render to the ship in ${context.sessionID}`,
+            requestId,
+            trigger: RenderedTrigger.make({ plan, verdict }),
+          }),
+        ],
+      };
+
+/** Writes a render's verdict onto the ship as stored, if it still runs that plan; one rendered since keeps it. */
+const rendered = (
+  context: Context,
+  running: ShipState | undefined,
+  plan: typeof MessageID.Type,
+  verdict: Verdict
+) => {
+  const current = running?.plan?.id === plan ? running : undefined;
+
+  if (!current) {
+    return finished(context);
+  }
+
+  return VerdictSchema.match(verdict, {
+    Pause: ({ reason }) => commit(context, paused(current, reason)),
+    Unplan: () =>
+      current.plan?.rendered
+        ? finished(context)
+        : commit(context, unplanned(current)),
+    Unqueue: ({ reason }) => commit(context, unqueued(current, reason)),
+  });
+};
+
 /** Routes the job just read: each trigger as the old callbacks handled it, on the ship as stored now. */
 const route = (context: Context, elsewhere: boolean) => {
   const visible = context.owned ? context.ship : undefined;
@@ -736,6 +797,7 @@ const route = (context: Context, elsewhere: boolean) => {
             target: "reconciling",
           } as const)
         : finished(context),
+    Rendered: ({ plan, verdict }) => rendered(context, running, plan, verdict),
     Sealed: (trigger) => sealedFor(context, trigger),
     Settled: ({ at, delivered: isDelivered, id }) =>
       settledInbox(context, { at, delivered: isDelivered, id }),
@@ -850,8 +912,8 @@ export const shipMachine = setupEffect({
                 input: Schema.Struct({
                   ...Requested,
                   base: Ship,
+                  render: Schema.Boolean,
                   text: Schema.optional(Schema.String),
-                  write: Schema.optional(Ship),
                 }),
               },
             },
@@ -924,6 +986,7 @@ export const shipMachine = setupEffect({
     kinds: {},
     now: 0,
     renders: [],
+    rulings: [],
     sending: false,
     version: 0,
   }),
@@ -989,6 +1052,20 @@ export const shipMachine = setupEffect({
 
                   const { base } = found;
 
+                  /** Leaves `verdict` to `progress`, which answers the render once it is written. */
+                  const rule = (verdict: Verdict) => {
+                    const ruling = ruled(context, requestId, plan.id, verdict);
+
+                    if (!ruling) {
+                      enq(actions.unrendered, { requestId, self });
+                    }
+
+                    return {
+                      context: ruling ?? context,
+                      target: "idle",
+                    } as const;
+                  };
+
                   const request = requestFor(
                     input.entries,
                     plan.id,
@@ -1002,14 +1079,7 @@ export const shipMachine = setupEffect({
 
                   // Completed checkpoints come from stored history, not the speculative compaction request.
                   if (isPromoted && found.hidden) {
-                    return {
-                      input: {
-                        base,
-                        requestId,
-                        write: unqueued(base, compacted),
-                      },
-                      target: "committingRender",
-                    };
+                    return rule(UnqueueVerdict.make({ reason: compacted }));
                   }
 
                   if (!isPromoted || !request.listed) {
@@ -1023,10 +1093,7 @@ export const shipMachine = setupEffect({
                     : noProvenance;
 
                   if (reason) {
-                    return {
-                      input: { base, requestId, write: paused(base, reason) },
-                      target: "committingRender",
-                    };
+                    return rule(PauseVerdict.make({ reason }));
                   }
 
                   // A plan that waited out a reload or restart may be for a tree that has since moved.
@@ -1047,9 +1114,9 @@ export const shipMachine = setupEffect({
                   return {
                     input: {
                       base,
+                      render: !plan.rendered,
                       requestId,
                       text: plan.text,
-                      write: plan.rendered ? undefined : planRendered(base),
                     },
                     target: "committingRender",
                   };
@@ -1063,11 +1130,10 @@ export const shipMachine = setupEffect({
               invoke: {
                 input: ({ context, input }) => ({
                   base: input.base,
+                  render: input.render,
                   requestId: input.requestId,
-                  sending: context.sending,
                   sessionID: context.sessionID,
                   text: input.text,
-                  write: input.write,
                 }),
                 onDone: ({ context, event }) => ({
                   context: adopt(context, Option.getOrUndefined(event.output)),
@@ -1105,7 +1171,7 @@ export const shipMachine = setupEffect({
                   sessionID: context.sessionID,
                   userTurn: input.userTurn,
                 }),
-                onDone: ({ actions, event, self }, enq) => {
+                onDone: ({ actions, context, event, self }, enq) => {
                   const { input, value } = event.output;
                   const { base, requestId } = input;
                   const { plan } = base;
@@ -1114,11 +1180,25 @@ export const shipMachine = setupEffect({
                     return { target: "idle" };
                   }
 
-                  if (!value.value || !plan) {
-                    return {
-                      input: { base, requestId, write: unplanned(base) },
-                      target: "committingRender",
-                    };
+                  if (!plan) {
+                    enq(actions.unrendered, { requestId, self });
+
+                    return { target: "idle" };
+                  }
+
+                  if (!value.value) {
+                    const ruling = ruled(
+                      context,
+                      requestId,
+                      plan.id,
+                      UnplanVerdict.make({})
+                    );
+
+                    if (!ruling) {
+                      enq(actions.unrendered, { requestId, self });
+                    }
+
+                    return { context: ruling ?? context, target: "idle" };
                   }
 
                   if (!input.userTurn) {
@@ -1130,9 +1210,9 @@ export const shipMachine = setupEffect({
                   return {
                     input: {
                       base,
+                      render: !plan.rendered,
                       requestId,
                       text: plan.text,
-                      write: plan.rendered ? undefined : planRendered(base),
                     },
                     target: "committingRender",
                   };
@@ -1408,7 +1488,7 @@ export const shipMachine = setupEffect({
                   job: jobOf(context),
                   sessionID: context.sessionID,
                 }),
-                onDone: ({ context, event }) => {
+                onDone: ({ actions, context, event, self }, enq) => {
                   const { input, value } = event.output;
 
                   return DecisionSchema.match(value, {
@@ -1419,20 +1499,33 @@ export const shipMachine = setupEffect({
                         : finished(context),
                     None: () => restored(context),
                     // Its caller cancelled: the latch stops it here, before an intent is written or anything is sent.
-                    Submit: (decision) =>
-                      callerCancelled(context)
-                        ? finished(context)
-                        : ({
-                            context: { ...context, sending: true },
-                            input: {
-                              id: decision.id,
-                              intent: decision.intent,
-                              manual: decision.manual,
-                              submitted: decision.submitted,
-                              text: decision.text,
-                            },
-                            target: "submitting",
-                          } as const),
+                    Submit: (decision) => {
+                      if (callerCancelled(context)) {
+                        return finished(context);
+                      }
+
+                      // A render's verdict left for a plan this submission replaces is moot: its request goes on now.
+                      for (const ruling of context.rulings) {
+                        if (ruling.requestId) {
+                          enq(actions.unrendered, {
+                            requestId: ruling.requestId,
+                            self,
+                          });
+                        }
+                      }
+
+                      return {
+                        context: { ...context, rulings: [], sending: true },
+                        input: {
+                          id: decision.id,
+                          intent: decision.intent,
+                          manual: decision.manual,
+                          submitted: decision.submitted,
+                          text: decision.text,
+                        },
+                        target: "submitting",
+                      } as const;
+                    },
                     Write: ({ ship, status }) => commit(context, ship, status),
                   });
                 },
@@ -1607,8 +1700,18 @@ export const shipMachine = setupEffect({
             },
             /** The ship waits for its next job here; each job reads the stored ship first. */
             resting: {
-              always: ({ context }) =>
-                context.due.reconcile
+              always: ({ context }) => {
+                const [ruling, ...rulings] = context.rulings;
+
+                // A render's verdict first: it is about the plan the ship runs now, and its model request waits.
+                if (ruling) {
+                  return {
+                    context: { ...context, job: ruling, rulings },
+                    target: "loading",
+                  };
+                }
+
+                return context.due.reconcile
                   ? {
                       context: {
                         ...context,
@@ -1622,7 +1725,8 @@ export const shipMachine = setupEffect({
                       },
                       target: "loading",
                     }
-                  : undefined,
+                  : undefined;
+              },
               initial: "absent",
               on: {
                 COMMAND: ({ context, event }) =>
