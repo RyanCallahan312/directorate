@@ -1,18 +1,18 @@
 stateDiagram-v2
     %% Title: ZIP export staging and publication
-    %% See: Missing CLI trace data still produces a valid export with a manifest warning, whereas a failed stage write or ZIP encode never publishes a file.
-    %% Owns: Each export attempt owns a scoped staging directory and trace availability flags. The archive becomes independent once hard-linked to its final path.
-    %% Rule: Never publish a partial ZIP, and never hold the seal's writer lock during CLI trace lookups or compression.
+    %% See: Missing CLI trace data still produces a valid export with a manifest warning, whereas a failed stage write or ZIP encode never publishes a file. The copy runs as the review's next command, so it sees one committed state.
+    %% Owns: Each export attempt owns a scoped staging directory and trace availability flags. `ActiveSeal.quiesced` holds the review still for the copy only. The archive becomes independent once hard-linked to its final path.
+    %% Rule: Never publish a partial ZIP, and never hold the review during CLI trace lookups or compression.
     %% Question: Is a published ZIP without a returned path acceptable if the hard link overlaps interruption or staging cleanup defects?
-    %% Source: records/export.ts#L142-L215 records/export.ts#L219-L329 records/archive.ts#L68-L92
-    %% Tests: plugin.test.ts#L1711-L1827 records-fixes.test.ts#L446-L478
+    %% Source: records/export.ts#L142-L215 records/export.ts#L219-L329 records/archive.ts#L68-L92 workflow/review/bureau.ts#L636-L676
+    %% Tests: records-export.test.ts#L99-L117 plugin.test.ts#L510-L627
     state "Archive ready in staging" as Ready
     state "No successful reply" as NoReply
     [*] --> Staged: authorize and load seal / obtain scoped temp dir
-    Staged --> Copied: acquire lock, settle and copy committed records, release
+    Staged --> Copied: quiesced, as the review's next command / settle and copy committed records, then free the review
     Copied --> Manifest: collect traces / unavailable results go in manifest
     Manifest --> Ready: write manifest and finish ZIP within timer
-    Staged --> Cleanup: staging or copy failed
+    Staged --> Cleanup: review unavailable, staging, or copy failed
     Copied --> Cleanup: trace file write failed
     Manifest --> Cleanup: ZIP or manifest failed, or timer expired
     Ready --> Published: hard link to final path

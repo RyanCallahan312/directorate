@@ -1,23 +1,23 @@
 stateDiagram-v2
     %% Title: Seal and ledger journal
     %% See: Renaming `commit.json` into place commits both seal and ledger together. Rewriting `ledger.json` and `seal.json` afterward only materializes an already-committed revision.
-    %% Owns: Records manages `commit.json`, `ledger.json`, and `seal.json`. Each lockless reader resolves its own view.
-    %% Rule: Do not discard a committed pair, and retire its journal only after replacing both files.
-    %% Question: Should a journal-only first commit survive interrupted creation? Is a caller that reads seal and ledger separately promised one snapshot?
-    %% Source: records/repository.ts#L193-L254 records/repository.ts#L288-L347 records/repository.ts#L474-L495 seal/sessions.ts#L616-L637
-    %% Tests: records-fixes.test.ts#L160-L228 records-find.test.ts#L59-L122
+    %% Owns: Records manages `commit.json`, `ledger.json`, and `seal.json`. The review's one live writer serializes its commits, so `Records.commit` takes no lock and runs uninterruptibly. `Records.open` reads the pair and the store version it came from, retrying until both agree; lockless readers resolve their own view.
+    %% Rule: Do not discard a committed pair, retire its journal only after replacing both files, and finish an unsettled journal before any single-file write.
+    %% Question: A pair stopped mid-commit is finished by the review's next write. Retention counts `commit.json` as a write, so an abandoned journal keeps the review for 31 days; is that the intended way it ends?
+    %% Source: records/repository.ts#L37-L38 records/repository.ts#L253-L320 records/repository.ts#L321-L418 records/repository.ts#L419-L449 records/repository.ts#L518-L571
+    %% Tests: records-journal.test.ts#L105-L365 chaos.test.ts#L60-L117
     state "No journal" as Clear
     state "Candidate pair encoded" as Prepared
     state "Journal authoritative" as Journal
     state "Ledger file replaced" as AppliedLedger
     state "Both files replaced" as AppliedBoth
     [*] --> Clear
-    Clear --> Prepared: open or save both
+    Clear --> Prepared: first commit or saveBoth
     Prepared --> Clear: write fails before journal rename
     Prepared --> Journal: complete journal renamed / new pair visible
     Journal --> AppliedLedger: replace ledger file
     AppliedLedger --> AppliedBoth: replace seal file
     AppliedBoth --> Clear: retire journal
-    Journal --> Journal: apply fails / retain journal
-    AppliedLedger --> Journal: next lock holder replays from ledger step
-    AppliedBoth --> Journal: retirement failed / next holder replays
+    Journal --> Journal: apply fails or the writer stops / retain journal
+    AppliedLedger --> Journal: the review's next write replays from the ledger step
+    AppliedBoth --> Journal: retirement failed / the next write replays

@@ -23,14 +23,17 @@ import {
 import { TestClock } from "effect/testing";
 
 import {
+  applySessionEvent,
   registerDispatch,
   settleChildren,
+  subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { sealLayer, Sessions } from "../src/seal/seal.ts";
+import { Sessions } from "../src/seal/seal.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -370,6 +373,20 @@ export const makeHost = Effect.gen(function* makeHost() {
 
 export type FakeHost = Effect.Success<typeof makeHost>;
 
+/**
+ * Dispatch's hooks, and an ordered consumer of the host's session events in the scope, as the Station's tap applies them
+ * without the ship loop: each event is applied before the next is read.
+ */
+export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
+  const host = yield* Host;
+
+  yield* registerDispatch();
+  yield* subscribeSessionEvents(host).pipe(
+    Stream.runForEach(applySessionEvent),
+    Effect.forkScoped
+  );
+});
+
 /** One plugin instance over `host` and the state directory: its services, and the scope a reload closes. */
 export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   fake: FakeHost,
@@ -379,7 +396,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   yield* fake.rebus;
 
   const services = yield* Layer.buildWithScope(
-    sealLayer.pipe(
+    bureauLayer.pipe(
       Layer.provideMerge(Layer.succeed(Host, fake.host)),
       Layer.provideMerge(platformLayer),
       Layer.provide(
@@ -391,10 +408,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     scope
   );
 
-  yield* registerDispatch(() => Effect.void).pipe(
-    Effect.provide(services),
-    Scope.provide(scope)
-  );
+  yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */
@@ -417,7 +431,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
         const store = yield* Records;
         yield* sessions.record(session, yield* store.load(seal));
       }).pipe(Effect.provide(services)),
-    /** The watchdog's recovery sweep over the seal as storage holds it now, forked. */
+    /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>
       Effect.flatMap(Effect.service(Records), (store) => store.load(seal)).pipe(
         Effect.flatMap(settleChildren),

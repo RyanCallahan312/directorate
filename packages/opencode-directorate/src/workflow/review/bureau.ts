@@ -1,0 +1,838 @@
+// The Review bureau: the live Sessions and ActiveSeal, backed by one Review actor per seal behind the activation's
+// Mailroom. Every write to a review is a command to its actor, which runs the caller's transition in `transacting` and
+// commits before it answers; a new review is captured and committed in its own actor before it opens. The session
+// bindings, markers, and host records are Sessions' shared base. ReviewBureau is the rest of the bureau's surface:
+// arming the unattended filer, capturing a new review, the Liaison's frozen settings line, and what the Station does with
+// this Location's reviews: adopting them at boot and reconciling them after a gap in the host's events.
+import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
+import type { EffectActor } from "@xstate/effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  HashMap,
+  Layer,
+  Option,
+  Predicate,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
+import type { Scope } from "effect";
+
+import { orWarn, recover } from "../../platform/error.ts";
+import type { CallId, SessionId } from "../../platform/host-id.ts";
+import {
+  Git,
+  Host,
+  HOOK_DEADLINE,
+  Mailroom,
+  RequestIdSchema,
+  reviewClaim,
+  WriterStopped,
+} from "../../platform/platform.ts";
+import type { MailroomError, RequestId } from "../../platform/platform.ts";
+import {
+  ActiveSeal,
+  Records,
+  sameVersion,
+  SealUnavailable,
+} from "../../records/records.ts";
+import { isRecoveryWake } from "../../seal/door.ts";
+import type { Quiet, Revision, ToolCall, Writer } from "../../seal/door.ts";
+import type { Seal } from "../../seal/record.ts";
+import type { SealId } from "../../seal/seal-id.ts";
+import {
+  ObservedSchema,
+  openReview,
+  Sessions,
+  sessionsBase,
+} from "../../seal/seal.ts";
+import type {
+  DoorReview,
+  DoorStepError,
+  LaunchSchema,
+} from "../../seal/seal.ts";
+import { reviewMachine } from "./actor.ts";
+import type { Opened } from "./lifecycle.ts";
+import { adopted, InnerDoor, ReviewDesk } from "./logic.ts";
+import type { DoorJob, OutcomeSchema } from "./logic.ts";
+import { budget, PhaseSchema } from "./window.ts";
+
+const samePhase = Schema.toEquivalence(PhaseSchema);
+
+/** Files a review without its Liaison: the composition root hands the report slice's filer to the bureau. */
+type AutoReport = (
+  sealId: SealId,
+  reason: string,
+  abandonedBy?: SessionId
+) => Effect.Effect<void, unknown>;
+
+/** What a command's work hands back: its output for the caller, how it ended, and the seal as it left it. */
+const finished = <A>(
+  out: A,
+  outcome: typeof OutcomeSchema.Type,
+  committed?: Effect.Success<
+    ReturnType<Effect.Success<typeof sessionsBase>["commit"]>
+  >
+) => ({ committed, out, outcome });
+
+type Finished<A> = ReturnType<typeof finished<A>>;
+
+/** Runs `effect` until the latch trips: then it stops and hands back none. */
+const latched =
+  (cancel: Deferred.Deferred<true>) =>
+  <X, EX>(effect: Effect.Effect<X, EX>) =>
+    Effect.raceFirst(
+      Effect.asSome(effect),
+      Deferred.await(cancel).pipe(Effect.as(Option.none<X>()))
+    );
+
+/** A capture its caller cancelled before it committed: the new review's directory goes, and no one is answered. */
+class CaptureCancelled extends Schema.TaggedError<
+  CaptureCancelled,
+  { readonly brand: unique symbol }
+>()("CaptureCancelled", {}) {}
+
+const make = Effect.gen(function* make() {
+  const base = yield* sessionsBase;
+  const { store } = base;
+  const mailroom = yield* Mailroom;
+  const host = yield* Host;
+  const git = yield* Git;
+
+  // Outside a repository there is none to match; any other git failure leaves this Location with its own reviews only.
+  const myRepo = yield* Effect.cached(
+    Effect.suspend(() =>
+      git
+        .rootOption(host.location.directory)
+        .pipe(
+          Effect.map(Option.getOrUndefined),
+          orWarn(
+            `cannot find the repository of ${host.location.directory}; this instance recovers only its own reviews`
+          )
+        )
+    )
+  );
+
+  /** When this activation loaded: only reviews sealed before it may be woken. `arm` sets it as the plugin registers. */
+  let loadedAt = yield* Clock.currentTimeMillis;
+  /** The report slice's unattended filer, once `arm` hands it over. */
+  const filer = yield* Ref.make(Option.none<AutoReport>());
+  /** Door jobs and captures left for a review actor, by request id, until its busy state takes them. */
+  const jobs = new Map<RequestId, DoorJob>();
+  /** Each door job's or capture's cancellation latch, by request id, while its caller waits. */
+  const cancels = new Map<RequestId, Deferred.Deferred<true>>();
+  /** New reviews whose actor is to capture them: seal id -> the request its capture is left under. */
+  const captures = new Map<SealId, RequestId>();
+  /** This activation's live Review actors, by seal: a request for the settings line reaches one without queueing. */
+  const live = new Map<SealId, EffectActor<typeof reviewMachine>>();
+  /** Every door command's answer: the job answers its caller itself, then tells the Mailroom it has. */
+  const doors = yield* mailroom.channel<true, never>();
+
+  /** The settings line's answers: the line, or none when the review did not serve it. */
+  const lines = yield* mailroom.channel<
+    Option.Option<string | undefined>,
+    never
+  >(HOOK_DEADLINE);
+
+  /** The live Sessions, for the actors' own effects; ready once built below. */
+  const ready = yield* Deferred.make<typeof Sessions.Service>();
+
+  /** Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. */
+  const launches = yield* Ref.make(
+    HashMap.empty<CallId, typeof LaunchSchema.Type>()
+  );
+
+  /** Seal id -> how many of this instance's commands are at its actor now. */
+  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
+  let asked = 0;
+
+  /** A request id of this activation's own, for a capture or a settings line: never one the Mailroom hands out. */
+  const nextRequest = (kind: string) => {
+    asked += 1;
+
+    return RequestIdSchema.make(`${mailroom.epoch}:${kind}:${asked}`);
+  };
+
+  const lingering = (sealId: SealId) =>
+    Ref.get(launches).pipe(
+      Effect.map((m) => [...HashMap.values(m)].some((l) => l.seal === sealId))
+    );
+
+  const desk = ReviewDesk.of({
+    autoReport: (sealId, reason) =>
+      Ref.get(filer).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: (file) => file(sealId, reason).pipe(Effect.ignore),
+          })
+        )
+      ),
+    cancel: (requestId) =>
+      Effect.suspend(() => {
+        const latch = cancels.get(requestId);
+
+        return latch ? Deferred.succeed(latch, true) : Effect.void;
+      }).pipe(Effect.asVoid),
+    line: ({ line, requestIds, served }) =>
+      Effect.forEach(
+        requestIds,
+        (requestId) =>
+          lines.reply(
+            requestId,
+            Exit.succeed(served ? Option.some(line) : Option.none())
+          ),
+        { discard: true }
+      ),
+    lingering,
+    loadedAt: () => loadedAt,
+    take: (requestId) =>
+      Effect.sync(() => {
+        const job = jobs.get(requestId);
+        jobs.delete(requestId);
+
+        return Option.fromNullishOr(job);
+      }),
+  });
+
+  const office = yield* mailroom
+    .office({
+      accepted: (snapshot) => snapshot.context.accepted,
+      busy: (snapshot) => snapshot.hasTag("busy"),
+      cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+      claim: reviewClaim,
+      hydrate: (id: SealId) =>
+        Effect.gen(function* hydrate() {
+          const sessions = yield* Deferred.await(ready);
+          const capture = captures.get(id);
+          captures.delete(id);
+
+          // A new review is captured in its actor; any other is read once, consistently: its seal and store version.
+          const stored =
+            capture === undefined ? yield* store.open(id) : undefined;
+
+          const actor = yield* createEffectActor(reviewMachine, {
+            input: {
+              at: yield* Clock.currentTimeMillis,
+              capture,
+              id,
+              lingers: yield* lingering(id),
+              loadedAt,
+              seal: stored?.seal,
+              version: stored?.version,
+            },
+          }).pipe(Effect.provideService(Sessions, sessions));
+
+          live.set(id, actor);
+
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              if (live.get(id) === actor) {
+                live.delete(id);
+              }
+            })
+          );
+
+          return actor;
+        }),
+      // An out-of-band change to the stored seal (a repair, another process) is adopted before the next command.
+      stale: (id, snapshot) => {
+        const held = snapshot.context.version;
+
+        return held === undefined
+          ? Effect.succeedNone
+          : store.version(id).pipe(
+              Effect.map((version) =>
+                sameVersion(version, held)
+                  ? Option.none()
+                  : Option.some({ type: "STORE_CHANGED" as const })
+              ),
+              Effect.orElseSucceed(() => Option.none())
+            );
+      },
+      yielding: () => ({ type: "YIELD" as const }),
+    })
+    .pipe(Effect.provideService(ReviewDesk, desk));
+
+  /** Counts a command at `sealId`'s actor while `body` runs: `claimed` lists the seal meanwhile. */
+  const inDoor = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Ref.update(writing, (m) =>
+        HashMap.set(
+          m,
+          sealId,
+          Option.getOrElse(HashMap.get(m, sealId), () => 0) + 1
+        )
+      ),
+      () => body,
+      () =>
+        Ref.update(writing, (m) => {
+          const left = Option.getOrElse(HashMap.get(m, sealId), () => 1) - 1;
+
+          return left > 0
+            ? HashMap.set(m, sealId, left)
+            : HashMap.remove(m, sealId);
+        })
+    );
+
+  /**
+   * Runs `work` as the review's next command: its actor's `transacting` takes it and runs it uninterruptibly but for what
+   * `work` runs through `guard` (unless `whole`), which a cancel (the caller interrupted) stops before its commit: `guard`
+   * then hands back none. The answer is given in the same uninterruptible region as the commit, and the actor adopts only
+   * what was committed.
+   */
+  const command = Effect.fn("Review.command")(function* command<A, E>(
+    sealId: SealId,
+    whole: boolean,
+    work: (
+      guard: <X, EX>(
+        effect: Effect.Effect<X, EX>
+      ) => Effect.Effect<Option.Option<X>, EX>
+    ) => Effect.Effect<Finished<A>, E>
+  ) {
+    const reply = yield* Deferred.make<A, E>();
+    const cancel = yield* Deferred.make<true>();
+    let taken: RequestId | undefined;
+
+    const job = (requestId: RequestId): DoorJob =>
+      Effect.uninterruptibleMask((restore) =>
+        work((effect) =>
+          whole ? Effect.asSome(effect) : restore(latched(cancel)(effect))
+        )
+      ).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          Effect.gen(function* answered() {
+            yield* Deferred.done(reply, exit.pipe(Exit.map(({ out }) => out)));
+            yield* doors.reply(requestId, Exit.succeed(true));
+            cancels.delete(requestId);
+
+            return yield* Exit.match(exit, {
+              onFailure: () => adopted(sealId, "refused"),
+              onSuccess: (done) =>
+                adopted(sealId, done.outcome, done.committed),
+            });
+          })
+        ),
+        Effect.uninterruptible,
+        Effect.provideService(ReviewDesk, desk),
+        Effect.provideService(Records, store)
+      );
+
+    yield* inDoor(
+      sealId,
+      office.ask(doors, sealId, (requestId) => {
+        taken = requestId;
+        jobs.set(requestId, job(requestId));
+        cancels.set(requestId, cancel);
+
+        return { requestId, type: "TRANSACT" as const };
+      })
+    ).pipe(
+      Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
+          if (taken !== undefined && jobs.delete(taken)) {
+            cancels.delete(taken);
+          }
+        })
+      )
+    );
+
+    return yield* Deferred.await(reply);
+  });
+
+  // ---------- a new review ----------
+
+  /**
+   * Captures the new review `capture` describes in its own actor (Review.capturing): the attempt runs in the new seal's
+   * directory, then its first seal and ledger are committed as one pair, and the review opens. Interrupting the caller
+   * cancels the capture before its commit, never inside it; a capture that fails or is cancelled before it commits leaves
+   * nothing behind (its directory goes; a pair commit that was written stays) and the actor ends. The attempt's output.
+   */
+  const capture = Effect.fn("Review.capture")(function* capture<A, E, R>(
+    id: SealId,
+    attempt: Effect.Effect<Opened<A>, E, R>
+  ) {
+    const caller = yield* Effect.context<R>();
+    const cancel = yield* Deferred.make<true>();
+    const requestId = nextRequest("capture");
+
+    /** The attempt, until the latch trips, in the new seal's directory, then the pair it captured, committed. */
+    const committed = (
+      restore: <X, EX, RX>(
+        effect: Effect.Effect<X, EX, RX>
+      ) => Effect.Effect<X, EX, RX>
+    ) =>
+      openReview(
+        id,
+        Effect.gen(function* captured() {
+          const opened = yield* restore(
+            latched(cancel)(Effect.provideContext(attempt, caller))
+          );
+
+          return Option.isSome(opened)
+            ? opened.value
+            : yield* new CaptureCancelled({});
+        })
+      ).pipe(Effect.provideService(Records, store));
+
+    const reply = yield* Deferred.make<
+      A,
+      Effect.Error<ReturnType<typeof committed>> | WriterStopped
+    >();
+
+    // Only the attempt is interruptible: the latch or the actor stopping ends it before the commit, never inside it.
+    const job: DoorJob = Effect.uninterruptibleMask((restore) =>
+      committed(restore).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          Effect.gen(function* answered() {
+            // Stopped with its actor (a reload, a handover): nothing was committed, and the caller hears the writer
+            // stopped.
+            yield* Deferred.done(
+              reply,
+              Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+                ? Exit.fail(new WriterStopped({ key: reviewClaim(id) }))
+                : exit.pipe(Exit.map(({ out }) => out))
+            );
+            cancels.delete(requestId);
+
+            return yield* Exit.match(exit, {
+              onFailure: () => adopted(id, "refused"),
+              onSuccess: ({ seal, version }) =>
+                adopted(id, "revised", { seal, version }),
+            });
+          })
+        )
+      )
+    ).pipe(
+      Effect.provideService(ReviewDesk, desk),
+      Effect.provideService(Records, store)
+    );
+
+    jobs.set(requestId, job);
+    cancels.set(requestId, cancel);
+    captures.set(id, requestId);
+
+    /** The actor's run: it ends when the actor stops; the capture's answer if it gave one by then. */
+    const stopped = Effect.gen(function* stopped() {
+      yield* Stream.runDrain(office.observe(id));
+
+      if (!(yield* Deferred.isDone(reply))) {
+        return yield* new WriterStopped({ key: reviewClaim(id) });
+      }
+
+      return yield* Deferred.await(reply);
+    });
+
+    // The actor starts capturing as it comes up; it answers through `reply`, or stops before it does.
+    return yield* inDoor(
+      id,
+      Effect.raceFirst(Deferred.await(reply), stopped)
+    ).pipe(
+      Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          captures.delete(id);
+
+          // Never taken (the actor did not come up): nothing will run it.
+          if (jobs.delete(requestId)) {
+            cancels.delete(requestId);
+          }
+        })
+      )
+    );
+  });
+
+  // ---------- the door ----------
+
+  /** What the door itself may fail with, besides the transition's own failures. */
+  type DoorError = DoorStepError | MailroomError;
+
+  /**
+   * The one door: the review's actor runs the transition through the door's steps (load, guards, transition, commit)
+   * and answers with its output. Writers that leave a reported seal alone get nothing back from one. Inside one of the
+   * actor's own busy states (the inner door), the seal is written inline instead.
+   */
+  function mutate<T extends Revision<unknown>, E, R>(
+    sealId: SealId,
+    writer: Quiet,
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
+  ): Effect.Effect<T["out"] | undefined, DoorError | E, R>;
+  function mutate<T extends Revision<unknown>, E, R>(
+    sealId: SealId,
+    writer: Writer,
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
+  ): Effect.Effect<T["out"], DoorError | E, R>;
+  function mutate<T extends Revision<unknown>, E, R>(
+    sealId: SealId,
+    writer: Writer,
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
+  ) {
+    return Effect.gen(function* door() {
+      const inner = yield* InnerDoor;
+      const wake = isRecoveryWake(writer);
+
+      if (inner.holds(sealId)) {
+        const body = Effect.gen(function* inline() {
+          const staged = yield* base.stage(sealId, writer, transition);
+          yield* inner.adopt(yield* base.commit(sealId, staged));
+
+          return staged.revision?.out;
+        });
+
+        return yield* wake ? Effect.uninterruptible(body) : body;
+      }
+
+      const caller = yield* Effect.context<R>();
+
+      return yield* command(sealId, wake, (guard) =>
+        Effect.gen(function* transact() {
+          const staged = yield* guard(
+            base.stage(sealId, writer, (review) =>
+              transition(review).pipe(Effect.provideContext(caller))
+            )
+          );
+
+          if (Option.isNone(staged)) {
+            return finished(undefined, "cancelled");
+          }
+
+          const committed = yield* base.commit(sealId, staged.value);
+          const { revision } = staged.value;
+
+          return finished(
+            revision?.out,
+            revision?.report === undefined ? "revised" : "filed",
+            committed
+          );
+        })
+      );
+    });
+  }
+
+  /**
+   * Runs `body` on the committed seal after the guards `call` is subject to, writing nothing and claiming nothing: the
+   * live actor's seal when this activation holds the review, the stored seal otherwise. It never waits behind a command.
+   */
+  const read = <A, E, R>(
+    sealId: SealId,
+    call: ToolCall,
+    body: (seal: Seal) => Effect.Effect<A, E, R>
+  ) =>
+    Effect.gen(function* lockless() {
+      const held = (yield* office.peek(sealId)).pipe(
+        Option.flatMap((snapshot) =>
+          Option.fromNullishOr(snapshot.context.seal)
+        )
+      );
+
+      const seal = yield* base.attend(
+        call.actor.session,
+        Option.isSome(held) ? held.value : yield* store.load(sealId)
+      );
+
+      yield* base.admitted(seal, call);
+
+      return yield* body(seal);
+    });
+
+  // ---------- observing ----------
+
+  /**
+   * The committed seal now, then again after every committed change to it and whenever its budget phase moves on, until
+   * a reported seal ends the stream: the live review's snapshots, each with the phase when it was seen.
+   */
+  const observe = (sealId: SealId) =>
+    office.observe(sealId).pipe(
+      Stream.map((snapshot) => snapshot.context.seal),
+      Stream.filter(Predicate.isNotUndefined),
+      Stream.mapEffect((seal) =>
+        budget(seal.window).pipe(
+          Effect.map(({ phase }) => ObservedSchema.make({ phase, seal }))
+        )
+      ),
+      Stream.changesWith(
+        (a, b) => a.seal === b.seal && samePhase(a.phase, b.phase)
+      ),
+      Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
+    );
+
+  // ---------- launches in flight ----------
+
+  /** Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. */
+  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
+    Ref.update(launches, HashMap.set(call, { parent, seal }));
+
+  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
+  const launchesBy = (parent: SessionId) =>
+    Ref.get(launches).pipe(
+      Effect.map(
+        (m) =>
+          new Set(
+            [...HashMap.values(m)].flatMap((l) =>
+              l.parent === parent ? [l.seal] : []
+            )
+          )
+      )
+    );
+
+  /** Removes `call`'s origin and returns the seal it was launched for, in one step; none if it was taken or never made. */
+  const takeOrigin = (call: CallId) =>
+    Ref.modify(launches, (m) => [
+      Option.getOrUndefined(HashMap.get(m, call))?.seal,
+      HashMap.remove(m, call),
+    ]);
+
+  // ---------- the settings line ----------
+
+  /**
+   * The open review's frozen `[directorate settings]` line (none when the settings set nothing), asked of its live actor
+   * straight away, never behind a command in flight: the session prefix hook may fire from inside a host call the
+   * review itself is making. None when no actor runs the review here, or it did not serve the line (it is not open, or
+   * did not answer within the hook's deadline): the caller then reads its settings unfrozen.
+   */
+  const settingsLine = (sealId: SealId) =>
+    Effect.suspend(() => {
+      const actor = live.get(sealId);
+
+      if (!actor) {
+        return Effect.succeedNone;
+      }
+
+      const requestId = nextRequest("settings");
+
+      return lines.open(requestId).pipe(
+        Effect.flatMap((reply) =>
+          sendAndAwait(actor, { requestId, type: "GET_SETTINGS_LINE" }).pipe(
+            Effect.andThen(
+              Effect.raceFirst(
+                Deferred.await(reply).pipe(Effect.flatten),
+                waitFor(actor, () => false).pipe(
+                  Effect.ignore,
+                  Effect.as(Option.none<string | undefined>())
+                )
+              )
+            ),
+            Effect.catchTags({
+              ActorStoppedError: () => Effect.succeedNone,
+              EventRejectedError: () => Effect.succeedNone,
+            })
+          )
+        ),
+        Effect.timeoutOption(HOOK_DEADLINE),
+        Effect.map(Option.flatten),
+        Effect.ensuring(lines.forget(requestId))
+      );
+    });
+
+  // ---------- live writers ----------
+
+  /**
+   * Runs `body` while the review stands still: ActiveSeal's `quiesced`. It runs as the review's next command, once any
+   * unfinished pair commit is finished. Failing to reach the review is SealUnavailable.
+   */
+  const quiesced = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* quiesce() {
+      const caller = yield* Effect.context<Exclude<R, Scope.Scope>>();
+
+      const held = yield* command(sealId, false, (guard) =>
+        guard(
+          Effect.exit(
+            store.settle(sealId).pipe(
+              Effect.mapError(
+                (failure) =>
+                  new SealUnavailable({
+                    message: failure.message,
+                    seal: sealId,
+                  })
+              ),
+              Effect.andThen(Effect.provideContext(Effect.scoped(body), caller))
+            )
+          )
+        ).pipe(
+          Effect.map((exit) =>
+            finished(exit, Option.isSome(exit) ? "unchanged" : "cancelled")
+          )
+        )
+      ).pipe(
+        Effect.mapError(
+          (failure) =>
+            new SealUnavailable({ message: failure.message, seal: sealId })
+        )
+      );
+
+      return yield* Option.match(held, {
+        onNone: () => Effect.interrupt,
+        onSome: (exit) => exit,
+      });
+    });
+
+  /** ActiveSeal's `claimed`: a command of this instance is at the seal's actor now, or a session is bound to it. */
+  const claimed = (sealId: SealId) =>
+    Effect.all([Ref.get(writing), base.boundSeals]).pipe(
+      Effect.map(
+        ([door, bound]) => HashMap.has(door, sealId) || bound.has(sealId)
+      )
+    );
+
+  const sessions = Sessions.of({
+    active: base.active,
+    agent: base.agent,
+    bind: base.bind,
+    boundSeals: base.boundSeals,
+    boundTo: base.boundTo,
+    /**
+     * Ends every session's work on a reported seal: running children stop, and its bindings and record go. It never
+     * waits for the review's actor, so the actor's own filing may call it.
+     */
+    close: Effect.fn("Sessions.close")(function* close(seal: Seal) {
+      yield* base.release(seal);
+    }),
+    directory: base.directory,
+    info: base.info,
+    interrupt: base.interrupt,
+    launch,
+    launchesBy,
+    lingering,
+    mutate,
+    notify: base.notify,
+    observe,
+    read,
+    record: base.record,
+    recordedSeal: base.recordedSeal,
+    sealFor: base.sealFor,
+    takeOrigin,
+    takeOver: base.takeOver,
+  });
+
+  yield* Deferred.succeed(ready, sessions);
+
+  /**
+   * This Location's open reviews: a review bound to one of its sessions, one sealed here (after a reload no session is
+   * bound yet, wherever its repository is), and any review of its repository. Other Locations' records are read quietly.
+   */
+  const home = Effect.gen(function* home() {
+    const bound = yield* base.boundSeals;
+    const repo = yield* myRepo;
+
+    return yield* store.openSeals(
+      (seal) =>
+        bound.has(seal.id) ||
+        seal.host === host.location.directory ||
+        (repo !== undefined && seal.repo === repo)
+    );
+  });
+
+  /** Brings a review's actor up without a command. */
+  const adopt = (sealId: SealId) =>
+    office
+      .observe(sealId)
+      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
+
+  /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
+  const reconcile = (sealId: SealId) =>
+    office.tell(sealId, { type: "RECONCILE" as const });
+
+  return {
+    activeSeal: ActiveSeal.of({
+      active: base.active,
+      claimed,
+      directory: base.directory,
+      quiesced,
+    }),
+    adopt,
+    /** Hands the bureau when this activation loaded and the report slice's unattended filer, with the caller's services. */
+    arm: <R>(
+      at: number,
+      autoReport: (
+        sealId: SealId,
+        reason: string,
+        abandonedBy?: SessionId
+      ) => Effect.Effect<void, unknown, R>
+    ) =>
+      Effect.gen(function* arm() {
+        const services = yield* Effect.context<R>();
+
+        loadedAt = at;
+        yield* Ref.set(
+          filer,
+          Option.some<AutoReport>((sealId, reason, abandonedBy) =>
+            autoReport(sealId, reason, abandonedBy).pipe(
+              Effect.provideContext(services)
+            )
+          )
+        );
+      }),
+    /** The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on. */
+    boot: home.pipe(
+      Effect.flatMap((seals) =>
+        Effect.forEach(
+          seals,
+          (seal) =>
+            adopt(seal.id).pipe(recover(`could not adopt review ${seal.id}`)),
+          { discard: true }
+        )
+      ),
+      Effect.withSpan("Review.boot")
+    ),
+    capture,
+    /**
+     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
+     * open review settles its runs from the host's records.
+     */
+    gap: Effect.gen(function* gap() {
+      const reviews = yield* office.keys;
+
+      const ids = new Set([
+        ...reviews,
+        ...(yield* home).map((seal) => seal.id),
+      ]);
+
+      yield* Effect.forEach(
+        ids,
+        (sealId) =>
+          reconcile(sealId).pipe(
+            recover(`could not reconcile review ${sealId}`)
+          ),
+        { discard: true }
+      );
+    }).pipe(Effect.withSpan("Review.gap")),
+    reconcile,
+    sessions,
+    settingsLine,
+  };
+});
+
+/**
+ * The bureau's surface beyond the Sessions port: `arm` hands it when this activation loaded and the report slice's
+ * unattended filer, `capture` captures and commits a new review in its own actor, `settingsLine` asks an open review for
+ * its frozen settings line, `adopt` brings a review's actor up without a command, `reconcile` marks a gap in its events
+ * (it settles runs from the host's record once idle), and `boot` and `gap` do both for every home review. `sessions` is
+ * the live port, and `activeSeal` records' view of it.
+ */
+export class ReviewBureau extends Context.Service<
+  ReviewBureau,
+  Effect.Success<typeof make>
+>()("directorate/ReviewBureau") {}
+
+/** The live bureau: ReviewBureau, Sessions, and records' ActiveSeal port, all over one Review Office. */
+export const bureauLayer = Layer.effect(ReviewBureau, make).pipe((layer) =>
+  Layer.mergeAll(
+    Layer.effect(
+      Sessions,
+      Effect.map(Effect.service(ReviewBureau), (b) => b.sessions)
+    ),
+    Layer.effect(
+      ActiveSeal,
+      Effect.map(Effect.service(ReviewBureau), (b) => b.activeSeal)
+    )
+  ).pipe(Layer.provideMerge(layer))
+);

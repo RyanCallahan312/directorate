@@ -472,11 +472,11 @@
         <div class="callout-card u3">
           <h3>Near miss: an unrelated turn finishes</h3>
           <p>While Ship is waiting for delivery, another turn in the same session can finish cleanly. The session looks idle, but that completion does not show that the fix ran.</p>
-          <p class="callout-links">Compare <a href="#01-ship-prompt">Chart 01 (Ship prompt)</a> with <a href="#13-event-subscription">Chart 13 (Event subscription)</a>.</p>
+          <p class="callout-links">Compare <a href="#01-ship-prompt">Chart 01 (Ship prompt)</a> with <a href="#13-event-subscription">Chart 13 (The Station's event tap)</a>.</p>
         </div>
         <div class="callout-card u2">
           <h3>Same split on disk: the pair journal</h3>
-          <p>Renaming <code>commit.json</code> into place commits the seal and ledger together; rewriting <code>ledger.json</code> and <code>seal.json</code> afterward only materializes that revision. Retention checks the journal's modification time under lock, so a fresh commit protects the review even if the canonical files still look old.</p>
+          <p>Renaming <code>commit.json</code> into place commits the seal and ledger together; rewriting <code>ledger.json</code> and <code>seal.json</code> afterward only materializes that revision. Retention leaves a review with a live writer alone and checks the journal's modification time before deleting, so a fresh commit protects the review even if the canonical files still look old.</p>
           <p class="callout-links">Compare <a href="#03-pair-journal">Chart 03 (Pair journal)</a> with <a href="#09-retention">Chart 09 (Retention)</a>.</p>
         </div>
       </div>
@@ -489,7 +489,7 @@
 
     <section id="inventory">
       <h2>Ranked directory</h2>
-      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists.</p>
+      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists. Four charts draw one live actor whole: <a href="#06-review-custody">06 (Binding)</a>, <a href="#28-plugin-activation">28 (Station)</a>, <a href="#30-review-actor">30 (Review)</a>, and <a href="#31-ship-actor">31 (Ship)</a>, each naming exactly its machine's states (a test walks each machine and checks); a chart that draws one region of an actor names its states as the machine does.</p>
       <ul class="inventory">
         @INDEX@
       </ul>

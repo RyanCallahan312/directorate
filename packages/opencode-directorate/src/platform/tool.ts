@@ -1,6 +1,7 @@
 // Directorate OpenCode adapter: tools and hooks run in host fibers with the plugin's own services, check permission first,
 // and report failures the way the host expects.
 import type { Plugin } from "@opencode/plugin/effect";
+import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Tool } from "@opencode/schema/tool";
 import {
   Context,
@@ -99,6 +100,21 @@ export class ToolCatalog extends Context.Service<
   static readonly layer = Layer.effect(ToolCatalog, makeCatalog);
 }
 
+/**
+ * Whether this activation serves now: `admit` runs before a tool or command (it waits until the activation is ready and
+ * refuses the call on standby or while it closes), `serving` before a hook (false leaves the hook inert). Station drives
+ * it; an activation without one is always open.
+ */
+export const Gate = Context.Reference<{
+  readonly admit: () => Effect.Effect<void, Error>;
+  readonly serving: () => Effect.Effect<boolean>;
+}>("directorate/Gate", {
+  defaultValue: () => ({
+    admit: () => Effect.void,
+    serving: () => Effect.succeed(true),
+  }),
+});
+
 // Optional inputs are absent keys (optionalKey): Schema.optional renders as anyOf-null for the model.
 export const str = Schema.String;
 export const strArr = Schema.Array(str);
@@ -122,6 +138,7 @@ export const adapter = <R>() =>
   Effect.gen(function* makeAdapter() {
     const services = yield* Effect.context<R | Host>();
     const host = yield* Host;
+    const gate = yield* Gate;
 
     /**
      * Role and permission checks, before any seal is read. The resources are the seal and any file the call reads, so a
@@ -143,12 +160,28 @@ export const adapter = <R>() =>
       });
 
     return {
-      /** Hooks run in host fibers: give them the plugin's services, and log (never raise) their failures. */
+      /** A command runs once the activation admits it, like a tool; refused on standby or while closing. */
+      command: (definition: CommandDefinition): CommandDefinition => ({
+        ...definition,
+        execute: (invocation) =>
+          gate.admit().pipe(Effect.andThen(definition.execute(invocation))),
+      }),
+      /**
+       * Hooks run in host fibers: give them the plugin's services, and log (never raise) their failures. A hook is inert
+       * while the activation does not serve.
+       */
       hook: <A>(name: string, body: Body<[event: A], void, R | Host>) => {
         const run = Effect.fn(`Directorate.${name}`)(body);
 
         return (event: A) =>
-          run(event).pipe(Effect.provideContext(services), recover(name));
+          gate.serving().pipe(
+            Effect.flatMap((serving) =>
+              serving
+                ? run(event).pipe(Effect.provideContext(services))
+                : Effect.void
+            ),
+            recover(name)
+          );
       },
       /**
        * Runs `register` once: declares every tool it defines in the ToolCatalog now, and returns the host's tool
@@ -184,6 +217,7 @@ export const adapter = <R>() =>
             value: typeof input.Type,
             c: Tool.Context
           ) {
+            yield* gate.admit();
             yield* authorize(
               name,
               c,

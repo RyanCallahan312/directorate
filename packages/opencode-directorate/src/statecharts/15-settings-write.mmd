@@ -1,19 +1,20 @@
 stateDiagram-v2
     %% Title: Scoped settings replacement and reset
-    %% See: Compare-and-swap checks normalized content of the chosen scope file—not a revision counter and not a joint snapshot of both scopes.
-    %% Owns: The caller optionally supplies the previous settings snapshot. SettingsStore owns resolved paths and the target file's lock; the other scope is read separately.
+    %% See: Compare-and-swap checks normalized content of the chosen scope file, not a revision counter and not a joint snapshot of both scopes. One OpenCode server writes settings, so saves to one file take turns on an in-process permit; there is no lock directory.
+    %% Owns: The caller optionally supplies the previous settings snapshot. SettingsStore owns resolved paths and one permit per canonical path (`keyedLock`), so two spellings of one file share it; the other scope is read separately.
     %% Rule: A conditional write must not overwrite changed content in the selected scope.
     %% Question: Is resetting an already-absent file intentionally treated as success even when the caller previously observed a nonempty file?
-    %% Source: feature/settings/store.ts#L140-L255 feature/settings/file.ts#L88-L145 feature/settings/configure.ts#L249-L295
-    %% Tests: settings-store.test.ts#L77-L111 plugin.test.ts#L4859-L4920
-    [*] --> Snapshot: unlocked read of both scopes
+    %% Source: feature/settings/store.ts#L62-L248 feature/settings/file.ts#L89-L146 feature/settings/configure.ts#L244-L290
+    %% Tests: settings-store.test.ts#L110-L274
+    state "Holding the path's permit" as Permit
+    [*] --> Snapshot: read both scopes
     [*] --> Prepare: direct replacement or reset
     Snapshot --> Prepare: submit draft with selected scope's previous content
     Prepare --> Refused: validation, path, or prerequisite read failed
-    Prepare --> Saved: empty desired settings and target absent / skip lock and comparison
-    Prepare --> Locked: acquire target file lock
-    Locked --> Conflict: previous content supplied and different
-    Locked --> Refused: target read or mutation fails
-    Locked --> Saved: comparison passes or omitted / remove or replace
-    Locked --> Interrupted: release lock / no rollback of committed mutation
+    Prepare --> Saved: empty desired settings and target absent / no permit, no comparison
+    Prepare --> Permit: take the canonical path's permit
+    Permit --> Conflict: previous content supplied and different / SettingsChanged
+    Permit --> Refused: target read or mutation fails
+    Permit --> Saved: comparison passes or omitted / remove, or replace atomically
+    Permit --> Interrupted: release permit / no rollback of committed mutation
     Conflict --> Snapshot: caller reloads

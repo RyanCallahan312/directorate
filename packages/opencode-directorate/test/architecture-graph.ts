@@ -34,6 +34,7 @@ export const PRIMITIVE_MODULES: readonly string[] = [
   "seal/region.ts",
   "seal/coverage.ts",
   "seal/repo-path.ts",
+  "seal/door.ts",
   "feature/agents/agent.ts",
   "feature/dispatch/lifecycle.ts",
   "feature/dispatch/seat.ts",
@@ -53,6 +54,7 @@ export const PRIMITIVE_MODULES: readonly string[] = [
   "workflow/review/ship-link.ts",
   "workflow/ship/state.ts",
   "workflow/ship/step.ts",
+  "workflow/ship/handoff.ts",
 ];
 
 /** Bare specifiers a primitive may import beyond effect: the settings RPC definition is built with Rpc.define. */

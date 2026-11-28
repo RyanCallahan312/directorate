@@ -1,10 +1,12 @@
-// Dispatch's host-event side: the one ordered session-event consumer, and what OpenCode's session records say about the
-// runs a review dispatched.
+// Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
+// session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Effect, Match, Option, Schedule, Stream } from "effect";
+import { DateTime, Effect, Match, Option, Schema } from "effect";
+import type { Stream } from "effect";
 
 import { ignore, orWarn, recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
+import type { HostEvent } from "../../platform/platform.ts";
 import {
   activity,
   Host,
@@ -22,7 +24,6 @@ import type { Seal } from "../../seal/record.ts";
 import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
-import type { Launches } from "./launch.ts";
 import {
   mayBeFollowUp,
   outstandingDispatches,
@@ -90,7 +91,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         : yield* DateTime.now;
 
       // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
-      // under the lock, without waiting: an end the run resumed after, or any turn since, no longer settles it.
+      // inside the door: an end the run resumed after, or any turn since, no longer settles it.
       yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
         Effect.gen(function* reconcile() {
           const later = yield* history(session);
@@ -120,205 +121,186 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
   }
 );
 
-const subscribe = (host: Plugin.Context) =>
-  host.event.subscribe({
-    types: [
-      "session.created",
-      "session.deleted",
-      "session.inbox.enqueued",
-      "session.inbox.delivered",
-      "session.inbox.cancelled",
-      "session.idle",
-      "session.moved",
-      "session.execution.succeeded",
-      "session.execution.failed",
-      "session.execution.interrupted",
-    ],
-  });
+/** The host's session events the tap reads: every one a review's runs or the ship loop act on. */
+export const SessionEventTypeSchema = Schema.Literals([
+  "session.created",
+  "session.deleted",
+  "session.inbox.enqueued",
+  "session.inbox.delivered",
+  "session.inbox.cancelled",
+  "session.idle",
+  "session.moved",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+]);
 
-/** One of the session events the consumer reads, in the order the host emits them. */
-export type SessionEvent = Stream.Success<ReturnType<typeof subscribe>>;
+/** The host's stream of the session events the Station's tap reads. */
+export const subscribeSessionEvents = (host: Plugin.Context) =>
+  host.event.subscribe({ types: SessionEventTypeSchema.literals });
+
+/** One of the session events the tap reads, in the order the host emits them. */
+export type SessionEvent = Stream.Success<
+  ReturnType<typeof subscribeSessionEvents>
+>;
+
+const isSessionEventType = Schema.is(SessionEventTypeSchema);
+
+/** Whether one of the host's events is a session event the review and the ship loop act on. */
+export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
+  isSessionEventType(event.type);
+
+// Running: a child's session is created by the subagent tool before it runs; link it to its launch now, so every later
+// event for it finds the review.
+const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
+  sessionID: SessionId,
+  parentID: SessionId,
+  agent: string,
+  title: string | undefined
+) {
+  if (!dispatchableNamed(agent)) {
+    return;
+  }
+
+  const sessions = yield* Sessions;
+  const store = yield* Records;
+  const seal = yield* sessions.active(parentID);
+
+  // Reported between launch and link, even if the Liaison has sealed another review since: stop the child, which no
+  // review owns now.
+  for (const id of yield* sessions.launchesBy(parentID)) {
+    if (id === seal?.id) {
+      continue;
+    }
+
+    const reported = yield* store.find(id);
+
+    if (reported?.reportedAt && claimed(reported, sessionID, agent, title)) {
+      yield* sessions.interrupt(sessionID);
+
+      return;
+    }
+  }
+
+  if (!seal || seal.ownerSession !== parentID) {
+    return;
+  }
+
+  // Linked once the seal saved the claim, or if it already held the child.
+  const linked = yield* sessions
+    .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
+      const next = claimed(s, sessionID, agent, title);
+
+      return Effect.succeed({
+        out:
+          next !== undefined || s.children.some((c) => c.session === sessionID),
+        seal: next,
+      });
+    })
+    .pipe(orWarn(`could not link ${agent} ${sessionID} to ${seal.id}`, false));
+
+  if (linked) {
+    yield* sessions.bind(sessionID, seal.id);
+  }
+});
+
+const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
+  sessionID: SessionId,
+  change: (s: Seal) => Seal | undefined
+) {
+  const sessions = yield* Sessions;
+
+  const id =
+    (yield* sessions.boundTo(sessionID)) ??
+    (yield* sessions.active(sessionID))?.id;
+
+  if (!id) {
+    return;
+  }
+
+  yield* sessions
+    .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+      Effect.succeed({ out: undefined, seal: change(seal) })
+    )
+    .pipe(ignore(`could not update ${sessionID} in ${id}`, "Warn"));
+});
+
+/** A session's execution ended as `ending`: settle its runs. The user stopping the Liaison itself halts the review. */
+const ended = (
+  event: SessionEvent,
+  ending: TerminalStatus,
+  marker: EndMarker,
+  stopped: boolean
+) => {
+  const { sessionID } = event.data;
+  const at = DateTime.makeUnsafe(event.created);
+
+  return childEvent(sessionID, (s) => {
+    const next = finished(s, sessionID, ending, at, marker);
+
+    // The user stopped the Liaison itself: a later successful turn must not read as the review's own.
+    return stopped && s.ownerSession === sessionID && !s.halted
+      ? halted(next ?? s)
+      : next;
+  });
+};
+
+/** The review's share of one event. */
+const forRuns = Match.type<SessionEvent>().pipe(
+  Match.discriminatorsExhaustive("type")({
+    "session.created": ({ data }) =>
+      data.parentID
+        ? claimChild(
+            data.sessionID,
+            data.parentID,
+            String(data.agent ?? ""),
+            data.title
+          )
+        : Effect.void,
+    "session.deleted": () => Effect.void,
+    "session.execution.failed": (event) =>
+      ended(event, "failed", "execution", false),
+    "session.execution.interrupted": (event) =>
+      // OpenCode restores suspended executions and jobs after shutdown.
+      isShutdown(event.data.reason)
+        ? Effect.void
+        : ended(event, "failed", "execution", isUserStop(event.data.reason)),
+    "session.execution.succeeded": (event) =>
+      ended(event, "completed", "execution", false),
+    "session.idle": (event) => ended(event, "completed", "idle", false),
+    "session.inbox.cancelled": ({ created, data: { inboxID, sessionID } }) => {
+      const at = DateTime.makeUnsafe(created);
+
+      return childEvent(sessionID, (s) =>
+        inboxSettled(s, sessionID, inboxID, false, at)
+      );
+    },
+    "session.inbox.delivered": ({ created, data: { inboxID, sessionID } }) => {
+      const at = DateTime.makeUnsafe(created);
+
+      return childEvent(sessionID, (s) =>
+        inboxSettled(s, sessionID, inboxID, true, at)
+      );
+    },
+    "session.inbox.enqueued": ({ data: { inboxID, item, sessionID } }) => {
+      if (!isUserInput(item) || !mayBeFollowUp(item.payload.text)) {
+        return Effect.void;
+      }
+
+      const { text } = item.payload;
+
+      return childEvent(sessionID, (s) =>
+        enqueued(s, sessionID, inboxID, text)
+      );
+    },
+    "session.moved": () => Effect.void,
+  })
+);
 
 /**
- * The one session-event consumer, in event order: a child's session.created is always handled before its terminal
- * events. `before` hears each event first (the ship loop's share), then the review's runs take theirs.
+ * The review's share of one session event: it completes once what the event changed in the review is committed, and
+ * never fails (a failure is logged). Apply events one at a time, in the host's order: a child's session.created must be
+ * applied before its terminal events.
  */
-export const consumeSessionEvents = Effect.fnUntraced(
-  function* consumeSessionEvents(
-    before: (event: SessionEvent) => Effect.Effect<void>,
-    launches: Launches
-  ) {
-    const host = yield* Host;
-    const sessions = yield* Sessions;
-    const store = yield* Records;
-
-    // Running: a child's session is created by the subagent tool before it runs; link it to its launch now, so every later
-    // event for it finds the review.
-    const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
-      sessionID: SessionId,
-      parentID: SessionId,
-      agent: string,
-      title: string | undefined
-    ) {
-      if (!dispatchableNamed(agent)) {
-        return;
-      }
-
-      const seal = yield* sessions.active(parentID);
-
-      // Reported between launch and link, even if the Liaison has sealed another review since: stop the child, which no
-      // review owns now.
-      for (const id of yield* launches.launchesBy(parentID)) {
-        if (id === seal?.id) {
-          continue;
-        }
-
-        const reported = yield* store.find(id);
-
-        if (
-          reported?.reportedAt &&
-          claimed(reported, sessionID, agent, title)
-        ) {
-          yield* sessions.interrupt(sessionID);
-
-          return;
-        }
-      }
-
-      if (!seal || seal.ownerSession !== parentID) {
-        return;
-      }
-
-      // Linked once the seal saved the claim, or if it already held the child.
-      const linked = yield* sessions
-        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
-          const next = claimed(s, sessionID, agent, title);
-
-          return Effect.succeed({
-            out:
-              next !== undefined ||
-              s.children.some((c) => c.session === sessionID),
-            seal: next,
-          });
-        })
-        .pipe(
-          orWarn(`could not link ${agent} ${sessionID} to ${seal.id}`, false)
-        );
-
-      if (linked) {
-        yield* sessions.bind(sessionID, seal.id);
-      }
-    });
-
-    const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
-      sessionID: SessionId,
-      change: (s: Seal) => Seal | undefined
-    ) {
-      const id =
-        (yield* sessions.boundTo(sessionID)) ??
-        (yield* sessions.active(sessionID))?.id;
-
-      if (!id) {
-        return;
-      }
-
-      yield* sessions
-        .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
-          Effect.succeed({ out: undefined, seal: change(seal) })
-        )
-        .pipe(ignore(`could not update ${sessionID} in ${id}`, "Warn"));
-    });
-
-    /** A session's execution ended as `ending`: settle its runs. The user stopping the Liaison itself halts the review. */
-    const ended = (
-      event: SessionEvent,
-      ending: TerminalStatus,
-      marker: EndMarker,
-      stopped: boolean
-    ) => {
-      const { sessionID } = event.data;
-      const at = DateTime.makeUnsafe(event.created);
-
-      return childEvent(sessionID, (s) => {
-        const next = finished(s, sessionID, ending, at, marker);
-
-        // The user stopped the Liaison itself: a later successful turn must not read as the review's own.
-        return stopped && s.ownerSession === sessionID && !s.halted
-          ? halted(next ?? s)
-          : next;
-      });
-    };
-
-    /** The review's share of one event. */
-    const forRuns = Match.type<SessionEvent>().pipe(
-      Match.discriminatorsExhaustive("type")({
-        "session.created": ({ data }) =>
-          data.parentID
-            ? claimChild(
-                data.sessionID,
-                data.parentID,
-                String(data.agent ?? ""),
-                data.title
-              )
-            : Effect.void,
-        "session.deleted": () => Effect.void,
-        "session.execution.failed": (event) =>
-          ended(event, "failed", "execution", false),
-        "session.execution.interrupted": (event) =>
-          // OpenCode restores suspended executions and jobs after shutdown.
-          isShutdown(event.data.reason)
-            ? Effect.void
-            : ended(
-                event,
-                "failed",
-                "execution",
-                isUserStop(event.data.reason)
-              ),
-        "session.execution.succeeded": (event) =>
-          ended(event, "completed", "execution", false),
-        "session.idle": (event) => ended(event, "completed", "idle", false),
-        "session.inbox.cancelled": ({
-          created,
-          data: { inboxID, sessionID },
-        }) => {
-          const at = DateTime.makeUnsafe(created);
-
-          return childEvent(sessionID, (s) =>
-            inboxSettled(s, sessionID, inboxID, false, at)
-          );
-        },
-        "session.inbox.delivered": ({
-          created,
-          data: { inboxID, sessionID },
-        }) => {
-          const at = DateTime.makeUnsafe(created);
-
-          return childEvent(sessionID, (s) =>
-            inboxSettled(s, sessionID, inboxID, true, at)
-          );
-        },
-        "session.inbox.enqueued": ({ data: { inboxID, item, sessionID } }) => {
-          if (!isUserInput(item) || !mayBeFollowUp(item.payload.text)) {
-            return Effect.void;
-          }
-
-          const { text } = item.payload;
-
-          return childEvent(sessionID, (s) =>
-            enqueued(s, sessionID, inboxID, text)
-          );
-        },
-        "session.moved": () => Effect.void,
-      })
-    );
-
-    yield* Stream.suspend(() => subscribe(host)).pipe(
-      Stream.runForEach((event) =>
-        before(event).pipe(Effect.andThen(forRuns(event)))
-      ),
-      recover("event subscription failed"),
-      Effect.repeat(Schedule.spaced("5 seconds")),
-      Effect.forkScoped
-    );
-  }
-);
+export const applySessionEvent = (event: SessionEvent) =>
+  forRuns(event).pipe(recover("session event failed"));

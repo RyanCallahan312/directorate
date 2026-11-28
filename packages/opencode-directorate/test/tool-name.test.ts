@@ -12,7 +12,7 @@ import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
-import { ConfigProvider, Effect, Function, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { ledgerTools } from "../src/feature/ledger/ledger.ts";
@@ -22,9 +22,9 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
+import type { ToolCall } from "../src/seal/door.ts";
 import { readTools, Sessions } from "../src/seal/seal.ts";
-import type { ToolCall } from "../src/seal/sessions.ts";
-import { reviewTools } from "../src/workflow/review/review.ts";
+import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -105,11 +105,15 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.succeed(Sessions, sessions),
     Layer.succeed(Host, host),
+    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at.
+    Layer.succeed(ReviewBureau, Object.create(null) as ReviewBureau["Service"]),
     Layer.succeed(
       ActiveSeal,
       ActiveSeal.of({
         active: () => Effect.undefined,
+        claimed: () => Effect.succeed(false),
         directory: () => Effect.undefined,
+        quiesced: (_seal, body) => body,
       })
     )
   ).pipe(
@@ -131,12 +135,9 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     Effect.gen(function* registerEvery() {
       const { tools } = yield* adapter<Services>();
 
-      const report = yield* registerReport(
-        Function.constVoid,
-        () => Effect.void
-      );
+      const report = yield* registerReport();
 
-      const sealTools = yield* reviewTools(
+      const { tools: sealTools } = yield* reviewTools(
         report.autoReport,
         () => Effect.void
       );

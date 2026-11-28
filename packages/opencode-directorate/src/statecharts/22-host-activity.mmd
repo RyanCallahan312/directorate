@@ -3,9 +3,9 @@ stateDiagram-v2
     %% See: An observed `Running` result can mean the session wasn't safe to treat as settled, not that live execution was confirmed.
     %% Owns: The observer asks whether this process executes the session, then rereads the stored record and compares it with the caller's snapshot; it never mutates host execution.
     %% Rule: Stored times alone never classify a session as idle: OpenCode stamps a start with its own millisecond and each end past the previous one, so a turn begun in the millisecond two others ended looks older than they do. Every observation asks the local wait first, and a failed or cancelled observation must never authorize a recovery action.
-    %% Question: A turn that begins between a quiet wait and the reread, within the millisecond of two ends, still reads as idle, and a turn another server process runs is invisible to the wait. Should Ship and the watchdog reread under their lock with message identity, as Dispatch's recovery does?
-    %% Source: platform/host-record.ts#L22-L86 feature/dispatch/events.ts#L42-L121 workflow/ship/runner.ts#L524-L563 workflow/ship/runner.ts#L627-L643 workflow/ship/evidence.ts#L248-L264 workflow/ship/handoff.ts#L669-L699 workflow/review/watchdog.ts#L122-L151
-    %% Tests: host-activity.test.ts#L121-L252 plugin.test.ts#L3512-L3564 plugin.test.ts#L7125-L7176 plugin.test.ts#L7269-L7320 ship-handoff.property.test.ts#L458-L487 ship-handoff.property.test.ts#L649-L655 dispatch-settlement.property.test.ts#L1564-L1686
+    %% Question: A turn that begins between a quiet wait and the reread, within the millisecond of two ends, still reads as idle. Should Ship's reconciliation and the Review actor's wake probe compare message identity, as Dispatch's recovery does?
+    %% Source: platform/host-record.ts#L20-L84 feature/dispatch/events.ts#L44-L123 workflow/ship/evidence.ts#L230-L267 workflow/review/logic.ts#L320-L354
+    %% Tests: host-activity.test.ts#L121-L252 plugin.test.ts#L5886-L5915 dispatch-settlement.property.test.ts#L1564-L1686
     state "Reread host record" as Reread
     state "No classification" as NoResult
     [*] --> Probe: always / wait up to 250 ms

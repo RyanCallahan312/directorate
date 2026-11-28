@@ -28,11 +28,7 @@ import {
 import type { Settings, SettingsScope } from "./file.ts";
 import { DirectorateRpc } from "./rpc.ts";
 import { settingsUnavailable, SettingsStore } from "./store.ts";
-import type {
-  SettingsBusy,
-  SettingsChanged,
-  SettingsUnavailable,
-} from "./store.ts";
+import type { SettingsChanged, SettingsUnavailable } from "./store.ts";
 
 /** A settings change the tool refuses: a review agent's, an incomplete write, or models the host does not have. */
 class SettingsRejected extends Schema.TaggedError<
@@ -42,9 +38,8 @@ class SettingsRejected extends Schema.TaggedError<
 
 /** Why a settings read or write was refused, as the settings RPC reports it. */
 const failureOf = Match.type<
-  SettingsBusy | SettingsChanged | SettingsRejected | SettingsUnavailable
+  SettingsChanged | SettingsRejected | SettingsUnavailable
 >().pipe(
-  Match.tag("SettingsBusy", () => SettingsFailureSchema.make("busy")),
   Match.tag("SettingsChanged", () => SettingsFailureSchema.make("changed")),
   Match.tag("SettingsRejected", () => SettingsFailureSchema.make("invalid")),
   Match.tag("SettingsUnavailable", () =>

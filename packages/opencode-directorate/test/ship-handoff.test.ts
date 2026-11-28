@@ -1,18 +1,12 @@
-// The handoff machine's reconciliation, decided from evidence alone: a sweep makes up for this instance's own missed
-// callbacks only once a turn has settled long enough for them to have come.
+// The handoff's reconciliation, decided from evidence alone: a sweep makes up for this instance's own missed callbacks
+// only once a turn has settled long enough for them to have come, and never resends an admission it cannot confirm.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MessageIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import {
-  continued,
-  handOff,
-  isAsk,
-  NeedSchema,
-  writeOf,
-} from "../src/workflow/ship/handoff.ts";
+import { reconciliation } from "../src/workflow/ship/handoff.ts";
 import { FixStep, ShipState } from "../src/workflow/ship/state.ts";
 
 const SEAL = SealIdSchema.make("directorate-20260101000000-aaaaaa");
@@ -36,41 +30,34 @@ const active = ShipState.make({
   step: FixStep.make({ seal: SEAL }),
 });
 
-const isProof = NeedSchema.isAnyOf(["Proof"]);
-
-/** What a sweep by the instance in `boot` asks next, once the host's session went idle at `settledAt`. */
-const swept = (boot: string, settledAt: number) => {
-  const asked = handOff(
-    active,
-    { boot, pid: 42 },
-    { at: NOW, failed: undefined, type: "reconcile" }
-  );
-
-  assert.ok(isAsk(asked.context.verdict));
-
-  return continued(asked, {
-    idle: true,
-    relocated: false,
-    settledAt,
-    type: "session",
-  });
-};
+/** What a sweep by the instance in `boot` does next, once the host's session went idle at `settledAt`. */
+const swept = (boot: string, settledAt: number, ship = active) =>
+  reconciliation(ship, boot, { idle: true, relocated: false, settledAt }, NOW);
 
 test("a sweep leaves a turn that only just settled to the instance's own callbacks, then reads the history", () => {
-  const fresh = swept("boot-1", NOW - 2000);
-
-  assert.ok(fresh);
-  assert.ok(!isAsk(fresh.context.verdict));
-  assert.equal(writeOf(fresh), undefined);
-
-  const settled = swept("boot-1", NOW - 20_000);
-  const asks = settled?.context.verdict;
-
-  assert.ok(asks && isAsk(asks) && isProof(asks.need));
+  assert.equal(swept("boot-1", NOW - 2000), "wait");
+  assert.equal(swept("boot-1", NOW - 20_000), "prove");
 });
 
 test("a prior instance's ship is reconciled at once: no callback of its own is on its way", () => {
-  const asks = swept("boot-2", NOW - 2000)?.context.verdict;
+  assert.equal(swept("boot-2", NOW - 2000), "prove");
+});
 
-  assert.ok(asks && isAsk(asks) && isProof(asks.need));
+test("a sweep waits on a running turn, pauses a moved session, and confirms an uncertain admission instead of resending it", () => {
+  assert.equal(
+    reconciliation(active, "boot-2", { idle: false, relocated: false }, NOW),
+    "wait"
+  );
+  assert.equal(
+    reconciliation(active, "boot-1", { idle: false, relocated: true }, NOW),
+    "relocated"
+  );
+  assert.equal(
+    swept(
+      "boot-2",
+      NOW - 20_000,
+      ShipState.make({ ...active, admitting: true })
+    ),
+    "confirm"
+  );
 });

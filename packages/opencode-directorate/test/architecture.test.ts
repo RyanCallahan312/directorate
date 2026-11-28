@@ -154,7 +154,7 @@ const layout = [
   mod("feature/settings/rpc.ts"),
   mod("workflow/review/review.ts"),
   mod("workflow/review/window.ts"),
-  mod("workflow/review/watchdog.ts"),
+  mod("workflow/review/bureau.ts"),
   mod("workflow/ship/ship.ts"),
 ];
 
@@ -179,7 +179,7 @@ test("the checker passes a legal workflow -> feature -> seal -> platform chain",
       mod(
         "workflow/review/review.ts",
         value("feature/dispatch/dispatch.ts"),
-        value("workflow/review/watchdog.ts"),
+        value("workflow/review/bureau.ts"),
         value("feature/agents/agent.ts")
       ),
       mod(

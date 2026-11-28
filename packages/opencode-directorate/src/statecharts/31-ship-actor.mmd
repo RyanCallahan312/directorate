@@ -1,0 +1,109 @@
+stateDiagram-v2
+    %% Title: The Ship actor
+    %% See: One live actor per ship session runs three orthogonal regions in `live`. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, and any busy state whose effect dies goes to `aborting`. `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting; `watch` marks a running ship due for reconciliation.
+    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, queued renders, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit, and host access. `ship:<sessionID>` stays the only durable state.
+    %% Rule: A render only marks the plan rendered and, while a submission is in flight, changes nothing else; `progress` adopts a write only if its number is newer than the last one adopted.
+    %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
+    %% Source: workflow/ship/actor.ts#L1-L6 workflow/ship/actor.ts#L128-L230 workflow/ship/actor.ts#L685-L746 workflow/ship/actor.ts#L748-L1771 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L240
+    %% Tests: ship-actor.test.ts#L145-L442 xstate-effect-lifecycle.test.ts#L244-L332
+    state live {
+        state progress {
+            state resting {
+                state driving {
+                    state active {
+                        state executing
+                        state parkedForChildren
+                        state wokenByNotice
+                    }
+                    state waiting
+                }
+                state paused {
+                    state clear
+                    state pending
+                }
+                state absent
+                state complete
+            }
+            [*] --> restore
+            restore --> absent: no ship stored
+            restore --> waiting: its input queued, not delivered
+            restore --> executing: its turn runs
+            restore --> parkedForChildren: turn used up, subagents owe notices
+            restore --> wokenByNotice: an awaited notice was delivered
+            restore --> clear: paused, nothing queued
+            restore --> pending: paused, its input may still be queued
+            restore --> complete: finished
+            resting --> loading: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, MOVED, or RECONCILE / accepted
+            resting --> loading: watch due / internal reconcile job
+            resting --> dropping: DELETED
+            loading --> inquiring: COMMAND while its input may be queued
+            loading --> classifying: SETTLED, another delivered item of unknown kind
+            loading --> checkpointing: SETTLED, its own plan's input delivered
+            loading --> reconciling: RECONCILE, or TERMINAL of a prior boot's turn
+            loading --> attributing: TERMINAL of this boot's turn
+            loading --> deciding: start or resume
+            loading --> refusing: status or refused command
+            loading --> answering: nothing to do
+            loading --> committing: a write decided at once / MOVED, IDLE, a notice, pause
+            loading --> attaching: SEALED eligible kickoff or exact-tip re-check
+            loading --> dropping: stop or forget clears the ship
+            loading --> aborting: an effect died
+            inquiring --> checkpointing: its plan's input was delivered
+            inquiring --> committing: delivered, cancelled, or pause
+            inquiring --> deciding: start or resume, nothing queued
+            inquiring --> refusing: still queued, or refused
+            inquiring --> dropping: stop or forget
+            classifying --> committing: hand control back, or settle the notice
+            classifying --> answering: nothing to settle
+            checkpointing --> committing: delivered, or unqueued by compaction
+            reconciling --> confirming: a submission to confirm
+            reconciling --> attributing: this boot's input
+            reconciling --> proving: a prior boot's input
+            reconciling --> committing: relocated / pause
+            reconciling --> answering: nothing running
+            confirming --> attributing: confirmed, this boot's input
+            confirming --> proving: confirmed, a prior boot's input
+            confirming --> committing: unconfirmed, superseded, or never rendered / pause
+            attributing --> committing: a reason, still awaiting subagents, or the fallback
+            attributing --> deciding: the turn succeeded / advance
+            attributing --> answering: nothing proven
+            proving --> blocking: traced, no reason
+            proving --> committing: untraced, or a reason / pause
+            proving --> answering: unproven
+            blocking --> deciding: nothing holds it back / advance
+            blocking --> committing: a subagent or the Liaison blocks it / pause
+            blocking --> answering: still busy
+            deciding --> submitting: Submit
+            deciding --> committing: Write, or a stop limit / pause
+            deciding --> answering: Conclude with nothing to write
+            committing --> restore: adopt
+            committing --> deciding: a command whose inquiry wrote first acts now
+            attaching --> restore: adopt
+            submitting --> restore: adopt
+            answering --> restore
+            refusing --> restore
+            aborting --> restore
+        }
+        --
+        state context {
+            state "idle" as xIdle
+            [*] --> xIdle
+            xIdle --> checking: RENDER_PLAN, or a queued render
+            checking --> committingRender: render, pause, or hide the plan
+            checking --> replanning: a prior boot's plan never rendered
+            checking --> xIdle: nothing to render / answer none
+            replanning --> committingRender: still planned, or unplanned
+            replanning --> xIdle: not a user turn / answer none
+            committingRender --> xIdle: write if it still applies, answer before the hook returns
+        }
+        --
+        state watch {
+            [*] --> armed
+            armed --> armed: after 30 s / due if owned and running
+        }
+    }
+    [*] --> live
+    live --> gone: GONE, raised by dropping
+    live --> yielded: YIELD, handed over
+    gone --> [*]
+    yielded --> [*]

@@ -1,5 +1,5 @@
-// Records persistence: settings saves reclaim an orphaned lock, export keeps to committed generations, a ledger and
-// seal pair commits as one, and retention never removes a review another writer made current.
+// Records persistence: settings saves pass a lock an older version left, export keeps to committed generations, a ledger
+// and seal pair commits as one, and retention never removes a review another writer made current.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +22,7 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { copyReview } from "../src/records/export.ts";
-import { Records } from "../src/records/records.ts";
+import { ActiveSeal, Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -80,6 +80,15 @@ const failingRename = (name: string) =>
     });
   });
 
+/** An ActiveSeal whose reviews stand still at once and that says a review has a live writer when `claimed` does. */
+const activeSeal = (claimed: (id: string) => boolean = () => false) =>
+  ActiveSeal.of({
+    active: () => Effect.undefined,
+    claimed: (id) => Effect.sync(() => claimed(id)),
+    directory: () => Effect.undefined,
+    quiesced: (_, body) => body,
+  });
+
 /** A stored seal of generation 0 and an empty ledger, written directly. */
 const sealed = (state: string) => {
   const seal = bareSeal({ gen: 0, id: ID, postImage: "worktree" });
@@ -93,7 +102,7 @@ const fixtureLedger = Schema.decodeSync(LedgerJson)(
   readFileSync(new URL("stored/ledger.json", import.meta.url), "utf-8")
 );
 
-test("a settings save reclaims a lock whose holder is gone or that is long stale", async () => {
+test("a settings save is not held up by a lock an older version left, whose holder is gone or that is long stale", async () => {
   const { dir, run } = fresh();
   const at = join(dir, "directorate.json");
   const lock = `${at}.lock`;
@@ -112,15 +121,14 @@ test("a settings save reclaims a lock whose holder is gone or that is long stale
     JSON.stringify({ at: Date.now(), pid: DEAD_PID, token: "x" })
   );
   await write("full");
-  assert.equal(existsSync(lock), false);
   assert.match(readFileSync(at, "utf-8"), /"full"/u);
 
-  // A lock without a holder record, left long ago.
-  mkdirSync(lock);
+  // A lock without a holder record, left long ago. Saves no longer take the lock, so it is left alone.
+  fs.rmSync(join(lock, "holder"));
   const old = new Date(Date.now() - 60 * 60_000);
   utimesSync(lock, old, old);
   await write("code-quality");
-  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(lock), true);
   assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
 });
 
@@ -142,7 +150,9 @@ test("export copies only generations up to the committed one", async () => {
       const st = yield* Records;
       yield* st.saveBoth(seal, emptyLedger);
 
-      return yield* copyReview(ID, staging);
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
     })
   );
 
@@ -157,7 +167,7 @@ test("export copies only generations up to the committed one", async () => {
   assert.equal(existsSync(join(staging, "seal", "snapshot.g1")), false);
 });
 
-test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and the next lock finishes it", async () => {
+test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and settling finishes it", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
   const next = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
@@ -191,8 +201,9 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
     list: [1],
   });
 
-  // The next lock holder finishes the commit, leaving both files on the new pair.
-  await run(Records.use((st) => st.withLock(ID, Effect.void)));
+  // Settling the review (as its next write or a copy of it does first) finishes the commit, leaving both files on the
+  // new pair.
+  await run(Records.use((st) => st.settle(ID)));
   assert.equal(existsSync(join(review, "commit.json")), false);
   assert.match(readFileSync(join(review, "seal.json"), "utf-8"), /"gen": 1/u);
   assert.equal(
@@ -228,9 +239,9 @@ test("a ledger and seal pair stopped before its commit point reads as the old pa
 });
 
 /** Ages a review: its record files and then its directory, last written long ago. */
-const age = (state: string) => {
+const age = (state: string, id: string = ID) => {
   const old = new Date(Date.now() - 40 * 86_400_000);
-  const review = join(state, ID);
+  const review = join(state, id);
 
   for (const name of fs.readdirSync(review)) {
     utimesSync(join(review, name), old, old);
@@ -249,7 +260,7 @@ test("retention removes an aged review", async () => {
   assert.equal(existsSync(join(state, ID)), false);
 });
 
-test("retention uses the pre-lock directory age when no record files exist", async () => {
+test("retention uses the directory's age when no record files exist", async () => {
   const { run, state } = fresh();
 
   sealed(state);
@@ -288,10 +299,7 @@ test("retention keeps an aged review that a writer made current after retention 
               path === review && !paused
                 ? Effect.sync(() => {
                     paused = true;
-                  }).pipe(
-                    Effect.andThen(writer.withLock(ID, writer.save(resumed))),
-                    Effect.orDie
-                  )
+                  }).pipe(Effect.andThen(writer.save(resumed)), Effect.orDie)
                 : Effect.void
             )
           ),
@@ -325,9 +333,7 @@ test("retention keeps a newly committed pair even if its first canonical replace
       const writer = yield* recordsWith(yield* failingRename("ledger.json"));
 
       const publish = yield* Effect.cached(
-        writer
-          .withLock(ID, writer.saveBoth(next, fixtureLedger))
-          .pipe(Effect.orDie)
+        writer.saveBoth(next, fixtureLedger).pipe(Effect.orDie)
       );
 
       const pausing = FileSystem.FileSystem.of({
@@ -353,6 +359,43 @@ test("retention keeps a newly committed pair even if its first canonical replace
 
   assert.equal(kept[0].gen, 1);
   assert.deepEqual(kept[1], fixtureLedger);
+});
+
+test("retention keeps an aged review that ActiveSeal says has a live writer, and evicts an unclaimed one", async () => {
+  const { run, state } = fresh();
+  const other = SealIdSchema.make("directorate-20260101000000-fedcba");
+  const asked: string[] = [];
+
+  await run(
+    Effect.gen(function* aged() {
+      const st = yield* Records;
+      yield* st.saveBoth(sealed(state), emptyLedger);
+      mkdirSync(join(state, other), { recursive: true });
+      yield* st.saveBoth(
+        bareSeal({ gen: 0, id: other, postImage: "worktree" }),
+        emptyLedger
+      );
+    })
+  );
+  age(state);
+  age(state, other);
+
+  await run(
+    Records.use((st) => st.gc()).pipe(
+      Effect.provideService(
+        ActiveSeal,
+        activeSeal((id) => {
+          asked.push(id);
+
+          return id === ID;
+        })
+      )
+    )
+  );
+
+  assert.equal(existsSync(join(state, ID)), true);
+  assert.equal(existsSync(join(state, other)), false);
+  assert.deepEqual(asked.toSorted(), [ID, other].toSorted());
 });
 
 for (const fault of ["stat fails", "mtime is missing"]) {
@@ -464,7 +507,9 @@ test("export reads numbered generations by the names the repository writes", asy
       yield* st.saveBoth(seal, emptyLedger);
       assert.equal(st.diffFile(seal), join(review, "diff.g1.patch"));
 
-      return yield* copyReview(ID, staging);
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
     })
   );
 

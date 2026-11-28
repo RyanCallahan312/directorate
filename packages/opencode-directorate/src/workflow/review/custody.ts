@@ -53,7 +53,7 @@ export const Custody = Schema.Struct({
    * false. A missed interruption is read from the session's history after the last resume.
    */
   halted: opt(Schema.Boolean),
-  /** The directory of the OpenCode instance that sealed it, whose watchdog reports it if the Liaison does not. */
+  /** The directory of the OpenCode instance that sealed it, which adopts it after a reload. */
   host: opt(Schema.String),
   owner: Schema.String,
   /** The session that holds the review; none for a review sealed outside a session. */

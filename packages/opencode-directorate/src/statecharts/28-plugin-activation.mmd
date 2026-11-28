@@ -1,14 +1,41 @@
 stateDiagram-v2
-    %% Title: Plugin activation boundary
-    %% See: Directorate runs a linear startup sequence rather than its own reload machine; OpenCode owns activation, fallback, and scope teardown.
-    %% Owns: Directorate's activation scope holds services, tool catalog, hooks, and background workers. OpenCode owns the activation slot and decorator registrations.
-    %% Rule: Declare the tool catalog before consumers run, and ensure a failed activation leaves no scoped registrations behind.
-    %% Question: Can a tool executor or hook captured by an in-flight request overlap a new activation? Forking workers does not wait for readiness.
-    %% Source: index.ts#L44-L119 feature/agents/registration.ts#L77-L138 platform/tool.ts#L153-L220
-    %% Tests: plugin.test.ts#L1453-L1501 tool-name.test.ts#L195-L269
-    [*] --> Setup: OpenCode opens child scope
-    Setup --> Registered: build layers, register bundles and tools, fork workers, install late hooks
-    Setup --> Closed: setup fails / host closes scope
-    Registered --> Active: host completes activation
-    Active --> Closed: reload, removal, shutdown, or transform replay failure
-    Closed --> Setup: replacement or prior definition starts in a fresh scope
+    %% Title: Station: the activation's lease, boot, tap, and drain
+    %% See: One Station per Location activation runs the activation's own lifecycle. It takes the server lease before any writer runs, boots, taps the host's session events, and guards the lease; closing the activation or the host's `location.shutdown` drains it. OpenCode still owns activation, fallback, and scope teardown.
+    %% Owns: The Station's context holds the lease token, why it stands by, the item in hand, and how often the tap subscribed. Its desk holds the lease's scope and the tap's pull. What it does through the slices above it is the `StationDuties` port; the `Gate` every tool, command, and hook passes reads its snapshot.
+    %% Rule: No writer runs before the lease is held and the boot scan is done: tools and commands wait, then run; on standby they fail with `ServerElsewhere` and hooks stay inert. Losing the lease stops every writer at once.
+    %% Question: `location.shutdown` is not proven to arrive before the activation's scope closes, so the scope stays the primary fence. Can a request captured by the old activation still reach a tool after the new one boots?
+    %% Source: platform/station.ts#L1-L14 platform/station.ts#L402-L466 platform/station.ts#L476-L651 platform/station.ts#L673-L761 index.ts#L106-L189 platform/tool.ts#L103-L116
+    %% Tests: station.test.ts#L142-L312 harness.test.ts#L18-L47
+    state active {
+        state boot {
+            [*] --> scanning
+            scanning --> ready: adopt home reviews and ships, repair bindings, clean old seals
+        }
+        --
+        state tap {
+            [*] --> marking
+            marking --> subscribing: gap reconciled
+            subscribing --> backoff: stream ended or failed
+            backoff --> marking: after 5 s
+            state subscribing {
+                state "idle" as tIdle
+                [*] --> tIdle
+                tIdle --> handling: ITEM, the gated stream's next event
+                handling --> tIdle: routed / settle the item so the stream pulls the next
+            }
+        }
+        --
+        state lease {
+            [*] --> holding
+        }
+    }
+    [*] --> leasing
+    leasing --> active: lease granted / resume the Mailroom
+    leasing --> standby: another server holds it, or it cannot be taken
+    standby --> leasing: after 15 s
+    active --> deposing: the guard finds the lease lost
+    deposing --> leasing: Mailroom stands down, every actor stops, lease released
+    active --> draining: SHUTDOWN, the host's location.shutdown for this Location
+    draining --> closed: fence the epoch, drain every Pump
+    active --> [*]: the activation's scope closes / tap stops before the Mailroom fences and drains
+    closed --> [*]

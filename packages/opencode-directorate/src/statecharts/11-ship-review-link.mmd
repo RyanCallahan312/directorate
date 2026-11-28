@@ -1,24 +1,24 @@
 stateDiagram-v2
     %% Title: Ship-to-review attachment
-    %% See: Attaching a review takes two separate writes: Review stamps the seal first, then Ship appends that seal ID to its chain.
-    %% Owns: The seal stores `ship` and `recheckOf`. Ship stores its ID, chain tip, step, requested scope, and location.
-    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain.
-    %% Question: What repairs a seal stamped with a ship ID whose chain append never published? A stamped review is excluded from standalone watchdog wakes.
-    %% Source: workflow/ship/runner.ts#L194-L273 workflow/ship/state.ts#L229-L244 workflow/review/lifecycle.ts#L484-L495 workflow/review/watchdog.ts#L103-L112
-    %% Tests: plugin.test.ts#L2397-L2454 plugin.test.ts#L3204-L3289 ship-transitions.test.ts#L157-L184
-    state "Review saved, not linked" as Unlinked
+    %% See: Attaching a review takes two writes in one uninterruptible effect of the Ship actor's `attaching`: the review's actor stamps the seal first, then Ship appends that seal ID to its chain.
+    %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer). Ship stores its ID, chain tip, step, requested scope, and location.
+    %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship.
+    %% Question: What repairs a seal stamped with a ship ID whose chain append never landed? A stamped review is excluded from standalone recovery wakes.
+    %% Source: workflow/ship/actor.ts#L640-L683 workflow/ship/actor.ts#L1134-L1148 workflow/ship/logic.ts#L1190-L1211 workflow/review/lifecycle.ts#L505-L512 workflow/review/logic.ts#L309-L318
+    %% Tests: ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L306-L370
+    state "progress.resting" as resting
+    state "progress.attaching" as attaching
     state "Seal stamped, append pending" as Stamped
     state "Stamp and chain agree" as Linked
     state "Only the stamp remains" as StampOnly
-    state "Inspection paused" as Paused
-    [*] --> Unlinked
-    Unlinked --> Unlinked: missing or mismatched parent, ship, step, or tip
-    Unlinked --> Unlinked: initial scope mismatch / pause Ship
-    Unlinked --> Stamped: eligible kickoff or exact-tip re-check / save ship stamp
-    Stamped --> Linked: append seal ID and save Ship
-    Stamped --> StampOnly: append fails before publication
-    Linked --> Linked: repeat callback fails tip or empty-chain guard
-    Linked --> StampOnly: remove or replace Ship / leave stamp
-    Linked --> Paused: tip or worktree cannot be inspected
-    Paused --> Linked: resume after inspection succeeds
-    StampOnly --> StampOnly: reload or resume reads saved chain only
+    state "progress.committing, paused" as Paused
+    [*] --> resting
+    resting --> resting: SEALED, wrong parent, ship, step, or tip / answering
+    resting --> Paused: SEALED kickoff with the wrong scope
+    resting --> attaching: SEALED eligible kickoff or exact-tip re-check
+    attaching --> Stamped: ask the review's actor / shipStamp
+    Stamped --> Linked: append seal ID and store Ship / adopt
+    Stamped --> StampOnly: append fails / caller hears the failure
+    Linked --> Linked: repeat SEALED fails tip or empty-chain guard
+    Linked --> StampOnly: stop or forget drops the ship / stamp stays
+    StampOnly --> StampOnly: reload or resume reads the saved chain only

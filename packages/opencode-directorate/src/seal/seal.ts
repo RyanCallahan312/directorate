@@ -24,14 +24,21 @@ export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
   BackgroundWrite,
-  done,
-  openReview,
   RecoveryWake,
-  sealLayer,
-  Sessions,
   ShipLink,
   Takeover,
   ToolCall,
+} from "./door.ts";
+
+export {
+  done,
+  LaunchSchema,
+  ObservedSchema,
+  openReview,
+  Sessions,
+  sessionsBase,
 } from "./sessions.ts";
+
+export type { DoorReview, DoorStepError } from "./sessions.ts";
 
 export { readTools } from "./tools.ts";

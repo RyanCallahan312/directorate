@@ -1,24 +1,66 @@
-// The session prefix, as one hook per request kind: the Liaison's frozen settings line, then the lockdown notice and
-// tool stripping. One hook, so both read one active seal and the prefix is built in one pass, in this order.
+// The session prefix, as one hook per request kind: the Liaison's `[directorate settings]` line, then the lockdown notice
+// and tool stripping. One hook, so both read one active seal and the prefix is built in one pass, in this order.
 import type { SessionContext } from "@opencode/plugin/effect/session";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
+import { agentNamed, Liaison } from "../../feature/agents/agent.ts";
 import { lockdown, withholdHarness } from "../../feature/agents/agents.ts";
+import { describe, SettingsStore } from "../../feature/settings/settings.ts";
 import { adapter, Host } from "../../platform/platform.ts";
 import type { ToolCatalog } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import { Sessions } from "../../seal/seal.ts";
+import { ReviewBureau } from "./bureau.ts";
 
-/** `settingsLine` pushes the Liaison's `[directorate settings]` line for its active seal, if any. */
-export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix(
-  settingsLine: (
-    event: SessionContext,
-    seal: Seal | undefined
-  ) => Effect.Effect<void>
-) {
+/** The session prefix hooks: the Liaison's `[directorate settings]` line for its active seal, then the lockdown. */
+export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const host = yield* Host;
   const sessions = yield* Sessions;
+  const settings = yield* SettingsStore;
+  const bureau = yield* ReviewBureau;
   const { hook } = yield* adapter<ToolCatalog>();
+
+  /** The configured defaults for the session's directory, read now; a read that fails says so, for this request only. */
+  const unfrozen = Effect.fnUntraced(function* unfrozen(
+    event: SessionContext,
+    seal: Seal | undefined
+  ) {
+    const directory =
+      seal?.repo ??
+      (yield* sessions.directory(event.sessionID)) ??
+      host.location.directory;
+
+    return yield* settings.load(directory).pipe(
+      Effect.map((loaded) => describe(loaded.effective)),
+      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`))
+    );
+  });
+
+  /**
+   * The Liaison's settings line: frozen by its open review's actor (Review.open.settings), so mid-review edits to
+   * directorate.json never bust the KV-cache prefix; read unfrozen without one, or when the review does not serve it.
+   */
+  const settingsLine = Effect.fnUntraced(function* settingsLine(
+    event: SessionContext,
+    seal: Seal | undefined
+  ) {
+    if (agentNamed(event.agent) !== Liaison) {
+      return;
+    }
+
+    const frozen = seal ? yield* bureau.settingsLine(seal.id) : Option.none();
+
+    const line = Option.isSome(frozen)
+      ? frozen.value
+      : yield* unfrozen(event, seal);
+
+    if (line) {
+      event.system.push({
+        text: `[directorate settings] ${line}`,
+        type: "text",
+      });
+    }
+  });
 
   // Session prefix & lockdown: keep event.system and event.tools invariant across normal and drain so KV-cache prefixes
   // stay intact (tool results already append [DIRECTORATE // EVACUATION] at the tail); strip tools and push a lockdown

@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Keyed permit and map eviction
-    %% See: A key stays in the map as long as any caller is registered—including the window between permit release, waking the next waiter, and final deregistration.
-    %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup.
+    %% See: A key stays in the map as long as any caller is registered, including the window between permit release, waking the next waiter, and final deregistration. The permit excludes callers in one activation only; Claims excludes writers across activations.
+    %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup. Callers: the Mailroom's hydration per claim key, the session markers, each ship's writes, and settings saves per canonical path.
     %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
-    %% Question: Do any callers need exclusion across separate plugin instances or a reentrancy guarantee from the host?
-    %% Source: platform/keyed-lock.ts#L5-L41 seal/sessions.ts#L222-L236 workflow/review/tools.ts#L269-L278 workflow/ship/runner.ts#L134-L137
-    %% Tests: keyed-lock.test.ts#L13-L100 plugin.test.ts#L6515-L6558
+    %% Question: Does any caller still need exclusion across activations that Claims or the review's one live writer does not already give it?
+    %% Source: platform/keyed-lock.ts#L1-L38 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L329-L334 feature/settings/store.ts#L215-L230
+    %% Tests: keyed-lock.test.ts#L13-L100 settings-store.test.ts#L127-L212
     state Key {
         state Registry {
             [*] --> Missing

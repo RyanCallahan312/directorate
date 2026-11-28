@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Count content lines only inside hunks, and withhold excluded files without losing the original patch's statistics.
     %% Question: Should any line starting with `@@` act as a hunk boundary even when the hunk-header parser rejects it?
     %% Source: seal/diff.ts#L127-L136 seal/diff.ts#L232-L337
-    %% Tests: review.test.ts#L842-L872 seal-fixes.test.ts#L96-L137
+    %% Tests: review.test.ts#L846-L876 seal-fixes.test.ts#L96-L137
     state "Outside hunk" as Outside
     state "Inside hunk" as Inside
     [*] --> Outside: reset file statistics

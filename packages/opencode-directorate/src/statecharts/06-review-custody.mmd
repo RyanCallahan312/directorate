@@ -1,20 +1,35 @@
 stateDiagram-v2
-    %% Title: Review custody and replacement
-    %% See: Refresh updates the same open seal. Re-check forks a new seal from a reported one. Replacement changes the old review only after the new one commits.
-    %% Owns: Custody stores current and prior owners, PID, and halt/resume records. The seal ID and `reportedAt` distinguish open, halted, and filed reviews.
-    %% Rule: A failed capture must not abandon the active review, and a reported seal cannot reopen.
-    %% Question: What happens if execution is interrupted after a replacement review commits, but before the old review is filed or the new owner marker is written?
-    %% Source: workflow/review/tools.ts#L271-L482 workflow/review/custody.ts#L48-L129 feature/dispatch/events.ts#L232-L276 workflow/review/interrupted.ts#L8-L23
-    %% Tests: plugin.test.ts#L6432-L6633 plugin.test.ts#L7178-L7233 plugin.test.ts#L7763-L7900
-    [*] --> Capturing: fresh review or re-check of filed review
-    Capturing --> Capturing: capture drift / retry twice at most
-    Capturing --> [*]: failure before publication / clean new directory
-    Capturing --> Open: first seal and ledger commit
-    Open --> Halted: current owner stops or matching interrupt found in history
-    Halted --> Open: explicit resume or takeover / clear halt
-    Open --> Open: resume or takeover / save custody and optional window
-    Open --> Open: refresh admitted / same ID, possibly new generation
-    Halted --> Halted: refresh admitted / halt is not a tool guard
-    Open --> Filed: report or abandon after replacement commits
-    Halted --> Filed: report or abandon after replacement commits
-    Filed --> Filed: re-check creates different ID, resume refused
+    %% Title: Binding: custody changes and replacement
+    %% See: The Binding actor takes a review on for one session, one change at a time: started fresh, re-checked, resumed, taken over, or restarted by abandoning. A replacement opens the new review before it retires the old one, and a crash between the two records is repaired from a pending-binding intent.
+    %% Owns: Binding's context holds the start request, the plan it validated, and the review it opened; every `changing` state is busy. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link) only while a change touches two reviews. The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
+    %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen.
+    %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
+    %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L304-L354 workflow/review/binding.ts#L436-L885 workflow/review/binding.ts#L924-L1105 workflow/review/tools.ts#L34-L122
+    %% Tests: binding.test.ts#L67-L178 plugin.test.ts#L5170-L5297
+    state "changing.validate" as validate
+    state "changing.reserve" as reserve
+    state "changing.openOrTake" as openOrTake
+    state "changing.retirePrior" as retirePrior
+    state "changing.mark" as mark
+    state "changing.link" as link
+    state "changing.finish" as finish
+    [*] --> recovering
+    recovering --> idle: no intent, or an uncommitted new review cleaned away, never captured again
+    recovering --> retirePrior: intent names a committed new review / finish the change
+    recovering --> conflict: the replaced review's owner changed meanwhile / keep the intent
+    idle --> validate: START
+    conflict --> validate: START
+    validate --> reserve: request valid, abandon rules pass
+    validate --> idle: refused / caller hears why, review untouched
+    reserve --> openOrTake: id reserved, intent written first for a replacement or takeover
+    reserve --> idle: intent write failed
+    openOrTake --> retirePrior: new review captured and committed by its own Review actor (`bureau.capture`), or takeover committed through the door
+    openOrTake --> idle: nothing committed / clear the intent
+    retirePrior --> mark: prior filed as abandoned, already reported, or no longer this session's
+    retirePrior --> idle: filing failed / intent kept for the next Binding
+    mark --> link: bind the session and move the marker
+    link --> finish: hand a re-check or a ship's kickoff seal to the ship loop
+    finish --> idle: clear the intent / caller hears the summary
+    idle --> released: after 30 s
+    conflict --> released: after 30 s
+    released --> [*]

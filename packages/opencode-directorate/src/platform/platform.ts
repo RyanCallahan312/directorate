@@ -1,5 +1,6 @@
 // Platform: process and host capabilities with no review policy, and the OpenCode adapter. The slice's entry: the Node
-// layer, Git, Worktree, Host, ProcessIdentity, the host-record readers, the keyed lock, and the tool adapter.
+// layer, Git, Worktree, Host, ProcessIdentity, the host-record readers, the keyed lock, the process-wide Claims, the
+// Mailroom that fronts each activation's actors, the Station that runs each activation, and the tool adapter.
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -9,6 +10,29 @@ import type { Context } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { nodeProcessIdentity } from "./process-identity.ts";
+
+export {
+  bindingClaim,
+  ClaimFamilySchema,
+  ClaimHolder,
+  claimKey,
+  ClaimKeySchema,
+  ClaimResultSchema,
+  Claims,
+  Fenced,
+  Granted,
+  HeldBy,
+  isGranted,
+  reviewClaim,
+  shipClaim,
+} from "./claims.ts";
+
+export type {
+  ClaimFamily,
+  ClaimKey,
+  ClaimResult,
+  YieldThunk,
+} from "./claims.ts";
 
 export { command } from "./command.ts";
 
@@ -31,7 +55,6 @@ export { Host } from "./host.ts";
 export {
   activity,
   createdAt,
-  foreign,
   idleAt,
   isFailed,
   isIdle,
@@ -49,13 +72,41 @@ export {
 
 export type { Activity } from "./host-record.ts";
 
-export { keyedLock, keyedLockUnsafe } from "./keyed-lock.ts";
+export { keyedLock } from "./keyed-lock.ts";
+
+export {
+  AskTimedOut,
+  ClaimContested,
+  CLOSE_DEADLINE,
+  HOOK_DEADLINE,
+  Mailroom,
+  MailroomClosed,
+  NotAdmitted,
+  RequestIdSchema,
+  TOOL_DEADLINE,
+  WriterStopped,
+} from "./mailroom.ts";
+
+export type { Channel, MailroomError, RequestId } from "./mailroom.ts";
 
 export { ProcessIdentity } from "./process-identity.ts";
 
 export {
+  LeaseUnavailable,
+  Leased,
+  Refused,
+  ServerElsewhere,
+  Station,
+  StationDuties,
+  stationDuties,
+} from "./station.ts";
+
+export type { HostEvent } from "./station.ts";
+
+export {
   actor,
   adapter,
+  Gate,
   isSubagentTool,
   optional,
   positiveInt,

@@ -1,0 +1,239 @@
+// The process-wide Claims table: exclusive claims, compare-and-release, fencing, the session hints, and (Phase 0 spike 6)
+// two independently evaluated copies of the module sharing one table, handing a claim over from one copy to the other.
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import { Deferred, Effect, Exit, Fiber, Option, Ref } from "effect";
+
+import {
+  bindingClaim,
+  claimKey,
+  Claims,
+  ClaimResultSchema,
+  reviewClaim,
+  shipClaim,
+} from "../src/platform/claims.ts";
+import type * as ClaimsCopy from "../src/platform/claims.ts";
+import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+type ClaimsModule = typeof ClaimsCopy;
+
+/** A fresh evaluation of claims.ts, as a second module revision or a second plugin copy in the process loads it. */
+const loadCopy = (copy: string): Promise<ClaimsModule> =>
+  import(`../src/platform/claims.ts?copy=${copy}`);
+
+let unique = 0;
+
+/** A seal id no other test claims: the table is process-wide. */
+const freshSeal = () =>
+  SealIdSchema.make(
+    `directorate-20260101000000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
+
+const freshSession = () => SessionIdSchema.make(`ses_claims-${(unique += 1)}`);
+
+const noYield = () => Promise.resolve();
+
+const withClaims = <A, E>(
+  body: (claims: Claims["Service"]) => Effect.Effect<A, E>
+) => runPromise(Claims.use(body).pipe(Effect.provide(Claims.layer)));
+
+test("a claim is exclusive: another holder sees who holds it until the holder releases it, and only the holder can", () =>
+  withClaims((claims) =>
+    Effect.gen(function* exclusive() {
+      const key = reviewClaim(freshSeal());
+
+      assert.ok(
+        ClaimResultSchema.guards.Granted(
+          yield* claims.claim(key, "a#1", "epoch-a", noYield)
+        )
+      );
+      // Claiming again is idempotent for the holder.
+      assert.ok(
+        ClaimResultSchema.guards.Granted(
+          yield* claims.claim(key, "a#1", "epoch-a", noYield)
+        )
+      );
+
+      const held = yield* claims.claim(key, "b#1", "epoch-b", noYield);
+
+      assert.ok(ClaimResultSchema.guards.HeldBy(held));
+      assert.deepEqual([held.holder, held.epoch], ["a#1", "epoch-a"]);
+      assert.equal((yield* claims.holderOf(key))?.holder, "a#1");
+
+      assert.equal(yield* claims.release(key, "b#1"), false, "not the holder");
+      assert.equal((yield* claims.holderOf(key))?.holder, "a#1");
+      assert.equal(yield* claims.release(key, "a#1"), true);
+      assert.equal(yield* claims.holderOf(key), undefined);
+
+      assert.ok(
+        ClaimResultSchema.guards.Granted(
+          yield* claims.claim(key, "b#1", "epoch-b", noYield)
+        )
+      );
+      yield* claims.release(key, "b#1");
+    })
+  ));
+
+test("claims are listed per family, and the claimed seals are the review claims' seal ids", () =>
+  withClaims((claims) =>
+    Effect.gen(function* listed() {
+      const seal = freshSeal();
+      const session = freshSession();
+      yield* claims.claim(reviewClaim(seal), "h", "epoch-l", noYield);
+      yield* claims.claim(shipClaim(session), "h", "epoch-l", noYield);
+      yield* claims.claim(bindingClaim(session), "h", "epoch-l", noYield);
+
+      assert.ok((yield* claims.claimed("review")).includes(seal));
+      assert.ok(!(yield* claims.claimed("review")).includes(session));
+      assert.ok((yield* claims.claimed("ship")).includes(session));
+      assert.ok((yield* claims.claimed("binding")).includes(session));
+      assert.ok((yield* claims.claimedSeals).has(seal));
+      assert.equal(claimKey("review", seal), reviewClaim(seal));
+
+      yield* claims.releaseAll("epoch-l");
+      assert.ok(!(yield* claims.claimedSeals).has(seal));
+    })
+  ));
+
+test("a fenced epoch claims nothing new, and releasing all of its claims leaves other epochs' claims alone", () =>
+  withClaims((claims) =>
+    Effect.gen(function* fenced() {
+      const mine = reviewClaim(freshSeal());
+      const theirs = reviewClaim(freshSeal());
+      yield* claims.claim(mine, "old#1", "epoch-old", noYield);
+      yield* claims.claim(theirs, "new#1", "epoch-new", noYield);
+      yield* claims.fence("epoch-old");
+
+      assert.ok(
+        ClaimResultSchema.guards.Fenced(
+          yield* claims.claim(
+            reviewClaim(freshSeal()),
+            "old#2",
+            "epoch-old",
+            noYield
+          )
+        )
+      );
+      // A fenced activation keeps what it holds until it releases it.
+      assert.equal((yield* claims.holderOf(mine))?.holder, "old#1");
+      assert.deepEqual(yield* claims.releaseAll("epoch-old"), [mine]);
+      assert.equal(yield* claims.holderOf(mine), undefined);
+      assert.equal((yield* claims.holderOf(theirs))?.holder, "new#1");
+      yield* claims.releaseAll("epoch-new");
+    })
+  ));
+
+test("session hints are strings: a seal hint is dropped only by the binding that names it", () =>
+  withClaims((claims) =>
+    Effect.gen(function* hints() {
+      const session = freshSession();
+      const parent = freshSession();
+      const first = freshSeal();
+      const second = freshSeal();
+
+      yield* claims.hintSeal(session, first);
+      yield* claims.hintSeal(session, second);
+      yield* claims.dropSealHint(session, first);
+      assert.equal(yield* claims.sealHint(session), second);
+      yield* claims.dropSealHint(session, second);
+      assert.equal(yield* claims.sealHint(session), undefined);
+
+      yield* claims.hintParent(session, parent);
+      assert.equal(yield* claims.parentHint(session), parent);
+    })
+  ));
+
+test("spike 6: two independently loaded copies of the module share one table, exclude each other, and hand a claim over", async () => {
+  const a = await loadCopy("a");
+  const b = await loadCopy("b");
+
+  assert.notEqual(a.Claims, b.Claims, "two evaluations of the module");
+  assert.notEqual(a.Granted, b.Granted, "each copy has its own classes");
+
+  const key = a.reviewClaim(freshSeal());
+
+  const inA = await runPromise(
+    Effect.service(a.Claims).pipe(Effect.provide(a.Claims.layer))
+  );
+
+  const inB = await runPromise(
+    Effect.service(b.Claims).pipe(Effect.provide(b.Claims.layer))
+  );
+
+  // Copy A's holder steps down when asked: it finishes, then releases its own claim, with its own runtime.
+  const asked = await runPromise(Ref.make(0));
+
+  const stepDown = async () => {
+    await Effect.runPromise(
+      Ref.update(asked, (n) => n + 1).pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.andThen(inA.release(key, "a#1"))
+      )
+    );
+  };
+
+  assert.ok(
+    a.ClaimResultSchema.guards.Granted(
+      await runPromise(inA.claim(key, "a#1", "epoch-a", stepDown))
+    )
+  );
+
+  const held = await runPromise(inB.claim(key, "b#1", "epoch-b", noYield));
+
+  assert.ok(b.ClaimResultSchema.guards.HeldBy(held), "B sees A's claim");
+  assert.equal(held.holder, "a#1");
+
+  // Two concurrent askers in B share one handover: A is asked once.
+  await runPromise(
+    Effect.all([inB.yield(key), inB.yield(key)], { concurrency: "unbounded" })
+  );
+
+  assert.equal(await runPromise(Ref.get(asked)), 1);
+  assert.equal(await runPromise(inA.holderOf(key)), undefined);
+  assert.ok(
+    b.ClaimResultSchema.guards.Granted(
+      await runPromise(inB.claim(key, "b#1", "epoch-b", noYield))
+    )
+  );
+  const handedOver = await runPromise(inA.holderOf(key));
+
+  assert.equal(handedOver?.holder, "b#1");
+
+  // A holder whose thunk never releases still loses the claim once its thunk settles.
+  await runPromise(inA.yield(key));
+  assert.equal(await runPromise(inB.holderOf(key)), undefined);
+});
+
+test("yield waits for the holder to finish, and a free key yields at once", () =>
+  withClaims((claims) =>
+    Effect.gen(function* waits() {
+      const key = shipClaim(freshSession());
+      const finish = yield* Deferred.make<true>();
+      const context = yield* Effect.context<never>();
+
+      yield* claims.yield(key);
+
+      yield* claims.claim(key, "slow#1", "epoch-s", () =>
+        Effect.runPromiseWith(context)(Effect.asVoid(Deferred.await(finish)))
+      );
+
+      const yielding = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+
+      assert.ok(
+        Option.isNone(
+          yield* Fiber.await(yielding).pipe(Effect.timeoutOption("10 millis"))
+        )
+      );
+      assert.equal((yield* claims.holderOf(key))?.holder, "slow#1");
+
+      yield* Deferred.succeed(finish, true);
+      assert.ok(Exit.isSuccess(yield* Fiber.await(yielding)));
+      assert.equal(yield* claims.holderOf(key), undefined);
+    })
+  ));

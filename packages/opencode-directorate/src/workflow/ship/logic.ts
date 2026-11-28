@@ -1,0 +1,1408 @@
+// The Ship actor's effects: each registered as Effect actor logic over the `ShipDesk`, the activation's capabilities a
+// ship works with (the host's records, plugin storage, the seal it reviews, and the reply channels its callers wait on).
+// Evidence probes only read. Every write goes through the desk's per-session write lock and is answered from the effect
+// that made it, in one uninterruptible region: a transition adopts only what such an effect wrote (Invariant W).
+import type { CommandInvocation } from "@opencode/plugin/effect/command";
+import { SessionMessage } from "@opencode/schema/session-message";
+import { createEffectLogic } from "@xstate/effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Function,
+  Layer,
+  Option,
+  Record,
+  Result,
+  Schema,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import type { Digest } from "effect/crypto";
+
+import { orWarn } from "../../platform/error.ts";
+import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
+import type { MessageId, SessionId } from "../../platform/host-id.ts";
+import {
+  activity,
+  Git,
+  HOOK_DEADLINE,
+  Host,
+  idleAt,
+  isIdle,
+  isInterrupted,
+  isRunning as isExecuting,
+  isSynthetic,
+  keyedLock,
+  locationKey,
+  Mailroom,
+  ProcessIdentity,
+  RequestIdSchema,
+} from "../../platform/platform.ts";
+import type { RequestId, Worktree } from "../../platform/platform.ts";
+import { Records } from "../../records/records.ts";
+import type { Seal } from "../../seal/record.ts";
+import { SealIdSchema } from "../../seal/seal-id.ts";
+import { currentFingerprint, FreshnessUnchecked } from "../../seal/seal.ts";
+import { reviewRequest, ReviewScopeSchema } from "../review/request.ts";
+import { interruptedReview, shipStamp } from "../review/review.ts";
+import { ShipIdSchema } from "../review/ship-link.ts";
+import {
+  assertAgent,
+  describe,
+  isStatus,
+  ShipCommandRefused,
+  ShipCommandSchema,
+  ShipElsewhere,
+  ShipStatus,
+} from "./command.ts";
+import {
+  checkpointHidesPlan,
+  checkpointID,
+  gone,
+  held,
+  HoldSchema,
+  messageKind,
+  noticed,
+  proven,
+  shipMark,
+  superseded,
+} from "./evidence.ts";
+import {
+  admission,
+  EntrySchema,
+  InboxKindSchema,
+  refusedWith,
+  relocated,
+  sameShip,
+  SettledSchema,
+  Traced,
+  Unproven,
+  Untraced,
+  unsentWith,
+  withRendered,
+} from "./handoff.ts";
+import {
+  completed,
+  isActive,
+  isRunning,
+  observed as observedChain,
+  paused,
+  PlanSchema,
+  planRendered,
+  proceeding,
+  ReviewStep,
+  rewound,
+  ShipState,
+  started,
+  stopped,
+} from "./state.ts";
+import type { Plan } from "./state.ts";
+import { decideShip, ShipDecisionSchema, shipKickoff } from "./step.ts";
+import { shipStorage } from "./storage.ts";
+
+const Ship = Schema.toType(ShipState);
+const MessageID = Schema.toType(MessageIdSchema);
+const SessionID = Schema.toType(SessionIdSchema);
+
+const isProceed = ShipDecisionSchema.isAnyOf(["Proceed"]);
+
+export const causeMessage = (cause: Cause.Cause<unknown>) =>
+  Cause.prettyErrors(cause)[0]?.message ?? Cause.pretty(cause);
+
+/** How long an automatic continuation's admission may take before Ship treats it as uncertain and moves on. */
+const ADMISSION_CAP = "20 seconds";
+
+const MARKER =
+  "Directorate Ship continuation marker. It does not request any action on its own.";
+
+// ---------- jobs ----------
+/** Who waits for a job's answer: a command's caller, an event's or a hook's consumer, or no one (the ship's own timer). */
+const JobKindSchema = Schema.Literals(["command", "event", "hook", "internal"]);
+
+const isCommandJob = Schema.is(JobKindSchema.pick(["command"]));
+
+const isEventJob = Schema.is(JobKindSchema.pick(["event"]));
+
+const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
+
+/** What each trigger carries, as its event spells it. */
+export const TriggerFields = {
+  command: {
+    attachments: Schema.Boolean,
+    command: Schema.toType(ShipCommandSchema),
+  },
+  enqueued: { id: MessageID, kind: InboxKindSchema },
+  idle: { seen: Schema.Record(SessionID, Schema.Finite) },
+  reconcile: { failed: Schema.optional(Schema.String) },
+  sealed: {
+    recheckOf: Schema.optional(SealIdSchema),
+    scope: Schema.optional(ReviewScopeSchema),
+    seal: SealIdSchema,
+    ship: Schema.optional(ShipIdSchema),
+  },
+  settled: SettledSchema.fields,
+  terminal: {
+    at: Schema.Finite,
+    reason: Schema.optional(Schema.String),
+  },
+};
+
+/** `/directorate-ship` with `command`; `attachments` says whether its prompt carries any. */
+export class CommandTrigger extends Schema.TaggedClass<
+  CommandTrigger,
+  { readonly brand: unique symbol }
+>()("Command", TriggerFields.command) {}
+
+/** A new seal `seal` its Liaison sealed for the ship: a kickoff's (with `ship` and its `scope`), or a re-check of `recheckOf`. */
+export class SealedTrigger extends Schema.TaggedClass<
+  SealedTrigger,
+  { readonly brand: unique symbol }
+>()("Sealed", TriggerFields.sealed) {}
+
+/** An inbox item of the session settled. */
+export class SettledTrigger extends Schema.TaggedClass<
+  SettledTrigger,
+  { readonly brand: unique symbol }
+>()("Settled", TriggerFields.settled) {}
+
+/** An inbox item `id` of kind `kind` was queued for the session. */
+export class EnqueuedTrigger extends Schema.TaggedClass<
+  EnqueuedTrigger,
+  { readonly brand: unique symbol }
+>()("Enqueued", TriggerFields.enqueued) {}
+
+/** The session's execution ended at `at`, failing for `reason` unless it succeeded. */
+export class TerminalTrigger extends Schema.TaggedClass<
+  TerminalTrigger,
+  { readonly brand: unique symbol }
+>()("Terminal", TriggerFields.terminal) {}
+
+/** The session moved to another OpenCode location. */
+export class MovedTrigger extends Schema.TaggedClass<
+  MovedTrigger,
+  { readonly brand: unique symbol }
+>()("Moved", {}) {}
+
+/** The idle hook saw background subagents `seen` running, each with when. */
+export class IdleTrigger extends Schema.TaggedClass<
+  IdleTrigger,
+  { readonly brand: unique symbol }
+>()("Idle", TriggerFields.idle) {}
+
+/** Reconcile from the host's record what a missed callback or a prior instance left; `failed` is how the host said a turn ended. */
+export class ReconcileTrigger extends Schema.TaggedClass<
+  ReconcileTrigger,
+  { readonly brand: unique symbol }
+>()("Reconcile", TriggerFields.reconcile) {}
+
+export const TriggerSchema = Schema.Union([
+  CommandTrigger,
+  SealedTrigger,
+  SettledTrigger,
+  EnqueuedTrigger,
+  TerminalTrigger,
+  MovedTrigger,
+  IdleTrigger,
+  ReconcileTrigger,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+/** One unit of the ship's work: what started it, who waits for its answer, and what a failure logs. */
+export const JobSchema = Schema.Struct({
+  /** A command's inquiry into its queued input is done: the command itself runs next. */
+  inquired: Schema.Boolean,
+  kind: JobKindSchema,
+  label: Schema.String,
+  requestId: Schema.optional(RequestIdSchema),
+  trigger: TriggerSchema,
+});
+
+export type Job = typeof JobSchema.Type;
+
+export const isCommandTrigger = TriggerSchema.isAnyOf(["Command"]);
+
+/** What a render answers: the request message `id` shows `text` in place of the plan's marker. */
+export const RenderReplySchema = Schema.Struct({
+  id: MessageID,
+  text: Schema.String,
+});
+
+export type RenderReply = typeof RenderReplySchema.Type;
+
+/** The refusals a command answers with instead of acting. */
+export const RefusalSchema = Schema.Union([
+  ShipStatus,
+  ShipElsewhere,
+  ShipCommandRefused,
+]);
+
+// ---------- what the decide step settles on ----------
+/** Store `ship`; a manual command then answers with `status` instead of a continuation. */
+export class WriteDecision extends Schema.TaggedClass<
+  WriteDecision,
+  { readonly brand: unique symbol }
+>()("Write", { ship: Ship, status: Schema.optional(Schema.String) }) {}
+
+/** Submit the next input `text` as `id`: store `intent`, send, then store `submitted`. */
+export class SubmitDecision extends Schema.TaggedClass<
+  SubmitDecision,
+  { readonly brand: unique symbol }
+>()("Submit", {
+  id: MessageID,
+  intent: Ship,
+  manual: Schema.Boolean,
+  submitted: Ship,
+  text: Schema.String,
+}) {}
+
+/** Deciding died: an active ship stops for `message` rather than leave a consumed turn without a next step. */
+export class FaultDecision extends Schema.TaggedClass<
+  FaultDecision,
+  { readonly brand: unique symbol }
+>()("Fault", { message: Schema.String }) {}
+
+/** Nothing to do: the job is answered. */
+export class NoDecision extends Schema.TaggedClass<
+  NoDecision,
+  { readonly brand: unique symbol }
+>()("None", {}) {}
+
+export const DecisionSchema = Schema.Union([
+  WriteDecision,
+  SubmitDecision,
+  FaultDecision,
+  NoDecision,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+/** Decide from `from`, the ship whose turn is used up; `manual` for a resume, whose defects are its own. */
+export class AdvanceMode extends Schema.TaggedClass<
+  AdvanceMode,
+  { readonly brand: unique symbol }
+>()("Advance", {
+  from: Ship,
+  manual: Schema.Boolean,
+  pausesOnDefect: Schema.Boolean,
+}) {}
+
+/** Start a new ship for `request`, from the command whose prompt has `attachments`. */
+export class StartMode extends Schema.TaggedClass<
+  StartMode,
+  { readonly brand: unique symbol }
+>()("Start", { attachments: Schema.Boolean, request: Schema.String }) {}
+
+const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
+  Schema.toTaggedUnion("_tag")
+);
+
+/** Holds an automatic admission to `ADMISSION_CAP`: a wedged host leaves it uncertain instead of blocking a reload. */
+const capped = <A, E>(send: Effect.Effect<A, E>) =>
+  Effect.gen(function* cappedSend() {
+    const fiber = yield* Effect.forkDetach(send);
+
+    return yield* Effect.raceFirst(
+      Effect.interruptible(Fiber.join(fiber)),
+      Effect.interruptible(
+        Effect.sleep(ADMISSION_CAP).pipe(
+          Effect.andThen(
+            Effect.die(
+              new Error(
+                `OpenCode did not answer the admission within ${ADMISSION_CAP}.`
+              )
+            )
+          )
+        )
+      )
+    );
+  });
+
+// ---------- the desk ----------
+/** The activation's capabilities a ship works with, built once per activation and shared by its Ship actors. */
+export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
+  const host = yield* Host;
+  const git = yield* Git;
+  const store = yield* Records;
+  const mailroom = yield* Mailroom;
+  const stampShip = yield* shipStamp;
+  const services = yield* Effect.context<Git | Worktree | Digest.Digest>();
+  const random = yield* SecureRandom.SecureRandom;
+  const uuid = random.uuidV4();
+  const boot = yield* uuid;
+  const { pid } = yield* ProcessIdentity;
+  const locks = yield* keyedLock;
+
+  const storage = shipStorage(host);
+  const { location } = storage;
+
+  const replies = {
+    commands: yield* mailroom.channel<true, unknown>(),
+    events: yield* mailroom.channel<true, never>(),
+    hooks: yield* mailroom.channel<true, never>(HOOK_DEADLINE),
+    renders: yield* mailroom.channel<Option.Option<RenderReply>, never>(
+      HOOK_DEADLINE
+    ),
+  };
+
+  /** Each command's invocation, by its request, while it runs: the prompt a manual submission sends. */
+  const invocations = new Map<RequestId, CommandInvocation>();
+
+  /** Orders writes: each one's number is higher than every write before it, so a transition adopts only the newest. */
+  let written = 0;
+
+  /** Answers `job` with `exit`: a command's caller hears it; an event's failure is logged, as the old callbacks did. */
+  const finish = (job: Job, exit: Exit.Exit<unknown, unknown>) =>
+    Effect.suspend(() => {
+      const { requestId } = job;
+
+      // An interrupted job is the stopping actor's: the Mailroom tells its caller the writer stopped.
+      if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)) {
+        return Effect.void;
+      }
+
+      if (isCommandJob(job.kind)) {
+        return requestId
+          ? replies.commands.reply(
+              requestId,
+              Exit.isSuccess(exit)
+                ? Exit.succeed(true)
+                : Exit.failCause(exit.cause)
+            )
+          : Effect.void;
+      }
+
+      const logged = Exit.isFailure(exit)
+        ? Effect.logWarning(
+            `[directorate] ${job.label}: ${Cause.pretty(exit.cause)}`
+          )
+        : Effect.void;
+
+      const channel = isHookJob(job.kind) ? replies.hooks : replies.events;
+
+      return logged.pipe(
+        Effect.andThen(
+          requestId && (isEventJob(job.kind) || isHookJob(job.kind))
+            ? channel.reply(requestId, Exit.succeed(true))
+            : Effect.void
+        )
+      );
+    }).pipe(Effect.asVoid);
+
+  /** Runs `effect` for `job`: on failure the job is answered with it and ends (none); interruption propagates. */
+  const settled = <A, E>(job: Job, effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      Effect.asSome,
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) =>
+          finish(job, Exit.failCause(cause)).pipe(Effect.as(Option.none<A>()))
+      )
+    );
+
+  /** Writes `next` under the session's write lock, keeping a render the stored record already has; what was written. */
+  const commit = (sessionID: SessionId, next: ShipState) =>
+    locks.withPermit(
+      sessionID,
+      Effect.gen(function* committing() {
+        const ship = withRendered(next, yield* storage.peek(sessionID));
+        yield* storage.write(sessionID, ship);
+        written += 1;
+
+        return { owned: storage.owns(ship), ship, version: written };
+      })
+    );
+
+  const history = (sessionID: SessionId) =>
+    host.session.context({ sessionID }).pipe(Effect.orElseSucceed(() => []));
+
+  const records = (sessionID: SessionId) => host.session.context({ sessionID });
+
+  const checkWorktree = Effect.fnUntraced(function* checkWorktree(
+    sessionID: SessionId,
+    seal: Seal
+  ) {
+    const parent = yield* host.session.get({ sessionID });
+    yield* assertAgent(parent.agent);
+
+    if ((yield* git.root(parent.location.directory)) !== seal.repo) {
+      return yield* new ShipElsewhere({
+        message: `Seal ${seal.id} is for a different Git worktree than this session.`,
+      });
+    }
+  });
+
+  const observeChain = Effect.fn("Ship.observeChain")(function* observeChain(
+    sessionID: SessionId,
+    state: ShipState
+  ) {
+    const tip = state.chain.at(-1);
+
+    const seal = tip ? yield* store.load(tip) : undefined;
+
+    if (seal) {
+      yield* checkWorktree(sessionID, seal);
+    }
+
+    return { chain: state.chain, seal };
+  });
+
+  const observeReview = Effect.fn("Ship.observeReview")(function* observeReview(
+    seal: Seal
+  ) {
+    const ledger = yield* store.loadLedger(seal.id, { required: true });
+    const { fingerprint, unfetched } = yield* currentFingerprint(seal);
+
+    if (unfetched) {
+      return yield* new FreshnessUnchecked({ message: unfetched });
+    }
+
+    return { fingerprint, ledger };
+  }, Effect.provideContext(services));
+
+  /** The next step for this state, from the seal and the tree as they are now. */
+  const decide = Effect.fnUntraced(function* decide(
+    sessionID: SessionId,
+    state: ShipState,
+    manual = false
+  ) {
+    const observation = yield* observeChain(sessionID, state).pipe(
+      Effect.map(({ chain, seal }) => ({ chain, error: undefined, seal })),
+      Effect.catch((error) =>
+        Effect.succeed({
+          chain: state.chain,
+          error: causeMessage(Cause.fail(error)),
+          seal: undefined,
+        })
+      )
+    );
+
+    const { chain, seal } = observation;
+
+    const current = observedChain(state, chain, manual);
+
+    const review = seal?.reportedAt
+      ? yield* observeReview(seal).pipe(
+          Effect.catch((error) =>
+            Effect.succeed({ error: causeMessage(Cause.fail(error)) })
+          )
+        )
+      : {};
+
+    const decision = decideShip(current, {
+      error: observation.error,
+      ...review,
+      reviews: chain.length,
+      seal,
+    });
+
+    return { current, decision };
+  });
+
+  /** Whether the step this plan was made for is still the step the seal and tree call for. */
+  const stillPlanned = Effect.fnUntraced(function* stillPlanned(
+    sessionID: SessionId,
+    state: ShipState,
+    plan: Plan
+  ) {
+    const { decision } = yield* decide(sessionID, rewound(state));
+
+    return isProceed(decision) && decision.text === plan.text;
+  });
+
+  /** What the next step still waits on: an awaited subagent's notice, or the unreported review's Liaison. */
+  const blocker = Effect.fnUntraced(function* blocker(
+    state: ShipState,
+    after: readonly SessionMessage.Info[]
+  ) {
+    const awaiting = state.awaiting ?? {};
+    const tip = state.chain.at(-1);
+
+    // A pruned or damaged seal is the next decision's error to report.
+    const seal = tip
+      ? yield* store
+          .load(tip)
+          .pipe(Effect.orElseSucceed(Function.constUndefined))
+      : undefined;
+
+    const owner = seal && !seal.reportedAt ? seal.ownerSession : undefined;
+
+    if (owner && seal?.halted) {
+      return HoldSchema.make("interrupted");
+    }
+
+    const notified = new Set(
+      after.map((message) => noticed(message, awaiting))
+    );
+
+    const now = yield* Clock.currentTimeMillis;
+
+    for (const child of new Set([
+      ...Record.keys(awaiting),
+      ...(owner ? [owner] : []),
+    ])) {
+      const unnoticed = child in awaiting && !notified.has(child);
+
+      const info = yield* host.session
+        .get({ sessionID: child })
+        .pipe(Effect.option);
+
+      if (Option.isNone(info)) {
+        const blocked = gone(child === owner, unnoticed);
+
+        if (blocked) {
+          return blocked;
+        }
+
+        continue;
+      }
+
+      const act = yield* activity(host, info.value);
+      const blocked = held(act, now, unnoticed);
+
+      if (
+        child === owner &&
+        seal &&
+        !isExecuting(act.state) &&
+        (isInterrupted(act.session.outcome) ||
+          interruptedReview(
+            seal,
+            yield* host.session.context({ sessionID: act.session.id })
+          ))
+      ) {
+        return HoldSchema.make("interrupted");
+      }
+
+      if (blocked) {
+        return blocked;
+      }
+    }
+  });
+
+  // OpenCode promotes input before assembling each request. Never put actionable instructions in the inbox itself.
+  const marker = (sessionID: SessionId, state: ShipState, id: MessageId) =>
+    host.session.synthetic({
+      description: `Directorate ship: ${state.reason}`,
+      id,
+      metadata: shipMark(state.id),
+      sessionID,
+      text: MARKER,
+    });
+
+  /** The manual command's prompt, as its invocation carries it. */
+  const prompt = (
+    sessionID: SessionId,
+    state: ShipState,
+    id: MessageId,
+    text: string,
+    requestId: RequestId | undefined
+  ) =>
+    Effect.suspend(() => {
+      const invocation = requestId && invocations.get(requestId);
+
+      return invocation
+        ? host.session.prompt({
+            ...invocation.prompt,
+            delivery: invocation.delivery,
+            id,
+            metadata: shipMark(state.id),
+            sessionID,
+            text,
+          })
+        : Effect.die(new Error("The ship command's prompt is gone."));
+    });
+
+  return {
+    /** Stamps seal `seal` for ship `state`, then adds it to the chain: the review stays the ship's either way. */
+    attach: (
+      sessionID: SessionId,
+      seal: typeof SealIdSchema.Type,
+      next: ShipState
+    ) => stampShip(seal, next.id).pipe(Effect.andThen(commit(sessionID, next))),
+    blocker,
+    boot,
+    checkpoint: (sessionID: SessionId, plan: Plan) =>
+      history(sessionID).pipe(
+        Effect.map((stored) => checkpointHidesPlan(stored, plan))
+      ),
+    /** An item may have been queued before this instance existed. Inspect its exact ID only for its type, not its outcome. */
+    classify: (sessionID: SessionId, id: MessageId) =>
+      history(sessionID).pipe(
+        Effect.map((messages) => {
+          const message = messages.find((entry) => entry.id === id);
+
+          return message && messageKind(message);
+        })
+      ),
+    commit,
+    /**
+     * Writes a render's `next` only if it still applies: the plan's render delta onto whatever is stored for the same
+     * plan, or any other write onto exactly the record it was decided from, and never while an admission is in flight.
+     */
+    commitRender: (
+      sessionID: SessionId,
+      base: ShipState,
+      next: ShipState | undefined,
+      sending: boolean
+    ) =>
+      locks.withPermit(
+        sessionID,
+        Effect.gen(function* rendering() {
+          const current = yield* storage.peek(sessionID);
+          const { plan } = base;
+
+          const samePlan =
+            plan !== undefined &&
+            current !== undefined &&
+            isRunning(current) &&
+            current.plan?.id === plan.id;
+
+          if (next === undefined) {
+            return { applied: samePlan && current?.plan?.rendered === true };
+          }
+
+          const delta =
+            plan !== undefined && sameShip(next, planRendered(base));
+
+          let write: ShipState | undefined;
+
+          if (delta) {
+            write = samePlan && current ? planRendered(current) : undefined;
+          } else if (!sending && sameShip(current, base)) {
+            write = next;
+          }
+
+          if (!write) {
+            return { applied: false };
+          }
+
+          if (sameShip(write, current)) {
+            return { applied: true };
+          }
+
+          yield* storage.write(sessionID, write);
+          written += 1;
+
+          return {
+            applied: true,
+            committed: {
+              owned: write.location === location,
+              ship: write,
+              version: written,
+            },
+          };
+        })
+      ),
+    decide,
+    /** Removes the ship's record. */
+    drop: storage.drop,
+    finish,
+    history,
+    /** The host's session record: where the session is now, and whether its turn has settled. */
+    hostSession: Effect.fnUntraced(function* hostSession(sessionID: SessionId) {
+      const session = yield* host.session.get({ sessionID });
+      const elsewhere = locationKey(session.location) !== location;
+
+      const act =
+        elsewhere || session.time.archived || session.revert
+          ? undefined
+          : yield* activity(host, session);
+
+      return {
+        idle: act !== undefined && isIdle(act.state),
+        relocated: elsewhere,
+        settledAt: act && Option.getOrUndefined(idleAt(act)),
+      };
+    }),
+    /** The command's invocation, kept by request while the command runs. */
+    invocations,
+    load: storage.load,
+    location,
+    marker,
+    pid,
+    prompt,
+    records,
+    replies,
+    /** The session's current location and agent, as a command checks them. */
+    session: (sessionID: SessionId) =>
+      host.session.get({ sessionID }).pipe(
+        Effect.map((session) => ({
+          agent: session.agent,
+          elsewhere: locationKey(session.location) !== location,
+        }))
+      ),
+    settled,
+    stillPlanned,
+    storage,
+    uuid,
+  };
+});
+
+export class ShipDesk extends Context.Service<
+  ShipDesk,
+  Effect.Success<ReturnType<typeof makeDesk>>
+>()("directorate/ShipDesk") {
+  /** One desk per activation, shared by its Ship actors. */
+  static readonly layer = Layer.effect(ShipDesk, makeDesk());
+}
+
+// ---------- the effects ----------
+// A probe answers with what it found and the input it was asked with, so the transition that takes its answer reads
+// both: `value` is none when the job already ended (its failure answered).
+const JobInput = { job: JobSchema, sessionID: SessionID };
+
+const AtFields = {
+  at: Schema.Finite,
+  failed: Schema.optional(Schema.String),
+};
+
+/** The ship as stored now, for the job about to run, and the time it is read at. A command reads its session too. */
+export const load = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(
+        input.job,
+        Effect.gen(function* loading() {
+          const loaded = yield* desk.load(input.sessionID);
+          const now = yield* Clock.currentTimeMillis;
+          const { trigger } = input.job;
+
+          const command = isCommandTrigger(trigger)
+            ? trigger.command
+            : undefined;
+
+          // Status reads nothing more.
+          const asks = command !== undefined && !isStatus(command);
+
+          const session = asks
+            ? yield* desk.session(input.sessionID)
+            : undefined;
+
+          return {
+            ...loaded,
+            now,
+            session: session && {
+              elsewhere: session.elsewhere,
+              fromAgent: Result.isFailure(
+                yield* assertAgent(session.agent).pipe(Effect.result)
+              ),
+            },
+          };
+        })
+      )
+    ),
+  schemas: { input: Schema.Struct(JobInput) },
+});
+
+/** Whether `messages`, the host's history, hold `ship`'s input, and why its plan no longer leads, if it does not. */
+const admissionIn = (
+  messages: readonly SessionMessage.Info[],
+  ship: ShipState
+) => ({
+  seen: messages.some((message) => message.id === ship.inbox?.id),
+  superseded: ship.plan && superseded(messages, ship.id, ship.plan.origin),
+});
+
+/** A command checks whether the input it still names as queued, `id`, was delivered unseen. */
+export const inquired = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(
+        input.job,
+        desk.records(input.sessionID).pipe(
+          Effect.map((messages) => admissionIn(messages, input.ship).seen),
+          // An unreadable history leaves the input as Ship last saw it.
+          orWarn("could not check the ship's queued input", false)
+        )
+      )
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      at: Schema.Finite,
+      id: MessageID,
+      ship: Ship,
+    }),
+  },
+});
+
+/** Whether the history holds the input whose automatic admission a prior write left uncertain. */
+export const confirmed = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(
+        input.job,
+        desk
+          .records(input.sessionID)
+          .pipe(Effect.map((messages) => admissionIn(messages, input.ship)))
+      )
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({ ...JobInput, ...AtFields, ship: Ship }),
+  },
+});
+
+/** What delivered input `id` is to Ship, read from the host's history. */
+export const classified = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(input.job, desk.classify(input.sessionID, input.id))
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({ ...JobInput, ...SettledSchema.fields, ship: Ship }),
+  },
+});
+
+/** Whether a checkpoint hides the plan whose marker was just delivered. */
+export const checkpointed = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(input.job, desk.checkpoint(input.sessionID, input.plan))
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      at: Schema.Finite,
+      id: MessageID,
+      plan: Schema.toType(PlanSchema),
+      ship: Ship,
+    }),
+  },
+});
+
+/** The host's session record, before anything a prior instance left, or a callback missed, is trusted. */
+export const probed = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(input.job, desk.hostSession(input.sessionID))
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({ ...JobInput, ...AtFields, ship: Ship }),
+  },
+});
+
+/** What the host's history proves about `ship`'s last input, after storing `write` (then the ship) if there is one. */
+const proofOf = (
+  job: Job,
+  sessionID: SessionId,
+  ship: ShipState,
+  failed: string | undefined,
+  write: ShipState | undefined
+) =>
+  ShipDesk.use((desk) =>
+    desk.settled(
+      job,
+      Effect.gen(function* proving() {
+        const written = write
+          ? yield* desk.commit(sessionID, write).pipe(Effect.uninterruptible)
+          : undefined;
+
+        const proof = proven(
+          written?.ship ?? ship,
+          yield* desk.records(sessionID),
+          failed
+        );
+
+        if (!proof) {
+          return { proof: Unproven.make({}), written };
+        }
+
+        return {
+          proof: Result.isFailure(proof)
+            ? Untraced.make({ reason: proof.failure })
+            : Traced.make({
+                origin: proof.success.origin,
+                reason: proof.success.reason,
+              }),
+          written,
+        };
+      })
+    )
+  );
+
+/** The proof for a ship this instance drives, attributed as its live callbacks are. */
+export const attribution = createEffectLogic({
+  effect: ({ input }) =>
+    proofOf(
+      input.job,
+      input.sessionID,
+      input.ship,
+      input.failed,
+      input.write
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      ...AtFields,
+      fallback: Schema.optional(Ship),
+      ship: Ship,
+      terminal: Schema.Boolean,
+      write: Schema.optional(Ship),
+    }),
+  },
+});
+
+/** The proof for a ship a prior instance drove, recovered from the host's record. */
+export const recovery = createEffectLogic({
+  effect: ({ input }) =>
+    proofOf(
+      input.job,
+      input.sessionID,
+      input.ship,
+      input.failed,
+      input.write
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      failed: Schema.optional(Schema.String),
+      ship: Ship,
+      write: Schema.optional(Ship),
+    }),
+  },
+});
+
+/** Whether a subagent the next step depends on, among the messages since input `origin`, holds it back. */
+export const blocked = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(
+        input.job,
+        Effect.gen(function* blocking() {
+          const messages = yield* desk.records(input.sessionID);
+
+          const after = messages.slice(
+            messages.findIndex((message) => message.id === input.origin) + 1
+          );
+
+          return yield* desk.blocker(input.ship, after);
+        })
+      )
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      known: Ship,
+      origin: MessageID,
+      ship: Ship,
+    }),
+  },
+});
+
+/**
+ * The next step, from the seal and the tree as they are now: a new ship's kickoff, or the step after a consumed turn.
+ * A session that moved pauses; a defect while advancing a consumed turn pauses an active ship.
+ */
+export const decided = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) => {
+      const { job, mode, sessionID } = input;
+
+      const submit = Effect.fnUntraced(function* submit(
+        next: ShipState,
+        text: string,
+        manual: boolean,
+        attachments: boolean
+      ) {
+        const messages = manual ? [] : yield* desk.history(sessionID);
+        const id = SessionMessage.ID.create();
+
+        const admitted = admission(next, {
+          attachments,
+          checkpoint: checkpointID(messages),
+          id,
+          manual,
+          superseded: superseded(messages, next.id, next.origin),
+          text,
+        });
+
+        if (!admitted) {
+          return NoDecision.make({});
+        }
+
+        return "paused" in admitted
+          ? WriteDecision.make({ ship: admitted.paused })
+          : SubmitDecision.make({ id, manual, text, ...admitted });
+      });
+
+      const decision = ModeSchema.match(mode, {
+        Advance: ({ from, manual, pausesOnDefect }) => {
+          const advance = Effect.gen(function* advance() {
+            const session = yield* desk.session(sessionID);
+
+            if (session.elsewhere) {
+              return WriteDecision.make({ ship: paused(from, relocated) });
+            }
+
+            const { current, decision: step } = yield* desk.decide(
+              sessionID,
+              from,
+              manual
+            );
+
+            const next = ShipDecisionSchema.match(step, {
+              Conclude: ({ reason }) => completed(current, reason),
+              Pause: ({ reason, text }) => stopped(current, reason, text),
+              Proceed: ({ reason, step: taken }) =>
+                proceeding(current, reason, taken),
+            });
+
+            if (isActive(next)) {
+              return yield* submit(next, step.text, manual, false);
+            }
+
+            return WriteDecision.make({
+              ship: next,
+              status: manual
+                ? `${describe(next)}\nNo continuation was sent.`
+                : undefined,
+            });
+          });
+
+          return pausesOnDefect
+            ? advance.pipe(
+                Effect.catchCauseIf(Cause.hasDies, (cause) =>
+                  Effect.succeed(
+                    FaultDecision.make({ message: causeMessage(cause) })
+                  )
+                )
+              )
+            : advance;
+        },
+        Start: ({ attachments, request }) =>
+          Effect.gen(function* start() {
+            const id = ShipIdSchema.make(yield* desk.uuid);
+
+            const kickoff = shipKickoff(
+              yield* reviewRequest(request, "defaults"),
+              id
+            );
+
+            const created = started({
+              boot: desk.boot,
+              id,
+              location: desk.location,
+              pid: desk.pid,
+              request,
+              startedAt: yield* Clock.currentTimeMillis,
+              step: ReviewStep.make({}),
+            });
+
+            return yield* submit(created, kickoff, true, attachments);
+          }),
+      });
+
+      return desk.settled(job, decision).pipe(
+        Effect.map((value) => ({
+          input,
+          value: Option.getOrElse(value, () => NoDecision.make({})),
+        }))
+      );
+    }),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      base: Schema.optional(Ship),
+      mode: ModeSchema,
+    }),
+  },
+});
+
+/**
+ * Submits the next input with its exact intent stored first (Invariant W). The intent is written, the input sent (a
+ * manual prompt interruptibly; an automatic marker uninterruptibly, capped so a wedged host cannot block a reload),
+ * then the post-send state written: submitted, unsent, refused (uncertain unless the refusal was typed), or
+ * unacknowledged. The job is answered in the same uninterruptible region; the transition adopts the last write.
+ */
+export const submitted = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) => {
+      const { id, intent, job, manual, sessionID, text } = input;
+      const { submitted: admitted } = input;
+      let last: Effect.Success<ReturnType<typeof desk.commit>> | undefined;
+
+      const persist = (ship: ShipState) =>
+        desk.commit(sessionID, ship).pipe(
+          Effect.tap((written) =>
+            Effect.sync(() => {
+              last = written;
+            })
+          )
+        );
+
+      /** Stores what a failed stage leaves, as `outcome` describes it from the failure. */
+      const failedWith =
+        (outcome: (cause: Cause.Cause<unknown>) => ShipState) =>
+        (cause: Cause.Cause<unknown>) =>
+          persist(outcome(cause)).pipe(
+            Effect.catchCause((failure) =>
+              Effect.logWarning(
+                `[directorate] could not persist ship pause after prompt failure: ${Cause.pretty(failure)}`
+              )
+            )
+          );
+
+      const send = manual
+        ? desk
+            .prompt(sessionID, admitted, id, text, job.requestId)
+            .pipe(Effect.asVoid)
+        : desk.marker(sessionID, admitted, id).pipe(Effect.asVoid);
+
+      return Effect.uninterruptibleMask((restore) =>
+        persist(intent).pipe(
+          Effect.onError(
+            failedWith((cause) => unsentWith(admitted, causeMessage(cause)))
+          ),
+          Effect.andThen(
+            (manual ? restore(send) : capped(send)).pipe(
+              Effect.onError(
+                failedWith((cause) =>
+                  refusedWith(
+                    admitted,
+                    causeMessage(cause),
+                    // Typed admission failures precede host enqueue. A defect or interruption may have left it queued.
+                    Cause.hasDies(cause) || Cause.hasInterrupts(cause)
+                  )
+                )
+              )
+            )
+          ),
+          Effect.andThen(
+            persist(admitted).pipe(Effect.onError(failedWith(() => admitted)))
+          ),
+          Effect.exit,
+          Effect.flatMap((exit) => desk.finish(job, exit)),
+          Effect.map(() => Option.fromNullishOr(last))
+        )
+      );
+    }),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      id: MessageID,
+      intent: Ship,
+      manual: Schema.Boolean,
+      submitted: Ship,
+      text: Schema.String,
+    }),
+  },
+});
+
+/** Stamps the new seal for the ship, then adds it to the chain, and answers the job. */
+export const attached = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.attach(input.sessionID, input.seal, input.write).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          desk
+            .finish(input.job, exit)
+            .pipe(
+              Effect.as(
+                Exit.isSuccess(exit) ? Option.some(exit.value) : Option.none()
+              )
+            )
+        ),
+        Effect.uninterruptible
+      )
+    ),
+  schemas: {
+    input: Schema.Struct({ ...JobInput, seal: SealIdSchema, write: Ship }),
+  },
+});
+
+/**
+ * Stores `write`. With `answer`, the job ends here and is answered: with `status` instead of success when a manual
+ * command sent no continuation. A command still checking its queued input goes on, unless the write failed.
+ */
+export const committed = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.commit(input.sessionID, input.write).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          Exit.isFailure(exit) || input.answer
+            ? desk
+                .finish(
+                  input.job,
+                  Exit.isSuccess(exit) && input.status !== undefined
+                    ? Exit.fail(new ShipStatus({ message: input.status }))
+                    : exit
+                )
+                .pipe(
+                  Effect.as(
+                    Exit.isSuccess(exit)
+                      ? Option.some(exit.value)
+                      : Option.none()
+                  )
+                )
+            : Effect.succeedSome(exit.value)
+        ),
+        Effect.uninterruptible
+      )
+    ),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      answer: Schema.Boolean,
+      status: Schema.optional(Schema.String),
+      write: Ship,
+    }),
+  },
+});
+
+/** Removes the ship's record and answers the job. */
+export const dropped = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.drop(input.sessionID).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => desk.finish(input.job, exit)),
+        Effect.uninterruptible
+      )
+    ),
+  schemas: { input: Schema.Struct(JobInput) },
+});
+
+// ---------- the render ----------
+const RenderInput = {
+  requestId: RequestIdSchema,
+  sessionID: SessionID,
+};
+
+/** A failed render is logged and answered with no replacement: the marker stays inert. */
+const renderSettled = <A, E>(
+  requestId: RequestId,
+  effect: Effect.Effect<A, E>
+) =>
+  ShipDesk.use((desk) =>
+    effect.pipe(
+      Effect.asSome,
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) =>
+          Effect.logWarning(
+            `[directorate] could not render ship continuation: ${Cause.pretty(cause)}`
+          ).pipe(
+            Effect.andThen(
+              desk.replies.renders.reply(requestId, Exit.succeed(Option.none()))
+            ),
+            Effect.as(Option.none<A>())
+          )
+      )
+    )
+  );
+
+/**
+ * The stored ship a render reads, if this location runs it and its plan's marker is its queued or delivered input, and
+ * whether the host's history promoted that marker, a checkpoint hides it, or another input leads the plan.
+ */
+export const promoted = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      renderSettled(
+        input.requestId,
+        Effect.gen(function* promoting() {
+          const { owned, ship } = yield* desk.load(input.sessionID);
+          const plan = ship?.plan;
+
+          if (
+            !owned ||
+            !ship ||
+            !isRunning(ship) ||
+            !plan ||
+            ship.inbox?.id !== plan.id
+          ) {
+            return;
+          }
+
+          const stored = yield* desk.history(input.sessionID);
+
+          return {
+            base: ship,
+            hidden: checkpointHidesPlan(stored, plan),
+            promoted: stored.some(
+              (message) => message.id === plan.id && isSynthetic(message)
+            ),
+            superseded: superseded(stored, ship.id, plan.origin, plan.id),
+          };
+        })
+      )
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...RenderInput,
+      entries: Schema.Array(EntrySchema),
+    }),
+  },
+});
+
+/** Whether the step policy still calls for the plan's text, from the seal and the tree as they are now. */
+export const replanned = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) => {
+      const { plan } = input.base;
+
+      return renderSettled(
+        input.requestId,
+        plan
+          ? desk.stillPlanned(input.sessionID, input.base, plan)
+          : Effect.succeed(false)
+      );
+    }).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...RenderInput,
+      base: Ship,
+      userTurn: Schema.Boolean,
+    }),
+  },
+});
+
+/**
+ * Stores a render's `write`, if it still applies, and answers the render: `text` in place of the marker only when the
+ * plan is recorded as rendered.
+ */
+export const renderCommitted = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      renderSettled(
+        input.requestId,
+        desk.commitRender(
+          input.sessionID,
+          input.base,
+          input.write,
+          input.sending
+        )
+      ).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeedNone,
+            onSome: ({ applied, committed: written }) =>
+              desk.replies.renders
+                .reply(
+                  input.requestId,
+                  Exit.succeed(
+                    applied && input.text !== undefined && input.base.plan
+                      ? Option.some({
+                          id: input.base.plan.id,
+                          text: input.text,
+                        })
+                      : Option.none()
+                  )
+                )
+                .pipe(Effect.as(Option.fromNullishOr(written))),
+          })
+        ),
+        Effect.uninterruptible
+      )
+    ),
+  schemas: {
+    input: Schema.Struct({
+      ...RenderInput,
+      base: Ship,
+      sending: Schema.Boolean,
+      text: Schema.optional(Schema.String),
+      write: Schema.optional(Ship),
+    }),
+  },
+});

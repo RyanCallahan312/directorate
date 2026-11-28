@@ -1,19 +1,21 @@
 stateDiagram-v2
-    %% Title: Review budget and lockdown
-    %% See: `normal`, `drain`, and `locked` are clock projections sampled independently by each caller. The two-minute grace delays watchdog auto-filing, not lockdown.
-    %% Owns: The seal stores start time, deadline, and budget minutes. Permission, prefix, mutation, poll, and report paths each sample the window.
-    %% Rule: Never admit an operation forbidden in the sampled phase. This forward-time model assumes a nondecreasing clock.
+    %% Title: Review budget clock
+    %% See: The Review actor's `open.window` region keeps the budget's clock: one Effect `Clock` timer per boundary, read from the seal and the time it was last read. A commit that moves the deadline re-arms it. The two-minute grace delays the unattended filing, not lockdown.
+    %% Owns: The seal stores start time, deadline, and budget minutes. The region's state serves timers and observers (`directorate_wait`); admission (the door, permission, the prefix, filing) still samples `Window.phaseAt(now)` itself.
+    %% Rule: Never admit an operation forbidden in the phase sampled at admission. The region schedules; it does not guard. This forward-time model assumes a nondecreasing clock.
     %% Question: Is lockdown meant to block only new admissions, or should it also stop an already-admitted write or report hold from finishing?
-    %% Source: workflow/review/window.ts#L81-L140 feature/agents/access.ts#L109-L154 seal/sessions.ts#L363-L398 feature/report/filing.ts#L222-L258
-    %% Tests: review.test.ts#L3411-L3441 plugin.test.ts#L6707-L6928 plugin.test.ts#L7461-L7562
-    state Classify <<choice>>
-    [*] --> Classify: observe fresh or reloaded window
-    Classify --> Normal: now before drain threshold
-    Classify --> Drain: drain threshold reached / Compliance may launch
-    Classify --> Locked: deadline reached / no subagent dispatch
-    Normal --> Drain: observe drain threshold before deadline
-    Normal --> Locked: next observation at or past deadline
-    Drain --> Locked: observe deadline
-    Normal --> Normal: resume with explicit budget
-    Drain --> Normal: eligible resume replaces window
-    Locked --> Normal: unreported resume replaces window
+    %% Source: workflow/review/window.ts#L72-L146 workflow/review/actor.ts#L129-L154 workflow/review/actor.ts#L182-L195 workflow/review/actor.ts#L478-L539 feature/agents/access.ts#L1-L60
+    %% Tests: review-actor.test.ts#L157-L197 dispatch-wait.test.ts#L326-L350 xstate-effect-timers.test.ts#L81-L192
+    state classify <<choice>>
+    [*] --> classify: review opens or adopts a stored seal
+    classify --> normal: before the drain threshold
+    classify --> drain: drain threshold reached / Compliance may launch
+    classify --> locked: deadline reached / no subagent dispatch
+    classify --> overdue: deadline plus grace reached
+    normal --> drain: after untilDrain
+    drain --> locked: after untilLock
+    locked --> overdue: after untilOverdue / due overdue, work files once idle
+    normal --> classify: WINDOW_CHANGED, a resume named a budget
+    drain --> classify: WINDOW_CHANGED, an eligible resume replaced the window
+    locked --> classify: WINDOW_CHANGED, an unreported resume replaced the window
+    overdue --> classify: WINDOW_CHANGED, restoring adopted a moved deadline

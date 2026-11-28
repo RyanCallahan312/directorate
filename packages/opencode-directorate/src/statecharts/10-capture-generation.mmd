@@ -1,19 +1,19 @@
 stateDiagram-v2
     %% Title: Capture generation publication
     %% See: Files for a candidate generation can exist before any normal reader selects them. The committed seal's `gen` is the selector.
-    %% Owns: Capture writes the diff, snapshot, and fingerprints. Review prepares the seal and ledger revision. Records publishes their journal.
+    %% Owns: Capture writes the diff, snapshot, and fingerprints. The Review actor runs it: a new review in `capturing` (`ReviewBureau.capture` leaves the attempt for the actor, and `openReview` commits its first pair), a refresh as a command in `transacting`. Review prepares the seal and ledger revision; Records publishes their journal.
     %% Rule: Staged files alone must never advance `gen` or spend the single allowed refresh.
-    %% Question: Can native I/O from a cancelled refresh outlive the lock and touch the same candidate generation path that a later attempt reuses?
-    %% Source: seal/capture.ts#L43-L73 seal/capture.ts#L547-L638 workflow/review/lifecycle.ts#L197-L279 records/export.ts#L159-L183
-    %% Tests: review.test.ts#L997-L1032 review.test.ts#L2935-L2977 records-fixes.test.ts#L127-L228
+    %% Question: A refresh cancelled before its commit stops at the latch; can native I/O it started outlive the command and touch the candidate generation path a later attempt reuses?
+    %% Source: seal/capture.ts#L43-L73 seal/capture.ts#L547-L638 workflow/review/lifecycle.ts#L200-L298 workflow/review/actor.ts#L252-L278 workflow/review/actor.ts#L680-L709 workflow/review/bureau.ts#L351-L452 seal/sessions.ts#L519-L542 records/export.ts#L159-L183
+    %% Tests: review.test.ts#L1001-L1036 review.test.ts#L2939-L2981 records-journal.test.ts#L105-L152 review-actor.test.ts#L288-L440
     state "Candidate files staged" as Stage
     state "Previous generation stays visible" as Unchanged
     state "New generation visible" as Visible
-    [*] --> Stage: new ID at gen zero, or refresh at gen plus one
+    [*] --> Stage: capturing at gen zero, or a refresh at gen plus one
     [*] --> Unchanged: refresh refused or preflight shows no drift
     Stage --> Capture: reset candidate snapshot, sign, and write diff
     Capture --> Stage: drift only / at most three attempts total
-    Capture --> Unchanged: failure, interruption, or refresh returns to original fingerprint
+    Capture --> Unchanged: failure, cancel before commit, or refresh returns to original fingerprint
     Capture --> Publish: accepted capture / build pair revision
     Publish --> Visible: journal rename commits candidate generation
     Publish --> Unchanged: journal not committed
