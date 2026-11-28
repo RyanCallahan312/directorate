@@ -1,9 +1,11 @@
 // The live Ship actor: one per ship session (`ship:<sessionID>`), fronted by the activation's Ship Office. Its `live`
 // state runs three orthogonal regions. `progress` serves one job at a time (a command, a host event, a new seal, a
-// reconciliation): it reads the stored ship, gathers the host's evidence in named states, and adopts only what its
-// effects wrote. `context` answers the model-request hook (`renderPlan`) whenever it is asked, even while `progress`
-// is submitting, so a host that assembles a request from inside an admission never waits on the admission. `watch`
-// re-arms its timer and marks a running ship due for reconciliation, making up for callbacks the host never sent.
+// reconciliation, a render's verdict): it reads the stored ship, gathers the host's evidence in named states, and
+// adopts only what its effects wrote. `context` answers the model-request hook (`renderPlan`) whenever it is asked, even
+// while `progress` is submitting, so a host that assembles a request from inside an admission never waits on the
+// admission; it writes nothing but a plan's render, and leaves any other finding to `progress`. `watch` re-arms its
+// timer and marks a running ship due for reconciliation, making up for callbacks the host never sent; the Station's gap
+// in the event stream does too, in any state.
 import { setupEffect } from "@xstate/effect";
 import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 
