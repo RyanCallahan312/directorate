@@ -1,10 +1,11 @@
-// Retention: seals not written for KEEP_DAYS are removed.
+// Retention: seals not written for KEEP_DAYS are removed, unless a live writer holds them.
 import { Clock, Effect, FileSystem, Option, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { ignore } from "../platform/error.ts";
 import { IO_CONCURRENCY } from "../platform/platform.ts";
 import type { SealId } from "../seal/seal-id.ts";
+import { ActiveSeal } from "./active-seal.ts";
 
 const KEEP_DAYS = 31;
 const KEEP_MS = KEEP_DAYS * 86_400_000;
@@ -37,9 +38,21 @@ export const retentionOf = <E>(
 
     /**
      * Removes seals not written for KEEP_DAYS. Each removal holds the review's lock and checks the age again under it,
-     * so a writer that made the review current first keeps it; a review whose lock is busy stays until the next sweep.
+     * so a writer that made the review current first keeps it; a review whose lock is busy stays until the next sweep,
+     * and so does one ActiveSeal says has a live writer. ActiveSeal is looked up when the sweep runs, not when Records
+     * is built: its provider needs Records, so a Layer dependency would be a cycle. A sweep run without it (a bare
+     * Records) relies on the lock alone.
      */
     const gc = Effect.fn("Records.gc")(function* gc() {
+      const active = yield* Effect.serviceOption(ActiveSeal);
+
+      /** Whether a live writer holds the seal: asked right before evicting it. */
+      const claimed = (id: SealId) =>
+        Option.match(active, {
+          onNone: () => Effect.succeed(false),
+          onSome: (seals) => seals.claimed(id),
+        });
+
       const cutoff = (yield* Clock.currentTimeMillis) - KEEP_MS;
       yield* Effect.forEach(
         yield* ids,
@@ -53,6 +66,12 @@ export const retentionOf = <E>(
           yield* lockReview(
             id,
             Effect.gen(function* evict() {
+              if (yield* claimed(id)) {
+                return yield* Effect.logDebug(
+                  `[directorate] seal ${id} has a live writer; keeping it`
+                );
+              }
+
               // Taking the lock changes the directory mtime; only absent files can fall back to its pre-lock age.
               const old = yield* Effect.forEach(
                 writeFiles,
