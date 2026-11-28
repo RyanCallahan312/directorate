@@ -1,0 +1,565 @@
+// The Mailroom over a toy pumpable machine: typed answers on success and failure, a busy actor asked again, a stopped
+// actor rehydrated once, cooperative cancel around an uninterruptible commit, FIFO per key, deadlines on the test clock,
+// demand handover between two activations sharing Claims, close fencing and draining, and dead-letter telemetry.
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import {
+  createEffectActor,
+  createEffectLogic,
+  setupEffect,
+} from "@xstate/effect";
+import type { EffectActor } from "@xstate/effect";
+import {
+  Context,
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { Mailroom, RequestIdSchema } from "../src/platform/mailroom.ts";
+import type { Channel } from "../src/platform/mailroom.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import type { SealId } from "../src/seal/seal-id.ts";
+import {
+  assertNoDeadLetters,
+  drained,
+  recordTrace,
+  rootSteps,
+} from "./actors.ts";
+import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+/** The toy's refusal: an ADD asked to fail. */
+class Refused extends Data.TaggedError("Refused")<{ readonly n: number }> {}
+
+/** What the toy's work reaches: its activation's reply channel, the test's gate, and the store it commits to. */
+class Desk extends Context.Service<
+  Desk,
+  {
+    readonly commit: (key: string, total: number) => Effect.Effect<void>;
+    readonly gate: Effect.Effect<void>;
+    readonly reply: Channel<number, Refused>["reply"];
+  }
+>()("test/Desk") {}
+
+const AddInput = Schema.Struct({
+  fail: Schema.Boolean,
+  key: Schema.String,
+  n: Schema.Finite,
+  requestId: RequestIdSchema,
+  total: Schema.Finite,
+});
+
+/** The toy's one command: passes the gate, commits its total, and answers, all uninterruptibly. */
+const work = createEffectLogic({
+  effect: ({ input }) =>
+    Desk.use((desk) =>
+      Effect.uninterruptible(
+        Effect.gen(function* commit() {
+          yield* desk.gate;
+          const total = input.fail ? input.total : input.total + input.n;
+          yield* desk.commit(input.key, total);
+          yield* desk.reply(
+            input.requestId,
+            input.fail
+              ? Exit.fail(new Refused({ n: input.n }))
+              : Exit.succeed(total)
+          );
+
+          return total;
+        })
+      )
+    ),
+  schemas: { input: AddInput },
+});
+
+/** Busy without a command, as a timer the machine set for itself would be. */
+const pause = createEffectLogic({ effect: Desk.use((desk) => desk.gate) });
+
+const NONE = RequestIdSchema.make("none");
+
+const toy = setupEffect({
+  actors: { pause, work },
+  schemas: {
+    events: {
+      ADD: Schema.Struct({
+        fail: Schema.Boolean,
+        n: Schema.Finite,
+        requestId: RequestIdSchema,
+      }),
+      PAUSE: Schema.Struct({}),
+      STOP: Schema.Struct({}),
+      cancel: Schema.Struct({ requestId: RequestIdSchema }),
+    },
+    input: Schema.Struct({ key: Schema.String, total: Schema.Finite }),
+    // Only the machine raises it: sent from outside, it is a dead letter.
+    internalEvents: { TICK: Schema.Struct({}) },
+  },
+}).createMachine({
+  context: ({ input }) => ({
+    accepted: NONE,
+    cancelled: [NONE].slice(1),
+    fail: false,
+    key: input.key,
+    n: 0,
+    total: input.total,
+  }),
+  initial: "idle",
+  states: {
+    idle: {
+      on: {
+        ADD: ({ context, event }) => ({
+          context: {
+            ...context,
+            accepted: event.requestId,
+            fail: event.fail,
+            n: event.n,
+          },
+          target: "working",
+        }),
+        PAUSE: { target: "pausing" },
+        STOP: { target: "stopped" },
+        TICK: { target: "idle" },
+      },
+    },
+    pausing: {
+      invoke: { onDone: { target: "idle" }, src: "pause" },
+      tags: ["busy"],
+    },
+    stopped: { type: "final" },
+    working: {
+      invoke: {
+        input: ({ context }) => ({
+          fail: context.fail,
+          key: context.key,
+          n: context.n,
+          requestId: context.accepted,
+          total: context.total,
+        }),
+        onDone: ({ context, event }) => ({
+          context: { ...context, total: event.output },
+          target: "idle",
+        }),
+        onError: { target: "idle" },
+        src: "work",
+      },
+      // The cancellation latch: the commit in flight is never abandoned.
+      on: {
+        cancel: ({ context, event }) => ({
+          context: {
+            ...context,
+            cancelled: [...context.cancelled, event.requestId],
+          },
+        }),
+      },
+      tags: ["busy"],
+    },
+  },
+});
+
+let unique = 0;
+
+const freshSeal = () =>
+  SealIdSchema.make(
+    `directorate-20260202000000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
+
+/** State the activations share: the "disk" the toy commits to, how often each key hydrated, and the test's gate. */
+const makeWorld = Effect.gen(function* makeWorld() {
+  const disk = new Map<string, number>();
+  const hydrations = new Map<string, number>();
+  const actors: EffectActor<typeof toy>[] = [];
+
+  const held = yield* Ref.make(
+    Option.none<{
+      readonly entered: Deferred.Deferred<true>;
+      readonly release: Deferred.Deferred<true>;
+    }>()
+  );
+
+  return {
+    actors,
+    disk,
+    /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
+    hold: Effect.gen(function* hold() {
+      const gate = {
+        entered: yield* Deferred.make<true>(),
+        release: yield* Deferred.make<true>(),
+      };
+
+      yield* Ref.set(held, Option.some(gate));
+
+      return {
+        entered: Deferred.await(gate.entered),
+        release: Deferred.succeed(gate.release, true),
+      };
+    }),
+    hydrations,
+    passGate: Ref.getAndSet(held, Option.none()).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: (gate) =>
+            Deferred.succeed(gate.entered, true).pipe(
+              Effect.andThen(Deferred.await(gate.release))
+            ),
+        })
+      )
+    ),
+  };
+});
+
+type World = Effect.Success<typeof makeWorld>;
+
+/** One activation: its Mailroom (sharing the process-wide Claims), a reply channel, and an Office of toys. */
+const activate = (world: World) =>
+  Effect.gen(function* activation() {
+    const scope = yield* Scope.make();
+
+    const services = yield* Layer.buildWithScope(
+      Mailroom.layer.pipe(Layer.provide(Claims.layer)),
+      scope
+    );
+
+    const mailroom = Context.get(services, Mailroom);
+    const adds = yield* mailroom.channel<number, Refused>();
+
+    const desk = Desk.of({
+      commit: (key, total) =>
+        Effect.sync(() => {
+          world.disk.set(key, total);
+        }),
+      gate: world.passGate,
+      reply: adds.reply,
+    });
+
+    const office = yield* mailroom
+      .office({
+        accepted: (snapshot) => snapshot.context.accepted,
+        busy: (snapshot) => snapshot.hasTag("busy"),
+        cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+        claim: reviewClaim,
+        hydrate: (key: SealId) =>
+          Effect.gen(function* hydrate() {
+            world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
+
+            const actor = yield* createEffectActor(toy, {
+              input: { key, total: world.disk.get(key) ?? 0 },
+            });
+
+            world.actors.push(actor);
+
+            return actor;
+          }),
+      })
+      .pipe(Effect.provideService(Desk, desk));
+
+    const add = (key: SealId, n: number, fail = false) =>
+      office.ask(adds, key, (requestId) => ({
+        fail,
+        n,
+        requestId,
+        type: "ADD",
+      }));
+
+    return {
+      add,
+      adds,
+      close: Scope.close(scope, Exit.void),
+      mailroom,
+      office,
+      /** Runs `effect` with this activation's Mailroom, as its tools would. */
+      provide: <A, E>(effect: Effect.Effect<A, E, Mailroom>) =>
+        Effect.provideContext(effect, services),
+    };
+  });
+
+const scenario = <A, E>(
+  body: (world: World) => Effect.Effect<A, E, Scope.Scope>
+) => runPromise(makeWorld.pipe(Effect.flatMap(body), Effect.scoped));
+
+test("ask answers with the command's typed success or failure, after the actor admitted it", () =>
+  scenario((world) =>
+    Effect.gen(function* typed() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+
+      assert.equal(yield* a.add(key, 2), 2);
+      assert.equal(yield* a.add(key, 3), 5);
+
+      const refused = yield* a.add(key, 7, true).pipe(Effect.flip);
+
+      assert.ok(refused instanceof Refused);
+      assert.equal(refused.n, 7);
+      assert.equal(world.disk.get(key), 5);
+      assert.equal(world.hydrations.get(key), 1, "one actor serves the key");
+
+      const peeked = yield* a.office.peek(key);
+
+      assert.ok(Option.isSome(peeked));
+      assert.equal(peeked.value.context.total, 5);
+      yield* a.provide(assertNoDeadLetters);
+      yield* a.close;
+    })
+  ));
+
+test("a command that meets a busy actor waits for it and is offered again", () =>
+  scenario((world) =>
+    Effect.gen(function* busy() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      const actor = world.actors.at(-1);
+      assert.ok(actor);
+      const steps = yield* recordTrace(actor);
+
+      // The actor sets itself busy, as a timer would; the next command arrives while it is.
+      const gate = yield* world.hold;
+      yield* a.office.tell(key, { type: "PAUSE" });
+      yield* gate.entered;
+
+      const asked = yield* Effect.forkChild(a.add(key, 1));
+      yield* Effect.yieldNow;
+      yield* gate.release;
+
+      assert.equal(yield* Fiber.join(asked), 2);
+      yield* drained;
+      // Offered while the actor was busy, ignored, then offered again once it was idle.
+      assert.deepEqual(rootSteps(steps), [
+        'PAUSE → "pausing"',
+        'ADD → "pausing"',
+        'xstate.done.actor → "idle"',
+        'ADD → "working"',
+        'xstate.done.actor → "idle"',
+      ]);
+      yield* a.close;
+    })
+  ));
+
+test("an actor that stopped before admitting a command is rehydrated once; one that stops after admitting it fails the ask", () =>
+  scenario((world) =>
+    Effect.gen(function* stopped() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 4);
+      world.actors.at(-1)?.stop();
+
+      assert.equal(yield* a.add(key, 1), 5, "rehydrated from the store");
+      assert.equal(world.hydrations.get(key), 2);
+
+      const gate = yield* world.hold;
+      const asked = yield* Effect.forkChild(a.add(key, 10));
+      yield* gate.entered;
+      world.actors.at(-1)?.stop();
+
+      const failure = yield* Fiber.join(asked).pipe(Effect.flip);
+
+      assert.equal(failure._tag, "WriterStopped");
+      // The commit it admitted still finishes; the next command reads what it wrote.
+      yield* gate.release;
+      assert.equal(yield* a.add(key, 0), 15);
+      yield* a.close;
+    })
+  ));
+
+test("interrupting the caller cancels its command cooperatively: the uninterruptible commit finishes before the next command", () =>
+  scenario((world) =>
+    Effect.gen(function* cancelled() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const gate = yield* world.hold;
+      const asked = yield* Effect.forkChild(a.add(key, 3));
+      yield* gate.entered;
+
+      const interrupting = yield* Effect.forkChild(Fiber.interrupt(asked));
+      const next = yield* Effect.forkChild(a.add(key, 1));
+
+      const latched = yield* a.office.observe(key).pipe(
+        Stream.filter((snapshot) => snapshot.context.cancelled.length > 0),
+        Stream.runHead
+      );
+
+      assert.ok(Option.isSome(latched));
+      assert.ok(
+        latched.value.matches("working"),
+        "the commit is not abandoned"
+      );
+      yield* gate.release;
+      yield* Fiber.join(interrupting);
+
+      assert.ok(Exit.hasInterrupts(yield* Fiber.await(asked)));
+      assert.equal(
+        yield* Fiber.join(next),
+        4,
+        "the cancelled commit landed first"
+      );
+      assert.equal(world.disk.get(key), 4);
+      yield* a.close;
+    })
+  ));
+
+test("commands on one key run one at a time, in the order they were asked", () =>
+  scenario((world) =>
+    Effect.gen(function* fifo() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const order: number[] = [];
+      const gate = yield* world.hold;
+
+      const ask = (n: number) =>
+        a.add(key, n).pipe(Effect.tap(() => Effect.sync(() => order.push(n))));
+
+      const first = yield* Effect.forkChild(ask(1));
+      yield* gate.entered;
+      const second = yield* Effect.forkChild(ask(10));
+      yield* Effect.yieldNow;
+      const third = yield* Effect.forkChild(ask(100));
+      yield* Effect.yieldNow;
+      yield* gate.release;
+
+      const totals = yield* Fiber.joinAll([first, second, third]);
+
+      assert.deepEqual(totals, [1, 11, 111]);
+      assert.deepEqual(order, [1, 10, 100]);
+      yield* a.close;
+    })
+  ));
+
+test("a command not answered within its channel's deadline times out and is cancelled", () =>
+  scenario((world) =>
+    Effect.gen(function* deadline() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const quick = yield* a.mailroom.channel<number, Refused>("1 second");
+      const gate = yield* world.hold;
+
+      const asked = yield* Effect.forkChild(
+        a.office.ask(quick, key, (requestId) => ({
+          fail: false,
+          n: 1,
+          requestId,
+          type: "ADD",
+        }))
+      );
+
+      yield* gate.entered;
+      yield* TestClock.adjust("1 second");
+
+      const latched = yield* a.office.observe(key).pipe(
+        Stream.filter((snapshot) => snapshot.context.cancelled.length > 0),
+        Stream.runHead
+      );
+
+      assert.ok(Option.isSome(latched));
+      yield* gate.release;
+
+      const failure = yield* Fiber.join(asked).pipe(Effect.flip);
+
+      assert.equal(failure._tag, "AskTimedOut");
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("demand handover: another activation asks the holder to step down, then rehydrates the key from the store", () =>
+  scenario((world) =>
+    Effect.gen(function* handover() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+
+      yield* a.add(key, 2);
+
+      // A's command in flight finishes before it hands the key over.
+      const gate = yield* world.hold;
+      const inFlight = yield* Effect.forkChild(a.add(key, 3));
+      yield* gate.entered;
+      const demanded = yield* Effect.forkChild(b.add(key, 10));
+      yield* Effect.yieldNow;
+      yield* gate.release;
+
+      assert.equal(yield* Fiber.join(inFlight), 5);
+      assert.equal(yield* Fiber.join(demanded), 15);
+      assert.equal(world.hydrations.get(key), 2);
+      assert.ok(Option.isNone(yield* a.office.peek(key)), "A let it go");
+      assert.ok(Option.isSome(yield* b.office.peek(key)));
+
+      const holder = yield* Claims.use((claims) =>
+        claims.holderOf(reviewClaim(key))
+      ).pipe(Effect.provide(Claims.layer));
+
+      assert.equal(holder?.epoch, b.mailroom.epoch);
+
+      // And back.
+      assert.equal(yield* a.add(key, 100), 115);
+      assert.equal(world.hydrations.get(key), 3);
+      yield* a.close;
+      yield* b.close;
+    })
+  ));
+
+test("closing an activation fences new commands, drains the one in flight, and releases its claims", () =>
+  scenario((world) =>
+    Effect.gen(function* closing() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const other = freshSeal();
+      yield* a.add(other, 1);
+
+      const gate = yield* world.hold;
+      const inFlight = yield* Effect.forkChild(a.add(key, 7));
+      yield* gate.entered;
+      const closed = yield* Effect.forkChild(a.close);
+      yield* Effect.yieldNow;
+
+      const refused = yield* a.add(other, 1).pipe(Effect.flip);
+
+      assert.equal(refused._tag, "MailroomClosed");
+      yield* gate.release;
+      assert.equal(
+        yield* Fiber.join(inFlight),
+        7,
+        "the command in flight finished"
+      );
+      yield* Fiber.join(closed);
+
+      const claimed = yield* Claims.use((claims) => claims.claimedSeals).pipe(
+        Effect.provide(Claims.layer)
+      );
+
+      assert.ok(!claimed.has(key) && !claimed.has(other));
+      assert.ok(
+        world.actors.every((actor) => actor.getSnapshot().status !== "active")
+      );
+    })
+  ));
+
+test("an event no actor could take is counted and logged as a dead letter", () => {
+  expectWarnings(/dead letter TICK \(internalEvent\)/u);
+
+  return scenario((world) =>
+    Effect.gen(function* deadLetter() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      yield* a.office.tell(key, { type: "TICK" });
+      yield* drained;
+
+      assert.equal(yield* a.mailroom.deadLetters, 1);
+      yield* a.close;
+    })
+  );
+});

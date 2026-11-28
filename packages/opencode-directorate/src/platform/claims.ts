@@ -1,0 +1,296 @@
+// Claims: which activation holds the one live writer of each aggregate (a review, a ship, a session binding) in this
+// process. OpenCode activates the plugin once per Location and per private instance, and a reload overlaps an old module
+// revision with a new one, so activations that share nothing else coordinate through one table on `globalThis`.
+//
+// The table holds only strings, built-in Maps and Sets of them, and thunks; never a class instance or an Effect value a
+// module copy made, because another copy's classes fail its brand checks. Its layout is versioned twice: by the `@1` in
+// its symbol and by `layout` inside it. Every operation but `yield` is synchronous on the JS thread, so two activations
+// never race for one key.
+//
+// Asking a holder in another module copy to step down: a claim carries the holder's `yield` thunk, which returns a native
+// Promise built with the holder's own runtime. The asking copy calls it and awaits the Promise; no Effect runtime crosses
+// between copies. The holder finishes the command in flight, stops its actor, and releases the claim before the Promise
+// resolves; whatever the thunk does, the claim it named is dropped once it settles.
+import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
+
+import { asSealId } from "../seal/seal-id.ts";
+import type { SealId } from "../seal/seal-id.ts";
+import type { SessionId } from "./host-id.ts";
+
+const CLAIMS = Symbol.for("@rc312/opencode-directorate/claims@1");
+
+/** The table's layout version, beside the `@1` in its symbol: a copy reads only a table it understands. */
+const LAYOUT = 1;
+
+/** The aggregates a live writer is claimed for. */
+export const ClaimFamilySchema = Schema.Literals(["review", "ship", "binding"]);
+
+export type ClaimFamily = typeof ClaimFamilySchema.Type;
+
+/** `<family>:<id>`: the one aggregate a claim covers. Built only by `claimKey` and the per-family constructors. */
+export const ClaimKeySchema = Schema.String.check(
+  Schema.isPattern(/^(?:review|ship|binding):.+$/u)
+).pipe(Schema.brand("ClaimKey"));
+
+export type ClaimKey = typeof ClaimKeySchema.Type;
+
+/** The claim key of `family`'s aggregate `id`. */
+export const claimKey = (family: ClaimFamily, id: string) =>
+  ClaimKeySchema.make(`${family}:${id}`);
+
+/** A review's claim: `review:<sealId>`. */
+export const reviewClaim = (seal: SealId) => claimKey("review", seal);
+
+/** A ship's claim: `ship:<sessionId>`. */
+export const shipClaim = (session: SessionId) => claimKey("ship", session);
+
+/** A session binding's claim: `binding:<sessionId>`. */
+export const bindingClaim = (session: SessionId) =>
+  claimKey("binding", session);
+
+/** Asks a claim's holder to step down; resolves once it has (see the module header). */
+export type YieldThunk = () => Promise<void>;
+
+/** Who holds a claim: the holder's own token (one per live writer), and the epoch of the activation it belongs to. */
+export class ClaimHolder extends Schema.Class<
+  ClaimHolder,
+  { readonly brand: unique symbol }
+>("directorate/ClaimHolder")({
+  epoch: Schema.String,
+  holder: Schema.String,
+}) {}
+
+/** The claim is the caller's: it was free, or the caller already held it. */
+export class Granted extends Schema.TaggedClass<
+  Granted,
+  { readonly brand: unique symbol }
+>()("Granted", {}) {}
+
+/** Another holder has the claim; `yield` asks it to step down. */
+export class HeldBy extends Schema.TaggedClass<
+  HeldBy,
+  { readonly brand: unique symbol }
+>()("HeldBy", { epoch: Schema.String, holder: Schema.String }) {}
+
+/** The caller's activation is closing: it claims nothing new. */
+export class Fenced extends Schema.TaggedClass<
+  Fenced,
+  { readonly brand: unique symbol }
+>()("Fenced", { epoch: Schema.String }) {}
+
+export const ClaimResultSchema = Schema.Union([Granted, HeldBy, Fenced]).pipe(
+  Schema.toTaggedUnion("_tag")
+);
+
+export type ClaimResult = typeof ClaimResultSchema.Type;
+
+export const isGranted = ClaimResultSchema.isAnyOf(["Granted"]);
+
+/** The process-wide table. A key's holder, epoch, and thunk live in three maps keyed alike. */
+const freshTable = () => ({
+  /** Claim key → the epoch of its holder's activation. */
+  epochs: new Map<ClaimKey, string>(),
+  /** Epochs whose activations are closing: they claim nothing new. */
+  fenced: new Set<string>(),
+  /** Claim key → its holder's token. */
+  holders: new Map<ClaimKey, string>(),
+  layout: LAYOUT,
+  /** Child session → its parent session, as `session.created` named it. */
+  parents: new Map<SessionId, SessionId>(),
+  /** Session → the seal it works on, a hint: the persisted seal stays the authority. */
+  seals: new Map<SessionId, SealId>(),
+  /** Claim key → the handover in flight, so concurrent askers share one. */
+  yielding: new Map<ClaimKey, Promise<void>>(),
+  /** Claim key → its holder's yield thunk. */
+  yields: new Map<ClaimKey, YieldThunk>(),
+});
+
+type Table = ReturnType<typeof freshTable>;
+
+/** A table some copy of this module installed: its layout version says the rest. */
+const isTable = (u: unknown): u is Table =>
+  Predicate.hasProperty(u, "layout") && u.layout === LAYOUT;
+
+/** The process's table, installed by the first copy that asks: fixed on `globalThis`, never replaced. */
+const shared = () => {
+  const found = Object.getOwnPropertyDescriptor(globalThis, CLAIMS)?.value;
+
+  if (isTable(found)) {
+    return found;
+  }
+
+  const table = freshTable();
+  Object.defineProperty(globalThis, CLAIMS, { value: table });
+
+  return table;
+};
+
+/** Calls a holder's thunk; one that rejects still ends the handover. */
+const handOver = async (thunk: YieldThunk | undefined) => {
+  try {
+    await thunk?.();
+  } catch {
+    // The holder did not step down cleanly: its claim is dropped all the same.
+  }
+};
+
+/** The claims API over `table`. */
+const claimsOver = (table: Table) => {
+  /** Drops the claim if `holder` still has it. */
+  const releaseUnsafe = (key: ClaimKey, holder: string) => {
+    if (table.holders.get(key) !== holder) {
+      return false;
+    }
+
+    table.holders.delete(key);
+    table.epochs.delete(key);
+    table.yields.delete(key);
+
+    return true;
+  };
+
+  const holderOfUnsafe = (key: ClaimKey) => {
+    const holder = table.holders.get(key);
+
+    return holder === undefined
+      ? undefined
+      : ClaimHolder.make({ epoch: table.epochs.get(key) ?? "", holder });
+  };
+
+  /** The ids `family` has claims on, by their claim keys' prefix. */
+  const claimedUnsafe = (family: ClaimFamily) => {
+    const prefix = `${family}:`;
+
+    return [...table.holders.keys()].flatMap((key) =>
+      key.startsWith(prefix) ? [key.slice(prefix.length)] : []
+    );
+  };
+
+  return {
+    /**
+     * Claims `key` for `holder` of the activation `epoch`, registering `yieldFn` for whoever asks it to step down later.
+     * Granted when the key was free or `holder` already had it (its thunk is replaced); held by another holder
+     * otherwise; fenced once `epoch` is closing.
+     */
+    claim: (
+      key: ClaimKey,
+      holder: string,
+      epoch: string,
+      yieldFn: YieldThunk
+    ) =>
+      Effect.sync(() => {
+        if (table.fenced.has(epoch)) {
+          return Fenced.make({ epoch });
+        }
+
+        const current = table.holders.get(key);
+
+        if (current !== undefined && current !== holder) {
+          return HeldBy.make({
+            epoch: table.epochs.get(key) ?? "",
+            holder: current,
+          });
+        }
+
+        table.holders.set(key, holder);
+        table.epochs.set(key, epoch);
+        table.yields.set(key, yieldFn);
+
+        return Granted.make({});
+      }),
+    /** The ids of `family`'s aggregates that have a live writer now: seal ids for reviews, session ids otherwise. */
+    claimed: (family: ClaimFamily) => Effect.sync(() => claimedUnsafe(family)),
+    /** The seals whose review has a live writer now, which retention leaves alone. */
+    claimedSeals: Effect.sync(
+      () =>
+        new Set(
+          claimedUnsafe("review").flatMap((id) => Option.toArray(asSealId(id)))
+        )
+    ),
+    /** The session's seal hint, if the binding that wrote it did not drop it. */
+    dropSealHint: (session: SessionId, seal: SealId) =>
+      Effect.sync(() => {
+        if (table.seals.get(session) === seal) {
+          table.seals.delete(session);
+        }
+      }),
+    /** From now on, the activation `epoch` claims nothing new; the claims it holds stay until it releases them. */
+    fence: (epoch: string) =>
+      Effect.sync(() => {
+        table.fenced.add(epoch);
+      }),
+    /** Records that `child` was created by `parent`. */
+    hintParent: (child: SessionId, parent: SessionId) =>
+      Effect.sync(() => {
+        table.parents.set(child, parent);
+      }),
+    /** Records that `session` works on `seal`; the persisted seal stays the authority. */
+    hintSeal: (session: SessionId, seal: SealId) =>
+      Effect.sync(() => {
+        table.seals.set(session, seal);
+      }),
+    /** Who holds `key`, if anyone. */
+    holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(key)),
+    /** The parent `child` was created by, if a hint recorded it. */
+    parentHint: (child: SessionId) =>
+      Effect.sync(() => table.parents.get(child)),
+    /** Drops `key` if `holder` still has it: true when it did. A later holder's claim is left alone. */
+    release: (key: ClaimKey, holder: string) =>
+      Effect.sync(() => releaseUnsafe(key, holder)),
+    /** Drops every claim the activation `epoch` holds, as it closes; the keys it released. */
+    releaseAll: (epoch: string) =>
+      Effect.sync(() =>
+        [...table.epochs].flatMap(([key, of]) => {
+          const holder = table.holders.get(key);
+
+          return of === epoch &&
+            holder !== undefined &&
+            releaseUnsafe(key, holder)
+            ? [key]
+            : [];
+        })
+      ),
+    /** The seal a hint says `session` works on, if any. */
+    sealHint: (session: SessionId) =>
+      Effect.sync(() => table.seals.get(session)),
+    /**
+     * Asks `key`'s holder to step down and resolves once the claim is free: the holder finishes its command in flight,
+     * stops its actor, and releases. Concurrent askers share one handover. Once the holder's thunk settles, resolved or
+     * rejected, the claim it held is dropped even if it did not release it. Free keys resolve at once.
+     */
+    yield: (key: ClaimKey) =>
+      Effect.suspend(() => {
+        const holder = table.holders.get(key);
+
+        if (holder === undefined) {
+          return Effect.void;
+        }
+
+        const pending = table.yielding.get(key);
+
+        const handover = pending ?? handOver(table.yields.get(key));
+
+        table.yielding.set(key, handover);
+
+        return Effect.promise(() => handover).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              releaseUnsafe(key, holder);
+
+              if (table.yielding.get(key) === handover) {
+                table.yielding.delete(key);
+              }
+            })
+          )
+        );
+      }),
+  };
+};
+
+/** The process-wide claims table, shared by every activation and module copy of the plugin in this process. */
+export class Claims extends Context.Service<
+  Claims,
+  ReturnType<typeof claimsOver>
+>()("directorate/Claims") {
+  static readonly layer = Layer.sync(Claims, () => claimsOver(shared()));
+}

@@ -21,13 +21,15 @@ src/
 ├── tui.ts · gui.ts · rpc.ts package entries (rpc.ts re-exports feature/settings/rpc.ts by name)
 ├── exclusions.ts*          shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/               process and host capabilities, and the OpenCode adapter
-│   ├── platform.ts         entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, tool adapter
+│   ├── platform.ts         entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, tool adapter
 │   ├── stored.ts*          Time · Count · sortedFields · invalid
 │   ├── error.ts* · utf8.ts* · hash.ts
 │   ├── host-id.ts*         SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
 │   ├── git.ts · command.ts · worktree.ts · host.ts · process-identity.ts
 │   ├── host-record.ts      activity · turns · locationKey · createdAt · foreign
 │   ├── keyed-lock.ts       one permit per key, such as a session id, evicted when its last user leaves
+│   ├── claims.ts           the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, and session hints
+│   ├── mailroom.ts         Mailroom: Offices of Pumps fronting each activation's actors, typed ask over reply Channels, tell, peek, observe
 │   └── tool.ts             adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
 ├── records/                review records: where they live, how long they stay, how they leave
 │   ├── records.ts          entry: Records, StateRoot, mutationLocks, the ActiveSeal port, export tools and command
@@ -273,7 +275,7 @@ Where review records live, how long they stay, and how they leave.
 
 Process and host capabilities with no review policy.
 
-- **Owns:** `Git` (and the command runner, with `Git.rootOption` telling a directory outside any repository from a failing git), `Worktree`, `Host`, `ProcessIdentity`, and `nodeLayer`; host-record readers (`activity`, `turns`, `locationKey`, `createdAt`, `foreign`); the in-process keyed lock (`keyedLock`, `keyedLockUnsafe`: one permit per key, dropped when its last holder or waiter leaves) behind review's per-session start lock and ship's per-session lock; the tool and hook adapter (`adapter`, `DefineTool`, the `ToolCatalog`, `actor`, which decodes a tool call's agent and session into an `Actor`) and mapping slice errors to the text the model sees; `recover` and `ignore`; UTF-8 and SHA-256 helpers; stored-schema helpers (`Time`, `Count`, `sortedFields`); the host's ids mirrored as primitives (`SessionIdSchema`, `MessageIdSchema`, `CallIdSchema` in `host-id.ts`), whose types are the host's `Session.ID`, `SessionMessage.ID`, and `Tool.CallID`, so host records flow in without conversion and every other string becomes one by decoding.
+- **Owns:** `Git` (and the command runner, with `Git.rootOption` telling a directory outside any repository from a failing git), `Worktree`, `Host`, `ProcessIdentity`, and `nodeLayer`; host-record readers (`activity`, `turns`, `locationKey`, `createdAt`, `foreign`); the in-process keyed lock (`keyedLock`, `keyedLockUnsafe`: one permit per key, dropped when its last holder or waiter leaves) behind review's per-session start lock and ship's per-session lock; the process-wide `Claims` table (one live writer per `review:<sealId>`, `ship:<sessionId>`, and `binding:<sessionId>` across every activation and module copy, with epoch fencing and session hints, kept on `globalThis` as strings and thunks only); the `Mailroom` (one per activation: an Office of Pumps per actor family, each Pump an `EffectActor` in its own Scope under its claim, served FIFO through typed `ask` over reply Channels, with `tell`, `peek`, `observe`, dead-letter telemetry, and fenced, drained, 30-second-capped close); the tool and hook adapter (`adapter`, `DefineTool`, the `ToolCatalog`, `actor`, which decodes a tool call's agent and session into an `Actor`) and mapping slice errors to the text the model sees; `recover` and `ignore`; UTF-8 and SHA-256 helpers; stored-schema helpers (`Time`, `Count`, `sortedFields`); the host's ids mirrored as primitives (`SessionIdSchema`, `MessageIdSchema`, `CallIdSchema` in `host-id.ts`), whose types are the host's `Session.ID`, `SessionMessage.ID`, and `Tool.CallID`, so host records flow in without conversion and every other string becomes one by decoding.
 - **Not the only place host types are read.** Other slices read host events and session records in their own entries and internal modules. What `platform/` guarantees is narrower: tool calls reach slices as an `Actor`, and host types never reach a primitive.
 
 ### `exclusions.ts`: withholding
