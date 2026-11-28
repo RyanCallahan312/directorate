@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Ship progress: submission and turn attribution
-    %% See: The Ship actor's `progress` region serves one job at a time from a resting state. A submission stores its exact intent, sends, and stores what the send left in one uninterruptible effect; OpenCode admits an input to the inbox separately from promoting it into history, and a render can reach `context` before the delivery callback.
+    %% See: The Ship actor's `progress` region serves one job at a time from a resting state. A submission stores its exact intent, sends, and stores what the send left in one uninterruptible effect, each write waited for at most 10 s; whether a refused send may have queued the input is read from its typed failure; OpenCode admits an input to the inbox separately from promoting it into history, and a render can reach `context` before the delivery callback.
     %% Owns: Ship persists the exact inbox ID, admission intent, origin, rendered plan, delivery time, and boot ID in `ship:<sessionID>`. The actor keeps only the stored ship, the job in hand, and its write number in context; `handoff.ts` decides each move from the stored record and the evidence a state gathered. OpenCode owns the inbox queue, promoted message, and turn outcome; its history settles what a missed callback left, live and after a reload alike.
     %% Rule: Advance at most once per attributable success, never past a failed turn or a user's input the history shows, and never resend an input whose admission is uncertain. Adopt only what the submit effect wrote (Invariant W).
     %% Question: OpenCode exposes no inbox query. An input whose admission is uncertain and that the history does not hold may be queued or gone, so Ship keeps naming it in `paused.pending` until its delivery, its cancellation, or forget. Could the host report it?
-    %% Source: workflow/ship/actor.ts#L259-L434 workflow/ship/actor.ts#L589-L680 workflow/ship/actor.ts#L1236-L1879 workflow/ship/logic.ts#L1173-L1251 workflow/ship/handoff.ts#L135-L317
-    %% Tests: ship-actor.test.ts#L165-L325 ship-actor.test.ts#L553-L694 ship-actor.test.ts#L781-L831 ship-handoff.test.ts#L1-L60 plugin.test.ts#L1018-L1060
+    %% Source: workflow/ship/actor.ts#L272-L477 workflow/ship/actor.ts#L633-L723 workflow/ship/actor.ts#L1398-L2092 workflow/ship/logic.ts#L127-L181 workflow/ship/logic.ts#L415-L445 workflow/ship/logic.ts#L1338-L1425 workflow/ship/handoff.ts#L139-L365
+    %% Tests: ship-actor.test.ts#L165-L327 ship-actor.test.ts#L556-L697 ship-actor.test.ts#L784-L834 ship-handoff.test.ts#L1-L60 plugin.test.ts#L1018-L1060
     state "resting.absent" as absent
     state "resting.driving.waiting" as waiting
     state "resting.driving.active" as active
@@ -20,8 +20,9 @@ stateDiagram-v2
     deciding --> clear: Pause, or a defect while active / committing
     deciding --> complete: Conclude / committing
     submitting --> waiting: intent stored, input sent, admission stored
-    submitting --> clear: intent write or typed refusal fails the send / unsent, names no input
-    submitting --> pending: defect, interruption, automatic admission past 20 s, or a manual prompt still waiting when the activation closes / uncertain
+    submitting --> clear: intent not known to be stored (never sent) / unsent, names no input
+    submitting --> clear: a refusal OpenCode typed, or the command's prompt gone (PromptGone) / unqueued
+    submitting --> pending: AdmissionTimedOut (automatic, past 20 s), AdmissionAbandoned (a manual prompt still waiting when the activation closes), a defect, or an interruption / uncertain
     waiting --> checkpointing: SETTLED, own input delivered
     checkpointing --> active: delivered / record origin and time
     checkpointing --> clear: a checkpoint hides the plan / unqueued
@@ -32,8 +33,8 @@ stateDiagram-v2
     active --> attributing: TERMINAL, same boot, this input drove the turn
     attributing --> deciding: history proves promotion and success, no children / consume input
     attributing --> clear: failed turn, user input, or unrendered plan in history
-    waiting --> reconciling: watch due, event gap (heard in any state, taken up at rest), restored from a prior boot, or a prior boot's TERMINAL
-    active --> reconciling: watch due, event gap (heard in any state, taken up at rest), restored from a prior boot, or a prior boot's TERMINAL
+    waiting --> reconciling: watch due, event gap (heard in any state, taken up at rest), restored from a prior boot, or a prior boot's TERMINAL (queued in the inbox if it came while busy)
+    active --> reconciling: watch due, event gap (heard in any state, taken up at rest), restored from a prior boot, or a prior boot's TERMINAL (queued in the inbox if it came while busy)
     reconciling --> waiting: still busy, or settled within 10 s / answering, no write
     reconciling --> confirming: input still admitting (restored from a prior boot: only once the watch is due)
     confirming --> attributing: admission seen in history

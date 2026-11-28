@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: The Ship actor
-    %% See: One live actor per ship session runs three orthogonal regions in `live`. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, and any busy state whose effect dies goes to `aborting`. `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting, and writes nothing but the plan's render: any other finding is a render job it leaves to `progress`. `watch` marks a running ship due for reconciliation; the Station's gap (`RECONCILE`) does too, in every state, and restore does for a running ship a prior boot drove (unless its admission was left uncertain).
-    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` stays the only durable state.
-    %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship may hear is admitted at rest by the Mailroom or, for the gap, kept in `due.reconcile`.
+    %% See: One live actor per ship session runs three orthogonal regions in `live`. Every job-starting event (a command, a host event, the idle hook, a new seal, the session's deletion) is admitted in any state into the actor's inbox, which `resting` takes up in order. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, any busy state whose effect dies goes to `aborting`, and every state that only reads gives way to a pending deletion (`abandoning`). `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting, and writes nothing but the plan's render: any other finding is a render job it leaves to `progress`. `watch` marks a running ship due for reconciliation; the Station's gap (`RECONCILE`) does too, in every state, and restore does for a running ship a prior boot drove (unless its admission was left uncertain) and for any ship a stop left mid-attach.
+    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, the jobs queued (`inbox`), queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` is the ship's durable state; `ship-attach:<sessionID>` holds an attach in flight, from its intent until its outcome.
+    %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; every plugin-storage step is waited for at most 10 s and, if OpenCode holds it longer, runs on to its end in order while its job assumes nothing; `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship hears is queued in `inbox` (the gap in `due.reconcile`), never left to its sender to retry.
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
-    %% Source: workflow/ship/actor.ts#L1-L8 workflow/ship/actor.ts#L133-L248 workflow/ship/actor.ts#L298-L315 workflow/ship/actor.ts#L726-L838 workflow/ship/actor.ts#L841-L1909 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L247
-    %% Tests: ship-actor.test.ts#L165-L831 xstate-effect-lifecycle.test.ts#L244-L332
+    %% Source: workflow/ship/actor.ts#L1-L11 workflow/ship/actor.ts#L139-L268 workflow/ship/actor.ts#L321-L349 workflow/ship/actor.ts#L770-L906 workflow/ship/actor.ts#L910-L2122 workflow/ship/office.ts#L1-L7 workflow/ship/office.ts#L68-L270
+    %% Tests: ship-actor.test.ts#L165-L834 ship-inbox.test.ts#L122-L225 ship-bounds.test.ts#L259-L441 xstate-effect-lifecycle.test.ts#L244-L332
     state live {
         state progress {
             state resting {
@@ -33,13 +33,14 @@ stateDiagram-v2
             restore --> clear: paused, nothing queued
             restore --> pending: paused, its input may still be queued
             restore --> complete: finished
-            resting --> loading: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, or MOVED / accepted
-            resting --> loading: a render job left in rulings, first / its render waits
+            resting --> dropping: DELETED queued, first / the rest of the inbox and every ruling answered as moot
+            resting --> loading: a render job left in rulings / its render waits
+            resting --> loading: the inbox's oldest job (COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, or MOVED)
             resting --> loading: due.reconcile (watch, gap, or restore) / internal reconcile job
-            resting --> dropping: DELETED
             loading --> inquiring: COMMAND while its input may be queued
             loading --> classifying: SETTLED, another delivered item of unknown kind
             loading --> checkpointing: SETTLED, its own plan's input delivered
+            loading --> repairing: RECONCILE finds an attach in flight / due.reconcile again if running
             loading --> reconciling: RECONCILE, or TERMINAL of a prior boot's turn
             loading --> attributing: TERMINAL of this boot's turn
             loading --> deciding: start or resume
@@ -79,8 +80,13 @@ stateDiagram-v2
             deciding --> answering: Conclude with nothing to write
             committing --> restore: adopt
             committing --> deciding: a command whose inquiry wrote first acts now
-            attaching --> restore: adopt
+            attaching --> linking: the review stamped the seal / write the intent, ask within 30 s
+            attaching --> repairing: the stamp is not known to have landed
+            repairing --> linking: stamped for this ship / append; else pause, never stamp again
+            linking --> restore: adopt / intent removed
             submitting --> restore: adopt
+            loading --> abandoning: DELETED queued
+            abandoning --> restore: the job's caller hears the ship is gone
             answering --> restore
             refusing --> restore
             aborting --> restore
@@ -107,6 +113,7 @@ stateDiagram-v2
     }
     [*] --> live
     live --> live: RECONCILE, the Station's gap, in any state / due.reconcile, coalesced
+    live --> live: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, MOVED, or DELETED, in any state / queued in inbox, accepted
     live --> gone: GONE, raised by dropping
     live --> yielded: YIELD, handed over
     gone --> [*]

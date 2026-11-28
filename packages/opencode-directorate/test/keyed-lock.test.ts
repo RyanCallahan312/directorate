@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 
 import { keyedLock, processLock } from "../src/platform/keyed-lock.ts";
 import type * as KeyedLockCopy from "../src/platform/keyed-lock.ts";
@@ -235,5 +235,79 @@ test("a process lock's waiter interrupted in line passes its turn on without let
       yield* Fiber.interrupt(stuck);
 
       assert.equal(yield* lock.size, 0);
+    })
+  ));
+
+test("a process lock's holder killed mid-permit lets every waiter in, in order, and leaves no key behind", () =>
+  run(
+    Effect.gen(function* killedHolder() {
+      const lock = yield* processLock(freshFamily());
+      const entered = yield* Deferred.make<boolean>();
+      const order: string[] = [];
+
+      const holder = yield* Effect.forkChild(
+        lock.withPermit(
+          "k",
+          Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never))
+        )
+      );
+
+      yield* Deferred.await(entered);
+
+      const waiters = yield* Effect.forEach(["first", "second"], (name) =>
+        Effect.forkChild(
+          lock.withPermit(
+            "k",
+            Effect.sync(() => order.push(name))
+          )
+        )
+      );
+
+      yield* Effect.sleep("20 millis");
+      assert.deepEqual(order, [], "the waiters wait for the holder");
+
+      // The holder's fiber is killed while it holds the permit: its release still runs.
+      yield* Fiber.interrupt(holder);
+      yield* Fiber.joinAll(waiters);
+
+      assert.deepEqual(order, ["first", "second"]);
+      assert.equal(yield* lock.size, 0);
+    })
+  ));
+
+test("an activation that closes releases every permit its fibers hold or wait for", () =>
+  run(
+    Effect.gen(function* closingActivation() {
+      const family = freshFamily();
+      const lock = yield* processLock(family);
+      const activation = yield* Scope.make();
+      const entered = yield* Deferred.make<boolean>();
+
+      // The activation's fibers: one holds a session's permit, one waits for it, one holds another session's.
+      yield* lock
+        .withPermit(
+          "ses_a",
+          Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never))
+        )
+        .pipe(Effect.forkIn(activation));
+      yield* Deferred.await(entered);
+      yield* lock
+        .withPermit("ses_a", Effect.never)
+        .pipe(Effect.forkIn(activation));
+      yield* lock
+        .withPermit("ses_b", Effect.never)
+        .pipe(Effect.forkIn(activation));
+      yield* Effect.sleep("20 millis");
+      assert.equal(yield* lock.size, 2);
+
+      yield* Scope.close(activation, Exit.void);
+      assert.equal(yield* lock.size, 0);
+
+      // Another activation's fiber gets the permit at once.
+      const next = yield* processLock(family);
+      assert.equal(
+        yield* next.withPermit("ses_a", Effect.succeed("taken")),
+        "taken"
+      );
     })
   ));

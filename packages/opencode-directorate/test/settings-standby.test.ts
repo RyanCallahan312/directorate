@@ -12,11 +12,15 @@ import { hostname } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 
+import type { Context as GuiContext } from "@opencode/plugin/gui";
+import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Effect, Function } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
+import { configureInGui } from "../src/gui.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
+import tuiPlugin from "../src/tui.ts";
 import { isolatedEnv } from "./env.ts";
 import {
   DirectorateRpc,
@@ -129,4 +133,66 @@ test("a standby server's settings RPC refuses to read or write, naming the lease
       before,
       "the standby server did not write the shared settings"
     );
+  }));
+
+test("on a standby server, /directorate-configure tells the user which server holds the lease, in the TUI and in Desktop", () =>
+  onTestClock(async (load) => {
+    plantForeign(Date.now());
+
+    const standby = await load(repo());
+    const dir = repo();
+    const shown: string[] = [];
+    const commands: { readonly run: () => Promise<void> }[] = [];
+
+    // The TUI runs the walk from the command its keymap layer registers.
+    // SAFETY: the TUI part reaches only the client, the location, the keymap, and the alert dialog here.
+    tuiPlugin.setup(
+      Object.assign(Object.create(null) as TuiPlugin.Context, {
+        client: standby.client,
+        keymap: {
+          layer: (factory: () => { readonly commands: typeof commands }) => {
+            commands.push(...factory().commands);
+          },
+        },
+        location: { directory: dir },
+        ui: {
+          dialog: {
+            alert: ({ message }: { readonly message: string }) => {
+              shown.push(`tui: ${message}`);
+
+              return Promise.resolve();
+            },
+          },
+          format: { path: (p: string) => p },
+        },
+      })
+    );
+    await present(commands[0]).run();
+
+    // Desktop runs the same walk on the open session's server.
+    // SAFETY: the GUI part reaches only the session's server client, the alert dialog, and the signal here.
+    await configureInGui(
+      Object.assign(Object.create(null) as GuiContext, {
+        dialogs: {
+          alert: ({ description }: { readonly description: string }) => {
+            shown.push(`gui: ${description}`);
+
+            return Promise.resolve();
+          },
+        },
+        sessions: {
+          current: () => ({
+            location: { directory: dir },
+            server: { client: standby.client },
+          }),
+        },
+        signal: new AbortController().signal,
+      })
+    );
+
+    assert.equal(shown.length, 2, "each app showed one alert");
+    assert.match(present(shown[0]), /^tui: /u);
+    assert.match(present(shown[0]), elsewhere);
+    assert.match(present(shown[1]), /^gui: /u);
+    assert.match(present(shown[1]), elsewhere);
   }));
