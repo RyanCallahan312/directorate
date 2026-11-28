@@ -462,8 +462,14 @@ interface LiveSessions {
     | Effect.Error<ReturnType<Base["admitted"]>>,
     R
   >;
-  /** Removes `call`'s origin and returns the seal it was launched for, in one step; none if it was taken or never made. */
-  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
+  /**
+   * Removes `call`'s origin (a call the Liaison of `parent` made) and returns the seal it was launched for, in one step
+   * of that review's actor; none if it was taken or never made.
+   */
+  readonly takeOrigin: (
+    call: CallId,
+    parent: SessionId
+  ) => Effect.Effect<SealId | undefined>;
 }
 
 /** The Sessions port: the session bindings and host records of `sessionsBase`, the door, and the live views of a review. */

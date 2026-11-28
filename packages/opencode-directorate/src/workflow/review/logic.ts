@@ -72,12 +72,11 @@ export const OutcomeSchema = Schema.Literals([
 ]);
 
 /**
- * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, the store
- * version it left, and whether the review's subagent calls are still open. Only what is on disk is ever handed back.
+ * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, and the
+ * store version it left. Only what is on disk is ever handed back.
  */
 export const TransactedSchema = Schema.Struct({
   at: Schema.Finite,
-  lingers: Schema.Boolean,
   outcome: OutcomeSchema,
   seal: Schema.UndefinedOr(Seal),
   version: Schema.UndefinedOr(StoreVersion),
@@ -90,8 +89,8 @@ export type DoorJob = Effect.Effect<Transacted>;
 
 /**
  * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
- * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, its
- * unattended filer, and the subagent calls still open.
+ * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, and
+ * its unattended filer.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
@@ -104,7 +103,6 @@ export class ReviewDesk extends Context.Service<
     readonly line: (
       answer: typeof LineAnswerSchema.Type
     ) => Effect.Effect<void>;
-    readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
     readonly loadedAt: () => number;
     readonly take: (
       requestId: RequestId
@@ -149,11 +147,9 @@ export const adopted = Effect.fnUntraced(function* adopted(
   committed?: Committed
 ) {
   const store = yield* Records;
-  const desk = yield* ReviewDesk;
 
   return TransactedSchema.make({
     at: yield* Clock.currentTimeMillis,
-    lingers: yield* desk.lingering(sealId),
     outcome,
     seal: committed?.seal,
     // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
@@ -210,7 +206,6 @@ export const captureLogic = createEffectLogic({
         ? yield* job.value
         : TransactedSchema.make({
             at: yield* Clock.currentTimeMillis,
-            lingers: false,
             outcome: "cancelled",
             seal: undefined,
             version: undefined,

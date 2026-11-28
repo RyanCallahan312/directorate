@@ -216,8 +216,9 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
     run(
       Effect.gen(function* launches() {
         const sessions = yield* Sessions;
-        const seal = freshSeal();
-        const other = freshSeal();
+        // An origin is the review's own: both seals are stored.
+        const seal = (yield* storeSeal(T0, 60)).id;
+        const other = (yield* storeSeal(T0, 60)).id;
         const parent = SessionIdSchema.make("ses_port-parent");
         const first = CallIdSchema.make("call-1");
         const second = CallIdSchema.make("call-2");
@@ -235,9 +236,9 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
           0
         );
         assert.equal(yield* sessions.lingering(seal), true);
-        assert.equal(yield* sessions.takeOrigin(first), seal);
+        assert.equal(yield* sessions.takeOrigin(first, parent), seal);
         assert.equal(
-          yield* sessions.takeOrigin(first),
+          yield* sessions.takeOrigin(first, parent),
           undefined,
           "taken once"
         );

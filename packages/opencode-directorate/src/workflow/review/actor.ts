@@ -7,7 +7,11 @@
 import { setupEffect } from "@xstate/effect";
 import { DateTime, Duration, Schema } from "effect";
 
-import { outstandingDispatches } from "../../feature/dispatch/lifecycle.ts";
+import {
+  isLaunching,
+  outstandingDispatches,
+} from "../../feature/dispatch/lifecycle.ts";
+import { CallIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
 import { StoreVersion } from "../../records/records.ts";
@@ -68,17 +72,23 @@ const ReviewInputSchema = Schema.Struct({
   at: Schema.Finite,
   capture: Schema.UndefinedOr(RequestIdSchema),
   id: SealIdSchema,
-  lingers: Schema.Boolean,
   loadedAt: Schema.Finite,
   seal: Schema.UndefinedOr(Seal),
   version: Schema.UndefinedOr(StoreVersion),
 });
 
+/** A subagent call the review's Liaison made, open until the subagent tool returns: its id and the Liaison's session. */
+export const LaunchOriginSchema = Schema.Struct({
+  call: CallIdSchema,
+  parent: SessionIdSchema,
+});
+
 /**
  * A live review: the committed seal and the store version it was read at (none only while `capturing` a new review),
  * `at` (when it was last read, or the budget boundary the clock last crossed), what its unattended work owes, the
- * command it admitted last and the one it serves, cancelled requests, whether subagent calls are still open, when this
- * activation loaded, the Liaison's settings line once frozen (`line`), and the requests waiting for it (`asking`).
+ * command it admitted last and the one it serves, cancelled requests, the subagent calls its Liaison made that are
+ * still open (`launches`) and the requests that took one (`taken`, the last few), when this activation loaded, the
+ * Liaison's settings line once frozen (`line`), and the requests waiting for it (`asking`).
  */
 const ReviewContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
@@ -87,11 +97,12 @@ const ReviewContextSchema = Schema.Struct({
   cancelled: Schema.Array(RequestIdSchema),
   due: DueSchema,
   id: SealIdSchema,
+  launches: Schema.Array(LaunchOriginSchema),
   line: Schema.UndefinedOr(Schema.String),
-  lingers: Schema.Boolean,
   loadedAt: Schema.Finite,
   seal: Schema.UndefinedOr(Seal),
   serving: Schema.UndefinedOr(RequestIdSchema),
+  taken: Schema.Array(RequestIdSchema),
   version: Schema.UndefinedOr(StoreVersion),
 });
 
@@ -114,14 +125,26 @@ const holds = (context: ReviewContext): context is Held =>
 const ofHeld = <A>(context: ReviewContext, none: A, f: (held: Held) => A) =>
   holds(context) ? f(context) : none;
 
-/** How many cancelled requests a review remembers. */
+/** How many cancelled requests, and requests that took a launch origin, a review remembers. */
 const CANCELLED_KEPT = 16;
+
+/** The launches a stored seal still has in flight: its runs the subagent tool has not returned yet, by its Liaison. */
+const launchesOf = (seal: Seal | undefined) => {
+  const owner = seal?.ownerSession;
+
+  return seal === undefined || owner === undefined
+    ? []
+    : seal.children
+        .filter(isLaunching)
+        .map((run) =>
+          LaunchOriginSchema.make({ call: run.call, parent: owner })
+        );
+};
 
 /** The context once a busy state's committed result is adopted. */
 const adopt = (context: ReviewContext, done: Transacted): ReviewContext => ({
   ...context,
   at: done.at,
-  lingers: done.lingers,
   seal: done.seal ?? context.seal,
   version: done.version ?? context.version,
 });
@@ -155,6 +178,25 @@ const phaseState = (context: Held) => {
 
 const RequestSchema = Schema.Struct({ requestId: RequestIdSchema });
 
+/** A request to take subagent call `call`'s origin. */
+const TakeOriginSchema = Schema.Struct({
+  call: CallIdSchema,
+  requestId: RequestIdSchema,
+});
+
+/** The context once a TAKE_ORIGIN for `call` is heard: the origin goes, and the request that took it is remembered. */
+const tookOrigin = (
+  context: ReviewContext,
+  { call, requestId }: typeof TakeOriginSchema.Type
+): ReviewContext =>
+  context.launches.some((l) => l.call === call)
+    ? {
+        ...context,
+        launches: context.launches.filter((l) => l.call !== call),
+        taken: [...context.taken, requestId].slice(-CANCELLED_KEPT),
+      }
+    : context;
+
 /** The settings line's waiters, answered with no line: the caller reads its settings unfrozen. */
 const unserved = (requestIds: readonly RequestId[]) => ({
   line: undefined,
@@ -180,7 +222,8 @@ export const reviewMachine = setupEffect({
     wake: wakeLogic,
   },
   delays: {
-    linger: ({ context }) => (context.lingers ? LINGER_LAUNCHING : LINGER),
+    linger: ({ context }) =>
+      context.launches.length ? LINGER_LAUNCHING : LINGER,
     untilDrain: ({ context }) =>
       ofHeld(context, 0, ({ at, seal }) =>
         Math.max(0, seal.window.drainsAt - at)
@@ -201,8 +244,10 @@ export const reviewMachine = setupEffect({
     context: ReviewContextSchema,
     events: {
       GET_SETTINGS_LINE: RequestSchema,
+      LAUNCH: LaunchOriginSchema,
       RECONCILE: Schema.Struct({}),
       STORE_CHANGED: Schema.Struct({}),
+      TAKE_ORIGIN: TakeOriginSchema,
       TRANSACT: RequestSchema,
       YIELD: Schema.Struct({}),
       cancel: RequestSchema,
@@ -218,11 +263,12 @@ export const reviewMachine = setupEffect({
     cancelled: [],
     due: NOTHING_DUE,
     id: input.id,
+    launches: launchesOf(input.seal),
     line: undefined,
-    lingers: input.lingers,
     loadedAt: input.loadedAt,
     seal: input.seal,
     serving: input.capture,
+    taken: [],
     version: input.version,
   }),
   id: "review",
@@ -230,9 +276,23 @@ export const reviewMachine = setupEffect({
   // Any state: a handover stops the review, and a cancel trips its door job's latch, which stops the job before its
   // commit and never inside it.
   on: {
+    // The review's launches in flight, in every state: a reported review lingers while it has any, so a late child of
+    // one is stopped rather than adopted. A take answers on `taken`, once per origin.
+    LAUNCH: ({ context, event }) => ({
+      context: {
+        ...context,
+        launches: [
+          ...context.launches.filter((l) => l.call !== event.call),
+          LaunchOriginSchema.make({ call: event.call, parent: event.parent }),
+        ],
+      },
+    }),
     // Events may have been missed (an event-stream gap): runs are settled from the host's record once `work` is idle.
     RECONCILE: ({ context }) => ({
       context: { ...context, due: { ...context.due, reconcile: true } },
+    }),
+    TAKE_ORIGIN: ({ context, event }) => ({
+      context: tookOrigin(context, event),
     }),
     YIELD: { target: ".yielded" },
     cancel: ({ actions, context, event, self }, enq) => {
@@ -307,6 +367,12 @@ export const reviewMachine = setupEffect({
           after: { linger: { target: "#review.sealed" } },
           on: {
             STORE_CHANGED: { target: "restoring" },
+            // The last launch taken: the review lingers the shorter while from now.
+            TAKE_ORIGIN: ({ context, event }) => ({
+              context: tookOrigin(context, event),
+              reenter: true,
+              target: "idle",
+            }),
             TRANSACT: ({ context, event }) => ({
               context: {
                 ...context,

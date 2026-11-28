@@ -239,7 +239,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      const launchedFor = yield* sessions.takeOrigin(ev.id);
+      const launchedFor = yield* sessions.takeOrigin(ev.id, ev.sessionID);
       const seal = yield* sessions.active(ev.sessionID);
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.

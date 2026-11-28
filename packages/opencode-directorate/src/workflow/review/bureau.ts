@@ -21,7 +21,6 @@ import {
   Effect,
   Exit,
   Function,
-  HashMap,
   Layer,
   Option,
   Predicate,
@@ -30,8 +29,9 @@ import {
   Stream,
 } from "effect";
 import type { Scope } from "effect";
-import type { SnapshotFrom } from "xstate";
+import type { EventFromLogic, SnapshotFrom } from "xstate";
 
+import { isLaunching } from "../../feature/dispatch/lifecycle.ts";
 import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
@@ -63,11 +63,7 @@ import {
   Sessions,
   sessionsBase,
 } from "../../seal/seal.ts";
-import type {
-  DoorReview,
-  DoorStepError,
-  LaunchSchema,
-} from "../../seal/seal.ts";
+import type { DoorReview, DoorStepError } from "../../seal/seal.ts";
 import { reviewMachine } from "./actor.ts";
 import type { Opened } from "./lifecycle.ts";
 import { adopted, InnerDoor, ReviewDesk } from "./logic.ts";
@@ -183,10 +179,12 @@ const make = Effect.gen(function* make() {
   /** The live Sessions, for the actors' own effects; ready once built below. */
   const ready = yield* Deferred.make<typeof Sessions.Service>();
 
-  /** Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. */
-  const launches = yield* Ref.make(
-    HashMap.empty<CallId, typeof LaunchSchema.Type>()
-  );
+  /**
+   * Subagent call -> the seal it was launched for, as this activation heard it: where to find the call's origin, which
+   * is the review's own (its actor's `launches`). A routing hint like the Claims table's session hints, dropped when
+   * the origin is taken.
+   */
+  const routes = new Map<CallId, SealId>();
 
   let asked = 0;
 
@@ -196,11 +194,6 @@ const make = Effect.gen(function* make() {
 
     return RequestIdSchema.make(`${mailroom.epoch}:${kind}:${asked}`);
   };
-
-  const lingering = (sealId: SealId) =>
-    Ref.get(launches).pipe(
-      Effect.map((m) => [...HashMap.values(m)].some((l) => l.seal === sealId))
-    );
 
   const desk = ReviewDesk.of({
     autoReport: (sealId, reason) =>
@@ -228,7 +221,6 @@ const make = Effect.gen(function* make() {
           ),
         { discard: true }
       ),
-    lingering,
     loadedAt: () => loadedAt,
     take: (requestId) =>
       Effect.sync(() => {
@@ -260,7 +252,6 @@ const make = Effect.gen(function* make() {
               at: yield* Clock.currentTimeMillis,
               capture,
               id,
-              lingers: yield* lingering(id),
               loadedAt,
               seal: stored?.seal,
               version: stored?.version,
@@ -693,29 +684,118 @@ const make = Effect.gen(function* make() {
 
   // ---------- launches in flight ----------
 
-  /** Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. */
-  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    Ref.update(launches, HashMap.set(call, { parent, seal }));
+  /** Brings a review's actor up without a command. */
+  const adopt = (sealId: SealId) =>
+    office
+      .observe(sealId)
+      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
 
-  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
+  /**
+   * Sends `event` straight to the review's actor, bringing it up here if it does not run here (taking it over from
+   * another activation if it must), never behind a command: launches are heard in every state. The snapshot after it,
+   * or none if the review cannot be reached.
+   */
+  const toReview = (
+    sealId: SealId,
+    event: EventFromLogic<typeof reviewMachine>
+  ) =>
+    Effect.gen(function* reach() {
+      if (running(sealId) === undefined) {
+        yield* adopt(sealId).pipe(Effect.ignore);
+      }
+
+      const actor = running(sealId);
+
+      return actor
+        ? yield* sendAndAwait(actor, event).pipe(Effect.option)
+        : Option.none();
+    });
+
+  /** The snapshots of this activation's running reviews. */
+  const runningSnapshots = Effect.sync(() =>
+    [...live.values()].flatMap((actor) => {
+      const now = actor.getSnapshot();
+
+      return isRunning(now) ? [now] : [];
+    })
+  );
+
+  /** Records on the review that the Liaison of `parent` made subagent call `call` for it, open until `takeOrigin(call)`. */
+  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
+    Effect.sync(() => {
+      routes.set(call, seal);
+    }).pipe(
+      Effect.andThen(toReview(seal, { call, parent, type: "LAUNCH" })),
+      Effect.asVoid
+    );
+
+  /** The seals running here with subagent calls `parent` made still open, reported seals included. */
   const launchesBy = (parent: SessionId) =>
-    Ref.get(launches).pipe(
+    runningSnapshots.pipe(
       Effect.map(
-        (m) =>
+        (reviews) =>
           new Set(
-            [...HashMap.values(m)].flatMap((l) =>
-              l.parent === parent ? [l.seal] : []
+            reviews.flatMap((snapshot) =>
+              snapshot.context.launches.some((l) => l.parent === parent)
+                ? [snapshot.context.id]
+                : []
             )
           )
       )
     );
 
-  /** Removes `call`'s origin and returns the seal it was launched for, in one step; none if it was taken or never made. */
-  const takeOrigin = (call: CallId) =>
-    Ref.modify(launches, (m) => [
-      Option.getOrUndefined(HashMap.get(m, call))?.seal,
-      HashMap.remove(m, call),
-    ]);
+  /** Whether the review, running here, still has subagent calls open: a reported one lingers while it does. */
+  const lingering = (sealId: SealId) =>
+    Effect.sync(() => {
+      const actor = running(sealId);
+
+      return (
+        actor !== undefined && actor.getSnapshot().context.launches.length > 0
+      );
+    });
+
+  /**
+   * Removes `call`'s origin from the review it was launched for and returns that seal, in one step of its actor: two
+   * takes of one call get it once. The review is found by this activation's route, then among the reviews running
+   * here, then (the launch was heard by another activation, or before a reload) as `parent`'s stored review that still
+   * records the call launching, whose actor comes up with its origin. None if it was taken, never made, or its review
+   * cannot be reached.
+   */
+  const takeOrigin = (call: CallId, parent: SessionId) =>
+    Effect.gen(function* take() {
+      const reviews = yield* runningSnapshots;
+
+      const launchedFor = (seal: Seal) =>
+        seal.ownerSession === parent &&
+        seal.children.some((run) => run.call === call && isLaunching(run));
+
+      const sealId =
+        routes.get(call) ??
+        reviews.find((snapshot) =>
+          snapshot.context.launches.some((l) => l.call === call)
+        )?.context.id ??
+        (yield* store.list()).find(launchedFor)?.id;
+
+      routes.delete(call);
+
+      if (sealId === undefined) {
+        return;
+      }
+
+      const requestId = nextRequest("origin");
+
+      const after = yield* toReview(sealId, {
+        call,
+        requestId,
+        type: "TAKE_ORIGIN",
+      });
+
+      return Option.exists(after, (snapshot) =>
+        snapshot.context.taken.includes(requestId)
+      )
+        ? sealId
+        : undefined;
+    });
 
   // ---------- the settings line ----------
 
@@ -894,12 +974,6 @@ const make = Effect.gen(function* make() {
         seal !== undefined && seal.reportedAt !== undefined && mine(seal)
     );
   });
-
-  /** Brings a review's actor up without a command. */
-  const adopt = (sealId: SealId) =>
-    office
-      .observe(sealId)
-      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
 
   /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
   const reconcile = (sealId: SealId) =>
