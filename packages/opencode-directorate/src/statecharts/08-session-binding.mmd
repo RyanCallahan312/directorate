@@ -1,9 +1,9 @@
 stateDiagram-v2
     %% Title: Session-to-seal routing
     %% See: Routing hints tell a session which seal to load; the persisted seal still decides whether that session belongs to it.
-    %% Owns: Sessions keeps an in-memory binding per activation. The Binding actor writes bindings and is the only writer of its session's marker (`mark`, and `clearing` for a `CLEAR_MARKER_IF` that the Review actor's epilogue or another session's takeover tells it), removing only a marker that still names its seal; the epilogue releases the bindings. Claims holds each child's parent from `session.created` and each session's seal as its Binding last marked it; `active` tries those hints before the host's markers, and the persisted seal still decides. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
+    %% Owns: The routing hints live in the process-wide Claims table only (no activation keeps its own): each session's seal, as its Binding last marked it (`mark`, a takeover's move) or a participant's read or event bound it, and each child's parent from `session.created`. The Binding actor is the only writer of its session's marker (`mark`, and `clearing` for a `CLEAR_MARKER_IF` that the Review actor's epilogue or another session's takeover tells it), removing only a marker that still names its seal. The epilogue (`closing`) drops every hint naming the reported seal, and `session.deleted` drops the session's. `active` tries the hints before the host's markers, and the persisted seal still decides. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
     %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
-    %% Question: Bindings are per activation; after a handover the new holder's activation starts with none and resolves from markers. Can two activations route one session to different seals meanwhile?
+    %% Question: A hint is written before the marker and outside the review's door: can a reader in another activation briefly route a session to a review whose marker write then fails (the hint stays until the session's next Binding repairs the marker)?
     %% Source: seal/sessions.ts#L78-L224 seal/sessions.ts#L324-L337 workflow/review/binding.ts#L847-L883 workflow/review/binding.ts#L889-L922 workflow/review/bureau.ts#L929-L940 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
     %% Tests: binding-markers.test.ts#L185-L300 binding.test.ts#L245-L256 plugin.test.ts#L5742-L5807 review.test.ts#L3886-L3969
     state "No cached seal" as Uncached
@@ -23,4 +23,4 @@ stateDiagram-v2
     Scan --> Uncached: no match
     Uncached --> Cached: Binding's mark step, or a persisted child claim
     Cached --> Cached: a later bind replaces the hint
-    Cached --> Uncached: epilogue release, takeover, or reload
+    Cached --> Uncached: epilogue release, takeover, or session.deleted
