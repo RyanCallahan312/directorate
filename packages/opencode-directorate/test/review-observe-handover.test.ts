@@ -220,3 +220,92 @@ test("a waiter spanning a handover between two activations wakes only once its r
       );
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
+
+test("an observer in one activation wakes on a commit another activation's writer announces, with the clock standing still", () =>
+  runPromise(
+    Effect.gen(function* announced() {
+      yield* TestClock.setTime(
+        DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
+      );
+
+      const here = yield* Layer.build(activation());
+      const there = yield* Layer.build(activation());
+      const store = yield* Records.pipe(Effect.provide(here));
+      const claims = yield* Claims.pipe(Effect.provide(here));
+      const thereEpoch = (yield* Mailroom.pipe(Effect.provide(there))).epoch;
+      const id = SealIdSchema.make("directorate-20260505090000-a11ced");
+
+      yield* store.create(
+        id,
+        store.saveBoth(
+          bareSeal({
+            budgetMinutes: 60,
+            children: [
+              new Dispatch({
+                agent: "directorate_auditor",
+                call: CallIdSchema.make("call-observe"),
+                prompt: "question: q",
+                session: CHILD,
+                startedAt: T0,
+                status: "running",
+              }),
+            ],
+            createdAt: T0,
+            deadline: DateTime.add(T0, { minutes: 60 }),
+            id,
+            ownerSession: LEAD,
+          }),
+          emptyLedger
+        )
+      );
+
+      // The other activation holds the review's writer before anyone here looks at it.
+      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(there));
+      assert.equal(
+        (yield* claims.holderOf(reviewClaim(id)))?.epoch,
+        thereEpoch
+      );
+
+      const attached = yield* Ref.make(false);
+
+      const waiter = yield* Sessions.use((sessions) =>
+        sessions.observe(id).pipe(
+          Stream.tap(() => Ref.set(attached, true)),
+          Stream.takeUntil((seen) => runEnded(seen.seal)),
+          Stream.runLast
+        )
+      ).pipe(Effect.provide(here), Effect.forkChild);
+
+      assert.ok(yield* eventually(Ref.get(attached)), "the waiter sees it");
+
+      // The holder settles the run; no clock moves, so only its announcement can wake the waiter.
+      yield* Sessions.use((sessions) =>
+        sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+          Effect.succeed({
+            out: undefined,
+            seal: finished(
+              seal,
+              CHILD,
+              "completed",
+              DateTime.add(T0, { minutes: 1 }),
+              "execution"
+            ),
+          })
+        )
+      ).pipe(Effect.provide(there));
+
+      const seen = yield* Effect.raceFirst(
+        Fiber.join(waiter),
+        Effect.promise(() => delay(2000)).pipe(
+          Effect.andThen(Effect.die("the waiter did not wake"))
+        )
+      );
+
+      assert.ok(Option.isSome(seen) && runEnded(seen.value.seal));
+      assert.equal(
+        (yield* claims.holderOf(reviewClaim(id)))?.epoch,
+        thereEpoch,
+        "the waiter left the writer where it was"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));

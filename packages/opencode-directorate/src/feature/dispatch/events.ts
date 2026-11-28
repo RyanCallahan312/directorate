@@ -1,14 +1,16 @@
 // Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
 // session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Effect, Match, Option, Schema } from "effect";
+import { Cause, DateTime, Effect, Fiber, Match, Option, Schema } from "effect";
 import type { Stream } from "effect";
 
-import { ignore, orWarn, recover } from "../../platform/error.ts";
+import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
   activity,
+  Claims,
+  HOOK_DEADLINE,
   Host,
   idleAt,
   isIdle,
@@ -21,6 +23,7 @@ import {
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
+import type { SealId } from "../../seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
@@ -39,6 +42,36 @@ import {
   sighted,
 } from "./settlement.ts";
 import type { EndMarker } from "./settlement.ts";
+
+/**
+ * A write a host hook or the event tap makes to review `sealId`, started now. It runs on its own fiber: the host or the
+ * tap waits for it at most HOOK_DEADLINE (`answered`), but the write is never withdrawn at that deadline. It keeps its
+ * place in the review's queue, behind a long refresh or filing, bounded by the door's own deadline; one that fails is
+ * logged as `label` and marks the review due to settle its runs from the host's record, so what it carried is not lost.
+ */
+export const hookWrite = <A, E, R>(
+  sessions: typeof Sessions.Service,
+  sealId: SealId,
+  label: string,
+  write: Effect.Effect<A, E, R>
+) =>
+  write.pipe(
+    Effect.tapCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : Effect.logWarning(
+            `[directorate] ${label}: ${Cause.pretty(cause)}`
+          ).pipe(Effect.andThen(sessions.reconcile(sealId)))
+    ),
+    Effect.forkDetach
+  );
+
+/** A hook write's answer if it came within HOOK_DEADLINE; none if it failed or is still queued. */
+export const answered = <A, E>(write: Fiber.Fiber<A, E>) =>
+  Fiber.join(write).pipe(
+    Effect.timeoutOption(HOOK_DEADLINE),
+    Effect.orElseSucceed(() => Option.none<A>())
+  );
 
 /** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
@@ -186,22 +219,30 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     return;
   }
 
-  // Linked once the seal saved the claim, or if it already held the child.
-  const linked = yield* sessions
-    .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
-      const next = claimed(s, sessionID, agent, title);
+  // Linked once the seal saved the claim, or if it already held the child; the tap waits at most HOOK_DEADLINE.
+  yield* answered(
+    yield* hookWrite(
+      sessions,
+      seal.id,
+      `could not link ${agent} ${sessionID} to ${seal.id}`,
+      sessions
+        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
+          const next = claimed(s, sessionID, agent, title);
 
-      return Effect.succeed({
-        out:
-          next !== undefined || s.children.some((c) => c.session === sessionID),
-        seal: next,
-      });
-    })
-    .pipe(orWarn(`could not link ${agent} ${sessionID} to ${seal.id}`, false));
-
-  if (linked) {
-    yield* sessions.bind(sessionID, seal.id);
-  }
+          return Effect.succeed({
+            out:
+              next !== undefined ||
+              s.children.some((c) => c.session === sessionID),
+            seal: next,
+          });
+        })
+        .pipe(
+          Effect.tap((linked) =>
+            linked ? sessions.bind(sessionID, seal.id) : Effect.void
+          )
+        )
+    )
+  );
 });
 
 const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
@@ -218,11 +259,17 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
     return;
   }
 
-  yield* sessions
-    .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
-      Effect.succeed({ out: undefined, seal: change(seal) })
+  // The tap waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
+  yield* answered(
+    yield* hookWrite(
+      sessions,
+      id,
+      `could not update ${sessionID} in ${id}`,
+      sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+        Effect.succeed({ out: undefined, seal: change(seal) })
+      )
     )
-    .pipe(ignore(`could not update ${sessionID} in ${id}`, "Warn"));
+  );
 });
 
 /** A session's execution ended as `ending`: settle its runs. The user stopping the Liaison itself halts the review. */
@@ -257,7 +304,19 @@ const forRuns = Match.type<SessionEvent>().pipe(
             data.title
           )
         : Effect.void,
-    "session.deleted": () => Effect.void,
+    // A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
+    "session.deleted": ({ data: { sessionID } }) =>
+      Claims.use((claims) =>
+        claims
+          .sealHint(sessionID)
+          .pipe(
+            Effect.flatMap((seal) =>
+              seal === undefined
+                ? Effect.void
+                : claims.dropSealHint(sessionID, seal)
+            )
+          )
+      ),
     "session.execution.failed": (event) =>
       ended(event, "failed", "execution", false),
     "session.execution.interrupted": (event) =>

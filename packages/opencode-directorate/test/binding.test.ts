@@ -10,17 +10,30 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { Location } from "@opencode/schema/location";
 import { Effect, Schema } from "effect";
 
+import { bindingClaim, Claims } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { locationKey } from "../src/platform/platform.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { BindingIntent } from "../src/workflow/review/binding.ts";
-import { entries, harness, reload, repo, state } from "./harness.ts";
+import {
+  entries,
+  failingEntries,
+  harness,
+  reload,
+  repo,
+  state,
+  twoLocations,
+} from "./harness.ts";
 import type { Harness } from "./harness.ts";
-import { runPromise } from "./logs.ts";
+import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
 
 /** A path under the harness's temporary state root; the tests never touch anything else. */
 const underState = (...parts: string[]) => {
@@ -282,4 +295,92 @@ test("a takeover commits before the review it replaces is filed, and moves the m
   );
   assert.match(marker(s2), new RegExp(a, "u"));
   assert.equal(existsSync(intentFile(s2)), false);
+});
+
+test("a marker the host refuses keeps a repair intent; the session's next Binding sets the marker and clears it", async () => {
+  expectWarnings(/could not set the seal marker/u);
+
+  const h = await harness(repo());
+  const lead = h.S("lead");
+
+  failingEntries.add(lead);
+
+  try {
+    // The review commits and its caller hears so; only the marker is left undone.
+    const a = await sealFor(h);
+
+    assert.equal(marker(lead), "", "no marker yet");
+    assert.ok(existsSync(intentFile(lead)), "the repair intent stays");
+    assert.equal(stored(a).reportedAt, undefined);
+
+    failingEntries.delete(lead);
+
+    // The next activation's boot repairs the Location's intents: the marker is set, and the intent goes.
+    await reload(h);
+    await whileTrue(() => existsSync(intentFile(lead)));
+
+    assert.match(marker(lead), new RegExp(a, "u"));
+    assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
+  } finally {
+    failingEntries.delete(lead);
+  }
+});
+
+test("boot repairs only its own Location's pending-binding intents: another Location's stays for its own activation", async () => {
+  const dirA = repo();
+  const { first, second } = await twoLocations(dirA, repo());
+  const lead = first.S("lead");
+  const a = await sealFor(first);
+  const b = await sealFor(first, "other");
+
+  const claims = await runPromise(
+    Effect.service(Claims).pipe(Effect.provide(Claims.layer))
+  );
+
+  // As a crash in Location A right after its new review committed leaves it.
+  const sealFile = underState(b, "seal.json");
+
+  writeFileSync(
+    sealFile,
+    readFileSync(sealFile, "utf-8").replaceAll(first.S("other"), lead)
+  );
+  writeIntent(
+    BindingIntent.make({
+      kind: "replace",
+      link: "none",
+      location: locationKey(
+        Schema.decodeSync(Location.Ref)({ directory: dirA })
+      ),
+      priorOwner: SessionIdSchema.make(lead),
+      priorSeal: SealIdSchema.make(a),
+      proposed: SealIdSchema.make(b),
+      session: SessionIdSchema.make(lead),
+      version: 1,
+    })
+  );
+
+  const key = bindingClaim(SessionIdSchema.make(lead));
+  const before = await runPromise(claims.holderOf(key));
+
+  // Location B reloads: its boot leaves A's intent alone, and never claims A's session's Binding (which A may still
+  // hold, idle, from its own start).
+  await reload(second);
+  await delay(50);
+
+  const after = await runPromise(claims.holderOf(key));
+
+  assert.equal(
+    after?.holder,
+    before?.holder,
+    "B never took A's session's Binding"
+  );
+  assert.ok(existsSync(intentFile(lead)), "A's intent stays for A");
+  assert.equal(stored(a).reportedAt, undefined, "nothing was repaired from B");
+
+  // Location A's own reload repairs it.
+  await reload(first);
+  await whileTrue(() => existsSync(intentFile(lead)));
+
+  assert.ok(stored(a).reportedAt, "A filed the prior review");
+  assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
 });

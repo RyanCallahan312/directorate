@@ -412,6 +412,19 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
+    /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
+    adopt: (seal: SealId) =>
+      ReviewBureau.use((bureau) => bureau.adopt(seal)).pipe(
+        Effect.provide(services)
+      ),
+    /**
+     * Arms this instance as the plugin does at registration: from now on its reviews do unattended work on their own
+     * (the property suites leave it unarmed, and sweep explicitly).
+     */
+    arm: now.pipe(
+      Effect.flatMap((at) => ReviewBureau.use((bureau) => bureau.arm(at))),
+      Effect.provide(services)
+    ),
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */
     close: Scope.close(scope, Exit.void),
     /** The saved seal, as storage holds it now. */

@@ -37,6 +37,7 @@ import {
   bindingClaim,
   Claims,
   Host,
+  locationKey,
   Mailroom,
   optional,
   ProcessIdentity,
@@ -266,8 +267,11 @@ const recheckSummary = (
 
 // ---------- the pending-binding intent ----------
 
-/** Which change an intent covers: a new review replacing the session's review, or a review taken over. */
-const IntentKindSchema = Schema.Literals(["replace", "takeover"]);
+/**
+ * Which change an intent covers: a new review replacing the session's review, a review taken over, or a committed
+ * review whose session marker could not be written (`repair`: only the marker is left to do).
+ */
+const IntentKindSchema = Schema.Literals(["replace", "takeover", "repair"]);
 
 const isTakeover = Schema.is(IntentKindSchema.pick(["takeover"]));
 
@@ -280,8 +284,10 @@ const linksShip = Schema.is(LinkSchema.pick(["ship"]));
 
 /**
  * A change in flight that touches two reviews: the session, the review it replaces (and that review's owner then), the
- * review it brings in, and how that one is handed to the ship loop. Written before the first record changes, removed
- * once the session's marker and the ship link are settled.
+ * review it brings in, how that one is handed to the ship loop, and the Location whose activation wrote it (its
+ * `locationKey`; intents written before it was recorded have none). Written before the first record changes, removed
+ * once the session's marker and the ship link are settled; a marker that could not be written keeps it (or leaves a
+ * `repair` intent) for the session's next Binding to write again.
  */
 export class BindingIntent extends Schema.Class<
   BindingIntent,
@@ -289,6 +295,7 @@ export class BindingIntent extends Schema.Class<
 >("directorate/BindingIntent")({
   kind: IntentKindSchema,
   link: LinkSchema,
+  location: Schema.optional(Schema.String),
   priorOwner: Schema.optional(SessionIdSchema),
   priorSeal: Schema.optional(SealIdSchema),
   proposed: SealIdSchema,
@@ -581,6 +588,7 @@ const reserveLogic = createEffectLogic({
             BindingIntent.make({
               kind: plan.resume ? "takeover" : "replace",
               link: linkOf(plan.earlier !== undefined, shipID),
+              location: locationKey((yield* Host).location),
               priorOwner: plan.prior?.ownerSession,
               priorSeal: plan.prior?.id,
               proposed,
@@ -843,11 +851,14 @@ const retireLogic = createEffectLogic({
   schemas: { input: OpenedInputSchema },
 });
 
+/** How long one write of a session's marker may take: `clearing` runs uninterruptibly. */
+const MARKER_TIMEOUT = "10 seconds";
+
 /**
  * `mark`: the session is bound to the review, and its `directorate-seal` marker records it. A takeover moves the
  * binding from the previous owner and tells the previous owner's Binding, which writes that session's marker, to clear
- * it if it still names the review. This Binding is the only writer of its own session's marker. A failed marker write
- * never unpublishes the committed seal.
+ * it if it still names the review. This Binding is the only writer of its own session's marker. Whether the marker was
+ * written: a failed write never unpublishes the committed seal, and `finish` keeps the repair intent for it.
  */
 const markLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -859,7 +870,7 @@ const markLogic = createEffectLogic({
       const { opened, session } = input;
 
       if (!opened) {
-        return;
+        return true;
       }
 
       const { previousOwner, seal } = opened;
@@ -877,13 +888,20 @@ const markLogic = createEffectLogic({
 
       // The process-wide hint first, then the durable marker: every activation routes the session to the review.
       yield* claims.hintSeal(session, seal.id);
-      yield* bureau.markers.put(session, seal);
+
+      return yield* bureau.markers.put(session, seal).pipe(
+        Effect.timeoutOption(MARKER_TIMEOUT),
+        Effect.map(Option.isSome),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            `[directorate] could not set the seal marker of ${session}; the session's next Binding sets it again`,
+            cause
+          ).pipe(Effect.as(false))
+        )
+      );
     }),
   schemas: { input: OpenedInputSchema },
 });
-
-/** How long one write of a session's marker may take: `clearing` runs uninterruptibly. */
-const MARKER_TIMEOUT = "10 seconds";
 
 /**
  * `clearing`: the session's marker is removed for each seal asked, if it still names that seal, in the order asked. It
@@ -971,19 +989,54 @@ const linkLogic = createEffectLogic({
   schemas: { input: OpenedInputSchema },
 });
 
-/** `finish`: the intent goes, and the START hears the committed review's summary. */
+/**
+ * `finish`: the intent goes, and the START hears the committed review's summary. A marker `mark` could not write keeps
+ * the intent instead (a change that had none leaves a `repair` intent), its ship link marked done: the session's next
+ * Binding writes the marker again.
+ */
 const finishLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* finish() {
       const desk = yield* BindingDesk;
-      yield* (yield* intents).clear(input.session);
+      const pending = yield* intents;
+      const { opened } = input;
+
+      if (input.marked || !opened) {
+        yield* pending.clear(input.session);
+      } else {
+        const kept = Option.getOrUndefined(yield* pending.load(input.session));
+
+        yield* pending
+          .save(
+            BindingIntent.make({
+              ...kept,
+              kind: kept?.kind ?? "repair",
+              link: "none",
+              location: kept?.location ?? locationKey((yield* Host).location),
+              proposed: opened.seal.id,
+              session: input.session,
+              version: 1,
+            })
+          )
+          .pipe(
+            ignore(
+              `could not keep the marker repair of ${input.session}`,
+              "Warn"
+            )
+          );
+      }
 
       if (input.opened) {
         const { content } = yield* done(input.opened.seal, input.opened.text);
         yield* desk.answer(input.requestId, Exit.succeed(content));
       }
     }),
-  schemas: { input: OpenedInputSchema },
+  schemas: {
+    input: Schema.Struct({
+      ...OpenedInputSchema.fields,
+      marked: Schema.Boolean,
+    }),
+  },
 });
 
 /** What recovering found: nothing to repair, a committed change to finish, or custody that moved on meanwhile. */
@@ -1071,12 +1124,14 @@ const recoverLogic = createEffectLogic({
 // ---------- the machine ----------
 
 /**
- * A Binding: the START it serves and what its change found and opened, the marker clears asked of it and not yet done
- * (in the order asked), and whether it is handing the session over once they are.
+ * A Binding: the START it serves and what its change found and opened, whether `mark` wrote the session's marker, the
+ * marker clears asked of it and not yet done (in the order asked), and whether it is handing the session over once
+ * they are.
  */
 const BindingContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
   clears: Schema.Array(SealIdSchema),
+  marked: Schema.Boolean,
   opened: Schema.UndefinedOr(OpenedSchema),
   plan: PlanSchema,
   serving: Schema.UndefinedOr(RequestIdSchema),
@@ -1102,9 +1157,15 @@ const openedInput = (context: BindingContext) => ({
   opened: context.opened,
 });
 
+const finishInput = (context: BindingContext) => ({
+  ...openedInput(context),
+  marked: context.marked,
+});
+
 /** Back to idle, the change done or refused: nothing of it stays in context. */
 const settled = (context: BindingContext): BindingContext => ({
   ...context,
+  marked: true,
   opened: undefined,
   plan: PlanSchema.make({}),
   serving: undefined,
@@ -1130,6 +1191,7 @@ export const bindingMachine = setupEffect({
     retire: retireLogic,
     validate: validateLogic,
   },
+  delays: { idle: IDLE_MS },
   schemas: {
     actions: {
       release: { params: RequestSchema },
@@ -1151,6 +1213,7 @@ export const bindingMachine = setupEffect({
   context: ({ input }) => ({
     accepted: undefined,
     clears: [],
+    marked: true,
     opened: undefined,
     plan: PlanSchema.make({}),
     serving: undefined,
@@ -1184,7 +1247,7 @@ export const bindingMachine = setupEffect({
       states: {
         finish: {
           invoke: {
-            input: ({ context }) => openedInput(context),
+            input: ({ context }) => finishInput(context),
             onDone: ({ actions, context, self }, enq) => {
               if (context.serving) {
                 enq(actions.release, { requestId: context.serving, self });
@@ -1210,11 +1273,18 @@ export const bindingMachine = setupEffect({
             src: "link",
           },
         },
+        // A marker that could not be written leaves the committed review as it is: `finish` keeps the repair intent.
         mark: {
           invoke: {
             input: ({ context }) => openedInput(context),
-            onDone: { target: "link" },
-            onError: { target: "link" },
+            onDone: ({ context, event }) => ({
+              context: { ...context, marked: event.output },
+              target: "link",
+            }),
+            onError: ({ context }) => ({
+              context: { ...context, marked: false },
+              target: "link",
+            }),
             src: "mark",
           },
         },
@@ -1312,7 +1382,7 @@ export const bindingMachine = setupEffect({
     },
     // Custody moved on while the change was pending: the intent stays, and a new start goes ahead as usual.
     conflict: {
-      after: { [IDLE_MS]: { target: "released" } },
+      after: { idle: { target: "released" } },
       always: ({ context }) =>
         context.clears.length ? { target: "clearing" } : undefined,
       on: {
@@ -1328,7 +1398,7 @@ export const bindingMachine = setupEffect({
       },
     },
     idle: {
-      after: { [IDLE_MS]: { target: "released" } },
+      after: { idle: { target: "released" } },
       always: ({ context }) =>
         context.clears.length ? { target: "clearing" } : undefined,
       on: {
@@ -1381,6 +1451,8 @@ export const bindings = Effect.fnUntraced(function* bindings(
 ) {
   const mailroom = yield* Mailroom;
   const bureau = yield* ReviewBureau;
+  const host = yield* Host;
+  const store = yield* Records;
   const starts = yield* mailroom.channel<string, Error>();
   const pending = yield* intents;
 
@@ -1443,11 +1515,55 @@ export const bindings = Effect.fnUntraced(function* bindings(
       ignore(`could not repair the pending binding of ${session}`, "Warn")
     );
 
+  /**
+   * Whether an intent is this Location's to repair: one that names its Location is, for its own Location only; one
+   * written before intents named theirs is, when a review it names is this Location's by the bureau's home rule.
+   */
+  const isHomeIntent = Effect.fnUntraced(function* isHomeIntent(
+    intent: BindingIntent
+  ) {
+    if (intent.location !== undefined) {
+      return intent.location === locationKey(host.location);
+    }
+
+    const mine = yield* bureau.mine;
+
+    const named = yield* Effect.forEach(
+      [
+        intent.proposed,
+        ...Option.toArray(Option.fromNullishOr(intent.priorSeal)),
+      ],
+      store.find
+    );
+
+    return named.some((seal) => seal !== undefined && mine(seal));
+  });
+
   return {
-    /** Repairs every pending-binding intent a crash left, one session at a time. */
+    /**
+     * Repairs every pending-binding intent a crash left that is this Location's (see `isHomeIntent`), one session at a
+     * time; another Location's intents are left for its own activation.
+     */
     recover: pending.all.pipe(
       Effect.flatMap((sessions) =>
-        Effect.forEach(sessions, recovered, { discard: true })
+        Effect.forEach(
+          sessions,
+          (session) =>
+            pending.load(session).pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.void,
+                  onSome: (intent) =>
+                    isHomeIntent(intent).pipe(
+                      Effect.flatMap((home) =>
+                        home ? recovered(session) : Effect.void
+                      )
+                    ),
+                })
+              )
+            ),
+          { discard: true }
+        )
       )
     ),
     start: (actor: Actor, request: SealInput) =>
