@@ -113,6 +113,7 @@ const RequestSchema = Schema.Struct({ requestId: RequestIdSchema });
 export const reviewMachine = setupEffect({
   actions: {
     answer: ({ requestId }) => ReviewDesk.use((desk) => desk.answer(requestId)),
+    trip: ({ requestId }) => ReviewDesk.use((desk) => desk.cancel(requestId)),
   },
   actors: {
     file: fileLogic,
@@ -132,7 +133,10 @@ export const reviewMachine = setupEffect({
       Math.max(0, deadlineOf(context.seal) + GRACE_MS - context.at),
   },
   schemas: {
-    actions: { answer: { params: RequestSchema } },
+    actions: {
+      answer: { params: RequestSchema },
+      trip: { params: RequestSchema },
+    },
     context: ReviewContextSchema,
     events: {
       CHECK: Schema.Struct({ at: Schema.Finite, requestId: RequestIdSchema }),
@@ -160,17 +164,22 @@ export const reviewMachine = setupEffect({
   }),
   id: "review",
   initial: "restore",
-  // Any state: a handover stops the review, and a cancel is remembered (the busy state's own work decides what it means).
+  // Any state: a handover stops the review, and a cancel trips its door job's latch, which stops the job before its
+  // commit and never inside it.
   on: {
     YIELD: { target: ".yielded" },
-    cancel: ({ context, event }) => ({
-      context: {
-        ...context,
-        cancelled: [...context.cancelled, event.requestId].slice(
-          -CANCELLED_KEPT
-        ),
-      },
-    }),
+    cancel: ({ actions, context, event, self }, enq) => {
+      enq(actions.trip, { requestId: event.requestId, self });
+
+      return {
+        context: {
+          ...context,
+          cancelled: [...context.cancelled, event.requestId].slice(
+            -CANCELLED_KEPT
+          ),
+        },
+      };
+    },
   },
   states: {
     closing: {

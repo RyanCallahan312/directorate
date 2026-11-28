@@ -73,14 +73,15 @@ export type Transacted = typeof TransactedSchema.Type;
 export type DoorJob = Effect.Effect<Transacted>;
 
 /**
- * What a Review actor's effects reach outside its context: the door jobs callers left by request id, the answer to a
- * sweep's CHECK, when this activation loaded, its unattended filer (armed by the watchdog), the subagent calls still
+ * What a Review actor's effects reach outside its context: the door jobs callers left by request id (and the latch a
+ * cancel trips in one), the answer to a sweep's CHECK, when this activation loaded, its unattended filer (armed by the watchdog), the subagent calls still
  * open, and the memo entries freed when a review files.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
   {
     readonly answer: (requestId: RequestId) => Effect.Effect<void>;
+    readonly cancel: (requestId: RequestId) => Effect.Effect<void>;
     readonly autoReport: (
       sealId: SealId,
       reason: string

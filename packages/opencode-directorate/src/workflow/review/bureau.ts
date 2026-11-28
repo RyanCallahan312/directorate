@@ -8,6 +8,7 @@ import {
   Clock,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   HashMap,
@@ -67,10 +68,15 @@ const make = Effect.gen(function* make() {
   const filer = yield* Ref.make(Option.none<AutoReport>());
   /** Door jobs left for a review actor, by request id, until its `transacting` takes them. */
   const jobs = new Map<RequestId, DoorJob>();
+  /** Each door job's cancellation latch, by request id, while its command is asked. */
+  const cancels = new Map<RequestId, Deferred.Deferred<true>>();
   /** Every door command's answer: the job answers its caller itself, then tells the Mailroom it has. */
   const doors = yield* mailroom.channel<true, never>();
-  /** A sweep's CHECK, answered once the review's unattended work it found owed is done. */
-  const checks = yield* mailroom.channel<true, never>();
+  /**
+   * A sweep's CHECK, answered once the review's unattended work it found owed is done. Like the sweep it replaces, it
+   * waits as long as that work takes (each step bounds its own host calls).
+   */
+  const checks = yield* mailroom.channel<true, never>(Duration.infinity);
   /** The live Sessions, for the actors' own effects; ready once built below. */
   const ready = yield* Deferred.make<typeof Sessions.Service>();
 
@@ -107,6 +113,12 @@ const make = Effect.gen(function* make() {
           })
         )
       ),
+    cancel: (requestId) =>
+      Effect.suspend(() => {
+        const latch = cancels.get(requestId);
+
+        return latch ? Deferred.succeed(latch, true) : Effect.void;
+      }).pipe(Effect.asVoid),
     filed: (sealId) => Effect.sync(() => freeMemos(sealId)),
     lingering,
     loadedAt: () => loadedAt,
@@ -223,6 +235,7 @@ const make = Effect.gen(function* make() {
                 exit.pipe(Exit.map(({ out }) => out))
               );
               yield* doors.reply(requestId, Exit.succeed(true));
+              cancels.delete(requestId);
 
               return yield* Exit.match(exit, {
                 onFailure: () => adopted(sealId, "refused"),
@@ -240,6 +253,7 @@ const make = Effect.gen(function* make() {
       office.ask(doors, sealId, (requestId) => {
         asked = requestId;
         jobs.set(requestId, job(requestId));
+        cancels.set(requestId, cancel);
 
         return { requestId, type: "TRANSACT" as const };
       })
@@ -247,8 +261,9 @@ const make = Effect.gen(function* make() {
       Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
       Effect.ensuring(
         Effect.sync(() => {
-          if (asked !== undefined) {
-            jobs.delete(asked);
+          // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
+          if (asked !== undefined && jobs.delete(asked)) {
+            cancels.delete(asked);
           }
         })
       )
