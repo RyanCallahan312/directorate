@@ -27,6 +27,7 @@ import {
   harness,
   reload,
   repo,
+  settled,
   state,
   twoLocations,
 } from "./harness.ts";
@@ -261,6 +262,10 @@ test("abandoning files the old review without erasing the new review's marker", 
   const a = await sealFor(h);
 
   const b = await sealFor(h, "lead", { abandon: true });
+
+  // The old review's epilogue asks the session's Binding to clear the marker if it still names the old review: once the
+  // Binding has applied that, after the change that wrote the new marker, the new marker still stands.
+  await settled();
 
   assert.ok(stored(a).reportedAt);
   assert.match(marker(lead), new RegExp(b, "u"));

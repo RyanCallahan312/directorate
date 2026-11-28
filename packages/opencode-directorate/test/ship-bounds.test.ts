@@ -1,7 +1,9 @@
 // The Ship actor's bounded waits (Invariant W; plan §8): no wait on plugin storage or on the review inside an
 // uninterruptible region holds the actor's close. An attach writes its intent, asks the review to stamp the seal
-// interruptibly, then writes its outcome; a stop between the two is repaired on restore from the review's own record
-// (the seal stamped for this ship joins the chain, anything else pauses), never by stamping the review again. A
+// interruptibly, then writes its outcome; a stop between the two is repaired on restore by asking the review again (the
+// stamp is idempotent and ordered after any stamp still on its way): the seal stamped for this ship joins the chain,
+// one naming another ship pauses, and a review that does not answer is read from its record, or leaves the attach
+// pending while its record names no ship yet. A
 // plugin-storage write OpenCode holds is waited for at most its deadline: the job fails without assuming the write, the
 // write still lands in order, and the next actor reads it. Each test runs the actor over a fake host whose storage and
 // review the test holds, on the test clock, with every root in the harness's temporary directory.

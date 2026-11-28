@@ -26,6 +26,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Claims, claimKey, reviewClaim } from "../src/platform/claims.ts";
@@ -58,6 +59,8 @@ class Desk extends Context.Service<
     readonly commit: (key: string, total: number) => Effect.Effect<void>;
     readonly flush: (key: string) => Effect.Effect<void>;
     readonly gate: Effect.Effect<void>;
+    /** Passed after the answer, still inside the commit: the actor stays busy while it is held. */
+    readonly linger?: Effect.Effect<void>;
     readonly reply: Channel<number, Refused>["reply"];
   }
 >()("test/Desk") {}
@@ -70,7 +73,7 @@ const AddInput = Schema.Struct({
   total: Schema.Finite,
 });
 
-/** The toy's one command: passes the gate, commits its total, and answers, all uninterruptibly. */
+/** The toy's one command: passes the gate, commits its total, answers, and lingers, all uninterruptibly. */
 const work = createEffectLogic({
   effect: ({ input }) =>
     Desk.use((desk) =>
@@ -85,6 +88,7 @@ const work = createEffectLogic({
               ? Exit.fail(new Refused({ n: input.n }))
               : Exit.succeed(total)
           );
+          yield* desk.linger ?? Effect.void;
 
           return total;
         })
@@ -245,6 +249,7 @@ const makeGate = Effect.gen(function* makeGate() {
 const makeWorld = Effect.gen(function* makeWorld() {
   const committing = yield* makeGate;
   const hydrating = yield* makeGate;
+  const lingering = yield* makeGate;
 
   return {
     actors: Array.of<EffectActor<typeof toy>>(),
@@ -255,17 +260,23 @@ const makeWorld = Effect.gen(function* makeWorld() {
     hold: committing.hold,
     /** Holds the next hydration before it creates its actor. */
     holdHydration: hydrating.hold,
+    /** Holds the next command after it answered, its actor still busy. */
+    holdLinger: lingering.hold,
     hydrations: new Map<string, number>(),
     passGate: committing.pass,
     passHydration: hydrating.pass,
+    passLinger: lingering.pass,
     writers: { live: 0, peak: 0 },
   };
 });
 
 type World = Effect.Success<typeof makeWorld>;
 
-/** One activation: its Mailroom (sharing the process-wide Claims), a reply channel, and an Office of toys. */
-const activate = (world: World) =>
+/**
+ * One activation: its Mailroom (sharing the process-wide Claims), a reply channel whose asks wait at most `deadline` (a
+ * tool's by default), and an Office of toys.
+ */
+const activate = (world: World, deadline?: Duration.Input) =>
   Effect.gen(function* activation() {
     const scope = yield* Scope.make();
 
@@ -275,7 +286,7 @@ const activate = (world: World) =>
     );
 
     const mailroom = Context.get(services, Mailroom);
-    const adds = yield* mailroom.channel<number, Refused>();
+    const adds = yield* mailroom.channel<number, Refused>(deadline);
 
     const desk = Desk.of({
       commit: (key, total) =>
@@ -287,6 +298,7 @@ const activate = (world: World) =>
           world.flushed.push(key);
         }),
       gate: world.passGate,
+      linger: world.passLinger,
       reply: adds.reply,
     });
 
@@ -721,6 +733,51 @@ test("a handover asked while the holder is still hydrating waits for it: one liv
     })
   ));
 
+test("a hydration whose claim another holder took meanwhile registers no actor: its command fails cleanly, and the key stays with that holder", () =>
+  scenario((world) =>
+    Effect.gen(function* claimTaken() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const services = yield* Effect.context<never>();
+
+      const hydration = yield* world.holdHydration;
+      const asked = yield* Effect.forkChild(Effect.result(a.add(key, 1)));
+      yield* hydration.entered;
+
+      // Under the held hydration, the claim changes hands in the process-wide table without asking A to step down, as a
+      // module copy sharing the table could: A's token is dropped, and a foreign holder claims the key.
+      const token = (yield* holderOf(key))?.holder ?? "";
+
+      yield* Claims.use((claims) =>
+        claims
+          .release(reviewClaim(key), token)
+          .pipe(
+            Effect.andThen(
+              claims.claim(reviewClaim(key), "foreign#2", "epoch-foreign", () =>
+                Effect.runPromiseWith(services)(Effect.void)
+              )
+            )
+          )
+      ).pipe(Effect.provide(Claims.layer));
+
+      yield* hydration.release;
+
+      const answered = yield* Fiber.join(asked);
+      yield* flush;
+
+      assert.ok(Result.isFailure(answered), "the hydration's command fails");
+      assert.equal(answered.failure._tag, "ClaimContested");
+      assert.equal(world.writers.live, 0, "the hydrated actor never went live");
+      assert.ok(Option.isNone(yield* a.office.actor(key)));
+      assert.equal((yield* holderOf(key))?.holder, "foreign#2");
+
+      yield* Claims.use((claims) =>
+        claims.release(reviewClaim(key), "foreign#2")
+      ).pipe(Effect.provide(Claims.layer));
+      yield* a.close;
+    })
+  ));
+
 test("past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after", () => {
   expectWarnings(/closing the mailroom took longer than 30 seconds/u);
 
@@ -862,6 +919,38 @@ test("a command that times out fails at its deadline, while the commit it starte
 
       yield* gate.release;
       assert.equal(yield* a.add(key, 0), 1, "the commit still landed");
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("an answered command whose actor stays busy after it returns to its caller at its deadline, not after the actor is idle", () =>
+  scenario((world) =>
+    Effect.gen(function* lingering() {
+      const a = yield* activate(world, "1 second");
+      const key = freshSeal();
+      const linger = yield* world.holdLinger;
+      const asked = yield* Effect.forkChild(a.add(key, 1));
+
+      // The command answered; its actor is still busy with what it set going after the answer.
+      yield* linger.entered;
+      yield* flush;
+      assert.equal(
+        asked.pollUnsafe(),
+        undefined,
+        "the caller waits, within its deadline"
+      );
+      yield* TestClock.adjust("1 second");
+      yield* flush;
+
+      const early = asked.pollUnsafe();
+
+      assert.ok(
+        early !== undefined,
+        "the caller has its answer at its deadline"
+      );
+      assert.deepEqual(early, Exit.succeed(1));
+
+      yield* linger.release;
       yield* a.close;
     }).pipe(Effect.provide(TestClock.layer()))
   ));
