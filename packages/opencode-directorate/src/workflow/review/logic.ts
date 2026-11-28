@@ -51,6 +51,13 @@ import { GRACE_MS } from "./window.ts";
 /** How long a recovery wake may wait for the host to admit it; past that it is uncertain, and never sent again. */
 export const WAKE_TIMEOUT = "20 seconds";
 
+/**
+ * How long a host read in the probe or the recovery wake may take. The wake runs uninterruptibly (its intent and outcome
+ * are written in one region), so a read the host never answers would keep the review's writer alive through a reload
+ * or shutdown: past this, the read is given up and the Liaison is not woken this time.
+ */
+export const HOST_READ_TIMEOUT = "10 seconds";
+
 /** Why the deadline filing files a review the Liaison did not report. */
 export const OVERDUE_REASON =
   "the Liaison did not report before lockdown; filed automatically";
@@ -65,12 +72,11 @@ export const OutcomeSchema = Schema.Literals([
 ]);
 
 /**
- * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, the store
- * version it left, and whether the review's subagent calls are still open. Only what is on disk is ever handed back.
+ * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, and the
+ * store version it left. Only what is on disk is ever handed back.
  */
 export const TransactedSchema = Schema.Struct({
   at: Schema.Finite,
-  lingers: Schema.Boolean,
   outcome: OutcomeSchema,
   seal: Schema.UndefinedOr(Seal),
   version: Schema.UndefinedOr(StoreVersion),
@@ -83,8 +89,8 @@ export type DoorJob = Effect.Effect<Transacted>;
 
 /**
  * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
- * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, its
- * unattended filer, and the subagent calls still open.
+ * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, and
+ * its unattended filer.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
@@ -97,7 +103,6 @@ export class ReviewDesk extends Context.Service<
     readonly line: (
       answer: typeof LineAnswerSchema.Type
     ) => Effect.Effect<void>;
-    readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
     readonly loadedAt: () => number;
     readonly take: (
       requestId: RequestId
@@ -142,11 +147,9 @@ export const adopted = Effect.fnUntraced(function* adopted(
   committed?: Committed
 ) {
   const store = yield* Records;
-  const desk = yield* ReviewDesk;
 
   return TransactedSchema.make({
     at: yield* Clock.currentTimeMillis,
-    lingers: yield* desk.lingering(sealId),
     outcome,
     seal: committed?.seal,
     // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
@@ -203,7 +206,6 @@ export const captureLogic = createEffectLogic({
         ? yield* job.value
         : TransactedSchema.make({
             at: yield* Clock.currentTimeMillis,
-            lingers: false,
             outcome: "cancelled",
             seal: undefined,
             version: undefined,
@@ -375,6 +377,9 @@ export const probeLogic = createEffectLogic({
         (yield* sessions.recordedSeal(sessionID)) === seal.id
       );
     }).pipe(
+      // A host that does not answer leaves the Liaison unwoken this time; the next watch tick looks again.
+      Effect.timeoutOption(HOST_READ_TIMEOUT),
+      Effect.map(Option.getOrElse(() => false)),
       Effect.catchCause((cause) =>
         Effect.logWarning(
           `[directorate] could not recover review ${input.id}`,
@@ -411,12 +416,24 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         !sessionID ||
         !recoverable(current, loadedAt) ||
         current.ownerSession !== sessionID ||
-        (yield* stalledOwner(current)) !== sessionID
+        Option.getOrUndefined(
+          yield* stalledOwner(current).pipe(
+            Effect.timeoutOption(HOST_READ_TIMEOUT)
+          )
+        ) !== sessionID
       ) {
         return { out: undefined };
       }
 
-      const messages = yield* host.session.context({ sessionID });
+      const history = yield* host.session
+        .context({ sessionID })
+        .pipe(Effect.timeoutOption(HOST_READ_TIMEOUT));
+
+      if (Option.isNone(history)) {
+        return { out: undefined };
+      }
+
+      const messages = history.value;
 
       if (interruptedReview(current, messages)) {
         return { out: undefined, seal: halted(current) };
@@ -547,9 +564,10 @@ export const notifyRecoveredReview = Effect.fnUntraced(
 /**
  * `closing`'s epilogue, once the filing is committed and its caller answered: the review's sessions close (running
  * children stop, and bindings and the seal marker go), then the notice the filing calls for: the
- * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. It runs again after
- * a reload, which changes nothing already done: each notice has one host message id. A failure is logged; nothing here
- * reopens the seal.
+ * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. Then the note that
+ * it is owed goes: a stop before that leaves it, and the next boot brings the review up to run it again. It runs again
+ * after a reload too, which changes nothing already done: each notice has one host message id. A failure is logged;
+ * nothing here reopens the seal.
  */
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -572,6 +590,9 @@ export const epilogueLogic = createEffectLogic({
             })
           : LiaisonFiling.make({})
       );
+
+      // Done, as far as it goes: a failure above was logged and is not tried again.
+      yield* store.epilogueDone(seal.id);
     }).pipe(ignore(`could not finish the filing of ${input.id}`, "Warn")),
   schemas: { input: SealInputSchema },
 });

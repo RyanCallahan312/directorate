@@ -4,16 +4,23 @@
 // bindings, markers, and host records are Sessions' shared base. ReviewBureau is the rest of the bureau's surface:
 // arming the unattended filer, capturing a new review, the Liaison's frozen settings line, and what the Station does with
 // this Location's reviews: adopting them at boot and reconciling them after a gap in the host's events.
-import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
+import {
+  createEffectActor,
+  sendAndAwait,
+  snapshots,
+  waitFor,
+} from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import {
   Cause,
   Clock,
   Context,
+  DateTime,
   Deferred,
+  Duration,
   Effect,
   Exit,
-  HashMap,
+  Function,
   Layer,
   Option,
   Predicate,
@@ -22,13 +29,17 @@ import {
   Stream,
 } from "effect";
 import type { Scope } from "effect";
+import type { EventFromLogic, SnapshotFrom } from "xstate";
 
+import { isLaunching } from "../../feature/dispatch/lifecycle.ts";
 import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
+  Claims,
   Git,
   Host,
   HOOK_DEADLINE,
+  IO_CONCURRENCY,
   Mailroom,
   RequestIdSchema,
   reviewClaim,
@@ -40,10 +51,11 @@ import {
   Records,
   sameVersion,
   SealUnavailable,
+  StoreVersion,
 } from "../../records/records.ts";
 import { isRecoveryWake } from "../../seal/door.ts";
 import type { Quiet, Revision, ToolCall, Writer } from "../../seal/door.ts";
-import type { Seal } from "../../seal/record.ts";
+import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
   ObservedSchema,
@@ -51,11 +63,7 @@ import {
   Sessions,
   sessionsBase,
 } from "../../seal/seal.ts";
-import type {
-  DoorReview,
-  DoorStepError,
-  LaunchSchema,
-} from "../../seal/seal.ts";
+import type { DoorReview, DoorStepError } from "../../seal/seal.ts";
 import { reviewMachine } from "./actor.ts";
 import type { Opened } from "./lifecycle.ts";
 import { adopted, InnerDoor, ReviewDesk } from "./logic.ts";
@@ -63,6 +71,32 @@ import type { DoorJob, OutcomeSchema } from "./logic.ts";
 import { budget, PhaseSchema } from "./window.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
+
+/**
+ * How often an observed review whose writer another activation holds is read again: no event crosses activations (the
+ * Claims table holds only strings and thunks), so its store version is looked at, three stats, while it is held there.
+ */
+const ELSEWHERE_RECHECK = Duration.seconds(1);
+
+/** A stored seal as an observer last read it, and the store version it was read at. */
+const SeenSchema = Schema.Struct({ seal: Seal, version: StoreVersion });
+
+/** The seals of a live review's snapshots: every state but `capturing` holds one. */
+const sealsOf = <E>(
+  stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
+) =>
+  stream.pipe(
+    Stream.map((snapshot) => snapshot.context.seal),
+    Stream.filter(Predicate.isNotUndefined)
+  );
+
+/** Whether an actor's snapshot says it still runs (not done, stopped, or failed). */
+const isRunning = Schema.is(
+  Schema.Struct({ status: Schema.Literal("active") })
+);
+
+/** Tells `session`'s Binding, without waiting for it, to remove the session's marker if it still names `sealId`. */
+type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;
 
 /** Files a review without its Liaison: the composition root hands the report slice's filer to the bureau. */
 type AutoReport = (
@@ -101,6 +135,7 @@ const make = Effect.gen(function* make() {
   const base = yield* sessionsBase;
   const { store } = base;
   const mailroom = yield* Mailroom;
+  const claims = yield* Claims;
   const host = yield* Host;
   const git = yield* Git;
 
@@ -122,6 +157,8 @@ const make = Effect.gen(function* make() {
   let loadedAt = yield* Clock.currentTimeMillis;
   /** The report slice's unattended filer, once `arm` hands it over. */
   const filer = yield* Ref.make(Option.none<AutoReport>());
+  /** Tells a session's Binding to remove its marker if it still names a seal, once the session bindings hand it over. */
+  const clearer = yield* Ref.make(Option.none<ClearMarker>());
   /** Door jobs and captures left for a review actor, by request id, until its busy state takes them. */
   const jobs = new Map<RequestId, DoorJob>();
   /** Each door job's or capture's cancellation latch, by request id, while its caller waits. */
@@ -142,13 +179,13 @@ const make = Effect.gen(function* make() {
   /** The live Sessions, for the actors' own effects; ready once built below. */
   const ready = yield* Deferred.make<typeof Sessions.Service>();
 
-  /** Subagent call -> the seal and Liaison session it was launched for, until the subagent tool returns. */
-  const launches = yield* Ref.make(
-    HashMap.empty<CallId, typeof LaunchSchema.Type>()
-  );
+  /**
+   * Subagent call -> the seal it was launched for, as this activation heard it: where to find the call's origin, which
+   * is the review's own (its actor's `launches`). A routing hint like the Claims table's session hints, dropped when
+   * the origin is taken.
+   */
+  const routes = new Map<CallId, SealId>();
 
-  /** Seal id -> how many of this instance's commands are at its actor now. */
-  const writing = yield* Ref.make(HashMap.empty<SealId, number>());
   let asked = 0;
 
   /** A request id of this activation's own, for a capture or a settings line: never one the Mailroom hands out. */
@@ -157,11 +194,6 @@ const make = Effect.gen(function* make() {
 
     return RequestIdSchema.make(`${mailroom.epoch}:${kind}:${asked}`);
   };
-
-  const lingering = (sealId: SealId) =>
-    Ref.get(launches).pipe(
-      Effect.map((m) => [...HashMap.values(m)].some((l) => l.seal === sealId))
-    );
 
   const desk = ReviewDesk.of({
     autoReport: (sealId, reason) =>
@@ -189,7 +221,6 @@ const make = Effect.gen(function* make() {
           ),
         { discard: true }
       ),
-    lingering,
     loadedAt: () => loadedAt,
     take: (requestId) =>
       Effect.sync(() => {
@@ -221,7 +252,6 @@ const make = Effect.gen(function* make() {
               at: yield* Clock.currentTimeMillis,
               capture,
               id,
-              lingers: yield* lingering(id),
               loadedAt,
               seal: stored?.seal,
               version: stored?.version,
@@ -258,27 +288,6 @@ const make = Effect.gen(function* make() {
       yielding: () => ({ type: "YIELD" as const }),
     })
     .pipe(Effect.provideService(ReviewDesk, desk));
-
-  /** Counts a command at `sealId`'s actor while `body` runs: `claimed` lists the seal meanwhile. */
-  const inDoor = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
-    Effect.acquireUseRelease(
-      Ref.update(writing, (m) =>
-        HashMap.set(
-          m,
-          sealId,
-          Option.getOrElse(HashMap.get(m, sealId), () => 0) + 1
-        )
-      ),
-      () => body,
-      () =>
-        Ref.update(writing, (m) => {
-          const left = Option.getOrElse(HashMap.get(m, sealId), () => 1) - 1;
-
-          return left > 0
-            ? HashMap.set(m, sealId, left)
-            : HashMap.remove(m, sealId);
-        })
-    );
 
   /**
    * Runs `work` as the review's next command: its actor's `transacting` takes it and runs it uninterruptibly but for what
@@ -324,26 +333,25 @@ const make = Effect.gen(function* make() {
         Effect.provideService(Records, store)
       );
 
-    yield* inDoor(
-      sealId,
-      office.ask(doors, sealId, (requestId) => {
+    yield* office
+      .ask(doors, sealId, (requestId) => {
         taken = requestId;
         jobs.set(requestId, job(requestId));
         cancels.set(requestId, cancel);
 
         return { requestId, type: "TRANSACT" as const };
       })
-    ).pipe(
-      Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
-      Effect.ensuring(
-        Effect.sync(() => {
-          // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
-          if (taken !== undefined && jobs.delete(taken)) {
-            cancels.delete(taken);
-          }
-        })
-      )
-    );
+      .pipe(
+        Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
+            if (taken !== undefined && jobs.delete(taken)) {
+              cancels.delete(taken);
+            }
+          })
+        )
+      );
 
     return yield* Deferred.await(reply);
   });
@@ -354,14 +362,17 @@ const make = Effect.gen(function* make() {
    * Captures the new review `capture` describes in its own actor (Review.capturing): the attempt runs in the new seal's
    * directory, then its first seal and ledger are committed as one pair, and the review opens. Interrupting the caller
    * cancels the capture before its commit, never inside it; a capture that fails or is cancelled before it commits leaves
-   * nothing behind (its directory goes; a pair commit that was written stays) and the actor ends. The attempt's output.
+   * nothing behind (its directory goes; a pair commit that was written stays) and the actor ends. `cancel`, when given,
+   * is a latch its caller trips to cancel it the same way without being interrupted: the caller then still hears
+   * whether it committed. The attempt's output.
    */
   const capture = Effect.fn("Review.capture")(function* capture<A, E, R>(
     id: SealId,
-    attempt: Effect.Effect<Opened<A>, E, R>
+    attempt: Effect.Effect<Opened<A>, E, R>,
+    latch?: Deferred.Deferred<true>
   ) {
     const caller = yield* Effect.context<R>();
-    const cancel = yield* Deferred.make<true>();
+    const cancel = latch ?? (yield* Deferred.make<true>());
     const requestId = nextRequest("capture");
 
     /** The attempt, until the latch trips, in the new seal's directory, then the pair it captured, committed. */
@@ -433,10 +444,7 @@ const make = Effect.gen(function* make() {
     });
 
     // The actor starts capturing as it comes up; it answers through `reply`, or stops before it does.
-    return yield* inDoor(
-      id,
-      Effect.raceFirst(Deferred.await(reply), stopped)
-    ).pipe(
+    return yield* Effect.raceFirst(Deferred.await(reply), stopped).pipe(
       Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
       Effect.ensuring(
         Effect.sync(() => {
@@ -522,21 +530,36 @@ const make = Effect.gen(function* make() {
    * Runs `body` on the committed seal after the guards `call` is subject to, writing nothing and claiming nothing: the
    * live actor's seal when this activation holds the review, the stored seal otherwise. It never waits behind a command.
    */
-  const read = <A, E, R>(
-    sealId: SealId,
-    call: ToolCall,
-    body: (seal: Seal) => Effect.Effect<A, E, R>
-  ) =>
-    Effect.gen(function* lockless() {
+  /** The committed seal: the live actor's when this activation holds the review, the stored one otherwise. */
+  const committed = (sealId: SealId) =>
+    Effect.gen(function* committedSeal() {
       const held = (yield* office.peek(sealId)).pipe(
         Option.flatMap((snapshot) =>
           Option.fromNullishOr(snapshot.context.seal)
         )
       );
 
+      return Option.isSome(held) ? held.value : yield* store.load(sealId);
+    });
+
+  /**
+   * Sessions' `sealFor`, for the reading tools: the committed seal, a participating session bound to it on the way.
+   * It writes nothing, claims nothing, and never waits behind a command.
+   */
+  const sealFor = (sessionID: SessionId, sealId: SealId) =>
+    committed(sealId).pipe(
+      Effect.flatMap((seal) => base.attend(sessionID, seal))
+    );
+
+  const read = <A, E, R>(
+    sealId: SealId,
+    call: ToolCall,
+    body: (seal: Seal) => Effect.Effect<A, E, R>
+  ) =>
+    Effect.gen(function* lockless() {
       const seal = yield* base.attend(
         call.actor.session,
-        Option.isSome(held) ? held.value : yield* store.load(sealId)
+        yield* committed(sealId)
       );
 
       yield* base.admitted(seal, call);
@@ -546,14 +569,123 @@ const make = Effect.gen(function* make() {
 
   // ---------- observing ----------
 
+  /** The review's actor in this activation, while it runs. */
+  const running = (sealId: SealId) => {
+    const actor = live.get(sealId);
+
+    return actor && isRunning(actor.getSnapshot()) ? actor : undefined;
+  };
+
+  /**
+   * The stored seal while a writer this activation does not run holds the review (another activation's, or this one's
+   * own as it comes up or steps down), or while none has for less than a whole look: read now, then again whenever its
+   * store version moves, looked at every ELSEWHERE_RECHECK and at the next budget boundary. It ends once the claim
+   * moves, the review's actor runs here, or no writer has held it for a whole look (`free` is then set).
+   */
+  const elsewhere = (
+    sealId: SealId,
+    holder: string | undefined,
+    free: Ref.Ref<boolean>
+  ) =>
+    Stream.unfold(
+      Option.none<typeof SeenSchema.Type>(),
+      Effect.fnUntraced(function* look(last) {
+        if (Option.isSome(last)) {
+          const now = yield* Clock.currentTimeMillis;
+          const { seal } = last.value;
+
+          const boundary = [
+            seal.window.drainsAt,
+            DateTime.toEpochMillis(seal.deadline),
+          ].find((at) => at > now);
+
+          yield* Effect.sleep(
+            Math.min(
+              Duration.toMillis(ELSEWHERE_RECHECK),
+              boundary === undefined ? Infinity : boundary - now
+            )
+          );
+        }
+
+        const still = yield* claims.holderOf(reviewClaim(sealId));
+
+        if (Option.isSome(last)) {
+          if (still?.holder !== holder || running(sealId) !== undefined) {
+            return;
+          }
+
+          // No writer anywhere for a whole look: no handover is under way, so the review may be brought up here.
+          if (still === undefined) {
+            yield* Ref.set(free, true);
+
+            return;
+          }
+        }
+
+        const version = yield* store
+          .version(sealId)
+          .pipe(Effect.orElseSucceed(Function.constUndefined));
+
+        if (
+          Option.isSome(last) &&
+          version !== undefined &&
+          sameVersion(version, last.value.version)
+        ) {
+          return [last.value.seal, last] as const;
+        }
+
+        const opened = yield* store.open(sealId);
+
+        return [
+          opened.seal,
+          Option.some(
+            SeenSchema.make({ seal: opened.seal, version: opened.version })
+          ),
+        ] as const;
+      })
+    );
+
+  /**
+   * Where the review's committed state is now: its actor's snapshots while it runs here (they end when it stops), the
+   * store while a writer not running here holds it, or, with no writer anywhere, its actor brought up here.
+   */
+  const stretch = (sealId: SealId, free: Ref.Ref<boolean>) =>
+    Stream.unwrap(
+      Effect.gen(function* follow() {
+        const actor = running(sealId);
+
+        if (actor) {
+          yield* Ref.set(free, false);
+
+          return sealsOf(snapshots(actor));
+        }
+
+        // A writer no one holds is brought up here when the observer starts, or once no one has held it for a whole
+        // look (a claim is free for a moment in every handover, and taking it then would race the activation that
+        // asked for it). One held, by another activation or by this one's actor as it comes up or steps down, is
+        // followed in the store until its claim moves.
+        const holder = yield* claims.holderOf(reviewClaim(sealId));
+
+        if (holder === undefined && (yield* Ref.getAndSet(free, false))) {
+          return sealsOf(office.observe(sealId));
+        }
+
+        return elsewhere(sealId, holder?.holder, free);
+      })
+    );
+
   /**
    * The committed seal now, then again after every committed change to it and whenever its budget phase moves on, until
-   * a reported seal ends the stream: the live review's snapshots, each with the phase when it was seen.
+   * a reported seal ends the stream, each with the phase when it was seen. It follows the review across changes of its
+   * writer (a handover, a reload): when the actor it follows stops before the seal is reported, it follows wherever the
+   * writer is now, and never takes the writer from another activation.
    */
   const observe = (sealId: SealId) =>
-    office.observe(sealId).pipe(
-      Stream.map((snapshot) => snapshot.context.seal),
-      Stream.filter(Predicate.isNotUndefined),
+    Stream.unwrap(
+      Ref.make(true).pipe(
+        Effect.map((free) => Stream.forever(stretch(sealId, free)))
+      )
+    ).pipe(
       Stream.mapEffect((seal) =>
         budget(seal.window).pipe(
           Effect.map(({ phase }) => ObservedSchema.make({ phase, seal }))
@@ -567,29 +699,118 @@ const make = Effect.gen(function* make() {
 
   // ---------- launches in flight ----------
 
-  /** Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. */
-  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    Ref.update(launches, HashMap.set(call, { parent, seal }));
+  /** Brings a review's actor up without a command. */
+  const adopt = (sealId: SealId) =>
+    office
+      .observe(sealId)
+      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
 
-  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
+  /**
+   * Sends `event` straight to the review's actor, bringing it up here if it does not run here (taking it over from
+   * another activation if it must), never behind a command: launches are heard in every state. The snapshot after it,
+   * or none if the review cannot be reached.
+   */
+  const toReview = (
+    sealId: SealId,
+    event: EventFromLogic<typeof reviewMachine>
+  ) =>
+    Effect.gen(function* reach() {
+      if (running(sealId) === undefined) {
+        yield* adopt(sealId).pipe(Effect.ignore);
+      }
+
+      const actor = running(sealId);
+
+      return actor
+        ? yield* sendAndAwait(actor, event).pipe(Effect.option)
+        : Option.none();
+    });
+
+  /** The snapshots of this activation's running reviews. */
+  const runningSnapshots = Effect.sync(() =>
+    [...live.values()].flatMap((actor) => {
+      const now = actor.getSnapshot();
+
+      return isRunning(now) ? [now] : [];
+    })
+  );
+
+  /** Records on the review that the Liaison of `parent` made subagent call `call` for it, open until `takeOrigin(call)`. */
+  const launch = (call: CallId, seal: SealId, parent: SessionId) =>
+    Effect.sync(() => {
+      routes.set(call, seal);
+    }).pipe(
+      Effect.andThen(toReview(seal, { call, parent, type: "LAUNCH" })),
+      Effect.asVoid
+    );
+
+  /** The seals running here with subagent calls `parent` made still open, reported seals included. */
   const launchesBy = (parent: SessionId) =>
-    Ref.get(launches).pipe(
+    runningSnapshots.pipe(
       Effect.map(
-        (m) =>
+        (reviews) =>
           new Set(
-            [...HashMap.values(m)].flatMap((l) =>
-              l.parent === parent ? [l.seal] : []
+            reviews.flatMap((snapshot) =>
+              snapshot.context.launches.some((l) => l.parent === parent)
+                ? [snapshot.context.id]
+                : []
             )
           )
       )
     );
 
-  /** Removes `call`'s origin and returns the seal it was launched for, in one step; none if it was taken or never made. */
-  const takeOrigin = (call: CallId) =>
-    Ref.modify(launches, (m) => [
-      Option.getOrUndefined(HashMap.get(m, call))?.seal,
-      HashMap.remove(m, call),
-    ]);
+  /** Whether the review, running here, still has subagent calls open: a reported one lingers while it does. */
+  const lingering = (sealId: SealId) =>
+    Effect.sync(() => {
+      const actor = running(sealId);
+
+      return (
+        actor !== undefined && actor.getSnapshot().context.launches.length > 0
+      );
+    });
+
+  /**
+   * Removes `call`'s origin from the review it was launched for and returns that seal, in one step of its actor: two
+   * takes of one call get it once. The review is found by this activation's route, then among the reviews running
+   * here, then (the launch was heard by another activation, or before a reload) as `parent`'s stored review that still
+   * records the call launching, whose actor comes up with its origin. None if it was taken, never made, or its review
+   * cannot be reached.
+   */
+  const takeOrigin = (call: CallId, parent: SessionId) =>
+    Effect.gen(function* take() {
+      const reviews = yield* runningSnapshots;
+
+      const launchedFor = (seal: Seal) =>
+        seal.ownerSession === parent &&
+        seal.children.some((run) => run.call === call && isLaunching(run));
+
+      const sealId =
+        routes.get(call) ??
+        reviews.find((snapshot) =>
+          snapshot.context.launches.some((l) => l.call === call)
+        )?.context.id ??
+        (yield* store.list()).find(launchedFor)?.id;
+
+      routes.delete(call);
+
+      if (sealId === undefined) {
+        return;
+      }
+
+      const requestId = nextRequest("origin");
+
+      const after = yield* toReview(sealId, {
+        call,
+        requestId,
+        type: "TAKE_ORIGIN",
+      });
+
+      return Option.exists(after, (snapshot) =>
+        snapshot.context.taken.includes(requestId)
+      )
+        ? sealId
+        : undefined;
+    });
 
   // ---------- the settings line ----------
 
@@ -675,11 +896,19 @@ const make = Effect.gen(function* make() {
       });
     });
 
-  /** ActiveSeal's `claimed`: a command of this instance is at the seal's actor now, or a session is bound to it. */
+  /**
+   * ActiveSeal's `claimed`: the review has a live writer in this process (any activation holds its claim, or its actor
+   * runs here), or a session of this activation is bound to it.
+   */
   const claimed = (sealId: SealId) =>
-    Effect.all([Ref.get(writing), base.boundSeals]).pipe(
+    Effect.all([
+      claims.holderOf(reviewClaim(sealId)),
+      office.peek(sealId),
+      base.boundSeals,
+    ]).pipe(
       Effect.map(
-        ([door, bound]) => HashMap.has(door, sealId) || bound.has(sealId)
+        ([holder, local, bound]) =>
+          holder !== undefined || Option.isSome(local) || bound.has(sealId)
       )
     );
 
@@ -690,11 +919,24 @@ const make = Effect.gen(function* make() {
     boundSeals: base.boundSeals,
     boundTo: base.boundTo,
     /**
-     * Ends every session's work on a reported seal: running children stop, and its bindings and record go. It never
-     * waits for the review's actor, so the actor's own filing may call it.
+     * Ends every session's work on a reported seal: running children stop, its bindings go, and its owner's Binding is
+     * told to remove the owner's marker if it still names the seal (the Binding serializes every write of a session's
+     * marker, so an old review's close never erases a newer review's marker). It never waits for the review's actor
+     * or for that Binding, so the actor's own epilogue may call it, even while the Binding is retiring this review.
+     * Before the session bindings are registered (a bureau built without them) the marker is compared and removed
+     * here.
      */
     close: Effect.fn("Sessions.close")(function* close(seal: Seal) {
       yield* base.release(seal);
+
+      const owner = seal.ownerSession;
+
+      if (owner) {
+        yield* Option.match(yield* Ref.get(clearer), {
+          onNone: () => base.removeMarkerIf(owner, seal.id),
+          onSome: (clear) => clear(owner, seal.id),
+        });
+      }
     }),
     directory: base.directory,
     info: base.info,
@@ -706,36 +948,47 @@ const make = Effect.gen(function* make() {
     notify: base.notify,
     observe,
     read,
-    record: base.record,
     recordedSeal: base.recordedSeal,
-    sealFor: base.sealFor,
+    sealFor,
     takeOrigin,
-    takeOver: base.takeOver,
   });
 
   yield* Deferred.succeed(ready, sessions);
+
+  /** Whether a review is this Location's: bound to one of its sessions, sealed here, or of its repository. */
+  const isHome = Effect.gen(function* isHome() {
+    const bound = yield* base.boundSeals;
+    const repo = yield* myRepo;
+
+    return (seal: Seal) =>
+      bound.has(seal.id) ||
+      seal.host === host.location.directory ||
+      (repo !== undefined && seal.repo === repo);
+  });
 
   /**
    * This Location's open reviews: a review bound to one of its sessions, one sealed here (after a reload no session is
    * bound yet, wherever its repository is), and any review of its repository. Other Locations' records are read quietly.
    */
-  const home = Effect.gen(function* home() {
-    const bound = yield* base.boundSeals;
-    const repo = yield* myRepo;
+  const home = isHome.pipe(Effect.flatMap(store.openSeals));
 
-    return yield* store.openSeals(
-      (seal) =>
-        bound.has(seal.id) ||
-        seal.host === host.location.directory ||
-        (repo !== undefined && seal.repo === repo)
+  /** This Location's reported reviews whose filing's epilogue is still owed: a stop came between the two. */
+  const owed = Effect.gen(function* owed() {
+    const mine = yield* isHome;
+
+    const seals = yield* Effect.forEach(
+      yield* store.owedEpilogues,
+      store.find,
+      {
+        concurrency: IO_CONCURRENCY,
+      }
+    );
+
+    return seals.filter(
+      (seal): seal is Seal =>
+        seal !== undefined && seal.reportedAt !== undefined && mine(seal)
     );
   });
-
-  /** Brings a review's actor up without a command. */
-  const adopt = (sealId: SealId) =>
-    office
-      .observe(sealId)
-      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
 
   /** Marks a gap in the review's events: it settles its runs from the host's record once it is idle. */
   const reconcile = (sealId: SealId) =>
@@ -771,8 +1024,12 @@ const make = Effect.gen(function* make() {
           )
         );
       }),
-    /** The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on. */
-    boot: home.pipe(
+    /**
+     * The Station's boot: every home open review's actor comes up, keeping its own clock and watch from now on, and
+     * every home reported review whose filing's epilogue a stop cut short comes up to finish it.
+     */
+    boot: Effect.all([home, owed]).pipe(
+      Effect.map(([open, reported]) => [...open, ...reported]),
       Effect.flatMap((seals) =>
         Effect.forEach(
           seals,
@@ -784,10 +1041,6 @@ const make = Effect.gen(function* make() {
       Effect.withSpan("Review.boot")
     ),
     capture,
-    /**
-     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
-     * open review settles its runs from the host's records.
-     */
     gap: Effect.gen(function* gap() {
       const reviews = yield* office.keys;
 
@@ -805,6 +1058,21 @@ const make = Effect.gen(function* make() {
         { discard: true }
       );
     }).pipe(Effect.withSpan("Review.gap")),
+    /**
+     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
+     * open review settles its runs from the host's records.
+     */
+    /**
+     * The session markers' raw steps, for the session's Binding alone, which serializes them process-wide: put a review
+     * on the session's marker, remove it if it still names a seal, and move a taken-over review's session binding.
+     * `clearWith` hands the bureau how to tell a session's Binding to remove a marker (`Sessions.close` does).
+     */
+    markers: {
+      clearWith: (clear: ClearMarker) => Ref.set(clearer, Option.some(clear)),
+      moveBinding: base.moveBinding,
+      put: base.putMarker,
+      removeIf: base.removeMarkerIf,
+    },
     reconcile,
     sessions,
     settingsLine,

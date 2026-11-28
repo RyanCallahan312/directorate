@@ -3,7 +3,14 @@
 // nothing and the next command runs; a new review is captured in its actor (a failed or cancelled capture leaves
 // nothing, a written journal stays); and no event is a dead letter.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
@@ -11,6 +18,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Clock,
   ConfigProvider,
   DateTime,
   Deferred,
@@ -24,8 +32,10 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Claims, Host, Mailroom } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
@@ -33,6 +43,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { GRACE_MS } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -43,10 +54,10 @@ const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-review-actor-"));
 after(() => rmSync(stateDir, { force: true, recursive: true }));
 
 /** The host as far as the bureau reaches it here: session records, instruction entries, interrupts, and notices. */
-const makeHost = () =>
+const makeHost = (interrupted: string[] = [], directory = "/review-actor") =>
   // SAFETY: the bureau touches only the session domain below in these tests.
   Object.assign(Object.create(null) as Plugin.Context, {
-    location: { directory: "/review-actor" },
+    location: { directory },
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
         Effect.succeed({
@@ -62,15 +73,18 @@ const makeHost = () =>
           remove: () => Effect.void,
         },
       },
-      interrupt: () => Effect.void,
+      interrupt: ({ sessionID }: { sessionID: string }) =>
+        Effect.sync(() => {
+          interrupted.push(sessionID);
+        }),
       synthetic: () => Effect.void,
     },
   });
 
 /** The bureau over a fake host and this file's own temporary state directory, never the user's. */
-const bureauOver = () =>
+const bureauOver = (interrupted: string[] = [], directory?: string) =>
   bureauLayer.pipe(
-    Layer.provideMerge(Layer.succeed(Host, makeHost())),
+    Layer.provideMerge(Layer.succeed(Host, makeHost(interrupted, directory))),
     Layer.provideMerge(platformLayer),
     Layer.provide(
       ConfigProvider.layer(
@@ -109,6 +123,12 @@ const storeSeal = (minutes: number) =>
 
     return seal;
   });
+
+/** A new review's id, under this file's state directory. */
+const freshId = () =>
+  SealIdSchema.make(
+    `directorate-20260404090000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
 
 /** A write that changes the seal's description. */
 const describe = (sealId: SealId, description: string) =>
@@ -195,6 +215,168 @@ test("the budget clock files an overdue review once, past the deadline and its g
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
+/**
+ * Arms the bureau with a deadline filer that fails or declines on its first call (`first`), then files: the filing stays
+ * owed, so the review's next watch tick files it.
+ */
+const retriedFiling = (first: (seal: Seal) => Effect.Effect<void, string>) =>
+  run(
+    Effect.gen(function* retried() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+      const bureau = yield* ReviewBureau;
+      const store = yield* Records;
+      const sessions = yield* Sessions;
+      const filings = yield* Ref.make(0);
+      const seal = yield* storeSeal(10);
+
+      const isReported = store.load(seal.id).pipe(
+        Effect.map((s) => s.reportedAt !== undefined),
+        Effect.orElseSucceed(() => false)
+      );
+
+      yield* bureau.arm(DateTime.toEpochMillis(T0), (id) =>
+        Ref.getAndUpdate(filings, (n) => n + 1).pipe(
+          Effect.flatMap((n): Effect.Effect<unknown, unknown> =>
+            n ? fileWith(sessions, id) : first(seal)
+          )
+        )
+      );
+      yield* bureau.adopt(seal.id);
+
+      // Past the deadline and its grace period: the first filing fails or declines.
+      yield* TestClock.adjust("12 minutes");
+      assert.ok(
+        yield* eventually(Ref.get(filings).pipe(Effect.map((n) => n === 1))),
+        "the first filing ran"
+      );
+      yield* Effect.promise(() => delay(20));
+      assert.equal(yield* isReported, false, "the first filing left it open");
+
+      // The filing is still owed: the review's next watch tick files it.
+      yield* TestClock.adjust("30 seconds");
+
+      assert.ok(yield* eventually(isReported), "filed on the next tick");
+      assert.equal(yield* Ref.get(filings), 2);
+      yield* noDeadLetters;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+test("a deadline filing that fails once is filed again on the review's next watch tick", () =>
+  retriedFiling(() => Effect.fail("the ledger could not be written")));
+
+test("a deadline filing declined because its clock read a millisecond early is filed again on the next tick", () =>
+  retriedFiling((seal) =>
+    Effect.gen(function* early() {
+      // The unattended filer re-checks the deadline itself; a clock that reads a millisecond early declines.
+      const now = (yield* Clock.currentTimeMillis) - 1;
+
+      assert.ok(now < DateTime.toEpochMillis(seal.deadline) + GRACE_MS);
+    })
+  ));
+
+/** Ages the seal's directory and every file in it `days` days into the past. */
+const age = (dir: string, days: number) => {
+  const then = new Date(Date.now() - days * 86_400_000);
+
+  for (const name of readdirSync(dir)) {
+    utimesSync(path.join(dir, name), then, then);
+  }
+
+  utimesSync(dir, then, then);
+};
+
+test("retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one", () =>
+  runPromise(
+    Effect.gen(function* retention() {
+      // Two activations of one process: each builds its own bureau over the shared Claims table.
+      const here = yield* Layer.build(bureauOver());
+      const there = yield* Layer.build(bureauOver());
+      const store = yield* Records.pipe(Effect.provide(here));
+      const live = yield* storeSeal(60).pipe(Effect.provide(here));
+      const elsewhere = yield* storeSeal(60).pipe(Effect.provide(here));
+      const unclaimed = yield* storeSeal(60).pipe(Effect.provide(here));
+
+      // Each live review's actor comes up with no command and no bound session.
+      yield* ReviewBureau.use((b) => b.adopt(live.id)).pipe(
+        Effect.provide(here)
+      );
+      yield* ReviewBureau.use((b) => b.adopt(elsewhere.id)).pipe(
+        Effect.provide(there)
+      );
+
+      for (const seal of [live, elsewhere, unclaimed]) {
+        age(path.join(store.root, seal.id), 32);
+      }
+
+      yield* store.gc().pipe(Effect.provide(here));
+
+      assert.ok(existsSync(path.join(store.root, live.id)), "held here");
+      assert.ok(
+        existsSync(path.join(store.root, elsewhere.id)),
+        "held by another activation"
+      );
+      assert.equal(
+        existsSync(path.join(store.root, unclaimed.id)),
+        false,
+        "no live writer: removed"
+      );
+    }).pipe(Effect.scoped)
+  ));
+
+test("boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes", () => {
+  const interrupted: string[] = [];
+  const child = SessionIdSchema.make("ses_epilogue-child");
+
+  return runPromise(
+    Effect.gen(function* owed() {
+      const store = yield* Records;
+      const bureau = yield* ReviewBureau;
+      const id = freshId();
+
+      const open = bareSeal({
+        budgetMinutes: 60,
+        children: [
+          new Dispatch({
+            agent: "directorate_auditor",
+            call: CallIdSchema.make("call-epilogue"),
+            prompt: "question: q",
+            session: child,
+            startedAt: T0,
+            status: "running",
+          }),
+        ],
+        createdAt: T0,
+        deadline: DateTime.add(T0, { minutes: 60 }),
+        // Sealed where this activation runs (a directory outside any repository).
+        host: stateDir,
+        id,
+        ownerSession: SessionIdSchema.make("ses_epilogue-lead"),
+      });
+
+      // As a stop right after the filing was published leaves it: reported, its epilogue not run.
+      yield* store.create(id, store.saveBoth(open, emptyLedger));
+      yield* store.publish(
+        Seal.make({ ...open, reportedAt: DateTime.add(T0, { minutes: 5 }) }),
+        "# Directive"
+      );
+
+      yield* bureau.boot;
+
+      assert.ok(
+        yield* eventually(
+          Effect.sync(
+            () =>
+              interrupted.includes(child) &&
+              !existsSync(path.join(store.root, id, "epilogue.owed"))
+          )
+        ),
+        "the epilogue ran: the child stopped, and the note went"
+      );
+      yield* noDeadLetters;
+    }).pipe(Effect.provide(bureauOver(interrupted, stateDir)), Effect.scoped)
+  );
+});
+
 test("a recovery-wake write runs to its end when the actor's scope closes under it; the next activation reads it", () =>
   runPromise(
     Effect.gen(function* wake() {
@@ -265,12 +447,6 @@ test("a write cancelled before its commit commits nothing, and the review's next
       yield* noDeadLetters;
     })
   ));
-
-/** A new review's id, under this file's state directory. */
-const freshId = () =>
-  SealIdSchema.make(
-    `directorate-20260404090000-${(unique += 1).toString(16).padStart(6, "0")}`
-  );
 
 /** A new review's first seal: open, its budget running `minutes` from T0. */
 const firstSeal = (id: SealId, minutes = 60) =>

@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Binding: custody changes and replacement
     %% See: The Binding actor takes a review on for one session, one change at a time: started fresh, re-checked, resumed, taken over, or restarted by abandoning. A replacement opens the new review before it retires the old one, and a crash between the two records is repaired from a pending-binding intent.
-    %% Owns: Binding's context holds the start request, the plan it validated, and the review it opened; every `changing` state is busy. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link) only while a change touches two reviews. The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
-    %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen.
+    %% Owns: Binding's context holds the start request, the plan it validated, the review it opened, and the marker clears asked of it; every `changing` state and `clearing` is busy. It is the only writer of its session's `directorate-seal` marker. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link) only while a change touches two reviews. The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
+    %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen. A cancel of the START being served trips its latch: steps stop before the new review commits, never inside its commit, and a committed change finishes.
     %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
-    %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L304-L354 workflow/review/binding.ts#L436-L885 workflow/review/binding.ts#L924-L1105 workflow/review/tools.ts#L34-L122
-    %% Tests: binding.test.ts#L67-L178 plugin.test.ts#L5170-L5297
+    %% Source: workflow/review/binding.ts#L1-L6 workflow/review/binding.ts#L307-L356 workflow/review/binding.ts#L498-L1069 workflow/review/binding.ts#L1071-L1374 workflow/review/tools.ts#L34-L122
+    %% Tests: binding.test.ts#L84-L285 binding-markers.test.ts#L185-L300 plugin.test.ts#L5170-L5297
     state "changing.validate" as validate
     state "changing.reserve" as reserve
     state "changing.openOrTake" as openOrTake
@@ -20,16 +20,21 @@ stateDiagram-v2
     idle --> validate: START
     conflict --> validate: START
     validate --> reserve: request valid, abandon rules pass
-    validate --> idle: refused / caller hears why, review untouched
+    validate --> idle: refused, or its caller cancelled / caller hears why, review untouched
     reserve --> openOrTake: id reserved, intent written first for a replacement or takeover
-    reserve --> idle: intent write failed
+    reserve --> idle: intent write failed, or its caller cancelled / the intent goes
     openOrTake --> retirePrior: new review captured and committed by its own Review actor (`bureau.capture`), or takeover committed through the door
-    openOrTake --> idle: nothing committed / clear the intent
+    openOrTake --> retirePrior: failed after (or uncertain about) its commit, and the store shows it committed / go on, shorter summary
+    openOrTake --> idle: the store shows nothing committed (failed, or cancelled before the capture's commit) / clear the intent
     retirePrior --> mark: prior filed as abandoned, already reported, or no longer this session's
     retirePrior --> idle: filing failed / intent kept for the next Binding
-    mark --> link: bind the session and move the marker
+    mark --> link: bind the session and put its marker (a takeover tells the previous owner's Binding CLEAR_MARKER_IF)
     link --> finish: hand a re-check or a ship's kickoff seal to the ship loop
     finish --> idle: clear the intent / caller hears the summary
-    idle --> released: after 30 s
+    idle --> clearing: CLEAR_MARKER_IF waiting (heard in every state, kept in context)
+    conflict --> clearing: CLEAR_MARKER_IF waiting
+    clearing --> idle: the session's marker removed where it still names each seal asked
+    clearing --> released: handing over (YIELD) / the waiting clears done first
+    idle --> released: after 30 s, or YIELD
     conflict --> released: after 30 s
     released --> [*]

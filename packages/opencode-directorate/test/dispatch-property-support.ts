@@ -29,11 +29,12 @@ import {
   subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
 import { platformLayer } from "../src/index.ts";
+import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import type { Sessions } from "../src/seal/seal.ts";
+import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -422,14 +423,11 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     provide: <A, E>(effect: Effect.Effect<A, E, Records | Sessions | Host>) =>
       effect.pipe(Effect.provide(services)),
     /** Records the review on the Liaison's session, as sealing does. */
-    record: (
-      session: Parameters<Sessions["Service"]["record"]>[0],
-      seal: SealId
-    ) =>
+    record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const sessions = yield* Sessions;
+        const bureau = yield* ReviewBureau;
         const store = yield* Records;
-        yield* sessions.record(session, yield* store.load(seal));
+        yield* bureau.markers.put(session, yield* store.load(seal));
       }).pipe(Effect.provide(services)),
     /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>

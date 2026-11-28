@@ -34,7 +34,7 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
-import { createSeal } from "./fixtures.ts";
+import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -96,14 +96,21 @@ test("a launch's origin can be taken only once and disappears from the parent lo
   runPromise(
     Effect.gen(function* takeOriginOnce() {
       const launches = yield* Sessions;
+      const store = yield* Records;
       const call = CallIdSchema.make("call");
       const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
+
+      // An origin is the review's own: the seal is stored.
+      yield* store.create(
+        seal,
+        store.saveBoth(bareSeal({ id: seal, ownerSession: LEAD }), emptyLedger)
+      );
 
       yield* launches.launch(call, seal, LEAD);
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set([seal]));
 
       const taken = yield* Effect.all(
-        [launches.takeOrigin(call), launches.takeOrigin(call)],
+        [launches.takeOrigin(call, LEAD), launches.takeOrigin(call, LEAD)],
         { concurrency: "unbounded" }
       );
 

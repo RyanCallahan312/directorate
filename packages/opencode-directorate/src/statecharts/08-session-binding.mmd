@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Session-to-seal routing
     %% See: Routing hints tell a session which seal to load; the persisted seal still decides whether that session belongs to it.
-    %% Owns: Sessions keeps an in-memory binding per activation. The Binding actor writes bindings and markers (`mark`); the Review actor's epilogue removes them, and only a marker that still names its seal. Claims holds each child's parent from `session.created`. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
+    %% Owns: Sessions keeps an in-memory binding per activation. The Binding actor writes bindings and is the only writer of its session's marker (`mark`, and `clearing` for a `CLEAR_MARKER_IF` that the Review actor's epilogue or another session's takeover tells it), removing only a marker that still names its seal; the epilogue releases the bindings. Claims holds each child's parent from `session.created` and each session's seal as its Binding last marked it; `active` tries those hints before the host's markers, and the persisted seal still decides. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
     %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
     %% Question: Bindings are per activation; after a handover the new holder's activation starts with none and resolves from markers. Can two activations route one session to different seals meanwhile?
-    %% Source: seal/sessions.ts#L78-L221 seal/sessions.ts#L314-L369 workflow/review/binding.ts#L714-L738 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
-    %% Tests: binding.test.ts#L138-L150 plugin.test.ts#L5742-L5807 review.test.ts#L3886-L3968
+    %% Source: seal/sessions.ts#L78-L224 seal/sessions.ts#L324-L337 workflow/review/binding.ts#L847-L883 workflow/review/binding.ts#L889-L922 workflow/review/bureau.ts#L929-L940 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
+    %% Tests: binding-markers.test.ts#L185-L300 binding.test.ts#L245-L256 plugin.test.ts#L5742-L5807 review.test.ts#L3886-L3969
     state "No cached seal" as Uncached
     state "Cached seal" as Cached
     state "Check cache and own marker" as Check

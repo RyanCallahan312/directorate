@@ -96,7 +96,7 @@ import {
 } from "../src/seal/views.ts";
 import { refreshSeal } from "../src/workflow/review/lifecycle.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { budget, Window } from "../src/workflow/review/window.ts";
 import {
   bareSeal,
@@ -3944,16 +3944,17 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const [kept, cleared] = await run(
     Effect.gen(function* closeRace() {
       const sessions = yield* Sessions;
-      yield* sessions.record(LEAD, reported);
+      const { markers } = yield* ReviewBureau;
+      yield* markers.put(LEAD, reported);
       const closing = yield* Effect.forkChild(sessions.close(reported));
       yield* Deferred.await(stopping);
-      yield* sessions.record(LEAD, next);
+      yield* markers.put(LEAD, next);
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(closing);
       const afterRace = yield* recordedBy(LEAD);
 
       // Without a newer review, closing clears the record it names.
-      yield* sessions.record(LEAD, reported);
+      yield* markers.put(LEAD, reported);
       yield* sessions.close(reported);
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
