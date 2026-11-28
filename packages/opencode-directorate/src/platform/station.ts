@@ -147,15 +147,29 @@ export type HostEvent = Stream.Success<
   ReturnType<Plugin.Context["event"]["subscribe"]>
 >;
 
+/** A share of one host event: the ship loop's (`hear`), or the review's (`apply`). */
+export const ShareSchema = Schema.Literals(["ship", "review"]);
+
+export type Share = typeof ShareSchema.Type;
+
+/** Whether a share is the ship loop's. */
+export const isShipShare = Schema.is(ShareSchema.pick(["ship"]));
+
+/** How a share is named in the log. */
+const SHARE_NAMES = Schema.Record(ShareSchema, Schema.String).make({
+  review: "review",
+  ship: "ship loop",
+});
+
 /**
  * What Station does through the slices above it. `acquire` takes the lease in the scope it runs in (Station closes that
  * scope once the grant is lost), `lost` completes once the grant no longer holds, `holder` names the live holder in
  * another process, if any, `boot` adopts this Location's live work and cleans up old seals (a failure is retried),
  * `gap` reconciles that work from the host's records each time the event stream (re)starts and may have missed events
  * (`resubscribed` is false the first time), `subscribe` opens the host's event stream, `hear` is the ship loop's share
- * of one event and `apply` the review's, heard in that order, each of which fails if it could not do its part, and
- * `missed` marks the aggregates an event touches to reconcile from the host's record, after a share failed or ran past
- * its deadline.
+ * of one event and `apply` the review's, heard in that order. A share is done once what the event carries is committed
+ * or durably on its way to its aggregate, and fails otherwise; `missed` then marks exactly the aggregates that share
+ * touches to reconcile from the host's record, as it does after a share ran past its deadline.
  */
 export const stationDuties = (
   acquire: Effect.Effect<Leased | Refused, unknown, Scope.Scope>,
@@ -166,7 +180,7 @@ export const stationDuties = (
   hear: (event: HostEvent) => Effect.Effect<void, unknown>,
   apply: (event: HostEvent) => Effect.Effect<void, unknown>,
   holder: Effect.Effect<Option.Option<Refused>, unknown>,
-  missed: (event: HostEvent) => Effect.Effect<void>
+  missed: (share: Share, event: HostEvent) => Effect.Effect<void>
 ) => ({ acquire, apply, boot, gap, hear, holder, lost, missed, subscribe });
 
 /** Station's port: the composition root provides it from the slices. */
@@ -343,16 +357,16 @@ const deskOf = (
 
   let last = Option.none<Deferred.Deferred<true>>();
 
-  /** Marks the aggregates `event` touches to reconcile, without holding the tap. */
-  const missed = (event: HostEvent) =>
-    StationDuties.use((duties) => duties.missed(event)).pipe(
+  /** Marks the aggregates `share` of `event` touches to reconcile, without holding the tap. */
+  const missed = (share: Share, event: HostEvent) =>
+    StationDuties.use((duties) => duties.missed(share, event)).pipe(
       Effect.forkIn(station),
       Effect.asVoid
     );
 
   /** One share of `event`, bounded: a failure or an overrun marks what it touched to reconcile. */
-  const share = (
-    name: string,
+  const shared = (
+    share: Share,
     event: HostEvent,
     effect: Effect.Effect<void, unknown>
   ) =>
@@ -362,12 +376,12 @@ const deskOf = (
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>
           Effect.logWarning(
-            `[directorate] the ${name}'s share of a ${Option.match(
+            `[directorate] the ${SHARE_NAMES[share]}'s share of a ${Option.match(
               decodeType(event),
               { onNone: () => "session", onSome: ({ type }) => type }
             )} event failed or ran past ${Duration.format(SHARE_DEADLINE)}; it reconciles from the host's record`,
             cause
-          ).pipe(Effect.andThen(missed(event)))
+          ).pipe(Effect.andThen(missed(share, event)))
       )
     );
 
@@ -440,8 +454,8 @@ const deskOf = (
           return false;
         }
 
-        yield* share("ship loop", event, duties.hear(event));
-        yield* share("review", event, duties.apply(event));
+        yield* shared("ship", event, duties.hear(event));
+        yield* shared("review", event, duties.apply(event));
 
         const deleted = decodeDeleted(event);
 

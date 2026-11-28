@@ -1,10 +1,21 @@
 // Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
 // session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import { Cause, DateTime, Effect, Fiber, Match, Option, Schema } from "effect";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import type { Stream } from "effect";
 
-import { recover } from "../../platform/error.ts";
+import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
@@ -23,6 +34,7 @@ import {
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
+import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
@@ -72,6 +84,74 @@ export const answered = <A, E>(write: Fiber.Fiber<A, E>) =>
     Effect.timeoutOption(HOOK_DEADLINE),
     Effect.orElseSucceed(() => Option.none<A>())
   );
+
+/** Who answers for a tap write's failure: the tap, while it still waits, or the write itself once the tap moved on. */
+const AnswerableSchema = Schema.Literals(["tap", "write"]);
+
+/** A tap write to review `seal` failed while the tap waited: the share fails, and the review reconciles. */
+export class TapWriteFailed extends Schema.TaggedError<
+  TapWriteFailed,
+  { readonly brand: unique symbol }
+>()("TapWriteFailed", { message: Schema.String, seal: SealIdSchema }) {}
+
+/**
+ * The tap's write to review `sealId`, started now on its own fiber, and the tap's wait for it: at most HOOK_DEADLINE.
+ * A write that fails while the tap waits fails the tap's share (the Station then marks the review to reconcile from the
+ * host's record); one still queued at the deadline (behind a long refresh or filing) keeps its place, is never
+ * withdrawn, and is durably on its way: if it fails later, it marks the review due to reconcile itself, logged as
+ * `label`. Whichever comes first, the failure or the deadline, decides who answers for it, so it is answered once.
+ */
+export const tapWrite = <A, E, R>(
+  sessions: typeof Sessions.Service,
+  sealId: SealId,
+  label: string,
+  write: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* tapped() {
+    const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
+
+    const writing = yield* write.pipe(
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Deferred.succeed(answers, "write").pipe(
+              Effect.flatMap((tapWaits) =>
+                tapWaits
+                  ? Effect.void
+                  : Effect.logWarning(
+                      `[directorate] ${label}: ${Cause.pretty(cause)}`
+                    ).pipe(Effect.andThen(sessions.reconcile(sealId)))
+              )
+            )
+      ),
+      Effect.forkDetach
+    );
+
+    const ended = yield* Fiber.await(writing).pipe(
+      Effect.timeoutOption(HOOK_DEADLINE)
+    );
+
+    // The deadline came first: the write is on its way, and a failure later is its own to answer for.
+    if (Option.isNone(ended) && (yield* Deferred.succeed(answers, "tap"))) {
+      return;
+    }
+
+    // The deadline came first, but the write failed in the same moment: its failure is still the tap's.
+    const exit = Option.isSome(ended)
+      ? ended.value
+      : yield* Fiber.await(writing);
+
+    if (Exit.isSuccess(exit)) {
+      return exit.value;
+    }
+
+    return yield* Cause.hasInterruptsOnly(exit.cause)
+      ? Effect.failCause(exit.cause)
+      : new TapWriteFailed({
+          message: `${label}: ${Cause.pretty(exit.cause)}`,
+          seal: sealId,
+        });
+  });
 
 /** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
@@ -220,28 +300,26 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   }
 
   // Linked once the seal saved the claim, or if it already held the child; the tap waits at most HOOK_DEADLINE.
-  yield* answered(
-    yield* hookWrite(
-      sessions,
-      seal.id,
-      `could not link ${agent} ${sessionID} to ${seal.id}`,
-      sessions
-        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
-          const next = claimed(s, sessionID, agent, title);
+  yield* tapWrite(
+    sessions,
+    seal.id,
+    `could not link ${agent} ${sessionID} to ${seal.id}`,
+    sessions
+      .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
+        const next = claimed(s, sessionID, agent, title);
 
-          return Effect.succeed({
-            out:
-              next !== undefined ||
-              s.children.some((c) => c.session === sessionID),
-            seal: next,
-          });
-        })
-        .pipe(
-          Effect.tap((linked) =>
-            linked ? sessions.bind(sessionID, seal.id) : Effect.void
-          )
+        return Effect.succeed({
+          out:
+            next !== undefined ||
+            s.children.some((c) => c.session === sessionID),
+          seal: next,
+        });
+      })
+      .pipe(
+        Effect.tap((linked) =>
+          linked ? sessions.bind(sessionID, seal.id) : Effect.void
         )
-    )
+      )
   );
 });
 
@@ -260,14 +338,12 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   }
 
   // The tap waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
-  yield* answered(
-    yield* hookWrite(
-      sessions,
-      id,
-      `could not update ${sessionID} in ${id}`,
-      sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
-        Effect.succeed({ out: undefined, seal: change(seal) })
-      )
+  yield* tapWrite(
+    sessions,
+    id,
+    `could not update ${sessionID} in ${id}`,
+    sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+      Effect.succeed({ out: undefined, seal: change(seal) })
     )
   );
 });
@@ -357,9 +433,52 @@ const forRuns = Match.type<SessionEvent>().pipe(
 );
 
 /**
- * The review's share of one session event: it completes once what the event changed in the review is committed, and
- * never fails (a failure is logged). Apply events one at a time, in the host's order: a child's session.created must be
- * applied before its terminal events.
+ * The review's share of one session event: done once what the event changed in the review is committed, or durably on
+ * its way (its write queued on the review, which reconciles if the write fails later). It fails when it is neither:
+ * the review could not be found or reached, or its write failed while the tap waited; the Station then marks the
+ * review to reconcile from the host's record (`sealsTouched`). Apply events one at a time, in the host's order: a
+ * child's session.created must be applied before its terminal events.
  */
-export const applySessionEvent = (event: SessionEvent) =>
-  forRuns(event).pipe(recover("session event failed"));
+export const applySessionEvent = (event: SessionEvent) => forRuns(event);
+
+/** The sessions a host event names: its own, and a new child's parent. */
+const decodeNamed = Schema.decodeUnknownOption(
+  Schema.Struct({
+    data: Schema.Struct({
+      parentID: Schema.optional(SessionIdSchema),
+      sessionID: SessionIdSchema,
+    }),
+  })
+);
+
+/**
+ * The reviews a host event's share may have touched: the review each session it names is bound to, or works on, each
+ * once. What the Station marks to reconcile when that share failed.
+ */
+export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
+  function* sealsTouched(event: HostEvent) {
+    const sessions = yield* Sessions;
+
+    const named = Option.match(decodeNamed(event), {
+      onNone: () => [],
+      onSome: ({ data }) =>
+        data.parentID === undefined
+          ? [data.sessionID]
+          : [data.sessionID, data.parentID],
+    });
+
+    const seals = yield* Effect.forEach(
+      named,
+      (sessionID) =>
+        Effect.gen(function* touched() {
+          return (
+            (yield* sessions.boundTo(sessionID)) ??
+            (yield* sessions.active(sessionID))?.id
+          );
+        }),
+      { concurrency: "unbounded" }
+    );
+
+    return [...new Set(seals.filter(Predicate.isNotUndefined))];
+  }
+);
