@@ -29,6 +29,7 @@ import {
   Schema,
   Scope,
   Stream,
+  Tracer,
 } from "effect";
 import type { Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
@@ -197,51 +198,45 @@ const fileShipFinding = async (h: Awaited<ReturnType<typeof harness>>) => {
 
 /**
  * Virtual time from now for budget tests: `load` starts a plugin instance on it, `adjust` moves it on, `now` reads it,
- * and `sleptIn` tells whether anything slept in a span of that name.
+ * and `entered` tells whether anything entered a span of that name.
  */
 const onVirtualTime = (
   body: (clock: {
     adjust: (duration: Duration.Input) => Promise<void>;
     load: (dir: string, ids?: string) => Promise<Harness>;
     now: () => Promise<number>;
-    sleptIn: (span: string) => boolean;
+    entered: (span: string) => boolean;
   }) => Promise<void>
 ) =>
   runPromise(
     Effect.gen(function* virtualTime() {
       yield* TestClock.setTime(Date.now());
-      const clock = yield* Clock.Clock;
       const context = yield* Effect.context<never>();
+      const tracer = yield* Effect.tracer;
       const spans = new Set<string>();
 
-      // The plugin captures its clock when it loads, so the watch goes on every instance's runner.
-      const watched: Clock.Clock = {
-        currentTimeMillis: clock.currentTimeMillis,
-        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-        currentTimeNanos: clock.currentTimeNanos,
-        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-        monotonicTimeNanos: clock.monotonicTimeNanos,
-        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-        sleep: (duration) =>
-          Effect.currentSpan.pipe(
-            Effect.tap((span) => Effect.sync(() => spans.add(span.name))),
-            Effect.ignore,
-            Effect.andThen(clock.sleep(duration))
-          ),
-      };
+      // The plugin captures its services when it loads, so the watch goes on every instance's runner.
+      const watched = Tracer.make({
+        context: tracer.context,
+        span(options) {
+          spans.add(options.name);
+
+          return tracer.span(options);
+        },
+      });
 
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
         Effect.runPromiseWith(context)(
-          Effect.provideService(effect, Clock.Clock, watched)
+          Effect.provideService(effect, Tracer.Tracer, watched)
         );
 
       yield* Effect.promise(() =>
         body({
           adjust: (duration) =>
             Effect.runPromiseWith(context)(TestClock.adjust(duration)),
+          entered: (span) => spans.has(span),
           load: (dir, ids) => harness(dir, ids, run),
           now: () => run(Clock.currentTimeMillis),
-          sleptIn: (span) => spans.has(span),
         })
       );
     }).pipe(Effect.provide(TestClock.layer()))
@@ -1661,6 +1656,37 @@ test("/directorate-ship ignores successor idle after failure and requires cancel
 });
 
 type Harness = Awaited<ReturnType<typeof harness>>;
+
+/**
+ * Runs a directorate_wait call and tells when it follows the review: it has read who is running and only a committed
+ * change, or a phase move, ends it from there.
+ */
+const following = (signal: AbortSignal) => {
+  const started = Deferred.makeUnsafe<true>();
+  const tracer = Effect.runSync(Effect.tracer);
+
+  return {
+    run: <A, E>(effect: Effect.Effect<A, E>) =>
+      runPromise(
+        Effect.provideService(
+          effect,
+          Tracer.Tracer,
+          Tracer.make({
+            context: tracer.context,
+            span(options) {
+              if (options.name === "directorate_wait.follow") {
+                Deferred.doneUnsafe(started, Exit.succeed(true));
+              }
+
+              return tracer.span(options);
+            },
+          })
+        ),
+        { signal }
+      ),
+    started: runPromise(Deferred.await(started), { signal }),
+  };
+};
 
 /**
  * Virtual time for recovery tests. `load` starts a plugin instance on it, closing the one before as a reload does;
@@ -4233,50 +4259,28 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
     /Only the session that sealed/u
   );
   let returned = false;
-  const polling = Deferred.makeUnsafe<true>();
-  const release = Deferred.makeUnsafe<true>();
-  const clock = Effect.runSync(Clock.Clock);
+  const follow = following(t.signal);
 
   const waiting = call(
     "directorate_wait",
     { seal },
     undefined,
     undefined,
-    (effect) =>
-      runPromise(
-        Effect.provideService(effect, Clock.Clock, {
-          ...clock,
-          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-          sleep: (duration) =>
-            Effect.gen(function* sleep() {
-              const span = yield* Effect.orDie(Effect.currentSpan);
-
-              // The poll sleeps in the tool span, not the nested lock retry span.
-              yield* span.name === "directorate_wait" &&
-              (yield* Deferred.succeed(polling, true))
-                ? Deferred.await(release)
-                : clock.sleep(duration);
-            }),
-        }),
-        { signal: t.signal }
-      )
+    follow.run
   ).then((result) => {
     returned = true;
 
     return result.content;
   });
 
-  // The first poll saw nothing finished and is sleeping before the next one.
+  // The wait saw nothing finished and follows the review for what changes next.
   await Promise.race([
-    runPromise(Deferred.await(polling), { signal: t.signal }),
+    follow.started,
     waiting.then((content) => assert.fail(content)),
   ]);
   assert.equal(returned, false, "nothing finished: still waiting");
   await call("directorate_ledger_add", add(seal), "directorate_auditor", "a");
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
-  await runPromise(Deferred.succeed(release, true));
   const out = await waiting;
   assert.match(
     out,
@@ -4431,40 +4435,19 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   });
   assert.equal(runs()[0]?.[2], "completed");
 
-  const polling = Deferred.makeUnsafe<true>();
-  const release = Deferred.makeUnsafe<true>();
-  const clock = Effect.runSync(Clock.Clock);
+  const follow = following(t.signal);
 
   const waiting = call(
     "directorate_wait",
     { seal },
     undefined,
     undefined,
-    (effect) =>
-      runPromise(
-        Effect.provideService(effect, Clock.Clock, {
-          ...clock,
-          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-          sleep: (duration) =>
-            Effect.gen(function* sleep() {
-              const span = yield* Effect.orDie(Effect.currentSpan);
-
-              // The poll sleeps in the tool span, not the nested lock retry span.
-              yield* span.name === "directorate_wait" &&
-              (yield* Deferred.succeed(polling, true))
-                ? Deferred.await(release)
-                : clock.sleep(duration);
-            }),
-        }),
-        { signal: t.signal }
-      )
+    follow.run
   );
 
   // Let wait capture the running follow-up before sending its completion.
   await Promise.race([
-    runPromise(Deferred.await(polling), { signal: t.signal }),
+    follow.started,
     waiting.then(({ content }) => assert.fail(content)),
   ]);
   await call(
@@ -4483,7 +4466,6 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     data: { sessionID: S("b") },
     type: "session.execution.succeeded",
   });
-  await runPromise(Deferred.succeed(release, true));
   const contentResult36 = await waiting;
   const out = contentResult36.content;
   assert.equal(out.match(/^- /gmu)?.length, 1, out);
@@ -4565,7 +4547,7 @@ test("a queued terminal event from a background run cannot finish an undelivered
 });
 
 test("directorate_wait: a budget that locks while it waits says to report, not to wait again", () =>
-  onVirtualTime(async ({ adjust, load, sleptIn }) => {
+  onVirtualTime(async ({ adjust, entered, load }) => {
     const { call, launch } = await load(repo());
 
     const contentResult38 = await call("directorate_seal", {
@@ -4594,23 +4576,22 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
       return content;
     });
 
-    /** Until wait polls, time moves in small steps, so lock retries and the Auditor's activity checks run as in real time. */
-    const polled = async (): Promise<void> => {
-      assert.equal(returned, undefined, "wait returned before it polled");
+    /** Until wait follows the review, time moves in small steps, so lock retries and the Auditor's activity checks run as in real time. */
+    const followed = async (): Promise<void> => {
+      assert.equal(returned, undefined, "wait returned before it followed");
 
-      // The poll sleeps in the tool span, not the nested lock retry span.
-      if (sleptIn("directorate_wait")) {
+      if (entered("directorate_wait.follow")) {
         return;
       }
 
       await adjust("50 millis");
       await delay(1);
 
-      return polled();
+      return followed();
     };
 
-    // The budget locks while wait polls, not before it starts.
-    await polled();
+    // The budget locks while wait follows the review, not before it starts.
+    await followed();
     await adjust("4 minutes");
     const out = await waiting;
     assert.match(out, /^The budget is locked: call directorate_report now/mu);

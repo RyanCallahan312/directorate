@@ -70,7 +70,8 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
               seen.phase !== phase ||
               ended(seen.seal).length > 0
           ),
-          Stream.runLast
+          Stream.runLast,
+          Effect.withSpan("directorate_wait.follow")
         ),
         () => ({ phase, seal: start })
       );
