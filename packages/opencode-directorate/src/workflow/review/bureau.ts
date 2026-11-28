@@ -16,7 +16,6 @@ import {
   Context,
   DateTime,
   Deferred,
-  Duration,
   Effect,
   Exit,
   Function,
@@ -98,15 +97,10 @@ import type {
   OutcomeSchema,
   RefreshRequest,
 } from "./logic.ts";
+import { ObserverDesk, observerDeskOf, observerMachine } from "./observer.ts";
 import { budget, PhaseSchema } from "./window.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
-
-/**
- * How long an observer waits, once a review it follows has no writer anywhere, before bringing the review up itself: a
- * claim is free for a moment in every handover, and the activation that asked for it announces as it takes it.
- */
-const UNHELD_GRACE = Duration.seconds(1);
 
 /** A stored seal as an observer last read it, and the store version it was read at. */
 const SeenSchema = Schema.Struct({ seal: Seal, version: StoreVersion });
@@ -968,14 +962,9 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    * The stored seal while a writer this activation does not run holds the review (another activation's, or this one's
    * own as it comes up or steps down): read now, then again on each change its holder announces on the Claims bulletin
    * (every commit, phase move, start, and stop) and at the next budget boundary, on the Effect Clock. No timer looks at
-   * the store. It ends once the claim moves, the review's actor runs here, or no writer has held it for UNHELD_GRACE
-   * (`free` is then set).
+   * the store. It ends once the claim moves or the review's actor runs here.
    */
-  const elsewhere = (
-    sealId: SealId,
-    holder: string | undefined,
-    free: Ref.Ref<boolean>
-  ) =>
+  const elsewhere = (sealId: SealId, holder: string | undefined) =>
     Stream.unwrap(
       Effect.gen(function* subscribed() {
         const key = reviewClaim(sealId);
@@ -1021,16 +1010,6 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
                 still?.holder !== holder ||
                 (yield* running(sealId)) !== undefined
               ) {
-                // No writer anywhere: no handover is under way once none announces within the grace, so the review may
-                // be brought up here.
-                if (still === undefined) {
-                  yield* announcedOr(Duration.toMillis(UNHELD_GRACE));
-                  yield* Ref.set(
-                    free,
-                    (yield* claims.holderOf(key)) === undefined
-                  );
-                }
-
                 return;
               }
             }
@@ -1063,56 +1042,107 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       })
     );
 
-  /**
-   * Where the review's committed state is now: its actor's snapshots while it runs here (they end when it stops), the
-   * store while a writer not running here holds it, or, with no writer anywhere, its actor brought up here.
-   */
-  const stretch = (sealId: SealId, free: Ref.Ref<boolean>) =>
-    Stream.unwrap(
-      Effect.gen(function* follow() {
-        const actor = yield* running(sealId);
-
-        if (actor) {
-          yield* Ref.set(free, false);
-
-          return sealsOf(snapshots(actor));
-        }
-
-        // A writer no one holds is brought up here when the observer starts, or once no one has held it for a whole
-        // look (a claim is free for a moment in every handover, and taking it then would race the activation that
-        // asked for it). One held, by another activation or by this one's actor as it comes up or steps down, is
-        // followed in the store until its claim moves.
-        const holder = yield* claims.holderOf(reviewClaim(sealId));
-
-        if (holder === undefined && (yield* Ref.getAndSet(free, false))) {
-          reading.add(sealId);
-
-          // The mark is the hydration's only: it goes once the actor is up, or the observer stops first.
-          const unmark = Effect.sync(() => reading.delete(sealId));
-
-          return sealsOf(
-            office.observe(sealId).pipe(
-              Stream.tap(() => unmark),
-              Stream.ensuring(unmark)
-            )
-          );
-        }
-
-        return elsewhere(sealId, holder?.holder, free);
-      })
-    );
+  /** What an observation may fail with: reading the stored seal, or bringing the review's actor up. */
+  type ObserveError =
+    | Stream.Error<ReturnType<typeof elsewhere>>
+    | MailroomError;
 
   /**
    * The committed seal now, then again after every committed change to it and whenever its budget phase moves on, until
    * a reported seal ends the stream, each with the phase when it was seen. It follows the review across changes of its
-   * writer (a handover, a reload): when the actor it follows stops before the seal is reported, it follows wherever the
-   * writer is now, and never takes the writer from another activation.
+   * writer (a handover, a reload), never taking the writer from another activation: an observer machine
+   * (`observerMachine`), hosted in the stream's scope, follows the review's actor while it runs here, the store while a
+   * writer elsewhere holds it, and, once no writer has held it for a grace period, its actor brought up here.
    */
   const observe = (sealId: SealId) =>
     Stream.unwrap(
-      Ref.make(true).pipe(
-        Effect.map((free) => Stream.forever(stretch(sealId, free)))
-      )
+      Effect.gen(function* observing() {
+        const key = reviewClaim(sealId);
+        const sink = yield* Queue.unbounded<Seal, ObserveError | Cause.Done>();
+
+        /**
+         * Sends `seals` to the sink, until a reported seal went (the observation is over), they end (the review moved
+         * on), or a read failed (the sink fails with it, and the observation is over).
+         */
+        const into = <E extends ObserveError>(seals: Stream.Stream<Seal, E>) =>
+          seals.pipe(
+            Stream.takeUntil((seal) => seal.reportedAt !== undefined),
+            Stream.runFoldEffect(
+              () => false,
+              (_, seal) =>
+                Queue.offer(sink, seal).pipe(
+                  Effect.as(seal.reportedAt !== undefined)
+                )
+            ),
+            Effect.map((reported) =>
+              reported ? ("over" as const) : ("moved" as const)
+            ),
+            Effect.catchCause((cause) =>
+              Queue.failCause(sink, cause).pipe(Effect.as("over" as const))
+            )
+          );
+
+        const following = observerDeskOf(
+          Effect.gen(function* locate() {
+            if ((yield* running(sealId)) !== undefined) {
+              return { holder: undefined, where: "local" as const };
+            }
+
+            const held = yield* claims.holderOf(key);
+
+            return held === undefined
+              ? { holder: undefined, where: "unheld" as const }
+              : { holder: held.holder, where: "remote" as const };
+          }),
+          Effect.suspend(() =>
+            running(sealId).pipe(
+              Effect.flatMap((actor) =>
+                actor === undefined
+                  ? Effect.succeed("moved" as const)
+                  : into(sealsOf(snapshots(actor)))
+              )
+            )
+          ),
+          (holder) => into(elsewhere(sealId, holder)),
+          // Brought up only to serve the read, it asks nothing of the host at once; the mark goes once it is up.
+          Effect.gen(function* adopting() {
+            if ((yield* claims.holderOf(key)) !== undefined) {
+              return "moved" as const;
+            }
+
+            reading.add(sealId);
+
+            const unmark = Effect.sync(() => reading.delete(sealId));
+
+            return yield* into(
+              sealsOf(
+                office.observe(sealId).pipe(
+                  Stream.tap(() => unmark),
+                  Stream.ensuring(unmark)
+                )
+              )
+            );
+          }),
+          Effect.gen(function* announced() {
+            const heard = yield* Queue.sliding<true>(1);
+
+            const unsubscribe = yield* claims.subscribe(key, () => {
+              Queue.offerUnsafe(heard, true);
+            });
+
+            yield* Queue.take(heard).pipe(
+              Effect.ensuring(Effect.sync(unsubscribe))
+            );
+          }),
+          Queue.end(sink).pipe(Effect.asVoid)
+        );
+
+        yield* createEffectActor(observerMachine).pipe(
+          Effect.provideService(ObserverDesk, following)
+        );
+
+        return Stream.fromQueue(sink);
+      })
     ).pipe(
       Stream.mapEffect((seal) =>
         budget(seal.window).pipe(
