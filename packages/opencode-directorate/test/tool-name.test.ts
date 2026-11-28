@@ -105,8 +105,14 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.succeed(Sessions, sessions),
     Layer.succeed(Host, host),
-    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at.
-    Layer.succeed(ReviewBureau, Object.create(null) as ReviewBureau["Service"]),
+    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at; the
+    // session bindings only hand it their marker clearer as they are built.
+    Layer.succeed(
+      ReviewBureau,
+      Object.assign(Object.create(null) as ReviewBureau["Service"], {
+        markers: { clearWith: () => Effect.void },
+      })
+    ),
     Layer.succeed(
       ActiveSeal,
       ActiveSeal.of({

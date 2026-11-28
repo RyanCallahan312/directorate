@@ -35,6 +35,7 @@ import { asSessionId, SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   bindingClaim,
+  Claims,
   Host,
   Mailroom,
   optional,
@@ -852,6 +853,7 @@ const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
       const bureau = yield* ReviewBureau;
+      const claims = yield* Claims;
       const desk = yield* BindingDesk;
       const sessions = yield* Sessions;
       const { opened, session } = input;
@@ -866,12 +868,15 @@ const markLogic = createEffectLogic({
         yield* bureau.markers.moveBinding(seal, previousOwner);
 
         if (previousOwner && previousOwner !== session) {
+          yield* claims.dropSealHint(previousOwner, seal.id);
           yield* desk.clearMarker(previousOwner, seal.id);
         }
       } else {
         yield* sessions.bind(session, seal.id);
       }
 
+      // The process-wide hint first, then the durable marker: every activation routes the session to the review.
+      yield* claims.hintSeal(session, seal.id);
       yield* bureau.markers.put(session, seal);
     }),
   schemas: { input: OpenedInputSchema },
@@ -889,13 +894,20 @@ const clearLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* clear() {
       const bureau = yield* ReviewBureau;
+      const claims = yield* Claims;
 
       yield* Effect.forEach(
         input.clears,
         (seal) =>
-          bureau.markers
-            .removeIf(input.session, seal)
-            .pipe(Effect.timeoutOption(MARKER_TIMEOUT)),
+          claims
+            .dropSealHint(input.session, seal)
+            .pipe(
+              Effect.andThen(
+                bureau.markers
+                  .removeIf(input.session, seal)
+                  .pipe(Effect.timeoutOption(MARKER_TIMEOUT))
+              )
+            ),
         { discard: true }
       );
 

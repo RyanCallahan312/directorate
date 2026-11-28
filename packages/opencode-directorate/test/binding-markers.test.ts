@@ -23,7 +23,7 @@ import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { Host } from "../src/platform/platform.ts";
+import { Claims, Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -223,6 +223,13 @@ test("an old review's epilogue in one activation cannot erase the newer review's
       assert.ok(
         yield* eventually(() => marker(lead)?.includes(newer.id) === true),
         "the newer review's marker stays"
+      );
+      assert.equal(
+        yield* Claims.use((claims) => claims.sealHint(lead)).pipe(
+          Effect.provide(first.services)
+        ),
+        newer.id,
+        "every activation is routed to it: the Binding hints it process-wide"
       );
     }).pipe(Effect.scoped)
   ));

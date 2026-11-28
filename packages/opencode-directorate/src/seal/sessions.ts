@@ -27,7 +27,7 @@ import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
 import { SessionIdSchema } from "../platform/host-id.ts";
 import type { CallId, SessionId } from "../platform/host-id.ts";
-import { Host, ToolCatalog } from "../platform/platform.ts";
+import { Claims, Host, ToolCatalog } from "../platform/platform.ts";
 import type { MailroomError } from "../platform/platform.ts";
 import { Records } from "../records/records.ts";
 import { budget, PhaseSchema } from "../workflow/review/window.ts";
@@ -67,6 +67,8 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
   const store = yield* Records;
   const catalog = yield* ToolCatalog;
+  /** The process-wide session hints: a session's seal, as its Binding last marked it, and a child's parent. */
+  const claims = yield* Claims;
   /**
    * session -> seal id, for the Liaison and the Auditors/Seats/Compliance it dispatched. A cache: the Liaison's
    * `directorate-seal` instruction entry is the durable record, and a child reaches it through its parent session.
@@ -137,16 +139,24 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
       );
     }
 
-    let seal = yield* loadActive(yield* recordedSeal(sessionID));
+    // The session's Binding hints its seal process-wide (another activation may have marked it); the marker is the
+    // durable record, read from the host when the hint does not hold.
+    let seal =
+      (yield* loadActive(yield* claims.sealHint(sessionID))) ??
+      (yield* loadActive(yield* recordedSeal(sessionID)));
 
     if (!seal) {
-      const child = yield* info(sessionID);
+      const parentID =
+        (yield* claims.parentHint(sessionID)) ??
+        (yield* info(sessionID))?.parentID;
 
-      if (child?.parentID) {
-        seal = yield* loadActive(yield* recordedSeal(child.parentID));
+      if (parentID) {
+        seal =
+          (yield* loadActive(yield* claims.sealHint(parentID))) ??
+          (yield* loadActive(yield* recordedSeal(parentID)));
 
         // After takeover the host's parent link is unchanged, but the former Liaison no longer records this seal.
-        if (!seal && dispatchableNamed(child.agent)) {
+        if (!seal && dispatchableNamed((yield* info(sessionID))?.agent)) {
           seal = (yield* store.list()).find(
             (s) =>
               !s.reportedAt && s.children.some((ch) => ch.session === sessionID)
