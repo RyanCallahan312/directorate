@@ -81,6 +81,7 @@ import {
   IdleTrigger,
   inquired,
   isDeletedTrigger,
+  isHookJob,
   JobSchema,
   linked,
   load,
@@ -207,9 +208,50 @@ const ContextSchema = Schema.Struct({
   ship: Schema.optional(Ship),
   /** The number of the last write adopted: an older one never replaces it. */
   version: Schema.Finite,
+  /**
+   * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes, then the ship stops at rest
+   * without taking up another; what its inbox still holds is handed to its next writer (`handover`).
+   */
+  yielding: Schema.Boolean,
 });
 
 type Context = typeof ContextSchema.Type;
+
+/**
+ * What a stopping ship hands its next writer in the process: the host events and hooks its inbox admitted and never took
+ * up, oldest first, and what each queued input is. Commands and new seals are not handed over: their callers hear the
+ * writer stopped, and ask again.
+ */
+export const HandoverSchema = Schema.Struct({
+  inbox: Schema.Array(JobSchema),
+  kinds: Schema.Record(MessageID, InboxKindSchema),
+});
+
+export type Handover = typeof HandoverSchema.Type;
+
+/**
+ * The jobs a ship leaves its next writer as it stops, which that writer takes up as its own: host events and hooks, with
+ * no caller. The inbox, and, when the ship was stopped while still reading the stored ship for the job in hand
+ * (`unstarted`: nothing of it written yet), that job first.
+ */
+export const handover = (context: Context, unstarted: boolean): Handover => ({
+  inbox: [
+    ...(unstarted && context.job !== undefined ? [context.job] : []),
+    ...context.inbox,
+  ].flatMap((job) =>
+    isHookJob(job.kind)
+      ? [
+          JobSchema.make({
+            inquired: job.inquired,
+            kind: job.kind,
+            label: job.label,
+            trigger: job.trigger,
+          }),
+        ]
+      : []
+  ),
+  kinds: context.kinds,
+});
 
 /** A write an effect made: the ship, whether events act on it, and its number. */
 const CommittedSchema = Schema.Struct({
@@ -983,6 +1025,10 @@ export const shipMachine = setupEffect({
     input: Schema.Struct({
       /** A stop left an attach unfinished: the restored ship repairs it first. */
       attaching: Schema.Boolean,
+      /** What the ship's last writer in the process handed over: its inbox, taken up first, and the inputs' kinds. */
+      handed: HandoverSchema,
+      /** A job its last writer was cut off in: the restored ship reconciles from the host's record first. */
+      owed: Schema.Boolean,
       owned: Schema.Boolean,
       run: RunSchema,
       sessionID: SessionID,
@@ -1075,12 +1121,14 @@ export const shipMachine = setupEffect({
     cancelled: undefined,
     due: {
       reconcile:
-        input.attaching || restoresDue(input.owned, input.run, input.ship),
+        input.attaching ||
+        input.owed ||
+        restoresDue(input.owned, input.run, input.ship),
     },
     fromAgent: false,
-    inbox: [],
+    inbox: input.handed.inbox,
     job: undefined,
-    kinds: {},
+    kinds: input.handed.kinds,
     now: 0,
     owned: input.owned,
     renders: [],
@@ -1090,6 +1138,7 @@ export const shipMachine = setupEffect({
     sessionID: input.sessionID,
     ship: input.ship,
     version: 0,
+    yielding: false,
   }),
   id: "ship",
   initial: "live",
@@ -1190,8 +1239,11 @@ export const shipMachine = setupEffect({
             "could not settle ship session execution",
             TerminalTrigger.make({ at: event.at, reason: event.reason })
           ),
-        /** Another activation asked for this ship: it rehydrates from storage. */
-        YIELD: { target: "yielded" },
+        /**
+         * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes and the ship stops at
+         * rest, taking up nothing more; its next writer takes up what the inbox still holds.
+         */
+        YIELD: ({ context }) => ({ context: { ...context, yielding: true } }),
       },
       states: {
         context: {
@@ -1981,6 +2033,11 @@ export const shipMachine = setupEffect({
              */
             resting: {
               always: ({ actions, context, self }, enq) => {
+                // Being stopped: nothing more is taken up here; the inbox goes to the ship's next writer.
+                if (context.yielding) {
+                  return { target: "#ship.yielded" };
+                }
+
                 const deletion = context.inbox.find((job) =>
                   isDeletedTrigger(job.trigger)
                 );

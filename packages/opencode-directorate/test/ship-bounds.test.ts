@@ -250,6 +250,8 @@ const startActor = (services: Services, values: Map<string, Schema.Json>) =>
     const actor = yield* createEffectActor(shipMachine, {
       input: {
         attaching: values.has(INTENT_KEY),
+        handed: { inbox: [], kinds: {} },
+        owed: false,
         owned: raw !== undefined,
         run: { boot: desk.boot, location: desk.location, pid: desk.pid },
         sessionID: LEAD,

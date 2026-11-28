@@ -574,6 +574,9 @@ export const harness = async (
   /** Runs before each read of a session's record, and holds the read until it resolves. */
   let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
 
+  /** Runs before each plugin-storage read, and holds the read until it resolves. */
+  let beforeStorageGet: ((key: string) => Promise<void>) | undefined;
+
   /** Runs before each plugin-storage write, and holds the write until it resolves. */
   let beforeSet:
     | ((key: string, value: Schema.Json) => Promise<void>)
@@ -899,11 +902,21 @@ export const harness = async (
     },
     storage: {
       get: (key: string) =>
-        Effect.sync(() => {
-          storageReads.push(key);
+        Effect.suspend(() => {
+          const hold = beforeStorageGet;
 
-          return structuredClone(storage.get(key));
-        }),
+          return hold === undefined
+            ? Effect.void
+            : Effect.promise(() => hold(key));
+        }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              storageReads.push(key);
+
+              return structuredClone(storage.get(key));
+            })
+          )
+        ),
       remove: (key: string) =>
         Effect.sync(() => {
           storage.delete(key);
@@ -1290,6 +1303,10 @@ export const harness = async (
     /** Holds each plugin-storage write until `fn` resolves; none restores immediate writes. */
     beforeSet: (fn?: (key: string, value: Schema.Json) => Promise<void>) => {
       beforeSet = fn;
+    },
+    /** Holds each plugin-storage read until `fn` resolves; none restores immediate reads. */
+    beforeStorageGet: (fn?: (key: string) => Promise<void>) => {
+      beforeStorageGet = fn;
     },
     /** What this activation was built from, so `reload` can build its successor the same way. */
     built: { commandsLayer, deny, dir, existing, ids: tag, run },

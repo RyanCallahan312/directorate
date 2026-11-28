@@ -22,6 +22,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Function,
   Match,
   Option,
   Schema,
@@ -36,19 +37,22 @@ import type { SessionId } from "../../platform/host-id.ts";
 import type { Channel, RequestId } from "../../platform/platform.ts";
 import {
   adapter,
+  Claims,
   HOOK_DEADLINE,
   Host,
+  IO_CONCURRENCY,
   isShutdown,
   isUserStop,
   locationKey,
   Mailroom,
+  MailroomClosed,
   RequestIdSchema,
   shipClaim,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
-import { shipMachine } from "./actor.ts";
+import { handover, HandoverSchema, shipMachine } from "./actor.ts";
 import {
   describe,
   hasAttachments,
@@ -65,6 +69,16 @@ import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
 
 const asMessageId = Schema.decodeUnknownOption(MessageIdSchema);
+
+/** A ship's handover as text on the process-wide table, which any module copy decodes alike. */
+const HandoverText = Schema.fromJsonString(HandoverSchema);
+
+const decodeHandover = Schema.decodeUnknownOption(HandoverText);
+
+const encodeHandover = Schema.encodeSync(HandoverText);
+
+/** No handover: nothing queued, no input's kind known. */
+const nothingHanded = HandoverSchema.make({ inbox: [], kinds: {} });
 
 /** No Ship actor took a host event within a hook's deadline: the ship reconciles from the host's record instead. */
 export class ShipEventUnheard extends Schema.TaggedError<
@@ -86,6 +100,7 @@ export const registerShip = Effect.fn("Ship.register")(
   function* registerShip() {
     const host = yield* Host;
     const mailroom = yield* Mailroom;
+    const claims = yield* Claims;
     const desk = yield* ShipDesk;
     const { replies, storage } = desk;
     const { location } = storage;
@@ -103,18 +118,65 @@ export const registerShip = Effect.fn("Ship.register")(
       claim: shipClaim,
       hydrate: (sessionID: SessionId) =>
         Effect.gen(function* hydrate() {
+          const key = shipClaim(sessionID);
           const { owned, ship } = yield* storage.load(sessionID);
           const intent = yield* storage.intent(sessionID);
 
-          return yield* createEffectActor(shipMachine, {
+          // What the ship's last writer in the process left: the events its inbox never took up, taken up here first,
+          // and a reconciliation owed for a job it was cut off in. Text another module copy can read the same way.
+          const text = yield* claims.takeLeft(key);
+
+          const left = Option.flatMap(
+            Option.fromNullishOr(text),
+            decodeHandover
+          );
+
+          // A handover this copy cannot read (another release's) is reconciled from the host's record instead.
+          const owed =
+            (yield* claims.takeReconcile(key)) ||
+            (text !== undefined && Option.isNone(left));
+
+          // Every plugin-storage step the actor started is joined once it has stopped (registered before it, so it
+          // runs after), and only then does the Pump release the claim, and the activation its lease.
+          yield* Effect.addFinalizer(() => desk.landed(sessionID));
+
+          const actor = yield* createEffectActor(shipMachine, {
             input: {
               attaching: Option.isSome(intent),
+              handed: Option.getOrElse(left, () => nothingHanded),
+              owed,
               owned,
               run,
               sessionID,
               ship,
             },
           }).pipe(Effect.provideService(ShipDesk, desk));
+
+          // As the actor stops (registered after it, so it runs first, while it still runs): what its inbox still
+          // holds is handed to the ship's next writer, with the job in hand if it was still reading (it wrote nothing);
+          // a job cut off past that leaves a reconciliation owed.
+          yield* Effect.addFinalizer(() =>
+            Effect.gen(function* leaving() {
+              const snapshot = actor.getSnapshot();
+              const { context } = snapshot;
+
+              const unstarted = snapshot.matches({
+                live: { progress: "loading" },
+              });
+
+              const handed = handover(context, unstarted);
+
+              if (handed.inbox.length || Object.keys(handed.kinds).length) {
+                yield* claims.leave(key, encodeHandover(handed));
+              }
+
+              if (context.job !== undefined && !unstarted) {
+                yield* claims.oweReconcile(key);
+              }
+            })
+          );
+
+          return actor;
         }),
       yielding: () => ({ type: "YIELD" as const }),
     });
@@ -220,9 +282,10 @@ export const registerShip = Effect.fn("Ship.register")(
       });
 
     /**
-     * Marks the session's ship to reconcile from the host's record, if it is this activation's to drive: its live actor
-     * hears `RECONCILE` at once, in any state; one not served here is brought up (taking the ship back if it must), and
-     * a restored running ship reconciles anyway.
+     * Marks the session's ship to reconcile from the host's record, if it is this activation's to drive. It never waits
+     * for a ship to come up: its live actor hears `RECONCILE` at once, in any state; one not served here is marked owed
+     * (its next writer in the process reconciles as it comes up) and brought up on the activation's own fiber (taking
+     * the ship back if it must).
      */
     const reconcile = (sessionID: SessionId) =>
       Effect.gen(function* marked() {
@@ -233,7 +296,13 @@ export const registerShip = Effect.fn("Ship.register")(
         if (
           !(yield* office.direct(sessionID, { type: "RECONCILE" as const }))
         ) {
-          yield* office.tell(sessionID, { type: "RECONCILE" as const });
+          yield* claims.oweReconcile(shipClaim(sessionID));
+          yield* mailroom.detach(
+            office.tell(sessionID, { type: "RECONCILE" as const }).pipe(
+              Effect.catchTag("MailroomClosed", () => Effect.void),
+              recover(`could not reconcile ship in ${sessionID}`)
+            )
+          );
         }
       }).pipe(recover(`could not reconcile ship in ${sessionID}`));
 
@@ -422,33 +491,46 @@ export const registerShip = Effect.fn("Ship.register")(
       return found;
     });
 
-    /** The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. */
+    /**
+     * The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. A ship
+     * the activation refused (it stood down or closes) fails the boot, which runs again; any other failure is logged.
+     */
     const adopt = runningShips.pipe(
+      recover("could not adopt this location's ships"),
       Effect.flatMap((found) =>
         Effect.forEach(
-          found,
+          found ?? [],
           (sessionID) =>
-            office
-              .observe(sessionID)
-              .pipe(
-                Stream.take(1),
-                Stream.runDrain,
-                recover(`could not adopt ship in ${sessionID}`)
-              ),
-          { discard: true }
+            office.observe(sessionID).pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.as(false),
+              Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
+              recover(`could not adopt ship in ${sessionID}`),
+              Effect.map((refused) => refused === true)
+            ),
+          { concurrency: IO_CONCURRENCY }
         )
       ),
-      recover("could not adopt this location's ships")
+      Effect.flatMap((refused) =>
+        refused.some(Function.identity)
+          ? Effect.fail(new MailroomClosed({ key: "this Location's ships" }))
+          : Effect.void
+      )
     );
 
     /**
      * The Station's gap: the host's event stream restarted with no replay, so each ship live here and each of this
-     * location's running ships reconciles from the host's record once it can, for the callbacks it missed.
+     * location's running ships reconciles from the host's record once it can, for the callbacks it missed. It never
+     * waits for a ship to come up.
      */
     const gap = Effect.gen(function* gap() {
       const ids = new Set([...(yield* office.keys), ...(yield* runningShips)]);
 
-      yield* Effect.forEach(ids, reconcile, { discard: true });
+      yield* Effect.forEach(ids, reconcile, {
+        concurrency: IO_CONCURRENCY,
+        discard: true,
+      });
     }).pipe(recover("could not reconcile this location's ships"));
 
     // ---------- host events ----------

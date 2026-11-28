@@ -200,7 +200,7 @@ const isCommandJob = Schema.is(JobKindSchema.pick(["command"]));
 
 const isEventJob = Schema.is(JobKindSchema.pick(["event"]));
 
-const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
+export const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
 
 const isRenderJob = Schema.is(JobKindSchema.pick(["render"]));
 
@@ -416,34 +416,19 @@ const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
 );
 
 /**
- * Runs `step` to its end in a fiber of its own, whatever happens to its caller, and waits for it at most `deadline`,
- * failing with `late()` then. The wait, not the step, is what a reload or the deadline stops.
+ * Waits for `fiber`, a step running to its end on its own, at most `deadline`, failing with `late()` then. The wait,
+ * not the step, is what a reload or the deadline stops.
  */
 const awaitAtMost = <A, E, L>(
-  step: Effect.Effect<A, E>,
+  fiber: Fiber.Fiber<A, E>,
   deadline: Duration.Input,
   late: () => L
 ) =>
-  Effect.gen(function* awaitingStep() {
-    const fiber = yield* Effect.forkDetach(step);
-
-    return yield* Effect.raceFirst(
-      Effect.interruptible(Fiber.join(fiber)),
-      Effect.interruptible(
-        Effect.sleep(deadline).pipe(Effect.andThen(Effect.fail(late())))
-      )
-    );
-  });
-
-/** Holds an automatic admission to `ADMISSION_CAP`: a wedged host leaves it uncertain instead of blocking a reload. */
-const capped = <A, E>(send: Effect.Effect<A, E>) =>
-  awaitAtMost(
-    send,
-    ADMISSION_CAP,
-    () =>
-      new AdmissionTimedOut({
-        message: `OpenCode did not answer the admission within ${ADMISSION_CAP}.`,
-      })
+  Effect.raceFirst(
+    Effect.interruptible(Fiber.join(fiber)),
+    Effect.interruptible(
+      Effect.sleep(deadline).pipe(Effect.andThen(Effect.fail(late())))
+    )
   );
 
 // ---------- the desk ----------
@@ -553,20 +538,78 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       )
     );
 
+  /** Each session's plugin-storage steps still running: each is done once its step has ended, however it ended. */
+  const steps = new Map<SessionId, Set<Deferred.Deferred<true>>>();
+
   /**
-   * Runs plugin-storage `step` under the session's write permit, waiting at most `STORAGE_DEADLINE` for it. A step
-   * OpenCode holds longer still runs to its end and keeps the permit until then, so no later write of the session lands
-   * before it; its caller fails with `StorageUnanswered` and assumes nothing (the next job reads the record again). A
-   * reload stops the wait, never the step, so nothing on the close path waits on plugin storage.
+   * Runs plugin-storage `step` under the session's write permit, on a fiber of the activation's own (Mailroom `detach`),
+   * waiting at most `STORAGE_DEADLINE` for it. A step OpenCode holds longer still runs to its end and keeps the permit
+   * until then, so no later write of the session lands before it; its caller fails with `StorageUnanswered` and assumes
+   * nothing (the next job reads the record again). A reload stops the wait, never the step. The step is tracked as the
+   * session's until it ends: the ship's actor, stopping, joins it (`landed`), so its claim, and with it the server lease,
+   * goes only once every write it started has landed.
    */
   const guarded = <A, E>(sessionID: SessionId, step: Effect.Effect<A, E>) =>
-    awaitAtMost(
-      locks.withPermit(sessionID, step),
-      STORAGE_DEADLINE,
-      () =>
-        new StorageUnanswered({
-          message: `OpenCode's plugin storage did not answer within ${STORAGE_DEADLINE}.`,
-        })
+    Effect.gen(function* guarding() {
+      const ended = yield* Deferred.make<true>();
+
+      const running =
+        steps.get(sessionID) ?? new Set<Deferred.Deferred<true>>();
+
+      running.add(ended);
+      steps.set(sessionID, running);
+
+      const fiber = yield* mailroom.detach(
+        locks.withPermit(sessionID, step).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              running.delete(ended);
+
+              if (running.size === 0 && steps.get(sessionID) === running) {
+                steps.delete(sessionID);
+              }
+
+              return Deferred.succeed(ended, true);
+            })
+          )
+        )
+      );
+
+      return yield* awaitAtMost(
+        fiber,
+        STORAGE_DEADLINE,
+        () =>
+          new StorageUnanswered({
+            message: `OpenCode's plugin storage did not answer within ${STORAGE_DEADLINE}.`,
+          })
+      );
+    }).pipe(Effect.uninterruptible);
+
+  /**
+   * Holds an automatic admission to `ADMISSION_CAP`, on a fiber of the activation's own: a wedged host leaves it
+   * uncertain instead of blocking a reload. It writes nothing, so it does not hold the ship's claim: an admission that
+   * lands late is the host's, which a later reconciliation confirms from its history and never resends.
+   */
+  const capped = <A, E>(send: Effect.Effect<A, E>) =>
+    mailroom.detach(send).pipe(
+      Effect.flatMap((fiber) =>
+        awaitAtMost(
+          fiber,
+          ADMISSION_CAP,
+          () =>
+            new AdmissionTimedOut({
+              message: `OpenCode did not answer the admission within ${ADMISSION_CAP}.`,
+            })
+        )
+      )
+    );
+
+  /** Resolves once every plugin-storage step of `sessionID` that is running now has ended. */
+  const landed = (sessionID: SessionId) =>
+    Effect.suspend(() =>
+      Effect.forEach([...(steps.get(sessionID) ?? [])], Deferred.await, {
+        discard: true,
+      })
     );
 
   /** Stores `next`, keeping a render the stored record already has; what was written. Run under the write permit. */
@@ -834,6 +877,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       ),
     blocker,
     boot,
+    capped,
     checkpoint: (sessionID: SessionId, plan: Plan) =>
       history(sessionID).pipe(
         Effect.map((stored) => checkpointHidesPlan(stored, plan))
@@ -919,6 +963,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
     intent: storage.intent,
     /** The command's invocation, kept by request while the command runs. */
     invocations,
+    landed,
     /** Stores `next`, if there is one, then removes the attach in flight, in one turn of the session's write permit. */
     link: (sessionID: SessionId, next: ShipState | undefined) =>
       guarded(
@@ -1424,7 +1469,7 @@ export const submitted = createEffectLogic({
           }
 
           const sent = yield* Effect.exit(
-            manual ? restore(send) : capped(send)
+            manual ? restore(send) : desk.capped(send)
           );
 
           if (Exit.isFailure(sent)) {
