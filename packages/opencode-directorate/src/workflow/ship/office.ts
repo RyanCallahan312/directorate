@@ -5,8 +5,8 @@
 // state (a render in its `context` region, an event into its inbox), so a sender that stops waiting once the actor took
 // the event loses nothing, and the ordered event consumer still hears the ship finish an event before the review takes
 // its share whenever the ship is quick enough. An event no actor took within the deadline fails the tap's share, and
-// the Station marks that ship to reconcile from the host's record. `status` reads the live actor's committed ship, or
-// plugin storage when none runs here, and never waits at all.
+// the Station marks that ship to reconcile from the host's record. `status` reads plugin storage, or the live actor's
+// committed ship when storage does not answer in time, and never waits behind a job.
 import type {
   CommandDefinition,
   CommandInvocation,
