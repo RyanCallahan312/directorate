@@ -34,6 +34,8 @@ export interface Control {
    * the run; it fails the run only if its mutation no longer applies.
    */
   readonly knownGap?: string;
+  /** Why a caught control is kept, when the defect it re-introduces is not reachable by an ordinary path. */
+  readonly note?: string;
 }
 
 export const control = (c: Control) => c;

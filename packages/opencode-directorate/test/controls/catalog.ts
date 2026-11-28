@@ -61,13 +61,12 @@ export const controls = [
       {
         file: "test/mailroom.test.ts",
         title:
-          "a handover asked while the holder is still hydrating waits for it: one live actor, and the holder's own command is answered or fails cleanly",
+          "a hydration whose claim another holder took meanwhile registers no actor: its command fails cleanly, and the key stays with that holder",
       },
     ],
     id: "D2b",
-    knownGap:
-      "Nothing fails when a hydration skips the check that it still holds its claim. The only way a claim leaves its holder mid-hydration in the current code is a step-down, and the step-down now waits for the hydration (control D2), so the check never meets a lost claim in any test; the hydrating-handover test passes. It is defense in depth. A guard would take the claim from under a held hydration (another holder releasing and re-claiming the key in the shared table) and assert the hydration registers no actor and its command fails cleanly.",
     mutation: "a hydration goes live without checking it still holds the claim",
+    note: "Kept as defense in depth, with the check it guards. Within one module copy no path takes a claim from a hydrating holder: `Claims.release` drops a claim only for the token that holds it (the Pump's own stop, after its actor's scope closed, or a step-down for a holder with no Pump), `releaseAll` runs only once the activation drained, and a step-down now waits for the hydration (D2). The claims table is shared on `globalThis` by every activation and module copy in the process, so a copy that changes it some other way is outside what one copy can rule out; the guard takes the claim through the `Claims` API under a held hydration.",
     rule: "one live writer per key: a hydration whose claim went goes no further (Directive 2)",
   }),
   control({
@@ -142,7 +141,7 @@ export const controls = [
     edits: [
       {
         file: "src/platform/station.ts",
-        find: "          ).pipe(Effect.andThen(missed(event)))",
+        find: "          ).pipe(Effect.andThen(missed(share, event)))",
         replace: "          )",
       },
     ],
@@ -406,15 +405,8 @@ export const controls = [
         title:
           "abandoning files the old review without erasing the new review's marker",
       },
-      {
-        file: "test/binding-markers.test.ts",
-        title:
-          "an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote",
-      },
     ],
     id: "L5b",
-    knownGap:
-      "Nothing fails when the Binding's marker clear stops comparing. The Binding applies an epilogue's CLEAR_MARKER_IF after its change in flight, so the marker it then finds may name the newer review, and only the compare keeps that marker. \"abandoning files the old review…\" reads the marker as soon as `directorate_seal` returns, while the old review's clear is still a detached tell queued on the Binding. In a scratch copy (not committed), adding a 1-second wait before its assertions made it fail under this mutation (the marker no longer names the new review). The cross-activation markers test exercises the route (Binding versus direct), not the compare, and passes too. A guard needs to wait until the Binding has applied the clear before it reads the marker.",
     mutation:
       "a Binding's marker clear removes whatever seal the marker names, without comparing it to the closing review's",
     rule: "an old review's epilogue never erases a newer review's marker: the compare (Directive lead 5)",
@@ -601,7 +593,7 @@ export const controls = [
       {
         file: "test/ship-bounds.test.ts",
         title:
-          "an attach whose review never answers does not hold the actor's close; the restored ship finds the late stamp and adds the seal",
+          "an attach whose review never answers does not hold the actor's close; the restored ship asks the review again, and the seal joins the chain",
       },
     ],
     id: "A7",
@@ -613,26 +605,22 @@ export const controls = [
     edits: [
       {
         file: "src/workflow/ship/logic.ts",
-        find: "        Effect.map((found) => Option.some(found.ship)),",
-        replace: "        Effect.map(() => Option.some(undefined)),",
+        find: "                  : Effect.succeedSome<ShipId | undefined>(found.ship);",
+        replace:
+          "                  : Effect.fail(new StampUnanswered({ message: causeMessage(cause) }));",
       },
     ],
     guards: [
       {
         file: "test/ship-bounds.test.ts",
         title:
-          "an attach whose review never answers does not hold the actor's close; the restored ship finds the late stamp and adds the seal",
-      },
-      {
-        file: "test/ship-bounds.test.ts",
-        title:
-          "an attach whose review does not answer within its deadline reads the review's record: the stamp it finds joins the chain",
+          "an attach whose review stamped but did not answer within its deadline is decided from the review's record: the seal joins the chain",
       },
     ],
     id: "A7b",
     mutation:
-      "the attach repair never finds the review's stamp: a stamp-only attach is never joined to the chain",
-    rule: "a seal stamped for a ship whose chain append never landed is repaired from the review's record (audit N10)",
+      "a repair the review does not answer never takes the stamp its record shows: a stamped attach stays undecided",
+    rule: "a seal stamped for a ship whose chain append never landed is decided from the review's record when the review does not answer (audit N10)",
   }),
   control({
     edits: [
@@ -779,19 +767,155 @@ export const controls = [
       {
         file: "test/mailroom.test.ts",
         title:
-          "a command that times out fails at its deadline, while the commit it started still runs",
-      },
-      {
-        file: "test/dispatch-hook-deadline.test.ts",
-        title:
-          "a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded",
+          "an answered command whose actor stays busy after it returns to its caller at its deadline, not after the actor is idle",
       },
     ],
     id: "A5",
-    knownGap:
-      "No test fails when an ask waits 30 seconds for its actor to be idle after the answer, whatever is left of its deadline: the whole suite (`node --test test/*.test.ts` in a mutated copy) passes but for the two tests that need `dist/`. The deadline tests time out before the answer (a held commit), so the wait after it is never measured. A guard needs a command whose actor stays busy after it answers (a filing's epilogue held on a barrier), asked on a short channel (the hook deadline), asserting under TestClock that the caller has its answer by the deadline.",
     mutation:
       "after its answer, an ask waits up to 30 s more for the actor to be idle, whatever is left of its deadline",
     rule: "an ask never runs past its deadline (audit N12)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/office.ts",
+        find: "          return yield* new ShipEventUnheard({ session: sessionID });",
+        replace: "          return;",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
+      },
+    ],
+    id: "I1",
+    mutation:
+      "a host event no Ship actor admitted within the hook deadline is reported done: the ship loop's share drops it",
+    rule: "a share is done only once its event is on its way to its aggregate; otherwise it fails and `missed` reconciles that aggregate (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "            Option.match(served(key), {\n              onNone: () => Effect.succeed(false),",
+        replace:
+          "            Option.match(served(key), {\n              onNone: () => liveFor(key, nextId()).pipe(Effect.flatMap((actor) => sendAndAwait(actor, event)), Effect.as(true), Effect.orElseSucceed(() => false)),",
+      },
+    ],
+    guards: [
+      {
+        file: "test/mailroom.test.ts",
+        title:
+          "direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after a handover the old activation reaches no one",
+      },
+    ],
+    id: "I2",
+    mutation:
+      "`office.direct` to a key no actor serves here claims and hydrates one for it",
+    rule: "a direct send reaches only the actor served here: it never hydrates or claims (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "              Effect.andThen(claims.announce(claim)),\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/mailroom.test.ts",
+        title:
+          "a Pump announces its stop on the key's bulletin once the claim is released, for every family",
+      },
+    ],
+    id: "I3",
+    mutation:
+      "a Pump's stop releases its claim without announcing it on the key's bulletin",
+    rule: "a released claim is announced, so observers in any activation follow the aggregate at once (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/lifecycle.ts",
+        find: "        seal.ship === undefined\n          ? { out: shipID, seal: shipped(seal, shipID) }",
+        replace:
+          "        true\n          ? { out: shipID, seal: shipped(seal, shipID) }",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-bounds.test.ts",
+        title:
+          "an attach whose seal names another ship pauses the restored ship with why, and leaves the seal as it is",
+      },
+    ],
+    id: "I4",
+    mutation:
+      "the review's ship stamp overwrites the ship a seal already names",
+    rule: "the ship stamp is idempotent: a seal that names a ship keeps it (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/logic.ts",
+        find: "        : stamped(seal, ship).pipe(Effect.map(Option.some<ShipId | undefined>))",
+        replace:
+          '        : Effect.fail(new StampUnanswered({ message: "read the record" }))',
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-bounds.test.ts",
+        title:
+          "a stamp that lands after its attach gave up is ordered before the repair's own ask: the seal joins the chain, and the ship is never left beside a review that names it",
+      },
+    ],
+    id: "I4b",
+    mutation:
+      "an attach's repair decides from a read of the review's record instead of asking the review, so a stamp still on its way is not seen",
+    rule: "an attach is decided by the review, ordered after any stamp still on its way: a late stamp never strands the ship (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "export const armedBureauLayer = layerOf(true);",
+        replace: "export const armedBureauLayer = layerOf(false);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-actor.test.ts",
+        title:
+          "the activation's bureau is armed as it is built: a review it brings up does its unattended work with no arm call",
+      },
+    ],
+    id: "I5",
+    mutation:
+      "the activation's bureau comes up unarmed, waiting for an `arm` nothing sends",
+    rule: "the activation's bureau is armed as it is built, before any review can come up (integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "    return (seal: Seal) =>\n      seal.host === host.location.directory ||",
+        replace: "    return (seal: Seal) =>\n      true ||",
+      },
+    ],
+    guards: [
+      {
+        file: "test/home-adoption.test.ts",
+        title:
+          "a review opened in Location A is not adopted or woken by Location B, at boot or after a gap in its events, and is served by B on a direct tool call",
+      },
+    ],
+    id: "I6",
+    mutation:
+      "every review is home: boot and a gap adopt another Location's reviews",
+    rule: "boot and the gap adopt only this Location's reviews (plan R2, R3; integration lane)",
   }),
 ];

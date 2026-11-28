@@ -499,6 +499,7 @@ const report = (
 ) => {
   const enforced = results.filter((r) => !r.control.knownGap);
   const gaps = results.filter((r) => r.control.knownGap);
+  const noted = results.filter((r) => r.control.note);
 
   return [
     "# Negative controls",
@@ -524,8 +525,16 @@ const report = (
           ...table(gaps),
           "",
           ...gaps.map((r) => `- **${r.control.id}**: ${r.control.knownGap}`),
+          "",
         ]),
-    "",
+    ...(noted.length === 0
+      ? []
+      : [
+          "## Notes",
+          "",
+          ...noted.map((r) => `- **${r.control.id}**: ${r.control.note}`),
+          "",
+        ]),
   ].join("\n");
 };
 
