@@ -128,21 +128,13 @@ test("a fenced epoch claims nothing new, and releasing all of its claims leaves 
     })
   ));
 
-test("session hints are strings: a seal hint is dropped only by the binding that names it", () =>
+test("session hints are strings: a child's parent, as session.created named it", () =>
   withClaims((claims) =>
     Effect.gen(function* hints() {
       const session = freshSession();
       const parent = freshSession();
-      const first = freshSeal();
-      const second = freshSeal();
 
-      yield* claims.hintSeal(session, first);
-      yield* claims.hintSeal(session, second);
-      yield* claims.dropSealHint(session, first);
-      assert.equal(yield* claims.sealHint(session), second);
-      yield* claims.dropSealHint(session, second);
-      assert.equal(yield* claims.sealHint(session), undefined);
-
+      assert.equal(yield* claims.parentHint(session), undefined);
       yield* claims.hintParent(session, parent);
       assert.equal(yield* claims.parentHint(session), parent);
     })
@@ -204,9 +196,12 @@ test("spike 6: two independently loaded copies of the module share one table, ex
 
   assert.equal(handedOver?.holder, "b#1");
 
-  // A holder whose thunk never releases still loses the claim once its thunk settles.
+  // Only the holder releases: a thunk that settles without releasing leaves the claim where it was.
   await runPromise(inA.yield(key));
-  assert.equal(await runPromise(inB.holderOf(key)), undefined);
+  const kept = await runPromise(inB.holderOf(key));
+
+  assert.equal(kept?.holder, "b#1");
+  await runPromise(inB.release(key, "b#1"));
 });
 
 test("yield waits for the holder to finish, and a free key yields at once", () =>
@@ -219,7 +214,12 @@ test("yield waits for the holder to finish, and a free key yields at once", () =
       yield* claims.yield(key);
 
       yield* claims.claim(key, "slow#1", "epoch-s", () =>
-        Effect.runPromiseWith(context)(Effect.asVoid(Deferred.await(finish)))
+        Effect.runPromiseWith(context)(
+          Deferred.await(finish).pipe(
+            Effect.andThen(claims.release(key, "slow#1")),
+            Effect.asVoid
+          )
+        )
       );
 
       const yielding = yield* Effect.forkChild(claims.yield(key));
@@ -235,5 +235,66 @@ test("yield waits for the holder to finish, and a free key yields at once", () =
       yield* Deferred.succeed(finish, true);
       assert.ok(Exit.isSuccess(yield* Fiber.await(yielding)));
       assert.equal(yield* claims.holderOf(key), undefined);
+    })
+  ));
+
+test("an asker that stops waiting leaves the claim with its holder: the handover is the holder's, and the next asker joins it", () =>
+  withClaims((claims) =>
+    Effect.gen(function* interrupted() {
+      const key = reviewClaim(freshSeal());
+      const finish = yield* Deferred.make<true>();
+      const context = yield* Effect.context<never>();
+      const asked = yield* Ref.make(0);
+
+      // The holder steps down only once its commit finishes, and releases its claim itself.
+      yield* claims.claim(key, "holder#1", "epoch-h", () =>
+        Effect.runPromiseWith(context)(
+          Ref.update(asked, (n) => n + 1).pipe(
+            Effect.andThen(Deferred.await(finish)),
+            Effect.andThen(claims.release(key, "holder#1")),
+            Effect.asVoid
+          )
+        )
+      );
+
+      const first = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(first);
+
+      assert.equal(
+        (yield* claims.holderOf(key))?.holder,
+        "holder#1",
+        "the holder keeps its claim until it has stepped down"
+      );
+
+      const second = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      assert.equal((yield* claims.holderOf(key))?.holder, "holder#1");
+
+      yield* Deferred.succeed(finish, true);
+      yield* Fiber.join(second);
+
+      assert.equal(yield* claims.holderOf(key), undefined);
+      assert.equal(yield* Ref.get(asked), 1, "one handover, shared");
+    })
+  ));
+
+test("a holder whose step-down fails keeps its claim: its writer may still commit", () =>
+  withClaims((claims) =>
+    Effect.gen(function* rejected() {
+      const key = shipClaim(freshSession());
+
+      yield* claims.claim(key, "broken#1", "epoch-r", () =>
+        Promise.reject(new Error("could not step down"))
+      );
+      yield* claims.yield(key);
+
+      assert.equal((yield* claims.holderOf(key))?.holder, "broken#1");
+      assert.ok(
+        ClaimResultSchema.guards.HeldBy(
+          yield* claims.claim(key, "asker#1", "epoch-q", noYield)
+        )
+      );
+      yield* claims.release(key, "broken#1");
     })
   ));

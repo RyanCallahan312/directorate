@@ -20,6 +20,7 @@ import {
   Layer,
   Option,
   Ref,
+  Result,
   Schema,
   Scope,
   Stream,
@@ -176,12 +177,8 @@ const freshSeal = () =>
     `directorate-20260202000000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-/** State the activations share: the "disk" the toy commits to, how often each key hydrated, and the test's gate. */
-const makeWorld = Effect.gen(function* makeWorld() {
-  const disk = new Map<string, number>();
-  const hydrations = new Map<string, number>();
-  const actors: EffectActor<typeof toy>[] = [];
-
+/** A one-shot gate: `entered` once something waits at it, `release` lets it through. */
+const makeGate = Effect.gen(function* makeGate() {
   const held = yield* Ref.make(
     Option.none<{
       readonly entered: Deferred.Deferred<true>;
@@ -190,9 +187,7 @@ const makeWorld = Effect.gen(function* makeWorld() {
   );
 
   return {
-    actors,
-    disk,
-    /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
+    /** Holds the next pass at the gate. */
     hold: Effect.gen(function* hold() {
       const gate = {
         entered: yield* Deferred.make<true>(),
@@ -206,8 +201,7 @@ const makeWorld = Effect.gen(function* makeWorld() {
         release: Deferred.succeed(gate.release, true),
       };
     }),
-    hydrations,
-    passGate: Ref.getAndSet(held, Option.none()).pipe(
+    pass: Ref.getAndSet(held, Option.none()).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.void,
@@ -218,6 +212,28 @@ const makeWorld = Effect.gen(function* makeWorld() {
         })
       )
     ),
+  };
+});
+
+/**
+ * State the activations share: the "disk" the toy commits to, how often each key hydrated, how many toys run at once
+ * (and the most that ever did), and the test's gates: one for commits, one for hydrations.
+ */
+const makeWorld = Effect.gen(function* makeWorld() {
+  const committing = yield* makeGate;
+  const hydrating = yield* makeGate;
+
+  return {
+    actors: Array.of<EffectActor<typeof toy>>(),
+    disk: new Map<string, number>(),
+    /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
+    hold: committing.hold,
+    /** Holds the next hydration before it creates its actor. */
+    holdHydration: hydrating.hold,
+    hydrations: new Map<string, number>(),
+    passGate: committing.pass,
+    passHydration: hydrating.pass,
+    writers: { live: 0, peak: 0 },
   };
 });
 
@@ -254,12 +270,23 @@ const activate = (world: World) =>
         hydrate: (key: SealId) =>
           Effect.gen(function* hydrate() {
             world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
+            yield* world.passHydration;
 
             const actor = yield* createEffectActor(toy, {
               input: { key, total: world.disk.get(key) ?? 0 },
             });
 
             world.actors.push(actor);
+            world.writers.live += 1;
+            world.writers.peak = Math.max(
+              world.writers.peak,
+              world.writers.live
+            );
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                world.writers.live -= 1;
+              })
+            );
 
             return actor;
           }),
@@ -563,3 +590,209 @@ test("an event no actor could take is counted and logged as a dead letter", () =
     })
   );
 });
+
+/** Who holds `key`'s review claim now, if anyone. */
+const holderOf = (key: SealId) =>
+  Claims.use((claims) => claims.holderOf(reviewClaim(key))).pipe(
+    Effect.provide(Claims.layer)
+  );
+
+/** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
+const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+
+test("an asker interrupted while the holder commits leaves the key with the holder until its actor has stopped; the next asker then hydrates the only successor", () =>
+  scenario((world) =>
+    Effect.gen(function* interruptedHandover() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const c = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 2);
+
+      const gate = yield* world.hold;
+      const inFlight = yield* Effect.forkChild(a.add(key, 3));
+      yield* gate.entered;
+
+      // B asks for the key, waits for A to step down behind its commit, and is cancelled.
+      const demanded = yield* Effect.forkChild(b.add(key, 10));
+      yield* flush;
+      yield* Fiber.interrupt(demanded);
+
+      assert.equal(
+        (yield* holderOf(key))?.epoch,
+        a.mailroom.epoch,
+        "A still holds the key: its commit is in flight"
+      );
+
+      const asked = yield* Effect.forkChild(c.add(key, 100));
+      yield* flush;
+
+      assert.equal((yield* holderOf(key))?.epoch, a.mailroom.epoch);
+      assert.equal(world.hydrations.get(key), 1, "no successor hydrated yet");
+
+      yield* gate.release;
+
+      assert.equal(yield* Fiber.join(inFlight), 5);
+      assert.equal(yield* Fiber.join(asked), 105, "C read what A committed");
+      assert.equal(world.hydrations.get(key), 2, "exactly one successor");
+      assert.equal(world.writers.peak, 1, "never two writers at once");
+      assert.equal((yield* holderOf(key))?.epoch, c.mailroom.epoch);
+      yield* a.close;
+      yield* b.close;
+      yield* c.close;
+    })
+  ));
+
+test("a handover asked while the holder is still hydrating waits for it: one live actor, and the holder's own command is answered or fails cleanly", () =>
+  scenario((world) =>
+    Effect.gen(function* hydratingHandover() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+
+      const hydration = yield* world.holdHydration;
+      const first = yield* Effect.forkChild(Effect.result(a.add(key, 1)));
+      yield* hydration.entered;
+
+      const second = yield* Effect.forkChild(b.add(key, 10));
+      yield* flush;
+
+      assert.equal((yield* holderOf(key))?.epoch, a.mailroom.epoch);
+      assert.equal(world.hydrations.get(key), 1, "B waits for A's hydration");
+
+      yield* hydration.release;
+
+      const answered = yield* Fiber.join(first);
+      const total = yield* Fiber.join(second);
+
+      assert.equal(world.writers.peak, 1, "never two writers at once");
+      assert.equal(
+        world.actors.filter((actor) => actor.getSnapshot().status === "active")
+          .length,
+        1
+      );
+
+      if (Result.isSuccess(answered)) {
+        assert.equal(answered.success, 1);
+        assert.equal(total, 11, "B read what A committed");
+      } else {
+        assert.equal(total, 10, "A committed nothing");
+      }
+
+      assert.equal(world.disk.get(key), total);
+      yield* a.close;
+      yield* b.close;
+    })
+  ));
+
+test("past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after", () => {
+  expectWarnings(/closing the mailroom took longer than 30 seconds/u);
+
+  return scenario((world) =>
+    Effect.gen(function* overCap() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      let afterDrain = false;
+
+      yield* Scope.addFinalizer(
+        a.mailroom.afterDrain,
+        Effect.sync(() => {
+          afterDrain = true;
+        })
+      );
+
+      const gate = yield* world.hold;
+      const inFlight = yield* Effect.forkChild(a.add(key, 7));
+      yield* gate.entered;
+
+      const closing = yield* Effect.forkChild(a.close);
+      yield* flush;
+      yield* TestClock.adjust("30 seconds");
+      yield* Fiber.join(closing);
+
+      assert.equal(
+        (yield* holderOf(key))?.epoch,
+        a.mailroom.epoch,
+        "the old writer keeps its claim past the cap"
+      );
+      assert.equal(afterDrain, false, "and what outlives it is still held");
+
+      const asked = yield* Effect.forkChild(b.add(key, 100));
+      yield* flush;
+
+      assert.equal(world.hydrations.get(key), 1, "no second writer");
+      assert.equal((yield* holderOf(key))?.epoch, a.mailroom.epoch);
+
+      yield* gate.release;
+
+      assert.equal(yield* Fiber.join(inFlight), 8);
+      assert.equal(yield* Fiber.join(asked), 108, "B read what A committed");
+      assert.equal(world.writers.peak, 1, "never two writers at once");
+      yield* flush;
+      assert.equal(afterDrain, true, "closed once the old writer stopped");
+      yield* b.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("closing while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
+  scenario((world) =>
+    Effect.gen(function* closeMidHydration() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+
+      const hydration = yield* world.holdHydration;
+      const asked = yield* Effect.forkChild(a.add(key, 1).pipe(Effect.flip));
+      yield* hydration.entered;
+
+      const closing = yield* Effect.forkChild(a.close);
+      yield* flush;
+
+      assert.equal(
+        (yield* holderOf(key))?.epoch,
+        a.mailroom.epoch,
+        "the hydration still holds the claim"
+      );
+
+      yield* hydration.release;
+
+      const refused = yield* Fiber.join(asked);
+
+      assert.equal(refused._tag, "MailroomClosed");
+      yield* Fiber.join(closing);
+      assert.equal(yield* holderOf(key), undefined, "the claim went back");
+      assert.equal(world.writers.live, 0, "and its actor stopped");
+    })
+  ));
+
+test("standing down while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
+  scenario((world) =>
+    Effect.gen(function* suspendMidHydration() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+
+      const hydration = yield* world.holdHydration;
+      const asked = yield* Effect.forkChild(a.add(key, 1).pipe(Effect.flip));
+      yield* hydration.entered;
+
+      const standingDown = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* flush;
+      yield* hydration.release;
+
+      const refused = yield* Fiber.join(asked);
+
+      assert.equal(refused._tag, "MailroomClosed");
+      yield* Fiber.join(standingDown);
+      assert.equal(yield* holderOf(key), undefined, "the claim went back");
+      assert.equal(world.writers.live, 0, "and its actor stopped");
+      assert.ok(Option.isNone(yield* a.office.peek(key)));
+
+      // Leased again, it serves the key.
+      yield* a.mailroom.resume;
+      assert.equal(yield* a.add(key, 2), 2);
+      yield* a.close;
+    })
+  ));

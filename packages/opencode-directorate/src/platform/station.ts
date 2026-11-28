@@ -8,7 +8,11 @@
 //   leasing ──granted──▶ active ( boot: scanning → ready ‖ tap: marking → subscribing ⇄ backoff ‖ lease: holding )
 //      │ refused / failed                 │ lease lost                     │ location.shutdown
 //      ▼                                  ▼                                ▼
-//   standby ──after 15 s──▶ leasing    deposing ──▶ leasing             draining ──▶ closed
+//   standby ──after 15 s──▶ leasing    deposing ──▶ standby             draining ──▶ closed
+//
+// The lease is given up only after every writer of the activation has stopped: on deposition once the Mailroom stood
+// down, and on close once its drain ended, even past the close's 30-second cap (the lease's scope forks from the
+// Mailroom's `afterDrain`, never from the activation's own scope).
 //
 // Station sits in the lowest band: what it does through the slices above it is a port, StationDuties, that the
 // composition root provides.
@@ -124,7 +128,8 @@ export type HostEvent = Stream.Success<
 
 /**
  * What Station does through the slices above it. `acquire` takes the lease in the scope it runs in (Station closes that
- * scope once the grant is lost), `lost` completes once the grant no longer holds, `boot` adopts this Location's live
+ * scope once the grant is lost), `lost` completes once the grant no longer holds, `holder` names the live holder in
+ * another process, if any, `boot` adopts this Location's live
  * work and cleans up old seals, `gap` reconciles that work from the host's records each time the event stream (re)starts
  * and may have missed events (`resubscribed` is false the first time), `subscribe` opens the host's event stream, `hear` is the ship loop's share of one event and `apply`
  * the review's, heard in that order.
@@ -136,8 +141,9 @@ export const stationDuties = (
   gap: (resubscribed: boolean) => Effect.Effect<void>,
   subscribe: Stream.Stream<HostEvent, unknown>,
   hear: (event: HostEvent) => Effect.Effect<void>,
-  apply: (event: HostEvent) => Effect.Effect<void>
-) => ({ acquire, apply, boot, gap, hear, lost, subscribe });
+  apply: (event: HostEvent) => Effect.Effect<void>,
+  holder: Effect.Effect<Option.Option<Refused>, unknown>
+) => ({ acquire, apply, boot, gap, hear, holder, lost, subscribe });
 
 /** Station's port: the composition root provides it from the slices. */
 export class StationDuties extends Context.Service<
@@ -217,8 +223,11 @@ const decodeId = Schema.decodeUnknownOption(
   Schema.Struct({ id: Schema.String })
 );
 
-/** What a Station's effects reach outside its context: the lease's scope, and the tap's items and their gates. */
-const deskOf = (root: Scope.Scope, location: string) => {
+/**
+ * What a Station's effects reach outside its context: the lease's scope, and the tap's items and their gates. The
+ * lease's scope forks from `outlasting`, which closes only once every writer of the activation has stopped.
+ */
+const deskOf = (outlasting: Scope.Scope, location: string) => {
   let leaseScope = Option.none<Scope.Closeable>();
   let count = 0;
   /** Set as the activation starts to close: the tap pulls and handles nothing more. */
@@ -237,7 +246,7 @@ const deskOf = (root: Scope.Scope, location: string) => {
     acquire: Effect.gen(function* acquire() {
       const duties = yield* StationDuties;
       const mailroom = yield* Mailroom;
-      const scope = yield* Scope.fork(root, "sequential");
+      const scope = yield* Scope.fork(outlasting, "sequential");
 
       const outcome = yield* duties.acquire.pipe(
         Scope.provide(scope),
@@ -441,17 +450,33 @@ const routeLogic = createEffectLogic({
   schemas: { input: ItemSchema },
 });
 
-/** Stops every writer of this activation at once and gives the lease up. */
+/** The standing of a server that lost its lease to nobody it can name. */
+const lostLease = Unavailable.make({ message: "this server lost its lease" });
+
+/**
+ * Stops every writer of this activation at once (a commit in flight finishing first), then gives the lease up, and
+ * names who holds it now for the tools refused on standby.
+ */
 const deposeLogic = createEffectLogic({
   effect: Effect.gen(function* depose() {
     const mailroom = yield* Mailroom;
     const desk = yield* StationDesk;
+    const duties = yield* StationDuties;
 
     yield* Effect.logWarning(
       "[directorate] this server lost its lease: every writer stops until it holds the lease again"
     );
     yield* mailroom.suspend;
     yield* desk.release;
+
+    const holder = yield* duties.holder.pipe(
+      Effect.orElseSucceed(() => Option.none<Refused>())
+    );
+
+    return Option.match(holder, {
+      onNone: (): Refused | Unavailable => lostLease,
+      onSome: (refused) => refused,
+    });
   }),
 });
 
@@ -603,10 +628,17 @@ export const stationMachine = setupEffect({
       type: "parallel",
     },
     closed: { type: "final" },
+    // Fail-stop: the writers stop, the lease goes, and the server stands by until its next check.
     deposing: {
       invoke: {
-        onDone: { target: "leasing" },
-        onError: { target: "leasing" },
+        onDone: ({ context, event }) => ({
+          context: { ...context, standing: event.output, token: undefined },
+          target: "standby",
+        }),
+        onError: ({ context }) => ({
+          context: { ...context, standing: lostLease, token: undefined },
+          target: "standby",
+        }),
         src: "depose",
       },
       tags: ["busy"],
@@ -676,7 +708,7 @@ const make = Effect.gen(function* make() {
   const root = yield* Effect.scope;
   const services = yield* Effect.context<Mailroom | Claims>();
   const started = yield* Deferred.make<EffectActor<typeof stationMachine>>();
-  const desk = deskOf(root, locationKey(host.location));
+  const desk = deskOf(mailroom.afterDrain, locationKey(host.location));
 
   /** The Station's snapshot once `pass` holds; a closing or stopped Station reads as closing. */
   const once = (pass: (snapshot: StationSnapshot) => boolean) =>

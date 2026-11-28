@@ -2,10 +2,10 @@ stateDiagram-v2
     %% Title: Station: the activation's lease, boot, tap, and drain
     %% See: One Station per Location activation runs the activation's own lifecycle. It takes the server lease before any writer runs, boots, taps the host's session events, and guards the lease; closing the activation or the host's `location.shutdown` drains it. OpenCode still owns activation, fallback, and scope teardown.
     %% Owns: The Station's context holds the lease token, why it stands by, the item in hand, and how often the tap subscribed. Its desk holds the lease's scope and the tap's pull. What it does through the slices above it is the `StationDuties` port; the `Gate` every tool, command, and hook passes reads its snapshot.
-    %% Rule: No writer runs before the lease is held and the boot scan is done: tools and commands wait, then run; on standby they fail with `ServerElsewhere` and hooks stay inert. Losing the lease stops every writer at once.
+    %% Rule: No writer runs before the lease is held and the boot scan is done: tools and commands wait, then run; on standby they fail with `ServerElsewhere` and hooks stay inert. Losing the lease stops every writer at once and stands by (fail-stop). The lease is released only after every writer of the activation has stopped: its scope forks from the Mailroom's `afterDrain`, which closes after the drain, even one past the close's 30-second cap.
     %% Question: `location.shutdown` is not proven to arrive before the activation's scope closes, so the scope stays the primary fence. Can a request captured by the old activation still reach a tool after the new one boots?
-    %% Source: platform/station.ts#L1-L14 platform/station.ts#L402-L466 platform/station.ts#L476-L651 platform/station.ts#L673-L761 index.ts#L106-L189 platform/tool.ts#L103-L116
-    %% Tests: station.test.ts#L142-L312 harness.test.ts#L18-L47
+    %% Source: platform/station.ts#L1-L18 platform/station.ts#L226-L276 platform/station.ts#L414-L497 platform/station.ts#L508-L683 platform/station.ts#L705-L793 platform/mailroom.ts#L803-L862 index.ts#L106-L198 platform/tool.ts#L103-L116
+    %% Tests: station.test.ts#L142-L354 chaos.test.ts#L83-L318 harness.test.ts#L18-L47
     state active {
         state boot {
             [*] --> scanning
@@ -34,8 +34,8 @@ stateDiagram-v2
     leasing --> standby: another server holds it, or it cannot be taken
     standby --> leasing: after 15 s
     active --> deposing: the guard finds the lease lost
-    deposing --> leasing: Mailroom stands down, every actor stops, lease released
+    deposing --> standby: Mailroom stands down, every actor stops (a commit in flight first), then the lease is released; standing names the new holder
     active --> draining: SHUTDOWN, the host's location.shutdown for this Location
     draining --> closed: fence the epoch, drain every Pump
-    active --> [*]: the activation's scope closes / tap stops before the Mailroom fences and drains
+    active --> [*]: the activation's scope closes / tap stops, epoch fenced, Mailroom drains, lease released after the last writer stops
     closed --> [*]
