@@ -27,6 +27,7 @@ import {
   harness,
   permissionEvent,
   present,
+  reload,
   repo,
   sealOf,
   settled,
@@ -260,3 +261,52 @@ test("a dropped subscription resubscribes after 5 seconds and settles the runs t
     await settled(adjust);
     assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
   }));
+
+/** Who holds `seal`'s review writer now, if anyone. */
+const reviewHolder = (seal: string) =>
+  runPromise(
+    Effect.flatMap(Effect.service(Claims), (claims) =>
+      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
+    ).pipe(Effect.provide(Claims.layer))
+  );
+
+/** Seals a review on `h` and brings its writer up there. */
+const openReview = async (h: Harness) => {
+  const sealed = await h.call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(sealed.content);
+  await h.call("directorate_diff", { seal });
+
+  return seal;
+};
+
+test("the host's location.shutdown drains the activation: its writers stop and release their claims, and it takes no new command", async () => {
+  const h = await harness(repo());
+  const seal = await openReview(h);
+  assert.ok(await reviewHolder(seal));
+
+  h.bus.post({ data: {}, type: "location.shutdown" });
+  await eventually(async () => (await reviewHolder(seal)) === undefined);
+
+  await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+});
+
+test("an overlapping reload hands an open review to the new activation, one writer at a time, and fences the old one", async () => {
+  const h = await harness(repo(), "overlap-review");
+  const seal = await openReview(h);
+  const before = present(await reviewHolder(seal));
+
+  // The new activation is built while the old one still runs, then the old one closes, as a location reload does.
+  const successor = await reload(h, true);
+  await settled();
+
+  const after = present(await reviewHolder(seal));
+  assert.notEqual(after.epoch, before.epoch, "the new activation adopted it");
+  await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+
+  await successor.call("directorate_diff", { seal });
+  assert.deepEqual(await reviewHolder(seal), after, "and keeps writing it");
+});

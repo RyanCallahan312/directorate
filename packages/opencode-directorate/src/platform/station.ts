@@ -328,6 +328,8 @@ const deskOf = (root: Scope.Scope, location: string) => {
     stop: Effect.sync(() => {
       stopping = true;
     }),
+    /** Whether the activation is closing. */
+    stopping: () => stopping,
     /**
      * The host's events, one item per pull: the next is pulled from the host only once the item before it was handled,
      * so the host never runs ahead of what this activation applied.
@@ -676,11 +678,14 @@ const make = Effect.gen(function* make() {
   const started = yield* Deferred.make<EffectActor<typeof stationMachine>>();
   const desk = deskOf(root, locationKey(host.location));
 
-  /** The Station's snapshot once `pass` holds; a stopped Station reads as closing. */
+  /** The Station's snapshot once `pass` holds; a closing or stopped Station reads as closing. */
   const once = (pass: (snapshot: StationSnapshot) => boolean) =>
     Deferred.await(started).pipe(
-      Effect.flatMap((actor) => waitFor(actor, pass)),
-      Effect.mapError(() => closing)
+      Effect.flatMap((actor) =>
+        desk.stopping()
+          ? Effect.fail(closing)
+          : waitFor(actor, pass).pipe(Effect.mapError(() => closing))
+      )
     );
 
   return {
