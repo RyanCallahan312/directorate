@@ -92,10 +92,12 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     );
 
   // SAFETY: tool bodies reach Sessions only through the door (directorate_report through `report`, a command to the
-  // review's `filing` state); any other method they touch is a defect the test ignores.
+  // review's `filing` state), and a session's Binding coming up reads its marker (none here); any other method they
+  // touch is a defect the test ignores.
   const sessions = Object.assign(Object.create(null) as Sessions["Service"], {
     mutate: door,
     read: door,
+    recordedSeal: () => Effect.undefined,
     report: door,
   });
 

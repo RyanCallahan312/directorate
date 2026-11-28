@@ -763,15 +763,17 @@ const deposeLogic = createEffectLogic({
 
     const lease = yield* desk.surrender;
 
-    const stoodDown = yield* mailroom.suspend.pipe(
-      Effect.andThen(
-        Option.match(lease, {
-          onNone: () => Effect.void,
-          onSome: (scope) => Scope.close(scope, Exit.void),
-        })
-      ),
-      Effect.uninterruptible,
-      Effect.forkDetach
+    // The stand-down, then the lease, on the activation's own fiber: the Station's wait is capped, theirs is not.
+    const stoodDown = yield* mailroom.detach(
+      mailroom.suspend.pipe(
+        Effect.andThen(
+          Option.match(lease, {
+            onNone: () => Effect.void,
+            onSome: (scope) => Scope.close(scope, Exit.void),
+          })
+        ),
+        Effect.uninterruptible
+      )
     );
 
     const done = yield* Fiber.join(stoodDown).pipe(

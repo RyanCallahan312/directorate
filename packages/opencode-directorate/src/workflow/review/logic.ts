@@ -36,6 +36,7 @@ import {
   isSucceeded,
   isSynthetic,
   locationKey,
+  Mailroom,
   ProcessIdentity,
   RequestIdSchema,
 } from "../../platform/platform.ts";
@@ -467,6 +468,7 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
   const host = yield* Host;
   const sessions = yield* Sessions;
   const desk = yield* ReviewDesk;
+  const mailroom = yield* Mailroom;
   const { pid } = yield* ProcessIdentity;
   const loadedAt = desk.loadedAt();
 
@@ -533,18 +535,20 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         ownerSession: sessionID,
       });
 
-      // The intent is saved before the wake; past the bound, the wake stays uncertain and is not sent again.
+      // The intent is saved before the wake; past the bound, the wake stays uncertain and is not sent again. The send runs
+      // on the activation's own fiber, so the bound stops the wait, never the host's admission.
       yield* review.checkpoint(waking(current, pid, recovery));
 
-      const sent = yield* host.session
-        .synthetic({
-          delivery: "queue",
-          id: recovery.id,
-          sessionID,
-          text: `Continue the existing Directorate review ${sealId} after OpenCode reloaded or restarted. Use its saved coverage, child runs and ledger, and finish with directorate_report. Do not start a new seal or extend the deadline.`,
-        })
+      const sent = yield* mailroom
+        .detach(
+          host.session.synthetic({
+            delivery: "queue",
+            id: recovery.id,
+            sessionID,
+            text: `Continue the existing Directorate review ${sealId} after OpenCode reloaded or restarted. Use its saved coverage, child runs and ledger, and finish with directorate_report. Do not start a new seal or extend the deadline.`,
+          })
+        )
         .pipe(
-          Effect.forkDetach,
           Effect.flatMap(Fiber.join),
           Effect.timeoutOption(WAKE_TIMEOUT),
           Effect.map(Option.isSome),

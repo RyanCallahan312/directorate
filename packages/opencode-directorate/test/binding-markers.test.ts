@@ -298,3 +298,55 @@ test("a marker clear asked while the session's Binding is changing its review is
       );
     }).pipe(Effect.scoped)
   ));
+
+test("a session's Binding coming up with no change pending rebuilds the session's hint from its marker, and clears a marker left on a reported review", () =>
+  runPromise(
+    Effect.gen(function* rehinted() {
+      const shared = sharedHost();
+      const { services } = yield* activation(shared.host);
+      const claims = yield* Claims.pipe(Effect.provide(services));
+      const sessions = yield* Sessions.pipe(Effect.provide(services));
+      const stale = SessionIdSchema.make("ses_rehint-stale");
+      const live = SessionIdSchema.make("ses_rehint-live");
+
+      // A marker a cut-off clear left on a reported review, with its hint; and an open review's marker with no hint.
+      const reported = review(stale, true);
+      const open = review(live);
+      const told = [review(stale, true), review(live, true)];
+
+      for (const seal of [reported, open, ...told]) {
+        yield* stored(seal).pipe(Effect.provide(services));
+      }
+
+      shared.plant(stale, reported.id);
+      yield* claims.hintSeal(stale, reported.id);
+      shared.plant(live, open.id);
+
+      // Each session's Binding comes up to clear another review's marker: it has no change pending.
+      for (const seal of told) {
+        yield* sessions.close(seal);
+      }
+
+      assert.ok(
+        yield* eventually(() => shared.marker(stale) === undefined),
+        "the marker left on the reported review is cleared"
+      );
+      assert.equal(yield* claims.sealHint(stale), undefined);
+      assert.ok(
+        yield* eventually(() => shared.marker(live) !== undefined),
+        "the open review's marker stays"
+      );
+      let hinted = yield* claims.sealHint(live);
+
+      for (let tries = 0; tries < 400 && hinted !== open.id; tries += 1) {
+        yield* Effect.promise(() => delay(5));
+        hinted = yield* claims.sealHint(live);
+      }
+
+      assert.equal(
+        hinted,
+        open.id,
+        "the session is hinted to the open review again"
+      );
+    }).pipe(Effect.scoped)
+  ));

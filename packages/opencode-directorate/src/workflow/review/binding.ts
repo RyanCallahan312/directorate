@@ -1039,11 +1039,76 @@ const finishLogic = createEffectLogic({
   },
 });
 
-/** What recovering found: nothing to repair, a committed change to finish, or custody that moved on meanwhile. */
+/**
+ * What recovering found: nothing to repair, a committed change to finish, or custody that moved on meanwhile; and, with
+ * nothing pending, a marker that still names a reported review (`stale`), which the Binding clears.
+ */
 const RecoveredSchema = Schema.Struct({
   conflict: Schema.Boolean,
   opened: Schema.UndefinedOr(OpenedSchema),
   plan: PlanSchema,
+  stale: Schema.UndefinedOr(SealIdSchema),
+});
+
+/**
+ * With no change pending, the session's hint is rebuilt from its current marker and the review it names, reading only
+ * (nothing is claimed, and every host read is bounded): an open review the session owns is hinted, a hint that names a
+ * reported review goes, and a marker that still names a reported review is the stale one the Binding clears (a clear a
+ * close cut off, say).
+ */
+const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
+  const claims = yield* Claims;
+  const sessions = yield* Sessions;
+  const store = yield* Records;
+
+  const marked = yield* sessions
+    .recordedSeal(session)
+    .pipe(
+      Effect.timeoutOption(MARKER_TIMEOUT),
+      Effect.map(Option.flatMap(Option.fromNullishOr))
+    );
+
+  /** The stored seal `id`, if it can be read. */
+  const found = (id: SealId) =>
+    store
+      .find(id)
+      .pipe(
+        Effect.map(Option.fromNullishOr),
+        Effect.orElseSucceed(Option.none)
+      );
+
+  const named = Option.isSome(marked)
+    ? yield* found(marked.value)
+    : Option.none();
+
+  const hinted = Option.fromNullishOr(yield* claims.sealHint(session));
+
+  const reported = Option.isSome(hinted)
+    ? yield* found(hinted.value)
+    : Option.none();
+
+  if (
+    Option.isSome(hinted) &&
+    Option.exists(reported, (seal) => seal.reportedAt !== undefined)
+  ) {
+    yield* claims.dropSealHint(session, hinted.value);
+  }
+
+  const stale = named.pipe(
+    Option.filter((seal) => seal.reportedAt !== undefined)
+  );
+
+  if (Option.isSome(stale)) {
+    return Option.some(stale.value.id);
+  }
+
+  for (const seal of Option.toArray(named)) {
+    if (seal.ownerSession === session) {
+      yield* claims.hintSeal(session, seal.id);
+    }
+  }
+
+  return Option.none<SealId>();
 });
 
 /**
@@ -1064,10 +1129,23 @@ const recoverLogic = createEffectLogic({
         conflict: false,
         opened: undefined,
         plan: PlanSchema.make({}),
+        stale: undefined,
       });
 
       if (!intent) {
-        return nothing;
+        const stale = yield* rehint(input.session).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `[directorate] could not rebuild the session hint of ${input.session}`,
+              cause
+            ).pipe(Effect.as(Option.none<SealId>()))
+          )
+        );
+
+        return RecoveredSchema.make({
+          ...nothing,
+          stale: Option.getOrUndefined(stale),
+        });
       }
 
       const proposed = yield* store.find(intent.proposed);
@@ -1116,6 +1194,7 @@ const recoverLogic = createEffectLogic({
           text: "",
         }),
         plan,
+        stale: undefined,
       });
     }),
   schemas: { input: Schema.Struct({ session: SessionIdSchema }) },
@@ -1421,16 +1500,23 @@ export const bindingMachine = setupEffect({
             return { context, target: "conflict" };
           }
 
-          return event.output.opened
-            ? {
-                context: {
-                  ...context,
-                  opened: event.output.opened,
-                  plan: event.output.plan,
-                },
-                target: "changing.retirePrior",
-              }
-            : { context, target: "idle" };
+          const { opened, plan, stale } = event.output;
+
+          if (opened) {
+            return {
+              context: { ...context, opened, plan },
+              target: "changing.retirePrior",
+            };
+          }
+
+          // A marker still naming a reported review: cleared like any other, in `clearing`.
+          return {
+            context:
+              stale === undefined
+                ? context
+                : { ...context, clears: [...context.clears, stale] },
+            target: "idle",
+          };
         },
         onError: { target: "idle" },
         src: "recover",
@@ -1465,14 +1551,18 @@ export const bindings = Effect.fnUntraced(function* bindings(
   /**
    * Tells `session`'s Binding (bringing it up here if it must) to remove the session's marker if it still names
    * `seal`, without waiting: the tell queues behind that Binding's change in flight, which may be waiting on the very
-   * review asking. It ends with this activation's Mailroom at the latest.
+   * review asking. It runs on the activation's own fiber (Mailroom `detach`), bounded by a tool's deadline, and ends
+   * with the activation at the latest; one cut off leaves a marker naming a reported review, which the session's next
+   * Binding clears as it comes up.
    */
   const clearMarker = (session: SessionId, seal: SealId) =>
-    Deferred.await(teller).pipe(
-      Effect.flatMap((tell) => tell(session, seal)),
-      Effect.forkDetach,
-      Effect.asVoid
-    );
+    mailroom
+      .detach(
+        Deferred.await(teller).pipe(
+          Effect.flatMap((tell) => tell(session, seal))
+        )
+      )
+      .pipe(Effect.asVoid);
 
   const desk = BindingDesk.of(
     deskOf(
