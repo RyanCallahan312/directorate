@@ -604,145 +604,193 @@ const reserveLogic = createEffectLogic({
   schemas: { input: StepInputSchema },
 });
 
+/** The steps of `openOrTake` up to and including the new review's commit (see `openLogic`). */
+const opening = Effect.fnUntraced(function* opening(
+  input: typeof StepInputSchema.Type
+) {
+  const host = yield* Host;
+  const bureau = yield* ReviewBureau;
+  const sessions = yield* Sessions;
+  const store = yield* Records;
+  const settings = yield* SettingsStore;
+  const { pid } = yield* ProcessIdentity;
+  const { plan } = input;
+  const start = startOf(input.start);
+
+  if (Option.isNone(start)) {
+    return yield* new ReviewConflict({
+      message: "A recovered binding has nothing to open.",
+    });
+  }
+
+  const { actor: a, request } = start.value;
+  const desk = yield* BindingDesk;
+  yield* desk.checkCancelled(input.requestId);
+
+  // A capture its caller cancels stops before its commit, never inside it: once committed, the change goes on.
+  const latch =
+    input.requestId === undefined ? undefined : desk.latch(input.requestId);
+
+  if (plan.earlier) {
+    const recheck = yield* rechecking({
+      budgetMinutes: request.budget_minutes,
+      id: plan.proposed,
+      ledger: yield* store.loadLedger(plan.earlier.id),
+      owner: a,
+      prior: plan.earlier,
+      question: request.question,
+    });
+
+    const r = yield* bureau.capture(recheck.id, recheck.attempt, latch);
+
+    return OpenedSchema.make({
+      seal: r.seal,
+      takeover: false,
+      text: recheckSummary(plan.earlier, r),
+    });
+  }
+
+  if (plan.resume) {
+    const { seal, previousOwner } = yield* sessions.mutate(
+      plan.resume,
+      Takeover.make({}),
+      (review) =>
+        Effect.gen(function* openContainment() {
+          const s = review.seal;
+
+          if (s.reportedAt) {
+            return yield* new ReviewConflict({
+              message: `${s.id} was already reported; directorate_report with this seal shows the saved directive. To re-check it after fixes, pass recheck: "${s.id}" instead.`,
+            });
+          }
+
+          // A spent budget gets more time (Window.takeover), unless the caller names a budget.
+          const now = yield* DateTime.now;
+          const { window } = s;
+          const { phase } = yield* budget(window);
+
+          const takeover =
+            s.ownerSession === a.session || isNormal(phase)
+              ? undefined
+              : window.takeover(now);
+
+          const restart =
+            request.budget_minutes === undefined
+              ? takeover
+              : Window.open(now, request.budget_minutes);
+
+          const resumed = resumedBy(s, a, pid, now);
+
+          const updated =
+            restart === undefined ? resumed : restarted(resumed, restart);
+
+          return {
+            out: { previousOwner: s.ownerSession, seal: updated },
+            seal: updated,
+          };
+        })
+    );
+
+    const cov = coverageSummary(seal);
+
+    return OpenedSchema.make({
+      previousOwner,
+      seal,
+      takeover: true,
+      text: `Resumed containment \`${seal.id}\` (${seal.mode}): ${seal.description}. Observed ${cov.read}/${cov.total}; ${unresolved(yield* store.loadLedger(seal.id)).length} entries unresolved. Continue where it stopped: directorate_diff for unread regions, directorate_ledger_list for entries.`,
+    });
+  }
+
+  const repo =
+    request.repo ||
+    (yield* sessions.directory(a.session)) ||
+    host.location.directory;
+
+  yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
+  yield* desk.checkCancelled(input.requestId);
+  const configured = (yield* settings.load(repo)).effective;
+
+  const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
+    budgetMinutes: request.budget_minutes,
+    mode: request.mode,
+    panel: request.panel,
+    panelModels: request.panel_models,
+  });
+
+  const fresh = yield* sealing({
+    budgetMinutes,
+    id: plan.proposed,
+    lensesOff,
+    mode,
+    owner: a,
+    panel,
+    question: request.question,
+    repo,
+    target: request.target ?? {
+      kind: REVIEW_SCOPE_TARGET[
+        request.scope ?? configured.default_scope ?? DEFAULT_REVIEW_SCOPE
+      ],
+    },
+  });
+
+  const seal = yield* bureau.capture(fresh.id, fresh.attempt, latch);
+
+  return OpenedSchema.make({
+    seal,
+    takeover: false,
+    text: sealSummary(seal),
+  });
+});
+
+/**
+ * Whether a failed `openOrTake` committed all the same: a failure may come after the new review or the takeover
+ * committed (reading its summary), or leave the commit uncertain (its writer stopped, or its command timed out, after
+ * admitting it). The store decides: the new review exists, or the review taken over records this session as its owner
+ * since the step began. A committed change goes on, with a shorter summary; otherwise the failure stands.
+ */
+const committedAnyway = Effect.fnUntraced(function* committedAnyway<E>(
+  input: typeof StepInputSchema.Type,
+  began: DateTime.Utc,
+  failure: E
+) {
+  const store = yield* Records;
+  const { proposed, resume } = input.plan;
+  const id = resume ?? proposed;
+  const seal = id ? yield* store.find(id) : undefined;
+
+  const took =
+    seal !== undefined &&
+    seal.ownerSession === input.session &&
+    (resume === undefined ||
+      (seal.resumedAt !== undefined &&
+        DateTime.toEpochMillis(seal.resumedAt) >=
+          DateTime.toEpochMillis(began)));
+
+  if (!took) {
+    return yield* Effect.fail(failure);
+  }
+
+  return OpenedSchema.make({
+    previousOwner: resume ? seal.previousOwnerSessions?.at(-1) : undefined,
+    seal,
+    takeover: resume !== undefined,
+    text: `${resume ? "Resumed" : "Sealed"} containment \`${seal.id}\` (${seal.mode}): ${seal.description}. Read its state with directorate_ledger_list and directorate_diff before going on.`,
+  });
+});
+
 /**
  * `openOrTake`: the new review is sealed (fresh or a re-check), captured and committed by its own Review actor, or the
- * named one taken over through its door.
+ * named one taken over through its door. A failure that left nothing committed removes the intent; a change that
+ * committed goes on to retire the prior review, whatever failed after.
  */
 const openLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* open() {
-      const host = yield* Host;
-      const bureau = yield* ReviewBureau;
-      const sessions = yield* Sessions;
-      const store = yield* Records;
-      const settings = yield* SettingsStore;
-      const { pid } = yield* ProcessIdentity;
-      const { plan } = input;
-      const start = startOf(input.start);
+      const began = yield* DateTime.now;
 
-      if (Option.isNone(start)) {
-        return yield* new ReviewConflict({
-          message: "A recovered binding has nothing to open.",
-        });
-      }
-
-      const { actor: a, request } = start.value;
-      const desk = yield* BindingDesk;
-      yield* desk.checkCancelled(input.requestId);
-
-      // A capture its caller cancels stops before its commit, never inside it: once committed, the change goes on.
-      const latch =
-        input.requestId === undefined ? undefined : desk.latch(input.requestId);
-
-      if (plan.earlier) {
-        const recheck = yield* rechecking({
-          budgetMinutes: request.budget_minutes,
-          id: plan.proposed,
-          ledger: yield* store.loadLedger(plan.earlier.id),
-          owner: a,
-          prior: plan.earlier,
-          question: request.question,
-        });
-
-        const r = yield* bureau.capture(recheck.id, recheck.attempt, latch);
-
-        return OpenedSchema.make({
-          seal: r.seal,
-          takeover: false,
-          text: recheckSummary(plan.earlier, r),
-        });
-      }
-
-      if (plan.resume) {
-        const { seal, previousOwner } = yield* sessions.mutate(
-          plan.resume,
-          Takeover.make({}),
-          (review) =>
-            Effect.gen(function* openContainment() {
-              const s = review.seal;
-
-              if (s.reportedAt) {
-                return yield* new ReviewConflict({
-                  message: `${s.id} was already reported; directorate_report with this seal shows the saved directive. To re-check it after fixes, pass recheck: "${s.id}" instead.`,
-                });
-              }
-
-              // A spent budget gets more time (Window.takeover), unless the caller names a budget.
-              const now = yield* DateTime.now;
-              const { window } = s;
-              const { phase } = yield* budget(window);
-
-              const takeover =
-                s.ownerSession === a.session || isNormal(phase)
-                  ? undefined
-                  : window.takeover(now);
-
-              const restart =
-                request.budget_minutes === undefined
-                  ? takeover
-                  : Window.open(now, request.budget_minutes);
-
-              const resumed = resumedBy(s, a, pid, now);
-
-              const updated =
-                restart === undefined ? resumed : restarted(resumed, restart);
-
-              return {
-                out: { previousOwner: s.ownerSession, seal: updated },
-                seal: updated,
-              };
-            })
-        );
-
-        const cov = coverageSummary(seal);
-
-        return OpenedSchema.make({
-          previousOwner,
-          seal,
-          takeover: true,
-          text: `Resumed containment \`${seal.id}\` (${seal.mode}): ${seal.description}. Observed ${cov.read}/${cov.total}; ${unresolved(yield* store.loadLedger(seal.id)).length} entries unresolved. Continue where it stopped: directorate_diff for unread regions, directorate_ledger_list for entries.`,
-        });
-      }
-
-      const repo =
-        request.repo ||
-        (yield* sessions.directory(a.session)) ||
-        host.location.directory;
-
-      yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
-      yield* desk.checkCancelled(input.requestId);
-      const configured = (yield* settings.load(repo)).effective;
-
-      const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
-        budgetMinutes: request.budget_minutes,
-        mode: request.mode,
-        panel: request.panel,
-        panelModels: request.panel_models,
-      });
-
-      const fresh = yield* sealing({
-        budgetMinutes,
-        id: plan.proposed,
-        lensesOff,
-        mode,
-        owner: a,
-        panel,
-        question: request.question,
-        repo,
-        target: request.target ?? {
-          kind: REVIEW_SCOPE_TARGET[
-            request.scope ?? configured.default_scope ?? DEFAULT_REVIEW_SCOPE
-          ],
-        },
-      });
-
-      const seal = yield* bureau.capture(fresh.id, fresh.attempt, latch);
-
-      return OpenedSchema.make({
-        seal,
-        takeover: false,
-        text: sealSummary(seal),
-      });
+      return yield* opening(input).pipe(
+        Effect.catch((error) => committedAnyway(input, began, error))
+      );
     }).pipe(
       // Nothing was committed: the intent goes, and the session's review is left as it was.
       Effect.tapError(() =>

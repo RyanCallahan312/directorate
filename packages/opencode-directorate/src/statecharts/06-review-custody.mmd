@@ -24,7 +24,8 @@ stateDiagram-v2
     reserve --> openOrTake: id reserved, intent written first for a replacement or takeover
     reserve --> idle: intent write failed, or its caller cancelled / the intent goes
     openOrTake --> retirePrior: new review captured and committed by its own Review actor (`bureau.capture`), or takeover committed through the door
-    openOrTake --> idle: nothing committed (failed, or cancelled before the capture's commit) / clear the intent
+    openOrTake --> retirePrior: failed after (or uncertain about) its commit, and the store shows it committed / go on, shorter summary
+    openOrTake --> idle: the store shows nothing committed (failed, or cancelled before the capture's commit) / clear the intent
     retirePrior --> mark: prior filed as abandoned, already reported, or no longer this session's
     retirePrior --> idle: filing failed / intent kept for the next Binding
     mark --> link: bind the session and move the marker

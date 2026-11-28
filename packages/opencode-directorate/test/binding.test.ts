@@ -219,6 +219,29 @@ test("a start whose caller cancels it before the new review commits changes noth
   );
 });
 
+test("a takeover that fails after it committed still finishes: the review it replaces is filed and the marker moves", async () => {
+  const h = await harness(repo());
+  const s2 = h.S("s2");
+  const a = await sealFor(h, "s1");
+  const c = await sealFor(h, "s2");
+
+  // The takeover commits through the door, then its summary reads the ledger, which can no longer be read.
+  writeFileSync(underState(a, "ledger.json"), "{ not json");
+
+  await h.call(
+    "directorate_seal",
+    { abandon: true, resume: a },
+    "directorate_liaison",
+    "s2"
+  );
+
+  assert.equal(stored(a).ownerSession, s2, "the takeover committed");
+  assert.ok(stored(c).reportedAt, "the review it replaces is filed");
+  assert.equal(stored(c).abandoned, true);
+  assert.match(marker(s2), new RegExp(a, "u"));
+  assert.equal(existsSync(intentFile(s2)), false, "the change finished");
+});
+
 test("abandoning files the old review without erasing the new review's marker", async () => {
   const h = await harness(repo());
   const lead = h.S("lead");
