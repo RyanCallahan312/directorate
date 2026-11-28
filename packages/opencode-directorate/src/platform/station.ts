@@ -334,7 +334,18 @@ const deskOf = (root: Scope.Scope, location: string) => {
      */
     tap: Effect.gen(function* tap() {
       const duties = yield* StationDuties;
-      const pull = yield* Stream.toPull(duties.subscribe);
+
+      const pull = yield* Stream.toPull(
+        duties.subscribe.pipe(
+          Stream.tapCause((cause) =>
+            Effect.logWarning(
+              "[directorate] the host's event stream failed; subscribing again in 5 seconds",
+              cause
+            )
+          )
+        )
+      );
+
       let buffered: HostEvent[] = [];
       last = Option.none();
 

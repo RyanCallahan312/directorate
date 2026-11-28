@@ -402,3 +402,41 @@ test(
       assert.ok(recheck.step && StepSchema.isAnyOf(["Recheck"])(recheck.step));
     })
 );
+
+test("the tap pulls the host's next event only once the one before was handled, by the ship and then the review", async () => {
+  const h = await harness(repo());
+  await reportedShip(h);
+
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // The terminal event's job sends the continuation, held at its admission (which queues the marker, the next event).
+  h.duringAdmission(() =>
+    runPromise(
+      Deferred.succeed(entered, true).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.asVoid
+      )
+    )
+  );
+
+  const finishing = h.finish();
+  await runPromise(Deferred.await(entered));
+  const next = h.bus.holdNext();
+
+  assert.equal(
+    await Promise.race([
+      next.entered.then(() => "pulled"),
+      delay(50, "waiting"),
+    ]),
+    "waiting",
+    "nothing more is pulled while the ship handles the event"
+  );
+
+  h.duringAdmission();
+  await runPromise(Deferred.succeed(release, true));
+  await next.entered;
+  next.release();
+  await finishing;
+  assert.equal(h.synthetics.length, 1);
+});

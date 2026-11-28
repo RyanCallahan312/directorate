@@ -2,13 +2,19 @@
 // and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
 // server that loses its lease stops every writer at once.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -66,6 +72,9 @@ const removeForeign = () => {
     rmSync(path.join(root, LEASE_FILE), { force: true });
   }
 };
+
+// A test's foreign server goes with the test.
+afterEach(removeForeign);
 
 const elsewhere = new RegExp(
   `already running in OpenCode server process ${holder}\\b`,
@@ -203,4 +212,51 @@ test("a server that loses its lease stops every writer at once and stands by, na
 
     assert.equal(await holderOf(), undefined, "the review's writer stopped");
     await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
+  }));
+
+/** A seal's children as stored now: each run's call and status. */
+const childrenOf = (seal: string) =>
+  Schema.decodeSync(
+    Schema.fromJsonString(
+      Schema.Struct({
+        children: Schema.Array(
+          Schema.Struct({ call: Schema.String, status: Schema.String })
+        ),
+      })
+    )
+  )(readFileSync(path.join(state, seal, "seal.json"), "utf-8")).children;
+
+test("a dropped subscription resubscribes after 5 seconds and settles the runs the gap hid, from the host's record", () =>
+  onTestClock(async ({ adjust, load }) => {
+    expectWarnings(/the host's event stream failed/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = sealOf(sealed.content);
+
+    await h.launch(
+      "c1",
+      "directorate_auditor",
+      "seal: x\nquestion: q1",
+      "a",
+      "running"
+    );
+    h.projectOutcome("started", "a");
+
+    h.bus.drop();
+    await settled(adjust);
+
+    // The Auditor finishes while nothing listens: the host records it; no event reaches the plugin.
+    h.projectOutcome("succeeded", "a");
+    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
+
+    // Before the review's own watch would: the tap subscribes again and reconciles what it may have missed.
+    await adjust("5 seconds");
+    await settled(adjust);
+    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
   }));

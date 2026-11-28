@@ -190,6 +190,9 @@ export interface BusEvent {
   type: string;
 }
 
+/** The host dropped the plugin's event subscription. */
+class SubscriptionDropped extends Data.TaggedError("SubscriptionDropped") {}
+
 /** Serves one event per pull, so the plugin asking for the next event means it finished the previous one. */
 export const eventBus = (now: () => number) => {
   const queue = Effect.runSync(
@@ -205,7 +208,14 @@ export const eventBus = (now: () => number) => {
     | { entered: Deferred.Deferred<true>; release: Deferred.Deferred<true> }
     | undefined;
 
+  /** Fails the subscription that is waiting for its next event, as a dropped connection to the host would. */
+  let dropped = Deferred.makeUnsafe<true>();
+
   return {
+    /** The host drops the plugin's subscription; events emitted from now on wait for the next one. */
+    drop: () => {
+      Effect.runSync(Deferred.succeed(dropped, true));
+    },
     /** Resolves once the plugin has handled the event. */
     emit: (event: BusEvent) =>
       runPromise(
@@ -241,7 +251,18 @@ export const eventBus = (now: () => number) => {
             yield* Deferred.succeed(current, true);
           }
 
-          const next = yield* Queue.take(queue);
+          const next = yield* Effect.raceFirst(
+            Queue.take(queue),
+            Deferred.await(dropped).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  dropped = Deferred.makeUnsafe<true>();
+                })
+              ),
+              Effect.andThen(Effect.fail(new SubscriptionDropped()))
+            )
+          );
+
           current = next.handled;
 
           if (gate) {
