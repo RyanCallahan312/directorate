@@ -12,204 +12,32 @@ import {
 } from "effect";
 
 import {
-  Actor,
   budgetLine,
   dispatchableNamed,
   Liaison,
 } from "../feature/agents/agent.ts";
+import type { Actor } from "../feature/agents/agent.ts";
 import { outstandingDispatches } from "../feature/dispatch/lifecycle.ts";
 import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
 import type { SessionId } from "../platform/host-id.ts";
 import { Host, keyedLock, ToolCatalog } from "../platform/platform.ts";
 import { ActiveSeal, Records } from "../records/records.ts";
-import { budget, isLocked } from "../workflow/review/window.ts";
+import { budget } from "../workflow/review/window.ts";
+import {
+  admit,
+  AdmissionFactsSchema,
+  isRecoveryWake,
+  isToolCall,
+  skips,
+  writes,
+} from "./door.ts";
+import type { Quiet, Revision, ToolCall, Writer } from "./door.ts";
 import { Seal } from "./record.ts";
-import { SealIdSchema, sealIdIn } from "./seal-id.ts";
+import { sealIdIn } from "./seal-id.ts";
 import type { SealId } from "./seal-id.ts";
 
 const SEAL_ENTRY = "directorate-seal";
-
-/** A reported seal accepts no changes. */
-class SealReported extends Schema.TaggedError<
-  SealReported,
-  { readonly brand: unique symbol }
->()("SealReported", {
-  autoReported: Schema.Boolean,
-  seal: SealIdSchema,
-}) {
-  override get message() {
-    return `${this.seal} was already reported${this.autoReported ? " (filed automatically)" : ""}; containment is closed and accepts no further changes. Open a new seal for new work.`;
-  }
-}
-
-/** An owner-only tool called from a session other than the one that sealed. */
-class NotOwner extends Schema.TaggedError<
-  NotOwner,
-  { readonly brand: unique symbol }
->()("NotOwner", {
-  seal: SealIdSchema,
-  tool: Schema.String,
-}) {
-  override get message() {
-    return `Only the session that sealed ${this.seal} may call ${this.tool}. To take over an interrupted review, call directorate_seal with resume: "${this.seal}".`;
-  }
-}
-
-/** Once the budget locks, a tool the caller's agent does not keep at lockdown no longer runs. */
-class Lockdown extends Schema.TaggedError<
-  Lockdown,
-  { readonly brand: unique symbol }
->()("Lockdown", {
-  agent: Schema.String,
-  seal: SealIdSchema,
-  tool: Schema.String,
-}) {
-  override get message() {
-    return `Directorate lockdown: the budget for ${this.seal} is locked, so ${this.tool} no longer runs. ${Liaison.is(this.agent) ? "Call directorate_report now." : "Hand off what you hold now."}`;
-  }
-}
-
-// ---------- writers ----------
-// Who writes to a review decides which of the root's guards apply. Guards apply to an open seal. A reported seal accepts
-// no change from any writer but the ship link; each meets it in its own way: refused, left alone silently, or shown
-// read-only.
-
-/** Who may make a tool call: any participant in the review, or only the session that sealed it. */
-const CallersSchema = Schema.Literals(["participants", "owner"]);
-
-const isOwnerOnly = Schema.is(CallersSchema.pick(["owner"]));
-
-/** Whether a tool call is checked against the ToolCatalog once the budget locks, or exempt. */
-const LockdownCheckSchema = Schema.Literals(["catalog", "exempt"]);
-
-const isCatalogChecked = Schema.is(LockdownCheckSchema.pick(["catalog"]));
-
-/** What a reported seal does to a tool call: refuses it, or shows the seal and saves nothing. */
-const ReportedSchema = Schema.Literals(["refused", "shown"]);
-
-const isShownReported = Schema.is(ReportedSchema.pick(["shown"]));
-
-/**
- * A tool call by `actor`. On an open seal, owner-only tools (`callers: "owner"`) need the session that sealed it, and once
- * the budget locks only the tools the ToolCatalog says the caller's agent keeps still run (unless `lockdown: "exempt"`).
- * A reported seal refuses it (SealReported), or, for a tool that shows a reported seal (`reported: "shown"`), lets it read
- * the seal while saving nothing.
- */
-export class ToolCall extends Schema.TaggedClass<
-  ToolCall,
-  { readonly brand: unique symbol }
->()("ToolCall", {
-  actor: Actor,
-  callers: CallersSchema.pipe(
-    Schema.withConstructorDefault(
-      Effect.succeed(CallersSchema.make("participants"))
-    )
-  ),
-  lockdown: LockdownCheckSchema.pipe(
-    Schema.withConstructorDefault(
-      Effect.succeed(LockdownCheckSchema.make("catalog"))
-    )
-  ),
-  reported: ReportedSchema.pipe(
-    Schema.withConstructorDefault(
-      Effect.succeed(ReportedSchema.make("refused"))
-    )
-  ),
-  tool: Schema.String,
-}) {
-  /** Only the session that sealed may make it. */
-  get ownerOnly() {
-    return isOwnerOnly(this.callers);
-  }
-
-  /** Once the budget locks, it runs only if the ToolCatalog says the caller's agent keeps the tool. */
-  get catalogChecked() {
-    return isCatalogChecked(this.lockdown);
-  }
-
-  /** On a reported seal, it runs and saves nothing instead of being refused. */
-  get showsReported() {
-    return isShownReported(this.reported);
-  }
-}
-
-/** Dispatch updates and unattended filing: a reported seal is left alone, silently. */
-export class BackgroundWrite extends Schema.TaggedClass<
-  BackgroundWrite,
-  { readonly brand: unique symbol }
->()("BackgroundWrite", {}) {}
-
-/**
- * The watchdog waking a stalled Liaison: a reported seal is left alone, silently, and once the seal is loaded nothing
- * interrupts the change, so a wake is never sent without its intent and acknowledgement around it.
- */
-export class RecoveryWake extends Schema.TaggedClass<
-  RecoveryWake,
-  { readonly brand: unique symbol }
->()("RecoveryWake", {}) {}
-
-/** Ship stamping its id on the seal it was handed at sealing: written whatever the seal's state. */
-export class ShipLink extends Schema.TaggedClass<
-  ShipLink,
-  { readonly brand: unique symbol }
->()("ShipLink", {}) {}
-
-/** Resuming or taking over a review: the transition knows the actor and refuses a reported seal itself. */
-export class Takeover extends Schema.TaggedClass<
-  Takeover,
-  { readonly brand: unique symbol }
->()("Takeover", {}) {}
-
-const WriterSchema = Schema.Union([
-  ToolCall,
-  BackgroundWrite,
-  RecoveryWake,
-  ShipLink,
-  Takeover,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-type Writer = typeof WriterSchema.Type;
-
-const isToolCall = WriterSchema.isAnyOf(["ToolCall"]);
-
-const isRecoveryWake = WriterSchema.isAnyOf(["RecoveryWake"]);
-
-/** Writers that leave a reported seal alone: the door returns nothing for them then. */
-type Quiet = BackgroundWrite | RecoveryWake;
-
-/** What a transition changed: the seal and ledger it rebuilt (absent: unchanged, nothing written). */
-const RevisedSchema = Schema.Struct({
-  ledger: Schema.optional(Ledger),
-  report: Schema.optional(Schema.Undefined),
-  seal: Schema.optional(Seal),
-});
-
-/** Filing the Directive: the reported seal and its report, written together. It hands back no ledger. */
-const FiledSchema = Schema.Struct({
-  ledger: Schema.optional(Schema.Undefined),
-  report: Schema.String,
-  seal: Seal,
-});
-
-/** What a transition hands the door: what it changed or filed, and its output. */
-type Revision<A> = (typeof RevisedSchema.Type | typeof FiledSchema.Type) & {
-  readonly out: A;
-};
-
-/**
- * How the door admits a writer: "write" runs the transition and saves what it hands back, "read" runs it and saves
- * nothing, "skip" does not run it.
- */
-const AdmissionSchema = Schema.Literals(["write", "read", "skip"]);
-
-const writes = Schema.is(AdmissionSchema.pick(["write"]));
-
-const skips = Schema.is(AdmissionSchema.pick(["skip"]));
-
-/** How a writer that leaves a reported seal alone is admitted. */
-const quietly = (seal: Seal) =>
-  Effect.succeed(AdmissionSchema.make(seal.reportedAt ? "skip" : "write"));
 
 const participant = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||
@@ -360,58 +188,25 @@ const make = Effect.gen(function* make() {
 
   // ---------- the door ----------
 
-  /** A tool call's guards: what a reported seal does to it, then owner-only, then lockdown. */
-  const called = Effect.fnUntraced(function* called(
-    seal: Seal,
-    call: ToolCall
-  ) {
-    if (seal.reportedAt) {
-      if (call.showsReported) {
-        return AdmissionSchema.make("read");
-      }
-
-      return yield* new SealReported({
-        autoReported: seal.autoReported === true,
-        seal: seal.id,
-      });
-    }
-
-    if (call.ownerOnly && seal.ownerSession !== call.actor.session) {
-      return yield* new NotOwner({ seal: seal.id, tool: call.tool });
-    }
-
-    // A model step that began before the deadline still sees the tools stripped at lockdown, and the lock may have been
-    // held past it: check under the seal's lock.
-    if (
-      call.catalogChecked &&
-      !(yield* catalog.keeps(call.actor.agent, call.tool)) &&
-      isLocked((yield* budget(seal.window)).phase)
-    ) {
-      return yield* new Lockdown({
-        agent: call.actor.agent,
-        seal: seal.id,
-        tool: call.tool,
-      });
-    }
-
-    return AdmissionSchema.make("write");
-  });
-
   /**
    * Whether `writer` may change `seal`: "write" runs the transition and saves what it hands back, "read" runs it on a
-   * reported seal and saves nothing, "skip" leaves a reported seal alone without running it.
+   * reported seal and saves nothing, "skip" leaves a reported seal alone without running it. A model step that began
+   * before the deadline still sees the tools stripped at lockdown, and the lock may have been held past it: the facts
+   * are read under the seal's lock.
    */
-  const admit = (seal: Seal, writer: Writer) =>
-    WriterSchema.match(writer, {
-      BackgroundWrite: () => quietly(seal),
-      RecoveryWake: () => quietly(seal),
-      ShipLink: () => Effect.succeed(AdmissionSchema.make("write")),
-      Takeover: () =>
-        Effect.succeed(
-          AdmissionSchema.make(seal.reportedAt ? "read" : "write")
-        ),
-      ToolCall: (call) => called(seal, call),
+  const admitted = Effect.fnUntraced(function* admitted(
+    seal: Seal,
+    writer: Writer
+  ) {
+    const facts = AdmissionFactsSchema.make({
+      keeps: isToolCall(writer)
+        ? yield* catalog.keeps(writer.actor.agent, writer.tool)
+        : true,
+      phase: (yield* budget(seal.window)).phase,
     });
+
+    return yield* Effect.fromResult(admit(seal, writer, facts));
+  });
 
   /** Writes what a revision changed: the report with its seal, the ledger before the seal, or either alone. */
   const persist = (sealId: SealId, revision: Revision<unknown>) => {
@@ -440,7 +235,7 @@ const make = Effect.gen(function* make() {
   type DoorError =
     | Effect.Error<ReturnType<typeof store.withLock<never, never, never>>>
     | Effect.Error<ReturnType<typeof loaded>>
-    | Effect.Error<ReturnType<typeof admit>>
+    | Effect.Error<ReturnType<typeof admitted>>
     | Effect.Error<ReturnType<typeof persist>>;
 
   /** The review a transition reads: the seal as loaded, its ledger when asked for, and a write-ahead save. */
@@ -480,14 +275,14 @@ const make = Effect.gen(function* make() {
   ) {
     const body = Effect.gen(function* review() {
       const seal = yield* loaded(sealId, writer);
-      const admitted = yield* admit(seal, writer);
+      const admission = yield* admitted(seal, writer);
 
-      if (skips(admitted)) {
+      if (skips(admission)) {
         return;
       }
 
       const save = (revision: Revision<unknown>) =>
-        writes(admitted) ? persist(sealId, revision) : Effect.void;
+        writes(admission) ? persist(sealId, revision) : Effect.void;
 
       const revision = yield* transition(reviewOf(seal, save));
       yield* save(revision);

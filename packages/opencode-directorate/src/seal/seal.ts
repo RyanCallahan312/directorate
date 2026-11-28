@@ -24,14 +24,12 @@ export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
   BackgroundWrite,
-  done,
-  openReview,
   RecoveryWake,
-  sealLayer,
-  Sessions,
   ShipLink,
   Takeover,
   ToolCall,
-} from "./sessions.ts";
+} from "./door.ts";
+
+export { done, openReview, sealLayer, Sessions } from "./sessions.ts";
 
 export { readTools } from "./tools.ts";

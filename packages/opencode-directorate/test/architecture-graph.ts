@@ -34,6 +34,7 @@ export const PRIMITIVE_MODULES: readonly string[] = [
   "seal/region.ts",
   "seal/coverage.ts",
   "seal/repo-path.ts",
+  "seal/door.ts",
   "feature/agents/agent.ts",
   "feature/dispatch/lifecycle.ts",
   "feature/dispatch/seat.ts",

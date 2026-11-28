@@ -22,8 +22,8 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
+import type { ToolCall } from "../src/seal/door.ts";
 import { readTools, Sessions } from "../src/seal/seal.ts";
-import type { ToolCall } from "../src/seal/sessions.ts";
 import { reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
