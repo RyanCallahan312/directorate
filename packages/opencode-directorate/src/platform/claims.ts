@@ -40,6 +40,12 @@ export type ClaimKey = typeof ClaimKeySchema.Type;
 export const claimKey = (family: ClaimFamily, id: string) =>
   ClaimKeySchema.make(`${family}:${id}`);
 
+const decodeFamily = Schema.decodeUnknownOption(ClaimFamilySchema);
+
+/** The family a claim key (or any `<family>:<id>` text) names, if it names one. */
+export const familyOf = (key: string) =>
+  decodeFamily(key.slice(0, Math.max(0, key.indexOf(":"))));
+
 /** A review's claim: `review:<sealId>`. */
 export const reviewClaim = (seal: SealId) => claimKey("review", seal);
 
@@ -112,6 +118,23 @@ type Table = ReturnType<typeof freshTable>;
 /** A table some copy of this module installed: its layout version says the rest. */
 const isTable = (u: unknown): u is Table =>
   Predicate.hasProperty(u, "layout") && u.layout === LAYOUT;
+
+/** How many session hints of each kind the table keeps: the oldest goes first, as a hint may. */
+const HINTS_KEPT = 4096;
+
+/** Sets `key` to `value` in `hints` as the newest entry, dropping the oldest past HINTS_KEPT. */
+const hint = <K, V>(hints: Map<K, V>, key: K, value: V) => {
+  hints.delete(key);
+  hints.set(key, value);
+
+  for (const oldest of hints.keys()) {
+    if (hints.size <= HINTS_KEPT) {
+      break;
+    }
+
+    hints.delete(oldest);
+  }
+};
 
 /** The process's table, installed by the first copy that asks: fixed on `globalThis`, never replaced. */
 const shared = () => {
@@ -211,6 +234,11 @@ const claimsOver = (table: Table) => {
           claimedUnsafe("review").flatMap((id) => Option.toArray(asSealId(id)))
         )
     ),
+    /** Forgets `child`'s parent: the session was deleted. */
+    dropParentHint: (child: SessionId) =>
+      Effect.sync(() => {
+        table.parents.delete(child);
+      }),
     /** Drops the hint that `session` works on `seal`, if it still says so: a newer review's hint is left alone. */
     dropSealHint: (session: SessionId, seal: SealId) =>
       Effect.sync(() => {
@@ -223,28 +251,35 @@ const claimsOver = (table: Table) => {
       Effect.sync(() => {
         table.fenced.add(epoch);
       }),
-    /** Records that `child` was created by `parent`. */
+    /** Records that `child` was created by `parent`; the oldest hints go past a few thousand. */
     hintParent: (child: SessionId, parent: SessionId) =>
       Effect.sync(() => {
-        table.parents.set(child, parent);
+        hint(table.parents, child, parent);
       }),
-    /** Records that `session` works on `seal`. */
+    /** Records that `session` works on `seal`; the oldest hints go past a few thousand. */
     hintSeal: (session: SessionId, seal: SealId) =>
       Effect.sync(() => {
-        table.seals.set(session, seal);
+        hint(table.seals, session, seal);
       }),
     /** Who holds `key`, if anyone. */
     holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(key)),
+    /** Whether the activation `epoch` is fenced: it claims nothing new, and its Mailroom takes no new command. */
+    isFenced: (epoch: string) => Effect.sync(() => table.fenced.has(epoch)),
     /** The parent `child` was created by, if a hint recorded it. */
     parentHint: (child: SessionId) =>
       Effect.sync(() => table.parents.get(child)),
     /** Drops `key` if `holder` still has it: true when it did. A later holder's claim is left alone. */
     release: (key: ClaimKey, holder: string) =>
       Effect.sync(() => releaseUnsafe(key, holder)),
-    /** Drops every claim the activation `epoch` holds, as it closes; the keys it released. */
+    /**
+     * Drops every claim the activation `epoch` holds once it has drained, and its fence with them: nothing of it runs any
+     * more, and its own Mailroom refuses for good. The keys it released.
+     */
     releaseAll: (epoch: string) =>
-      Effect.sync(() =>
-        [...table.epochs].flatMap(([key, of]) => {
+      Effect.sync(() => {
+        table.fenced.delete(epoch);
+
+        return [...table.epochs].flatMap(([key, of]) => {
           const holder = table.holders.get(key);
 
           return of === epoch &&
@@ -252,8 +287,8 @@ const claimsOver = (table: Table) => {
             releaseUnsafe(key, holder)
             ? [key]
             : [];
-        })
-      ),
+        });
+      }),
     /** The seal a hint says `session` works on, if any. */
     sealHint: (session: SessionId) =>
       Effect.sync(() => table.seals.get(session)),

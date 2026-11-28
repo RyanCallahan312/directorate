@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Directorate tracks the registered-user count per key. For a `keyedLock`, Effect owns the semaphore permit, wait queue, and interruption cleanup; a `processLock` keeps each key's tail Promise and user count on `globalThis` (strings, native Promises, and resolve thunks only), and a caller that leaves, even while waiting, settles its own tail so the next waits for the one ahead. Callers: the Mailroom's hydration per claim key and the session markers (`keyedLock`); each ship's writes and settings saves per canonical path (`processLock`).
     %% Rule: Allow at most one active body per key per `keyedLock` instance, or per family process-wide for a `processLock`, and evict the map entry only when the last caller deregisters.
     %% Question: Does any remaining `keyedLock` caller need exclusion across activations that Claims or the review's one live writer does not already give it?
-    %% Source: platform/keyed-lock.ts#L1-L130 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L377-L383 feature/settings/store.ts#L66-L72
+    %% Source: platform/keyed-lock.ts#L1-L130 platform/mailroom.ts#L1726-L1732 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L377-L383 feature/settings/store.ts#L66-L72
     %% Tests: keyed-lock.test.ts#L23-L239 settings-store.test.ts#L129-L214 settings-store.test.ts#L279-L345
     state Key {
         state Registry {

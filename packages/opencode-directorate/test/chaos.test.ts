@@ -1,8 +1,8 @@
-// Closing an activation in the middle of a pair commit (seal.json and ledger.json through commit.json): the close waits
+// Closing an activation, or losing its lease, in the middle of a pair commit (seal.json and ledger.json through commit.json): the close waits
 // for the commit, which is never torn; what was committed is on disk for the next activation, settled. The server lease
 // is given up only after that commit, and past the close's 30-second cap the old writer keeps its review until it lands.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -30,7 +30,9 @@ import {
 } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { isolatedEnv } from "./env.ts";
 import {
+  globalSettings,
   harness,
   reload,
   repo,
@@ -310,6 +312,91 @@ test("past the close's 30-second cap a replacement activation cannot become the 
 
         assert.ok(after, "the replacement is the writer now");
         assert.notEqual(after.epoch, before.epoch);
+      });
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("a server that loses its lease mid commit stands by within 30 seconds, while the review keeps its writer until the commit lands", () => {
+  expectWarnings(
+    /this server lost its lease/u,
+    /standing down took longer than 30 seconds/u
+  );
+
+  return runPromise(
+    Effect.gen(function* deposed() {
+      yield* TestClock.setTime(Date.now());
+      const context = yield* Effect.context<never>();
+
+      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.runPromiseWith(context)(effect);
+
+      const adjust = (duration: Duration.Input) =>
+        run(TestClock.adjust(duration));
+
+      yield* Effect.promise(async () => {
+        const fs = holdingCommits();
+        const dir = repo();
+
+        const h = await harness(
+          dir,
+          "depose-cap",
+          run,
+          undefined,
+          undefined,
+          fs.layer
+        );
+
+        await settled(adjust);
+
+        const sealed = await h.call("directorate_seal", {
+          mode: "default",
+          target: { kind: "local" },
+        });
+
+        const seal = sealOf(sealed.content);
+
+        writeFileSync(path.join(dir, "src/b.ts"), "export const b = 6\n");
+
+        fs.arm();
+        const refreshing = h.call("directorate_refresh", { seal });
+        await fs.entered();
+
+        const writer = await reviewHolder(seal);
+        assert.ok(writer);
+
+        // Someone removed this server's lease: the next heartbeat finds it gone, and the activation stands down.
+        for (const root of [
+          path.join(
+            isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+            "opencode-directorate"
+          ),
+          state,
+        ]) {
+          rmSync(path.join(root, LEASE_FILE), { force: true });
+        }
+
+        await adjust("15 seconds");
+        await delay(200);
+        await adjust("30 seconds");
+        await delay(20);
+
+        // The Station waited at most 30 seconds for the writers: it stands by, though one still commits.
+        await assert.rejects(
+          h.call("directorate_ledger_list", {}),
+          /lost its lease\); this server stays on standby/u
+        );
+        assert.deepEqual(
+          await reviewHolder(seal),
+          writer,
+          "the writer keeps its review until its commit lands"
+        );
+
+        await fs.release();
+        const refreshed = await refreshing;
+        assert.match(refreshed.content, /Re-contained/u);
+        await delay(20);
+        assert.equal(await reviewHolder(seal), undefined, "then it lets go");
       });
     }).pipe(Effect.provide(TestClock.layer()))
   );

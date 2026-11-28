@@ -29,6 +29,7 @@
     "build": "vite build",
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
+    "smoke:bun": "bun test ./test/smoke-bun.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

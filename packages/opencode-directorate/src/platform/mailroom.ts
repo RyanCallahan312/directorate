@@ -1,8 +1,21 @@
 // Mailroom: one activation's supervised front for its long-lived actors (a review, a ship, a session binding). An Office
-// per actor family keeps one Pump per aggregate key: the actor (created with `createEffectActor` in its own child Scope,
-// never spawned as a machine child), the key's claim in the process-wide Claims table, and a FIFO permit that serves one
-// command at a time. `sendAndAwait` only acknowledges a transition, so a command's answer travels through a typed reply
-// Channel, a table of Deferreds kept outside the machine's context.
+// per actor family keeps one Pump per aggregate key, and a Pump is itself a small machine hosted by `createEffectActor`:
+// it claims the key in the process-wide Claims table, hydrates the aggregate's actor in a Scope of its own (never spawned
+// as a machine child), serves the key's commands one at a time from a FIFO, and on a handover, an eviction, a drain, or
+// the actor's own end, tells the actor it is being stopped, closes its Scope (joining any commit), and only then
+// releases the claim. `sendAndAwait` only acknowledges a transition, so a command's answer travels through a typed reply
+// Channel, a table of Deferreds kept outside any machine's context; each command's body and its caller's Deferred wait
+// on the Pump's desk, keyed by the request id its context queues.
+//
+//   claiming ⇄ (asking, waiting) ──granted──▶ hydrating ──▶ live ( idle ⇄ serving: fresh → offering ⇄ waiting
+//      │ fenced / contested / closed           │ failed       │      → answering → settling )
+//      ▼                                       ▼              ▼ a StepDown or Close reaches the queue's head
+//   stopping ──▶ stopped                    stopping       yielding (the actor hears `yielding()` and flushes)
+//                                                             ▼
+//                                                          stopping (its Scope closes, then the claim is released)
+//
+// The activation itself is a second small machine: open ⇄ standing down → suspended (the server lost its lease), and
+// fenced → drained as it closes. It is the one answer to "does this activation take commands"; the Station commands it.
 //
 // A pumpable machine:
 // 1. Tags `busy` every state that cannot admit a command now (`spec.busy`).
@@ -12,15 +25,26 @@
 //    service the actor's Layer provides; never through context).
 // 4. Handles `spec.cancel(requestId)` in every busy state: it trips a cancellation latch and never leaves a committing
 //    state early. The caller gets no answer after cancelling.
-// 5. Optionally: adopts the out-of-band store change `spec.stale` hands back, and `spec.yielding()` before it is stopped.
-// 6. Ends in a final state when its aggregate is done: the Office evicts it and releases the claim.
+// 5. Optionally: adopts the out-of-band store change `spec.stale` hands back, and `spec.yielding()` before it is stopped
+//    (a handover, an eviction, or the activation draining or standing down), finishing what it queued within 10 seconds.
+// 6. Ends in a final state when its aggregate is done: its Pump stops it and releases the claim.
 //
 // `ask` follows the plan's four steps: freshness, admission (a busy actor is waited for and asked again, three times at
 // most; a stopped one is rehydrated once), the answer raced against the actor stopping under the channel's deadline,
-// then a wait for the actor to be idle again before the key's next command.
-import { deadLetters, sendAndAwait, snapshots, waitFor } from "@xstate/effect";
+// then, on the Pump and not on the caller, a wait for the actor to be idle again before the key's next command.
+import {
+  createEffectActor,
+  createEffectLogic,
+  deadLetters,
+  sendAndAwait,
+  setupEffect,
+  snapshots,
+  waitFor,
+} from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import {
+  Cause,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -28,17 +52,23 @@ import {
   Exit,
   Fiber,
   Layer,
+  Match,
   Option,
   Predicate,
   Ref,
   Schema,
   Scope,
-  Semaphore,
   Stream,
 } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
-import { Claims, ClaimResultSchema } from "./claims.ts";
+import {
+  Claims,
+  ClaimFamilySchema,
+  ClaimKeySchema,
+  ClaimResultSchema,
+  familyOf,
+} from "./claims.ts";
 import type { ClaimKey } from "./claims.ts";
 import { keyedLock } from "./keyed-lock.ts";
 
@@ -56,22 +86,47 @@ export const HOOK_DEADLINE = Duration.seconds(10);
 /**
  * How long closing an activation waits for its commands in flight to drain and its actors to stop. It caps the closer's
  * wait, not ownership: a writer still committing past it keeps its claim (and this server its lease) until it stops.
+ * It caps every other waiter on a writer's stop the same way: an asker waiting for a holder to step down, and the
+ * Station waiting for the activation to stand down.
  */
 export const CLOSE_DEADLINE = Duration.seconds(30);
+
+/** How long an actor told it is being stopped (`yielding()`) may take to finish what it queued before its Scope closes. */
+export const FLUSH_DEADLINE = Duration.seconds(10);
 
 /** How often a command is offered to an actor that is busy each time it arrives. */
 const ADMISSIONS = 3;
 
-/** How often a command is moved to a fresh Pump after the one it queued on was evicted before it ran. */
+/** How often a command is moved to a fresh Pump after the one it queued on stopped before it ran. */
 const REQUEUES = 3;
 
-/** No answer within the channel's deadline: the command was cancelled. */
+/** How a caller finds out what a command it gave up on did, by the family of its key. */
+const READ_AGAIN = Schema.Record(ClaimFamilySchema, Schema.String).make({
+  binding:
+    "the session may hold a new review now: check with directorate_wait before starting another",
+  review:
+    "read the review again (directorate_wait or directorate_ledger_list) before retrying",
+  ship: "run /directorate-ship status before retrying",
+});
+
+/**
+ * No answer within the channel's deadline. The command was asked to stop before its commit, but one already committing
+ * finishes: it may still complete.
+ */
 export class AskTimedOut extends Schema.TaggedError<
   AskTimedOut,
   { readonly brand: unique symbol }
 >()("AskTimedOut", { key: Schema.String, requestId: RequestIdSchema }) {
   override get message() {
-    return `${this.key} did not answer in time; the command was cancelled. Try again.`;
+    const family = familyOf(this.key);
+
+    return `${this.key} did not answer in time. The command was asked to stop, but it may still complete: ${Option.match(
+      family,
+      {
+        onNone: () => "read its state again before retrying",
+        onSome: (named) => READ_AGAIN[named],
+      }
+    )}.`;
   }
 }
 
@@ -95,7 +150,7 @@ export class WriterStopped extends Schema.TaggedError<
   }
 }
 
-/** The activation is closing: it takes no new commands. */
+/** The activation is closing, or stands down: it takes no new commands. */
 export class MailroomClosed extends Schema.TaggedError<
   MailroomClosed,
   { readonly brand: unique symbol }
@@ -122,18 +177,6 @@ export type MailroomError =
   | WriterStopped
   | MailroomClosed
   | ClaimContested;
-
-/** The Pump a command queued on was evicted before the command reached its actor: move it to a fresh one. */
-class Requeue extends Schema.TaggedError<
-  Requeue,
-  { readonly brand: unique symbol }
->()("Requeue", {}) {}
-
-/** The Pump's actor stopped before the command reached it: rehydrate the key and offer the command again. */
-class Rehydrate extends Schema.TaggedError<
-  Rehydrate,
-  { readonly brand: unique symbol }
->()("Rehydrate", {}) {}
 
 /** Where every module copy in the process records its Mailrooms' telemetry; the version names the shape. */
 const INSPECT = Symbol.for("@rc312/opencode-directorate/inspect@1");
@@ -202,28 +245,897 @@ const channelOf = <A, E>(deadline: Duration.Input) => {
 /** A reply channel: the answers of one kind of command, typed `A` on success and `E` on failure. */
 export type Channel<A, E> = ReturnType<typeof channelOf<A, E>>;
 
-/**
- * A key's live actor: its claim, the token it holds the claim with, the Scope it runs in, its FIFO permit, `ended` once
- * the actor reached a final state or stopped (set as it settles), and `stopped`, done once an eviction has stopped the
- * actor and released the claim.
- */
-const pumpOf = <TLogic extends AnyActorLogic, K>(
-  key: K,
-  claim: ClaimKey,
-  holder: string,
-  actor: EffectActor<TLogic>,
-  scope: Scope.Closeable
-) => ({
-  actor,
-  claim,
-  closed: false,
-  ended: false,
-  holder,
-  key,
-  permit: Semaphore.makeUnsafe(1),
-  scope,
-  stopped: Deferred.makeUnsafe<true>(),
+// ---------- the Pump machine ----------
+
+/** What a queued entry asks of the actor: a command awaiting its answer, an event told, or only that it runs. */
+const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
+
+const isTell = Schema.is(KindSchema.pick(["tell"]));
+
+const isWatch = Schema.is(KindSchema.pick(["watch"]));
+
+/** A command, a told event, or an observer, queued on a Pump; a command's body waits on the Pump's desk. */
+class Queued extends Schema.TaggedClass<
+  Queued,
+  { readonly brand: unique symbol }
+>()("Queued", { id: RequestIdSchema, kind: KindSchema }) {}
+
+/** A handover another activation asked for: the Pump stops after what is queued ahead of it. */
+class StepDown extends Schema.TaggedClass<
+  StepDown,
+  { readonly brand: unique symbol }
+>()("StepDown", {}) {}
+
+/** An eviction, or the activation draining or standing down: the Pump stops after what is queued ahead of it. */
+class Close extends Schema.TaggedClass<
+  Close,
+  { readonly brand: unique symbol }
+>()("Close", { flush: Schema.Boolean }) {}
+
+const EntrySchema = Schema.Union([Queued, StepDown, Close]).pipe(
+  Schema.toTaggedUnion("_tag")
+);
+
+type Entry = typeof EntrySchema.Type;
+
+const isQueued = EntrySchema.isAnyOf(["Queued"]);
+
+/** The command in hand: how often it was offered, and whether its caller gave up on it. */
+const ServingSchema = Schema.Struct({
+  cancelled: Schema.Boolean,
+  id: RequestIdSchema,
+  offers: Schema.Finite,
 });
+
+type Serving = typeof ServingSchema.Type;
+
+/** How a queued entry ends for its caller. */
+const SettledSchema = Schema.Literals([
+  "answered",
+  "delivered",
+  "requeue",
+  "rehydrate",
+  "notAdmitted",
+  "writerStopped",
+  "failed",
+  "cancelled",
+]);
+
+type Settled = typeof SettledSchema.Type;
+
+/** The Pump it was queued on stopped before it ran: a fresh Pump takes it. */
+const isRequeue = Schema.is(SettledSchema.pick(["requeue"]));
+
+/** The actor stopped before it admitted it: the key is hydrated again, once. */
+const isRehydrate = Schema.is(SettledSchema.pick(["rehydrate"]));
+
+/** What a freshness check found: nothing to adopt or adopted, the actor stopped, or the change refused. */
+const FreshSchema = Schema.Literals(["ok", "stopped", "rejected"]);
+
+const isFresh = Schema.is(FreshSchema.pick(["ok"]));
+
+const isStoppedFresh = Schema.is(FreshSchema.pick(["stopped"]));
+
+/** What offering a command found. */
+const OfferSchema = Schema.Literals([
+  "admitted",
+  "told",
+  "busy",
+  "ignored",
+  "stopped",
+  "rejected",
+]);
+
+const isAdmitted = Schema.is(OfferSchema.pick(["admitted"]));
+
+const isTold = Schema.is(OfferSchema.pick(["told"]));
+
+const isBusy = Schema.is(OfferSchema.pick(["busy"]));
+
+const isStoppedOffer = Schema.is(OfferSchema.pick(["stopped"]));
+
+/** What one claim attempt found: the claim, another holder, or a refusal (fenced, or standing down). */
+const AttemptSchema = Schema.Literals(["granted", "held", "refused"]);
+
+const isGrantedAttempt = Schema.is(AttemptSchema.pick(["granted"]));
+
+const isHeld = Schema.is(AttemptSchema.pick(["held"]));
+
+/**
+ * A Pump: its key's claim and the token it holds it with, the claim attempts so far, the FIFO of what waits (entries by
+ * request id, a handover, a close), the command in hand, whether the actor it fronts has ended, and whether stopping it
+ * tells it first.
+ */
+const PumpContextSchema = Schema.Struct({
+  claim: ClaimKeySchema,
+  ended: Schema.Boolean,
+  flush: Schema.Boolean,
+  holder: Schema.String,
+  queue: Schema.Array(EntrySchema),
+  serving: Schema.UndefinedOr(ServingSchema),
+  tries: Schema.Finite,
+});
+
+type PumpContext = typeof PumpContextSchema.Type;
+
+/**
+ * What a Pump's effects reach outside its context: the claim, the actor it fronts and that actor's Scope, the queued
+ * entries' bodies and their callers' Deferreds, and why it failed, if it did. Each Pump has its own.
+ */
+class PumpDesk extends Context.Service<
+  PumpDesk,
+  {
+    readonly answer: (id: RequestId) => Effect.Effect<boolean>;
+    readonly attempt: (
+      holder: string
+    ) => Effect.Effect<typeof AttemptSchema.Type>;
+    readonly cancel: (id: RequestId) => Effect.Effect<void>;
+    readonly flush: (flush: boolean) => Effect.Effect<void>;
+    readonly fresh: (id: RequestId) => Effect.Effect<typeof FreshSchema.Type>;
+    readonly hydrate: (holder: string) => Effect.Effect<boolean>;
+    readonly idle: (capped: boolean) => Effect.Effect<void>;
+    readonly offer: (id: RequestId) => Effect.Effect<typeof OfferSchema.Type>;
+    readonly settle: (
+      ids: readonly RequestId[],
+      outcome: Settled
+    ) => Effect.Effect<void>;
+    readonly stop: (holder: string) => Effect.Effect<void>;
+    readonly wait: (holder: string) => Effect.Effect<void>;
+  }
+>()("directorate/PumpDesk") {}
+
+const IdSchema = Schema.Struct({ id: RequestIdSchema });
+
+/** The Pump's holder token, as its context names it. */
+const HolderSchema = Schema.Struct({ holder: Schema.String });
+
+const attemptLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.attempt(input.holder)),
+  schemas: { input: HolderSchema },
+});
+
+const waitLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.wait(input.holder)),
+  schemas: { input: HolderSchema },
+});
+
+const hydrateLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.hydrate(input.holder)),
+  schemas: { input: HolderSchema },
+});
+
+const freshLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.fresh(input.id)),
+  schemas: { input: IdSchema },
+});
+
+const offerLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.offer(input.id)),
+  schemas: { input: IdSchema },
+});
+
+const idleLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.idle(input.capped)),
+  schemas: { input: Schema.Struct({ capped: Schema.Boolean }) },
+});
+
+const answerLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.answer(input.id)),
+  schemas: { input: IdSchema },
+});
+
+const flushLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.flush(input.flush)),
+  schemas: { input: Schema.Struct({ flush: Schema.Boolean }) },
+});
+
+/** Closes the actor's Scope (joining any commit), then releases the claim: always on the holder's own timeline. */
+const stopLogic = createEffectLogic({
+  effect: ({ input }) => PumpDesk.use((desk) => desk.stop(input.holder)),
+  schemas: { input: HolderSchema },
+});
+
+/** A request id nothing carries, named where the machine has no command in hand, which its states rule out. */
+const NONE = RequestIdSchema.make("none");
+
+/** The queued entries' ids. */
+const queuedIds = (queue: readonly Entry[]) =>
+  queue.flatMap((entry) => (isQueued(entry) ? [entry.id] : []));
+
+/** Whether `id` waits in the queue. */
+const queues = (context: PumpContext, id: RequestId) =>
+  context.queue.some((entry) => isQueued(entry) && entry.id === id);
+
+/** `context` without the queued entry `id`. */
+const withoutQueued = (context: PumpContext, id: RequestId) => ({
+  ...context,
+  queue: context.queue.filter((entry) => !isQueued(entry) || entry.id !== id),
+});
+
+/** The command in hand. */
+const servingOf = (context: PumpContext): Serving =>
+  context.serving ?? { cancelled: false, id: NONE, offers: 0 };
+
+/** The settle action's params: `ids` end as `outcome`. */
+const SettleSchema = Schema.Struct({
+  ids: Schema.Array(RequestIdSchema),
+  outcome: SettledSchema,
+});
+
+export const pumpMachine = setupEffect({
+  actions: {
+    cancel: ({ id }) => PumpDesk.use((desk) => desk.cancel(id)),
+    settle: ({ ids, outcome }) =>
+      PumpDesk.use((desk) => desk.settle(ids, outcome)),
+  },
+  actors: {
+    answer: answerLogic,
+    attempt: attemptLogic,
+    flush: flushLogic,
+    fresh: freshLogic,
+    hydrate: hydrateLogic,
+    idle: idleLogic,
+    offer: offerLogic,
+    stop: stopLogic,
+    wait: waitLogic,
+  },
+  schemas: {
+    actions: {
+      cancel: { params: IdSchema },
+      settle: { params: SettleSchema },
+    },
+    context: PumpContextSchema,
+    events: {
+      CANCEL: IdSchema,
+      CLOSE: Schema.Struct({ flush: Schema.Boolean }),
+      END: Schema.Struct({}),
+      ENVELOPE: Schema.Struct({ id: RequestIdSchema, kind: KindSchema }),
+      STEP_DOWN: Schema.Struct({}),
+    },
+    input: Schema.Struct({ claim: ClaimKeySchema, holder: Schema.String }),
+  },
+}).createMachine({
+  context: ({ input }) => ({
+    claim: input.claim,
+    ended: false,
+    flush: true,
+    holder: input.holder,
+    queue: [],
+    serving: undefined,
+    tries: 0,
+  }),
+  id: "pump",
+  initial: "claiming",
+  // Until it is live, and while it serves, everything waits in the FIFO in the order it came: an entry, a handover, a
+  // close. A caller that gives up takes its entry out of the queue; an actor that ends is noted, and stops the Pump.
+  on: {
+    CANCEL: ({ actions, context, event, self }, enq) => {
+      if (!queues(context, event.id)) {
+        return;
+      }
+
+      enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
+
+      return { context: withoutQueued(context, event.id) };
+    },
+    CLOSE: ({ context, event }) => ({
+      context: {
+        ...context,
+        queue: [...context.queue, Close.make({ flush: event.flush })],
+      },
+    }),
+    END: ({ context }) => ({ context: { ...context, ended: true } }),
+    ENVELOPE: ({ context, event }) => ({
+      context: {
+        ...context,
+        queue: [
+          ...context.queue,
+          Queued.make({ id: event.id, kind: event.kind }),
+        ],
+      },
+    }),
+    STEP_DOWN: ({ context }) => ({
+      context: { ...context, queue: [...context.queue, StepDown.make({})] },
+    }),
+  },
+  states: {
+    // Claims the key, asking another holder to step down between tries (three tries at most, each wait capped at 30
+    // seconds). A close here stops at once, and so does the last caller giving up: nobody waits for the key any more.
+    claiming: {
+      initial: "asking",
+      on: {
+        CANCEL: ({ actions, context, event, self }, enq) => {
+          if (!queues(context, event.id)) {
+            return;
+          }
+
+          enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
+
+          const rest = withoutQueued(context, event.id);
+
+          return rest.queue.length
+            ? { context: rest }
+            : { context: rest, target: "#pump.stopping" };
+        },
+        CLOSE: { target: "#pump.stopping" },
+      },
+      states: {
+        asking: {
+          invoke: {
+            input: ({ context }) => ({ holder: context.holder }),
+            onDone: ({ actions, context, event, self }, enq) => {
+              if (isGrantedAttempt(event.output)) {
+                return { target: "#pump.hydrating" };
+              }
+
+              if (isHeld(event.output) && context.tries + 1 < ADMISSIONS) {
+                return {
+                  context: { ...context, tries: context.tries + 1 },
+                  target: "waiting",
+                };
+              }
+
+              enq(actions.settle, {
+                ids: queuedIds(context.queue),
+                outcome: "failed",
+                self,
+              });
+
+              return {
+                context: { ...context, queue: [] },
+                target: "#pump.stopping",
+              };
+            },
+            src: "attempt",
+          },
+        },
+        // The holder's step-down: this Pump stops waiting after the close cap, and the claim stays the holder's.
+        waiting: {
+          invoke: {
+            input: ({ context }) => ({ holder: context.holder }),
+            onDone: { target: "asking" },
+            onError: { target: "asking" },
+            src: "wait",
+          },
+        },
+      },
+      tags: ["busy"],
+    },
+    // Creates the actor in the Pump's Scope. It goes live only while the activation takes commands and the claim is
+    // still this holder's; otherwise its Scope closes and the claim goes back. A handover asked meanwhile waits in the
+    // queue behind what came before it.
+    hydrating: {
+      invoke: {
+        input: ({ context }) => ({ holder: context.holder }),
+        onDone: ({ actions, context, event, self }, enq) => {
+          if (event.output) {
+            return { target: "live" };
+          }
+
+          enq(actions.settle, {
+            ids: queuedIds(context.queue),
+            outcome: "failed",
+            self,
+          });
+
+          return { context: { ...context, queue: [] }, target: "stopping" };
+        },
+        onError: ({ actions, context, self }, enq) => {
+          enq(actions.settle, {
+            ids: queuedIds(context.queue),
+            outcome: "failed",
+            self,
+          });
+
+          return { context: { ...context, queue: [] }, target: "stopping" };
+        },
+        src: "hydrate",
+      },
+      tags: ["busy"],
+    },
+    // An observer only waits for the actor to run: it is served at once, ahead of any command.
+    live: {
+      entry: ({ actions, context, self }, enq) => {
+        const watchers = context.queue.flatMap((entry) =>
+          isQueued(entry) && isWatch(entry.kind) ? [entry.id] : []
+        );
+
+        enq(actions.settle, { ids: watchers, outcome: "delivered", self });
+
+        return {
+          context: {
+            ...context,
+            queue: context.queue.filter(
+              (entry) => !isQueued(entry) || !isWatch(entry.kind)
+            ),
+          },
+        };
+      },
+      initial: "idle",
+      on: {
+        ENVELOPE: ({ actions, context, event, self }, enq) => {
+          if (isWatch(event.kind)) {
+            enq(actions.settle, {
+              ids: [event.id],
+              outcome: "delivered",
+              self,
+            });
+
+            return;
+          }
+
+          return {
+            context: {
+              ...context,
+              queue: [
+                ...context.queue,
+                Queued.make({ id: event.id, kind: event.kind }),
+              ],
+            },
+          };
+        },
+      },
+      states: {
+        // The queue's head decides: a command or a told event is served, an observer is told the actor runs, and a
+        // handover or a close stops the Pump; an actor that ended stops it too.
+        idle: {
+          always: ({ actions, context, self }, enq) => {
+            if (context.ended) {
+              return { target: "#pump.stopping" };
+            }
+
+            const [head, ...rest] = context.queue;
+
+            if (head === undefined) {
+              return;
+            }
+
+            return EntrySchema.match(head, {
+              Close: (close) => ({
+                context: { ...context, flush: close.flush, queue: rest },
+                target: "#pump.yielding",
+              }),
+              Queued: (queued) => {
+                if (isWatch(queued.kind)) {
+                  enq(actions.settle, {
+                    ids: [queued.id],
+                    outcome: "delivered",
+                    self,
+                  });
+
+                  return { context: { ...context, queue: rest } };
+                }
+
+                return {
+                  context: {
+                    ...context,
+                    queue: rest,
+                    serving: { cancelled: false, id: queued.id, offers: 0 },
+                  },
+                  target: isTell(queued.kind)
+                    ? "serving.offering"
+                    : "serving.fresh",
+                };
+              },
+              StepDown: () => ({
+                context: { ...context, flush: true, queue: rest },
+                target: "#pump.yielding",
+              }),
+            });
+          },
+        },
+        serving: {
+          initial: "fresh",
+          // A caller that gives up on the entry in hand only marks it: the step running finishes first.
+          on: {
+            CANCEL: ({ actions, context, event, self }, enq) => {
+              if (servingOf(context).id === event.id) {
+                return {
+                  context: {
+                    ...context,
+                    serving: { ...servingOf(context), cancelled: true },
+                  },
+                };
+              }
+
+              if (!queues(context, event.id)) {
+                return;
+              }
+
+              enq(actions.settle, {
+                ids: [event.id],
+                outcome: "cancelled",
+                self,
+              });
+
+              return { context: withoutQueued(context, event.id) };
+            },
+          },
+          states: {
+            // Admitted: the answer is raced against the actor stopping. A caller that gives up gets no answer: the
+            // actor hears its family's cancel, and its commit in flight still finishes before the next command.
+            answering: {
+              invoke: {
+                input: ({ context }) => ({ id: servingOf(context).id }),
+                onDone: ({ actions, context, event, self }, enq) => {
+                  const { id } = servingOf(context);
+
+                  if (event.output) {
+                    enq(actions.settle, {
+                      ids: [id],
+                      outcome: "answered",
+                      self,
+                    });
+
+                    return { target: "settling" };
+                  }
+
+                  enq(actions.settle, {
+                    ids: [id],
+                    outcome: "writerStopped",
+                    self,
+                  });
+
+                  return {
+                    context: { ...context, serving: undefined },
+                    target: "#pump.stopping",
+                  };
+                },
+                src: "answer",
+              },
+              on: {
+                CANCEL: ({ actions, context, event, self }, enq) => {
+                  if (servingOf(context).id === event.id) {
+                    enq(actions.cancel, { id: event.id, self });
+                    enq(actions.settle, {
+                      ids: [event.id],
+                      outcome: "cancelled",
+                      self,
+                    });
+
+                    return { target: "settling" };
+                  }
+
+                  if (!queues(context, event.id)) {
+                    return;
+                  }
+
+                  enq(actions.settle, {
+                    ids: [event.id],
+                    outcome: "cancelled",
+                    self,
+                  });
+
+                  return { context: withoutQueued(context, event.id) };
+                },
+              },
+            },
+            // Adopts an out-of-band change to the stored record before the command runs.
+            fresh: {
+              invoke: {
+                input: ({ context }) => ({ id: servingOf(context).id }),
+                onDone: ({ actions, context, event, self }, enq) => {
+                  const serving = servingOf(context);
+
+                  if (isFresh(event.output) && !serving.cancelled) {
+                    return { target: "offering" };
+                  }
+
+                  if (isStoppedFresh(event.output)) {
+                    enq(actions.settle, {
+                      ids: [serving.id],
+                      outcome: "rehydrate",
+                      self,
+                    });
+
+                    return {
+                      context: { ...context, serving: undefined },
+                      target: "#pump.stopping",
+                    };
+                  }
+
+                  enq(actions.settle, {
+                    ids: [serving.id],
+                    outcome: serving.cancelled ? "cancelled" : "notAdmitted",
+                    self,
+                  });
+
+                  return {
+                    context: { ...context, serving: undefined },
+                    target: "#pump.live.idle",
+                  };
+                },
+                src: "fresh",
+              },
+            },
+            // Offers the entry once: an admitted command is answered next, a busy actor is waited for and offered it
+            // again (three offers at most), and a stopped one is hydrated again for it, once.
+            offering: {
+              invoke: {
+                input: ({ context }) => ({ id: servingOf(context).id }),
+                onDone: ({ actions, context, event, self }, enq) => {
+                  const serving = servingOf(context);
+
+                  if (isAdmitted(event.output)) {
+                    if (!serving.cancelled) {
+                      return { target: "answering" };
+                    }
+
+                    enq(actions.cancel, { id: serving.id, self });
+                    enq(actions.settle, {
+                      ids: [serving.id],
+                      outcome: "cancelled",
+                      self,
+                    });
+
+                    return { target: "settling" };
+                  }
+
+                  if (isStoppedOffer(event.output)) {
+                    enq(actions.settle, {
+                      ids: [serving.id],
+                      outcome: "rehydrate",
+                      self,
+                    });
+
+                    return {
+                      context: { ...context, serving: undefined },
+                      target: "#pump.stopping",
+                    };
+                  }
+
+                  if (
+                    isBusy(event.output) &&
+                    !serving.cancelled &&
+                    serving.offers + 1 < ADMISSIONS
+                  ) {
+                    return {
+                      context: {
+                        ...context,
+                        serving: { ...serving, offers: serving.offers + 1 },
+                      },
+                      target: "waiting",
+                    };
+                  }
+
+                  const refused = serving.cancelled
+                    ? "cancelled"
+                    : "notAdmitted";
+
+                  enq(actions.settle, {
+                    ids: [serving.id],
+                    outcome: isTold(event.output) ? "delivered" : refused,
+                    self,
+                  });
+
+                  return {
+                    context: { ...context, serving: undefined },
+                    target: "#pump.live.idle",
+                  };
+                },
+                src: "offer",
+              },
+            },
+            // The answer is in: the key's next command waits until the actor is idle again (30 seconds at most).
+            settling: {
+              invoke: {
+                input: () => ({ capped: true }),
+                onDone: ({ context }) => ({
+                  context: { ...context, serving: undefined },
+                  target: "#pump.live.idle",
+                }),
+                src: "idle",
+              },
+            },
+            // The actor was busy: it is offered the command again once it is idle; a caller that gave up ends the wait.
+            waiting: {
+              invoke: {
+                input: () => ({ capped: false }),
+                onDone: { target: "offering" },
+                src: "idle",
+              },
+              on: {
+                CANCEL: ({ actions, context, event, self }, enq) => {
+                  if (servingOf(context).id === event.id) {
+                    enq(actions.settle, {
+                      ids: [event.id],
+                      outcome: "cancelled",
+                      self,
+                    });
+
+                    return {
+                      context: { ...context, serving: undefined },
+                      target: "#pump.live.idle",
+                    };
+                  }
+
+                  if (!queues(context, event.id)) {
+                    return;
+                  }
+
+                  enq(actions.settle, {
+                    ids: [event.id],
+                    outcome: "cancelled",
+                    self,
+                  });
+
+                  return { context: withoutQueued(context, event.id) };
+                },
+              },
+            },
+          },
+          tags: ["busy"],
+        },
+      },
+    },
+    stopped: { type: "final" },
+    // Closes the actor's Scope, joining any commit it runs, then releases the claim: only now may another activation
+    // hydrate the key. Whatever still waits moves to a fresh Pump.
+    stopping: {
+      entry: ({ actions, context, self }, enq) => {
+        enq(actions.settle, {
+          ids: queuedIds(context.queue),
+          outcome: "requeue",
+          self,
+        });
+
+        return { context: { ...context, queue: [] } };
+      },
+      invoke: {
+        input: ({ context }) => ({ holder: context.holder }),
+        onDone: { target: "stopped" },
+        onError: { target: "stopped" },
+        src: "stop",
+      },
+      on: {
+        CANCEL: {},
+        CLOSE: {},
+        END: {},
+        ENVELOPE: ({ actions, event, self }, enq) => {
+          enq(actions.settle, { ids: [event.id], outcome: "requeue", self });
+        },
+        STEP_DOWN: {},
+      },
+      tags: ["busy"],
+    },
+    // The actor hears it is being stopped and finishes what it queued (10 seconds at most); whatever still waits moves
+    // to a fresh Pump.
+    yielding: {
+      entry: ({ actions, context, self }, enq) => {
+        enq(actions.settle, {
+          ids: queuedIds(context.queue),
+          outcome: "requeue",
+          self,
+        });
+
+        return { context: { ...context, queue: [] } };
+      },
+      invoke: {
+        input: ({ context }) => ({ flush: context.flush }),
+        onDone: { target: "stopping" },
+        onError: { target: "stopping" },
+        src: "flush",
+      },
+      on: {
+        CANCEL: {},
+        CLOSE: {},
+        END: {},
+        ENVELOPE: ({ actions, event, self }, enq) => {
+          enq(actions.settle, { ids: [event.id], outcome: "requeue", self });
+        },
+        STEP_DOWN: {},
+      },
+      tags: ["busy"],
+    },
+  },
+});
+
+type PumpActor = EffectActor<typeof pumpMachine>;
+
+/** One queued entry's body: its event, whether its answer is in (and waiting for it), and its caller's outcome. */
+const envelopeOf = <Event, E>(
+  kind: typeof KindSchema.Type,
+  event: () => Option.Option<Event>,
+  replied: Effect.Effect<boolean>,
+  reply: Effect.Effect<void>
+) => ({
+  done: Deferred.makeUnsafe<Settled, E | MailroomError>(),
+  event,
+  kind,
+  replied,
+  reply,
+});
+
+/** Whether an actor's snapshot says it still runs. */
+const isActive = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
+
+type PumpSnapshot = ReturnType<PumpActor["getSnapshot"]>;
+
+type PumpEvent = Parameters<PumpActor["send"]>[0];
+
+/** Whether a Pump still takes entries: it is claiming, hydrating, or live. */
+const accepting = (snapshot: PumpSnapshot) =>
+  isActive(snapshot) &&
+  (snapshot.matches("claiming") ||
+    snapshot.matches("hydrating") ||
+    snapshot.matches("live"));
+
+// ---------- the activation machine ----------
+
+/** What the activation's effects reach: every Office's drain. */
+const activationDesk = (drain: Effect.Effect<void>) => ({ drain });
+
+class ActivationDesk extends Context.Service<
+  ActivationDesk,
+  ReturnType<typeof activationDesk>
+>()("directorate/ActivationDesk") {}
+
+/** Every Pump of the activation stops (its command in flight finishing first) and releases its claim. */
+const drainLogic = createEffectLogic({
+  effect: ActivationDesk.use((desk) => desk.drain),
+});
+
+/**
+ * Whether this activation takes commands. `open` does. Standing down (the server lost its lease), every Pump stops,
+ * then it is `suspended` until resumed; a resume asked while it still stands down applies once it has. Fenced (closing),
+ * every Pump stops, and it ends `drained`.
+ */
+export const activationMachine = setupEffect({
+  actors: { drain: drainLogic },
+  schemas: {
+    context: Schema.Struct({ resume: Schema.Boolean }),
+    events: {
+      FENCE: Schema.Struct({}),
+      RESUME: Schema.Struct({}),
+      SUSPEND: Schema.Struct({}),
+    },
+  },
+}).createMachine({
+  context: { resume: false },
+  id: "activation",
+  initial: "open",
+  states: {
+    drained: { type: "final" },
+    fenced: {
+      invoke: { onDone: { target: "drained" }, src: "drain" },
+      on: { FENCE: {}, RESUME: {}, SUSPEND: {} },
+      tags: ["busy"],
+    },
+    open: {
+      on: {
+        FENCE: { target: "fenced" },
+        RESUME: {},
+        SUSPEND: { target: "standingDown" },
+      },
+    },
+    standingDown: {
+      invoke: {
+        onDone: ({ context }) => ({
+          context: { ...context, resume: false },
+          target: context.resume ? "open" : "suspended",
+        }),
+        src: "drain",
+      },
+      on: {
+        FENCE: { target: "fenced" },
+        RESUME: ({ context }) => ({ context: { ...context, resume: true } }),
+        SUSPEND: ({ context }) => ({ context: { ...context, resume: false } }),
+      },
+      tags: ["busy"],
+    },
+    suspended: {
+      on: {
+        FENCE: { target: "fenced" },
+        RESUME: { target: "open" },
+        SUSPEND: {},
+      },
+    },
+  },
+});
+
+type ActivationSnapshot = ReturnType<
+  EffectActor<typeof activationMachine>["getSnapshot"]
+>;
 
 const make = Effect.gen(function* make() {
   const claims = yield* Claims;
@@ -236,26 +1148,58 @@ const make = Effect.gen(function* make() {
   /** Closed only once every writer of this activation has stopped: what must outlive them (the server lease) forks here. */
   const afterDrain = yield* Scope.make();
   const lasting: Scope.Scope = afterDrain;
-  /** Set as the activation is fenced: no new command and no new claim from now on. */
-  let fenced = false;
+  /** The activation machine's own scope: it outlives the Layer's, since a drain may run past the close's cap. */
+  const lifetime = yield* Scope.make();
   const deadLetterCount = yield* Ref.make(0);
-  /** Each Office's drain, run on close and when the activation stands down. */
+  /** Each Office's drain, run as the activation fences or stands down. */
   const drains: Effect.Effect<void>[] = [];
-  /** Synchronous probes, each true while its source is quiet: every Office's actors, and any `watch`ed source. */
+  /** Synchronous probes, each true while its source is quiet: every Office's Pumps, and any `watch`ed source. */
   const quiet: (() => boolean)[] = [];
   /** Commands and events asked or told and not yet finished, queueing included. */
   let inflight = 0;
-  /** While true, the activation stands down: no actor starts, and none runs. */
-  let suspended = false;
   /** What stops on close before the fence: the sources of new work, such as the event tap. */
   const closers: Effect.Effect<void>[] = [];
 
   let count = 0;
 
-  const settledUnsafe = () => inflight === 0 && quiet.every((probe) => probe());
+  const activation = yield* createEffectActor(activationMachine).pipe(
+    Effect.provideService(
+      ActivationDesk,
+      ActivationDesk.of(
+        activationDesk(
+          Effect.suspend(() =>
+            Effect.all(drains, { concurrency: "unbounded", discard: true })
+          )
+        )
+      )
+    ),
+    Effect.provideService(Scope.Scope, lifetime)
+  );
 
-  /** Whether the activation takes no new command now: it is fenced, or it stands down. */
-  const refusing = () => fenced || suspended;
+  /** Sends `event` to the activation machine unless it has ended. */
+  const tellActivation = (event: Parameters<typeof activation.send>[0]) =>
+    Effect.suspend(() =>
+      isActive(activation.getSnapshot())
+        ? sendAndAwait(activation, event).pipe(Effect.ignore)
+        : Effect.void
+    );
+
+  /**
+   * Whether the activation takes no new command now: it stands down, is suspended, or is fenced. The process-wide fence
+   * answers at once, as closing starts; the activation's state follows as it takes the FENCE.
+   */
+  const refusing = claims
+    .isFenced(epoch)
+    .pipe(
+      Effect.map(
+        (fenced) => fenced || !activation.getSnapshot().matches("open")
+      )
+    );
+
+  const settledUnsafe = () =>
+    inflight === 0 &&
+    !activation.getSnapshot().hasTag("busy") &&
+    quiet.every((probe) => probe());
 
   inspection().settled.set(epoch, settledUnsafe);
 
@@ -272,11 +1216,11 @@ const make = Effect.gen(function* make() {
         })
     );
 
-  const nextId = () => `${epoch}:${(count += 1)}`;
+  const nextId = () => RequestIdSchema.make(`${epoch}:${(count += 1)}`);
 
   /**
-   * An Office for one actor family: one Pump per key, created on demand by `spec.hydrate` in a child Scope, after its
-   * claim. The hydrate's services are those of the caller building the Office.
+   * An Office for one actor family: one Pump per key, started on demand; it hydrates the key with `spec.hydrate` in a
+   * Scope of its own, after its claim. The hydrate's services are those of the caller building the Office.
    */
   const office = <TLogic extends AnyActorLogic, K, HE, HR>(spec: {
     /** The key's claim in the Claims table: `reviewClaim`, `shipClaim`, or `bindingClaim`. */
@@ -298,516 +1242,729 @@ const make = Effect.gen(function* make() {
       key: K,
       snapshot: SnapshotFrom<TLogic>
     ) => Effect.Effect<Option.Option<EventFromLogic<TLogic>>>;
-    /** The event the actor hears before it is stopped to hand its key over. */
+    /** The event the actor hears before it is stopped: a handover, an eviction, a drain, or a stand-down. */
     readonly yielding?: () => EventFromLogic<TLogic>;
-  }) =>
-    Effect.gen(function* opened() {
+  }) => {
+    /** Waits until the actor can take a command; a stopped actor ends the wait. */
+    const idle = (actor: EffectActor<TLogic>) =>
+      waitFor(actor, (snapshot) => !spec.busy(snapshot)).pipe(
+        Effect.catchTag("ActorStoppedError", () => Effect.void),
+        Effect.asVoid
+      );
+
+    /** Fails `effect` with AskTimedOut once `deadline` passes, interrupting it (its entry is cancelled). */
+    const bounded = <A, E>(
+      effect: Effect.Effect<A, E>,
+      key: K,
+      requestId: RequestId,
+      deadline: Duration.Input
+    ) =>
+      effect.pipe(
+        Effect.timeoutOrElse({
+          duration: deadline,
+          orElse: () =>
+            Effect.fail(new AskTimedOut({ key: spec.claim(key), requestId })),
+        })
+      );
+
+    return Effect.gen(function* opened() {
       const services = yield* Effect.context<Exclude<HR, Scope.Scope>>();
       const locks = yield* keyedLock;
 
-      type Pump = ReturnType<typeof pumpOf<TLogic, K>>;
-
-      const pumps = new Map<ClaimKey, Pump>();
+      type Envelope = ReturnType<typeof envelopeOf<EventFromLogic<TLogic>, HE>>;
 
       /**
-       * The hydrations in flight, each done once it registered its Pump or gave its claim back. One is counted before it
-       * claims, so a drain that waits for them leaves no claim of this activation behind it.
+       * A key's Pump as the Office sees it: its machine, the actor it hydrated (once it has) and that actor's Scope, why
+       * it failed (if it did), and `stopped`, done once the actor's Scope has closed and the claim is released. Its
+       * queued entries' bodies live in `envelopes`.
        */
-      const hydrating = new Set<Deferred.Deferred<true>>();
+      const handleOf = (
+        key: K,
+        claim: ClaimKey,
+        holder: string,
+        resource: Scope.Closeable
+      ) => ({
+        aggregate: Option.none<EffectActor<TLogic>>(),
+        claim,
+        envelopes: new Map<RequestId, Envelope>(),
+        failure: Option.none<Cause.Cause<HE | MailroomError>>(),
+        holder,
+        key,
+        pump: Option.none<PumpActor>(),
+        resource,
+        stopped: Deferred.makeUnsafe<true>(),
+      });
 
-      /**
-       * Stops the Pump's actor, joining any commit it runs, then releases its claim; a second eviction waits for the
-       * first. The Pump stays listed until then, so no new actor for its key starts before this one has stopped.
-       */
-      const evict = (pump: Pump) =>
-        Effect.suspend(() => {
-          if (pump.closed) {
-            return Deferred.await(pump.stopped);
-          }
+      type Handle = ReturnType<typeof handleOf>;
 
-          pump.closed = true;
+      const pumps = new Map<ClaimKey, Handle>();
 
-          return Scope.close(pump.scope, Exit.void).pipe(
-            Effect.andThen(claims.release(pump.claim, pump.holder)),
-            Effect.andThen(
-              Effect.sync(() => {
-                if (pumps.get(pump.claim) === pump) {
-                  pumps.delete(pump.claim);
-                }
-              })
-            ),
-            Effect.ensuring(Deferred.succeed(pump.stopped, true)),
-            Effect.uninterruptible
-          );
-        });
-
-      // Quiet while no actor of this family is in a state that cannot take a command.
-      quiet.push(() =>
-        [...pumps.values()].every(
-          (pump) => pump.closed || !spec.busy(pump.actor.getSnapshot())
-        )
-      );
-
-      // Closing drains every Pump (its command in flight ends, then its actor stops) and waits for every hydration in
-      // flight, which registers nothing once the activation refuses commands and gives its claim back instead.
-      drains.push(
-        Effect.suspend(() =>
-          Effect.all(
-            [
-              Effect.forEach(
-                [...pumps.values()],
-                (pump) => pump.permit.withPermit(evict(pump)),
-                { concurrency: "unbounded", discard: true }
-              ),
-              Effect.forEach([...hydrating], Deferred.await, {
-                concurrency: "unbounded",
-                discard: true,
-              }),
-            ],
-            { concurrency: "unbounded", discard: true }
-          )
-        )
-      );
-
-      /**
-       * Hands the key over to another activation: a hydration in flight for it finishes first (it holds the key's
-       * permit), then the command in flight ends, then the actor stops and its claim goes. A holder with no Pump by then
-       * has no writer, and gives its claim back if it still has it.
-       */
-      const stepDown = (claim: ClaimKey, holder: string) =>
-        locks.withPermit(
-          claim,
-          Effect.suspend(() => {
-            const pump = pumps.get(claim);
-
-            if (!pump || pump.holder !== holder) {
-              return claims.release(claim, holder).pipe(Effect.asVoid);
-            }
-
-            return pump.permit.withPermit(
-              Effect.suspend(() => {
-                const { yielding } = spec;
-
-                return (
-                  yielding && !pump.closed
-                    ? sendAndAwait(pump.actor, yielding()).pipe(Effect.ignore)
-                    : Effect.void
-                ).pipe(Effect.andThen(evict(pump)));
-              })
-            );
-          })
+      /** The handle's actor, if it hydrated one that still runs. */
+      const liveActor = (handle: Handle) =>
+        handle.aggregate.pipe(
+          Option.filter((actor) => isActive(actor.getSnapshot()))
         );
 
-      /** Claims the key, asking another holder to step down first if it must. */
-      const claimed = Effect.fnUntraced(function* claimed(
-        claim: ClaimKey,
-        holder: string
-      ) {
-        const thunk = () => run(stepDown(claim, holder));
+      const snapshotOf = (handle: Handle) =>
+        handle.pump.pipe(Option.map((pump) => pump.getSnapshot()));
 
-        for (let tries = 0; tries < ADMISSIONS; tries += 1) {
-          const result = yield* claims.claim(claim, holder, epoch, thunk);
+      /** Whether the handle's Pump serves its actor now. */
+      const isLive = (handle: Handle) =>
+        Option.exists(
+          snapshotOf(handle),
+          (snapshot) => isActive(snapshot) && snapshot.matches("live")
+        );
 
-          if (ClaimResultSchema.guards.Granted(result)) {
-            return;
+      /** Sends `event` to the handle's Pump unless it has stopped. */
+      const send = (handle: Handle, event: PumpEvent) => {
+        for (const pump of Option.toArray(handle.pump)) {
+          if (isActive(pump.getSnapshot())) {
+            pump.send(event);
           }
-
-          if (ClaimResultSchema.guards.Fenced(result)) {
-            return yield* new MailroomClosed({ key: claim });
-          }
-
-          yield* claims.yield(claim);
         }
-
-        return yield* new ClaimContested({
-          holder: (yield* claims.holderOf(claim))?.holder ?? "",
-          key: claim,
-        });
-      });
-
-      /** Counts a hydration in flight, unless the activation refuses commands now. */
-      const begin = Effect.sync(() => {
-        if (refusing()) {
-          return Option.none<Deferred.Deferred<true>>();
-        }
-
-        const done = Deferred.makeUnsafe<true>();
-        hydrating.add(done);
-
-        return Option.some(done);
-      });
-
-      /** Ends a hydration's count. */
-      const end = (done: Deferred.Deferred<true>) =>
-        Effect.suspend(() => {
-          hydrating.delete(done);
-
-          return Deferred.succeed(done, true);
-        });
+      };
 
       /**
-       * Claims the key and creates its actor in a fresh Scope. A writer is registered only while the activation takes
-       * commands and the claim is still this holder's; otherwise its Scope closes and the claim goes back.
+       * Asks `claim`'s holder to step down: a holder with no Pump of its own has no writer and gives the claim back if it
+       * still has it; otherwise its Pump stops after what is queued ahead (a hydration in flight, the command in hand),
+       * and only then releases.
        */
-      const hydrate = (key: K, claim: ClaimKey) =>
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* claimAndHydrate() {
-            const holder = nextId();
-            yield* restore(claimed(claim, holder));
-            const scope = yield* Scope.fork(root, "sequential");
+      const stepDown = (claim: ClaimKey, holder: string) =>
+        Effect.suspend(() => {
+          const handle = pumps.get(claim);
 
-            const giveBack = Scope.close(scope, Exit.void).pipe(
-              Effect.andThen(claims.release(claim, holder))
-            );
+          if (!handle || handle.holder !== holder) {
+            return claims.release(claim, holder).pipe(Effect.asVoid);
+          }
 
-            const actor = yield* restore(
-              spec
-                .hydrate(key)
-                .pipe(
-                  Effect.provideService(Scope.Scope, scope),
-                  Effect.provideContext(services)
-                )
-            ).pipe(Effect.onError(() => giveBack));
+          send(handle, { type: "STEP_DOWN" });
 
-            const kept = yield* claims.holderOf(claim);
+          return Deferred.await(handle.stopped).pipe(Effect.asVoid);
+        });
 
-            if (refusing()) {
-              yield* giveBack;
+      /** The desk of one Pump. */
+      const deskOf = (handle: Handle) => {
+        const { claim, holder } = handle;
+        const thunk = () => run(stepDown(claim, holder));
 
-              return yield* new MailroomClosed({ key: claim });
+        const failed = (failure: HE | MailroomError) =>
+          Effect.sync(() => {
+            handle.failure = Option.some(Cause.fail(failure));
+          });
+
+        const withActor = <A>(
+          onNone: () => Effect.Effect<A>,
+          onSome: (actor: EffectActor<TLogic>) => Effect.Effect<A>
+        ) => Option.match(handle.aggregate, { onNone, onSome });
+
+        const settleOne = (id: RequestId, outcome: Settled) =>
+          Effect.suspend(() => {
+            const envelope = handle.envelopes.get(id);
+            handle.envelopes.delete(id);
+
+            if (!envelope) {
+              return Effect.void;
             }
 
-            if (kept?.holder !== holder) {
-              yield* giveBack;
+            const { done } = envelope;
 
-              return yield* new ClaimContested({
-                holder: kept?.holder ?? "",
-                key: claim,
-              });
-            }
-
-            const pump = pumpOf(key, claim, holder, actor, scope);
-            pumps.set(claim, pump);
-
-            // Settling notifies observers synchronously, so a stopped actor is never offered another event.
-            const settled = () => {
-              pump.ended = true;
-            };
-
-            const watching = actor.subscribe({
-              complete: settled,
-              error: settled,
-            });
-
-            yield* Scope.addFinalizer(
-              scope,
-              Effect.sync(() => watching.unsubscribe())
-            );
-
-            // Undeliverable events are a protocol bug: each is counted and logged.
-            yield* deadLetters(actor).pipe(
-              Stream.runForEach((rejection) =>
-                Ref.update(deadLetterCount, (n) => n + 1).pipe(
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      inspection().deadLetters += 1;
-                    })
-                  ),
-                  Effect.andThen(
-                    Effect.logWarning(
-                      `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`
-                    )
+            return Match.value(outcome).pipe(
+              Match.when("cancelled", () => Deferred.interrupt(done)),
+              Match.when("failed", () =>
+                Deferred.failCause(
+                  done,
+                  Option.getOrElse(handle.failure, () =>
+                    Cause.fail(new MailroomClosed({ key: claim }))
                   )
                 )
               ),
-              Effect.forkIn(scope)
+              Match.when("notAdmitted", () =>
+                Deferred.fail(
+                  done,
+                  new NotAdmitted({ key: claim, requestId: id })
+                )
+              ),
+              Match.when("writerStopped", () =>
+                Deferred.fail(done, new WriterStopped({ key: claim }))
+              ),
+              Match.orElse((settled) => Deferred.succeed(done, settled))
             );
+          });
 
-            // An actor that reaches a final state, or stops, leaves its Pump and its claim.
-            yield* snapshots(actor).pipe(
-              Stream.runDrain,
-              Effect.andThen(evict(pump)),
-              Effect.forkIn(root)
-            );
+        return PumpDesk.of({
+          answer: (id) =>
+            Effect.suspend(() => {
+              const envelope = handle.envelopes.get(id);
 
-            return pump;
+              if (!envelope) {
+                return Effect.succeed(true);
+              }
+
+              return withActor(
+                () => envelope.replied,
+                (actor) =>
+                  Effect.raceFirst(
+                    envelope.reply.pipe(Effect.as(true)),
+                    waitFor(actor, () => false).pipe(
+                      Effect.catchTag("ActorStoppedError", () => Effect.void),
+                      Effect.andThen(envelope.replied)
+                    )
+                  )
+              );
+            }),
+          attempt: (token) =>
+            Effect.gen(function* attempt() {
+              if (yield* refusing) {
+                yield* failed(new MailroomClosed({ key: claim }));
+
+                return "refused" as const;
+              }
+
+              const result = yield* claims.claim(claim, token, epoch, thunk);
+
+              return yield* ClaimResultSchema.match(result, {
+                Fenced: () =>
+                  failed(new MailroomClosed({ key: claim })).pipe(
+                    Effect.as("refused" as const)
+                  ),
+                Granted: () =>
+                  Effect.sync(() => {
+                    handle.failure = Option.none();
+
+                    return "granted" as const;
+                  }),
+                HeldBy: (held) =>
+                  failed(
+                    new ClaimContested({ holder: held.holder, key: claim })
+                  ).pipe(Effect.as("held" as const)),
+              });
+            }),
+          cancel: (id) =>
+            Effect.sync(() => {
+              for (const actor of Option.toArray(liveActor(handle))) {
+                actor.send(spec.cancel(id));
+              }
+            }),
+          flush: (flush) =>
+            withActor(
+              () => Effect.void,
+              (actor) => {
+                const { yielding } = spec;
+
+                if (!flush || !yielding || !isActive(actor.getSnapshot())) {
+                  return Effect.void;
+                }
+
+                return sendAndAwait(actor, yielding()).pipe(
+                  Effect.ignore,
+                  Effect.andThen(snapshots(actor).pipe(Stream.runDrain)),
+                  Effect.timeoutOption(FLUSH_DEADLINE),
+                  Effect.asVoid
+                );
+              }
+            ),
+          fresh: (id) =>
+            withActor(
+              () => Effect.succeed("stopped" as const),
+              (actor) =>
+                Effect.gen(function* adopt() {
+                  if (!handle.envelopes.has(id)) {
+                    return "rejected" as const;
+                  }
+
+                  const changed = spec.stale
+                    ? yield* spec.stale(handle.key, actor.getSnapshot())
+                    : Option.none();
+
+                  if (Option.isNone(changed)) {
+                    return "ok" as const;
+                  }
+
+                  const adopted = yield* sendAndAwait(
+                    actor,
+                    changed.value
+                  ).pipe(
+                    Effect.as("ok" as const),
+                    Effect.catchTags({
+                      ActorStoppedError: () =>
+                        Effect.succeed("stopped" as const),
+                      EventRejectedError: () =>
+                        Effect.succeed("rejected" as const),
+                    })
+                  );
+
+                  if (isFresh(adopted)) {
+                    yield* idle(actor);
+                  }
+
+                  return adopted;
+                })
+            ),
+          hydrate: (token) =>
+            Effect.gen(function* hydrate() {
+              const actor = yield* spec
+                .hydrate(handle.key)
+                .pipe(
+                  Effect.provideService(Scope.Scope, handle.resource),
+                  Effect.provideContext(services)
+                );
+
+              const kept = yield* claims.holderOf(claim);
+
+              if (yield* refusing) {
+                yield* failed(new MailroomClosed({ key: claim }));
+
+                return false;
+              }
+
+              if (kept?.holder !== token) {
+                yield* failed(
+                  new ClaimContested({ holder: kept?.holder ?? "", key: claim })
+                );
+
+                return false;
+              }
+
+              handle.aggregate = Option.some(actor);
+
+              // Undeliverable events are a protocol bug: each is counted and logged.
+              yield* deadLetters(actor).pipe(
+                Stream.runForEach((rejection) =>
+                  Ref.update(deadLetterCount, (n) => n + 1).pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        inspection().deadLetters += 1;
+                      })
+                    ),
+                    Effect.andThen(
+                      Effect.logWarning(
+                        `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`
+                      )
+                    )
+                  )
+                ),
+                Effect.forkIn(handle.resource)
+              );
+
+              // An actor that reaches a final state, or stops, ends its Pump.
+              yield* snapshots(actor).pipe(
+                Stream.runDrain,
+                Effect.andThen(
+                  Effect.sync(() => {
+                    send(handle, { type: "END" });
+                  })
+                ),
+                Effect.forkIn(handle.resource)
+              );
+
+              return true;
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.sync(() => {
+                  handle.failure = Option.some(cause);
+
+                  return false;
+                })
+              )
+            ),
+          idle: (capped) =>
+            withActor(
+              () => Effect.void,
+              (actor) =>
+                capped
+                  ? idle(actor).pipe(
+                      Effect.timeoutOption(CLOSE_DEADLINE),
+                      Effect.asVoid
+                    )
+                  : idle(actor)
+            ),
+          offer: (id) =>
+            Effect.suspend(() => {
+              const envelope = handle.envelopes.get(id);
+
+              if (!envelope) {
+                return Effect.succeed("ignored" as const);
+              }
+
+              return withActor(
+                () => Effect.succeed("stopped" as const),
+                (actor) =>
+                  Option.match(envelope.event(), {
+                    onNone: () => Effect.succeed("told" as const),
+                    onSome: (event) => {
+                      // A told event is delivered once; a stop after delivery leaves it delivered.
+                      if (isTell(envelope.kind)) {
+                        return sendAndAwait(actor, event).pipe(
+                          Effect.as("told" as const),
+                          Effect.catchTags({
+                            ActorStoppedError: () =>
+                              Effect.succeed("told" as const),
+                            EventRejectedError: () =>
+                              Effect.succeed("told" as const),
+                          })
+                        );
+                      }
+
+                      // Stopping fails every receipt, even one for an event the actor took first: its snapshot tells.
+                      return sendAndAwait(actor, event).pipe(
+                        Effect.map((snapshot) => {
+                          if (spec.accepted(snapshot) === id) {
+                            return "admitted" as const;
+                          }
+
+                          return spec.busy(snapshot)
+                            ? ("busy" as const)
+                            : ("ignored" as const);
+                        }),
+                        Effect.catchTags({
+                          ActorStoppedError: () =>
+                            Effect.succeed(
+                              spec.accepted(actor.getSnapshot()) === id
+                                ? ("admitted" as const)
+                                : ("stopped" as const)
+                            ),
+                          EventRejectedError: () =>
+                            Effect.succeed("rejected" as const),
+                        })
+                      );
+                    },
+                  })
+              );
+            }),
+          settle: (ids, outcome) =>
+            Effect.forEach(ids, (id) => settleOne(id, outcome), {
+              discard: true,
+            }),
+          stop: (token) =>
+            Scope.close(handle.resource, Exit.void).pipe(
+              Effect.andThen(claims.release(claim, token)),
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (pumps.get(claim) === handle) {
+                    pumps.delete(claim);
+                  }
+                })
+              ),
+              Effect.ensuring(Deferred.succeed(handle.stopped, true)),
+              Effect.uninterruptible
+            ),
+          wait: () =>
+            claims
+              .yield(claim)
+              .pipe(Effect.timeoutOption(CLOSE_DEADLINE), Effect.asVoid),
+        });
+      };
+
+      /** Starts a Pump for `key` in a fresh Scope; it claims and hydrates on its own. */
+      const start = (key: K, claim: ClaimKey) =>
+        Effect.gen(function* started() {
+          const scope = yield* Scope.fork(root, "sequential");
+          const resource = yield* Scope.fork(scope, "sequential");
+          const handle = handleOf(key, claim, nextId(), resource);
+          pumps.set(claim, handle);
+
+          const pump = yield* createEffectActor(pumpMachine, {
+            input: { claim, holder: handle.holder },
+          }).pipe(
+            Effect.provideService(PumpDesk, deskOf(handle)),
+            Effect.provideService(Scope.Scope, scope)
+          );
+
+          handle.pump = Option.some(pump);
+
+          // A stopped Pump's own Scope closes: nothing of it outlives its claim.
+          yield* Deferred.await(handle.stopped).pipe(
+            Effect.andThen(Scope.close(scope, Exit.void)),
+            Effect.forkIn(root)
+          );
+
+          return handle;
+        }).pipe(Effect.uninterruptible);
+
+      // Quiet while every Pump of this family has stopped, or idles with nothing queued in front of an idle actor.
+      quiet.push(() =>
+        [...pumps.values()].every((handle) =>
+          Option.match(snapshotOf(handle), {
+            onNone: () => false,
+            onSome: (snapshot) =>
+              !isActive(snapshot) ||
+              (snapshot.matches("live.idle") &&
+                snapshot.context.queue.length === 0 &&
+                Option.match(liveActor(handle), {
+                  onNone: () => true,
+                  onSome: (actor) => !spec.busy(actor.getSnapshot()),
+                })),
           })
+        )
+      );
+
+      // Draining stops every Pump: its command in flight ends, its actor hears it is being stopped, then its Scope
+      // closes and its claim goes. A Pump started meanwhile is caught by the next pass.
+      const drain: Effect.Effect<void> = Effect.suspend(() => {
+        const running = [...pumps.values()].filter(
+          (handle) => !Deferred.isDoneUnsafe(handle.stopped)
         );
 
-      /** The key's live Pump, hydrating it under its claim if there is none. */
+        if (!running.length) {
+          return Effect.void;
+        }
+
+        return Effect.forEach(
+          running,
+          (handle) => {
+            send(handle, { flush: true, type: "CLOSE" });
+
+            return Deferred.await(handle.stopped);
+          },
+          { concurrency: "unbounded", discard: true }
+        ).pipe(Effect.andThen(drain));
+      });
+
+      drains.push(drain);
+
+      /** The key's Pump, starting one if none takes entries; one that is stopping is waited for first. */
       const pumpFor = (key: K) => {
         const claim = spec.claim(key);
 
         return locks.withPermit(
           claim,
-          Effect.gen(function* hydrated() {
-            if (refusing()) {
+          Effect.gen(function* pumped() {
+            if (yield* refusing) {
               return yield* new MailroomClosed({ key: claim });
             }
 
-            const live = pumps.get(claim);
+            const found = pumps.get(claim);
 
-            if (live && !live.closed) {
-              return live;
+            if (found && Option.exists(snapshotOf(found), accepting)) {
+              return found;
             }
 
-            if (live) {
-              yield* Deferred.await(live.stopped);
+            if (found) {
+              yield* Deferred.await(found.stopped);
             }
 
-            const slot = yield* begin;
-
-            if (Option.isNone(slot)) {
+            if (yield* refusing) {
               return yield* new MailroomClosed({ key: claim });
             }
 
-            return yield* hydrate(key, claim).pipe(
-              Effect.ensuring(end(slot.value))
-            );
+            return yield* start(key, claim);
           })
         );
       };
 
-      /** Waits until the actor can take a command; a stopped actor ends the wait. */
-      const idle = (pump: Pump) =>
-        waitFor(pump.actor, (snapshot) => !spec.busy(snapshot)).pipe(
-          Effect.catchTag("ActorStoppedError", () => Effect.void),
-          Effect.asVoid
-        );
-
-      /** Adopts an out-of-band change to the stored record before the command runs. */
-      const fresh = (pump: Pump, requestId: RequestId) =>
-        Effect.gen(function* adopt() {
-          const changed = spec.stale
-            ? yield* spec.stale(pump.key, pump.actor.getSnapshot())
-            : Option.none();
-
-          if (Option.isSome(changed)) {
-            yield* sendAndAwait(pump.actor, changed.value).pipe(
-              Effect.catchTags({
-                ActorStoppedError: () => Effect.fail(new Rehydrate({})),
-                EventRejectedError: () =>
-                  Effect.fail(new NotAdmitted({ key: pump.claim, requestId })),
-              })
-            );
-            yield* idle(pump);
-          }
-        });
-
-      /** Offers the command until the actor admits it: a busy actor is waited for and asked again. */
-      const admit = Effect.fnUntraced(function* admit(
-        pump: Pump,
-        requestId: RequestId,
-        event: () => EventFromLogic<TLogic>,
-        restore: <A, E, R>(
-          effect: Effect.Effect<A, E, R>
-        ) => Effect.Effect<A, E, R>
-      ) {
-        for (let tries = 0; tries < ADMISSIONS; tries += 1) {
-          // Never interrupted halfway: an interrupted `sendAndAwait` leaves its event delivered.
-          const snapshot = yield* sendAndAwait(pump.actor, event()).pipe(
-            Effect.catchTags({
-              // Stopping fails every receipt, even one for an event the actor took first: its snapshot tells.
-              ActorStoppedError: () =>
-                spec.accepted(pump.actor.getSnapshot()) === requestId
-                  ? Effect.succeed(pump.actor.getSnapshot())
-                  : Effect.fail(new Rehydrate({})),
-              EventRejectedError: () =>
-                Effect.fail(new NotAdmitted({ key: pump.claim, requestId })),
-            })
-          );
-
-          if (spec.accepted(snapshot) === requestId) {
-            return;
-          }
-
-          if (!spec.busy(snapshot)) {
-            break;
-          }
-
-          yield* restore(idle(pump));
-        }
-
-        return yield* new NotAdmitted({ key: pump.claim, requestId });
-      });
-
-      /** The command's answer, or WriterStopped if the actor stops without giving one. */
-      const answer = <A>(pump: Pump, reply: Deferred.Deferred<A>) =>
-        Effect.raceFirst(
-          Deferred.await(reply),
-          waitFor(pump.actor, () => false).pipe(
-            Effect.catchTag("ActorStoppedError", () => Effect.void),
-            Effect.andThen(Deferred.isDone(reply)),
-            Effect.flatMap((answered) =>
-              answered
-                ? Deferred.await(reply)
-                : Effect.fail(new WriterStopped({ key: pump.claim }))
-            )
-          )
-        );
-
-      /** One command on its key's Pump: steps 1–4. */
-      const served = <A>(
-        pump: Pump,
-        requestId: RequestId,
-        reply: Deferred.Deferred<A>,
-        event: () => EventFromLogic<TLogic>
-      ) =>
-        pump.permit.withPermit(
-          Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* serve() {
-              if (pump.closed) {
-                return yield* new Requeue({});
-              }
-
-              if (pump.ended) {
-                return yield* new Rehydrate({});
-              }
-
-              yield* restore(fresh(pump, requestId));
-              yield* admit(pump, requestId, event, restore);
-
-              return yield* restore(answer(pump, reply)).pipe(
-                Effect.onInterrupt(() =>
-                  Effect.sync(() => {
-                    if (!pump.closed) {
-                      pump.actor.send(spec.cancel(requestId));
-                    }
-                  })
-                ),
-                Effect.ensuring(
-                  idle(pump).pipe(Effect.timeoutOption(CLOSE_DEADLINE))
-                )
-              );
-            })
-          )
-        );
-
       /**
-       * Runs `body` on the key's Pump: a Pump evicted before the command reached its actor is replaced, and an actor that
-       * stopped before admitting it is rehydrated once (after its eviction joined any commit it was running).
+       * Queues one entry on the key's Pump and waits for how it ends for its caller, with the Pump it ended on. A Pump
+       * that stopped before it ran the entry hands it to a fresh one; an actor that stopped before admitting it is
+       * hydrated again, once. Interrupting the caller takes the entry out of the queue, or marks the one in hand (an
+       * admitted command hears its family's cancel).
        */
-      const onPump = <A>(
+      const submit = (
         key: K,
-        body: (
-          pump: Pump
-        ) => Effect.Effect<A, MailroomError | Requeue | Rehydrate>
+        kind: typeof KindSchema.Type,
+        event: () => Option.Option<EventFromLogic<TLogic>>,
+        requestId: RequestId,
+        replied: Effect.Effect<boolean>,
+        reply: Effect.Effect<void>
       ) => {
         const attempt = (
           requeues: number,
           rehydrates: number
-        ): Effect.Effect<A, HE | MailroomError> =>
+        ): Effect.Effect<readonly [Settled, Handle], HE | MailroomError> =>
           pumpFor(key).pipe(
-            Effect.flatMap((pump) =>
-              body(pump).pipe(
-                Effect.catchTags({
-                  Rehydrate: () =>
-                    rehydrates > 0
-                      ? evict(pump).pipe(
-                          Effect.andThen(attempt(requeues, rehydrates - 1))
-                        )
-                      : Effect.fail(new WriterStopped({ key: pump.claim })),
-                  Requeue: () =>
-                    requeues > 0
-                      ? attempt(requeues - 1, rehydrates)
-                      : Effect.fail(new WriterStopped({ key: pump.claim })),
-                })
-              )
+            Effect.flatMap((handle) =>
+              Effect.suspend(() => {
+                const envelope = envelopeOf<EventFromLogic<TLogic>, HE>(
+                  kind,
+                  event,
+                  replied,
+                  reply
+                );
+
+                handle.envelopes.set(requestId, envelope);
+                send(handle, { id: requestId, kind, type: "ENVELOPE" });
+
+                return Deferred.await(envelope.done).pipe(
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() => {
+                      send(handle, { id: requestId, type: "CANCEL" });
+                    })
+                  ),
+                  Effect.flatMap((outcome) => {
+                    if (isRequeue(outcome)) {
+                      return requeues > 0
+                        ? attempt(requeues - 1, rehydrates)
+                        : Effect.fail(new WriterStopped({ key: handle.claim }));
+                    }
+
+                    if (isRehydrate(outcome)) {
+                      return rehydrates > 0
+                        ? attempt(requeues, rehydrates - 1)
+                        : Effect.fail(new WriterStopped({ key: handle.claim }));
+                    }
+
+                    return Effect.succeed([outcome, handle] as const);
+                  })
+                );
+              })
             )
           );
 
         return counted(attempt(REQUEUES, 1));
       };
 
+      /** The key's live actor, claiming and hydrating it if none runs here: an observer's place in the key's queue. */
+      const liveFor = (key: K, requestId: RequestId) =>
+        submit(
+          key,
+          "watch",
+          () => Option.none(),
+          requestId,
+          Effect.succeed(true),
+          Effect.void
+        ).pipe(
+          Effect.flatMap(([, handle]) =>
+            Effect.fromOption(liveActor(handle)).pipe(
+              Effect.mapError(() => new WriterStopped({ key: handle.claim }))
+            )
+          )
+        );
+
       return {
         /**
          * Sends the command `event(requestId)` to the key's actor and waits for its answer on `channel`, FIFO with the
          * key's other commands, within the channel's deadline (queueing included). Interrupting the caller sends the
-         * family's cancel; a commit in flight still finishes before the key's next command.
+         * family's cancel; a commit in flight still finishes before the key's next command. The caller has its answer as
+         * soon as it is given: waiting for the actor to be idle again is the Pump's, not the caller's.
          */
         ask: <A, E>(
           channel: Channel<A, E>,
           key: K,
           event: (requestId: RequestId) => EventFromLogic<TLogic>
         ) => {
-          const requestId = RequestIdSchema.make(nextId());
+          const requestId = nextId();
 
-          return channel.open(requestId).pipe(
-            Effect.flatMap((reply) =>
-              onPump(key, (pump) =>
-                served(pump, requestId, reply, () => event(requestId))
-              )
-            ),
-            Effect.flatten,
-            Effect.timeoutOrElse({
-              duration: channel.deadline,
-              orElse: () =>
-                Effect.fail(
-                  new AskTimedOut({ key: spec.claim(key), requestId })
+          return Effect.gen(function* asked() {
+            const started = yield* Clock.currentTimeMillis;
+            const reply = yield* channel.open(requestId);
+
+            const [, handle] = yield* bounded(
+              submit(
+                key,
+                "ask",
+                () => Option.some(event(requestId)),
+                requestId,
+                Deferred.isDone(reply),
+                Deferred.await(reply).pipe(Effect.asVoid)
+              ),
+              key,
+              requestId,
+              channel.deadline
+            );
+
+            const answer = yield* Deferred.await(reply);
+            const now = yield* Clock.currentTimeMillis;
+
+            // What the command set going after its answer (a filing's epilogue) settles before the caller reads on,
+            // within what is left of its deadline; the Pump's own wait, not this one, holds the key's next command.
+            yield* Option.match(liveActor(handle), {
+              onNone: () => Effect.void,
+              onSome: (actor) =>
+                idle(actor).pipe(
+                  Effect.timeoutOption(
+                    Math.max(
+                      0,
+                      Duration.toMillis(channel.deadline) - (now - started)
+                    )
+                  )
                 ),
-            }),
-            Effect.ensuring(channel.forget(requestId))
-          );
+            });
+
+            return yield* answer;
+          }).pipe(Effect.ensuring(channel.forget(requestId)));
         },
-        /** Stops the key's actor here, if it runs, and releases its claim. */
+        /** Stops the key's actor here, if it runs, after what is queued for it, and releases its claim. */
         evict: (key: K) =>
           Effect.suspend(() => {
-            const pump = pumps.get(spec.claim(key));
+            const handle = pumps.get(spec.claim(key));
 
-            return pump ? pump.permit.withPermit(evict(pump)) : Effect.void;
+            if (!handle) {
+              return Effect.void;
+            }
+
+            send(handle, { flush: false, type: "CLOSE" });
+
+            return Deferred.await(handle.stopped).pipe(Effect.asVoid);
           }),
         /** The keys whose actors run in this activation now. */
         keys: Effect.sync(() =>
-          [...pumps.values()].flatMap((pump) => (pump.closed ? [] : [pump.key]))
+          [...pumps.values()].flatMap((handle) =>
+            isLive(handle) ? [handle.key] : []
+          )
         ),
-        /** A live Stream of the key's actor's snapshots, hydrating it if it does not run; it ends when the actor stops. */
-        observe: (key: K) =>
-          Stream.unwrap(
-            pumpFor(key).pipe(Effect.map((pump) => snapshots(pump.actor)))
-          ),
+        /**
+         * A live Stream of the key's actor's snapshots, hydrating it if it does not run; it ends when the actor stops.
+         * Claiming and hydrating wait at most a tool's deadline.
+         */
+        observe: (key: K) => {
+          const requestId = nextId();
+
+          return Stream.unwrap(
+            bounded(
+              liveFor(key, requestId),
+              key,
+              requestId,
+              TOOL_DEADLINE
+            ).pipe(Effect.map((actor) => snapshots(actor)))
+          );
+        },
         /** The committed snapshot of the key's actor, if it runs in this activation; none otherwise. Never hydrates. */
         peek: (key: K) =>
           Effect.sync(() =>
             Option.fromNullishOr(pumps.get(spec.claim(key))).pipe(
-              Option.filter((pump) => !pump.closed),
-              Option.map((pump) => pump.actor.getSnapshot())
+              Option.filter(isLive),
+              Option.flatMap(liveActor),
+              Option.map((actor) => actor.getSnapshot())
             )
           ),
-        /** Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer. */
-        tell: (key: K, event: EventFromLogic<TLogic>) =>
-          onPump(key, (pump) =>
-            pump.permit.withPermit(
-              Effect.gen(function* told() {
-                if (pump.closed) {
-                  return yield* new Requeue({});
-                }
+        /**
+         * Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer; claiming,
+         * hydrating, and queueing wait at most a tool's deadline.
+         */
+        tell: (key: K, event: EventFromLogic<TLogic>) => {
+          const requestId = nextId();
 
-                if (pump.ended) {
-                  return yield* new Rehydrate({});
-                }
-
-                // A rejected event is counted as a dead letter; a stop after delivery leaves the event delivered.
-                yield* sendAndAwait(pump.actor, event).pipe(
-                  Effect.catchTags({
-                    ActorStoppedError: () => Effect.void,
-                    EventRejectedError: () => Effect.void,
-                  })
-                );
-              })
-            )
-          ),
+          return bounded(
+            submit(
+              key,
+              "tell",
+              () => Option.some(event),
+              requestId,
+              Effect.succeed(true),
+              Effect.void
+            ).pipe(Effect.asVoid),
+            key,
+            requestId,
+            TOOL_DEADLINE
+          );
+        },
       };
     });
+  };
 
-  /** No new commands and no new claims from now on; the actors running keep running until the drain. */
-  const fence = Effect.sync(() => {
-    fenced = true;
-  }).pipe(Effect.andThen(claims.fence(epoch)));
+  /** No new commands and no new claims from now on: every Pump stops, each after its command in flight. */
+  const fence = claims
+    .fence(epoch)
+    .pipe(Effect.andThen(tellActivation({ type: "FENCE" })));
 
-  /** Every Office's Pumps drain, each command in flight ending before its actor stops and its claim goes. */
-  const drainAll = Effect.suspend(() =>
-    Effect.all(drains, { concurrency: "unbounded", discard: true })
-  );
+  /** Resolves once the activation's snapshot passes, or the activation has stopped. */
+  const until = (pass: (snapshot: ActivationSnapshot) => boolean) =>
+    waitFor(activation, pass).pipe(
+      Effect.catchTag("ActorStoppedError", () => Effect.void),
+      Effect.asVoid
+    );
+
+  /** Resolves once every Pump of a fenced activation has stopped. */
+  const drained = until((snapshot) => snapshot.matches("drained"));
 
   // Closing: the sources of new work stop, no new commands from now on, and each Pump's command in flight finishes, then
   // its actor stops and releases its claim. The closer waits at most 30 seconds; a writer still committing then finishes
@@ -818,7 +1975,7 @@ const make = Effect.gen(function* make() {
       yield* Effect.all(closers, { concurrency: "unbounded", discard: true });
       yield* fence;
 
-      const drained = yield* drainAll.pipe(
+      const finishing = yield* drained.pipe(
         Effect.andThen(Scope.close(root, Exit.void)),
         // Nothing of this epoch runs now: whatever it still holds, it holds by mistake.
         Effect.andThen(claims.releaseAll(epoch)),
@@ -828,11 +1985,12 @@ const make = Effect.gen(function* make() {
           })
         ),
         Effect.ensuring(Scope.close(afterDrain, Exit.void)),
+        Effect.ensuring(Scope.close(lifetime, Exit.void)),
         Effect.uninterruptible,
         Effect.forkDetach
       );
 
-      const finished = yield* Fiber.join(drained).pipe(
+      const finished = yield* Fiber.join(finishing).pipe(
         Effect.timeoutOption(CLOSE_DEADLINE)
       );
 
@@ -860,23 +2018,31 @@ const make = Effect.gen(function* make() {
       Effect.sync(() => channelOf<A, E>(deadline)),
     /** How many events this activation's actors could not deliver: zero unless a machine has a protocol bug. */
     deadLetters: Ref.get(deadLetterCount),
+    /** Resolves once the activation, fenced, has stopped every Pump. */
+    drained,
     epoch,
-    /** Fences the activation now, ahead of closing: no new command or claim; the actors running drain on close. */
+    /** Fences the activation now, ahead of closing: no new command or claim, and every Pump stops after its command. */
     fence,
     office,
-    /** Resumes an activation that stood down: actors start on demand again. */
-    resume: Effect.sync(() => {
-      suspended = false;
-    }),
-    /** Whether the activation is quiet now: nothing asked or told in flight, and no actor in a busy state. */
+    /** Resumes an activation that stood down (once it has): actors start on demand again. */
+    resume: tellActivation({ type: "RESUME" }),
+    /** Whether the activation is quiet now: nothing asked or told in flight, and no Pump or actor busy. */
     settled: Effect.sync(settledUnsafe),
     /**
      * Stands the activation down at once (the server lost its lease): no actor starts from now on, and every running
-     * one stops (a commit in flight finishes first) and releases its claim. `resume` lifts it.
+     * one stops (a commit in flight finishes first, then it hears it is being stopped) and releases its claim; resolves
+     * once all have. `resume` lifts it.
      */
-    suspend: Effect.sync(() => {
-      suspended = true;
-    }).pipe(Effect.andThen(drainAll)),
+    suspend: tellActivation({ type: "SUSPEND" }).pipe(
+      Effect.andThen(
+        until(
+          (snapshot) =>
+            !snapshot.matches("standingDown") && !snapshot.matches("fenced")
+        )
+      )
+    ),
+    /** Whether the activation takes commands now: open, neither standing down, suspended, nor fenced. */
+    taking: refusing.pipe(Effect.map((refused) => !refused)),
     /** Counts a source of work beside the actors: the activation is settled only while `probe` is true. */
     watch: (probe: () => boolean) =>
       Effect.sync(() => {

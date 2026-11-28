@@ -1,22 +1,22 @@
 stateDiagram-v2
     %% Title: The Station's session-event tap
-    %% See: The Station's `active.tap` region holds one subscription. The next event is pulled only once the one before was handled: a child's parent hinted, the ship loop's share, then the review's. In-order delivery on one subscription does not mean replay across disconnects.
-    %% Owns: The Station's desk owns the pull, the item in hand, and its gate; the tap's context counts subscriptions. A process-wide ring of heard event ids lets an event two Locations hear be applied once.
-    %% Rule: Pull the next event only after both shares finished the current one, reconcile what a gap may have hidden each time the stream starts, and pull nothing once the activation starts to close.
-    %% Question: A share that hangs holds the gate, and the tap with it. Should `route` bound each share as hooks are bounded?
-    %% Source: platform/station.ts#L220-L395 platform/station.ts#L536-L601 index.ts#L106-L149 feature/dispatch/events.ts#L125-L153 feature/dispatch/events.ts#L305-L306
-    %% Tests: xstate-effect-stream.test.ts#L148-L212 station.test.ts#L230-L296 ship-actor.test.ts#L406-L442
-    state "tap.marking" as marking
+    %% See: The Station's `active.tap` region holds one subscription. It opens the subscription first, then reconciles what the stream may have missed before it while new events wait, then pulls one event at a time: the next only once the one before was handled (a child's parent hinted, the ship loop's share, then the review's). In-order delivery on one subscription does not mean replay across disconnects.
+    %% Owns: The Station's desk owns the pull, the first pull (started as the subscription opens), the item in hand, and its gate; the tap's context counts subscriptions. Two process-wide tables on `globalThis` hold plain strings: a ring of heard event ids, so an event two activations hear is handled once, by the first, both shares; and each Location's tapping activations in the order they first subscribed, so only the newest handles its Location's events.
+    %% Rule: Subscribe, then reconcile the gap, then pull. Pull the next event only after both shares finished the current one; each share is bounded at 30 s, and a share that fails or overruns marks the aggregates the event touched to reconcile from the host's record (`StationDuties.missed`, run beside the tap) instead of dropping the event. An activation a newer one superseded on its Location (the old side of an overlapping reload) handles none of its events and reconciles no gap, so the two never pass a writer back and forth. Pull nothing once the activation starts to close.
+    %% Question: A Review or Ship reconciles only what the host's records keep (run endings, a prior turn): an inbox delivery's follow-up evidence a timed-out share dropped is not in them. Should those shares be idempotent re-offers instead?
+    %% Source: platform/station.ts#L179-L328 platform/station.ts#L329-L583 platform/station.ts#L596-L642 platform/station.ts#L800-L900 index.ts#L114-L200 feature/dispatch/events.ts#L125-L153 feature/dispatch/events.ts#L305-L306
+    %% Tests: xstate-effect-stream.test.ts#L148-L212 station-tap.test.ts#L153-L381 station.test.ts#L272-L397 ship-actor.test.ts#L406-L442
     state subscribing {
         state "idle" as sIdle
-        [*] --> sIdle
+        [*] --> opening
+        opening --> marking: SUBSCRIBED, the first pull opened the subscription
+        marking --> sIdle: gap reconciled (reviews hear RECONCILE, ships too after a resubscription; skipped once superseded) / settle, the stream pulls on
         sIdle --> handling: ITEM pulled
-        handling --> sIdle: hint parent, Ship hears, review applies once / settle the gate
+        handling --> sIdle: hint parent; unless superseded or heard first elsewhere, Ship hears, then the review applies, each bounded / settle the gate
     }
     state "tap.backoff" as backoff
-    [*] --> marking: lease granted
-    marking --> subscribing: gap reconciled / reviews hear RECONCILE, ships too after a resubscription
+    [*] --> subscribing: lease granted
     subscribing --> backoff: stream ended or failed / warn
-    backoff --> marking: after 5 s, no replay cursor
+    backoff --> subscribing: after 5 s, no replay cursor
     subscribing --> draining: location.shutdown for this Location / raise SHUTDOWN
     subscribing --> [*]: activation scope closes / stop pulling first
