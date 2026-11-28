@@ -80,6 +80,15 @@ const failingRename = (name: string) =>
     });
   });
 
+/** An ActiveSeal whose reviews stand still at once and that says a review has a live writer when `claimed` does. */
+const activeSeal = (claimed: (id: string) => boolean = () => false) =>
+  ActiveSeal.of({
+    active: () => Effect.undefined,
+    claimed: (id) => Effect.sync(() => claimed(id)),
+    directory: () => Effect.undefined,
+    quiesced: (_, body) => body,
+  });
+
 /** A stored seal of generation 0 and an empty ledger, written directly. */
 const sealed = (state: string) => {
   const seal = bareSeal({ gen: 0, id: ID, postImage: "worktree" });
@@ -142,7 +151,9 @@ test("export copies only generations up to the committed one", async () => {
       const st = yield* Records;
       yield* st.saveBoth(seal, emptyLedger);
 
-      return yield* copyReview(ID, staging);
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
     })
   );
 
@@ -378,16 +389,10 @@ test("retention keeps an aged review that ActiveSeal says has a live writer, and
     Records.use((st) => st.gc()).pipe(
       Effect.provideService(
         ActiveSeal,
-        ActiveSeal.of({
-          active: () => Effect.undefined,
-          claimed: (id) =>
-            Effect.sync(() => {
-              asked.push(id);
+        activeSeal((id) => {
+          asked.push(id);
 
-              return id === ID;
-            }),
-          directory: () => Effect.undefined,
-          quiesced: (_, body) => body,
+          return id === ID;
         })
       )
     )
@@ -507,7 +512,9 @@ test("export reads numbered generations by the names the repository writes", asy
       yield* st.saveBoth(seal, emptyLedger);
       assert.equal(st.diffFile(seal), join(review, "diff.g1.patch"));
 
-      return yield* copyReview(ID, staging);
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
     })
   );
 
