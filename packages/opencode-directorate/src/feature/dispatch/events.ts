@@ -64,12 +64,10 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
 
       const act = info ? yield* activity(host, info) : undefined;
 
-      // A wait that saw the session settle read its record again: read its history again too, which ends with that turn
+      // A settled session's record was read again after the wait: read its history again too, which ends with that turn
       // unless another began since. An orphaned turn has no end to show, so its history stays the one read first.
       const messages =
-        act && isIdle(act.state) && act.session !== info
-          ? yield* history(act.session.id)
-          : before;
+        act && isIdle(act.state) ? yield* history(act.session.id) : before;
 
       // A run that never began has not been orphaned; one that began and will never end has failed.
       if (

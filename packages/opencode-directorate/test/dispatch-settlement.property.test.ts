@@ -146,12 +146,20 @@ const ReloadStep = Schema.TaggedStruct("Reload", {});
 const MAX_DURING = 2;
 
 /**
- * The recovery sweep, with up to `MAX_DURING` generated live steps overlapping its first read of session `hold` and its
- * write.
+ * How many of the sweep's reads of a session may pass before the barrier holds one. The sweep reads a session's history,
+ * its record, and, once nothing executes it here, its record again, always before its lock: holding a read under the
+ * lock would leave the overlapping live steps waiting on it.
+ */
+const MAX_SKIP = 2;
+
+/**
+ * The recovery sweep, with up to `MAX_DURING` generated live steps overlapping its read of session `hold` after `skip`
+ * others of it, and its write.
  */
 const RecoverStep = Schema.TaggedStruct("Recover", {
   during: Schema.Array(LiveSchema).check(Schema.isMaxLength(MAX_DURING)),
   hold: SessionNameSchema,
+  skip: Schema.Int.check(Schema.isBetween({ maximum: MAX_SKIP, minimum: 0 })),
 });
 
 const CommandSchema = Schema.Union([
@@ -316,7 +324,7 @@ const racingCommand = weighted<Generated>(
   [2, Arbitrary.schema(TurnStep)]
 );
 
-/** A recovery sweep holding its first read of either session, overlapped by live steps. */
+/** A recovery sweep holding one of its reads of either session before its lock, overlapped by live steps. */
 const recoverCommand = Arbitrary.map(
   Arbitrary.all({
     during: Arbitrary.array(racingCommand, {
@@ -324,8 +332,9 @@ const recoverCommand = Arbitrary.map(
       minLength: 1,
     }),
     hold: Arbitrary.schema(SessionNameSchema),
+    skip: Arbitrary.schema(RecoverStep.fields.skip),
   }),
-  ({ during, hold }) => RecoverStep.make({ during, hold })
+  ({ during, hold, skip }) => RecoverStep.make({ during, hold, skip })
 );
 
 const command = weighted<Command>(
@@ -1101,13 +1110,13 @@ const readSessions = (reads: readonly RecoveryRead[]) =>
   );
 
 /**
- * The recovery sweep, forced to overlap: a barrier holds its first read of session `hold` until the overlapping live
- * steps have run and been checked, then the sweep writes from what it read. What it wrote for the sessions it finished
- * before that read is judged when the barrier holds it.
+ * The recovery sweep, forced to overlap: a barrier holds its read of session `hold` after `skip` others of it until the
+ * overlapping live steps have run and been checked, then the sweep writes from what it read. What it wrote for the
+ * sessions it finished before that read is judged when the barrier holds it.
  */
 const recoverStep = (
   world: World,
-  { during, hold }: typeof RecoverStep.Type,
+  { during, hold, skip }: typeof RecoverStep.Type,
   label: string
 ) =>
   Effect.gen(function* recovering() {
@@ -1127,9 +1136,10 @@ const recoverStep = (
       reading,
       release,
       session: SESSION[hold],
+      skip,
     });
     model.trace.push(
-      `${label} Recover (sweep reads the host, holding its first read of ${hold})`
+      `${label} Recover (sweep reads the host, holding its read ${skip + 1} of ${hold})`
     );
 
     const fiber = yield* world.plugin.recover(SEAL);
@@ -1495,6 +1505,7 @@ test("a recovery sweep that read a settled record before a live failure arrived 
         RecoverStep.make({
           during: [EndStep.make({ ending: "failed", session: "A" })],
           hold: "A",
+          skip: 0,
         })
       );
 
@@ -1537,6 +1548,7 @@ test("a recovery sweep that read a settled record before its run completed live 
             ResumeStep.make({ session: "B" }),
           ],
           hold: "B",
+          skip: 0,
         })
       );
 
@@ -1564,7 +1576,8 @@ test("a recovery sweep whose settled read the host no longer shows when it write
           ],
           before: [],
         },
-        // Another turn of session B ends unheard while the sweep holds its read of the earlier one.
+        // Another turn of session B ends unheard while the sweep holds its record of the earlier one, read again once
+        // nothing executed the session here.
         RecoverStep.make({
           during: [
             TickStep.make({}),
@@ -1573,6 +1586,7 @@ test("a recovery sweep whose settled read the host no longer shows when it write
             }),
           ],
           hold: "B",
+          skip: 2,
         })
       );
 
@@ -1607,9 +1621,11 @@ test("a recovery sweep whose settled read a new execution resumed within the sam
           ],
           before: [],
         },
+        // Held at its record of session B, read again once nothing executed the session here.
         RecoverStep.make({
           during: [ResumeStep.make({ session: "B" })],
           hold: "B",
+          skip: 2,
         })
       );
 
@@ -1651,7 +1667,7 @@ test("a recovery sweep leaves a run alone while its session executes, though a s
           ],
           before: [],
         },
-        RecoverStep.make({ during: [], hold: "A" })
+        RecoverStep.make({ during: [], hold: "A", skip: 0 })
       );
 
       // The host stamped the second end a millisecond past the first, so the start looks older than the end.

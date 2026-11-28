@@ -1,6 +1,8 @@
 // A controlled OpenCode host for Ship's property checks. It loads the whole plugin through its public entry, serves its
 // events one at a time, and records Ship's effects from the host's side: each input Ship asked it to admit, with what
-// storage held at that moment, and each warning. Faults are armed on the host, never in the plugin.
+// storage held at that moment, and each warning. Faults are armed on the host, never in the plugin. Session records
+// follow OpenCode's own projection: an execution's start stamps `busy` with its millisecond, and its end stamps `idle`
+// strictly after the previous end, even within one millisecond.
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -30,6 +32,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Logger,
   LogLevel,
@@ -102,6 +105,8 @@ export interface Attempt {
   accepted: boolean;
   /** Sent as a synthetic marker (Ship's own continuation), not as the user's command prompt. */
   automatic: boolean;
+  /** The session was executing a turn when Ship asked. */
+  executing: boolean;
   id: string;
   /** Inputs from earlier attempts that were still queued in the host when Ship asked. */
   pendingEarlier: string[];
@@ -126,10 +131,11 @@ export type Fault =
   | "crash"
   | "hold";
 
-/** The session's record beyond its history. */
+/** The session's record beyond its history, and whether the host is executing it. */
 interface SessionRecord {
   agent: string;
   busy?: number;
+  executing?: boolean;
   idle?: number;
   outcome?: "succeeded" | "failed" | "interrupted";
   parentID?: string;
@@ -174,6 +180,35 @@ const InboxIdSchema = Schema.Struct({
 export const storedInboxOf = (value: Schema.Json | undefined) =>
   Option.getOrUndefined(Schema.decodeUnknownOption(InboxIdSchema)(value))?.inbox
     ?.id;
+
+/** An execution of `sessionID` starts at `at`: `busy` takes that millisecond. */
+export const started = (host: Host, sessionID: string, at: number) => {
+  host.sessions.set(sessionID, {
+    agent: "build",
+    ...host.sessions.get(sessionID),
+    busy: at,
+    executing: true,
+  });
+};
+
+/** The execution ends at `at` as `outcome`: `idle` lands past the previous end, even within one millisecond. */
+export const ended = (
+  host: Host,
+  sessionID: string,
+  at: number,
+  outcome: "succeeded" | "failed" | "interrupted"
+) => {
+  const record = host.sessions.get(sessionID);
+  const last = record?.idle;
+
+  host.sessions.set(sessionID, {
+    agent: "build",
+    ...record,
+    executing: false,
+    idle: last === undefined ? at : Math.max(at, last + 1),
+    outcome,
+  });
+};
 
 /** The next host sequence number. */
 export const tick = (host: Host) => {
@@ -305,7 +340,9 @@ const store = (host: Host, key: string, value: Schema.Json) =>
 const instance = Effect.fnUntraced(function* instance(
   host: Host,
   state: string,
-  napped: Effect.Effect<void>
+  napped: Effect.Effect<void>,
+  waits: Queue.Queue<string>,
+  drive: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
 ) {
   const bus = yield* eventBus();
   const tools = new Map<string, RegisteredTool>();
@@ -346,6 +383,7 @@ const instance = Effect.fnUntraced(function* instance(
     const attempt: Attempt = {
       accepted: false,
       automatic,
+      executing: host.sessions.get(item.sessionID)?.executing === true,
       id: item.id,
       pendingEarlier: host.queued.flatMap(({ id }) =>
         host.attempts.some((earlier) => earlier.id === id) ? [id] : []
@@ -511,7 +549,13 @@ const instance = Effect.fnUntraced(function* instance(
           time: createdNow(),
           type: "synthetic",
         }),
-      wait: () => Effect.void,
+      // Returns at once unless the session is executing; then only the caller's timeout ends it.
+      wait: ({ sessionID }: { sessionID: string }) =>
+        Effect.suspend(() =>
+          host.sessions.get(sessionID)?.executing
+            ? Queue.offer(waits, sessionID).pipe(Effect.andThen(Effect.never))
+            : Effect.void
+        ),
     },
     skill: {
       transform: (register: Parameters<HostContext["skill"]["transform"]>[0]) =>
@@ -643,11 +687,16 @@ const instance = Effect.fnUntraced(function* instance(
     );
 
   return {
-    bus,
+    bus: {
+      ...bus,
+      emit: (event: BusEvent) => drive(bus.emit(event)),
+    },
     call,
     close: Scope.close(scope, Exit.void).pipe(Effect.andThen(bus.shut)),
-    command,
-    context,
+    command: (sessionID: string, text: string) =>
+      drive(command(sessionID, text)),
+    context: (sessionID: string, messages: ModelMessages) =>
+      drive(context(sessionID, messages)),
   };
 });
 
@@ -663,16 +712,36 @@ export const plugins = Effect.fnUntraced(function* plugins(
 ) {
   let current: Instance | undefined;
   let nap = yield* Deferred.make<true>();
+  /** Each `wait` on a session that is executing, which only the caller's timeout ends. */
+  const waits = yield* Queue.unbounded<string>();
 
   const napped = Effect.suspend(() => Deferred.succeed(nap, true));
+
+  /** Runs `effect`, moving the clock past the wait's timeout whenever the plugin waits on an executing session. */
+  const drive = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.gen(function* driving() {
+      const fiber = yield* Effect.forkChild(effect);
+
+      for (;;) {
+        const done = yield* Effect.raceFirst(
+          Effect.asSome(Fiber.await(fiber)),
+          Queue.take(waits).pipe(Effect.as(Option.none<Exit.Exit<A, E>>()))
+        );
+
+        if (Option.isSome(done)) {
+          return yield* done.value;
+        }
+
+        yield* TestClock.adjust("250 millis");
+      }
+    });
 
   const untilNap = Effect.fnUntraced(function* untilNap(
     start: Effect.Effect<void>
   ) {
     const next = yield* Deferred.make<true>();
     nap = next;
-    yield* start;
-    yield* Deferred.await(next);
+    yield* drive(start.pipe(Effect.andThen(Deferred.await(next))));
   });
 
   /** The current instance. */
@@ -707,7 +776,7 @@ export const plugins = Effect.fnUntraced(function* plugins(
 
         host.crashed = false;
         host.ackPending = false;
-        current = yield* instance(host, state, napped);
+        current = yield* instance(host, state, napped, waits, drive);
       })
     ),
     sweep: untilNap(TestClock.adjust("30 seconds")),

@@ -1,15 +1,17 @@
 // Ship's prompt handoff, specified from the host's side. Each run loads the real plugin on a controlled host, seeded
 // with a paused ship whose reported review has a confirmed finding, and drives it with generated turns: the user's
 // resume, edits to the reviewed tree, deliveries, model requests, turn outcomes, duplicate and missed callbacks, foreign
-// inputs, missed failures and user prompts, reloads, recovery sweeps, and host faults at intent write, admission, and
-// acknowledgment write. A model of what the host recorded, kept apart from anything Ship stores, checks after every
-// step that:
+// inputs, missed failures and user prompts, turns that begin in the millisecond two others end, reloads, recovery
+// sweeps, and host faults at intent write, admission, and acknowledgment write. A model of what the host recorded, kept
+// apart from anything Ship stores, checks after every step that:
 // - each input Ship sends is already named by its stored record when the host first sees it (durable intent);
 // - no input is sent while an earlier Ship input may still be queued, so an uncertain admission is never re-sent;
 // - a command prompt is sent only by a `/directorate-ship resume`, once;
 // - an automatic continuation is sent only after Ship's previous input reached the history and a turn succeeded after
 //   it, with no failed or interrupted turn and no ordinary user prompt between, told or not: rendering alone, a
 //   duplicate callback, or a second look at the same success cannot advance Ship;
+// - no automatic continuation is sent while the session is executing a turn, which may yet fail, even when the host's
+//   times make its start look older than the last end;
 // - only a promoted Ship marker is rendered, and Ship keeps naming an input the host still queues;
 // - once the plugin is told a turn ended or sweeps, Ship no longer waits on an input whose turn the host recorded as
 //   settled while the session is idle: missed callbacks are made up from the host's record;
@@ -38,10 +40,12 @@ import { check } from "./property.ts";
 import {
   dispose,
   edit,
+  ended,
   plugins,
   prepare,
   reset,
   SHIP_KEY,
+  started,
   storedInboxOf,
   tick,
   virtual,
@@ -78,6 +82,7 @@ const COMMANDS = [
   "interrupt",
   "interrupt-missed",
   "user-prompt-missed",
+  "overrun",
   "reload",
   "sweep",
   "fault-intent",
@@ -355,11 +360,7 @@ const interpreter = (
       model.busy = tick(host);
       model.promoted.set(item.id, model.busy);
       history().push(item);
-      host.sessions.set(lead, {
-        ...host.sessions.get(lead),
-        agent: "build",
-        busy: yield* now,
-      });
+      started(host, lead, yield* now);
 
       if (told) {
         yield* act(
@@ -435,12 +436,7 @@ const interpreter = (
           ? SessionMessage.Idle.make({ ...turn, error: FAILURE })
           : turn
       );
-      host.sessions.set(lead, {
-        ...host.sessions.get(lead),
-        agent: "build",
-        idle: at,
-        outcome,
-      });
+      ended(host, lead, at, outcome);
 
       model.turns.push(seq);
       (outcome === "succeeded" ? model.successes : model.failures).push(seq);
@@ -457,6 +453,38 @@ const interpreter = (
         yield* act(emit(event));
       }
     });
+
+  /** A plugin's note starts a turn now, unheard: the host promotes it and stamps the start with this millisecond. */
+  const noted = Effect.gen(function* noting() {
+    const id = SessionMessage.ID.create();
+
+    model.busy = tick(host);
+    model.promoted.set(id, model.busy);
+    history().push({
+      delivery: "steer",
+      id,
+      payload: { text: "A plugin's note." },
+      sessionID: Session.ID.make(lead),
+      time: { created: DateTime.makeUnsafe(yield* now) },
+      type: "synthetic",
+    });
+    started(host, lead, yield* now);
+  });
+
+  /**
+   * Within one millisecond, unheard: the turn under way (or a note's) succeeds, a note runs a whole turn, and another
+   * note's turn begins. Each end lands a millisecond past the last, so the executing turn's start looks older than it.
+   */
+  const overrun = Effect.gen(function* overrunning() {
+    if (!host.sessions.get(lead)?.executing) {
+      yield* noted;
+    }
+
+    yield* settle("succeeded", false);
+    yield* noted;
+    yield* settle("succeeded", false);
+    yield* noted;
+  });
 
   const resume = () =>
     Effect.gen(function* resuming() {
@@ -540,6 +568,7 @@ const interpreter = (
     "hold-reload": arm("hold", true),
     interrupt: settle("interrupted", true),
     "interrupt-missed": settle("interrupted", false),
+    overrun,
     reload: loader.load,
     render: render(),
     resume: resume(),
@@ -615,6 +644,14 @@ const interpreter = (
         }
 
         continue;
+      }
+
+      if (attempt.executing) {
+        return yield* violation(
+          "no automatic continuation is sent while the session executes a turn",
+          "the session settled before Ship advanced",
+          `${attempt.id} sent while a turn was executing`
+        );
       }
 
       const earlier = host.attempts[index - 1];
@@ -842,6 +879,8 @@ const PERTURBATIONS = {
   interrupt: { end: ["interrupt"] },
   "interrupt-missed": { end: ["interrupt-missed", "succeed"] },
   none: {},
+  overrun: { end: ["overrun", "sweep", "fail"] },
+  "overrun-succeeds": { end: ["overrun", "sweep", "succeed"] },
   "render-early": { early: ["render"], render: [] },
   "render-skip": { render: [] },
   "succeed-again": { end: ["succeed-again"] },
@@ -897,6 +936,8 @@ const TurnArbitrary = Arbitrary.all({
     [2, "deliver-unknown"],
     [2, "user-prompt"],
     [2, "user-prompt-missed"],
+    [3, "overrun"],
+    [2, "overrun-succeeds"],
     [3, "cancel"],
     [3, "fault-intent"],
     [3, "fault-refuse"],

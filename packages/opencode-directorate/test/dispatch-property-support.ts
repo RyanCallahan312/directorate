@@ -150,11 +150,12 @@ export const makeHost = Effect.gen(function* makeHost() {
   const waits = yield* Queue.unbounded<string>();
 
   const state = {
-    /** Hold the sweep's first read of `session` (its record or its history) until released. */
+    /** Hold the sweep's read of `session` (its record or its history) after `skip` others of it, until released. */
     barrier: Option.none<{
       readonly reading: Deferred.Deferred<true>;
       readonly release: Deferred.Deferred<true>;
       readonly session: string;
+      skip: number;
     }>(),
     /** The barrier holds a read: reads made now are the overlapping live commands', not the sweep's. */
     holding: false,
@@ -189,21 +190,24 @@ export const makeHost = Effect.gen(function* makeHost() {
     }
   };
 
-  /** Logs a sweep read of `session`; if the barrier waits for it, holds it, returning what the host showed before. */
+  /** Logs a sweep read of `session`; if the barrier waits for this one, holds it, returning what the host showed before. */
   const read = <A>(kind: RecoveryRead["kind"], session: string, shown: A) =>
     Effect.gen(function* sweepRead() {
       log(kind, session);
       const held = state.barrier;
 
-      if (
-        Option.isSome(held) &&
-        state.recording &&
-        held.value.session === session
-      ) {
+      const barrier =
+        Option.isSome(held) && state.recording && held.value.session === session
+          ? held.value
+          : undefined;
+
+      if (barrier && barrier.skip > 0) {
+        barrier.skip -= 1;
+      } else if (barrier) {
         state.barrier = Option.none();
         state.holding = true;
-        yield* Deferred.succeed(held.value.reading, true);
-        yield* Deferred.await(held.value.release);
+        yield* Deferred.succeed(barrier.reading, true);
+        yield* Deferred.await(barrier.release);
       }
 
       return shown;

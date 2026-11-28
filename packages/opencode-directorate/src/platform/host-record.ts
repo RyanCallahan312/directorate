@@ -20,20 +20,17 @@ const ActivityStateSchema = Schema.Literals(["idle", "running", "orphaned"]);
 const [IdleState, RunningState, OrphanedState] = ActivityStateSchema.members;
 
 /**
- * Whether the session is executing, settled, or was left mid-turn. The host's times are milliseconds, and a shutdown or
- * kill records no end: unless they show a turn that ended after it began, ask whether this process is executing it. A
- * start with no end and no execution here is a turn the restart orphaned.
+ * Whether the session is executing, settled, or was left mid-turn. The host's times cannot say on their own: they are
+ * milliseconds, a shutdown or kill records no end, and each end lands past the previous one even within a millisecond,
+ * so a turn that began in the millisecond two others ended looks older than they do. Ask first whether this process is
+ * executing the session, then read its record again. A start with no end and no execution here is a turn the restart
+ * orphaned.
  */
 export const activity = Effect.fnUntraced(function* activity(
   host: Plugin.Context,
   session: Session.Info
 ) {
-  const idle = timeOf(session.time.idle);
   const busy = timeOf(session.time.busy);
-
-  if (idle !== undefined && (busy === undefined || busy < idle)) {
-    return { at: idle, session, state: IdleState.make("idle") };
-  }
 
   // Returns at once unless an execution is running here.
   const quiet = yield* host.session
@@ -47,7 +44,7 @@ export const activity = Effect.fnUntraced(function* activity(
     return { session, state: RunningState.make("running") };
   }
 
-  // The execution may have settled during the wait. Use its new outcome, not the pre-wait snapshot.
+  // An execution may have settled since `session` was read, or during the wait. Use its new outcome, not the snapshot.
   const fresh = yield* host.session.get({ sessionID: session.id });
   const ended = timeOf(fresh.time.idle);
   const started = timeOf(fresh.time.busy);
