@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup. Callers: the Mailroom's hydration per claim key, the session markers, each ship's writes, and settings saves per canonical path.
     %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
     %% Question: Does any caller still need exclusion across activations that Claims or the review's one live writer does not already give it?
-    %% Source: platform/keyed-lock.ts#L1-L41 platform/mailroom.ts#L395-L401 seal/sessions.ts#L84-L215 workflow/ship/logic.ts#L330-L340 feature/settings/store.ts#L225-L240
+    %% Source: platform/keyed-lock.ts#L1-L38 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L329-L334 feature/settings/store.ts#L215-L230
     %% Tests: keyed-lock.test.ts#L13-L100 settings-store.test.ts#L127-L212
     state Key {
         state Registry {

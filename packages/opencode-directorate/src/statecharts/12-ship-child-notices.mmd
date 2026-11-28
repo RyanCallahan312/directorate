@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Ship tracks child observation times, notice inbox IDs, and `wokeAt`; the actor keeps a classifier cache (`kinds`) that a rehydrated actor forgets. OpenCode owns notice creation and delivery.
     %% Rule: Never clear a tracked child on stale or unrelated evidence, and never advance without an attributed parent success.
     %% Question: Can a lost notice strand a same-boot ship until its watch reconciles? Can a notice from an earlier run of the same child arrive after a newer observation?
-    %% Source: workflow/ship/actor.ts#L254-L281 workflow/ship/actor.ts#L557-L599 workflow/ship/actor.ts#L700-L717 workflow/ship/actor.ts#L1702-L1733 workflow/ship/handoff.ts#L193-L222 workflow/ship/state.ts#L276-L300
+    %% Source: workflow/ship/actor.ts#L254-L281 workflow/ship/actor.ts#L547-L589 workflow/ship/actor.ts#L692-L707 workflow/ship/actor.ts#L1691-L1722 workflow/ship/handoff.ts#L193-L222 workflow/ship/state.ts#L276-L300
     %% Tests: ship-evidence.test.ts#L276-L310 ship-handoff.test.ts#L1-L60
     state "active.executing" as executing
     state "active.parkedForChildren" as parked

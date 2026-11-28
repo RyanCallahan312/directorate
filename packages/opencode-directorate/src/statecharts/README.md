@@ -14,7 +14,7 @@ The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` 
 
 ## Charts and the live machines
 
-The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)). Four charts draw one actor whole; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
+The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)). Four charts draw one actor whole; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). `test/statecharts-conformance.test.ts` walks each of the four machines with `xstate/graph` and fails unless its whole chart names exactly its states, so a whole chart draws every state, grouping none. The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
 
 | Chart | Draws | Kind |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](..
 | 17 Panel seat allocation and coverage | seat status | projection |
 | 18 Ledger adjudication, duplicates, and carry | `Entry` and `Ledger` transitions | pure transitions |
 | 19 Region receipts and Liaison disposition | coverage transitions | pure transitions |
-| 20 Prompt settings freeze | Review's `open.settingsFreeze` | live machine, one region |
+| 20 Prompt settings freeze | Review's `open.settings` | live machine, one region |
 | 21 The Liaison's wait tool | `directorate_wait` over `Sessions.observe`; replaces the 1 s poll | plain Effect |
 | 22 Host activity observation | `activity` (`platform/host-record.ts`) | plain Effect |
 | 23 Auditor and Compliance handoff obligations | report gaps | projection |

@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Dispatch holds run status, call/session IDs, and follow-up evidence. The settlement machine (`settlement.ts`) is rebuilt from the stored run for each step and applied inside the Review actor's door. The Review bureau records each launch origin until the subagent tool returns; OpenCode supplies the child and inbox events, which the Station's tap hands to `applySessionEvent` one at a time.
     %% Rule: Settle a run only with evidence for that run. Never let an older result settle newer work: recovery settles only from an end that is still the session's last message (or a turn a restart orphaned), and only while the host, read again inside the door, shows the same busy and idle times and the same last message. Times share a millisecond; message ids do not.
     %% Question: A message the host appends after an end without starting an execution (a synthetic notice, say) leaves recovery unable to settle that run; does OpenCode ever do that to a child session?
-    %% Source: feature/dispatch/settlement.ts#L65-L429 feature/dispatch/settlement.ts#L470-L606 feature/dispatch/launch.ts#L91-L280 feature/dispatch/events.ts#L44-L123 feature/dispatch/events.ts#L155-L306 workflow/review/bureau.ts#L414-L438
-    %% Tests: dispatch-stands.test.ts#L1-L66 dispatch-fixes.test.ts#L94-L147 dispatch-settlement.property.test.ts#L1419-L1426 plugin.test.ts#L4314-L4400
+    %% Source: feature/dispatch/settlement.ts#L65-L429 feature/dispatch/settlement.ts#L470-L606 feature/dispatch/launch.ts#L91-L280 feature/dispatch/events.ts#L44-L123 feature/dispatch/events.ts#L155-L306 workflow/review/bureau.ts#L568-L592
+    %% Tests: dispatch-stands.test.ts#L1-L66 dispatch-fixes.test.ts#L95-L148 dispatch-settlement.property.test.ts#L1419-L1426 plugin.test.ts#L4299-L4385
     state Dispatch {
         state "Saved run" as Run {
             [*] --> Absent

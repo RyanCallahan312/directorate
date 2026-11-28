@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The observer asks whether this process executes the session, then rereads the stored record and compares it with the caller's snapshot; it never mutates host execution.
     %% Rule: Stored times alone never classify a session as idle: OpenCode stamps a start with its own millisecond and each end past the previous one, so a turn begun in the millisecond two others ended looks older than they do. Every observation asks the local wait first, and a failed or cancelled observation must never authorize a recovery action.
     %% Question: A turn that begins between a quiet wait and the reread, within the millisecond of two ends, still reads as idle. Should Ship's reconciliation and the Review actor's wake probe compare message identity, as Dispatch's recovery does?
-    %% Source: platform/host-record.ts#L22-L86 feature/dispatch/events.ts#L44-L123 workflow/ship/evidence.ts#L230-L267 workflow/review/logic.ts#L262-L296
-    %% Tests: host-activity.test.ts#L121-L252 plugin.test.ts#L5901-L5930 dispatch-settlement.property.test.ts#L1564-L1686
+    %% Source: platform/host-record.ts#L20-L84 feature/dispatch/events.ts#L44-L123 workflow/ship/evidence.ts#L230-L267 workflow/review/logic.ts#L320-L354
+    %% Tests: host-activity.test.ts#L121-L252 plugin.test.ts#L5886-L5915 dispatch-settlement.property.test.ts#L1564-L1686
     state "Reread host record" as Reread
     state "No classification" as NoResult
     [*] --> Probe: always / wait up to 250 ms

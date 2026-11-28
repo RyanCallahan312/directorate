@@ -1,18 +1,20 @@
 stateDiagram-v2
     %% Title: Prompt settings freeze
-    %% See: The Review actor's `open.settingsFreeze` region loads the Liaison's settings line once per open review and keeps it, even when the result is no line, so mid-review edits never change the prompt prefix. The region exits with `open`: a filed review keeps nothing, and no read in flight can bring it back.
-    %% Owns: The region holds the frozen line for its review; `SettingsStore` reads the files. The session prefix hook (`workflow/review/prefix.ts`) pushes the line on each Liaison request.
-    %% Rule: A later read reuses the first successful result, even `undefined`, for as long as the review is open; a failed read is not kept.
-    %% Question: A Liaison request can arrive while `work` is busy with a wake. Does the region answer at once from its frozen value, and what does a request see while it is still `loading`?
-    %% Source: workflow/review/prefix.ts#L1-L41 workflow/review/actor.ts#L282-L297 workflow/review/bureau.ts#L440-L476 workflow/review/logic.ts#L117-L141 feature/settings/store.ts#L170-L185
-    %% Tests: settings-prefix.test.ts#L72-L132 review-actor.test.ts#L270-L288
-    state "settingsFreeze.unloaded" as unloaded
-    state "settingsFreeze.loading" as loading
-    state "settingsFreeze.frozen" as frozen
+    %% See: The Review actor's `open.settings` region loads the Liaison's settings line once per open review and keeps it, even when the result is no line, so mid-review edits never change the prompt prefix. `ReviewBureau.settingsLine` sends `GET_SETTINGS_LINE` straight to the live actor, never queued behind `work`, and waits at most the hook's 10 s deadline. The region exits with `open`: a filed review keeps nothing, and no read in flight can bring it back.
+    %% Owns: The region holds the frozen line and the requests waiting for it; concurrent requests share one load. The bureau's settings Channel holds each request's reply. `SettingsStore` reads the files. The session prefix hook (`workflow/review/prefix.ts`) pushes the line on each Liaison request, and reads its settings unfrozen when no actor runs the review here or the review did not serve the line.
+    %% Rule: A later request reuses the first successful result, even no line, for as long as the review is open; a failed read answers the requests waiting on it with what failed and is not kept. `capturing` and `closing` answer "not served", and entering `closing` answers anyone still waiting.
+    %% Question: A request that times out at the 10 s hook deadline reads its settings unfrozen, and its answer, if it comes later, is dropped. Can a slow first load make one Liaison request show a line the frozen one later disagrees with?
+    %% Source: workflow/review/prefix.ts#L1-L63 workflow/review/actor.ts#L156-L163 workflow/review/actor.ts#L271-L294 workflow/review/actor.ts#L374-L447 workflow/review/bureau.ts#L594-L634 workflow/review/logic.ts#L579-L606 feature/settings/store.ts#L159-L173
+    %% Tests: settings-prefix.test.ts#L1-L3 settings-prefix.test.ts#L191-L333
+    state "settings.unloaded" as unloaded
+    state "settings.loading" as loading
+    state "settings.frozen" as frozen
     [*] --> unloaded: review opens
-    unloaded --> loading: Liaison's prefix hook asks for the line
-    loading --> frozen: read succeeds / freeze text or no line
-    loading --> unloaded: read fails / this request shows the settings unreadable
-    frozen --> frozen: later requests reuse the frozen line
+    unloaded --> loading: GET_SETTINGS_LINE from the Liaison's prefix hook / queue it
+    loading --> loading: GET_SETTINGS_LINE / queue it behind the same load
+    loading --> frozen: read succeeds / answer every waiter, freeze the line or none
+    loading --> unloaded: read fails / answer with what failed, unfrozen
+    frozen --> frozen: GET_SETTINGS_LINE / answer at once with the frozen line
     frozen --> [*]: filing leaves open, or the actor stops
     unloaded --> [*]: filing leaves open, or the actor stops
+    loading --> [*]: filing leaves open / the load is cancelled, closing answers its waiters not served

@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Records manages `commit.json`, `ledger.json`, and `seal.json`. The review's one live writer serializes its commits, so `Records.commit` takes no lock and runs uninterruptibly. `Records.open` reads the pair and the store version it came from, retrying until both agree; lockless readers resolve their own view.
     %% Rule: Do not discard a committed pair, retire its journal only after replacing both files, and finish an unsettled journal before any single-file write.
     %% Question: A pair stopped mid-commit is finished by the review's next write. Retention counts `commit.json` as a write, so an abandoned journal keeps the review for 31 days; is that the intended way it ends?
-    %% Source: records/repository.ts#L36-L40 records/repository.ts#L255-L300 records/repository.ts#L345-L460 records/repository.ts#L464-L496 records/repository.ts#L555-L616
+    %% Source: records/repository.ts#L37-L38 records/repository.ts#L253-L320 records/repository.ts#L321-L418 records/repository.ts#L419-L449 records/repository.ts#L518-L571
     %% Tests: records-journal.test.ts#L105-L365 chaos.test.ts#L60-L117
     state "No journal" as Clear
     state "Candidate pair encoded" as Prepared

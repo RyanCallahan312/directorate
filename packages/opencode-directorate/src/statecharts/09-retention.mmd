@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Records owns the review directory. `ActiveSeal.claimed` (a command at the review's actor, or a session bound to it) is asked right before removal. The sweep time and initial mtime are transient observations, not persisted statuses.
     %% Rule: Never delete a review a live writer holds, or one that became current before the recheck.
     %% Question: `claimed` is asked just before removal, and a review may gain a writer just after. Should retention claim `review:<sealId>` itself while it removes the directory?
-    %% Source: records/retention.ts#L1-L112 records/repository.ts#L36-L40 records/repository.ts#L490-L500 workflow/review/bureau.ts#L509-L515 index.ts#L124-L132
-    %% Tests: records-fixes.test.ts#L242-L401
+    %% Source: records/retention.ts#L1-L89 records/repository.ts#L37-L38 records/repository.ts#L451-L457 workflow/review/bureau.ts#L678-L684 index.ts#L124-L132
+    %% Tests: records-fixes.test.ts#L253-L444
     state "Observe directory age" as Observe
     state "Ask for a live writer" as Claimed
     state "Check canonical files and journal" as Check

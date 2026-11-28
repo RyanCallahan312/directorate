@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The Station's context holds the lease token, why it stands by, the item in hand, and how often the tap subscribed. Its desk holds the lease's scope and the tap's pull. What it does through the slices above it is the `StationDuties` port; the `Gate` every tool, command, and hook passes reads its snapshot.
     %% Rule: No writer runs before the lease is held and the boot scan is done: tools and commands wait, then run; on standby they fail with `ServerElsewhere` and hooks stay inert. Losing the lease stops every writer at once.
     %% Question: `location.shutdown` is not proven to arrive before the activation's scope closes, so the scope stays the primary fence. Can a request captured by the old activation still reach a tool after the new one boots?
-    %% Source: platform/station.ts#L1-L14 platform/station.ts#L402-L466 platform/station.ts#L476-L651 platform/station.ts#L673-L761 index.ts#L106-L189 platform/tool.ts#L100-L120
+    %% Source: platform/station.ts#L1-L14 platform/station.ts#L402-L466 platform/station.ts#L476-L651 platform/station.ts#L673-L761 index.ts#L106-L189 platform/tool.ts#L103-L116
     %% Tests: station.test.ts#L142-L312 harness.test.ts#L18-L47
     state active {
         state boot {
@@ -17,6 +17,12 @@ stateDiagram-v2
             marking --> subscribing: gap reconciled
             subscribing --> backoff: stream ended or failed
             backoff --> marking: after 5 s
+            state subscribing {
+                state "idle" as tIdle
+                [*] --> tIdle
+                tIdle --> handling: ITEM, the gated stream's next event
+                handling --> tIdle: routed / settle the item so the stream pulls the next
+            }
         }
         --
         state lease {

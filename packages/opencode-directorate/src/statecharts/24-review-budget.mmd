@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The seal stores start time, deadline, and budget minutes. The region's state serves timers and observers (`directorate_wait`); admission (the door, permission, the prefix, filing) still samples `Window.phaseAt(now)` itself.
     %% Rule: Never admit an operation forbidden in the phase sampled at admission. The region schedules; it does not guard. This forward-time model assumes a nondecreasing clock.
     %% Question: Is lockdown meant to block only new admissions, or should it also stop an already-admitted write or report hold from finishing?
-    %% Source: workflow/review/window.ts#L72-L146 workflow/review/actor.ts#L101-L120 workflow/review/actor.ts#L139-L148 workflow/review/actor.ts#L326-L368 feature/agents/access.ts#L1-L60
-    %% Tests: review-actor.test.ts#L158-L198 dispatch-wait.test.ts#L342-L367 xstate-effect-timers.test.ts#L81-L192
+    %% Source: workflow/review/window.ts#L72-L146 workflow/review/actor.ts#L129-L154 workflow/review/actor.ts#L182-L195 workflow/review/actor.ts#L478-L539 feature/agents/access.ts#L1-L60
+    %% Tests: review-actor.test.ts#L157-L197 dispatch-wait.test.ts#L326-L350 xstate-effect-timers.test.ts#L81-L192
     state classify <<choice>>
     [*] --> classify: review opens or adopts a stored seal
     classify --> normal: before the drain threshold

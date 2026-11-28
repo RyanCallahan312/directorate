@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: Ship persists `lastStep`, round count, attached seal chain, and review count at resume. Each decision re-reads the current seal, ledger, and fingerprint.
     %% Rule: Conclude only on complete, current evidence, and never reset the automatic round allowance on plugin reload.
     %% Question: Should a proposed continuation that never renders into a model request still consume a round?
-    %% Source: workflow/ship/step.ts#L183-L343 workflow/ship/actor.ts#L1384-L1424 workflow/ship/logic.ts#L1040-L1123 workflow/ship/state.ts#L421-L469
+    %% Source: workflow/ship/step.ts#L183-L343 workflow/ship/actor.ts#L1374-L1414 workflow/ship/logic.ts#L1027-L1108 workflow/ship/state.ts#L421-L469
     %% Tests: ship.test.ts#L139-L364 ship-actor.test.ts#L223-L305
     state "Inspect current dossier and tree" as Inspect
     state "Test proposed step against limits" as Proposal

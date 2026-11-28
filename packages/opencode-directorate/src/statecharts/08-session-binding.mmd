@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Sessions keeps an in-memory binding per activation. The Binding actor writes bindings and markers (`mark`); the Review actor's epilogue removes them, and only a marker that still names its seal. Claims holds each child's parent from `session.created`. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
     %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
     %% Question: Bindings are per activation; after a handover the new holder's activation starts with none and resolves from markers. Can two activations route one session to different seals meanwhile?
-    %% Source: seal/sessions.ts#L86-L230 seal/sessions.ts#L325-L380 workflow/review/binding.ts#L703-L727 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
-    %% Tests: binding.test.ts#L138-L150 plugin.test.ts#L5757-L5822 review.test.ts#L3923-L4005
+    %% Source: seal/sessions.ts#L78-L221 seal/sessions.ts#L314-L369 workflow/review/binding.ts#L714-L738 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
+    %% Tests: binding.test.ts#L138-L150 plugin.test.ts#L5742-L5807 review.test.ts#L3886-L3968
     state "No cached seal" as Uncached
     state "Cached seal" as Cached
     state "Check cache and own marker" as Check

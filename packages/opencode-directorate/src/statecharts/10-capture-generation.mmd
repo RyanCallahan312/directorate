@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Capture generation publication
     %% See: Files for a candidate generation can exist before any normal reader selects them. The committed seal's `gen` is the selector.
-    %% Owns: Capture writes the diff, snapshot, and fingerprints. The Review actor runs it: a new review in `capturing`, a refresh as a command in `transacting`. Review prepares the seal and ledger revision; Records publishes their journal.
+    %% Owns: Capture writes the diff, snapshot, and fingerprints. The Review actor runs it: a new review in `capturing` (`ReviewBureau.capture` leaves the attempt for the actor, and `openReview` commits its first pair), a refresh as a command in `transacting`. Review prepares the seal and ledger revision; Records publishes their journal.
     %% Rule: Staged files alone must never advance `gen` or spend the single allowed refresh.
     %% Question: A refresh cancelled before its commit stops at the latch; can native I/O it started outlive the command and touch the candidate generation path a later attempt reuses?
-    %% Source: seal/capture.ts#L43-L73 seal/capture.ts#L547-L638 workflow/review/lifecycle.ts#L187-L285 workflow/review/actor.ts#L533-L562 records/export.ts#L159-L183
-    %% Tests: review.test.ts#L997-L1032 review.test.ts#L2935-L2977 records-journal.test.ts#L105-L152
+    %% Source: seal/capture.ts#L43-L73 seal/capture.ts#L547-L638 workflow/review/lifecycle.ts#L200-L298 workflow/review/actor.ts#L252-L278 workflow/review/actor.ts#L680-L709 workflow/review/bureau.ts#L351-L452 seal/sessions.ts#L519-L542 records/export.ts#L159-L183
+    %% Tests: review.test.ts#L1001-L1036 review.test.ts#L2939-L2981 records-journal.test.ts#L105-L152 review-actor.test.ts#L288-L440
     state "Candidate files staged" as Stage
     state "Previous generation stays visible" as Unchanged
     state "New generation visible" as Visible

@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: The Review actor
-    %% See: One live actor per seal is the only writer of its seal and ledger. It serves the door one command at a time, keeps the budget's clock and its own watch, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything.
-    %% Owns: Context holds the committed seal, the store version it was read at, when it was last read, what unattended work is due, the command admitted last and the one in hand, and recent cancels. The desk holds door jobs, cancellation latches, launches in flight, and the unattended filer. The flat files stay the only durable state.
-    %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state; tag every state that cannot take a command `busy`.
+    %% See: One live actor per seal is the only writer of its seal and ledger. A new review is captured and committed in it (`capturing`) before it opens; an open one serves the door one command at a time, keeps the budget's clock and its own watch, freezes the Liaison's settings line, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything.
+    %% Owns: Context holds the committed seal and the store version it was read at (none only while `capturing`), when it was last read, what unattended work is due, the command admitted last and the one in hand, recent cancels, the frozen settings line, and the requests waiting for it. The desk holds door jobs and the capture by request id, their cancellation latches, the settings line's reply Channel, launches in flight, and the unattended filer. The flat files stay the only durable state.
+    %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state, and `GET_SETTINGS_LINE` in every state that can be live (outside `open.settings` it answers "not served"); tag every state that cannot take a command `busy`.
     %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
-    %% Source: workflow/review/actor.ts#L1-L5 workflow/review/actor.ts#L30-L122 workflow/review/actor.ts#L124-L589 workflow/review/logic.ts#L56-L182 workflow/review/bureau.ts#L157-L192 workflow/review/bureau.ts#L219-L297
-    %% Tests: review-actor.test.ts#L158-L303 review-actor-handover.test.ts#L38-L67 review-closing.test.ts#L8-L41
+    %% Source: workflow/review/actor.ts#L1-L6 workflow/review/actor.ts#L35-L156 workflow/review/actor.ts#L165-L743 workflow/review/logic.ts#L58-L227 workflow/review/bureau.ts#L203-L260 workflow/review/bureau.ts#L283-L349 workflow/review/bureau.ts#L351-L452 workflow/review/bureau.ts#L594-L634 seal/sessions.ts#L519-L542
+    %% Tests: review-actor.test.ts#L157-L455 review-actor-handover.test.ts#L38-L67 review-closing.test.ts#L8-L41 settings-prefix.test.ts#L191-L333
     state open {
         state work {
             state "idle" as wIdle
@@ -50,18 +50,19 @@ stateDiagram-v2
             halted --> held: resume or takeover cleared it
         }
         --
-        state settingsFreeze {
+        state settings {
             [*] --> unloaded
-            unloaded --> loading: settings line asked for
-            loading --> frozen: read succeeds
-            loading --> unloaded: read fails
+            unloaded --> loading: GET_SETTINGS_LINE / queue the request
+            loading --> frozen: read succeeds / answer every waiter, keep the line or none
+            loading --> unloaded: read fails / answer with what failed, keep nothing
+            frozen --> frozen: GET_SETTINGS_LINE / answer at once
         }
     }
     state closing {
         state "idle" as cIdle
         state "transacting" as cTransacting
         state "restoring" as cRestoring
-        [*] --> finishing
+        [*] --> finishing: entry answers settings waiters "not served"
         finishing --> cIdle: epilogue done or logged
         cIdle --> cTransacting: TRANSACT, read-only views or the ship link
         cTransacting --> cIdle: adopt
@@ -73,7 +74,7 @@ stateDiagram-v2
     restore --> open: seal not reported
     restore --> closing: seal reported
     capturing --> open: capture and first pair committed / adopt
-    capturing --> discarded: capture failed / clean the uncommitted directory
+    capturing --> discarded: capture failed, cancelled, or none left / its directory goes
     open --> closing: a commit or filing reported the seal
     closing --> open: restoring found the report dropped
     closing --> sealed: idle 60 s, or 10 min while launches are open

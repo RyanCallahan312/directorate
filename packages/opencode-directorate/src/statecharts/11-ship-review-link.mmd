@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer). Ship stores its ID, chain tip, step, requested scope, and location.
     %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship.
     %% Question: What repairs a seal stamped with a ship ID whose chain append never landed? A stamped review is excluded from standalone recovery wakes.
-    %% Source: workflow/ship/actor.ts#L650-L693 workflow/ship/actor.ts#L1144-L1158 workflow/ship/logic.ts#L1205-L1226 workflow/review/lifecycle.ts#L492-L499 workflow/review/logic.ts#L251-L260
+    %% Source: workflow/ship/actor.ts#L640-L683 workflow/ship/actor.ts#L1134-L1148 workflow/ship/logic.ts#L1190-L1211 workflow/review/lifecycle.ts#L505-L512 workflow/review/logic.ts#L309-L318
     %% Tests: ship-transitions.test.ts#L157-L184 ship-actor.test.ts#L306-L370
     state "progress.resting" as resting
     state "progress.attaching" as attaching

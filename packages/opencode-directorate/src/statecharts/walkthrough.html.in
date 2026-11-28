@@ -489,7 +489,7 @@
 
     <section id="inventory">
       <h2>Ranked directory</h2>
-      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists. Four charts draw one live actor whole: <a href="#06-review-custody">06 (Binding)</a>, <a href="#28-plugin-activation">28 (Station)</a>, <a href="#30-review-actor">30 (Review)</a>, and <a href="#31-ship-actor">31 (Ship)</a>; a chart that draws one region of an actor names its states as the machine does.</p>
+      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists. Four charts draw one live actor whole: <a href="#06-review-custody">06 (Binding)</a>, <a href="#28-plugin-activation">28 (Station)</a>, <a href="#30-review-actor">30 (Review)</a>, and <a href="#31-ship-actor">31 (Ship)</a>, each naming exactly its machine's states (a test walks each machine and checks); a chart that draws one region of an actor names its states as the machine does.</p>
       <ul class="inventory">
         @INDEX@
       </ul>
