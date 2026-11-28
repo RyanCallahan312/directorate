@@ -32,8 +32,9 @@ src/
 │   ├── mailroom.ts         Mailroom: Offices of Pumps fronting each activation's actors, typed ask over reply Channels, tell, peek, observe
 │   └── tool.ts             adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
 ├── records/                review records: where they live, how long they stay, how they leave
-│   ├── records.ts          entry: Records, StateRoot, mutationLocks, the ActiveSeal port, export tools and command
+│   ├── records.ts          entry: Records, StateRoot, ServerLease, mutationLocks, the ActiveSeal port, export tools and command
 │   ├── repository.ts · locks.ts · retention.ts · state-root.ts
+│   ├── lease.ts            single-server lease (default root + StateRoot)
 │   ├── active-seal.ts      the ActiveSeal port (seal/ provides it)
 │   └── export.ts · export-tools.ts · archive.ts
 ├── seal/                   Containment: the Review aggregate root

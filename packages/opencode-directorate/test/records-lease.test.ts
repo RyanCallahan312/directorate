@@ -1,0 +1,500 @@
+// The single-server lease: activations in one process share it, another server process is refused until the holder
+// releases, dies, or stops heartbeating for 90 s, a holder finds out it lost the lease, and a real second process holding
+// it refuses this one until it is killed, staying the holder while merely stopped.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import nodePath from "node:path";
+import { afterEach, test } from "node:test";
+
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import {
+  ConfigProvider,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  nodeProcessIdentity,
+  ProcessIdentity,
+} from "../src/platform/process-identity.ts";
+import {
+  Granted,
+  HEARTBEAT_MS,
+  HeldElsewhere,
+  LEASE_FILE,
+  ServerLease,
+  STALE_MS,
+} from "../src/records/lease.ts";
+import { StateRoot } from "../src/records/state-root.ts";
+import { runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+const { join } = nodePath;
+
+const isGranted = Schema.is(Granted);
+const isHeldElsewhere = Schema.is(HeldElsewhere);
+
+/** A fresh temporary directory, removed with `cleanup`. */
+const fresh = () => {
+  const dir = mkdtempSync(join(tmpdir(), "directorate-lease-"));
+
+  return {
+    cleanup: () => rmSync(dir, { force: true, recursive: true }),
+    dir,
+    state: join(dir, "state"),
+  };
+};
+
+/** PIDs the fake process table reports alive. */
+const alive = new Set<number>();
+
+/** A server process with `pid` on this host, judging liveness by `alive`. */
+const fakeProcess = (pid: number) =>
+  Layer.succeed(
+    ProcessIdentity,
+    ProcessIdentity.of({
+      isAlive: (other) => Effect.sync(() => alive.has(other)),
+      pid,
+    })
+  );
+
+/** A ServerLease as a server process configured by `env` builds it, with `identity` for its process. */
+const leaseFor = (
+  env: Record<string, string>,
+  identity: Layer.Layer<ProcessIdentity>
+) =>
+  Effect.service(ServerLease).pipe(
+    Effect.provide(
+      ServerLease.layer.pipe(
+        Layer.provide(Layer.merge(StateRoot.layer, identity)),
+        Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+      )
+    )
+  );
+
+/** A simulated server process `pid` whose state root is `state`. */
+const server = (state: string, pid: number) => {
+  alive.add(pid);
+
+  return leaseFor({ DIRECTORATE_STATE_DIR: state }, fakeProcess(pid));
+};
+
+/** Acquires in a fresh scope; closing the returned scope releases. */
+const acquireIn = (lease: ServerLease["Service"]) =>
+  Effect.gen(function* acquiring() {
+    const scope = yield* Scope.make();
+    const outcome = yield* lease.acquire.pipe(Scope.provide(scope));
+
+    return { outcome, release: Scope.close(scope, Exit.void) };
+  });
+
+/** Places a lease file in `state` as another process would, its heartbeat (mtime) at `heartbeatAt`. */
+const plant = (
+  state: string,
+  holder: { host?: string; pid: number },
+  heartbeatAt: number
+) => {
+  const file = join(state, LEASE_FILE);
+
+  mkdirSync(state, { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      acquiredAt: heartbeatAt,
+      host: holder.host ?? hostname(),
+      pid: holder.pid,
+      token: `planted-${holder.pid}`,
+    })
+  );
+  utimesSync(file, new Date(heartbeatAt), new Date(heartbeatAt));
+};
+
+const decodePid = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Finite }))
+);
+
+/** The pid the lease file in `state` names, if there is one. */
+const holderPid = (state: string) => {
+  const file = join(state, LEASE_FILE);
+
+  return existsSync(file)
+    ? Option.getOrUndefined(decodePid(readFileSync(file, "utf-8")))?.pid
+    : null;
+};
+
+/** The first line `stream` prints. */
+const firstLine = async (stream: NodeJS.ReadableStream) => {
+  let text = "";
+
+  stream.setEncoding("utf-8");
+
+  for await (const chunk of stream) {
+    text += String(chunk);
+
+    const end = text.indexOf("\n");
+
+    if (end !== -1) {
+      return text.slice(0, end);
+    }
+  }
+
+  throw new Error(`the holder printed no line: ${text}`);
+};
+
+const withTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
+  runPromise(
+    Effect.gen(function* testClock() {
+      yield* TestClock.setTime(0);
+
+      return yield* effect;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+test("activations in one process share the lease and release it with the last scope", async () => {
+  const { cleanup, state } = fresh();
+
+  try {
+    await runPromise(
+      Effect.gen(function* shared() {
+        const first = yield* server(state, 1001);
+        // A second activation, or a reload's copy of the module: same process, its own service.
+        const second = yield* server(state, 1001);
+
+        const a = yield* acquireIn(first);
+        const b = yield* acquireIn(second);
+
+        assert.ok(isGranted(a.outcome) && isGranted(b.outcome));
+        assert.equal(a.outcome.token, b.outcome.token);
+        assert.equal(holderPid(state), 1001);
+
+        yield* a.release;
+        assert.equal(holderPid(state), 1001, "one activation still holds it");
+
+        yield* b.release;
+        assert.equal(existsSync(join(state, LEASE_FILE)), false);
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("another server process is refused while the holder lives, and takes over once it releases", async () => {
+  const { cleanup, state } = fresh();
+
+  try {
+    await runPromise(
+      Effect.gen(function* refused() {
+        const primary = yield* server(state, 1001);
+        const secondary = yield* server(state, 2002);
+
+        const a = yield* acquireIn(primary);
+        const b = yield* acquireIn(secondary);
+
+        assert.ok(isGranted(a.outcome));
+        assert.ok(isHeldElsewhere(b.outcome));
+        assert.equal(b.outcome.pid, 1001);
+        assert.equal(b.outcome.host, undefined, "same host");
+        assert.match(
+          b.outcome.error.message,
+          /already running in OpenCode server process 1001;/u
+        );
+        assert.equal(Option.getOrUndefined(yield* secondary.holder)?.pid, 1001);
+        assert.ok(Option.isNone(yield* primary.holder), "its own holding");
+
+        yield* b.release;
+        yield* a.release;
+
+        const promoted = yield* acquireIn(secondary);
+
+        assert.ok(isGranted(promoted.outcome));
+        assert.equal(holderPid(state), 2002);
+
+        yield* promoted.release;
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
+  const { cleanup, state } = fresh();
+
+  try {
+    await withTestClock(
+      Effect.gen(function* stale() {
+        const primary = yield* server(state, 1001);
+        const secondary = yield* server(state, 2002);
+        const a = yield* acquireIn(primary);
+
+        assert.ok(isGranted(a.outcome));
+
+        yield* TestClock.adjust(STALE_MS * 3);
+
+        const refused = yield* acquireIn(secondary);
+
+        assert.ok(isHeldElsewhere(refused.outcome), "heartbeats kept it");
+
+        yield* refused.release;
+        yield* a.release;
+
+        // A holder that stopped heartbeating at t = 0 (its process alive, as when it is stopped).
+        alive.add(3003);
+        yield* TestClock.setTime(0);
+        plant(state, { pid: 3003 }, 0);
+        yield* TestClock.adjust(STALE_MS);
+
+        const atLimit = yield* acquireIn(secondary);
+
+        assert.ok(isHeldElsewhere(atLimit.outcome));
+        assert.equal(atLimit.outcome.pid, 3003);
+        yield* atLimit.release;
+
+        yield* TestClock.adjust(1);
+
+        const reclaimed = yield* acquireIn(secondary);
+
+        assert.ok(isGranted(reclaimed.outcome));
+        assert.equal(holderPid(state), 2002);
+        yield* reclaimed.release;
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("a holder whose pid is gone, or this process's own leftover, is reclaimed at once; another host's is not", async () => {
+  const { cleanup, state } = fresh();
+
+  try {
+    await withTestClock(
+      Effect.gen(function* dead() {
+        const secondary = yield* server(state, 2002);
+
+        alive.delete(3004);
+        plant(state, { pid: 3004 }, 0);
+
+        const fromDead = yield* acquireIn(secondary);
+
+        assert.ok(isGranted(fromDead.outcome));
+        yield* fromDead.release;
+
+        plant(state, { pid: 2002 }, 0);
+
+        const fromOwn = yield* acquireIn(secondary);
+
+        assert.ok(isGranted(fromOwn.outcome));
+        yield* fromOwn.release;
+
+        plant(state, { host: "elsewhere.example", pid: 3005 }, 0);
+
+        const fromHost = yield* acquireIn(secondary);
+
+        assert.ok(isHeldElsewhere(fromHost.outcome));
+        assert.equal(fromHost.outcome.host, "elsewhere.example");
+        assert.match(
+          fromHost.outcome.error.message,
+          /server process 3005 on elsewhere\.example;/u
+        );
+        yield* fromHost.release;
+        assert.equal(holderPid(state), 3005, "a refusal leaves it in place");
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("a holder learns at its next heartbeat that its lease was taken or removed", async () => {
+  const { cleanup, state } = fresh();
+
+  try {
+    await withTestClock(
+      Effect.gen(function* lost() {
+        const primary = yield* server(state, 1001);
+        const a = yield* acquireIn(primary);
+
+        assert.ok(isGranted(a.outcome));
+
+        const grant = a.outcome;
+        const waiting = yield* Effect.forkChild(primary.lost(grant));
+
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        assert.equal(waiting.pollUnsafe(), undefined, "still held");
+
+        alive.add(3006);
+        plant(state, { pid: 3006 }, HEARTBEAT_MS);
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Fiber.join(waiting);
+
+        // Lost already: a later wait completes at once, and the release leaves the new holder's lease alone.
+        yield* primary.lost(grant);
+        yield* a.release;
+        assert.equal(holderPid(state), 3006);
+
+        rmSync(join(state, LEASE_FILE));
+
+        const again = yield* acquireIn(primary);
+
+        assert.ok(isGranted(again.outcome));
+
+        const gone = yield* Effect.forkChild(primary.lost(again.outcome));
+
+        rmSync(join(state, LEASE_FILE));
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Fiber.join(gone);
+        yield* again.release;
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("a custom state root also takes the default root's lease, and a refusal keeps neither", async () => {
+  const { cleanup, dir, state } = fresh();
+  const xdg = join(dir, "xdg");
+  const defaultRoot = join(xdg, "opencode-directorate");
+
+  try {
+    await runPromise(
+      Effect.gen(function* coverage() {
+        alive.add(1001);
+        alive.add(2002);
+
+        const custom = yield* leaseFor(
+          { DIRECTORATE_STATE_DIR: state, XDG_STATE_HOME: xdg },
+          fakeProcess(1001)
+        );
+
+        assert.deepEqual(custom.roots, [defaultRoot, state]);
+
+        const a = yield* acquireIn(custom);
+
+        assert.ok(isGranted(a.outcome));
+        assert.equal(holderPid(defaultRoot), 1001);
+        assert.equal(holderPid(state), 1001);
+
+        // Another server with its own custom root still contends for the default root.
+        const other = yield* leaseFor(
+          { DIRECTORATE_STATE_DIR: join(dir, "other"), XDG_STATE_HOME: xdg },
+          fakeProcess(2002)
+        );
+
+        const b = yield* acquireIn(other);
+
+        assert.ok(isHeldElsewhere(b.outcome));
+        yield* b.release;
+        yield* a.release;
+
+        // Holding only the custom root, the first refuses the second, which keeps no default-root lease either.
+        const onlyCustom = yield* server(state, 1001);
+        const c = yield* acquireIn(onlyCustom);
+
+        assert.deepEqual(onlyCustom.roots, [state]);
+
+        const both = yield* leaseFor(
+          { DIRECTORATE_STATE_DIR: state, XDG_STATE_HOME: xdg },
+          fakeProcess(2002)
+        );
+
+        const d = yield* acquireIn(both);
+
+        assert.ok(isHeldElsewhere(d.outcome));
+        assert.equal(existsSync(join(defaultRoot, LEASE_FILE)), false);
+        yield* d.release;
+        yield* c.release;
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test(
+  "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
+  { skip: process.platform === "win32" && "POSIX signals" },
+  async () => {
+    const { cleanup, dir, state } = fresh();
+
+    const env = {
+      DIRECTORATE_STATE_DIR: state,
+      XDG_STATE_HOME: join(dir, "xdg"),
+    };
+
+    const child = spawn(
+      process.execPath,
+      [join(import.meta.dirname, "records-lease-holder.ts")],
+      { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] }
+    );
+
+    try {
+      assert.equal(await firstLine(child.stdout), "granted");
+
+      const childPid = child.pid ?? 0;
+
+      await runPromise(
+        Effect.gen(function* realProcess() {
+          const lease = yield* leaseFor(env, nodeProcessIdentity);
+
+          const refuse = Effect.gen(function* refuse() {
+            const { outcome, release } = yield* acquireIn(lease);
+
+            yield* release;
+            assert.ok(isHeldElsewhere(outcome));
+            assert.equal(outcome.pid, childPid);
+          });
+
+          yield* refuse;
+
+          child.kill("SIGSTOP");
+
+          for (let i = 0; i < 5; i += 1) {
+            yield* refuse;
+            yield* Effect.sleep("100 millis");
+          }
+
+          child.kill("SIGCONT");
+          yield* refuse;
+
+          child.kill("SIGKILL");
+          yield* Effect.promise(() => once(child, "exit"));
+
+          const { outcome, release } = yield* acquireIn(lease);
+
+          assert.ok(isGranted(outcome));
+          yield* release;
+        })
+      );
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await once(child, "exit");
+      }
+
+      cleanup();
+    }
+  }
+);
