@@ -403,16 +403,29 @@ const make = Effect.gen(function* make() {
    * takes it. The version is taken before and after the read, and the read is retried when a write landed between them.
    */
   const open = Effect.fn("Records.open")(function* open(id: SealId) {
-    for (let attempt = 1; ; attempt += 1) {
+    const read = Effect.gen(function* read() {
       const before = yield* version(id);
       const seal = yield* load(id);
       const ledger = yield* loadLedger(id);
       const after = yield* version(id);
 
-      if (sameVersion(before, after) || attempt >= OPEN_ATTEMPTS) {
-        return { ledger, seal, version: after };
-      }
-    }
+      return {
+        ledger,
+        seal,
+        still: sameVersion(before, after),
+        version: after,
+      };
+    });
+
+    const {
+      ledger,
+      seal,
+      version: at,
+    } = yield* read.pipe(
+      Effect.repeat({ times: OPEN_ATTEMPTS - 1, until: ({ still }) => still })
+    );
+
+    return { ledger, seal, version: at };
   });
 
   const saveLedger = (id: SealId, l: Ledger) =>

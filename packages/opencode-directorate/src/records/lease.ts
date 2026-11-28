@@ -20,11 +20,19 @@
 import { hostname } from "node:os";
 
 import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+  setupEffect,
+  waitFor,
+} from "@xstate/effect";
+import type { EffectActor } from "@xstate/effect";
+import {
+  Cause,
   Clock,
   Context,
   Effect,
   Exit,
-  Fiber,
   FileSystem,
   Function,
   Layer,
@@ -98,56 +106,263 @@ const encodeLease = Schema.encodeSync(StoredLease);
 const isHeldBy = (text: string, token: string) =>
   Option.exists(decodeLease(text), (lease) => lease.token === token);
 
-const nothingToDrop = () => Promise.resolve();
+/** Placing the lease raced reclaimers every time it tried: what the last link failed with. */
+class LeaseContended extends Schema.TaggedError<
+  LeaseContended,
+  { readonly brand: unique symbol }
+>()("LeaseContended", { message: Schema.String }) {}
+
+/** The lease could not be placed at all (the root is unwritable, say): what failed. */
+export class LeaseUnplaced extends Schema.TaggedError<
+  LeaseUnplaced,
+  { readonly brand: unique symbol }
+>()("LeaseUnplaced", { message: Schema.String }) {}
+
+/** This process placed the lease. */
+class Placed extends Schema.TaggedClass<
+  Placed,
+  { readonly brand: unique symbol }
+>()("Placed", {}) {}
+
+/** What placing the lease found: this process holds it now, a live holder keeps it, or it could not be placed. */
+const PlacementSchema = Schema.Union([
+  Placed,
+  HeldElsewhere,
+  LeaseUnplaced,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+/** What the holding machine's effects reach: the lease file's steps, and the holding's listeners for its loss. */
+const leaseDesk = (
+  beat: (root: string, token: string) => Effect.Effect<boolean>,
+  lose: Effect.Effect<void>,
+  place: (
+    root: string,
+    token: string
+  ) => Effect.Effect<typeof PlacementSchema.Type>,
+  vacate: (root: string, token: string) => Effect.Effect<void>
+) => ({ beat, lose, place, vacate });
+
+class LeaseDesk extends Context.Service<
+  LeaseDesk,
+  ReturnType<typeof leaseDesk>
+>()("directorate/LeaseDesk") {}
+
+/** Whether a holding machine's snapshot says it still runs: not refused, failed, lost, or released. */
+const isRunning = Schema.is(
+  Schema.Struct({ status: Schema.Literal("active") })
+);
+
+/** One root's lease, as the holding machine names it: the root, and the token this process holds it with. */
+const LeaseInputSchema = Schema.Struct({
+  root: Schema.String,
+  token: Schema.String,
+});
+
+const placeLogic = createEffectLogic({
+  effect: ({ input }) =>
+    LeaseDesk.use((desk) => desk.place(input.root, input.token)),
+  schemas: { input: LeaseInputSchema },
+});
 
 /**
- * One process's holding of one root's lease, counted across its activations. It holds only closures over plain data,
- * because reloads load other copies of this module that must share it. `forget` removes it from the registry; `drop`
- * (given once the lease is placed) stops the heartbeat and removes the lease file.
+ * One heartbeat: HEARTBEAT_MS on the Effect Clock, then the lease's mtime refreshed, on the same fiber (so a test clock
+ * that wakes the timer also sees the refresh start). Whether the lease is still this holding's.
  */
-const holding = (token: string, forget: () => void) => {
-  let count = 0;
-  let settled = false;
-  let held = false;
-  let lost = false;
-  let released = false;
-  let listeners: (() => void)[] = [];
-  let drop = nothingToDrop;
-  const ready = Promise.withResolvers<boolean>();
+const beatLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.sleep(HEARTBEAT_MS).pipe(
+      Effect.andThen(
+        LeaseDesk.use((desk) => desk.beat(input.root, input.token))
+      )
+    ),
+  schemas: { input: LeaseInputSchema },
+});
 
-  const shared = {
+const vacateLogic = createEffectLogic({
+  effect: ({ input }) =>
+    LeaseDesk.use((desk) => desk.vacate(input.root, input.token)),
+  schemas: { input: LeaseInputSchema },
+});
+
+/**
+ * One process's holding of one root's lease: placed whole, then held, its heartbeat refreshing it every HEARTBEAT_MS (on
+ * the Effect Clock), until its last user releases it, which vacates the file, or a heartbeat finds it gone or another
+ * holder's (`lost`). A live holder elsewhere refuses it (`refused`); a root it cannot write at all fails it (`failed`). A
+ * release asked while it is placing waits in context for placing to end.
+ *
+ *   placing ──placed──▶ holding ⟲ (each heartbeat still ours) ──RELEASE──▶ releasing ──▶ released
+ *      │ held elsewhere / unwritable   │ a heartbeat found it gone or another's
+ *      ▼                               ▼
+ *   refused | failed                 lost
+ */
+export const holdingMachine = setupEffect({
+  actions: { lose: () => LeaseDesk.use((desk) => desk.lose) },
+  actors: { beat: beatLogic, place: placeLogic, vacate: vacateLogic },
+  schemas: {
+    actions: { lose: { params: Schema.Struct({}) } },
+    context: Schema.Struct({
+      ...LeaseInputSchema.fields,
+      /** Why it could not be placed. */
+      failure: Schema.UndefinedOr(Schema.String),
+      /** The live holder that refused it. */
+      refusal: Schema.UndefinedOr(HeldElsewhere),
+      /** Its last user released it while a step was in flight: it is vacated once that step ends. */
+      release: Schema.Boolean,
+    }),
+    events: { RELEASE: Schema.Struct({}) },
+    input: LeaseInputSchema,
+  },
+}).createMachine({
+  context: ({ input }) => ({
+    failure: undefined,
+    refusal: undefined,
+    release: false,
+    root: input.root,
+    token: input.token,
+  }),
+  id: "holding",
+  initial: "placing",
+  states: {
+    failed: { type: "final" },
+    // Each heartbeat that finds the lease still this holding's starts the next.
+    holding: {
+      invoke: {
+        input: ({ context }) => ({ root: context.root, token: context.token }),
+        onDone: ({ event }) =>
+          event.output
+            ? { reenter: true, target: "holding" }
+            : { target: "lost" },
+        onError: { reenter: true, target: "holding" },
+        src: "beat",
+      },
+      on: { RELEASE: { target: "releasing" } },
+    },
+    lost: {
+      entry: ({ actions, self }, enq) => {
+        enq(actions.lose, { self });
+      },
+      type: "final",
+    },
+    placing: {
+      invoke: {
+        input: ({ context }) => ({ root: context.root, token: context.token }),
+        onDone: ({ context, event }) =>
+          PlacementSchema.match(event.output, {
+            HeldElsewhere: (refusal) => ({
+              context: { ...context, refusal },
+              target: "refused",
+            }),
+            LeaseUnplaced: ({ message }) => ({
+              context: { ...context, failure: message },
+              target: "failed",
+            }),
+            Placed: () => ({
+              target: context.release ? "releasing" : "holding",
+            }),
+          }),
+        onError: ({ context }) => ({
+          context: { ...context, failure: "placing the lease died" },
+          target: "failed",
+        }),
+        src: "place",
+      },
+      on: {
+        RELEASE: ({ context }) => ({ context: { ...context, release: true } }),
+      },
+    },
+    refused: { type: "final" },
+    released: { type: "final" },
+    releasing: {
+      invoke: {
+        input: ({ context }) => ({ root: context.root, token: context.token }),
+        onDone: { target: "released" },
+        onError: { target: "released" },
+        src: "vacate",
+      },
+      on: { RELEASE: {} },
+    },
+  },
+});
+
+type HoldingActor = EffectActor<typeof holdingMachine>;
+
+/**
+ * One process's holding of one root's lease as every module copy shares it: plain data and thunks only, because reloads
+ * load other copies of this module that must share it. The holding machine runs in the copy that placed the lease, in a
+ * scope of the holding's own (no activation's), so it outlives the activation that placed it, and that copy, for as long
+ * as any copy still holds it; the thunks reach it there. `forget` removes the holding from the registry.
+ */
+const holdingOf = (
+  actor: HoldingActor,
+  run: <A>(effect: Effect.Effect<A>) => Promise<A>,
+  close: Effect.Effect<void>,
+  listeners: (() => void)[],
+  forget: () => void
+) => {
+  let count = 0;
+
+  /** Once placing has ended: whether this process holds the lease since (placed, and neither lost nor let go). */
+  const ready = waitFor(actor, (snapshot) => !snapshot.matches("placing")).pipe(
+    Effect.map(
+      (snapshot) => snapshot.matches("holding") || snapshot.matches("releasing")
+    ),
+    Effect.orElseSucceed(() => false)
+  );
+
+  return {
     /** Calls `listener` once the lease is lost (at once if it already is); returns the unsubscribe. */
     onLost: (listener: () => void) => {
-      if (lost) {
+      if (actor.getSnapshot().matches("lost")) {
         listener();
 
         return Function.constVoid;
       }
 
-      listeners = [...listeners, listener];
+      listeners.push(listener);
 
       return () => {
-        listeners = listeners.filter((other) => other !== listener);
+        const at = listeners.indexOf(listener);
+
+        if (at !== -1) {
+          listeners.splice(at, 1);
+        }
       };
     },
     /** Resolves once placement settles: whether this process holds the lease. */
-    ready: () => ready.promise,
-    /** Drops one user; the last one removes the lease. */
+    ready: () => run(ready),
+    /** Drops one user; the last one vacates the lease, unless it was lost, and the holding's scope closes. */
     release: () => {
       count -= 1;
 
-      if (count > 0 || released) {
+      if (count > 0) {
         return Promise.resolve();
       }
 
-      released = true;
       forget();
 
-      return held && !lost ? drop() : Promise.resolve();
+      return run(
+        Effect.suspend(() =>
+          isRunning(actor.getSnapshot())
+            ? sendAndAwait(actor, { type: "RELEASE" }).pipe(
+                Effect.ignore,
+                Effect.andThen(
+                  waitFor(actor, (snapshot) => !isRunning(snapshot))
+                ),
+                Effect.ignore
+              )
+            : Effect.void
+        ).pipe(Effect.andThen(close))
+      );
     },
-    /** Counts one more user unless the holding was refused, lost, or released. */
+    /** Counts one more user unless the holding was refused, failed, lost, or is let go. */
     retain: () => {
-      if (lost || released || (settled && !held)) {
+      const snapshot = actor.getSnapshot();
+
+      if (
+        !isRunning(snapshot) ||
+        snapshot.matches("releasing") ||
+        snapshot.context.release
+      ) {
         return false;
       }
 
@@ -155,42 +370,11 @@ const holding = (token: string, forget: () => void) => {
 
       return true;
     },
-    token: () => token,
-  };
-
-  return {
-    lose: () => {
-      if (lost) {
-        return;
-      }
-
-      lost = true;
-      forget();
-
-      const notify = listeners;
-
-      listeners = [];
-
-      for (const listener of notify) {
-        listener();
-      }
-    },
-    settle: (placed: boolean, release: () => Promise<void>) => {
-      settled = true;
-      held = placed;
-      drop = release;
-
-      if (!placed) {
-        forget();
-      }
-
-      ready.resolve(placed);
-    },
-    shared,
+    token: () => actor.getSnapshot().context.token,
   };
 };
 
-type Holding = ReturnType<typeof holding>["shared"];
+type Holding = ReturnType<typeof holdingOf>;
 
 /** Where every module copy in the process finds the holdings, by `<pid>:<root>`; the version names their shape. */
 const SLOT = Symbol.for("@rc312/opencode-directorate/lease@1");
@@ -321,7 +505,10 @@ const make = Effect.gen(function* make() {
       .pipe(ignore(`removing the moved server lease ${aside}`));
   });
 
-  /** Places this process's lease in `root`, or finds the live holder that keeps it. */
+  /**
+   * Places this process's lease in `root`, or finds the live holder that keeps it. A link that loses to a lease it then
+   * finds orphaned removes that lease and links again, PLACE_ATTEMPTS times in all.
+   */
   const place = Effect.fnUntraced(function* place(root: string, token: string) {
     const file = leaseIn(root);
     const now = yield* Clock.currentTimeMillis;
@@ -339,7 +526,7 @@ const make = Effect.gen(function* make() {
     );
     yield* fs.utimes(tmp, new Date(now), new Date(now));
 
-    for (let attempt = 1; ; attempt += 1) {
+    const attempt = Effect.gen(function* attempt() {
       const linked = yield* Effect.result(fs.link(tmp, file));
 
       if (Result.isSuccess(linked)) {
@@ -358,10 +545,15 @@ const make = Effect.gen(function* make() {
         yield* remove(file, found.value.text);
       }
 
-      if (attempt >= PLACE_ATTEMPTS) {
-        return yield* linked.failure;
-      }
-    }
+      return yield* new LeaseContended({ message: String(linked.failure) });
+    });
+
+    return yield* attempt.pipe(
+      Effect.retry({
+        times: PLACE_ATTEMPTS - 1,
+        while: Schema.is(LeaseContended),
+      })
+    );
   }, Effect.scoped);
 
   /** Refreshes the lease's mtime if it still names `token`; false once it is gone or another holder's. */
@@ -393,21 +585,6 @@ const make = Effect.gen(function* make() {
       )
   );
 
-  const heartbeat = Effect.fnUntraced(function* heartbeat(
-    root: string,
-    token: string,
-    lose: () => void
-  ) {
-    let ours = true;
-
-    while (ours) {
-      yield* Effect.sleep(HEARTBEAT_MS);
-      ours = yield* beat(leaseIn(root), token);
-    }
-
-    lose();
-  });
-
   /** Removes this process's lease from `root` if it still names `token`. */
   const vacate = Effect.fnUntraced(function* vacate(
     root: string,
@@ -421,44 +598,95 @@ const make = Effect.gen(function* make() {
     }
   });
 
-  /** A new holding of `root` for this process, registered before placement so this process's other activations share it. */
+  /** The holding machine's desk over `root`'s lease file; `lose` tells the holding's listeners it was lost. */
+  const deskOf = (listeners: (() => void)[], forget: () => void) =>
+    LeaseDesk.of(
+      leaseDesk(
+        (root, token) => beat(leaseIn(root), token),
+        Effect.sync(() => {
+          forget();
+
+          for (const listener of listeners.splice(0)) {
+            listener();
+          }
+        }),
+        (root, token) =>
+          place(root, token).pipe(
+            Effect.map(
+              Option.match({
+                onNone: (): typeof PlacementSchema.Type => Placed.make({}),
+                onSome: (holder) => holder,
+              })
+            ),
+            Effect.catchCause((cause) =>
+              Effect.succeed(
+                new LeaseUnplaced({ message: Cause.pretty(cause) })
+              )
+            )
+          ),
+        (root, token) =>
+          vacate(root, token).pipe(
+            ignore(`releasing the server lease in ${root}`)
+          )
+      )
+    );
+
+  /**
+   * A new holding of `root` for this process: its machine starts placing the lease in a scope of the holding's own, and
+   * the holding is registered before placement ends, so this process's other activations share it. What placing found.
+   */
   const open = Effect.fnUntraced(function* open(root: string) {
     const key = keyOf(root);
     const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
     const token = `${identity.pid}-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 0x7f_ff_ff_ff)}`;
+    // The holding's own scope: no activation's, so the holding outlives the one that placed it.
+    const scope = yield* Scope.make();
+    const listeners: (() => void)[] = [];
+    /** The holding once made: `forget` removes only that one from the registry. */
+    const made = Array.of<Holding>();
 
-    const made = holding(token, () => {
+    const forget = () => {
       const holdings = registry();
+      const current = holdings[key];
 
-      if (holdings[key] === made.shared) {
+      if (current !== undefined && made.includes(current)) {
         Reflect.deleteProperty(holdings, key);
       }
-    });
+    };
 
-    made.shared.retain();
-    registry()[key] = made.shared;
+    const actor = yield* createEffectActor(holdingMachine, {
+      input: { root, token },
+    }).pipe(
+      Effect.provideService(LeaseDesk, deskOf(listeners, forget)),
+      Effect.provideService(Scope.Scope, scope)
+    );
 
-    const placed = yield* Effect.exit(place(root, token));
+    const holding = holdingOf(
+      actor,
+      run,
+      Scope.close(scope, Exit.void),
+      listeners,
+      forget
+    );
 
-    if (Exit.isSuccess(placed) && Option.isNone(placed.value)) {
-      // The heartbeat belongs to the holding, not to the activation that placed it: it stops with the last release.
-      const fiber = yield* Effect.forkDetach(
-        Effect.interruptible(heartbeat(root, token, made.lose))
-      );
+    made.push(holding);
+    holding.retain();
+    registry()[key] = holding;
 
-      made.settle(true, () =>
-        Effect.runPromiseWith(context)(
-          Fiber.interrupt(fiber).pipe(
-            Effect.andThen(vacate(root, token)),
-            ignore(`releasing the server lease in ${root}`)
-          )
-        )
-      );
-    } else {
-      made.settle(false, nothingToDrop);
-    }
+    const settled = yield* waitFor(
+      actor,
+      (snapshot) => !snapshot.matches("placing")
+    ).pipe(Effect.orElseSucceed(() => actor.getSnapshot()));
 
-    return { holding: made.shared, placed };
+    const { failure, refusal } = settled.context;
+
+    const placed =
+      failure === undefined
+        ? Effect.succeed(Option.fromNullishOr(refusal))
+        : Effect.fail(new LeaseUnplaced({ message: failure }));
+
+    return { holding, placed };
   });
 
   /** This process's holding of `root`, shared with its other activations, or the holder that refuses it. */

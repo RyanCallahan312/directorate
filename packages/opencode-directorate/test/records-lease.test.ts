@@ -10,12 +10,14 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -43,10 +45,17 @@ import {
   ServerLease,
   STALE_MS,
 } from "../src/records/lease.ts";
+import type * as LeaseCopy from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
+
+type LeaseModule = typeof LeaseCopy;
+
+/** A fresh evaluation of lease.ts, as a reload's copy of the module loads it. */
+const loadCopy = (copy: string): Promise<LeaseModule> =>
+  import(`../src/records/lease.ts?copy=${copy}`);
 
 const { join } = nodePath;
 
@@ -498,3 +507,66 @@ test(
     }
   }
 );
+
+test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+  const { cleanup, state } = fresh();
+  // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
+  const copy = await loadCopy("hand-off");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* handOff() {
+        alive.add(1001);
+
+        const placing = yield* server(state, 1001);
+
+        const joining = yield* Effect.service(copy.ServerLease).pipe(
+          Effect.provide(
+            copy.ServerLease.layer.pipe(
+              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
+              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+                )
+              )
+            )
+          )
+        );
+
+        const a = yield* acquireIn(placing);
+        const b = yield* acquireIn(joining);
+
+        assert.ok(isGranted(a.outcome));
+        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(
+          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          a.outcome.token,
+          "the other copy joined the same holding"
+        );
+
+        // The activation of the copy that placed it closes: the holding is not its.
+        yield* a.release;
+        assert.equal(holderPid(state), 1001, "never vacated");
+
+        const file = join(state, LEASE_FILE);
+
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Effect.promise(() => delay(50));
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Effect.promise(() => delay(50));
+
+        assert.equal(
+          statSync(file).mtimeMs,
+          2 * HEARTBEAT_MS,
+          "the heartbeat goes on"
+        );
+
+        yield* b.release;
+        assert.equal(existsSync(file), false, "the last release vacates it");
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
