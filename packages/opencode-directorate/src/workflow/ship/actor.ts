@@ -160,7 +160,7 @@ const ContextSchema = Schema.Struct({
   kinds: Schema.Record(MessageID, InboxKindSchema),
   /** When the job's ship was read. */
   now: Schema.Finite,
-  /** This location's ship, and not driven by another live server: events act on it. */
+  /** This location's ship: events act on it. */
   owned: Schema.Boolean,
   /** Model requests waiting for the `context` region. */
   renders: Schema.Array(RenderRequestSchema),
@@ -505,7 +505,6 @@ const act = (context: Context, command: ShipCommand, attachments: boolean) => {
 const commanded = (
   context: Context,
   trigger: CommandTrigger,
-  foreign: boolean,
   elsewhere: boolean
 ) => {
   const { attachments, command } = trigger;
@@ -516,15 +515,6 @@ const commanded = (
       context,
       ShipStatus.make({
         message: ship ? describe(ship) : "No Directorate ship in this session.",
-      })
-    );
-  }
-
-  if (ship && isRunning(ship) && foreign) {
-    return refused(
-      context,
-      ShipElsewhere.make({
-        message: "Another live OpenCode server is driving this ship.",
       })
     );
   }
@@ -693,12 +683,12 @@ const sealedFor = (context: Context, trigger: SealedTrigger) => {
 };
 
 /** Routes the job just read: each trigger as the old callbacks handled it, on the ship as stored now. */
-const route = (context: Context, foreign: boolean, elsewhere: boolean) => {
+const route = (context: Context, elsewhere: boolean) => {
   const visible = context.owned ? context.ship : undefined;
   const running = visible && isRunning(visible) ? visible : undefined;
 
   return TriggerSchema.match(jobOf(context).trigger, {
-    Command: (trigger) => commanded(context, trigger, foreign, elsewhere),
+    Command: (trigger) => commanded(context, trigger, elsewhere),
     Enqueued: ({ id, kind }) => {
       if (!running) {
         return finished(context);
@@ -1494,7 +1484,6 @@ export const shipMachine = setupEffect({
                       owned: loaded.owned,
                       ship: loaded.ship,
                     },
-                    loaded.foreign,
                     loaded.session?.elsewhere ?? false
                   );
                 },

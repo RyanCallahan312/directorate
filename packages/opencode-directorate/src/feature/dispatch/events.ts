@@ -91,7 +91,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         : yield* DateTime.now;
 
       // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
-      // under the lock, without waiting: an end the run resumed after, or any turn since, no longer settles it.
+      // inside the door: an end the run resumed after, or any turn since, no longer settles it.
       yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
         Effect.gen(function* reconcile() {
           const later = yield* history(session);

@@ -5,8 +5,6 @@ import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Effect, Match, Option, Schema } from "effect";
 
-import { ProcessIdentity } from "./process-identity.ts";
-
 export const locationKey = (ref: Location.Ref) =>
   JSON.stringify([ref.directory, ref.workspaceID ?? ""]);
 
@@ -109,16 +107,6 @@ export const isUserInput = Schema.is(
 export const isSynthetic = Schema.is(
   Schema.Struct({ type: Schema.Literal("synthetic") })
 );
-
-/**
- * Whether another live server process last drove this record. Servers can share one database, and each sees only its
- * own executions, so recovery leaves such a record to its process.
- */
-export const foreign = Effect.fnUntraced(function* foreign(pid: number) {
-  const identity = yield* ProcessIdentity;
-
-  return pid !== identity.pid && (yield* identity.isAlive(pid));
-});
 
 /** The message, if it marks a turn's end. */
 const settled = Match.type<SessionMessage.Info>().pipe(

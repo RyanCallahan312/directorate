@@ -260,7 +260,7 @@ const make = Effect.gen(function* make() {
    * always placed whole), when its heartbeat is older than STALE_MS, when it names this process (a holding it lost or left
    * behind: a live one would have been shared), or when its pid is gone on this host.
    */
-  const foreign = Effect.fnUntraced(function* foreign(
+  const liveHolder = Effect.fnUntraced(function* liveHolder(
     text: string,
     mtime: number
   ) {
@@ -349,7 +349,7 @@ const make = Effect.gen(function* make() {
       const found = yield* read(file);
 
       if (Option.isSome(found)) {
-        const holder = yield* foreign(found.value.text, found.value.mtime);
+        const holder = yield* liveHolder(found.value.text, found.value.mtime);
 
         if (Option.isSome(holder)) {
           return holder;
@@ -525,7 +525,7 @@ const make = Effect.gen(function* make() {
         const found = yield* read(leaseIn(root));
 
         if (Option.isSome(found)) {
-          const live = yield* foreign(found.value.text, found.value.mtime);
+          const live = yield* liveHolder(found.value.text, found.value.mtime);
 
           if (Option.isSome(live)) {
             return live;

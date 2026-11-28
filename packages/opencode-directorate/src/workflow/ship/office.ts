@@ -287,7 +287,7 @@ export const registerShip = Effect.fn("Ship.register")(
       }).pipe(recover("could not render ship continuation"));
 
     // ---------- recovery ----------
-    /** This location's running ships no other live server drives, by session, from every page of plugin storage. */
+    /** This location's running ships, by session, from every page of plugin storage. */
     const runningShips = Effect.gen(function* runningShips() {
       const found: SessionId[] = [];
       let after: string | undefined;
@@ -297,7 +297,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
         for (const { sessionID, snapshot } of page.ships) {
           // Settled records and other locations' need no actor; one that changes is seen next time.
-          if (isRunning(snapshot) && (yield* storage.owns(snapshot))) {
+          if (isRunning(snapshot) && storage.owns(snapshot)) {
             found.push(sessionID);
           }
         }

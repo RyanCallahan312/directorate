@@ -23,7 +23,7 @@ import {
 import { assemble, RawDiff } from "../src/seal/diff.ts";
 import { Anchor } from "../src/seal/region.ts";
 import { history, listFiles, readLines } from "../src/seal/views.ts";
-import { createSeal } from "../src/workflow/review/lifecycle.ts";
+import { createSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);

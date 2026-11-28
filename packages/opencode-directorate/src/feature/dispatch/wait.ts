@@ -59,7 +59,7 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
         );
       };
 
-      // The session events and the deadline watchdog write the seal: follow its committed changes and phase moves until
+      // The session events and the review's deadline filing write the seal: follow its committed changes and phase moves until
       // something the Liaison acts on changed. Observing starts from the committed seal now, so a change committed since
       // the read above is seen first.
       const { phase: phaseNow, seal } = Option.getOrElse(

@@ -1,6 +1,6 @@
 // directorate_wait follows the review through Sessions.observe: a committed change or a budget phase move wakes it at
-// once, and it never polls the store. The port here is the lock-based door with a reactive observe in front, as the
-// live Review actor provides one: it shows the committed seal first, again on each commit, and on each phase move.
+// once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
+// counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,12 +33,14 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { adapter, Host } from "../src/platform/platform.ts";
-import { ActiveSeal, Records } from "../src/records/records.ts";
+import { Records } from "../src/records/records.ts";
+import type { ActiveSeal } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -90,18 +92,7 @@ const host = Object.assign(Object.create(null) as Plugin.Context, {
   },
 });
 
-const services = Layer.mergeAll(
-  Sessions.layer,
-  Layer.succeed(
-    ActiveSeal,
-    ActiveSeal.of({
-      active: () => Effect.undefined,
-      claimed: () => Effect.succeed(false),
-      directory: () => Effect.undefined,
-      quiesced: (_seal, body) => body,
-    })
-  )
-).pipe(
+const services = bureauLayer.pipe(
   Layer.provideMerge(Layer.succeed(Host, host)),
   Layer.provideMerge(
     platformLayer.pipe(
@@ -161,7 +152,7 @@ const setup = (
     const version = yield* SubscriptionRef.make(0);
     /** Each element observe shows. */
     const shown = yield* Queue.unbounded<Seal>();
-    const counts = { load: 0, modifiedAt: 0 };
+    const counts = { load: 0 };
 
     /** Tells observers the review committed a change. */
     const notify = SubscriptionRef.update(version, (n) => n + 1);
@@ -219,12 +210,6 @@ const setup = (
           counts.load += 1;
 
           return store.load(sealId);
-        }),
-      modifiedAt: (sealId: SealId) =>
-        Effect.suspend(() => {
-          counts.modifiedAt += 1;
-
-          return store.modifiedAt(sealId);
         }),
     });
 
@@ -335,14 +320,13 @@ test("directorate_wait wakes on a committed run ending, with the clock standing 
         out,
         /Still running \(1\): directorate_auditor \(ses_wait-b\)\./u
       );
-      assert.equal(counts.modifiedAt, 0);
     })
   ));
 
 test("directorate_wait wakes when the budget phase moves on, on the test clock", () =>
   run(
     Effect.gen(function* phaseMoves() {
-      const { counts, shown, wait } = yield* setup();
+      const { shown, wait } = yield* setup();
       const fiber = yield* wait;
 
       yield* observing(shown);
@@ -361,14 +345,13 @@ test("directorate_wait wakes when the budget phase moves on, on the test clock",
         /The budget moved to drain; follow the budget line below\./u
       );
       assert.match(out, /Still running \(2\)/u);
-      assert.equal(counts.modifiedAt, 0);
     })
   ));
 
 test("directorate_wait returns the Directive once the review is reported", () =>
   run(
     Effect.gen(function* reported() {
-      const { counts, id, notify, shown, store, wait } = yield* setup();
+      const { id, notify, shown, store, wait } = yield* setup();
       const fiber = yield* wait;
 
       yield* observing(shown);
@@ -387,14 +370,13 @@ test("directorate_wait returns the Directive once the review is reported", () =>
             "The deadline passed and The Directorate filed the Directive. Output it verbatim:\n\nthe Directive",
         })
       );
-      assert.equal(counts.modifiedAt, 0);
     })
   ));
 
 test("a change committed between directorate_wait's read and its observing is not missed", () =>
   run(
     Effect.gen(function* raced() {
-      const { counts, wait } = yield* setup((commit) => commit(ends(A)));
+      const { wait } = yield* setup((commit) => commit(ends(A)));
       const fiber = yield* wait;
 
       const out = yield* settled(fiber);
@@ -404,6 +386,5 @@ test("a change committed between directorate_wait's read and its observing is no
         /directorate_auditor completed \(ses_wait-a\): recorded nothing/u
       );
       assert.match(out, /Still running \(1\)/u);
-      assert.equal(counts.modifiedAt, 0);
     })
   ));

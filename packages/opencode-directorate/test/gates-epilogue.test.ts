@@ -1,5 +1,6 @@
 // What follows a filing: the epilogue runs the same cleanup for both filings, tells whom its kind calls for, and is
-// safe to run twice for one seal: it never fails, and it tells no one twice.
+// safe to run twice for one seal: it never fails, and it tells no one twice (each notice carries one host message id,
+// which the host admits once).
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
@@ -10,6 +11,7 @@ import { Effect } from "effect";
 import {
   epilogue,
   LiaisonFiling,
+  noticeId,
   UnattendedFiling,
 } from "../src/feature/report/report.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -25,9 +27,25 @@ afterEach(verifyLogs);
 
 const LEAD = SessionIdSchema.make("ses_lead");
 
-/** A fresh Sessions that logs what the epilogue asks of it; `closing` fails a close when it says so. */
+/**
+ * A fresh Sessions that logs what the epilogue asks of it, and a host that admits each notice's message id once (a
+ * notice sent again under an admitted id shows nothing new); `closing` fails a close when it says so.
+ */
 const recording = (closing: () => boolean = () => true) => {
   const calls: string[] = [];
+  const admitted = new Set<string>();
+
+  /** Logs `call` if the host admits `id` now: the first time it sees it. */
+  const once = (id: string | undefined, call: string) =>
+    Effect.sync(() => {
+      if (id === undefined || !admitted.has(id)) {
+        calls.push(call);
+      }
+
+      if (id !== undefined) {
+        admitted.add(id);
+      }
+    });
 
   const sessions = Sessions.of({
     // SAFETY: the epilogue uses only close and notify.
@@ -38,20 +56,15 @@ const recording = (closing: () => boolean = () => true) => {
           closing() ? Effect.void : Effect.die(new Error("host gone"))
         )
       ),
-    notify: (seal: Seal, text: string) =>
-      Effect.sync(() => {
-        calls.push(`notify ${seal.id}: ${text.split(":")[0]}`);
-      }),
+    notify: (seal: Seal, text: string, id?: string) =>
+      once(id, `notify ${seal.id}: ${text.split(":")[0]}`),
   });
 
   const after = epilogue({
-    filed: (id) => {
-      calls.push(`filed ${id}`);
-    },
     recovered: (seal) =>
-      Effect.sync(() => {
-        calls.push(`recovered ${seal.id}`);
-      }),
+      noticeId(seal, "recovered").pipe(
+        Effect.flatMap((id) => once(id, `recovered ${seal.id}`))
+      ),
   });
 
   const run = (seal: Seal, filing: Parameters<typeof after>[2]) =>
@@ -80,10 +93,8 @@ test("an unattended filing's epilogue closes the review and tells the owner once
   await run(seal, auto);
 
   assert.deepEqual(calls, [
-    `filed ${seal.id}`,
     `close ${seal.id}`,
     `notify ${seal.id}: The Directorate <intervened/filed> the directive for ${seal.id} (deadline passed)`,
-    `filed ${seal.id}`,
     `close ${seal.id}`,
   ]);
 });
@@ -109,12 +120,9 @@ test("the Liaison's epilogue tells the caller of a recovered review once, and no
   await run(plain, liaison);
 
   assert.deepEqual(calls, [
-    `filed ${recovered.id}`,
     `close ${recovered.id}`,
     `recovered ${recovered.id}`,
-    `filed ${recovered.id}`,
     `close ${recovered.id}`,
-    `filed ${plain.id}`,
     `close ${plain.id}`,
   ]);
 });
@@ -130,7 +138,6 @@ test("a failing step is logged and the epilogue goes on: it never fails", async 
   await run(seal, UnattendedFiling.make({ reason: "abandoned" }));
 
   assert.deepEqual(calls, [
-    `filed ${seal.id}`,
     `close ${seal.id}`,
     `notify ${seal.id}: The Directorate <intervened/filed> the directive for ${seal.id} (abandoned)`,
   ]);

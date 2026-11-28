@@ -2356,39 +2356,24 @@ test(
 );
 
 test(
-  "/directorate-ship recovery leaves a ship another live server process is driving",
+  "/directorate-ship recovery adopts a running ship a previous boot of this server left, whatever process it names, and drives it",
   { timeout: 20_000 },
   () =>
     virtual(async ({ load, sweep }) => {
       const dir = repo();
-      const h = await load(dir, "ship-foreign");
+      const h = await load(dir, "ship-previous-boot");
       const lead = h.S("lead");
       await shipWithDeliveredFix(h);
       writeFileSync(path.join(dir, "src/a.ts"), FIXED_SOURCE);
-      patchShip(lead, { pid: process.ppid });
 
-      const reloaded = await load(dir, "ship-foreign");
-      await reloaded.bus.emit({
-        created: reloaded.projectOutcome("succeeded"),
+      // One server holds the state root: a record naming another process, live or not, is a previous boot's.
+      patchShip(lead, { pid: process.ppid });
+      const adopted = await load(dir, "ship-previous-boot");
+      await adopted.bus.emit({
+        created: adopted.projectOutcome("succeeded"),
         data: { sessionID: lead },
         type: "session.execution.succeeded",
       });
-      await sweep();
-      assert.equal(reloaded.synthetics.length, 0);
-      assert.equal(shipState(lead).status, "active");
-
-      const gone = Number(
-        execFileSync(
-          process.execPath,
-          ["-e", "process.stdout.write(String(process.pid))"],
-          { encoding: "utf-8" }
-        )
-      );
-
-      // That server is gone: with one server per state root, the next activation adopts the ship, and its watch
-      // drives it.
-      patchShip(lead, { pid: gone });
-      const adopted = await load(dir, "ship-foreign");
       await sweep();
       assert.equal(adopted.synthetics.length, 1);
       assert.equal(shipState(lead).pid, process.pid);
@@ -4529,7 +4514,7 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
       return content;
     });
 
-    /** Until wait follows the review, time moves in small steps, so lock retries and the Auditor's activity checks run as in real time. */
+    /** Until wait follows the review, time moves in small steps, so the Auditor's activity checks run as in real time. */
     const followed = async (): Promise<void> => {
       assert.equal(returned, undefined, "wait returned before it followed");
 
@@ -5036,7 +5021,7 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
   }));
 
 test(
-  "the watchdog reads a reported seal once and still files an overdue one",
+  "the deadline filing reads a reported seal once and still files an overdue one",
   { timeout: 10_000 },
   async () => {
     const dir = repo();
@@ -5055,7 +5040,7 @@ test(
     };
 
     await runPromise(
-      Effect.gen(function* watchdogTest() {
+      Effect.gen(function* deadlineTest() {
         yield* TestClock.setTime(start);
         const run = Effect.runPromiseWith(yield* Effect.context());
         const h = yield* Effect.tryPromise(() => harness(dir, "reread", run));
@@ -5240,7 +5225,7 @@ test("one review per session; abandon saves and notifies; resume checks the sess
     const afterResume = sealJson(second);
     assert.deepEqual(afterResume.createdAt, before.createdAt);
     assert.deepEqual(afterResume.deadline, before.deadline);
-    // A minute past the deadline: spent, and still inside the watchdog's grace period.
+    // A minute past the deadline: spent, and still inside the deadline filing's grace period.
     await adjust("2 minutes");
 
     const contentResult47 = await call(
@@ -6200,35 +6185,36 @@ test(
 );
 
 test(
-  "review recovery leaves a review another live server process is driving",
+  "review recovery wakes a stalled review a previous boot of this server left, whatever process it names",
   { timeout: 20_000 },
   () =>
     virtual(async ({ load, sweep }) => {
       const dir = repo();
-      const h = await load(dir, "review-foreign");
+      const h = await load(dir, "review-previous-boot");
       await h.createSession("caller", "build");
       const seal = await openReview(h);
       assert.equal(sealJson(seal).pid, process.pid);
-      // Its sessions execute in that process, so this one sees a start with no end and nothing running.
+      // The Liaison's turn started and never ended here: the restart left it stalled.
       h.projectOutcome("started");
       executing.delete(h.S("lead"));
+      // One server holds the state root: a seal naming another process, live or not, is a previous boot's.
       reviseSeal(seal, (s) => Seal.make({ ...s, pid: process.ppid }));
 
-      const reloaded = await load(dir, "review-foreign");
+      const reloaded = await load(dir, "review-previous-boot");
       await sweep();
-      assert.equal(reloaded.synthetics.length, 0);
-      assert.equal(sealJson(seal).recovery, undefined);
+      assert.equal(reloaded.synthetics.length, 1);
+      assert.equal(sealJson(seal).recovery?.ownerSession, h.S("lead"));
     })
 );
 
 test(
-  "the scoped watchdog recovers an overdue seal after a three-day shutdown",
+  "a review's own clock files an overdue seal after a three-day shutdown",
   { timeout: 10_000 },
   async () => {
     const dir = repo();
     const start = Date.now();
     await runPromise(
-      Effect.gen(function* watchdogTest() {
+      Effect.gen(function* deadlineTest() {
         yield* TestClock.setTime(start);
         const run = Effect.runPromiseWith(yield* Effect.context());
         const h = yield* Effect.tryPromise(() => harness(dir, undefined, run));
@@ -6259,11 +6245,7 @@ test(
           yield* Deferred.await(reloaded.notified),
           /<intervened\/filed> the directive.*did not report before lockdown/u
         );
-        assert.deepEqual(
-          h.notices,
-          [],
-          "the closed plugin did not run the watchdog"
-        );
+        assert.deepEqual(h.notices, [], "the closed plugin did not file it");
         assert.equal(sealJson(seal).autoReported, true);
         assert.ok(
           DateTime.toEpochMillis(present(sealJson(seal).reportedAt)) >=
@@ -6280,14 +6262,14 @@ test(
 );
 
 test(
-  "the watchdog of the instance that sealed another repository recovers its overdue review after a reload",
+  "the review sealed by the instance of another repository files itself when overdue after a reload",
   { timeout: 10_000 },
   async () => {
     const here = repo();
     const there = repo();
     const start = Date.now();
     await runPromise(
-      Effect.gen(function* watchdogTest() {
+      Effect.gen(function* deadlineTest() {
         yield* TestClock.setTime(start);
         const run = Effect.runPromiseWith(yield* Effect.context());
         const h = yield* Effect.tryPromise(() => harness(here, "xrepo", run));

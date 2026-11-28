@@ -262,20 +262,13 @@ export const FilingKindSchema = Schema.Union([
 
 export type FilingKind = typeof FilingKindSchema.Type;
 
-/**
- * The wires the epilogue reports through: `filed` hears of every seal reported here; `recovered` tells the caller of a
- * review the watchdog woke that the Liaison filed it.
- */
+/** The wire the epilogue reports through: `recovered` tells the caller of a review its actor woke that the Liaison filed it. */
 interface EpilogueWires {
-  readonly filed: (sealId: SealId) => void;
   readonly recovered: (
     seal: Seal,
     md: string
   ) => Effect.Effect<void, never, Host | Digest.Digest>;
 }
-
-/** Each Sessions' seals whose epilogue has sent its notice: a second run for the same seal tells no one again. */
-const noticesSent = new WeakMap<Sessions["Service"], Set<SealId>>();
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -307,27 +300,12 @@ export const noticeId = Effect.fnUntraced(function* noticeId(
   return SessionMessage.ID.make(`msg_${time}${random}`);
 });
 
-/** Whether this is the first notice for `sealId` through `sessions`, which it then records. */
-const firstNotice = (sessions: Sessions["Service"], sealId: SealId) =>
-  Effect.sync(() => {
-    const sent = noticesSent.get(sessions) ?? new Set<SealId>();
-    noticesSent.set(sessions, sent);
-
-    if (sent.has(sealId)) {
-      return false;
-    }
-
-    sent.add(sealId);
-
-    return true;
-  });
-
 /**
- * What follows a filing once the door has saved it, in order: `filed` hears of the seal, the review's sessions close
- * (running children stop, bindings and the seal marker go, memo entries are freed), and then the notice its kind calls
- * for: the owner hears of an unattended filing; the caller of a recovered review hears the Liaison filed it. Safe to run
- * twice for one seal: closing again changes nothing, and the notice is sent once per Sessions. Never fails: each step's
- * failure is logged and the next step still runs, and nothing here reopens the seal.
+ * What follows a filing once the door has saved it, in order: the review's sessions close (running children stop,
+ * bindings and the seal marker go), and then the notice its kind calls for: the owner hears of an unattended filing; the
+ * caller of a recovered review hears the Liaison filed it. Safe to run twice for one seal: closing again changes nothing,
+ * and each notice carries one host message id (`noticeId`), which the host admits once. Never fails: each step's failure
+ * is logged and the next step still runs, and nothing here reopens the seal.
  */
 export const epilogue = (wires: EpilogueWires) =>
   Effect.fn("Directorate.epilogue")(function* afterFiling(
@@ -337,9 +315,6 @@ export const epilogue = (wires: EpilogueWires) =>
   ) {
     const sessions = yield* Sessions;
 
-    yield* Effect.sync(() => wires.filed(seal.id)).pipe(
-      recover(`hearing of the filing of ${seal.id}`)
-    );
     yield* sessions
       .close(seal)
       .pipe(recover(`closing the sessions of the filed ${seal.id}`));
@@ -361,7 +336,7 @@ export const epilogue = (wires: EpilogueWires) =>
         ),
     });
 
-    if (notice && (yield* firstNotice(sessions, seal.id))) {
+    if (notice) {
       yield* notice.pipe(recover(`telling of the filing of ${seal.id}`));
     }
   });

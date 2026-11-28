@@ -40,7 +40,8 @@ const settingsRoundTrip = (text: string) =>
     )
   )}\n`;
 
-// workflow/ship/runner.ts decodes with default options (unknown keys dropped) and writes the decoded value back.
+// workflow/ship/storage.ts decodes with default options (unknown keys dropped), and the Ship actor writes the decoded
+// value back.
 const shipRoundTrip = (text: string) =>
   Schema.encodeSync(ShipJson)(Schema.decodeSync(ShipJson)(text));
 

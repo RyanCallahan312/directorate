@@ -1,6 +1,7 @@
-// The Review actor's effects: what each busy state of a live review runs (a door job a caller left for it, rereading the
-// store, filing past the deadline, settling runs missed across a reload, probing and waking a stalled Liaison), the desk
-// they reach outside the machine's context, and the inner door those states open for their own seal.
+// The Review actor's effects: what each busy state of a live review runs (a new review's capture, a door job a caller
+// left for it, rereading the store, filing past the deadline, settling runs missed across a reload, probing and waking a
+// stalled Liaison, loading the Liaison's settings line), the desk they reach outside the machine's context, and the inner
+// door those states open for their own seal.
 import { SessionMessage } from "@opencode/schema/session-message";
 import { createEffectLogic } from "@xstate/effect";
 import {
@@ -23,10 +24,11 @@ import {
   noticeId,
   UnattendedFiling,
 } from "../../feature/report/report.ts";
+import { describe } from "../../feature/settings/file.ts";
+import { SettingsStore } from "../../feature/settings/settings.ts";
 import { ignore, recover } from "../../platform/error.ts";
 import {
   activity,
-  foreign,
   Host,
   idleAt,
   isOrphaned,
@@ -80,20 +82,21 @@ export type Transacted = typeof TransactedSchema.Type;
 export type DoorJob = Effect.Effect<Transacted>;
 
 /**
- * What a Review actor's effects reach outside its context: the door jobs callers left by request id (and the latch a
- * cancel trips in one), the answer to a CHECK, when this activation loaded, its unattended filer, the subagent calls
- * still open, and the memo entries freed when a review files.
+ * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
+ * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, its
+ * unattended filer, and the subagent calls still open.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
   {
-    readonly answer: (requestId: RequestId) => Effect.Effect<void>;
     readonly cancel: (requestId: RequestId) => Effect.Effect<void>;
     readonly autoReport: (
       sealId: SealId,
       reason: string
     ) => Effect.Effect<void>;
-    readonly filed: (sealId: SealId) => Effect.Effect<void>;
+    readonly line: (
+      answer: typeof LineAnswerSchema.Type
+    ) => Effect.Effect<void>;
     readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
     readonly loadedAt: () => number;
     readonly take: (
@@ -102,55 +105,70 @@ export class ReviewDesk extends Context.Service<
   }
 >()("directorate/ReviewDesk") {}
 
+/** An answer to the requests waiting for the settings line: the line (frozen or not), or none (`served` false). */
+export const LineAnswerSchema = Schema.Struct({
+  line: Schema.UndefinedOr(Schema.String),
+  requestIds: Schema.Array(RequestIdSchema),
+  served: Schema.Boolean,
+});
+
+/** A seal as committed, and the store version its commit left (none when nothing was written). */
+const CommittedSchema = Schema.Struct({
+  seal: Seal,
+  version: Schema.UndefinedOr(StoreVersion),
+});
+
+type Committed = typeof CommittedSchema.Type;
+
 /**
  * The door a Review actor's own busy state opens for its seal: while it runs filing, settling, or a wake, the existing
  * workflows it calls write this seal inline (admit, transition, commit) instead of asking the actor, which is busy
- * running them. `adopt` records each seal they commit, for the state to hand back.
+ * running them. `adopt` records each seal they commit with its store version, for the state to hand back.
  */
 export const InnerDoor = Context.Reference<{
-  readonly adopt: (seal: Seal) => Effect.Effect<void>;
+  readonly adopt: (committed: Committed) => Effect.Effect<void>;
   readonly holds: (sealId: SealId) => boolean;
 }>("directorate/InnerDoor", {
   defaultValue: () => ({ adopt: () => Effect.void, holds: () => false }),
 });
 
-/** What a busy state leaves the review as, read after it ended: the seal it committed, or `fallback`. */
+/**
+ * What a busy state leaves the review as: the seal it committed and the store version that commit left, if any (read
+ * from the store otherwise).
+ */
 export const adopted = Effect.fnUntraced(function* adopted(
   sealId: SealId,
   outcome: typeof OutcomeSchema.Type,
-  seal?: Seal
+  committed?: Committed
 ) {
   const store = yield* Records;
   const desk = yield* ReviewDesk;
-
-  // A filed review's frozen values go with its `open` state.
-  if (seal?.reportedAt) {
-    yield* desk.filed(sealId);
-  }
 
   return TransactedSchema.make({
     at: yield* Clock.currentTimeMillis,
     lingers: yield* desk.lingering(sealId),
     outcome,
-    seal,
+    seal: committed?.seal,
     // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
-    version: yield* store
-      .version(sealId)
-      .pipe(Effect.orElseSucceed(Function.constUndefined)),
+    version:
+      committed?.version ??
+      (yield* store
+        .version(sealId)
+        .pipe(Effect.orElseSucceed(Function.constUndefined))),
   });
 });
 
-/** Runs `body` behind the inner door for `sealId`; the seal it last committed, if any. */
+/** Runs `body` behind the inner door for `sealId`; the seal it last committed, with its version, if any. */
 const behindInnerDoor = <E, R>(
   sealId: SealId,
   body: Effect.Effect<void, E, R>
 ) =>
   Effect.gen(function* inner() {
-    const latest = yield* Ref.make(Option.none<Seal>());
+    const latest = yield* Ref.make(Option.none<Committed>());
 
     yield* body.pipe(
       Effect.provideService(InnerDoor, {
-        adopt: (seal) => Ref.set(latest, Option.some(seal)),
+        adopt: (committed) => Ref.set(latest, Option.some(committed)),
         holds: (id) => id === sealId,
       })
     );
@@ -158,13 +176,40 @@ const behindInnerDoor = <E, R>(
     return Option.getOrUndefined(yield* Ref.get(latest));
   });
 
-const SealInputSchema = Schema.Struct({ seal: Seal });
+/** A busy state's seal: every state that runs one holds it (only `capturing` has none yet, and runs none of these). */
+const SealInputSchema = Schema.Struct({
+  id: SealIdSchema,
+  seal: Schema.UndefinedOr(Seal),
+});
 
 const IdInputSchema = Schema.Struct({ id: SealIdSchema });
 
 const RequestInputSchema = Schema.Struct({
   id: SealIdSchema,
   requestId: RequestIdSchema,
+});
+
+/**
+ * `capturing`: the new review's capture its caller left under `requestId`: it commits the first seal and ledger and
+ * hands them back. None left (the caller gave up first) captures nothing.
+ */
+export const captureLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* capture() {
+      const desk = yield* ReviewDesk;
+      const job = yield* desk.take(input.requestId);
+
+      return Option.isSome(job)
+        ? yield* job.value
+        : TransactedSchema.make({
+            at: yield* Clock.currentTimeMillis,
+            lingers: false,
+            outcome: "cancelled",
+            seal: undefined,
+            version: undefined,
+          });
+    }),
+  schemas: { input: RequestInputSchema },
 });
 
 /** `transacting`: the door job a caller left under `requestId`; none left (the caller gave up) is a cancelled one. */
@@ -183,15 +228,20 @@ export const transactLogic = createEffectLogic({
 
 /** `freshening`: whether the stored seal was written since the actor read it (a repair, another process). */
 export const freshLogic = createEffectLogic({
-  effect: ({ input }) =>
-    Records.use((store) => store.version(input.id)).pipe(
-      Effect.map((version) => !sameVersion(version, input.version)),
-      Effect.orElseSucceed(() => false)
-    ),
+  effect: ({ input }) => {
+    const held = input.version;
+
+    return held === undefined
+      ? Effect.succeed(false)
+      : Records.use((store) => store.version(input.id)).pipe(
+          Effect.map((version) => !sameVersion(version, held)),
+          Effect.orElseSucceed(() => false)
+        );
+  },
   schemas: {
     input: Schema.Struct({
       id: SealIdSchema,
-      version: StoreVersion,
+      version: Schema.UndefinedOr(StoreVersion),
     }),
   },
 });
@@ -202,7 +252,10 @@ export const restoreLogic = createEffectLogic({
     Effect.gen(function* restore() {
       const store = yield* Records;
 
-      return yield* adopted(input.id, "unchanged", yield* store.load(input.id));
+      return yield* adopted(input.id, "unchanged", {
+        seal: yield* store.load(input.id),
+        version: undefined,
+      });
     }),
   schemas: { input: IdInputSchema },
 });
@@ -230,20 +283,25 @@ export const fileLogic = createEffectLogic({
   schemas: { input: IdInputSchema },
 });
 
-/** `reconciling`: runs that ended while no plugin instance was listening; another live server's review is left alone. */
+/**
+ * `reconciling`: runs that ended while no plugin instance was listening. One server drives every review: a seal a
+ * previous boot of it last wrote is this server's to settle.
+ */
 export const reconcileLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* reconcile() {
-      const seal = yield* behindInnerDoor(
-        input.seal.id,
-        Effect.gen(function* settle() {
-          if (!(yield* foreign(input.seal.pid))) {
-            yield* settleChildren(input.seal);
-          }
-        }).pipe(ignore(`could not recover review ${input.seal.id}`, "Warn"))
-      );
+      const { seal } = input;
 
-      return yield* adopted(input.seal.id, "unchanged", seal);
+      const committed = seal
+        ? yield* behindInnerDoor(
+            input.id,
+            settleChildren(seal).pipe(
+              ignore(`could not recover review ${input.id}`, "Warn")
+            )
+          )
+        : undefined;
+
+      return yield* adopted(input.id, "unchanged", committed);
     }),
   schemas: { input: SealInputSchema },
 });
@@ -296,8 +354,8 @@ const stalledOwner = Effect.fnUntraced(function* stalledOwner(seal: Seal) {
 });
 
 /**
- * `probing`: whether the review's Liaison is stalled here, still records this review, and no other live server drives
- * it: then `waking` may run. Nothing is written.
+ * `probing`: whether the review's Liaison is stalled here and still records this review: then `waking` may run.
+ * Nothing is written.
  */
 export const probeLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -306,7 +364,7 @@ export const probeLogic = createEffectLogic({
       const sessions = yield* Sessions;
       const { seal } = input;
 
-      if (!recoverable(seal, desk.loadedAt()) || (yield* foreign(seal.pid))) {
+      if (!seal || !recoverable(seal, desk.loadedAt())) {
         return false;
       }
 
@@ -319,7 +377,7 @@ export const probeLogic = createEffectLogic({
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning(
-          `[directorate] could not recover review ${input.seal.id}`,
+          `[directorate] could not recover review ${input.id}`,
           cause
         ).pipe(Effect.as(false))
       )
@@ -353,7 +411,6 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         !sessionID ||
         !recoverable(current, loadedAt) ||
         current.ownerSession !== sessionID ||
-        (yield* foreign(current.pid)) ||
         (yield* stalledOwner(current)) !== sessionID
       ) {
         return { out: undefined };
@@ -429,17 +486,19 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
 export const wakeLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* wake() {
-      const seal = yield* behindInnerDoor(
-        input.seal.id,
-        wakeOwner(input.seal.id, input.seal.ownerSession).pipe(
-          ignore(`could not recover review ${input.seal.id}`, "Warn")
-        )
-      );
+      const committed = input.seal
+        ? yield* behindInnerDoor(
+            input.id,
+            wakeOwner(input.id, input.seal.ownerSession).pipe(
+              ignore(`could not recover review ${input.id}`, "Warn")
+            )
+          )
+        : undefined;
 
       return yield* adopted(
-        input.seal.id,
-        seal ? "revised" : "unchanged",
-        seal
+        input.id,
+        committed ? "revised" : "unchanged",
+        committed
       );
     }),
   schemas: { input: SealInputSchema },
@@ -497,12 +556,14 @@ export const epilogueLogic = createEffectLogic({
     Effect.gen(function* finish() {
       const store = yield* Records;
       const { seal } = input;
+
+      if (!seal) {
+        return;
+      }
+
       const md = yield* store.readReport(seal.id);
 
-      yield* epilogue({
-        filed: Function.constVoid,
-        recovered: notifyRecoveredReview,
-      })(
+      yield* epilogue({ recovered: notifyRecoveredReview })(
         seal,
         md,
         seal.autoReported
@@ -511,6 +572,35 @@ export const epilogueLogic = createEffectLogic({
             })
           : LiaisonFiling.make({})
       );
-    }).pipe(ignore(`could not finish the filing of ${input.seal.id}`, "Warn")),
+    }).pipe(ignore(`could not finish the filing of ${input.id}`, "Warn")),
+  schemas: { input: SealInputSchema },
+});
+
+/**
+ * `settings.loading`: the Liaison's `[directorate settings]` line for the review's repository (none when the settings
+ * set nothing), to freeze. A load that fails answers with what failed (`unreadable: …`), not to be frozen.
+ */
+export const settingsLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* settings() {
+      if (!input.seal) {
+        return { frozen: false, line: undefined };
+      }
+
+      const store = yield* SettingsStore;
+
+      return yield* store.load(input.seal.repo).pipe(
+        Effect.map((loaded) => ({
+          frozen: true,
+          line: describe(loaded.effective) || undefined,
+        })),
+        Effect.catch((error) =>
+          Effect.succeed({
+            frozen: false,
+            line: `unreadable: ${error.message}`,
+          })
+        )
+      );
+    }),
   schemas: { input: SealInputSchema },
 });

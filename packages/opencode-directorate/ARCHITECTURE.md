@@ -17,7 +17,7 @@ Both lead to the same rule: **schemas live in primitive modules, which import no
 
 ```text
 src/
-├── index.ts                composition root: builds the Layers, runs each slice's registration in order, owns the tool list and command transforms, wires slices to each other
+├── index.ts                composition root: builds the Layers, runs each slice's registration in order, owns the tool list and command transforms, wires slices to each other, and starts the activation's Station
 ├── tui.ts · gui.ts · rpc.ts package entries (rpc.ts re-exports feature/settings/rpc.ts by name)
 ├── exclusions.ts*          shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/               process and host capabilities, and the OpenCode adapter
@@ -26,30 +26,31 @@ src/
 │   ├── error.ts* · utf8.ts* · hash.ts
 │   ├── host-id.ts*         SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
 │   ├── git.ts · command.ts · worktree.ts · host.ts · process-identity.ts
-│   ├── host-record.ts      activity · turns · locationKey · createdAt · foreign
-│   ├── keyed-lock.ts       one permit per key, such as a session id, evicted when its last user leaves
+│   ├── host-record.ts      activity · turns · locationKey · createdAt
+│   ├── keyed-lock.ts       in-process keyedLock: one permit per key (a settings path, a session's marker, a ship's record), evicted when its last user leaves
 │   ├── claims.ts           the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, and session hints
 │   ├── mailroom.ts         Mailroom: Offices of Pumps fronting each activation's actors, typed ask over reply Channels, tell, peek, observe
 │   ├── station.ts          Station: the activation's lease, boot scan, and backpressured event tap; the Gate tools, commands, and hooks pass
 │   └── tool.ts             adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
 ├── records/                review records: where they live, how long they stay, how they leave
-│   ├── records.ts          entry: Records, StateRoot, ServerLease, mutationLocks, the ActiveSeal port, export tools and command
-│   ├── repository.ts · locks.ts · retention.ts · state-root.ts
+│   ├── records.ts          entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command
+│   ├── repository.ts       atomic replace, the commit.json pair journal, open · commit · version · settle; it takes no lock
+│   ├── retention.ts · state-root.ts
 │   ├── lease.ts            single-server lease (default root + StateRoot)
-│   ├── active-seal.ts      the ActiveSeal port (seal/ provides it)
+│   ├── active-seal.ts      the ActiveSeal port (the Review bureau provides it)
 │   └── export.ts · export-tools.ts · archive.ts
 ├── seal/                   Containment: the Review aggregate root
 │   ├── seal.ts             entry: Sessions and the door, its writers, openReview, read tools, capture
 │   ├── record.ts* · seal-id.ts* · target.ts* · region.ts* · coverage.ts*
 │   ├── door.ts*            the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── sessions.ts         the Sessions port (session ↔ seal bindings, the door, observe, launch origins, memo), the door's shared steps, and its lock-based implementation
+│   ├── sessions.ts         the Sessions port (session ↔ seal bindings, the door, observe, launch origins), the door's shared steps, done(), and openReview
 │   └── capture.ts · ends.ts · diff.ts · content.ts · views.ts · tools.ts · repo-path.ts*
 ├── feature/
 │   ├── agents/             agents.ts · agent.ts* · registration.ts · access.ts
 │   ├── dispatch/           dispatch.ts · lifecycle.ts* · seat.ts* · events.ts · launch.ts · settlement.ts · wait.ts
 │   ├── ledger/             ledger.ts · entry.ts* · decide.ts* · show.ts* · tools.ts
 │   ├── report/             report.ts · directive.ts* · gates.ts* · render.ts* · filing.ts
-│   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts · prefix.ts
+│   └── settings/           settings.ts · file.ts* · configure-flow.ts* · configure-client.ts* · rpc.ts* · store.ts · configure.ts
 └── workflow/
     ├── review/             review.ts · window.ts* · custody.ts* · request.ts* · ship-link.ts* · actor.ts · logic.ts · bureau.ts · binding.ts · lifecycle.ts · interrupted.ts · tools.ts · command.ts · prefix.ts
     └── ship/               ship.ts · state.ts* · step.ts* · handoff.ts* · actor.ts · logic.ts · office.ts · evidence.ts · command.ts · storage.ts

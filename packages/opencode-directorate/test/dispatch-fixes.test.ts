@@ -31,9 +31,10 @@ import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { sealLayer, Sessions } from "../src/seal/seal.ts";
-import { createSeal } from "../src/workflow/review/lifecycle.ts";
+import { Sessions } from "../src/seal/seal.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
+import { createSeal } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -112,7 +113,7 @@ test("a launch's origin can be taken only once and disappears from the parent lo
       );
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
     }).pipe(
-      Effect.provide(sealLayer),
+      Effect.provide(bureauLayer),
       // SAFETY: recording and taking launch origins reaches no host domain.
       Effect.provideService(Host, Object.create(null) as Plugin.Context),
       Effect.provide(testPlatform)
@@ -323,7 +324,7 @@ const withDispatch = <A, E>(
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(
         Effect.scoped,
-        Effect.provide(sealLayer),
+        Effect.provide(bureauLayer),
         Effect.provideService(Records, records),
         Effect.provideService(Host, fake.host)
       );

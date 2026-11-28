@@ -1,5 +1,6 @@
 // The records repository: one directory per seal under the state root, holding seal.json, ledger.json, each generation's
-// diff and snapshot, the report, the cross-process mutation lock, and, between a pair commit's steps, commit.json.
+// diff and snapshot, the report, and, between a pair commit's steps, commit.json. It takes no lock: one server process
+// holds the state root (the server lease), and each review's one live writer (its Review actor) orders its writes.
 import {
   Context,
   Effect,
@@ -21,8 +22,7 @@ import { SealJson } from "../seal/record.ts";
 import type { Seal } from "../seal/record.ts";
 import { asSealId, isSealId } from "../seal/seal-id.ts";
 import type { SealId } from "../seal/seal-id.ts";
-import { mutationLocks } from "./locks.ts";
-import { mtimeOf, retentionOf } from "./retention.ts";
+import { retentionOf } from "./retention.ts";
 import { StateRoot } from "./state-root.ts";
 
 /** The files a review keeps by name, beside each generation's patch and snapshot. */
@@ -69,7 +69,7 @@ const decodeLedger = Schema.decodeEffect(LedgerJson);
 
 /**
  * commit.json: a ledger and seal written together, as the texts their files receive. Written whole, it is the pair's
- * commit point: while it exists, reads take both files from it, and the next lock holder finishes replacing them.
+ * commit point: while it exists, reads take both files from it, and the next write finishes replacing them.
  * Absent when no pair write is in flight.
  */
 const PendingCommit = Schema.fromJsonString(
@@ -218,7 +218,6 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const root = yield* StateRoot;
-  const { locked } = yield* mutationLocks;
   const replace = yield* replacer;
 
   const file = (id: string, ...names: string[]) =>
@@ -274,35 +273,14 @@ const make = Effect.gen(function* make() {
     );
 
   /**
-   * Finishes a pair commit a stopped writer left behind: under the lock, and before any single-file write, so nothing
-   * writes beside an older journal.
+   * Finishes a pair commit a stopped writer left behind: before any single-file write, so nothing writes beside an older
+   * journal, and before a copy of the review's files.
    */
   const settle = (id: SealId) =>
     pending(id).pipe(
       Effect.flatMap((pair) => (pair ? apply(id, pair) : Effect.void)),
       Effect.uninterruptible
     );
-
-  /** Runs body under the review's lock as it stands, without settling it: retention's eviction, which never waits. */
-  const lockReview = <A, E, R>(id: SealId, body: Effect.Effect<A, E, R>) =>
-    locked(id, file(id, "mutation.lock"), body, { wait: false });
-
-  /** Runs body under the seal's cross-process lock, once any unfinished pair commit is finished. */
-  const withLock = <A, E, R>(id: SealId, body: Effect.Effect<A, E, R>) =>
-    locked(id, file(id, "mutation.lock"), Effect.andThen(settle(id), body));
-
-  const withShipLock = <A, E, R>(id: string, body: Effect.Effect<A, E, R>) =>
-    fs
-      .makeDirectory(file(".ship-locks"), { recursive: true })
-      .pipe(
-        Effect.andThen(
-          locked(
-            id,
-            file(".ship-locks", `${encodeURIComponent(id)}.lock`),
-            body
-          )
-        )
-      );
 
   const load = Effect.fn("Records.load")(function* load(id: SealId) {
     const committed = yield* pending(id);
@@ -324,24 +302,6 @@ const make = Effect.gen(function* make() {
       Effect.catchTag("SealNotFound", () => Effect.undefined),
       orWarn(`Skipping seal ${id}`)
     );
-  });
-
-  /**
-   * When the seal's record was last written, in epoch milliseconds: the newer of seal.json and commit.json, or undefined
-   * without either. A stat, not a read: pollers skip loading a record that has not changed.
-   */
-  const modifiedAt = Effect.fn("Records.modifiedAt")(function* modifiedAt(
-    id: SealId
-  ) {
-    const times = (yield* Effect.all(
-      [
-        mtimeOf(fs, file(id, "seal.json")),
-        mtimeOf(fs, file(id, "commit.json")),
-      ],
-      { concurrency: 2 }
-    )).filter((t): t is number => t !== undefined);
-
-    return times.length ? Math.max(...times) : undefined;
   });
 
   /**
@@ -494,7 +454,7 @@ const make = Effect.gen(function* make() {
     Effect.map((names) => names.filter(isSealId).toSorted().toReversed())
   );
 
-  const { gc } = yield* retentionOf(file, ids, retentionFiles, lockReview);
+  const { gc } = yield* retentionOf(file, ids, retentionFiles);
 
   /** Seals in the store, newest first. */
   const list = Effect.fn("Records.list")(function* list(
@@ -558,7 +518,7 @@ const make = Effect.gen(function* make() {
   /**
    * The ledger and the seal, committed together: commit.json holds the pair until both files are replaced, so a stop
    * between the two leaves reads on the new pair, never a mixture. Once commit.json is written the pair is saved, so a
-   * failed replacement is only logged: the next lock holder (or single-file write) finishes it.
+   * failed replacement is only logged: the next write finishes it.
    */
   const saveBoth = Effect.fn("Records.saveBoth")(function* saveBoth(
     s: Seal,
@@ -589,7 +549,7 @@ const make = Effect.gen(function* make() {
   /**
    * Writes what a revision changed as one operation, the rule the door saves by: a report with its reported seal is
    * published; a seal and ledger are committed as a pair; either alone is saved alone; nothing is no write. Returns the
-   * store version after the write. It takes no lock: the review's one live writer serializes its commits. Uninterruptible,
+   * store version after the write. The review's one live writer serializes its commits. Uninterruptible,
    * so a stopping writer finishes the write it started and adopts only what was committed.
    */
   const commit = Effect.fn("Records.commit")(function* commit(
@@ -674,7 +634,6 @@ const make = Effect.gen(function* make() {
     listWithout,
     load,
     loadLedger,
-    modifiedAt,
     open,
     openSeals,
     publish,
@@ -686,9 +645,8 @@ const make = Effect.gen(function* make() {
     save,
     saveBoth,
     saveLedger,
+    settle,
     version,
-    withLock,
-    withShipLock,
     writeDiff,
     writeSnapshot,
   };

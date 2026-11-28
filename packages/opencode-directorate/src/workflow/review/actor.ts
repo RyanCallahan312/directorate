@@ -1,26 +1,31 @@
-// The live Review actor: one per seal, the only writer of its seal and ledger in this process. It serves the door one
-// command at a time (`transacting`), adopts out-of-band changes to the store (`restoring`), keeps the budget's clock
-// (`window`), and does a review's unattended work in its own busy states: the deadline filing, settling runs missed
-// across a reload, and waking a stalled Liaison. A reported review lingers in `closing`, serving read-only views and the
-// ship link, then ends. Every busy state's effect commits before the machine adopts anything (Invariant W).
+// The live Review actor: one per seal, the only writer of its seal and ledger in this process. A new review is captured
+// in it (`capturing`) and committed before it opens; an open one serves the door one command at a time (`transacting`),
+// adopts out-of-band changes to the store (`restoring`), keeps the budget's clock (`window`), freezes the Liaison's
+// settings line (`settings`), and does a review's unattended work in its own busy states: the deadline filing, settling
+// runs missed across a reload, and waking a stalled Liaison. A reported review lingers in `closing`, serving read-only
+// views and the ship link, then ends. Every busy state's effect commits before the machine adopts anything (Invariant W).
 import { setupEffect } from "@xstate/effect";
 import { DateTime, Duration, Schema } from "effect";
 
 import { outstandingDispatches } from "../../feature/dispatch/lifecycle.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
+import type { RequestId } from "../../platform/platform.ts";
 import { StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import {
+  captureLogic,
   epilogueLogic,
   fileLogic,
   freshLogic,
+  LineAnswerSchema,
   overdueAt,
   probeLogic,
   reconcileLogic,
   recoverable,
   restoreLogic,
   ReviewDesk,
+  settingsLogic,
   transactLogic,
   wakeLogic,
 } from "./logic.ts";
@@ -34,7 +39,7 @@ const LINGER = Duration.toMillis(Duration.seconds(60));
 const LINGER_LAUNCHING = Duration.toMillis(Duration.minutes(10));
 
 /** How often an open review looks for unattended work it owes: runs to settle, or a stalled Liaison to wake. */
-export const WATCH = Duration.toMillis(Duration.seconds(30));
+const WATCH = Duration.toMillis(Duration.seconds(30));
 
 /**
  * What a review's unattended work owes: a look at the store for an out-of-band change, the deadline filing, settling
@@ -54,37 +59,60 @@ const NOTHING_DUE = DueSchema.make({
   vigil: false,
 });
 
-/** How a review actor starts: its seal as stored, and when this activation and the read happened. */
-export const ReviewInputSchema = Schema.Struct({
+/**
+ * How a review actor starts: its seal as stored and the store version it was read at, or, for a new review, none and
+ * the capture it runs first (`capture`, the request its caller left the capture under); and when this activation and the
+ * read happened.
+ */
+const ReviewInputSchema = Schema.Struct({
   at: Schema.Finite,
+  capture: Schema.UndefinedOr(RequestIdSchema),
   id: SealIdSchema,
   lingers: Schema.Boolean,
   loadedAt: Schema.Finite,
-  seal: Seal,
-  version: StoreVersion,
+  seal: Schema.UndefinedOr(Seal),
+  version: Schema.UndefinedOr(StoreVersion),
 });
 
 /**
- * A live review: the committed seal and the store version it was read at, `at` (when it was last read, or the budget
- * boundary the clock last crossed), what its unattended work owes, the command it admitted last and the one it serves,
- * a sweep's CHECK awaiting its answer, cancelled requests, whether subagent calls are still open, and when this
- * activation loaded.
+ * A live review: the committed seal and the store version it was read at (none only while `capturing` a new review),
+ * `at` (when it was last read, or the budget boundary the clock last crossed), what its unattended work owes, the
+ * command it admitted last and the one it serves, cancelled requests, whether subagent calls are still open, when this
+ * activation loaded, the Liaison's settings line once frozen (`line`), and the requests waiting for it (`asking`).
  */
 const ReviewContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
+  asking: Schema.Array(RequestIdSchema),
   at: Schema.Finite,
   cancelled: Schema.Array(RequestIdSchema),
-  checking: Schema.UndefinedOr(RequestIdSchema),
   due: DueSchema,
   id: SealIdSchema,
+  line: Schema.UndefinedOr(Schema.String),
   lingers: Schema.Boolean,
   loadedAt: Schema.Finite,
-  seal: Seal,
+  seal: Schema.UndefinedOr(Seal),
   serving: Schema.UndefinedOr(RequestIdSchema),
-  version: StoreVersion,
+  version: Schema.UndefinedOr(StoreVersion),
 });
 
 type ReviewContext = typeof ReviewContextSchema.Type;
+
+/** A review with its committed seal: every state but `capturing` holds one. */
+const HeldSchema = Schema.Struct({
+  ...ReviewContextSchema.fields,
+  seal: Seal,
+  version: StoreVersion,
+});
+
+type Held = typeof HeldSchema.Type;
+
+/** Whether the review holds its committed seal: from `open` on, always; while `capturing`, not yet. */
+const holds = (context: ReviewContext): context is Held =>
+  context.seal !== undefined && context.version !== undefined;
+
+/** `f` of the held review, or `none` while there is no seal yet (no state that reads it runs then). */
+const ofHeld = <A>(context: ReviewContext, none: A, f: (held: Held) => A) =>
+  holds(context) ? f(context) : none;
 
 /** How many cancelled requests a review remembers. */
 const CANCELLED_KEPT = 16;
@@ -102,10 +130,16 @@ const deadlineOf = (seal: Seal) => DateTime.toEpochMillis(seal.deadline);
 
 /** Whether adopting `done` moved the budget's window, so its clock must be classified again. */
 const windowMoved = (context: ReviewContext, done: Transacted) =>
-  done.seal !== undefined && deadlineOf(done.seal) !== deadlineOf(context.seal);
+  done.seal !== undefined &&
+  context.seal !== undefined &&
+  deadlineOf(done.seal) !== deadlineOf(context.seal);
+
+/** Whether the review's seal, if it holds one, was reported. */
+const reported = (context: ReviewContext) =>
+  context.seal?.reportedAt !== undefined;
 
 /** The window state the clock is in at `context.at`. */
-const phaseState = (context: ReviewContext) => {
+const phaseState = (context: Held) => {
   if (overdueAt(context.seal, context.at)) {
     return "overdue";
   }
@@ -121,39 +155,52 @@ const phaseState = (context: ReviewContext) => {
 
 const RequestSchema = Schema.Struct({ requestId: RequestIdSchema });
 
+/** The settings line's waiters, answered with no line: the caller reads its settings unfrozen. */
+const unserved = (requestIds: readonly RequestId[]) => ({
+  line: undefined,
+  requestIds,
+  served: false,
+});
+
 export const reviewMachine = setupEffect({
   actions: {
-    answer: ({ requestId }) => ReviewDesk.use((desk) => desk.answer(requestId)),
+    line: (answer) => ReviewDesk.use((desk) => desk.line(answer)),
     trip: ({ requestId }) => ReviewDesk.use((desk) => desk.cancel(requestId)),
   },
   actors: {
+    capture: captureLogic,
     epilogue: epilogueLogic,
     file: fileLogic,
     fresh: freshLogic,
     probe: probeLogic,
     reconcile: reconcileLogic,
     restore: restoreLogic,
+    settings: settingsLogic,
     transact: transactLogic,
     wake: wakeLogic,
   },
   delays: {
     linger: ({ context }) => (context.lingers ? LINGER_LAUNCHING : LINGER),
     untilDrain: ({ context }) =>
-      Math.max(0, context.seal.window.drainsAt - context.at),
+      ofHeld(context, 0, ({ at, seal }) =>
+        Math.max(0, seal.window.drainsAt - at)
+      ),
     untilLock: ({ context }) =>
-      Math.max(0, deadlineOf(context.seal) - context.at),
+      ofHeld(context, 0, ({ at, seal }) => Math.max(0, deadlineOf(seal) - at)),
     untilOverdue: ({ context }) =>
-      Math.max(0, deadlineOf(context.seal) + GRACE_MS - context.at),
+      ofHeld(context, 0, ({ at, seal }) =>
+        Math.max(0, deadlineOf(seal) + GRACE_MS - at)
+      ),
     watch: () => WATCH,
   },
   schemas: {
     actions: {
-      answer: { params: RequestSchema },
+      line: { params: LineAnswerSchema },
       trip: { params: RequestSchema },
     },
     context: ReviewContextSchema,
     events: {
-      CHECK: Schema.Struct({ at: Schema.Finite, requestId: RequestIdSchema }),
+      GET_SETTINGS_LINE: RequestSchema,
       RECONCILE: Schema.Struct({}),
       STORE_CHANGED: Schema.Struct({}),
       TRANSACT: RequestSchema,
@@ -166,15 +213,16 @@ export const reviewMachine = setupEffect({
 }).createMachine({
   context: ({ input }) => ({
     accepted: undefined,
+    asking: [],
     at: input.at,
     cancelled: [],
-    checking: undefined,
     due: NOTHING_DUE,
     id: input.id,
+    line: undefined,
     lingers: input.lingers,
     loadedAt: input.loadedAt,
     seal: input.seal,
-    serving: undefined,
+    serving: input.capture,
     version: input.version,
   }),
   id: "review",
@@ -201,13 +249,54 @@ export const reviewMachine = setupEffect({
     },
   },
   states: {
+    // A new review: its capture runs here and commits its first seal and ledger before the review opens; a capture that
+    // fails or is cancelled before its commit leaves nothing (its directory goes) and the actor ends.
+    capturing: {
+      invoke: {
+        input: ({ context }) => ({
+          id: context.id,
+          requestId: context.serving ?? RequestIdSchema.make(""),
+        }),
+        onDone: ({ context, event }) => {
+          const next = { ...adopt(context, event.output), serving: undefined };
+
+          return {
+            context: next,
+            target: holds(next) ? "open" : "discarded",
+          };
+        },
+        onError: { target: "discarded" },
+        src: "capture",
+      },
+      // The settings line is frozen only while the review is open: asked before, the caller reads its settings unfrozen.
+      on: {
+        GET_SETTINGS_LINE: ({ actions, event, self }, enq) => {
+          enq(actions.line, { ...unserved([event.requestId]), self });
+        },
+      },
+      tags: ["busy"],
+    },
     closing: {
+      // The settings line went with `open`: a request still waiting for it reads its settings unfrozen.
+      entry: ({ actions, context, self }, enq) => {
+        if (context.asking.length) {
+          enq(actions.line, { ...unserved(context.asking), self });
+        }
+
+        return { context: { ...context, asking: [], line: undefined } };
+      },
       initial: "finishing",
+      // The settings line went with `open`: asked now, the caller reads its settings unfrozen.
+      on: {
+        GET_SETTINGS_LINE: ({ actions, event, self }, enq) => {
+          enq(actions.line, { ...unserved([event.requestId]), self });
+        },
+      },
       states: {
         // The filing's epilogue, after its caller was answered: no command runs before it is done.
         finishing: {
           invoke: {
-            input: ({ context }) => ({ seal: context.seal }),
+            input: ({ context }) => ({ id: context.id, seal: context.seal }),
             onDone: { target: "idle" },
             onError: { target: "idle" },
             src: "epilogue",
@@ -216,21 +305,7 @@ export const reviewMachine = setupEffect({
         },
         idle: {
           after: { linger: { target: "#review.sealed" } },
-          always: ({ actions, context, self }, enq) => {
-            if (context.checking === undefined) {
-              return;
-            }
-
-            enq(actions.answer, { requestId: context.checking, self });
-
-            return { context: { ...context, checking: undefined } };
-          },
           on: {
-            CHECK: ({ actions, context, event, self }, enq) => {
-              enq(actions.answer, { requestId: event.requestId, self });
-
-              return { context: { ...context, accepted: event.requestId } };
-            },
             STORE_CHANGED: { target: "restoring" },
             TRANSACT: ({ context, event }) => ({
               context: {
@@ -251,7 +326,7 @@ export const reviewMachine = setupEffect({
 
               return {
                 context: next,
-                target: next.seal.reportedAt ? "idle" : "#review.open",
+                target: reported(next) ? "idle" : "#review.open",
               };
             },
             onError: { target: "idle" },
@@ -279,6 +354,7 @@ export const reviewMachine = setupEffect({
         },
       },
     },
+    discarded: { type: "final" },
     open: {
       states: {
         // Synced to the seal: a halted review is not woken until a resume or takeover clears it.
@@ -287,11 +363,85 @@ export const reviewMachine = setupEffect({
           states: {
             halted: {
               always: ({ context }) =>
-                context.seal.halted ? undefined : { target: "held" },
+                context.seal?.halted ? undefined : { target: "held" },
             },
             held: {
               always: ({ context }) =>
-                context.seal.halted ? { target: "halted" } : undefined,
+                context.seal?.halted ? { target: "halted" } : undefined,
+            },
+          },
+        },
+        // The Liaison's `[directorate settings]` line, frozen for as long as the review is open: the first load that
+        // succeeds is kept (no line included), so mid-review edits to directorate.json never change the prompt prefix. A
+        // failed load answers its requests with what failed and is tried again on the next. Requests never queue
+        // behind `work`: the session prefix hook may fire from inside a wake the review itself is sending.
+        settings: {
+          initial: "unloaded",
+          states: {
+            frozen: {
+              on: {
+                GET_SETTINGS_LINE: ({ actions, context, event, self }, enq) => {
+                  enq(actions.line, {
+                    line: context.line,
+                    requestIds: [event.requestId],
+                    self,
+                    served: true,
+                  });
+                },
+              },
+            },
+            loading: {
+              invoke: {
+                input: ({ context }) => ({
+                  id: context.id,
+                  seal: context.seal,
+                }),
+                onDone: ({ actions, context, event, self }, enq) => {
+                  enq(actions.line, {
+                    line: event.output.line,
+                    requestIds: context.asking,
+                    self,
+                    served: true,
+                  });
+
+                  return {
+                    context: {
+                      ...context,
+                      asking: [],
+                      line: event.output.frozen ? event.output.line : undefined,
+                    },
+                    target: event.output.frozen ? "frozen" : "unloaded",
+                  };
+                },
+                onError: ({ actions, context, self }, enq) => {
+                  enq(actions.line, { ...unserved(context.asking), self });
+
+                  return {
+                    context: { ...context, asking: [] },
+                    target: "unloaded",
+                  };
+                },
+                src: "settings",
+              },
+              on: {
+                GET_SETTINGS_LINE: ({ context, event }) => ({
+                  context: {
+                    ...context,
+                    asking: [...context.asking, event.requestId],
+                  },
+                }),
+              },
+            },
+            unloaded: {
+              on: {
+                GET_SETTINGS_LINE: ({ context, event }) => ({
+                  context: {
+                    ...context,
+                    asking: [...context.asking, event.requestId],
+                  },
+                  target: "loading",
+                }),
+              },
             },
           },
         },
@@ -305,16 +455,18 @@ export const reviewMachine = setupEffect({
                 watch: ({ context }) => ({
                   context: {
                     ...context,
-                    due: {
-                      ...context.due,
-                      fresh: true,
-                      reconcile:
-                        context.due.reconcile ||
-                        outstandingDispatches(context.seal).length > 0,
-                      vigil:
-                        context.due.vigil ||
-                        recoverable(context.seal, context.loadedAt),
-                    },
+                    due: ofHeld(
+                      context,
+                      context.due,
+                      ({ due, loadedAt, seal }) => ({
+                        ...due,
+                        fresh: true,
+                        reconcile:
+                          due.reconcile ||
+                          outstandingDispatches(seal).length > 0,
+                        vigil: due.vigil || recoverable(seal, loadedAt),
+                      })
+                    ),
                   },
                   reenter: true,
                   target: "armed",
@@ -329,12 +481,20 @@ export const reviewMachine = setupEffect({
           on: { WINDOW_CHANGED: { target: ".classify" } },
           states: {
             classify: {
-              always: ({ context }) => ({ target: phaseState(context) }),
+              always: ({ context }) =>
+                ofHeld(context, undefined, (held) => ({
+                  target: phaseState(held),
+                })),
             },
             drain: {
               after: {
                 untilLock: ({ context }) => ({
-                  context: { ...context, at: deadlineOf(context.seal) },
+                  context: {
+                    ...context,
+                    at: ofHeld(context, context.at, ({ seal }) =>
+                      deadlineOf(seal)
+                    ),
+                  },
                   target: "locked",
                 }),
               },
@@ -344,7 +504,11 @@ export const reviewMachine = setupEffect({
                 untilOverdue: ({ context }) => ({
                   context: {
                     ...context,
-                    at: deadlineOf(context.seal) + GRACE_MS,
+                    at: ofHeld(
+                      context,
+                      context.at,
+                      ({ seal }) => deadlineOf(seal) + GRACE_MS
+                    ),
                   },
                   target: "overdue",
                 }),
@@ -353,7 +517,14 @@ export const reviewMachine = setupEffect({
             normal: {
               after: {
                 untilDrain: ({ context }) => ({
-                  context: { ...context, at: context.seal.window.drainsAt },
+                  context: {
+                    ...context,
+                    at: ofHeld(
+                      context,
+                      context.at,
+                      ({ seal }) => seal.window.drainsAt
+                    ),
+                  },
                   target: "drain",
                 }),
               },
@@ -377,7 +548,7 @@ export const reviewMachine = setupEffect({
 
                   return {
                     context: next,
-                    target: next.seal.reportedAt ? "#review.closing" : "idle",
+                    target: reported(next) ? "#review.closing" : "idle",
                   };
                 },
                 onError: { target: "idle" },
@@ -400,8 +571,8 @@ export const reviewMachine = setupEffect({
               tags: ["busy"],
             },
             idle: {
-              always: ({ actions, context, self }, enq) => {
-                const { due } = context;
+              always: ({ context }) => {
+                const { due, seal } = context;
 
                 // An external repair is adopted before any unattended work acts on the seal it read.
                 if (due.fresh) {
@@ -420,7 +591,8 @@ export const reviewMachine = setupEffect({
 
                 if (
                   due.reconcile &&
-                  outstandingDispatches(context.seal).length
+                  seal &&
+                  outstandingDispatches(seal).length
                 ) {
                   return {
                     context: { ...context, due: { ...due, reconcile: false } },
@@ -440,39 +612,8 @@ export const reviewMachine = setupEffect({
                     target: "probing",
                   };
                 }
-
-                if (context.checking === undefined) {
-                  return;
-                }
-
-                enq(actions.answer, { requestId: context.checking, self });
-
-                return { context: { ...context, checking: undefined } };
               },
               on: {
-                // A sweep's look at the review: whatever unattended work it owes now runs, then the sweep hears back.
-                CHECK: ({ context, event }) => {
-                  const { seal } = context;
-                  const overdue = overdueAt(seal, event.at);
-
-                  return {
-                    context: {
-                      ...context,
-                      accepted: event.requestId,
-                      checking: event.requestId,
-                      due: {
-                        fresh: context.due.fresh,
-                        overdue: context.due.overdue || overdue,
-                        reconcile:
-                          context.due.reconcile ||
-                          (!overdue && outstandingDispatches(seal).length > 0),
-                        vigil:
-                          context.due.vigil ||
-                          (!overdue && recoverable(seal, context.loadedAt)),
-                      },
-                    },
-                  };
-                },
                 STORE_CHANGED: { target: "restoring" },
                 TRANSACT: ({ context, event }) => ({
                   context: {
@@ -486,7 +627,10 @@ export const reviewMachine = setupEffect({
             },
             probing: {
               invoke: {
-                input: ({ context }) => ({ seal: context.seal }),
+                input: ({ context }) => ({
+                  id: context.id,
+                  seal: context.seal,
+                }),
                 onDone: ({ event }) => ({
                   target: event.output ? "waking" : "idle",
                 }),
@@ -497,13 +641,16 @@ export const reviewMachine = setupEffect({
             },
             reconciling: {
               invoke: {
-                input: ({ context }) => ({ seal: context.seal }),
+                input: ({ context }) => ({
+                  id: context.id,
+                  seal: context.seal,
+                }),
                 onDone: ({ context, event }) => {
                   const next = adopt(context, event.output);
 
                   return {
                     context: next,
-                    target: next.seal.reportedAt ? "#review.closing" : "idle",
+                    target: reported(next) ? "#review.closing" : "idle",
                   };
                 },
                 onError: { target: "idle" },
@@ -517,7 +664,7 @@ export const reviewMachine = setupEffect({
                 onDone: ({ context, event }, enq) => {
                   const next = adopt(context, event.output);
 
-                  if (next.seal.reportedAt) {
+                  if (reported(next)) {
                     return { context: next, target: "#review.closing" };
                   }
 
@@ -542,7 +689,7 @@ export const reviewMachine = setupEffect({
                     serving: undefined,
                   };
 
-                  if (next.seal.reportedAt) {
+                  if (reported(next)) {
                     return { context: next, target: "#review.closing" };
                   }
 
@@ -563,7 +710,10 @@ export const reviewMachine = setupEffect({
             // The recovery wake runs uninterruptibly under the door once loaded: its intent and outcome are on disk.
             waking: {
               invoke: {
-                input: ({ context }) => ({ seal: context.seal }),
+                input: ({ context }) => ({
+                  id: context.id,
+                  seal: context.seal,
+                }),
                 onDone: ({ context, event }) => ({
                   context: adopt(context, event.output),
                   target: "idle",
@@ -579,9 +729,13 @@ export const reviewMachine = setupEffect({
       type: "parallel",
     },
     restore: {
-      always: ({ context }) => ({
-        target: context.seal.reportedAt ? "closing" : "open",
-      }),
+      always: ({ context }) => {
+        if (!holds(context)) {
+          return { target: "capturing" };
+        }
+
+        return { target: reported(context) ? "closing" : "open" };
+      },
     },
     sealed: { type: "final" },
     yielded: { type: "final" },

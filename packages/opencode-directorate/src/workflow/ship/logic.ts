@@ -27,7 +27,6 @@ import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
   activity,
-  foreign,
   Git,
   HOOK_DEADLINE,
   Host,
@@ -330,14 +329,10 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const random = yield* SecureRandom.SecureRandom;
   const uuid = random.uuidV4();
   const boot = yield* uuid;
-  const identity = yield* ProcessIdentity;
-  const { pid } = identity;
+  const { pid } = yield* ProcessIdentity;
   const locks = yield* keyedLock;
 
-  const foreignOwner = (owner: number) =>
-    foreign(owner).pipe(Effect.provideService(ProcessIdentity, identity));
-
-  const storage = shipStorage(host, foreignOwner);
+  const storage = shipStorage(host);
   const { location } = storage;
 
   const replies = {
@@ -406,21 +401,14 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
 
   /** Writes `next` under the session's write lock, keeping a render the stored record already has; what was written. */
   const commit = (sessionID: SessionId, next: ShipState) =>
-    locks.withLock(
+    locks.withPermit(
       sessionID,
       Effect.gen(function* committing() {
         const ship = withRendered(next, yield* storage.peek(sessionID));
         yield* storage.write(sessionID, ship);
         written += 1;
 
-        return {
-          owned:
-            ship.pid === pid
-              ? ship.location === location
-              : yield* storage.owns(ship),
-          ship,
-          version: written,
-        };
+        return { owned: storage.owns(ship), ship, version: written };
       })
     );
 
@@ -656,7 +644,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       next: ShipState | undefined,
       sending: boolean
     ) =>
-      locks.withLock(
+      locks.withPermit(
         sessionID,
         Effect.gen(function* rendering() {
           const current = yield* storage.peek(sessionID);
@@ -782,11 +770,8 @@ export const load = createEffectLogic({
             ? trigger.command
             : undefined;
 
-          // Status reads nothing more, and another live server's running ship is refused before the session is asked.
-          const asks =
-            command !== undefined &&
-            !isStatus(command) &&
-            !(loaded.ship && isRunning(loaded.ship) && loaded.foreign);
+          // Status reads nothing more.
+          const asks = command !== undefined && !isStatus(command);
 
           const session = asks
             ? yield* desk.session(input.sessionID)
