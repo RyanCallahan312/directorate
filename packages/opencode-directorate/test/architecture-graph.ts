@@ -54,6 +54,7 @@ export const PRIMITIVE_MODULES: readonly string[] = [
   "workflow/review/ship-link.ts",
   "workflow/ship/state.ts",
   "workflow/ship/step.ts",
+  "workflow/ship/handoff.ts",
 ];
 
 /** Bare specifiers a primitive may import beyond effect: the settings RPC definition is built with Rpc.define. */
