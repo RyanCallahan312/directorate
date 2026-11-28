@@ -477,6 +477,14 @@ export const harness = async (
   let promptFailure: Error | undefined;
   const finishOnWait = new Map<string, () => void>();
 
+  /** Runs inside each admission, once the host queued the input and before `prompt` or `synthetic` returns. */
+  let duringAdmission:
+    | ((input: SubmittedPrompt | SyntheticPrompt) => Promise<void>)
+    | undefined;
+
+  const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
+    Effect.promise(() => duringAdmission?.(input) ?? Promise.resolve());
+
   const enqueue = (item: InboxItem) => {
     const held = inbox.find(({ id }) => id === item.id);
 
@@ -711,7 +719,7 @@ export const harness = async (
                 prompts.push(input);
 
                 return enqueue(item);
-              });
+              }).pipe(Effect.tap(() => admitting(input)));
         }),
       synthetic: (input: SyntheticPrompt) =>
         Effect.sync(() => {
@@ -737,7 +745,10 @@ export const harness = async (
           }
 
           return enqueue(item);
-        }).pipe(Effect.tap(() => Deferred.succeed(notified, input.text))),
+        }).pipe(
+          Effect.tap(() => admitting(input)),
+          Effect.tap(() => Deferred.succeed(notified, input.text))
+        ),
       wait: ({ sessionID }: { sessionID: string }) =>
         Effect.suspend(() => {
           finishOnWait.get(sessionID)?.();
@@ -1190,6 +1201,12 @@ export const harness = async (
         .find((message) => message.id === id)
         ?.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join("\n");
+    },
+    /** Runs `fn` inside each later admission, as a host that assembles a request before `prompt` returns would. */
+    duringAdmission: (
+      fn?: (input: SubmittedPrompt | SyntheticPrompt) => Promise<void>
+    ) => {
+      duringAdmission = fn;
     },
     execution,
     finish: async (

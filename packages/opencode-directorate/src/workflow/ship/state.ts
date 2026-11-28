@@ -226,6 +226,10 @@ export const toStored = (state: ShipState) => {
   return step === undefined ? rest : { ...rest, step };
 };
 
+/** The ship's input, while it is still queued. */
+export const queued = (state: ShipFields) =>
+  state.inbox?.deliveredAt === undefined ? state.inbox?.id : undefined;
+
 // ---------- within a state ----------
 /** The new seal `seal` joined the ship's chain: the review it was sealed for is the ship's. */
 export const attached = (state: ShipState, seal: SealId) =>

@@ -18,17 +18,11 @@ import {
 import type { Activity } from "../../platform/platform.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
 import type { ShipId } from "../review/ship-link.ts";
+import { isUserKind } from "./handoff.ts";
 import type { Plan, ShipState } from "./state.ts";
 
 /** How long a finished subagent's completion notice may stay undelivered before recovery stops waiting for it. */
 const NOTICE_GRACE_MS = 30_000;
-
-/** How long after a turn settles this plugin instance's own callbacks for it may still be on their way. */
-const CALLBACK_GRACE_MS = 10_000;
-
-/** Whether a turn the host recorded as settled at `settledAt` is too recent, at `now`, to make up for callbacks missed. */
-export const settling = (settledAt: number | undefined, now: number) =>
-  settledAt === undefined || now - settledAt < CALLBACK_GRACE_MS;
 
 /** The mark on every input Ship sends: its source, and the ship that sent it. */
 const ShipMarkSchema = Schema.Struct({
@@ -62,19 +56,6 @@ export const isSubagentWork = Schema.is(
 export const isUserTurn = Schema.is(
   Schema.Struct({ role: Schema.Literal("user") })
 );
-
-/** What an input that is not a completion notice is to Ship: the user's, or anything else. */
-const InputKindSchema = Schema.Literals(["user", "other"]);
-
-export const isUserKind = Schema.is(InputKindSchema.pick(["user"]));
-
-/** What an input is to Ship: the user's, a finished subagent's completion notice, or anything else. */
-export const InboxKindSchema = Schema.Union([
-  InputKindSchema,
-  Schema.Struct({ child: SessionIdSchema }),
-]);
-
-export type InboxKind = typeof InboxKindSchema.Type;
 
 /** A user input is the user's unless Ship sent it. */
 const userKind = (metadata: SessionMessage.Info["metadata"]) =>
