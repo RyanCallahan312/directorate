@@ -1,13 +1,15 @@
 // The live Ship actor over the fake OpenCode host: a render the host requests from inside an admission is answered by
 // the actor's parallel `context` region while `progress` is still submitting; a reload in the middle of an automatic
 // submission leaves both its intent and its outcome on disk and never resends the input; a ship is handed between two
-// activations through Claims, one writer at a time; and the actor's own watch reconciles a missed terminal callback on
-// the test clock. Every test runs on the harness's temporary state root and host storage. The Mailroom logs each dead
-// letter as a warning, which `verifyLogs` (registered by the harness) fails the test on: none of these has one.
+// activations through Claims, one writer at a time; the actor's own watch, and its restore, reconcile what the host
+// recorded unheard; the two regions never write over each other or bring a deleted ship back; a gap in the event
+// stream is never lost to a busy ship; and a cancelled command or a reload stops at the right point. Every test runs on
+// the harness's temporary state root and host storage, and none leaves a dead letter: each test checks the process's
+// Mailroom count, besides the warning the Mailroom logs for each one.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
@@ -16,6 +18,7 @@ import { TestClock } from "effect/testing";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { inspection } from "../src/platform/mailroom.ts";
 import { noProvenance } from "../src/workflow/ship/evidence.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import {
@@ -35,6 +38,21 @@ import type { Harness, SyntheticPrompt, SubmittedPrompt } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
 
 const LIAISON = "directorate_liaison";
+
+/** The process's dead letters before each test: every activation's Mailroom adds to one count. */
+let lettersBefore = 0;
+
+beforeEach(() => {
+  lettersBefore = inspection().deadLetters;
+});
+
+afterEach(() => {
+  assert.equal(
+    inspection().deadLetters - lettersBefore,
+    0,
+    "the Ship actors reported dead letters"
+  );
+});
 
 const FIXED_SOURCE = "export const a = 3\n";
 
