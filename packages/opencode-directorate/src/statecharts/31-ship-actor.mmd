@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: The Ship actor
-    %% See: One live actor per ship session runs three orthogonal regions in `live`. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, and any busy state whose effect dies goes to `aborting`. `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting; `watch` marks a running ship due for reconciliation.
-    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, queued renders, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit, and host access. `ship:<sessionID>` stays the only durable state.
-    %% Rule: A render only marks the plan rendered and, while a submission is in flight, changes nothing else; `progress` adopts a write only if its number is newer than the last one adopted.
+    %% See: One live actor per ship session runs three orthogonal regions in `live`. `progress` serves one job at a time: it reads the stored ship, gathers the host's evidence in named states, and adopts only what its effects wrote; every evidence state also rests (`restore`) when its effect hands back nothing, and any busy state whose effect dies goes to `aborting`. `restore` maps the stored ship back to its resting state. `context` answers a model request whenever it is asked, even while `progress` is submitting, and writes nothing but the plan's render: any other finding is a render job it leaves to `progress`. `watch` marks a running ship due for reconciliation; the Station's gap (`RECONCILE`) does too, in every state, and restore does for a running ship a prior boot drove (unless its admission was left uncertain).
+    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, queued renders, the render jobs left for `progress` (`rulings`), `due.reconcile`, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit (process-wide), and host access. `ship:<sessionID>` stays the only durable state.
+    %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship may hear is admitted at rest by the Mailroom or, for the gap, kept in `due.reconcile`.
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
-    %% Source: workflow/ship/actor.ts#L1-L6 workflow/ship/actor.ts#L128-L230 workflow/ship/actor.ts#L685-L746 workflow/ship/actor.ts#L748-L1771 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L240
-    %% Tests: ship-actor.test.ts#L145-L442 xstate-effect-lifecycle.test.ts#L244-L332
+    %% Source: workflow/ship/actor.ts#L1-L8 workflow/ship/actor.ts#L133-L248 workflow/ship/actor.ts#L298-L315 workflow/ship/actor.ts#L726-L838 workflow/ship/actor.ts#L841-L1909 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L247
+    %% Tests: ship-actor.test.ts#L165-L831 xstate-effect-lifecycle.test.ts#L244-L332
     state live {
         state progress {
             state resting {
@@ -33,8 +33,9 @@ stateDiagram-v2
             restore --> clear: paused, nothing queued
             restore --> pending: paused, its input may still be queued
             restore --> complete: finished
-            resting --> loading: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, MOVED, or RECONCILE / accepted
-            resting --> loading: watch due / internal reconcile job
+            resting --> loading: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, or MOVED / accepted
+            resting --> loading: a render job left in rulings, first / its render waits
+            resting --> loading: due.reconcile (watch, gap, or restore) / internal reconcile job
             resting --> dropping: DELETED
             loading --> inquiring: COMMAND while its input may be queued
             loading --> classifying: SETTLED, another delivered item of unknown kind
@@ -44,7 +45,7 @@ stateDiagram-v2
             loading --> deciding: start or resume
             loading --> refusing: status or refused command
             loading --> answering: nothing to do
-            loading --> committing: a write decided at once / MOVED, IDLE, a notice, pause
+            loading --> committing: a write decided at once / MOVED, IDLE, a notice, pause, a render's verdict on the plan the ship still runs
             loading --> attaching: SEALED eligible kickoff or exact-tip re-check
             loading --> dropping: stop or forget clears the ship
             loading --> aborting: an effect died
@@ -73,7 +74,7 @@ stateDiagram-v2
             blocking --> deciding: nothing holds it back / advance
             blocking --> committing: a subagent or the Liaison blocks it / pause
             blocking --> answering: still busy
-            deciding --> submitting: Submit
+            deciding --> submitting: Submit / answers render jobs it makes moot
             deciding --> committing: Write, or a stop limit / pause
             deciding --> answering: Conclude with nothing to write
             committing --> restore: adopt
@@ -89,20 +90,23 @@ stateDiagram-v2
             state "idle" as xIdle
             [*] --> xIdle
             xIdle --> checking: RENDER_PLAN, or a queued render
-            checking --> committingRender: render, pause, or hide the plan
+            checking --> committingRender: render the plan
             checking --> replanning: a prior boot's plan never rendered
+            checking --> xIdle: pause or hide the plan / render job for progress, which answers once written (dropped and answered at once while submitting)
             checking --> xIdle: nothing to render / answer none
-            replanning --> committingRender: still planned, or unplanned
+            replanning --> committingRender: still planned
+            replanning --> xIdle: no longer planned / render job for progress (dropped and answered at once while submitting)
             replanning --> xIdle: not a user turn / answer none
-            committingRender --> xIdle: write if it still applies, answer before the hook returns
+            committingRender --> xIdle: record the render onto the ship as stored if it still runs the plan, answer before the hook returns
         }
         --
         state watch {
             [*] --> armed
-            armed --> armed: after 30 s / due if owned and running
+            armed --> armed: after 30 s / due.reconcile if owned and running
         }
     }
     [*] --> live
+    live --> live: RECONCILE, the Station's gap, in any state / due.reconcile, coalesced
     live --> gone: GONE, raised by dropping
     live --> yielded: YIELD, handed over
     gone --> [*]

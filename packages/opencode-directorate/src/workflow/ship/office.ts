@@ -58,7 +58,12 @@ export const registerShip = Effect.fn("Ship.register")(
     const { location } = storage;
     const run = { boot: desk.boot, location, pid: desk.pid };
 
-    /** This activation's live Ship actors, by session: a render reaches one without queueing behind its job. */
+    /**
+     * This activation's live Ship actors, by session: a render reaches one without queueing behind its job, which the
+     * Mailroom's Office (its `ask` and `tell` take the key's FIFO permit) cannot offer. Each entry lives in its actor's
+     * Pump Scope and goes when that Scope closes (the actor stopped, yielded, or ended), so after a handover this map
+     * never serves the stopped actor: the next render hydrates a fresh one, claiming the ship back.
+     */
     const live = new Map<SessionId, EffectActor<typeof shipMachine>>();
 
     let renders = 0;
@@ -338,13 +343,7 @@ export const registerShip = Effect.fn("Ship.register")(
         ids,
         (sessionID) =>
           office
-            .tell(sessionID, {
-              failed: undefined,
-              requestId: RequestIdSchema.make(
-                `${mailroom.epoch}:gap:${sessionID}`
-              ),
-              type: "RECONCILE" as const,
-            })
+            .tell(sessionID, { type: "RECONCILE" as const })
             .pipe(recover(`could not reconcile ship in ${sessionID}`)),
         { discard: true }
       );

@@ -571,6 +571,11 @@ export const harness = async (
   /** Runs before each read of a session's record, and holds the read until it resolves. */
   let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
 
+  /** Runs before each plugin-storage write, and holds the write until it resolves. */
+  let beforeSet:
+    | ((key: string, value: Schema.Json) => Promise<void>)
+    | undefined;
+
   const enqueue = (item: InboxItem) => {
     const held = inbox.find(({ id }) => id === item.id);
 
@@ -899,9 +904,19 @@ export const harness = async (
           ),
         })),
       set: (key: string, value: Schema.Json) =>
-        Effect.sync(() => {
-          storage.set(key, structuredClone(value));
-        }),
+        Effect.suspend(() => {
+          const hold = beforeSet;
+
+          return hold === undefined
+            ? Effect.void
+            : Effect.promise(() => hold(key, value));
+        }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              storage.set(key, structuredClone(value));
+            })
+          )
+        ),
     },
     tool: {
       hook: (
@@ -1260,6 +1275,10 @@ export const harness = async (
     /** Holds each read of a session's record until `fn` resolves; none restores immediate reads. */
     beforeGet: (fn?: (sessionID: string) => Promise<void>) => {
       beforeGet = fn;
+    },
+    /** Holds each plugin-storage write until `fn` resolves; none restores immediate writes. */
+    beforeSet: (fn?: (key: string, value: Schema.Json) => Promise<void>) => {
+      beforeSet = fn;
     },
     /** What this activation was built from, so `reload` can build its successor the same way. */
     built: { commandsLayer, deny, dir, existing, ids: tag, run },

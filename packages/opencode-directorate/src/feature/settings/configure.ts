@@ -5,7 +5,7 @@
 import { Effect, Match, Predicate, Schema } from "effect";
 
 import { ignore } from "../../platform/error.ts";
-import { actor, Host, optional, str } from "../../platform/platform.ts";
+import { actor, Gate, Host, optional, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { Sessions } from "../../seal/seal.ts";
 import {
@@ -47,6 +47,11 @@ const failureOf = Match.type<
   ),
   Match.exhaustive
 );
+
+type SettingsFailure = typeof SettingsFailureSchema.Type;
+
+/** A server on standby, or an activation closing, cannot read or write settings now; the message says why. */
+const STANDBY = SettingsFailureSchema.make("unavailable");
 
 const show = (label: string, file: string, s: Settings) =>
   `${label} (${file}): ${isUnset(s) ? "not set" : `\n\`\`\`json\n${JSON.stringify(s, null, 2)}\n\`\`\``}`;
@@ -243,43 +248,60 @@ export const configureTool = (
 
 /**
  * The RPC behind /directorate-configure, for this plugin instance's location; registered for the plugin's lifetime.
- * Reviews do not depend on it, so a failed registration only costs the UI command.
+ * Reviews do not depend on it, so a failed registration only costs the UI command. Like every tool and command, both
+ * methods pass the activation's Gate first: a server on standby (or an activation closing) refuses them, naming the
+ * server that holds the lease, so it neither writes the shared settings nor opens a dialog it could not save.
  */
 export const configureRpc = Effect.fn("Directorate.configureRpc")(
   function* configureRpc() {
     const host = yield* Host;
+    const gate = yield* Gate;
     const services = yield* Effect.context<Host | SettingsStore>();
     const { directory } = host.location;
+
+    /** Runs a method once the Gate admits it; its refusal becomes the dialog's rejection, naming the lease's holder. */
+    const admitted = <A, E extends Error, F>(
+      method: Effect.Effect<A, E>,
+      reject: (error: Error, reason: SettingsFailure) => F,
+      reasonOf: (error: E) => SettingsFailure
+    ) =>
+      gate.admit().pipe(
+        Effect.mapError((e) => reject(e, STANDBY)),
+        Effect.andThen(
+          method.pipe(Effect.mapError((e) => reject(e, reasonOf(e))))
+        )
+      );
+
     yield* host.rpc
       .register(DirectorateRpc, {
         settings: (_, c) =>
-          Effect.gen(function* settings() {
-            const now = yield* load(directory);
+          admitted(
+            Effect.gen(function* settings() {
+              const now = yield* load(directory);
 
-            return {
-              effective: describe(now.effective) ?? "Directorate defaults",
-              files: now.files,
-              global: now.global,
-              models: yield* models(directory),
-              project: now.project,
-            };
-          }).pipe(
-            Effect.provideContext(services),
-            Effect.mapError((e) =>
-              c.error("rejected", e.message, { reason: failureOf(e) })
-            )
+              return {
+                effective: describe(now.effective) ?? "Directorate defaults",
+                files: now.files,
+                global: now.global,
+                models: yield* models(directory),
+                project: now.project,
+              };
+            }).pipe(Effect.provideContext(services)),
+            (e, reason) => c.error("rejected", e.message, { reason }),
+            failureOf
           ),
         write: ({ previous, scope, settings }, c) =>
-          save(scope, directory, settings, previous).pipe(
-            Effect.map(({ effective, path, removed }) => ({
-              effective,
-              path,
-              removed,
-            })),
-            Effect.provideContext(services),
-            Effect.mapError((e) =>
-              c.error("rejected", e.message, { reason: failureOf(e) })
-            )
+          admitted(
+            save(scope, directory, settings, previous).pipe(
+              Effect.map(({ effective, path, removed }) => ({
+                effective,
+                path,
+                removed,
+              })),
+              Effect.provideContext(services)
+            ),
+            (e, reason) => c.error("rejected", e.message, { reason }),
+            failureOf
           ),
       })
       .pipe(

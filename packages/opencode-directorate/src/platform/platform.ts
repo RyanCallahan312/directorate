@@ -72,7 +72,7 @@ export {
 
 export type { Activity } from "./host-record.ts";
 
-export { keyedLock } from "./keyed-lock.ts";
+export { keyedLock, processLock } from "./keyed-lock.ts";
 
 export {
   AskTimedOut,
