@@ -304,6 +304,13 @@ const settleWith = (context: Context, write: ShipState | undefined) =>
 const rested = (context: Context, write: Option.Option<Committed>) =>
   restored(adopt(context, Option.getOrUndefined(write)));
 
+/** Whether the caller of the job in hand cancelled it: a job still stops safely before it writes its intent. */
+const callerCancelled = (context: Context) => {
+  const { requestId } = jobOf(context);
+
+  return requestId !== undefined && context.cancelled === requestId;
+};
+
 /** A command whose inquiry into its queued input is still running: its commits do not answer it. */
 const inquiring = (context: Context) => {
   const job = jobOf(context);
@@ -1392,18 +1399,21 @@ export const shipMachine = setupEffect({
                         ? commit(context, paused(input.base, message))
                         : finished(context),
                     None: () => restored(context),
+                    // Its caller cancelled: the latch stops it here, before an intent is written or anything is sent.
                     Submit: (decision) =>
-                      ({
-                        context: { ...context, sending: true },
-                        input: {
-                          id: decision.id,
-                          intent: decision.intent,
-                          manual: decision.manual,
-                          submitted: decision.submitted,
-                          text: decision.text,
-                        },
-                        target: "submitting",
-                      }) as const,
+                      callerCancelled(context)
+                        ? finished(context)
+                        : ({
+                            context: { ...context, sending: true },
+                            input: {
+                              id: decision.id,
+                              intent: decision.intent,
+                              manual: decision.manual,
+                              submitted: decision.submitted,
+                              text: decision.text,
+                            },
+                            target: "submitting",
+                          } as const),
                     Write: ({ ship, status }) => commit(context, ship, status),
                   });
                 },
