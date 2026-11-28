@@ -17,8 +17,10 @@ import {
 } from "./feature/settings/settings.ts";
 import {
   adapter,
+  Claims,
   Git,
   Host,
+  Mailroom,
   nodeLayer,
   ToolCatalog,
   Worktree,
@@ -87,12 +89,16 @@ const register = Effect.fn("Directorate.register")(function* register() {
   yield* registerAccess();
 });
 
-/** Directorate review services on the Node platform: the one layer the plugin entry and the tests build. */
+/**
+ * Directorate review services on the Node platform: the one layer the plugin entry and the tests build. Each build is
+ * one activation: its Mailroom fronts the activation's actors, over the Claims table the whole process shares.
+ */
 export const platformLayer = Layer.mergeAll(
   Records.layer,
   Worktree.layer,
   SettingsStore.layer,
-  ToolCatalog.layer
+  ToolCatalog.layer,
+  Mailroom.layer.pipe(Layer.provideMerge(Claims.layer))
 ).pipe(
   Layer.provideMerge(Layer.merge(Git.layer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)
