@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Each covered root holds `server.lease`, a holder record placed whole by hard-linking a fully written temporary file; its mtime is the heartbeat. The process keeps one holding per root on `globalThis`, counted per activation. A custom `DIRECTORATE_STATE_DIR` takes the default root's lease too, default root first.
     %% Rule: At most one live server holds a root. A holder that is provably dead on this host is reclaimed at once, any other after 90 s without a heartbeat, and a holder that finds its lease taken stops every writer.
     %% Question: A holder stopped for more than 90 s (SIGSTOP, a sleeping laptop) loses the lease to a successor and stops its writers at its next heartbeat. Can a commit it had in flight land after the successor started?
-    %% Source: records/lease.ts#L1-L54 records/lease.ts#L258-L466 platform/station.ts#L226-L276 platform/station.ts#L453-L481 platform/mailroom.ts#L803-L862
-    %% Tests: records-lease.test.ts#L173-L435 station.test.ts#L142-L271 chaos.test.ts#L170-L228
+    %% Source: records/lease.ts#L1-L54 records/lease.ts#L258-L466 platform/station.ts#L329-L401 platform/station.ts#L643-L691 platform/mailroom.ts#L1955-L2052
+    %% Tests: records-lease.test.ts#L173-L435 station.test.ts#L142-L271 chaos.test.ts#L172-L230 chaos.test.ts#L320-L403
     state "Next root: default first" as Root
     state "Place server.lease" as Place
     state "Judge the incumbent" as Judge
@@ -18,7 +18,7 @@ stateDiagram-v2
     Judge --> Place: orphaned (undecodable, 90 s stale, this pid, or a dead pid here) / move aside, three placements at most
     Judge --> Refused: live holder in another process or on another host / HeldElsewhere, keep neither root
     Held --> Held: heartbeat reads our token / touch mtime
-    Held --> Lost: heartbeat finds the lease taken or removed / Station deposes
+    Held --> Lost: heartbeat finds the lease taken or removed / Station deposes: the activation stands down, and its lease scope closes once the last writer stopped
     Held --> Released: last activation's writers have all stopped (its Mailroom's afterDrain closes) / remove our lease if still ours
     Refused --> [*]: Station stands by and asks again in 15 s
     Lost --> [*]

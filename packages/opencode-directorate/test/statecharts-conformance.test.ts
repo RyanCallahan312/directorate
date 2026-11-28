@@ -1,6 +1,7 @@
-// The atlas and the live machines cannot drift apart silently: each of the four live actors' state trees, walked with
-// xstate/graph, names exactly the states the chart that draws it whole names. The chart parser is tested on a small
-// input first, so a pass on the atlas means something. Layout, labels, and transitions are not compared.
+// The atlas and the live machines cannot drift apart silently: each live machine's state tree (the four actors, the
+// Mailroom's Pump, and its activation), walked with xstate/graph, names exactly the states the chart that draws it whole
+// names. The chart parser is tested on a small input first, so a pass on the atlas means something. Layout, labels, and
+// transitions are not compared.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -10,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { toDirectedGraph } from "xstate/graph";
 import type { DirectedGraphNode } from "xstate/graph";
 
+import { activationMachine, pumpMachine } from "../src/platform/mailroom.ts";
 import { stationMachine } from "../src/platform/station.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
 import { bindingMachine } from "../src/workflow/review/binding.ts";
@@ -138,13 +140,13 @@ test("the chart parser names nested, aliased, and dotted states", () => {
   );
 });
 
-test("the atlas README draws exactly these four machines whole", () => {
+test("the atlas README draws exactly these six machines whole", () => {
   const whole = readChart("README.md")
     .split("\n")
     .filter((row) => row.endsWith("| live machine, whole |"))
     .map((row) => row.slice(2, 4));
 
-  assert.deepEqual(whole, ["06", "28", "30", "31"]);
+  assert.deepEqual(whole, ["06", "28", "30", "31", "33", "34"]);
 });
 
 for (const [name, machine, chart] of [
@@ -152,6 +154,8 @@ for (const [name, machine, chart] of [
   ["Binding", toDirectedGraph(bindingMachine), "06-review-custody.mmd"],
   ["Review", toDirectedGraph(reviewMachine), "30-review-actor.mmd"],
   ["Ship", toDirectedGraph(shipMachine), "31-ship-actor.mmd"],
+  ["Pump", toDirectedGraph(pumpMachine), "33-pump.mmd"],
+  ["activation", toDirectedGraph(activationMachine), "34-activation.mmd"],
 ] as const) {
   test(`chart ${chart} names every state of the ${name} machine, and no other`, () => {
     assert.deepEqual(

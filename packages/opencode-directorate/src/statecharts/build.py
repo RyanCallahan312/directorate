@@ -52,7 +52,7 @@ BANDS = [
         "machines",
         "Live machines",
         "u3",
-        "The Review and Ship actors whole, and the Mailroom's ask: how a command reaches the one live writer of its aggregate, and how a writer is handed over.",
+        "The Review and Ship actors whole, the Mailroom's ask, the Pump, and the activation: how a command reaches the one live writer of its aggregate, how a writer is handed over, and when an activation takes commands.",
     ),
 ]
 

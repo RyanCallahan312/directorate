@@ -1,40 +1,39 @@
 stateDiagram-v2
     %% Title: The Mailroom's ask and claim handover
-    %% See: A command reaches a live writer only through its key's Pump. `sendAndAwait` acknowledges a transition, not the work, so the answer travels on a typed reply Channel; a key held by another activation is handed over through its `yield` thunk and rehydrated from disk.
-    %% Owns: The Mailroom keeps each Pump's actor, Scope, claim, and FIFO permit, and each Channel's table of reply Deferreds by request id, outside the machine's context. Claims keeps the holder, epoch, and yield thunk per key on `globalThis`.
-    %% Rule: One command at a time per key, answered exactly once from the effect that did the work. A caller that stops waiting sends `cancel` and gets no answer; a commit in flight still finishes before the key's next command. Only a holder releases its claim, after its actor has stopped: a handover is the holder's step-down, shared by its askers and never ended by one that stops waiting, and a closing activation's writer keeps its claim past the 30-second cap until it stops.
+    %% See: A command reaches a live writer only through its key's Pump (chart 33). `sendAndAwait` acknowledges a transition, not the work, so the answer travels on a typed reply Channel; a key held by another activation is handed over through its `yield` thunk and rehydrated from disk. This chart follows one `ask` from its caller's side.
+    %% Owns: The caller keeps its request id and its reply Deferred in the Channel's table; the Pump's desk keeps the command's event and the caller's outcome Deferred, by the request id its context queues. Claims keeps the holder, epoch, and yield thunk per key on `globalThis`.
+    %% Rule: One command at a time per key, answered exactly once from the effect that did the work. The caller's deadline counts from the ask (120 s for tools, 10 s on a hook's channel; the Review's door asks from hooks use the tool channel today), and an ask fails at it: `AskTimedOut` says the command may still complete and how to find out. After the answer the caller waits for the actor to be idle again within what is left of its deadline; the Pump waits regardless before the key's next command. Only a holder releases its claim, after its actor has stopped: a handover is the holder's step-down, shared by its askers and never ended by one that stops waiting (each waits 30 s at most), and a closing activation's writer keeps its claim past the 30-second cap until it stops.
     %% Question: `NotAdmitted` after three busy offers fails the caller; is three enough while a long capture or refresh holds the actor?
-    %% Source: platform/mailroom.ts#L1-L20 platform/mailroom.ts#L281-L571 platform/mailroom.ts#L573-L800 platform/mailroom.ts#L803-L846 platform/claims.ts#L10-L16 platform/claims.ts#L171-L271
-    %% Tests: mailroom.test.ts#L320-L739 claims.test.ts#L45-L300 review-actor-handover.test.ts#L38-L67 chaos.test.ts#L230-L318
-    state "Find the key's Pump" as Pump
-    state "Claim the key" as Claim
+    %% Source: platform/mailroom.ts#L1-L40 platform/mailroom.ts#L205-L247 platform/mailroom.ts#L1225-L1954 platform/claims.ts#L10-L16 platform/claims.ts#L203-L332
+    %% Tests: mailroom.test.ts#L349-L945 claims.test.ts#L45-L332 review-actor-handover.test.ts#L38-L67 chaos.test.ts#L231-L319
+    state "Find the key's Pump, or start one" as Pump
+    state "The Pump claims the key" as Claim
     state "Ask the holder to step down" as Yield
-    state "Hydrate: createEffectActor in a child Scope" as Hydrate
-    state "Take the FIFO permit" as Queue
+    state "The Pump hydrates the actor" as Hydrate
+    state "Queue on the Pump's FIFO" as Queue
     state "Adopt an out-of-band change" as Fresh
     state "Offer the command" as Admit
     state "Await the answer" as Await
     state "Wait for the actor to be idle" as Idle
     [*] --> Pump: ask(channel, key, event)
-    Pump --> Queue: a live Pump
-    Pump --> Claim: no live Pump
+    Pump --> Queue: a Pump that takes entries
+    Pump --> Claim: none, or one stopping (waited for first)
     Claim --> Hydrate: granted
     Claim --> Yield: held by another activation
-    Claim --> Closed: this epoch is fenced / MailroomClosed
-    Yield --> Claim: holder's step-down ended: its hydration, its command in flight, its actor stopped, its claim released
-    Yield --> Yield: asker cancelled / stops waiting; the holder's step-down runs on, shared with the next asker
+    Claim --> Closed: this epoch is fenced or standing down / MailroomClosed
+    Yield --> Claim: holder's step-down ended (its queue ahead, its actor told and stopped, its claim released), or 30 s passed
     Yield --> Contested: still held after three tries / ClaimContested
-    Hydrate --> Queue: claim still this holder's / register the Pump
-    Hydrate --> Closed: fenced or standing down meanwhile / close the Scope, give the claim back
-    Hydrate --> Contested: claim no longer this holder's / close the Scope, give the claim back
-    Queue --> Fresh
+    Hydrate --> Queue: claim still this holder's, the activation open
+    Hydrate --> Closed: fenced or standing down meanwhile / its Scope closes, the claim goes back
+    Hydrate --> Contested: claim no longer this holder's / its Scope closes, the claim goes back
+    Queue --> Fresh: the entries ahead served
+    Queue --> Pump: the Pump stopped first (a handover or close ahead) / a fresh Pump, three times at most
     Fresh --> Admit: version unchanged, or STORE_CHANGED adopted
     Admit --> Await: snapshot's accepted is this requestId
     Admit --> Admit: actor busy / wait until idle, three offers at most
     Admit --> NotAdmitted: ignored while idle, or busy each time
-    Admit --> Pump: actor stopped before admitting / evict and rehydrate once
+    Admit --> Pump: actor stopped before admitting / rehydrate once
     Await --> Idle: answer on the Channel
     Await --> Stopped: actor stopped without answering / WriterStopped
-    Await --> Idle: caller interrupted / send cancel, no answer
-    Await --> TimedOut: channel deadline, 120 s for tools, 10 s for hooks / AskTimedOut
-    Idle --> [*]: release the permit
+    Await --> TimedOut: the channel's deadline / the Pump sends cancel; AskTimedOut, which may still complete
+    Idle --> [*]: actor idle, or what was left of the deadline passed

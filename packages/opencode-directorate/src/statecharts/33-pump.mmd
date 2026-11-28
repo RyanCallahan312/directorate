@@ -1,0 +1,42 @@
+stateDiagram-v2
+    %% Title: The Pump: one aggregate key's live writer, claimed, served, and handed over
+    %% See: The Mailroom's Office keeps one Pump per aggregate key (a review, a ship, a session binding), itself a machine hosted by `createEffectActor`. It claims the key in the process-wide Claims table, hydrates the aggregate's actor in a Scope of its own, serves the key's commands one at a time, and stops it: on a handover, an eviction, a drain, a stand-down, or the actor's own end.
+    %% Owns: The Pump's context is Schema data: the claim key, its holder token, the claim attempts, the FIFO of what waits (a command, a told event, or an observer by request id; a handover; a close), the command in hand (offers made, whether its caller gave up), whether its actor ended, and whether stopping tells the actor first. Its desk holds what is not data: the aggregate's actor and that actor's Scope, each queued entry's event and its caller's Deferred, and why it failed. Both die with the Pump's Scope.
+    %% Rule: A claim is released only in `stopping`, after the aggregate actor's Scope has closed (joining any commit), on the holder's timeline whoever waits for it. A handover or a close asked before the Pump is live waits in the queue behind what came first and is served once it is; every event is handled in every state. A caller that gives up takes its entry out of the queue (a Pump still claiming for nobody stops), or marks the one in hand: an admitted command hears its family's cancel, and its commit still finishes before the next command. A caller gets its answer as soon as it is given; waiting for the actor to be idle again before the next command is the Pump's.
+    %% Question: An actor told it is being stopped gets 10 s to finish what it queued before its Scope closes; is that enough for a Binding's marker clears against a slow host?
+    %% Source: platform/mailroom.ts#L248-L1062 platform/mailroom.ts#L1225-L1954 platform/claims.ts#L10-L16 platform/claims.ts#L203-L332
+    %% Tests: mailroom.test.ts#L349-L945 claims.test.ts#L45-L332 review-actor-handover.test.ts#L38-L67 chaos.test.ts#L231-L319
+    state claiming {
+        state "waiting" as cWaiting
+        [*] --> asking
+        asking --> cWaiting: held by another holder / ask it to step down
+        cWaiting --> asking: it stepped down, or 30 s passed / try again, three tries at most
+    }
+    state live {
+        state "idle" as lIdle
+        [*] --> lIdle
+        lIdle --> serving: a command or told event heads the queue / an observer at the head is told the actor runs
+        state serving {
+            state "waiting" as sWaiting
+            [*] --> fresh
+            fresh --> offering: the stored record unchanged, or adopted
+            offering --> answering: the actor admitted it
+            offering --> sWaiting: the actor was busy / three offers at most
+            sWaiting --> offering: the actor is idle
+            answering --> settling: answer on the Channel / the caller has it
+            answering --> settling: the caller gave up / the actor hears its cancel, the caller no answer
+        }
+        serving --> lIdle: answered and the actor idle again (30 s at most), refused, told, or given up
+    }
+    [*] --> claiming
+    asking --> hydrating: granted
+    asking --> stopping: fenced, standing down, or contested three times / its queue fails
+    claiming --> stopping: a close, or its last caller gave up
+    hydrating --> live: the actor runs, the activation takes commands, and the claim is still its own / observers waiting are told
+    hydrating --> stopping: the hydrate failed, the activation refuses, or the claim moved / its queue fails
+    lIdle --> yielding: a handover or a close heads the queue / what waits behind it moves to a fresh Pump
+    lIdle --> stopping: the actor ended
+    serving --> stopping: the actor stopped before admitting the command (it is hydrated again, once) or before answering (WriterStopped)
+    yielding --> stopping: the actor heard yielding() and ended, or 10 s passed
+    stopping --> stopped: the actor's Scope closed, then the claim released / whatever still waits moves to a fresh Pump
+    stopped --> [*]

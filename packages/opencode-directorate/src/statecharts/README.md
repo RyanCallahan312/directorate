@@ -1,6 +1,6 @@
 # Directorate statecharts
 
-Open [the standalone walkthrough](./index.html) in a browser. All 32 charts are visible offline without JavaScript. With JavaScript enabled, use the keyboard-accessible zoom controls to switch to actual size and pan wide diagrams. Each chart links to its `.mmd` source and cites source and test files in the checkout. These are source estimates, not formal model-check results.
+Open [the standalone walkthrough](./index.html) in a browser. All 34 charts are visible offline without JavaScript. With JavaScript enabled, use the keyboard-accessible zoom controls to switch to actual size and pan wide diagrams. Each chart links to its `.mmd` source and cites source and test files in the checkout. These are source estimates, not formal model-check results.
 
 Each ranked `.mmd` file is the source of truth for its diagram and notes. To regenerate the HTML from this directory, with the installed Stately and Explain Domain skills:
 
@@ -14,7 +14,7 @@ The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` 
 
 ## Charts and the live machines
 
-The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)). Four charts draw one actor whole; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). `test/statecharts-conformance.test.ts` walks each of the four machines with `xstate/graph` and fails unless its whole chart names exactly its states, so a whole chart draws every state, grouping none. The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
+The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)), fronted by the Mailroom's own two small machines: a Pump per aggregate key, and the activation. Six charts draw one machine whole; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). `test/statecharts-conformance.test.ts` walks each of the six machines with `xstate/graph` and fails unless its whole chart names exactly its states, so a whole chart draws every state, grouping none. The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
 
 | Chart | Draws | Kind |
 | --- | --- | --- |
@@ -49,6 +49,8 @@ The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](..
 | 29 Unified-patch scanner | `seal/diff.ts` | call-local parser |
 | 30 The Review actor | the Review actor | live machine, whole |
 | 31 The Ship actor | the Ship actor | live machine, whole |
-| 32 The Mailroom's ask and claim handover | `Mailroom` Pumps and `Claims` | plain Effect |
+| 32 The Mailroom's ask and claim handover | one `ask` through a Pump, and `Claims` | live machine, one path |
+| 33 The Pump: one aggregate key's live writer, claimed, served, and handed over | the Pump machine | live machine, whole |
+| 34 The activation: whether it takes commands | the activation machine | live machine, whole |
 
-The bands in `build.py` group the ranks: core handoffs (01–04), review lifecycle (05–08), records and Ship (09–14), settings and evidence (15–24), resources and local state (25–29), and live machines (30–32). A new chart takes the next rank, in the band it belongs to if that band ends the list, or in a new band otherwise; keep ranks contiguous, because the build checks each file's rank against its position.
+The bands in `build.py` group the ranks: core handoffs (01–04), review lifecycle (05–08), records and Ship (09–14), settings and evidence (15–24), resources and local state (25–29), and live machines (30–34). A new chart takes the next rank, in the band it belongs to if that band ends the list, or in a new band otherwise; keep ranks contiguous, because the build checks each file's rank against its position.
