@@ -3,10 +3,12 @@
 import {
   Context,
   Effect,
+  Equal,
   Exit,
   FileSystem,
   Function,
   Layer,
+  Option,
   Path,
   Schema,
 } from "effect";
@@ -14,6 +16,7 @@ import {
 import { Ledger, LedgerJson } from "../feature/ledger/entry.ts";
 import { orWarn, recover } from "../platform/error.ts";
 import { IO_CONCURRENCY, isDirectory } from "../platform/platform.ts";
+import type { Revision } from "../seal/door.ts";
 import { SealJson } from "../seal/record.ts";
 import type { Seal } from "../seal/record.ts";
 import { asSealId, isSealId } from "../seal/seal-id.ts";
@@ -84,6 +87,34 @@ const encodeLedger = (l: Ledger) =>
   Schema.encodeEffect(LedgerJson)(l).pipe(Effect.orDie);
 
 export const emptyLedger = Ledger.make({ entries: [], notes: [] });
+
+/** One record file as stat sees it, without reading it: inode, modification time, and size (null where unreported). */
+class FileStamp extends Schema.Class<
+  FileStamp,
+  { readonly brand: unique symbol }
+>("directorate/FileStamp")({
+  ino: Schema.NullOr(Schema.String),
+  mtime: Schema.NullOr(Schema.Finite),
+  size: Schema.Finite,
+}) {}
+
+/**
+ * A review's store version: the stamps of seal.json, commit.json and ledger.json (null for a missing file). Every
+ * committed write replaces one of them through a renamed temporary file, so any change to the review's committed
+ * content changes the version; comparing two versions is how a live writer notices an edit made outside it.
+ */
+export class StoreVersion extends Schema.Class<
+  StoreVersion,
+  { readonly brand: unique symbol }
+>("directorate/StoreVersion")({
+  commit: Schema.NullOr(FileStamp),
+  ledger: Schema.NullOr(FileStamp),
+  seal: Schema.NullOr(FileStamp),
+}) {}
+
+/** Whether two store versions name the same committed state of a review. */
+export const sameVersion = (a: StoreVersion, b: StoreVersion) =>
+  Equal.equals(a, b);
 
 /** How a file is replaced: its temporary sibling's name prefix, and the mode the text is written with. */
 const ReplaceSchema = Schema.Struct({
@@ -358,6 +389,66 @@ const make = Effect.gen(function* make() {
     );
   });
 
+  /** One record file's stamp, or null when it is missing. */
+  const stamp = (path: string) =>
+    fs.stat(path).pipe(
+      Effect.map(
+        (info) =>
+          new FileStamp({
+            ino: info.ino.pipe(
+              Option.map(String),
+              Option.getOrElse(() => null)
+            ),
+            mtime: info.mtime.pipe(
+              Option.map((at) => at.getTime()),
+              Option.getOrElse(() => null)
+            ),
+            size: Number(info.size),
+          })
+      ),
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        Effect.succeed(null)
+      )
+    );
+
+  /**
+   * The review's store version: three stats, no read. A stat that fails other than for a missing file fails the
+   * version, so a caller never mistakes an unreadable review for an unchanged one.
+   */
+  const version = Effect.fn("Records.version")(function* version(id: SealId) {
+    const [seal, commit, ledger] = yield* Effect.all(
+      [
+        stamp(file(id, "seal.json")),
+        stamp(file(id, "commit.json")),
+        stamp(file(id, "ledger.json")),
+      ],
+      { concurrency: 3 }
+    );
+
+    return new StoreVersion({ commit, ledger, seal });
+  });
+
+  /** Reads of one review that raced a write are retried this many times before the last read is taken as it is. */
+  const OPEN_ATTEMPTS = 3;
+
+  /**
+   * One consistent read of a review: its seal, its ledger (read eagerly; a missing ledger is an empty dossier, as the
+   * door reads it), and the store version both came from. An unsettled pair is taken from commit.json, as every read
+   * takes it. The version is taken before and after the read, and the read is retried when a write landed between them.
+   */
+  const open = Effect.fn("Records.open")(function* open(id: SealId) {
+    for (let attempt = 1; ; attempt += 1) {
+      const before = yield* version(id);
+      const seal = yield* load(id);
+      const ledger = yield* loadLedger(id);
+      const after = yield* version(id);
+
+      if (sameVersion(before, after) || attempt >= OPEN_ATTEMPTS) {
+        return { ledger, seal, version: after };
+      }
+    }
+  });
+
   const saveLedger = (id: SealId, l: Ledger) =>
     encodeLedger(l).pipe(
       Effect.flatMap((text) =>
@@ -443,6 +534,29 @@ const make = Effect.gen(function* make() {
         )
       );
 
+  /**
+   * The ledger and the seal, committed together: commit.json holds the pair until both files are replaced, so a stop
+   * between the two leaves reads on the new pair, never a mixture. Once commit.json is written the pair is saved, so a
+   * failed replacement is only logged: the next lock holder (or single-file write) finishes it.
+   */
+  const saveBoth = Effect.fn("Records.saveBoth")(function* saveBoth(
+    s: Seal,
+    l: Ledger
+  ) {
+    const pair = {
+      ledger: yield* encodeLedger(l),
+      seal: yield* encodeSeal(s),
+    };
+
+    yield* writeText(
+      file(s.id, "commit.json"),
+      yield* encodePending(pair).pipe(Effect.orDie)
+    );
+    yield* apply(s.id, pair).pipe(
+      recover(`finishing the pair commit of ${s.id}`)
+    );
+  }, Effect.uninterruptible);
+
   /** The report and its reported seal, written together, once any unfinished pair commit is finished. */
   const publish = (s: Seal, md: string) =>
     settle(s.id).pipe(
@@ -450,6 +564,29 @@ const make = Effect.gen(function* make() {
       Effect.andThen(save(s)),
       Effect.uninterruptible
     );
+
+  /**
+   * Writes what a revision changed as one operation, the rule the door saves by: a report with its reported seal is
+   * published; a seal and ledger are committed as a pair; either alone is saved alone; nothing is no write. Returns the
+   * store version after the write. It takes no lock: the review's one live writer serializes its commits. Uninterruptible,
+   * so a stopping writer finishes the write it started and adopts only what was committed.
+   */
+  const commit = Effect.fn("Records.commit")(function* commit(
+    id: SealId,
+    revision: Revision<unknown>
+  ) {
+    if (revision.report !== undefined) {
+      yield* publish(revision.seal, revision.report);
+    } else if (revision.seal && revision.ledger) {
+      yield* saveBoth(revision.seal, revision.ledger);
+    } else if (revision.ledger) {
+      yield* saveLedger(id, revision.ledger);
+    } else if (revision.seal) {
+      yield* save(revision.seal);
+    }
+
+    return yield* version(id);
+  }, Effect.uninterruptible);
 
   // A generation's captured files: the diff text, and a snapshot of the worktree files it shows.
   const readDiff = (s: Seal) => fs.readFileString(diffFile(s));
@@ -506,6 +643,7 @@ const make = Effect.gen(function* make() {
     fs.remove(paths.join(snapDir(s), path), { force: true });
 
   return {
+    commit,
     create,
     diffFile,
     dropSnapshot,
@@ -516,6 +654,7 @@ const make = Effect.gen(function* make() {
     load,
     loadLedger,
     modifiedAt,
+    open,
     publish,
     readDiff,
     readReport,
@@ -523,29 +662,9 @@ const make = Effect.gen(function* make() {
     resetSnapshot,
     root,
     save,
-    /**
-     * The ledger and the seal, committed together: commit.json holds the pair until both files are replaced, so a stop
-     * between the two leaves reads on the new pair, never a mixture. Once commit.json is written the pair is saved, so a
-     * failed replacement is only logged: the next lock holder finishes it.
-     */
-    saveBoth: Effect.fn("Records.saveBoth")(function* saveBoth(
-      s: Seal,
-      l: Ledger
-    ) {
-      const pair = {
-        ledger: yield* encodeLedger(l),
-        seal: yield* encodeSeal(s),
-      };
-
-      yield* writeText(
-        file(s.id, "commit.json"),
-        yield* encodePending(pair).pipe(Effect.orDie)
-      );
-      yield* apply(s.id, pair).pipe(
-        recover(`finishing the pair commit of ${s.id}`)
-      );
-    }, Effect.uninterruptible),
+    saveBoth,
     saveLedger,
+    version,
     withLock,
     withShipLock,
     writeDiff,
