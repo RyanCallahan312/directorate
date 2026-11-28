@@ -1,27 +1,35 @@
 stateDiagram-v2
-    %% Title: Watchdog wake and deadline filing
-    %% See: Before deadline plus grace, the watchdog can wake a stalled Liaison. At or after the cutoff, it tries to file, not wake.
-    %% Owns: The watchdog keeps sweep caches and `loadedAt` in memory. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
-    %% Rule: Reuse an unacknowledged wake ID and recheck the current deadline under lock before auto-filing.
-    %% Question: Once a wake is acknowledged, should its absence from visible context keep suppressing another wake even if the item was cancelled or compacted away?
-    %% Source: workflow/review/watchdog.ts#L103-L294 workflow/review/custody.ts#L115-L129 feature/report/filing.ts#L144-L188
-    %% Tests: plugin.test.ts#L7070-L7266 plugin.test.ts#L7381-L7563
-    state "Settle children and probe owner" as Probe
-    state "Exact wake intent saved" as Intent
-    state "Wake admission acknowledged" as Ack
-    state "Check deadline under lock" as Deadline
-    [*] --> Sleep
-    Sleep --> Scan: after 30 seconds / recover ships, then scan seals
-    Scan --> Sleep: sweep ends after skipping out-of-scope or reported records
-    Scan --> Probe: before cutoff, owner process not foreign and live
-    Probe --> Sleep: ineligible, not stalled, or marker differs
-    Probe --> Intent: still eligible under lock / save or reuse ID
-    Intent --> Sleep: send or acknowledgment fails / retain intent
-    Intent --> Ack: host admits same ID or ID already visible
-    Ack --> Sleep: same boot admission or ID not visible / suppress
-    Ack --> Intent: prior-boot ID visible and qualifying owner stalls again
-    Scan --> Deadline: deadline plus grace reached
-    Deadline --> Sleep: already filed, deadline moved, or filing fails
-    Deadline --> Filed: still overdue and open / publish then attempt cleanup
-    Filed --> Sleep: continue scheduled work
-    Sleep --> [*]: activation closes
+    %% Title: Review unattended work: watch, deadline filing, and recovery wake
+    %% See: Each open review keeps its own watch instead of a global sweep. The watch marks what is due; `work` runs it in order when it is idle: adopt an out-of-band change, file past deadline plus grace, settle runs, then probe for a stalled Liaison and wake it. The Station's boot brings this Location's open reviews up.
+    %% Owns: The Review actor keeps what is due in context (`fresh`, `overdue`, `reconcile`, `vigil`) and the activation's load time on its desk. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
+    %% Rule: Adopt an external change before acting on the seal. Check the deadline again at filing. Save the wake's intent before sending it, bound its admission to 20 s, and never send an uncertain wake again.
+    %% Question: Once a wake is acknowledged, its absence from visible context keeps suppressing another wake in the same boot. Should a wake the host cancelled or compacted away allow one more?
+    %% Source: workflow/review/actor.ts#L36-L55 workflow/review/actor.ts#L298-L325 workflow/review/actor.ts#L369-L577 workflow/review/logic.ts#L184-L446 workflow/review/bureau.ts#L553-L614
+    %% Tests: review-actor.test.ts#L158-L303 plugin.test.ts#L5823-L6327 station.test.ts#L230-L285
+    state open {
+        state work {
+            state "idle" as wIdle
+            state "to closing" as leaving
+            [*] --> wIdle: Station boot, or the first command, hydrates the actor
+            wIdle --> freshening: due fresh
+            freshening --> restoring: the store version moved
+            freshening --> wIdle: unchanged
+            restoring --> wIdle: adopt the stored seal / classify the window again
+            wIdle --> filing: due overdue
+            filing --> wIdle: filed elsewhere, deadline moved, or failed
+            filing --> leaving: still overdue and open / unattended Directive published
+            wIdle --> reconciling: due reconcile and runs outstanding
+            reconciling --> wIdle: settled from the host's records / adopt
+            wIdle --> probing: due vigil
+            probing --> wIdle: not recoverable, not stalled, or the marker names another review
+            probing --> waking: Liaison stalled here and records this review
+            waking --> wIdle: intent saved, wake sent within 20 s, admission saved
+            waking --> wIdle: an uncertain wake exists / never sent again, recorded if history shows it
+            waking --> wIdle: the Liaison was interrupted / halted
+        }
+        --
+        state watch {
+            [*] --> armed
+            armed --> armed: after 30 s / due fresh; reconcile if runs outstanding; vigil if sealed before this activation loaded
+        }
+    }

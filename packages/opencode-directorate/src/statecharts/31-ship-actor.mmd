@@ -1,0 +1,59 @@
+stateDiagram-v2
+    %% Title: The Ship actor
+    %% See: One live actor per ship session runs three orthogonal regions in `live`. `progress` serves one job at a time; `context` answers a model request whenever it is asked, even while `progress` is submitting; `watch` marks a running ship due for reconciliation.
+    %% Owns: Context holds the ship as last stored, the number of the last write adopted, the job in hand, queued renders, `kinds` for inputs not yet settled, and whether a submission is in flight. The desk holds reply channels, the per-session write permit, and host access. `ship:<sessionID>` stays the only durable state.
+    %% Rule: A render only marks the plan rendered and, while a submission is in flight, changes nothing else; `progress` adopts a write only if its number is newer than the last one adopted.
+    %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
+    %% Source: workflow/ship/actor.ts#L1-L6 workflow/ship/actor.ts#L128-L230 workflow/ship/actor.ts#L695-L756 workflow/ship/actor.ts#L758-L1782 workflow/ship/office.ts#L1-L5 workflow/ship/office.ts#L52-L240
+    %% Tests: ship-actor.test.ts#L145-L442 xstate-effect-lifecycle.test.ts#L244-L332
+    state live {
+        state progress {
+            state "gathering evidence" as evidence
+            [*] --> restore
+            restore --> resting: choice from the stored ship
+            resting --> loading: COMMAND, SETTLED, TERMINAL, SEALED, ENQUEUED, IDLE, MOVED, or RECONCILE / accepted
+            resting --> loading: watch due / internal reconcile job
+            resting --> dropping: DELETED
+            loading --> evidence: route by trigger / inquiring, classifying, checkpointing, reconciling, confirming, attributing, proving, blocking
+            loading --> deciding: start, resume, or advance
+            loading --> refusing: status or refused command
+            loading --> answering: nothing to do
+            loading --> committing: a write decided at once / MOVED, IDLE, a notice, pause
+            loading --> attaching: SEALED eligible kickoff or exact-tip re-check
+            loading --> dropping: stop or forget clears the ship
+            evidence --> committing: a write decided
+            evidence --> deciding: advance
+            evidence --> answering: wait
+            deciding --> submitting: Submit
+            deciding --> committing: Write
+            committing --> restore: adopt
+            attaching --> restore: adopt
+            submitting --> restore: adopt
+            answering --> restore
+            refusing --> restore
+            aborting --> restore
+            loading --> aborting: an effect died
+        }
+        --
+        state context {
+            state "idle" as xIdle
+            [*] --> xIdle
+            xIdle --> checking: RENDER_PLAN, or a queued render
+            checking --> committingRender: render, pause, or hide the plan
+            checking --> replanning: a prior boot's plan never rendered
+            checking --> xIdle: nothing to render / answer none
+            replanning --> committingRender: still planned, or unplanned
+            replanning --> xIdle: not a user turn / answer none
+            committingRender --> xIdle: write if it still applies, answer before the hook returns
+        }
+        --
+        state watch {
+            [*] --> armed
+            armed --> armed: after 30 s / due if owned and running
+        }
+    }
+    [*] --> live
+    live --> gone: GONE, raised by dropping
+    live --> yielded: YIELD, handed over
+    gone --> [*]
+    yielded --> [*]

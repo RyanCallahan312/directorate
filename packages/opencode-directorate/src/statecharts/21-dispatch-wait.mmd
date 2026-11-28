@@ -1,16 +1,16 @@
 stateDiagram-v2
     %% Title: The Liaison's wait tool
-    %% See: The wait tool freezes its watched call IDs and starting phase at entry, but reports still-running calls from the latest observed seal.
-    %% Owns: One wait invocation holds the baseline call set, latest seal, and last mtime. It only observes dispatches and never stops them.
-    %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding.
-    %% Question: Should a withdrawn launch—or a run that completes and resumes between 1-second polls—wake the wait tool?
-    %% Source: feature/dispatch/wait.ts#L22-L148 records/repository.ts#L265-L281 feature/dispatch/launch.ts#L305-L326
-    %% Tests: plugin.test.ts#L5386-L5479 plugin.test.ts#L5751-L5799 records-find.test.ts#L100-L122
-    [*] --> Baseline: owner admitted / fix call IDs and phase
-    Baseline --> Reply: no calls outstanding or phase locked
-    Baseline --> Poll: otherwise / first poll always reloads
-    Poll --> Poll: wait one second, reload only on changed mtime
-    Poll --> Reply: saved report observed / read markdown
-    Poll --> Reply: phase changes or watched call still present and ended
-    Poll --> Failed: seal or ledger read fails
-    Poll --> Interrupted: host cancels invocation
+    %% See: The wait tool fixes its watched call IDs and starting phase at entry, then follows the review's committed snapshots instead of polling the store. The Review actor's clock moves the phase, so a phase change wakes it the moment the timer fires.
+    %% Owns: One wait invocation holds the baseline call set and starting phase. `Sessions.observe` streams the committed seal and its phase from the live Review actor, starting with the seal as it is now. The wait only observes runs; it never stops them.
+    %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding; never miss a change committed between the entry read and the first snapshot.
+    %% Question: A run that ends and restarts within one commit is never seen ended. Can one transaction both end and restart a watched run?
+    %% Source: feature/dispatch/wait.ts#L18-L144 workflow/review/bureau.ts#L393-L412 workflow/review/actor.ts#L326-L368 platform/mailroom.ts#L671-L675
+    %% Tests: dispatch-wait.test.ts#L310-L409 plugin.test.ts#L4181-L4313 plugin.test.ts#L4502-L4540
+    [*] --> Baseline: owner admitted by a lockless read / fix call IDs and phase
+    Baseline --> Reply: no runs outstanding or phase locked
+    Baseline --> Observe: otherwise / follow Sessions.observe from the committed seal now
+    Observe --> Observe: a commit or phase move that ends nothing watched
+    Observe --> Reply: reported / read the saved Directive
+    Observe --> Reply: phase moved on, or a watched run ended
+    Observe --> Failed: the review cannot be observed, or the ledger read fails
+    Observe --> Interrupted: host cancels the call

@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Session-to-seal routing
     %% See: Routing hints tell a session which seal to load; the persisted seal still decides whether that session belongs to it.
-    %% Owns: Sessions holds an in-memory cache; OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
+    %% Owns: Sessions keeps an in-memory binding per activation. The Binding actor writes bindings and markers (`mark`); the Review actor's epilogue removes them, and only a marker that still names its seal. Claims holds each child's parent from `session.created`. OpenCode stores the instruction marker and parent link; the persisted seal is authoritative for owner, child membership, and `reportedAt`.
     %% Rule: Active lookup must resolve only an open seal the session actually participates in, and closing one seal must not erase a newer marker.
-    %% Question: Can a late bind or takeover erase or recreate a stale in-memory entry after a newer review is already bound?
-    %% Source: seal/sessions.ts#L218-L359 seal/sessions.ts#L525-L584 feature/dispatch/events.ts#L192-L231
-    %% Tests: dispatch-fixes.test.ts#L322-L406 plugin.test.ts#L6092-L6146 review.test.ts#L3923-L4005
+    %% Question: Bindings are per activation; after a handover the new holder's activation starts with none and resolves from markers. Can two activations route one session to different seals meanwhile?
+    %% Source: seal/sessions.ts#L86-L230 seal/sessions.ts#L325-L380 workflow/review/binding.ts#L703-L727 feature/dispatch/events.ts#L155-L228 platform/station.ts#L283-L290
+    %% Tests: binding.test.ts#L138-L150 plugin.test.ts#L5757-L5822 review.test.ts#L3923-L4005
     state "No cached seal" as Uncached
     state "Cached seal" as Cached
     state "Check cache and own marker" as Check
@@ -21,6 +21,6 @@ stateDiagram-v2
     Parent --> Uncached: no qualifying parent or child
     Scan --> Cached: newest open matching seal
     Scan --> Uncached: no match
-    Uncached --> Cached: owner setup or persisted child claim
-    Cached --> Cached: later bind replaces the hint
-    Cached --> Uncached: matching report cleanup, takeover, or reload
+    Uncached --> Cached: Binding's mark step, or a persisted child claim
+    Cached --> Cached: a later bind replaces the hint
+    Cached --> Uncached: epilogue release, takeover, or reload

@@ -1,24 +1,25 @@
 stateDiagram-v2
-    %% Title: Cross-process mutation lock
-    %% See: Moving a stale lock aside does not acquire it. Only a successful placement rename admits the waiting operation.
-    %% Owns: The filesystem holds a canonical directory, holder record, and reclaim gate. Each attempt owns its staged directory and scoped release.
-    %% Rule: One live writer per path; a dead owner must not block recovery indefinitely.
-    %% Question: What stops an expired but live holder from writing after a successor enters? What clears the reclaim gate if its reclaimer dies?
-    %% Source: records/locks.ts#L83-L223 platform/process-identity.ts#L3-L20
-    %% Tests: review.test.ts#L3172-L3336 records-fixes.test.ts#L96-L125
-    [*] --> Stage
-    Stage --> Place: write holder in sibling directory
-    Stage --> Failed: staging fails / discard if allocated
-    Place --> Held: rename into canonical path / register release
-    Place --> Judge: rename fails / discard staging and inspect incumbent
-    Judge --> Gate: dead PID or over ten minutes old, using mtime if undecodable
-    Judge --> Busy: not reclaimable
-    Gate --> Busy: gate unavailable or holder changed / do not move lock
-    Gate --> Busy: holder unchanged / move stale lock aside and attempt cleanup
-    Busy --> Stage: waiting enabled and retry remains / wait 50 ms
-    Busy --> Refused: nonwaiting caller or retries exhausted
-    Busy --> Interrupted: waiter cancelled
-    Held --> Release: body succeeds, fails, defects, or is interrupted
-    Release --> [*]: holder still matches / move aside and remove
-    Release --> [*]: holder differs, unreadable, or gone / leave alone
-    Release --> Failed: unexpected cleanup error
+    %% Title: Single-server lease
+    %% See: One OpenCode server process writes the state root. Every activation in that process shares one holding per root; a second server process is refused and its Station stands by. This replaces the per-review cross-process mutation lock: inside the server, Claims and one live actor per aggregate serialize writes.
+    %% Owns: Each covered root holds `server.lease`, a holder record placed whole by hard-linking a fully written temporary file; its mtime is the heartbeat. The process keeps one holding per root on `globalThis`, counted per activation. A custom `DIRECTORATE_STATE_DIR` takes the default root's lease too, default root first.
+    %% Rule: At most one live server holds a root. A holder that is provably dead on this host is reclaimed at once, any other after 90 s without a heartbeat, and a holder that finds its lease taken stops every writer.
+    %% Question: A holder stopped for more than 90 s (SIGSTOP, a sleeping laptop) loses the lease to a successor and stops its writers at its next heartbeat. Can a commit it had in flight land after the successor started?
+    %% Source: records/lease.ts#L1-L54 records/lease.ts#L258-L466 platform/station.ts#L236-L267 platform/station.ts#L622-L649
+    %% Tests: records-lease.test.ts#L173-L435 station.test.ts#L142-L229
+    state "Next root: default first" as Root
+    state "Place server.lease" as Place
+    state "Judge the incumbent" as Judge
+    state "Held: heartbeat every 15 s" as Held
+    [*] --> Root
+    Root --> Held: this process already holds the root / one more user
+    Root --> Place: no holding in this process
+    Place --> Held: hard link succeeds / start heartbeat
+    Place --> Judge: link fails, a lease exists
+    Judge --> Place: orphaned (undecodable, 90 s stale, this pid, or a dead pid here) / move aside, three placements at most
+    Judge --> Refused: live holder in another process or on another host / HeldElsewhere, keep neither root
+    Held --> Held: heartbeat reads our token / touch mtime
+    Held --> Lost: heartbeat finds the lease taken or removed / Station deposes
+    Held --> Released: last activation's scope closes / remove our lease if still ours
+    Refused --> [*]: Station stands by and asks again in 15 s
+    Lost --> [*]
+    Released --> [*]
