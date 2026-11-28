@@ -536,13 +536,19 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
 
 /**
  * Stamps a review with the ship that owns it, through the door as the ship link: review's write, at the point the ship
- * hands over its id. The ship never writes the seal.
+ * hands over its id. The ship never writes the seal. Idempotent: a seal that names no ship is stamped, one that names
+ * this ship already is left as it is, and one that names another ship is never re-stamped. The ship the seal names
+ * once the review ran it, which the review's door orders after every stamp asked before it: an authoritative answer.
  */
 export const shipStamp = Effect.gen(function* shipStamp() {
   const sessions = yield* Sessions;
 
   return (sealID: SealId, shipID: ShipId) =>
-    sessions.mutate(sealID, ShipLink.make({}), (review) =>
-      Effect.succeed({ out: undefined, seal: shipped(review.seal, shipID) })
+    sessions.mutate(sealID, ShipLink.make({}), ({ seal }) =>
+      Effect.succeed(
+        seal.ship === undefined
+          ? { out: shipID, seal: shipped(seal, shipID) }
+          : { out: seal.ship, seal: undefined }
+      )
     );
 });
