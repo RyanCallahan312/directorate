@@ -138,6 +138,68 @@ const handOver = async (thunk: YieldThunk | undefined, settled: () => void) => {
   }
 };
 
+// ---------- the change bulletin ----------
+// A key's holder announces each change it committed (and each phase move an observer cares about); an observer in any
+// activation or module copy subscribes to the key and reads the committed record again when it hears one, instead of
+// looking at the store on a timer. Listeners are plain thunks on their own `globalThis` table (keyed by the claim key's
+// string), so a listener a copy registered runs when another copy announces; one that throws is skipped, never the
+// announcer's failure.
+
+const BULLETIN = Symbol.for("@rc312/opencode-directorate/bulletin@1");
+
+/** Claim key → the listeners subscribed to its changes. */
+const bulletins = (): Map<string, Set<() => void>> => {
+  const found: unknown = Object.getOwnPropertyDescriptor(
+    globalThis,
+    BULLETIN
+  )?.value;
+
+  if (found instanceof Map) {
+    return found;
+  }
+
+  const made = new Map<string, Set<() => void>>();
+  Object.defineProperty(globalThis, BULLETIN, { value: made });
+
+  return made;
+};
+
+/** The change bulletin: `announce` a committed change to `key`, and `subscribe` to hear them. */
+const changeBulletin = {
+  /** Tells every listener of `key` that its committed record changed; a listener that throws is skipped. */
+  announce: (key: ClaimKey) =>
+    Effect.sync(() => {
+      for (const listener of bulletins().get(key) ?? []) {
+        try {
+          listener();
+        } catch {
+          // A listener's failure is its own: the announcer and the other listeners go on.
+        }
+      }
+    }),
+  /** Calls `listener` on every change announced for `key` from now on; the thunk it returns unsubscribes it. */
+  subscribe: (key: ClaimKey, listener: () => void) => {
+    // Each subscription is its own entry, so one listener subscribed twice is unsubscribed once per thunk.
+    const entry = () => listener();
+
+    return Effect.sync(() => {
+      const table = bulletins();
+      const listeners = table.get(key) ?? new Set<() => void>();
+
+      listeners.add(entry);
+      table.set(key, listeners);
+
+      return () => {
+        listeners.delete(entry);
+
+        if (listeners.size === 0 && table.get(key) === listeners) {
+          table.delete(key);
+        }
+      };
+    });
+  },
+};
+
 /** The claims API over `table`. */
 const claimsOver = (table: Table) => {
   /** Drops the claim if `holder` still has it. */
@@ -257,6 +319,9 @@ const claimsOver = (table: Table) => {
     /** The seal a hint says `session` works on, if any. */
     sealHint: (session: SessionId) =>
       Effect.sync(() => table.seals.get(session)),
+    /** Every session → seal hint now: the seals some session of the process is bound to. */
+    sealHints: Effect.sync(() => new Map(table.seals)),
+    ...changeBulletin,
     /**
      * Asks `key`'s holder to step down and waits until it has: the holder finishes its command in flight, stops its
      * actor, and releases. The handover is the holder's, shared by concurrent askers: an asker that is interrupted only
