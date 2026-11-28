@@ -91,10 +91,12 @@ test("every door-guarded tool hands the door the name it registered under", asyn
       Effect.andThen(Effect.die("stopped at the door"))
     );
 
-  // SAFETY: tool bodies reach Sessions only through the door; any other method they touch is a defect the test ignores.
+  // SAFETY: tool bodies reach Sessions only through the door (directorate_report through `report`, a command to the
+  // review's `filing` state); any other method they touch is a defect the test ignores.
   const sessions = Object.assign(Object.create(null) as Sessions["Service"], {
     mutate: door,
     read: door,
+    report: door,
   });
 
   // SAFETY: registration and the adapter use only permission.assert; nothing here registers hooks.
@@ -111,6 +113,8 @@ test("every door-guarded tool hands the door the name it registered under", asyn
       ReviewBureau,
       Object.assign(Object.create(null) as ReviewBureau["Service"], {
         markers: { clearWith: () => Effect.void },
+        // directorate_refresh is a command to the review's `refreshing` state.
+        refresh: door,
       })
     ),
     Layer.succeed(

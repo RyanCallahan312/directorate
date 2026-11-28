@@ -5,10 +5,11 @@ import { Effect, Schema } from "effect";
 import { actor, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
-import { done, Sessions, ToolCall } from "../../seal/seal.ts";
+import { ToolCall } from "../../seal/seal.ts";
 import { bindings, SealInputSchema } from "./binding.ts";
 import type { AutoReporter, Sealed } from "./binding.ts";
-import { refreshSeal, ReviewConflict } from "./lifecycle.ts";
+import { ReviewBureau } from "./bureau.ts";
+import type { refreshSeal } from "./lifecycle.ts";
 import { InvalidRequest } from "./request.ts";
 
 export type { AutoReporter } from "./binding.ts";
@@ -35,7 +36,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   autoReport: AutoReporter,
   sealed: Sealed
 ) {
-  const sessions = yield* Sessions;
+  const bureau = yield* ReviewBureau;
 
   /** One change at a time per session, so two starts can't both find no active seal and each seal one. */
   const binding = yield* bindings(autoReport, sealed);
@@ -68,49 +69,18 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
       name: "directorate_seal",
     });
 
-    // Refreshed: the code moved after the seal; the target is re-pinned once.
+    // Refreshed: the code moved after the seal; the target is re-pinned once, in the review's own `refreshing` state.
     tool({
       description:
         "After directorate_report's freshness gate (Containment Drift): re-pin the target once and re-capture it (diff, snapshot, regions); regions whose content is unchanged keep their read receipts, and entries whose anchor or evidence changed reopen for re-verification.",
       *execute(input, c, name) {
-        return yield* sessions.mutate(
+        return yield* bureau.refresh(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
             actor: actor(c),
             callers: "owner",
             tool: name,
-          }),
-          (review) =>
-            Effect.gen(function* execute() {
-              const { seal } = review;
-
-              if (seal.refreshes >= 1) {
-                return yield* new ReviewConflict({
-                  message:
-                    "This seal was already re-contained once. Call directorate_report; it marks the directive stale if the artifact moved again.",
-                });
-              }
-
-              const r = yield* refreshSeal(seal, yield* review.ledger);
-
-              if (r.seal === seal) {
-                return {
-                  out: yield* done(
-                    seal,
-                    "No drift detected since containment."
-                  ),
-                };
-              }
-
-              return {
-                ledger: r.ledger,
-                out: yield* done(
-                  r.seal,
-                  `Re-contained. Changed: ${r.files.join(", ") || "none"}. Regions to read: ${r.newRegions.map((x) => x.id).join(" ") || "none"}. Reopened for re-verification: ${r.reopened.join(" ") || "none"}.`
-                ),
-                seal: r.seal,
-              };
-            })
+          })
         );
       },
       input: Schema.Struct({ seal: str }),
