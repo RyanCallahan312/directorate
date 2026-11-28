@@ -530,21 +530,36 @@ const make = Effect.gen(function* make() {
    * Runs `body` on the committed seal after the guards `call` is subject to, writing nothing and claiming nothing: the
    * live actor's seal when this activation holds the review, the stored seal otherwise. It never waits behind a command.
    */
-  const read = <A, E, R>(
-    sealId: SealId,
-    call: ToolCall,
-    body: (seal: Seal) => Effect.Effect<A, E, R>
-  ) =>
-    Effect.gen(function* lockless() {
+  /** The committed seal: the live actor's when this activation holds the review, the stored one otherwise. */
+  const committed = (sealId: SealId) =>
+    Effect.gen(function* committedSeal() {
       const held = (yield* office.peek(sealId)).pipe(
         Option.flatMap((snapshot) =>
           Option.fromNullishOr(snapshot.context.seal)
         )
       );
 
+      return Option.isSome(held) ? held.value : yield* store.load(sealId);
+    });
+
+  /**
+   * Sessions' `sealFor`, for the reading tools: the committed seal, a participating session bound to it on the way.
+   * It writes nothing, claims nothing, and never waits behind a command.
+   */
+  const sealFor = (sessionID: SessionId, sealId: SealId) =>
+    committed(sealId).pipe(
+      Effect.flatMap((seal) => base.attend(sessionID, seal))
+    );
+
+  const read = <A, E, R>(
+    sealId: SealId,
+    call: ToolCall,
+    body: (seal: Seal) => Effect.Effect<A, E, R>
+  ) =>
+    Effect.gen(function* lockless() {
       const seal = yield* base.attend(
         call.actor.session,
-        Option.isSome(held) ? held.value : yield* store.load(sealId)
+        yield* committed(sealId)
       );
 
       yield* base.admitted(seal, call);
@@ -934,7 +949,7 @@ const make = Effect.gen(function* make() {
     observe,
     read,
     recordedSeal: base.recordedSeal,
-    sealFor: base.sealFor,
+    sealFor,
     takeOrigin,
   });
 
