@@ -225,9 +225,8 @@ const retriedFiling = (first: (seal: Seal) => Effect.Effect<void, string>) =>
 
       yield* bureau.arm(DateTime.toEpochMillis(T0), (id) =>
         Ref.getAndUpdate(filings, (n) => n + 1).pipe(
-          Effect.flatMap(
-            (n): Effect.Effect<unknown, unknown> =>
-              n ? fileWith(sessions, id) : first(seal)
+          Effect.flatMap((n): Effect.Effect<unknown, unknown> =>
+            n ? fileWith(sessions, id) : first(seal)
           )
         )
       );

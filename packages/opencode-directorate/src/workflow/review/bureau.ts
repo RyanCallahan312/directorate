@@ -4,15 +4,23 @@
 // bindings, markers, and host records are Sessions' shared base. ReviewBureau is the rest of the bureau's surface:
 // arming the unattended filer, capturing a new review, the Liaison's frozen settings line, and what the Station does with
 // this Location's reviews: adopting them at boot and reconciling them after a gap in the host's events.
-import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
+import {
+  createEffectActor,
+  sendAndAwait,
+  snapshots,
+  waitFor,
+} from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import {
   Cause,
   Clock,
   Context,
+  DateTime,
   Deferred,
+  Duration,
   Effect,
   Exit,
+  Function,
   HashMap,
   Layer,
   Option,
@@ -22,6 +30,7 @@ import {
   Stream,
 } from "effect";
 import type { Scope } from "effect";
+import type { SnapshotFrom } from "xstate";
 
 import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
@@ -41,10 +50,11 @@ import {
   Records,
   sameVersion,
   SealUnavailable,
+  StoreVersion,
 } from "../../records/records.ts";
 import { isRecoveryWake } from "../../seal/door.ts";
 import type { Quiet, Revision, ToolCall, Writer } from "../../seal/door.ts";
-import type { Seal } from "../../seal/record.ts";
+import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
   ObservedSchema,
@@ -64,6 +74,29 @@ import type { DoorJob, OutcomeSchema } from "./logic.ts";
 import { budget, PhaseSchema } from "./window.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
+
+/**
+ * How often an observed review whose writer another activation holds is read again: no event crosses activations (the
+ * Claims table holds only strings and thunks), so its store version is looked at, three stats, while it is held there.
+ */
+const ELSEWHERE_RECHECK = Duration.seconds(1);
+
+/** A stored seal as an observer last read it, and the store version it was read at. */
+const SeenSchema = Schema.Struct({ seal: Seal, version: StoreVersion });
+
+/** The seals of a live review's snapshots: every state but `capturing` holds one. */
+const sealsOf = <E>(
+  stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
+) =>
+  stream.pipe(
+    Stream.map((snapshot) => snapshot.context.seal),
+    Stream.filter(Predicate.isNotUndefined)
+  );
+
+/** Whether an actor's snapshot says it still runs (not done, stopped, or failed). */
+const isRunning = Schema.is(
+  Schema.Struct({ status: Schema.Literal("active") })
+);
 
 /** Files a review without its Liaison: the composition root hands the report slice's filer to the bureau. */
 type AutoReport = (
@@ -521,14 +554,103 @@ const make = Effect.gen(function* make() {
 
   // ---------- observing ----------
 
+  /** The review's actor in this activation, while it runs. */
+  const running = (sealId: SealId) => {
+    const actor = live.get(sealId);
+
+    return actor && isRunning(actor.getSnapshot()) ? actor : undefined;
+  };
+
+  /**
+   * The stored seal while a writer this activation does not run holds the review (another activation's, or this one's
+   * own as it comes up or steps down), which it never takes: read now, then again whenever its store version moves,
+   * looked at every ELSEWHERE_RECHECK and at the next budget boundary. It ends once that holder lets the claim go, or
+   * the review's actor runs here.
+   */
+  const elsewhere = (sealId: SealId, holder: string) =>
+    Stream.unfold(
+      Option.none<typeof SeenSchema.Type>(),
+      Effect.fnUntraced(function* look(last) {
+        if (Option.isSome(last)) {
+          const now = yield* Clock.currentTimeMillis;
+          const { seal } = last.value;
+
+          const boundary = [
+            seal.window.drainsAt,
+            DateTime.toEpochMillis(seal.deadline),
+          ].find((at) => at > now);
+
+          yield* Effect.sleep(
+            Math.min(
+              Duration.toMillis(ELSEWHERE_RECHECK),
+              boundary === undefined ? Infinity : boundary - now
+            )
+          );
+        }
+
+        const still = yield* claims.holderOf(reviewClaim(sealId));
+
+        if (
+          Option.isSome(last) &&
+          (still?.holder !== holder || running(sealId) !== undefined)
+        ) {
+          return;
+        }
+
+        const version = yield* store
+          .version(sealId)
+          .pipe(Effect.orElseSucceed(Function.constUndefined));
+
+        if (
+          Option.isSome(last) &&
+          version !== undefined &&
+          sameVersion(version, last.value.version)
+        ) {
+          return [last.value.seal, last] as const;
+        }
+
+        const opened = yield* store.open(sealId);
+
+        return [
+          opened.seal,
+          Option.some(
+            SeenSchema.make({ seal: opened.seal, version: opened.version })
+          ),
+        ] as const;
+      })
+    );
+
+  /**
+   * Where the review's committed state is now: its actor's snapshots while it runs here (they end when it stops), the
+   * store while a writer not running here holds it, or, with no writer anywhere, its actor brought up here.
+   */
+  const stretch = (sealId: SealId) =>
+    Stream.unwrap(
+      Effect.gen(function* follow() {
+        const actor = running(sealId);
+
+        if (actor) {
+          return sealsOf(snapshots(actor));
+        }
+
+        // Taking a writer no one holds is no theft; one held (by another activation, or by this one's actor as it
+        // comes up or steps down) is followed in the store until its claim moves.
+        const holder = yield* claims.holderOf(reviewClaim(sealId));
+
+        return holder === undefined
+          ? sealsOf(office.observe(sealId))
+          : elsewhere(sealId, holder.holder);
+      })
+    );
+
   /**
    * The committed seal now, then again after every committed change to it and whenever its budget phase moves on, until
-   * a reported seal ends the stream: the live review's snapshots, each with the phase when it was seen.
+   * a reported seal ends the stream, each with the phase when it was seen. It follows the review across changes of its
+   * writer (a handover, a reload): when the actor it follows stops before the seal is reported, it follows wherever the
+   * writer is now, and never takes the writer from another activation.
    */
   const observe = (sealId: SealId) =>
-    office.observe(sealId).pipe(
-      Stream.map((snapshot) => snapshot.context.seal),
-      Stream.filter(Predicate.isNotUndefined),
+    Stream.forever(stretch(sealId)).pipe(
       Stream.mapEffect((seal) =>
         budget(seal.window).pipe(
           Effect.map(({ phase }) => ObservedSchema.make({ phase, seal }))

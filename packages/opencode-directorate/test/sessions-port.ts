@@ -298,12 +298,13 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
       })
     ));
 
-  test(`${name}: a review is claimed while the door writes it or a session is bound to it, and not otherwise`, () =>
+  test(`${name}: a review is claimed while its writer runs or a session is bound to it, and not otherwise`, () =>
     run(
       Effect.gen(function* claimed() {
         const sessions = yield* Sessions;
         const records = yield* ActiveSeal;
         const seal = yield* storeSeal(T0, 60);
+        const bound = yield* storeSeal(T0, 60);
         const inside = yield* Deferred.make<true>();
         const release = yield* Deferred.make<true>();
 
@@ -322,10 +323,15 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         assert.equal(yield* records.claimed(seal.id), true);
         yield* Deferred.succeed(release, true);
         yield* Fiber.join(writing);
-        assert.equal(yield* records.claimed(seal.id), false);
+        assert.equal(
+          yield* records.claimed(seal.id),
+          true,
+          "its writer runs on after the write"
+        );
 
-        yield* sessions.bind(LEAD, seal.id);
-        assert.equal(yield* records.claimed(seal.id), true);
+        assert.equal(yield* records.claimed(bound.id), false);
+        yield* sessions.bind(LEAD, bound.id);
+        assert.equal(yield* records.claimed(bound.id), true);
       })
     ));
 };
