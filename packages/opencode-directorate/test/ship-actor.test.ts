@@ -245,8 +245,10 @@ test(
   { timeout: 20_000 },
   () =>
     onTestClock(async ({ adjust, load }) => {
-      // The capped admission fails the terminal event's job, which the event consumer logs.
-      expectWarnings(/could not settle ship session execution/u);
+      // The capped admission fails the terminal event's job with a typed timeout, never a defect; the job logs it.
+      expectWarnings(
+        /could not settle ship session execution: AdmissionTimedOut: OpenCode did not answer the admission within 20 seconds/u
+      );
 
       const dir = repo();
       const h = await load(dir, "ship-actor-reload");
@@ -332,16 +334,17 @@ test("a ship is handed between two activations on demand, one writer at a time",
 
   const original = present(await holderOf(lead));
 
-  // The other activation asks about this ship: the first hands it over, and the second reads it from storage.
+  // The other activation sends this ship a command (status only reads, so it is a resume the ship refuses): the first
+  // hands it over, and the second reads it from storage.
   await assert.rejects(
     runPromise(
       present(second.commands.get("directorate-ship")).execute({
         delivery: "queue",
-        prompt: { text: "status" },
+        prompt: { text: "resume" },
         sessionID: SessionIdSchema.make(lead),
       })
     ),
-    /Directorate ship active/u
+    /already active/u
   );
 
   const taken = present(await holderOf(lead));
@@ -706,16 +709,16 @@ test("after a handover, the activation that gave the ship up renders through a f
 
   const original = present(await holderOf(lead));
 
-  // The other activation asks about the ship: the first stops its actor and hands the claim over.
+  // The other activation sends the ship a command it refuses: the first stops its actor and hands the claim over.
   await assert.rejects(
     runPromise(
       present(second.commands.get("directorate-ship")).execute({
         delivery: "queue",
-        prompt: { text: "status" },
+        prompt: { text: "resume" },
         sessionID: SessionIdSchema.make(lead),
       })
     ),
-    /Directorate ship/u
+    /queued ship input/u
   );
   assert.notEqual(present(await holderOf(lead)).epoch, original.epoch);
 
