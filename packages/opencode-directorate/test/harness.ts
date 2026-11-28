@@ -45,7 +45,11 @@ import type { Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { nodeLayer } from "../src/platform/platform.ts";
+import { ServerLease } from "../src/records/lease.ts";
+import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
+import { isolatedEnv } from "./env.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
 export const present = <T>(value: T | null | undefined): T => {
@@ -71,11 +75,28 @@ export const home = path.join(state, "home");
 export const globalSettings = path.join(home, ".opencode", "directorate.json");
 
 export const stateConfig = ConfigProvider.layer(
-  ConfigProvider.fromEnvRecord({
-    DIRECTORATE_SETTINGS: globalSettings,
-    DIRECTORATE_STATE_DIR: state,
-  })
+  ConfigProvider.fromEnvRecord(isolatedEnv(state, globalSettings))
 );
+
+// Every root the plugin resolves from that environment lies in the temporary directory.
+for (const root of await runPromise(
+  Effect.gen(function* resolvedRoots() {
+    return [yield* StateRoot, ...(yield* ServerLease).roots];
+  }).pipe(
+    Effect.provide(
+      ServerLease.layer.pipe(
+        Layer.provideMerge(StateRoot.layer),
+        Layer.provide(nodeLayer),
+        Layer.provide(stateConfig)
+      )
+    )
+  )
+)) {
+  assert.ok(
+    path.resolve(root).startsWith(path.resolve(tmpdir())),
+    `${root} is outside the temporary directory`
+  );
+}
 
 export const { default: plugin } = await import("../src/index.ts");
 

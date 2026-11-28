@@ -23,6 +23,7 @@ import {
 } from "effect";
 import type { Types } from "effect";
 
+import { isolatedEnv } from "./env.ts";
 import { runPromise } from "./logs.ts";
 
 const { default: plugin } = await import("../src/index.ts");
@@ -247,17 +248,18 @@ export const captureSurface = async () => {
 
   try {
     await runPromise(
-      plugin.effect(host).pipe(
-        Effect.provideService(Scope.Scope, scope),
-        Effect.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromEnvRecord({
-              DIRECTORATE_SETTINGS: path.join(state, "directorate.json"),
-              DIRECTORATE_STATE_DIR: state,
-            })
+      plugin
+        .effect(host)
+        .pipe(
+          Effect.provideService(Scope.Scope, scope),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnvRecord(
+                isolatedEnv(state, path.join(state, "directorate.json"))
+              )
+            )
           )
         )
-      )
     );
 
     // Event consumers subscribe from fibers the load forks into its scope: let them start before the scope closes.

@@ -21,7 +21,6 @@ import { hostname } from "node:os";
 
 import {
   Clock,
-  Config,
   Context,
   Effect,
   Exit,
@@ -40,7 +39,7 @@ import {
 
 import { ignore } from "../platform/error.ts";
 import { ProcessIdentity } from "../platform/platform.ts";
-import { StateRoot } from "./state-root.ts";
+import { defaultStateRoot, StateRoot } from "./state-root.ts";
 
 /** The lease file inside each covered root. */
 export const LEASE_FILE = "server.lease";
@@ -235,24 +234,6 @@ const registry = () => {
   return made;
 };
 
-/** The default state root, when the environment names one, as StateRoot resolves it without DIRECTORATE_STATE_DIR. */
-const defaultRoot = Effect.gen(function* defaultRoot() {
-  const path = yield* Path.Path;
-
-  return yield* Config.NonEmptyString("XDG_STATE_HOME").pipe(
-    Config.map((dir) => path.join(dir, "opencode-directorate")),
-    Config.orElse(() =>
-      Config.NonEmptyString("HOME").pipe(
-        Config.orElse(() => Config.NonEmptyString("USERPROFILE")),
-        Config.map((home) =>
-          path.join(home, ".local", "state", "opencode-directorate")
-        )
-      )
-    ),
-    Config.option
-  );
-}).pipe(Effect.orDie);
-
 const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
@@ -261,7 +242,7 @@ const make = Effect.gen(function* make() {
   const host = hostname();
 
   const roots = [
-    ...Option.toArray(yield* defaultRoot).map((r) => paths.resolve(r)),
+    ...Option.toArray(yield* defaultStateRoot).map((r) => paths.resolve(r)),
     stateRoot,
   ].filter((root, i, all) => all.indexOf(root) === i);
 

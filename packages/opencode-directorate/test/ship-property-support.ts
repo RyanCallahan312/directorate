@@ -47,6 +47,7 @@ import type { Types } from "effect";
 import { TestClock } from "effect/testing";
 
 import directorate from "../src/index.ts";
+import { isolatedEnv } from "./env.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
 
@@ -613,10 +614,9 @@ const instance = Effect.fnUntraced(function* instance(
   const hostContext = Object.assign(Object.create(null) as HostContext, ctx);
 
   const config = ConfigProvider.layer(
-    ConfigProvider.fromEnvRecord({
-      DIRECTORATE_SETTINGS: path.join(state, "settings.json"),
-      DIRECTORATE_STATE_DIR: state,
-    })
+    ConfigProvider.fromEnvRecord(
+      isolatedEnv(state, path.join(state, "settings.json"))
+    )
   );
 
   // Each sweep ends by sleeping until the next one, so that sleep tells when a sweep has finished.
