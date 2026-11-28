@@ -136,6 +136,17 @@ afterEach(() =>
 // Global settings apply to every repository: no test leaves them for the next.
 afterEach(() => rmSync(home, { force: true, recursive: true }));
 
+// No actor of any activation a test built may drop an event: a dead letter is a protocol bug. Counted process-wide, so
+// the closing of a test's plugins counts toward it too.
+let { deadLetters: deadLettersBefore } = inspection();
+
+afterEach(() => {
+  const { deadLetters } = inspection();
+  const dropped = deadLetters - deadLettersBefore;
+  deadLettersBefore = deadLetters;
+  assert.equal(dropped, 0, `${dropped} dead letters`);
+});
+
 // After the plugins close, so their last logs count toward the test that ran them.
 afterEach(verifyLogs);
 
