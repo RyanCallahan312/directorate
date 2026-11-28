@@ -1,17 +1,32 @@
-// SettingsStore against real files: no global config directory, an unreadable file's cause, and removing a file that is
-// not there.
+// SettingsStore against real files: no global config directory, an unreadable file's cause, removing a file that is
+// not there, one permit per file however it is spelled, a save based on an older read refused, and no lock directory.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
 
-import { ConfigProvider, Effect, Layer } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+} from "effect";
 
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
-import { runPromise, verifyLogs } from "./logs.ts";
+import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
@@ -21,18 +36,17 @@ const { join } = nodePath;
 const fresh = (env: (dir: string) => Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), "directorate-settings-"));
 
-  const layer = platformLayer.pipe(
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnvRecord({
-          DIRECTORATE_STATE_DIR: join(dir, "state"),
-          ...env(dir),
-        })
-      )
-    )
+  const config = ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord({
+      DIRECTORATE_STATE_DIR: join(dir, "state"),
+      ...env(dir),
+    })
   );
 
+  const layer = platformLayer.pipe(Layer.provide(config));
+
   return {
+    config,
     dir,
     run: <A, E>(effect: Effect.Effect<A, E, Platform>) =>
       runPromise(effect.pipe(Effect.provide(layer))),
@@ -108,4 +122,153 @@ test("removing a settings file that is not there creates no directory and takes 
   assert.equal(out.removed, true);
   assert.equal(out.path, join(project, ".opencode", "directorate.json"));
   assert.equal(existsSync(join(project, ".opencode")), false);
+});
+
+test("two spellings of one settings file share one save permit", async () => {
+  const { config, dir, run } = fresh((d) => ({
+    // The global file through a symlinked directory; the project file below is the same file by its real path.
+    DIRECTORATE_SETTINGS: join(d, "link", ".opencode", "directorate.json"),
+  }));
+
+  const real = join(dir, "real");
+  mkdirSync(join(real, ".opencode"), { recursive: true });
+  symlinkSync(real, join(dir, "link"));
+
+  const seen = await run(
+    Effect.gen(function* racing() {
+      const files = yield* FileSystem.FileSystem;
+      const started = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+      const order: string[] = [];
+
+      // The first save pauses while it writes; the second must not start writing until the first has renamed.
+      const pausing = FileSystem.FileSystem.of({
+        ...files,
+        rename: (from, to) =>
+          files
+            .rename(from, to)
+            .pipe(Effect.tap(() => Effect.sync(() => order.push("renamed")))),
+        writeFileString: (path, text, options) =>
+          Effect.sync(() => order.push(`write ${order.length}`)).pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                order.length === 1
+                  ? Deferred.succeed(started, true).pipe(
+                      Effect.andThen(Deferred.await(release))
+                    )
+                  : Effect.void
+              )
+            ),
+            Effect.andThen(files.writeFileString(path, text, options))
+          ),
+      });
+
+      // A store of its own over the pausing filesystem, reading the same configuration as the platform's.
+      const store = yield* SettingsStore.pipe(
+        Effect.provide(
+          Layer.fresh(SettingsStore.layer).pipe(Layer.provide(config))
+        ),
+        Effect.provideService(FileSystem.FileSystem, pausing)
+      );
+
+      assert.equal(
+        (yield* store.file("global", real)) ?? "",
+        join(dir, "link", ".opencode", "directorate.json")
+      );
+
+      const first = yield* Effect.forkChild(
+        store.write("global", real, { mode: "full" })
+      );
+
+      yield* Deferred.await(started);
+
+      const second = yield* Effect.forkChild(
+        store.write("project", real, { mode: "code-quality" })
+      );
+
+      // Give the second save every chance to reach its write while the first holds the permit.
+      yield* Effect.sleep("200 millis");
+      order.push("released");
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+
+      return order;
+    })
+  );
+
+  assert.deepEqual(seen, [
+    "write 0",
+    "released",
+    "renamed",
+    "write 3",
+    "renamed",
+  ]);
+  assert.match(
+    readFileSync(join(real, ".opencode", "directorate.json"), "utf-8"),
+    /"code-quality"/u
+  );
+});
+
+test("a save based on an older read of the file is refused, keeping the newer file", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const at = join(dir, "directorate.json");
+  mkdirSync(join(dir, "repo"));
+
+  const error = await run(
+    Effect.gen(function* edited() {
+      const store = yield* SettingsStore;
+      yield* store.write("global", dir, { mode: "full" });
+      const { global } = yield* store.load(join(dir, "repo"));
+
+      // The user edits the file by hand while a dialog still holds the read above.
+      writeFileSync(at, '{\n  "mode": "code-quality"\n}\n');
+
+      return yield* store
+        .write("global", dir, { mode: "default" }, global)
+        .pipe(Effect.flip);
+    })
+  );
+
+  assert.equal(error._tag, "SettingsChanged");
+  assert.match(error.message, /changed since this dialog opened/u);
+  assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
+});
+
+test("saving and removing settings never creates a lock directory, and ignores one an older version left", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const at = join(dir, "directorate.json");
+  // A lock an older version left behind no longer holds saves up.
+  mkdirSync(`${at}.lock`);
+  writeFileSync(join(`${at}.lock`, "holder"), "{}");
+
+  const project = join(dir, "repo");
+  mkdirSync(project);
+
+  await run(
+    Effect.gen(function* saved() {
+      const store = yield* SettingsStore;
+      yield* store.write("global", dir, { mode: "full" });
+      yield* store.write("project", project, { mode: "code-quality" });
+      yield* store.write("project", project, {});
+    })
+  );
+
+  assert.match(readFileSync(at, "utf-8"), /"full"/u);
+  assert.deepEqual(
+    readdirSync(join(project, ".opencode")).filter((n) => n.endsWith(".lock")),
+    []
+  );
+  assert.deepEqual(
+    readdirSync(dir).filter((n) => n.endsWith(".lock")),
+    ["directorate.json.lock"],
+    "the leftover is left alone, and no other lock appears"
+  );
+  expectWarnings();
 });

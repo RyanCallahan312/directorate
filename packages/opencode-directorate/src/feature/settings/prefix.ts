@@ -1,7 +1,7 @@
-// The Liaison's `[directorate settings]` system line: configured defaults on every turn, frozen per active seal so
+// The Liaison's `[directorate settings]` system line: configured defaults on every turn, frozen per open review so
 // mid-review edits to directorate.json never change the prompt prefix.
 import type { SessionContext } from "@opencode/plugin/effect/session";
-import { Effect, Result } from "effect";
+import { Effect, Function } from "effect";
 
 import { Host } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -17,10 +17,10 @@ export const settingsLines = Effect.fnUntraced(function* settingsLines() {
   const settings = yield* SettingsStore;
 
   /**
-   * Frozen `[directorate settings]` system line per active seal, so mid-review file edits never bust the KV-cache prefix.
-   * The freeze is memory-only: a plugin reload re-reads the file.
+   * Each open review's `[directorate settings]` line, so mid-review file edits never bust the KV-cache prefix. The first
+   * successful read is kept (no line included) until the review is reported; a plugin reload reads the file again.
    */
-  const sealSettingsLine = new Map<SealId, string | undefined>();
+  const frozen = yield* sessions.memo<string | undefined>();
 
   /** The configured defaults for the session's directory, frozen for its seal if it has one. */
   const read = Effect.fnUntraced(function* read(
@@ -32,32 +32,21 @@ export const settingsLines = Effect.fnUntraced(function* settingsLines() {
       (yield* sessions.directory(event.sessionID)) ??
       host.location.directory;
 
-    const loaded = yield* settings.load(directory).pipe(Effect.result);
+    const line = settings
+      .load(directory)
+      .pipe(Effect.map((loaded) => describe(loaded.effective)));
 
     // A read failure may be transient: shown for this request, but not frozen, so the next request reads again.
-    if (Result.isFailure(loaded)) {
-      return `unreadable: ${loaded.failure.message}`;
-    }
-
-    const line = describe(loaded.success.effective);
-
-    if (seal) {
-      // Another read may have frozen the line (even undefined) while this one was loading.
-      if (sealSettingsLine.has(seal.id)) {
-        return sealSettingsLine.get(seal.id);
-      }
-
-      sealSettingsLine.set(seal.id, line);
-    }
-
-    return line;
+    return yield* (seal ? frozen(seal.id, line) : line).pipe(
+      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`))
+    );
   });
 
+  /** A reported seal's line is freed when its review is reported (Sessions.close); nothing is left to forget here. */
+  const forget: (sealId: SealId) => void = Function.constVoid;
+
   return {
-    /** A reported seal's line is never read again. */
-    forget: (sealId: SealId) => {
-      sealSettingsLine.delete(sealId);
-    },
+    forget,
     push: Effect.fnUntraced(function* push(
       event: SessionContext,
       seal: Seal | undefined
@@ -66,12 +55,7 @@ export const settingsLines = Effect.fnUntraced(function* settingsLines() {
         return;
       }
 
-      // Emit configured defaults on every Liaison turn and freeze the line once sealed so mid-review edits to
-      // directorate.json do not mutate the system prefix.
-      const line =
-        seal && sealSettingsLine.has(seal.id)
-          ? sealSettingsLine.get(seal.id)
-          : yield* read(event, seal);
+      const line = yield* read(event, seal);
 
       if (line) {
         event.system.push({

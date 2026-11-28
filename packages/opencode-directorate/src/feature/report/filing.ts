@@ -2,6 +2,7 @@
 // reviews. Either way the report is rendered and saved once, and the seal is reported from then on.
 import { Clock, DateTime, Effect, Result, Schema } from "effect";
 
+import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { actor, optional, str } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
@@ -130,6 +131,204 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   return { md, seal: reported };
 });
 
+/** The review a filing transition reads, as the door hands it over: the seal as loaded and its ledger when asked for. */
+interface FilingReview<E> {
+  readonly ledger: Effect.Effect<Ledger, E>;
+  readonly seal: Seal;
+}
+
+/**
+ * Unattended filing, the door transition: the review was abandoned for a new one by `abandonedBy` (who must own it),
+ * or is past its deadline and the grace period, checked again now. Files with the Directorate's own `reason`; hands back
+ * nothing while the grace period runs.
+ */
+export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
+  function* fileUnattended<E>(
+    review: FilingReview<E>,
+    reason: string,
+    abandonedBy?: SessionId
+  ) {
+    const { seal } = review;
+
+    if (abandonedBy && seal.ownerSession !== abandonedBy) {
+      return yield* new AbandonRefused({ seal: seal.id });
+    }
+
+    if (
+      !abandonedBy &&
+      (yield* Clock.currentTimeMillis) <
+        DateTime.toEpochMillis(seal.deadline) + GRACE_MS
+    ) {
+      return { out: undefined };
+    }
+
+    const directive = yield* finalize(
+      abandonedBy ? abandoned(seal) : seal,
+      yield* review.ledger,
+      { auto: true, extraReasons: [reason] }
+    );
+
+    return { out: directive, report: directive.md, seal: directive.seal };
+  }
+);
+
+/**
+ * The Liaison's filing, the door transition: a reported seal shows its saved report; otherwise the gates before the
+ * freshness check, the check, the gates after it, and then the Directive with the Liaison's `prose`. A gate that holds
+ * remembers its gaps on the seal and answers ProtocolHold.
+ */
+export const issueDirective = Effect.fn("Directorate.issueDirective")(
+  function* issueDirective<E>(
+    review: FilingReview<E>,
+    prose: Pick<typeof FilingSchema.Type, "approach" | "synthesis">
+  ) {
+    const { seal } = review;
+
+    // A reported seal shows its saved report to anyone allowed to ask.
+    if (seal.reportedAt) {
+      return {
+        out: Result.succeed({
+          md: yield* (yield* Records).readReport(seal.id),
+          seal: undefined,
+        }),
+      };
+    }
+
+    const ledger = yield* review.ledger;
+    const { phase } = yield* budget(seal.window);
+
+    /** The gate's gaps are remembered on the seal; the Liaison reads why, and calling again proceeds. */
+    const pushBack = ({
+      message,
+      remembered,
+    }: NonNullable<ReturnType<typeof heldBeforeFreshness>>) => ({
+      out: Result.fail(new ProtocolHold({ message })),
+      seal: pushedBack(seal, remembered),
+    });
+
+    const held = heldBeforeFreshness(seal, phase);
+
+    if (held) {
+      return pushBack(held);
+    }
+
+    const cur = yield* Effect.result(currentFingerprint(seal));
+
+    const heldAfter = heldAfterFreshness(
+      seal,
+      ledger,
+      phase,
+      Result.isSuccess(cur) ? cur.success : undefined
+    );
+
+    if (heldAfter) {
+      return pushBack(heldAfter);
+    }
+
+    const reported = yield* finalize(
+      seal,
+      ledger,
+      { approach: prose.approach, synthesis: prose.synthesis },
+      cur
+    );
+
+    return {
+      out: Result.succeed(reported),
+      report: reported.md,
+      seal: reported.seal,
+    };
+  }
+);
+
+/** Filed unattended, for `reason`: abandoned for a new review, or past the deadline and its grace period. */
+export class UnattendedFiling extends Schema.TaggedClass<
+  UnattendedFiling,
+  { readonly brand: unique symbol }
+>()("Unattended", { reason: Schema.String }) {}
+
+/** Filed by the Liaison's directorate_report. */
+export class LiaisonFiling extends Schema.TaggedClass<
+  LiaisonFiling,
+  { readonly brand: unique symbol }
+>()("Liaison", {}) {}
+
+/** What kind of filing reported a seal, which decides whom the epilogue tells. */
+export const FilingKindSchema = Schema.Union([
+  UnattendedFiling,
+  LiaisonFiling,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type FilingKind = typeof FilingKindSchema.Type;
+
+/**
+ * The wires the epilogue reports through: `filed` hears of every seal reported here; `recovered` tells the caller of a
+ * review the watchdog woke that the Liaison filed it.
+ */
+interface EpilogueWires {
+  readonly filed: (sealId: SealId) => void;
+  readonly recovered: (
+    seal: Seal,
+    md: string
+  ) => Effect.Effect<void, never, Host>;
+}
+
+/** Each Sessions' seals whose epilogue has sent its notice: a second run for the same seal tells no one again. */
+const noticesSent = new WeakMap<Sessions["Service"], Set<SealId>>();
+
+/** Whether this is the first notice for `sealId` through `sessions`, which it then records. */
+const firstNotice = (sessions: Sessions["Service"], sealId: SealId) =>
+  Effect.sync(() => {
+    const sent = noticesSent.get(sessions) ?? new Set<SealId>();
+    noticesSent.set(sessions, sent);
+
+    if (sent.has(sealId)) {
+      return false;
+    }
+
+    sent.add(sealId);
+
+    return true;
+  });
+
+/**
+ * What follows a filing once the door has saved it, in order: `filed` hears of the seal, the review's sessions close
+ * (running children stop, bindings and the seal marker go, memo entries are freed), and then the notice its kind calls
+ * for: the owner hears of an unattended filing; the caller of a recovered review hears the Liaison filed it. Safe to run
+ * twice for one seal: closing again changes nothing, and the notice is sent once per Sessions. Never fails: each step's
+ * failure is logged and the next step still runs, and nothing here reopens the seal.
+ */
+export const epilogue = (wires: EpilogueWires) =>
+  Effect.fn("Directorate.epilogue")(function* afterFiling(
+    seal: Seal,
+    md: string,
+    filing: FilingKind
+  ) {
+    const sessions = yield* Sessions;
+
+    yield* Effect.sync(() => wires.filed(seal.id)).pipe(
+      recover(`hearing of the filing of ${seal.id}`)
+    );
+    yield* sessions
+      .close(seal)
+      .pipe(recover(`closing the sessions of the filed ${seal.id}`));
+
+    const notice = FilingKindSchema.match(filing, {
+      Liaison: () =>
+        seal.recovery?.ownerSession === seal.ownerSession
+          ? wires.recovered(seal, md)
+          : undefined,
+      Unattended: ({ reason }) =>
+        sessions.notify(
+          seal,
+          `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`
+        ),
+    });
+
+    if (notice && (yield* firstNotice(sessions, seal.id))) {
+      yield* notice.pipe(recover(`telling of the filing of ${seal.id}`));
+    }
+  });
+
 /**
  * Directive filing for this plugin instance. `filed` hears of every seal reported here; `recovered` tells the caller of a
  * review the watchdog woke that the Liaison filed it.
@@ -140,6 +339,11 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
 ) {
   const store = yield* Records;
   const sessions = yield* Sessions;
+  const filedHere = epilogue({ filed, recovered });
+
+  /** The epilogue, through this instance's Sessions. */
+  const after = (seal: Seal, md: string, filing: FilingKind) =>
+    filedHere(seal, md, filing).pipe(Effect.provideService(Sessions, sessions));
 
   /** Reported, without the Liaison: abandoned for a new review, or past the deadline and its grace period. */
   const autoReport = Effect.fn("Directorate.autoReport")(function* autoReport(
@@ -150,42 +354,14 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
     const saved = yield* sessions.mutate(
       id,
       BackgroundWrite.make({}),
-      (review) =>
-        Effect.gen(function* fileUnattended() {
-          const { seal } = review;
-
-          if (abandonedBy && seal.ownerSession !== abandonedBy) {
-            return yield* new AbandonRefused({ seal: id });
-          }
-
-          if (
-            !abandonedBy &&
-            (yield* Clock.currentTimeMillis) <
-              DateTime.toEpochMillis(seal.deadline) + GRACE_MS
-          ) {
-            return { out: undefined };
-          }
-
-          const directive = yield* finalize(
-            abandonedBy ? abandoned(seal) : seal,
-            yield* review.ledger,
-            { auto: true, extraReasons: [reason] }
-          );
-
-          return { out: directive, report: directive.md, seal: directive.seal };
-        })
+      (review) => fileUnattended(review, reason, abandonedBy)
     );
 
     if (!saved) {
       return;
     }
 
-    filed(saved.seal.id);
-    yield* sessions.close(saved.seal);
-    yield* sessions.notify(
-      saved.seal,
-      `The Directorate <intervened/filed> the directive for ${id} (${reason}):\n\n${saved.md}`
-    );
+    yield* after(saved.seal, saved.md, UnattendedFiling.make({ reason }));
   });
 
   const reportTool = (
@@ -206,63 +382,9 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
             tool: name,
           }),
           (review) =>
-            Effect.gen(function* issueDirective() {
-              const { seal } = review;
-
-              // A reported seal shows its saved report to anyone allowed to ask.
-              if (seal.reportedAt) {
-                return {
-                  out: Result.succeed({
-                    md: yield* store.readReport(seal.id),
-                    seal: undefined,
-                  }),
-                };
-              }
-
-              const ledger = yield* review.ledger;
-              const { phase } = yield* budget(seal.window);
-
-              /** The gate's gaps are remembered on the seal; the Liaison reads why, and calling again proceeds. */
-              const pushBack = ({
-                message,
-                remembered,
-              }: NonNullable<ReturnType<typeof heldBeforeFreshness>>) => ({
-                out: Result.fail(new ProtocolHold({ message })),
-                seal: pushedBack(seal, remembered),
-              });
-
-              const held = heldBeforeFreshness(seal, phase);
-
-              if (held) {
-                return pushBack(held);
-              }
-
-              const cur = yield* Effect.result(currentFingerprint(seal));
-
-              const heldAfter = heldAfterFreshness(
-                seal,
-                ledger,
-                phase,
-                Result.isSuccess(cur) ? cur.success : undefined
-              );
-
-              if (heldAfter) {
-                return pushBack(heldAfter);
-              }
-
-              const reported = yield* finalize(
-                seal,
-                ledger,
-                { approach: input.approach, synthesis: input.synthesis },
-                cur
-              );
-
-              return {
-                out: Result.succeed(reported),
-                report: reported.md,
-                seal: reported.seal,
-              };
-            })
+            issueDirective(review, input).pipe(
+              Effect.provideService(Records, store)
+            )
         );
 
         const { md, seal: reported } = yield* Effect.fromResult<
@@ -271,12 +393,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport(
         >(filing);
 
         if (reported) {
-          filed(reported.id);
-          yield* sessions.close(reported);
-
-          if (reported.recovery?.ownerSession === reported.ownerSession) {
-            yield* recovered(reported, md);
-          }
+          yield* after(reported, md, LiaisonFiling.make({}));
         }
 
         return { content: md };
