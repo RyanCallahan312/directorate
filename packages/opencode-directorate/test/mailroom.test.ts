@@ -737,3 +737,62 @@ test("past the close's 30-second cap the closer returns, but the old writer keep
     }).pipe(Effect.provide(TestClock.layer()))
   );
 });
+
+test("closing while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
+  scenario((world) =>
+    Effect.gen(function* closeMidHydration() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+
+      const hydration = yield* world.holdHydration;
+      const asked = yield* Effect.forkChild(a.add(key, 1).pipe(Effect.flip));
+      yield* hydration.entered;
+
+      const closing = yield* Effect.forkChild(a.close);
+      yield* flush;
+
+      assert.equal(
+        (yield* holderOf(key))?.epoch,
+        a.mailroom.epoch,
+        "the hydration still holds the claim"
+      );
+
+      yield* hydration.release;
+
+      const refused = yield* Fiber.join(asked);
+
+      assert.equal(refused._tag, "MailroomClosed");
+      yield* Fiber.join(closing);
+      assert.equal(yield* holderOf(key), undefined, "the claim went back");
+      assert.equal(world.writers.live, 0, "and its actor stopped");
+    })
+  ));
+
+test("standing down while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
+  scenario((world) =>
+    Effect.gen(function* suspendMidHydration() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+
+      const hydration = yield* world.holdHydration;
+      const asked = yield* Effect.forkChild(a.add(key, 1).pipe(Effect.flip));
+      yield* hydration.entered;
+
+      const standingDown = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* flush;
+      yield* hydration.release;
+
+      const refused = yield* Fiber.join(asked);
+
+      assert.equal(refused._tag, "MailroomClosed");
+      yield* Fiber.join(standingDown);
+      assert.equal(yield* holderOf(key), undefined, "the claim went back");
+      assert.equal(world.writers.live, 0, "and its actor stopped");
+      assert.ok(Option.isNone(yield* a.office.peek(key)));
+
+      // Leased again, it serves the key.
+      yield* a.mailroom.resume;
+      assert.equal(yield* a.add(key, 2), 2);
+      yield* a.close;
+    })
+  ));
