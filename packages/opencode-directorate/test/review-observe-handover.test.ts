@@ -139,9 +139,11 @@ test("a waiter spanning a handover between two activations wakes only once its r
 
       // The Liaison waits here, as directorate_wait does, while its review's actor runs here.
       const woke = yield* Ref.make(false);
+      const attached = yield* Ref.make(false);
 
       const waiter = yield* Sessions.use((sessions) =>
         sessions.observe(id).pipe(
+          Stream.tap(() => Ref.set(attached, true)),
           Stream.takeUntil(
             (seen) =>
               seen.seal.reportedAt !== undefined ||
@@ -156,6 +158,9 @@ test("a waiter spanning a handover between two activations wakes only once its r
         Effect.forkChild
       );
 
+      // Its actor is up (not only claimed) before another activation asks for it: a handover asked while the holder
+      // is still coming up is the Mailroom's to settle, and not what this test is about.
+      assert.ok(yield* eventually(Ref.get(attached)), "the waiter sees it");
       assert.ok(
         yield* eventually(
           ReviewBureau.use((b) => b.activeSeal.claimed(id)).pipe(
@@ -193,10 +198,11 @@ test("a waiter spanning a handover between two activations wakes only once its r
         )
       ).pipe(Effect.provide(there));
 
-      // The writer is elsewhere, so the waiter reads the store again on its own clock.
-      for (let tries = 0; tries < 250 && !(yield* Ref.get(woke)); tries += 1) {
+      // The writer is elsewhere, so the waiter reads the store again on its own clock (under 30 seconds of it in all,
+      // before either review's own watch would look at the host).
+      for (let tries = 0; tries < 25 && !(yield* Ref.get(woke)); tries += 1) {
         yield* TestClock.adjust("1 second");
-        yield* Effect.promise(() => delay(20));
+        yield* Effect.promise(() => delay(40));
       }
 
       const seen = yield* Effect.raceFirst(

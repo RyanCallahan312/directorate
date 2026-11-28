@@ -47,6 +47,7 @@ import { Records, sealIdOf } from "../../records/records.ts";
 import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
+import type { SealId } from "../../seal/seal-id.ts";
 import { done, RepoScope, Sessions, Takeover } from "../../seal/seal.ts";
 import { TargetKindSchema } from "../../seal/target.ts";
 import { ReviewBureau } from "./bureau.ts";
@@ -362,8 +363,9 @@ export class StartCancelled extends Schema.TaggedError<
 >()("StartCancelled", { message: Schema.String }) {}
 
 /**
- * A Binding's desk: the answer to a START, the filer that retires a replaced review, the ship loop's handle, and each
- * served START's cancellation latch (by request id, from its first step until its change ends).
+ * A Binding's desk: the answer to a START, the filer that retires a replaced review, the ship loop's handle, telling
+ * another session's Binding to clear that session's marker (without waiting for it), and each served START's
+ * cancellation latch (by request id, from its first step until its change ends).
  */
 const deskOf = (
   answer: (
@@ -371,7 +373,8 @@ const deskOf = (
     exit: Exit.Exit<string, Error>
   ) => Effect.Effect<void>,
   autoReport: AutoReporter,
-  sealed: Sealed
+  sealed: Sealed,
+  clearMarker: (session: SessionId, seal: SealId) => Effect.Effect<void>
 ) => {
   const latches = new Map<RequestId, Deferred.Deferred<true>>();
 
@@ -408,6 +411,7 @@ const deskOf = (
                 : Effect.void
             )
           ),
+    clearMarker,
     latch,
     /** The START's change ended: its latch goes. */
     release: (requestId: RequestId) =>
@@ -839,12 +843,16 @@ const retireLogic = createEffectLogic({
 });
 
 /**
- * `mark`: the session is bound to the review, and its `directorate-seal` marker records it (a takeover moves the
- * marker from the previous owner). A failed marker write never unpublishes the committed seal.
+ * `mark`: the session is bound to the review, and its `directorate-seal` marker records it. A takeover moves the
+ * binding from the previous owner and tells the previous owner's Binding, which writes that session's marker, to clear
+ * it if it still names the review. This Binding is the only writer of its own session's marker. A failed marker write
+ * never unpublishes the committed seal.
  */
 const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
+      const bureau = yield* ReviewBureau;
+      const desk = yield* BindingDesk;
       const sessions = yield* Sessions;
       const { opened, session } = input;
 
@@ -852,16 +860,53 @@ const markLogic = createEffectLogic({
         return;
       }
 
-      if (opened.takeover) {
-        yield* sessions.takeOver(opened.seal, opened.previousOwner);
+      const { previousOwner, seal } = opened;
 
-        return;
+      if (opened.takeover) {
+        yield* bureau.markers.moveBinding(seal, previousOwner);
+
+        if (previousOwner && previousOwner !== session) {
+          yield* desk.clearMarker(previousOwner, seal.id);
+        }
+      } else {
+        yield* sessions.bind(session, seal.id);
       }
 
-      yield* sessions.bind(session, opened.seal.id);
-      yield* sessions.record(session, opened.seal);
+      yield* bureau.markers.put(session, seal);
     }),
   schemas: { input: OpenedInputSchema },
+});
+
+/** How long one write of a session's marker may take: `clearing` runs uninterruptibly. */
+const MARKER_TIMEOUT = "10 seconds";
+
+/**
+ * `clearing`: the session's marker is removed for each seal asked, if it still names that seal, in the order asked. It
+ * runs uninterruptibly (each host call bounded), so a Binding handed over finishes it before the next one starts. The
+ * seals it handled.
+ */
+const clearLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* clear() {
+      const bureau = yield* ReviewBureau;
+
+      yield* Effect.forEach(
+        input.clears,
+        (seal) =>
+          bureau.markers
+            .removeIf(input.session, seal)
+            .pipe(Effect.timeoutOption(MARKER_TIMEOUT)),
+        { discard: true }
+      );
+
+      return input.clears.length;
+    }).pipe(Effect.uninterruptible),
+  schemas: {
+    input: Schema.Struct({
+      clears: Schema.Array(SealIdSchema),
+      session: SessionIdSchema,
+    }),
+  },
 });
 
 /** `link`: a new seal goes to the ship loop: every re-check, and a ship's own kickoff review. */
@@ -1013,13 +1058,19 @@ const recoverLogic = createEffectLogic({
 
 // ---------- the machine ----------
 
+/**
+ * A Binding: the START it serves and what its change found and opened, the marker clears asked of it and not yet done
+ * (in the order asked), and whether it is handing the session over once they are.
+ */
 const BindingContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
+  clears: Schema.Array(SealIdSchema),
   opened: Schema.UndefinedOr(OpenedSchema),
   plan: PlanSchema,
   serving: Schema.UndefinedOr(RequestIdSchema),
   session: SessionIdSchema,
   start: Schema.UndefinedOr(StartSchema),
+  yielding: Schema.Boolean,
 });
 
 type BindingContext = typeof BindingContextSchema.Type;
@@ -1057,6 +1108,7 @@ export const bindingMachine = setupEffect({
     trip: ({ requestId }) => BindingDesk.use((desk) => desk.trip(requestId)),
   },
   actors: {
+    clear: clearLogic,
     finish: finishLogic,
     link: linkLogic,
     mark: markLogic,
@@ -1073,10 +1125,12 @@ export const bindingMachine = setupEffect({
     },
     context: BindingContextSchema,
     events: {
+      CLEAR_MARKER_IF: Schema.Struct({ sealId: SealIdSchema }),
       START: Schema.Struct({
         ...StartSchema.fields,
         requestId: RequestIdSchema,
       }),
+      YIELD: Schema.Struct({}),
       cancel: RequestSchema,
     },
     input: Schema.Struct({ session: SessionIdSchema }),
@@ -1084,17 +1138,28 @@ export const bindingMachine = setupEffect({
 }).createMachine({
   context: ({ input }) => ({
     accepted: undefined,
+    clears: [],
     opened: undefined,
     plan: PlanSchema.make({}),
     serving: undefined,
     session: input.session,
     start: undefined,
+    yielding: false,
   }),
   id: "binding",
   initial: "recovering",
   // A cancel of the START being served trips its latch: a step that has not committed stops (a capture before its
   // commit, never inside it), and once the new review is committed the change finishes. Any other cancel is stale.
+  // A marker clear may come at any time (a review's epilogue, another session's takeover): it waits in context until
+  // the Binding is idle, then `clearing` does it. A handover (YIELD) finishes the clears waiting before the actor ends.
   on: {
+    CLEAR_MARKER_IF: ({ context, event }) => ({
+      context: { ...context, clears: [...context.clears, event.sealId] },
+    }),
+    YIELD: ({ context }) => ({
+      context: { ...context, yielding: true },
+      target: context.clears.length ? ".clearing" : ".released",
+    }),
     cancel: ({ actions, context, event, self }, enq) => {
       if (context.serving === event.requestId) {
         enq(actions.trip, { requestId: event.requestId, self });
@@ -1210,9 +1275,34 @@ export const bindingMachine = setupEffect({
       },
       tags: ["busy"],
     },
+    // The marker clears asked so far, in order; then idle again, or released if it is handing the session over.
+    clearing: {
+      invoke: {
+        input: ({ context }) => ({
+          clears: context.clears,
+          session: context.session,
+        }),
+        onDone: ({ context, event }) => ({
+          context: { ...context, clears: context.clears.slice(event.output) },
+          target: context.yielding ? "released" : "idle",
+        }),
+        onError: ({ context }) => ({
+          context: { ...context, clears: [] },
+          target: context.yielding ? "released" : "idle",
+        }),
+        src: "clear",
+      },
+      // Handing over: the clears asked so far finish first, then the actor ends.
+      on: {
+        YIELD: ({ context }) => ({ context: { ...context, yielding: true } }),
+      },
+      tags: ["busy"],
+    },
     // Custody moved on while the change was pending: the intent stays, and a new start goes ahead as usual.
     conflict: {
       after: { [IDLE_MS]: { target: "released" } },
+      always: ({ context }) =>
+        context.clears.length ? { target: "clearing" } : undefined,
       on: {
         START: ({ context, event }) => ({
           context: {
@@ -1227,6 +1317,8 @@ export const bindingMachine = setupEffect({
     },
     idle: {
       after: { [IDLE_MS]: { target: "released" } },
+      always: ({ context }) =>
+        context.clears.length ? { target: "clearing" } : undefined,
       on: {
         START: ({ context, event }) => ({
           context: {
@@ -1276,8 +1368,27 @@ export const bindings = Effect.fnUntraced(function* bindings(
   sealed: Sealed
 ) {
   const mailroom = yield* Mailroom;
+  const bureau = yield* ReviewBureau;
   const starts = yield* mailroom.channel<string, Error>();
   const pending = yield* intents;
+
+  /** Tells the session's Binding to clear its marker, once the Office below exists. */
+  const teller =
+    yield* Deferred.make<
+      (session: SessionId, seal: SealId) => Effect.Effect<void>
+    >();
+
+  /**
+   * Tells `session`'s Binding (bringing it up here if it must) to remove the session's marker if it still names
+   * `seal`, without waiting: the tell queues behind that Binding's change in flight, which may be waiting on the very
+   * review asking. It ends with this activation's Mailroom at the latest.
+   */
+  const clearMarker = (session: SessionId, seal: SealId) =>
+    Deferred.await(teller).pipe(
+      Effect.flatMap((tell) => tell(session, seal)),
+      Effect.forkDetach,
+      Effect.asVoid
+    );
 
   const desk = BindingDesk.of(
     deskOf(
@@ -1286,7 +1397,8 @@ export const bindings = Effect.fnUntraced(function* bindings(
           ? Effect.void
           : starts.reply(requestId, exit).pipe(Effect.asVoid),
       autoReport,
-      sealed
+      sealed,
+      clearMarker
     )
   );
 
@@ -1298,8 +1410,18 @@ export const bindings = Effect.fnUntraced(function* bindings(
       claim: bindingClaim,
       hydrate: (session: SessionId) =>
         createEffectActor(bindingMachine, { input: { session } }),
+      yielding: () => ({ type: "YIELD" as const }),
     })
     .pipe(Effect.provideService(BindingDesk, desk));
+
+  yield* Deferred.succeed(teller, (session, seal) =>
+    office
+      .tell(session, { sealId: seal, type: "CLEAR_MARKER_IF" as const })
+      .pipe(ignore(`could not clear the marker of ${session}`))
+  );
+
+  // A review's epilogue clears its owner's marker through the owner's Binding.
+  yield* bureau.markers.clearWith(clearMarker);
 
   /** Brings the session's Binding up and waits until it has repaired what its intent left, if anything. */
   const recovered = (session: SessionId) =>

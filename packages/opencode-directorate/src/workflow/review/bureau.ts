@@ -99,6 +99,9 @@ const isRunning = Schema.is(
   Schema.Struct({ status: Schema.Literal("active") })
 );
 
+/** Tells `session`'s Binding, without waiting for it, to remove the session's marker if it still names `sealId`. */
+type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;
+
 /** Files a review without its Liaison: the composition root hands the report slice's filer to the bureau. */
 type AutoReport = (
   sealId: SealId,
@@ -158,6 +161,8 @@ const make = Effect.gen(function* make() {
   let loadedAt = yield* Clock.currentTimeMillis;
   /** The report slice's unattended filer, once `arm` hands it over. */
   const filer = yield* Ref.make(Option.none<AutoReport>());
+  /** Tells a session's Binding to remove its marker if it still names a seal, once the session bindings hand it over. */
+  const clearer = yield* Ref.make(Option.none<ClearMarker>());
   /** Door jobs and captures left for a review actor, by request id, until its busy state takes them. */
   const jobs = new Map<RequestId, DoorJob>();
   /** Each door job's or capture's cancellation latch, by request id, while its caller waits. */
@@ -567,11 +572,15 @@ const make = Effect.gen(function* make() {
 
   /**
    * The stored seal while a writer this activation does not run holds the review (another activation's, or this one's
-   * own as it comes up or steps down), which it never takes: read now, then again whenever its store version moves,
-   * looked at every ELSEWHERE_RECHECK and at the next budget boundary. It ends once that holder lets the claim go, or
-   * the review's actor runs here.
+   * own as it comes up or steps down), or while none has for less than a whole look: read now, then again whenever its
+   * store version moves, looked at every ELSEWHERE_RECHECK and at the next budget boundary. It ends once the claim
+   * moves, the review's actor runs here, or no writer has held it for a whole look (`free` is then set).
    */
-  const elsewhere = (sealId: SealId, holder: string) =>
+  const elsewhere = (
+    sealId: SealId,
+    holder: string | undefined,
+    free: Ref.Ref<boolean>
+  ) =>
     Stream.unfold(
       Option.none<typeof SeenSchema.Type>(),
       Effect.fnUntraced(function* look(last) {
@@ -594,11 +603,17 @@ const make = Effect.gen(function* make() {
 
         const still = yield* claims.holderOf(reviewClaim(sealId));
 
-        if (
-          Option.isSome(last) &&
-          (still?.holder !== holder || running(sealId) !== undefined)
-        ) {
-          return;
+        if (Option.isSome(last)) {
+          if (still?.holder !== holder || running(sealId) !== undefined) {
+            return;
+          }
+
+          // No writer anywhere for a whole look: no handover is under way, so the review may be brought up here.
+          if (still === undefined) {
+            yield* Ref.set(free, true);
+
+            return;
+          }
         }
 
         const version = yield* store
@@ -628,22 +643,28 @@ const make = Effect.gen(function* make() {
    * Where the review's committed state is now: its actor's snapshots while it runs here (they end when it stops), the
    * store while a writer not running here holds it, or, with no writer anywhere, its actor brought up here.
    */
-  const stretch = (sealId: SealId) =>
+  const stretch = (sealId: SealId, free: Ref.Ref<boolean>) =>
     Stream.unwrap(
       Effect.gen(function* follow() {
         const actor = running(sealId);
 
         if (actor) {
+          yield* Ref.set(free, false);
+
           return sealsOf(snapshots(actor));
         }
 
-        // Taking a writer no one holds is no theft; one held (by another activation, or by this one's actor as it
-        // comes up or steps down) is followed in the store until its claim moves.
+        // A writer no one holds is brought up here when the observer starts, or once no one has held it for a whole
+        // look (a claim is free for a moment in every handover, and taking it then would race the activation that
+        // asked for it). One held, by another activation or by this one's actor as it comes up or steps down, is
+        // followed in the store until its claim moves.
         const holder = yield* claims.holderOf(reviewClaim(sealId));
 
-        return holder === undefined
-          ? sealsOf(office.observe(sealId))
-          : elsewhere(sealId, holder.holder);
+        if (holder === undefined && (yield* Ref.getAndSet(free, false))) {
+          return sealsOf(office.observe(sealId));
+        }
+
+        return elsewhere(sealId, holder?.holder, free);
       })
     );
 
@@ -654,7 +675,11 @@ const make = Effect.gen(function* make() {
    * writer is now, and never takes the writer from another activation.
    */
   const observe = (sealId: SealId) =>
-    Stream.forever(stretch(sealId)).pipe(
+    Stream.unwrap(
+      Ref.make(true).pipe(
+        Effect.map((free) => Stream.forever(stretch(sealId, free)))
+      )
+    ).pipe(
       Stream.mapEffect((seal) =>
         budget(seal.window).pipe(
           Effect.map(({ phase }) => ObservedSchema.make({ phase, seal }))
@@ -799,11 +824,24 @@ const make = Effect.gen(function* make() {
     boundSeals: base.boundSeals,
     boundTo: base.boundTo,
     /**
-     * Ends every session's work on a reported seal: running children stop, and its bindings and record go. It never
-     * waits for the review's actor, so the actor's own filing may call it.
+     * Ends every session's work on a reported seal: running children stop, its bindings go, and its owner's Binding is
+     * told to remove the owner's marker if it still names the seal (the Binding serializes every write of a session's
+     * marker, so an old review's close never erases a newer review's marker). It never waits for the review's actor
+     * or for that Binding, so the actor's own epilogue may call it, even while the Binding is retiring this review.
+     * Before the session bindings are registered (a bureau built without them) the marker is compared and removed
+     * here.
      */
     close: Effect.fn("Sessions.close")(function* close(seal: Seal) {
       yield* base.release(seal);
+
+      const owner = seal.ownerSession;
+
+      if (owner) {
+        yield* Option.match(yield* Ref.get(clearer), {
+          onNone: () => base.removeMarkerIf(owner, seal.id),
+          onSome: (clear) => clear(owner, seal.id),
+        });
+      }
     }),
     directory: base.directory,
     info: base.info,
@@ -815,11 +853,9 @@ const make = Effect.gen(function* make() {
     notify: base.notify,
     observe,
     read,
-    record: base.record,
     recordedSeal: base.recordedSeal,
     sealFor: base.sealFor,
     takeOrigin,
-    takeOver: base.takeOver,
   });
 
   yield* Deferred.succeed(ready, sessions);
@@ -916,10 +952,6 @@ const make = Effect.gen(function* make() {
       Effect.withSpan("Review.boot")
     ),
     capture,
-    /**
-     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
-     * open review settles its runs from the host's records.
-     */
     gap: Effect.gen(function* gap() {
       const reviews = yield* office.keys;
 
@@ -937,6 +969,21 @@ const make = Effect.gen(function* make() {
         { discard: true }
       );
     }).pipe(Effect.withSpan("Review.gap")),
+    /**
+     * The Station's gap: the host's event stream (re)started with no replay, so every review live here and every home
+     * open review settles its runs from the host's records.
+     */
+    /**
+     * The session markers' raw steps, for the session's Binding alone, which serializes them process-wide: put a review
+     * on the session's marker, remove it if it still names a seal, and move a taken-over review's session binding.
+     * `clearWith` hands the bureau how to tell a session's Binding to remove a marker (`Sessions.close` does).
+     */
+    markers: {
+      clearWith: (clear: ClearMarker) => Ref.set(clearer, Option.some(clear)),
+      moveBinding: base.moveBinding,
+      put: base.putMarker,
+      removeIf: base.removeMarkerIf,
+    },
     reconcile,
     sessions,
     settingsLine,
