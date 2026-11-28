@@ -1635,9 +1635,12 @@ const make = Effect.gen(function* make() {
             Effect.forEach(ids, (id) => settleOne(id, outcome), {
               discard: true,
             }),
+          // Released, the stop is announced on the key's bulletin: an observer in any activation hears it at once, and
+          // follows the aggregate to wherever its writer is next.
           stop: (token) =>
             Scope.close(handle.resource, Exit.void).pipe(
               Effect.andThen(claims.release(claim, token)),
+              Effect.andThen(claims.announce(claim)),
               Effect.andThen(
                 Effect.sync(() => {
                   if (pumps.get(claim) === handle) {
@@ -1829,7 +1832,24 @@ const make = Effect.gen(function* make() {
           )
         );
 
+      /** The key's actor while its Pump serves it here. */
+      const served = (key: K) =>
+        Option.fromNullishOr(pumps.get(spec.claim(key))).pipe(
+          Option.filter(isLive),
+          Option.flatMap(liveActor)
+        );
+
       return {
+        /**
+         * The key's actor, if one runs in this activation now (served, or still stopping); none otherwise. Never
+         * hydrates and never claims: a stopped actor is never handed out, so after a handover it is none here.
+         */
+        actor: (key: K) =>
+          Effect.sync(() =>
+            Option.fromNullishOr(pumps.get(spec.claim(key))).pipe(
+              Option.flatMap(liveActor)
+            )
+          ),
         /**
          * Sends the command `event(requestId)` to the key's actor and waits for its answer on `channel`, FIFO with the
          * key's other commands, within the channel's deadline (queueing included). Interrupting the caller sends the
@@ -1882,6 +1902,25 @@ const make = Effect.gen(function* make() {
             return yield* answer;
           }).pipe(Effect.ensuring(channel.forget(requestId)));
         },
+        /**
+         * Sends `event` straight to the key's actor while its Pump serves it here, never behind the key's FIFO: true if
+         * the actor took it. It never hydrates, claims, or queues: false when no actor is served here (none runs, it is
+         * coming up, yielding, or stopping) or the actor stopped or refused the event first.
+         */
+        direct: (key: K, event: EventFromLogic<TLogic>) =>
+          Effect.suspend(() =>
+            Option.match(served(key), {
+              onNone: () => Effect.succeed(false),
+              onSome: (actor) =>
+                sendAndAwait(actor, event).pipe(
+                  Effect.as(true),
+                  Effect.catchTags({
+                    ActorStoppedError: () => Effect.succeed(false),
+                    EventRejectedError: () => Effect.succeed(false),
+                  })
+                ),
+            })
+          ),
         /** Stops the key's actor here, if it runs, after what is queued for it, and releases its claim. */
         evict: (key: K) =>
           Effect.suspend(() => {

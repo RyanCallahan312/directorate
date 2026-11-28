@@ -28,7 +28,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { Claims, claimKey, reviewClaim } from "../src/platform/claims.ts";
+import type { ClaimKey } from "../src/platform/claims.ts";
 import {
   AskTimedOut,
   Mailroom,
@@ -942,4 +943,120 @@ test("a tell or an observe for a key a holder never hands over gives up within a
       ).pipe(Effect.provide(Claims.layer));
       yield* a.close;
     }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after a handover the old activation reaches no one", () =>
+  scenario((world) =>
+    Effect.gen(function* direct() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+      const told = RequestIdSchema.make("direct-told");
+
+      // Nothing runs the key: nothing is hydrated or claimed for it.
+      assert.equal(
+        yield* a.office.direct(key, { requestId: told, type: "cancel" }),
+        false
+      );
+      assert.equal(world.hydrations.get(key), undefined);
+      assert.equal(yield* holderOf(key), undefined);
+
+      yield* a.add(key, 1);
+
+      // A job holds the actor: the direct send does not wait behind it.
+      const gate = yield* world.hold;
+      const inFlight = yield* Effect.forkChild(a.add(key, 2));
+      yield* gate.entered;
+
+      assert.equal(
+        yield* a.office.direct(key, { requestId: told, type: "cancel" }),
+        true
+      );
+
+      const actor = yield* a.office.actor(key);
+
+      assert.ok(
+        Option.exists(actor, (running) =>
+          running.getSnapshot().context.cancelled.includes(told)
+        ),
+        "taken while the job still holds the actor"
+      );
+
+      yield* gate.release;
+      assert.equal(yield* Fiber.join(inFlight), 3);
+
+      // B takes the key over; A's direct send then reaches no one, and brings nothing up.
+      assert.equal(yield* b.add(key, 10), 13);
+      assert.equal(
+        yield* a.office.direct(key, { requestId: told, type: "cancel" }),
+        false
+      );
+      assert.ok(Option.isNone(yield* a.office.actor(key)));
+      assert.equal(world.hydrations.get(key), 2, "A hydrated nothing again");
+      assert.equal((yield* holderOf(key))?.epoch, b.mailroom.epoch);
+
+      yield* a.close;
+      yield* b.close;
+    })
+  ));
+
+test("a Pump announces its stop on the key's bulletin once the claim is released, for every family", () =>
+  scenario((world) =>
+    Effect.gen(function* announced() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      const binding = yield* a.mailroom
+        .office({
+          accepted: (snapshot) => snapshot.context.accepted,
+          busy: (snapshot) => snapshot.hasTag("busy"),
+          cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+          claim: (id: string) => claimKey("binding", id),
+          hydrate: (id: string) =>
+            createEffectActor(toy, { input: { key: id, total: 0 } }),
+          yielding: () => ({ type: "YIELD" as const }),
+        })
+        .pipe(
+          Effect.provideService(
+            Desk,
+            Desk.of({
+              commit: () => Effect.void,
+              flush: () => Effect.void,
+              gate: Effect.void,
+              reply: a.adds.reply,
+            })
+          )
+        );
+
+      const session = `ses_announce-${(unique += 1)}`;
+
+      yield* binding.observe(session).pipe(Stream.take(1), Stream.runDrain);
+
+      const claims = yield* Claims.pipe(Effect.provide(Claims.layer));
+
+      /** What an observer in another activation hears: whether the claim was free when it heard. */
+      const listen = (claim: ClaimKey) =>
+        Effect.gen(function* listening() {
+          const heard = Array.of<boolean>();
+          const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+
+          yield* claims.subscribe(claim, () => {
+            heard.push(runSync(claims.holderOf(claim)) === undefined);
+          });
+
+          return heard;
+        });
+
+      const reviewHeard = yield* listen(reviewClaim(key));
+      const bindingHeard = yield* listen(claimKey("binding", session));
+
+      yield* a.office.evict(key);
+      yield* binding.evict(session);
+
+      assert.deepEqual(reviewHeard, [true], "the review's stop, claim free");
+      assert.deepEqual(bindingHeard, [true], "the binding's stop, claim free");
+
+      yield* a.close;
+    })
   ));
