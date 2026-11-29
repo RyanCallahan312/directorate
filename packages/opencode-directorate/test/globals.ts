@@ -78,20 +78,27 @@ const holdings = () => {
 
 const LIVE_CLAIMS = ["holders", "epochs", "yields", "yielding", "fenced"];
 
+/** What only a live writer or activation may hold in the process-wide tables now, by table. */
+const liveEntries = () => ({
+  bulletin: keysOf("bulletin@1", ["entries"]),
+  claims: keysOf("claims@1", LIVE_CLAIMS),
+  inspection: keysOf("inspect@1", ["settled"]),
+  lease: holdings(),
+  permits: keysOf("permits@1", ["tails", "users"]),
+  taps: keysOf("taps@1", ["locations"]),
+});
+
+/** Whether no writer or activation holds anything process-wide: every activation of the test has finished stopping. */
+export const nothingLive = () =>
+  Object.values(liveEntries()).every((keys) => keys.length === 0);
+
 /**
  * Fails the test if it left a claim, a fence, a handover, a bulletin listener, a process permit, a lease holding, a
  * tapping activation, or an open activation's probe; then empties the hints, the owed tables, the owed events, and the
  * heard event ids, so the next test starts from none.
  */
 export const verifyGlobals = () => {
-  const left = {
-    bulletin: keysOf("bulletin@1", ["entries"]),
-    claims: keysOf("claims@1", LIVE_CLAIMS),
-    inspection: keysOf("inspect@1", ["settled"]),
-    lease: holdings(),
-    permits: keysOf("permits@1", ["tails", "users"]),
-    taps: keysOf("taps@1", ["locations"]),
-  };
+  const left = liveEntries();
 
   // A leak fails this test once, not every later one as well.
   empty("claims@1", LIVE_CLAIMS);

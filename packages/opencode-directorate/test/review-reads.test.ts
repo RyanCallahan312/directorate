@@ -18,6 +18,7 @@ import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import {
   harness,
+  orTestEnd,
   present,
   repo,
   sealOf,
@@ -152,7 +153,7 @@ test("lockless reads answer at once while the review's actor is busy in a long c
       const writing = yield* Sessions.use((sessions) =>
         sessions.mutate(seal, BackgroundWrite.make({}), () =>
           Deferred.succeed(entered, true).pipe(
-            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(orTestEnd(Deferred.await(release))),
             Effect.as({ out: undefined })
           )
         )

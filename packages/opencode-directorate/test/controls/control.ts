@@ -23,9 +23,9 @@ export interface Control {
   readonly edits: readonly Edit[];
   /** Every one of these must fail under the mutation (and pass without it). */
   readonly guards: readonly Guard[];
-  /** A run that outlives `timeoutMs` counts as caught: hanging is how the guard fails under this mutation. */
+  /** A run that outlives `timeoutMs`, or a guard that hits the per-test timeout, counts as caught: hanging is how the guard fails under this mutation. */
   readonly hangs?: boolean;
-  /** How long the guarded run may take, mutation applied (default 180 s). */
+  /** How long the guarded run may take, mutation applied (default 90 s). */
   readonly timeoutMs?: number;
   /** Extra environment for the guarded run, such as a property suite's seed. */
   readonly env?: Readonly<Record<string, string>>;

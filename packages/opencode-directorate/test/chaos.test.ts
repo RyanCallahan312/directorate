@@ -34,6 +34,7 @@ import { isolatedEnv } from "./env.ts";
 import {
   globalSettings,
   harness,
+  orTestEnd,
   reload,
   repo,
   sealOf,
@@ -61,7 +62,7 @@ const holdingCommits = () => {
               armed = false;
             }).pipe(
               Effect.andThen(Deferred.succeed(entered, true)),
-              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(orTestEnd(Deferred.await(release))),
               Effect.andThen(fs.rename(from, to))
             )
           : fs.rename(from, to),

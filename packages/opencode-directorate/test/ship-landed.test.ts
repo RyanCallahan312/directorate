@@ -14,6 +14,7 @@ import { TestClock } from "effect/testing";
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
+import { nothingLive } from "./globals.ts";
 import { harness, repo, settled, settleOnClock, state } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
@@ -123,6 +124,9 @@ test(
           release.resolve(null);
 
           await until(() => !existsSync(path.join(state, LEASE_FILE)));
+
+          // The closed activation finishes stopping in the background once its write lands.
+          await until(nothingLive);
 
           assert.equal(await shipHolder(lead), undefined, "the claim went");
           assert.equal(

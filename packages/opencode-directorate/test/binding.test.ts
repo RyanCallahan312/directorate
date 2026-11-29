@@ -388,7 +388,7 @@ test("boot repairs only its own Location's pending-binding intents: another Loca
   // Location B reloads: its boot leaves A's intent alone, and never claims A's session's Binding (which A may still
   // hold, idle, from its own start).
   await reload(second);
-  await delay(50);
+  await settled();
 
   const after = await runPromise(claims.holderOf(key));
 

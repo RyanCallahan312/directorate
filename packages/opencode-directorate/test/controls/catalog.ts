@@ -237,7 +237,7 @@ export const controls = [
     ],
     guards: [
       {
-        file: "test/plugin.test.ts",
+        file: "test/plugin-review-recovery.test.ts",
         title:
           "standalone review recovery never sends again a wake whose admission is uncertain, and records one the host's history shows",
       },
@@ -419,7 +419,7 @@ export const controls = [
     ],
     guards: [
       {
-        file: "test/plugin.test.ts",
+        file: "test/plugin-ship-reload.test.ts",
         title:
           "/directorate-ship does not requeue a possibly cancelled fix after a crash",
       },
