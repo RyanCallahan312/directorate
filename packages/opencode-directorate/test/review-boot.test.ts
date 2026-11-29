@@ -9,7 +9,15 @@ import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { ConfigProvider, DateTime, Effect, Layer } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
@@ -83,9 +91,14 @@ test("a boot whose adoptions the standing-down activation refused fails, and ado
 
       yield* mailroom.suspend;
 
-      const refused = yield* Effect.flip(bureau.boot);
+      const refused = yield* Effect.exit(bureau.boot);
 
-      assert.equal(refused._tag, "MailroomClosed", "the boot failed");
+      assert.ok(Exit.isFailure(refused), "the boot failed");
+      assert.equal(
+        Option.getOrUndefined(Cause.findErrorOption(refused.cause))?._tag,
+        "MailroomClosed",
+        "refused by the standing-down activation"
+      );
 
       assert.equal(yield* claims.holderOf(reviewClaim(id)), undefined);
 

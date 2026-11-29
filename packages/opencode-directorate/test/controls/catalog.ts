@@ -1,4 +1,5 @@
-// The negative controls: plan §7's six, one per Directive finding and lead, and the conformance audit's.
+// The negative controls: plan §7's six, one per Directive finding and lead, the conformance audit's, the integration
+// lane's, and the final audit's.
 import { control } from "./control.ts";
 
 export const controls = [
@@ -130,12 +131,10 @@ export const controls = [
           "an actor that stopped before admitting a command is rehydrated once; one that stops after admitting it fails the ask",
       },
     ],
-    hangs: true,
     id: "P5",
     mutation:
       "the Pump takes a command's admission (its `sendAndAwait`) as its answer, never racing the reply `Deferred` against the actor stopping",
     rule: "an admitted command is answered from its reply, or fails WriterStopped if its actor stops first (plan §7 control 5)",
-    timeoutMs: 60_000,
   }),
   control({
     edits: [
@@ -202,12 +201,10 @@ export const controls = [
           "the Gate waits with deadlines: a tool is refused as still starting after 120 seconds, a hook is inert after 10",
       },
     ],
-    hangs: true,
     id: "A6",
     mutation:
       "the Gate's admit and serving wait for the Station without a deadline",
     rule: "a tool waits for the Gate at most 120 s and a hook at most 10 s (audit N13)",
-    timeoutMs: 60_000,
   }),
   control({
     edits: [
@@ -274,8 +271,8 @@ export const controls = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "        Effect.map((free) => Stream.forever(stretch(sealId, free)))",
-        replace: "        Effect.map((free) => stretch(sealId, free))",
+        find: '    : ({ target: "#observer.locating" } as const);',
+        replace: '    : ({ target: "#observer.ended" } as const);',
       },
     ],
     guards: [
@@ -287,7 +284,7 @@ export const controls = [
     ],
     id: "D8",
     mutation:
-      "`observe` follows only the actor it found first, ending when that actor stops",
+      "the observer machine ends its observation when the writer it follows stops, instead of locating the review's next writer",
     rule: "an observer follows the review across a change of writer (Directive 8)",
   }),
   control({
@@ -314,8 +311,8 @@ export const controls = [
     edits: [
       {
         file: "src/workflow/review/actor.ts",
-        find: "        reconcile: outstandingDispatches(seal).length > 0,",
-        replace: "        reconcile: false,",
+        find: "        reconcile: input.owed || outstandingDispatches(seal).length > 0,",
+        replace: "        reconcile: input.owed,",
       },
     ],
     guards: [
@@ -526,12 +523,10 @@ export const controls = [
           "a render the host requests from inside an automatic admission is answered while the submission is still in flight",
       },
     ],
-    hangs: true,
     id: "P6",
     mutation:
       "the `context` region holds every RENDER_PLAN while `progress` is submitting, as if renders queued behind the submission",
     rule: "a render is answered while the submission that triggered it is in flight: `context` is a parallel region (plan §7 control 6)",
-    timeoutMs: 60_000,
   }),
   control({
     edits: [
@@ -917,5 +912,342 @@ export const controls = [
     mutation:
       "every review is home: boot and a gap adopt another Location's reviews",
     rule: "boot and the gap adopt only this Location's reviews (plan R2, R3; integration lane)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "      if (sealId === undefined) {\n        return hinted;\n      }",
+        replace:
+          "      if (sealId === undefined) {\n        if (hinted !== undefined) {\n          yield* adopt(hinted).pipe(Effect.ignore);\n        }\n\n        return hinted;\n      }",
+      },
+    ],
+    guards: [
+      {
+        file: "test/dispatch-origin.test.ts",
+        title:
+          "a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free",
+      },
+    ],
+    id: "F1",
+    mutation:
+      "`takeOrigin` brings the review a launch hint names up here (claiming it, and asking its holder to hand it over) before answering the hook",
+    rule: "a hook's origin lookup never brings a review up or claims it, and the hook returns within 10 s while another activation keeps the writer (final audit defect 1; plan §2.3, R6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: '    if (!(yield* mailroom.opened)) {\n      return yield* new MailroomClosed({ key: "the Directorate" });\n    }\n',
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/station-tap.test.ts",
+        title:
+          "a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried",
+      },
+    ],
+    id: "F2",
+    mutation:
+      "the boot scan runs as soon as the lease is granted, while the activation still stands down",
+    rule: "the boot runs only once the activation takes commands again (final audit defect 2)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: '              Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),',
+        replace:
+          '              Effect.catchTag("MailroomClosed", () => Effect.succeed(false)),',
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-boot.test.ts",
+        title:
+          "a boot whose adoptions the standing-down activation refused fails, and adopts once the activation takes commands again",
+      },
+    ],
+    id: "F2b",
+    mutation:
+      "an adoption the activation refused is swallowed: the boot reports ready having adopted nothing",
+    rule: "a boot whose adoptions were refused fails, and the Station runs it again (final audit defect 2)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/actor.ts",
+        find: "    ...context.inbox,\n  ].flatMap((job) =>",
+        replace: "  ].flatMap((job) =>",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-handover.test.ts",
+        title:
+          "a reload while a ship's job still reads and another event waits in its inbox hands both to the next activation's ship, which records them",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with ENQUEUED (a subagent's notice queued) still queued hands it to its successor, which ends as if it had been applied",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with IDLE (background subagents seen) still queued hands it to its successor, which ends as if it had been applied",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with MOVED (the session moved elsewhere) still queued hands it to its successor, which ends as if it had been applied",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with SETTLED (its queued input cancelled) still queued hands it to its successor, which ends as if it had been applied",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with TERMINAL (its turn failed) still queued hands it to its successor, which ends as if it had been applied",
+      },
+      {
+        file: "test/ship-yield.test.ts",
+        title:
+          "a ship stopped with DELETED (the session deleted) still queued hands it to its successor, which ends as if it had been applied",
+      },
+    ],
+    id: "F3a",
+    mutation:
+      "a ship being stopped hands its next writer only the job it was still reading for, dropping what its inbox held",
+    rule: "a stopping ship hands every event its inbox admitted and never took up to the ship's next writer (final audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/events.ts",
+        find: "              : (undelivered(cause) ? oweEvent(event) : Effect.void).pipe(",
+        replace: "              : Effect.void.pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one",
+      },
+    ],
+    id: "F3b",
+    mutation:
+      "a tap write that never reached its review (the activation closed first) is only logged: its event is not owed, so no tap applies it again",
+    rule: "a share is done only once its event is committed, or on its way and recoverable: an undelivered review write owes its event to the next tap (final audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "  const told = (sealId: SealId) =>\n    mailroom.detach(\n",
+        replace: "  const told = (sealId: SealId) =>\n    Effect.asVoid(\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-boot.test.ts",
+        title:
+          "the gap marks every home review without waiting for one another activation holds and never hands over: that one is owed, and keeps its writer",
+      },
+    ],
+    id: "F4",
+    mutation:
+      "the gap's `RECONCILE` to a review not running here waits for it to come up (a tell on the caller's fiber), instead of on the activation's own",
+    rule: "the gap never waits for a review to come up, so it ends within the share deadline (final audit defect 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/office.ts",
+        find: "          yield* Effect.addFinalizer(() => desk.landed(sessionID));\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-landed.test.ts",
+        title:
+          "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
+      },
+    ],
+    id: "F5",
+    mutation:
+      "a ship's actor scope closes without joining the plugin-storage writes it started: the Pump releases the claim, and the activation the lease, while one is still on its way",
+    rule: "Invariant W: a ship's claim and the server lease go only once every storage write it started has landed (final audit defect 5)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/binding.ts",
+        find: "      if (!intent) {\n        const stale = yield* rehint(input.session).pipe(",
+        replace:
+          "      if (!intent) {\n        return nothing;\n        const stale = yield* rehint(input.session).pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/binding-markers.test.ts",
+        title:
+          "a session's Binding coming up with no change pending rebuilds the session's hint from its marker, and clears a marker left on a reported review",
+      },
+    ],
+    id: "B1",
+    mutation:
+      "a Binding's `recovering` with no intent pending returns at once: no hint is rebuilt, and a marker left on a reported review stays",
+    rule: "a Binding with nothing pending rebuilds its session's hint and clears a stale marker (plan, Binding `recovering`; final audit ii-2)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/claims.ts",
+        find: "        if (table.seals.get(session) === seal) {\n          table.seals.delete(session);",
+        replace: "        if (true) {\n          table.seals.delete(session);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/claims.test.ts",
+        title:
+          "a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays",
+      },
+    ],
+    id: "H1",
+    mutation:
+      "`dropSealHint` drops the session's hint whatever seal it names, without comparing",
+    rule: "an old review's close never drops the hint a newer review put on the session (final audit v-4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/actor.ts",
+        find: '                REFRESH: ({ context, event }) => ({\n                  context: admitRefresh(\n                    context,\n                    RefreshRequestSchema.make({\n                      call: event.call,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "refreshing",',
+        replace:
+          '                REFRESH: ({ context, event }) => ({\n                  context: admitRefresh(\n                    context,\n                    RefreshRequestSchema.make({\n                      call: event.call,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-filing.test.ts",
+        title:
+          "directorate_refresh runs in the review's `refreshing` state and re-pins the moved target once",
+      },
+    ],
+    id: "N4",
+    mutation:
+      "an open review takes directorate_refresh into the generic door state `transacting` instead of its own `refreshing`",
+    note: "The filing half of N4 (REPORT into `filing`) has no fast assertion: its guard, routed to `transacting`, waits for an answer on the 120-second tool channel and fails only by a harness timeout, so this control mutates the refresh half, whose test races the answer against a 10-second real-time deadline and fails on the assertion that it ran in `refreshing`.",
+    rule: "a refresh runs in the review's own `refreshing` state, with its own invoke (conformance audit N4; plan decision 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "        if (superseded(location, activation)) {\n          return false;\n        }",
+        replace: "        if (false) {\n          return false;\n        }",
+      },
+    ],
+    guards: [
+      {
+        file: "test/station.test.ts",
+        title:
+          "during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back",
+      },
+    ],
+    id: "N7",
+    mutation:
+      "an activation a newer one superseded on its Location still handles the events it hears: during an overlapping reload both activations handle each event",
+    rule: "during an overlapping reload an event is handled once, by the newer activation (conformance audit N7)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "        if (Option.isSome(id) && !firstHearing(id.value.id)) {",
+        replace: "        if (false) {",
+      },
+    ],
+    guards: [
+      {
+        file: "test/station-tap.test.ts",
+        title:
+          "an event two Locations both hear is handled by the first, both shares, never by the second",
+      },
+    ],
+    id: "N7b",
+    mutation:
+      "an event two activations of the process both hear (two Locations) is handled by each: the process-wide first-hearing ring is not consulted",
+    rule: "an event two activations of the process hear is handled once, by the first (conformance audit N7)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/logic.ts",
+        find: "            })\n        )\n      )\n    );\n\n  /** Resolves once every plugin-storage step",
+        replace:
+          "            })\n        )\n      ),\n      Effect.orDie\n    );\n\n  /** Resolves once every plugin-storage step",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-bounds.test.ts",
+        title:
+          "an automatic admission OpenCode never answers fails typed at its 20-second cap, AdmissionTimedOut, never a defect: the ship reads it as uncertain",
+      },
+    ],
+    id: "N11",
+    mutation:
+      "an automatic admission that reaches its 20-second cap dies (`Effect.orDie`) instead of failing typed",
+    rule: "an expected admission refusal is a typed failure the ship reads as uncertain, never a defect (conformance audit N11)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/records/lease.ts",
+        find: "      if (count > 0) {\n        return Promise.resolve();\n      }",
+        replace:
+          "      if (false) {\n        return Promise.resolve();\n      }",
+      },
+    ],
+    guards: [
+      {
+        file: "test/records-lease.test.ts",
+        title:
+          "a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release",
+      },
+    ],
+    id: "Z1",
+    mutation:
+      "any release of the shared holding vacates the lease, though another module copy's activation still holds it",
+    rule: "the lease file is vacated only by the process's last release, across module copies (lease holding machine)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/actor.ts",
+        find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { ...context.due, reconcile: true } },\n    }),\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/machines-matrix.test.ts",
+        title:
+          "every event the Review machine can be sent is handled in every configuration it can be in, or cannot arrive there",
+      },
+    ],
+    id: "M1",
+    mutation:
+      "the Review machine's root `RECONCILE` handler is removed: the event is dropped in every state",
+    rule: "every event a live machine can be sent is handled in every configuration, or provably cannot arrive (the event × state matrix)",
   }),
 ];
