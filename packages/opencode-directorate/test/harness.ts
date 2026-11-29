@@ -128,7 +128,7 @@ export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
 
 /** Settles as each test ends, before its plugins close; a new one waits for the next test. */
-let ending = Promise.withResolvers<void>();
+let ending = Promise.withResolvers<true>();
 
 /**
  * Waits for `held`, a read, write, admission, or event a test holds, or for the test's end, whichever is first: a test
@@ -140,7 +140,7 @@ export const releasable = <A>(held: Promise<A>) =>
 // Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What the
 // test still holds goes first, however it ended.
 afterEach(async () => {
-  ending.resolve();
+  ending.resolve(true);
 
   await runPromise(
     Effect.forEach(scopes.splice(0), (scope) => Scope.close(scope, Exit.void), {
@@ -148,7 +148,7 @@ afterEach(async () => {
     })
   );
 
-  ending = Promise.withResolvers<void>();
+  ending = Promise.withResolvers<true>();
 });
 
 // Global settings apply to every repository: no test leaves them for the next.
@@ -287,8 +287,9 @@ export const eventBus = (now: () => number) => {
             const { entered, release } = gate;
             gate = undefined;
             yield* Deferred.succeed(entered, true);
-            yield* Effect.promise(() =>
-              releasable(Effect.runPromise(Deferred.await(release)))
+            yield* Effect.raceFirst(
+              Deferred.await(release),
+              Effect.promise(() => ending.promise)
             );
           }
 

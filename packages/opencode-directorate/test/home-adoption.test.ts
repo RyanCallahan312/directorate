@@ -77,10 +77,12 @@ test(
 
       // A gap in B's event stream reconciles B's own reviews only.
       b.bus.drop();
+
       const heard = b.bus.emit({
         data: { sessionID: b.S("lead") },
         type: "session.idle",
       });
+
       // The tap subscribes again 5 seconds after the gap, hears the event, and reconciles what it may have missed.
       await settled(adjust);
       await adjust("5 seconds");

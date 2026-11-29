@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
@@ -46,10 +47,7 @@ type ToolEditor = Parameters<
 const SEAL = "directorate-20260101000000-abcdef";
 
 /** A short real pause: the file and process work a tool body has in flight gets to finish before the clock moves. */
-const settle = () =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, 10);
-  });
+const settle = () => delay(10);
 
 /** Input each door-guarded tool decodes, so its body runs as far as the door. */
 const guarded = new Map(
@@ -207,7 +205,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
           yield* TestClock.adjust("1 second");
         }
       }
-    }).pipe(Effect.provide(layer), Effect.provide(TestClock.layer()))
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
   );
 
   const names = registered.map(({ name }) => name);
