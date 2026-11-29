@@ -383,11 +383,21 @@ const SettledSchema = Schema.Literals([
 
 type Settled = typeof SettledSchema.Type;
 
-/** The Pump it was queued on stopped before it ran: a fresh Pump takes it. */
-const isRequeue = Schema.is(SettledSchema.pick(["requeue"]));
+/**
+ * The entry did not run and is submitted again: on a fresh Pump when the one it queued on stopped before it ran
+ * (`requeue`), or on a freshly hydrated actor when the actor stopped before it admitted it (`rehydrate`, once).
+ */
+const ResubmittedSchema = SettledSchema.pick(["requeue", "rehydrate"]);
 
-/** The actor stopped before it admitted it: the key is hydrated again, once. */
-const isRehydrate = Schema.is(SettledSchema.pick(["rehydrate"]));
+const isResubmitted = Schema.is(ResubmittedSchema);
+
+/** One attempt of `submit` ended without running its entry; `submit` retries it within that reason's budget. */
+class Resubmit extends Schema.TaggedError<
+  Resubmit,
+  { readonly brand: unique symbol }
+>()("Resubmit", { key: Schema.String, reason: ResubmittedSchema }) {}
+
+const isResubmit = Schema.is(Resubmit);
 
 /** What a freshness check found: nothing to adopt or adopted, the actor stopped, or the change refused. */
 const FreshSchema = Schema.Literals(["ok", "stopped", "rejected"]);
@@ -1851,50 +1861,63 @@ const make = Effect.gen(function* make() {
         replied: Effect.Effect<boolean>,
         reply: Effect.Effect<void>
       ) => {
-        const attempt = (
-          requeues: number,
-          rehydrates: number
-        ): Effect.Effect<readonly [Settled, Handle], HE | MailroomError> =>
-          pumpFor(key).pipe(
-            Effect.flatMap((handle) =>
-              Effect.suspend(() => {
-                const envelope = envelopeOf<EventFromLogic<TLogic>, HE>(
-                  kind,
-                  event,
-                  replied,
-                  reply
-                );
+        const attempt: Effect.Effect<
+          readonly [Settled, Handle],
+          HE | MailroomError | Resubmit
+        > = pumpFor(key).pipe(
+          Effect.flatMap((handle) =>
+            Effect.suspend(() => {
+              const envelope = envelopeOf<EventFromLogic<TLogic>, HE>(
+                kind,
+                event,
+                replied,
+                reply
+              );
 
-                handle.envelopes.set(requestId, envelope);
-                send(handle, { id: requestId, kind, type: "ENVELOPE" });
+              handle.envelopes.set(requestId, envelope);
+              send(handle, { id: requestId, kind, type: "ENVELOPE" });
 
-                return Deferred.await(envelope.done).pipe(
-                  Effect.onInterrupt(() =>
-                    Effect.sync(() => {
-                      send(handle, { id: requestId, type: "CANCEL" });
-                    })
-                  ),
-                  Effect.flatMap((outcome) => {
-                    if (isRequeue(outcome)) {
-                      return requeues > 0
-                        ? attempt(requeues - 1, rehydrates)
-                        : Effect.fail(new WriterStopped({ key: handle.claim }));
-                    }
-
-                    if (isRehydrate(outcome)) {
-                      return rehydrates > 0
-                        ? attempt(requeues, rehydrates - 1)
-                        : Effect.fail(new WriterStopped({ key: handle.claim }));
-                    }
-
-                    return Effect.succeed([outcome, handle] as const);
+              return Deferred.await(envelope.done).pipe(
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    send(handle, { id: requestId, type: "CANCEL" });
                   })
-                );
-              })
-            )
-          );
+                ),
+                Effect.flatMap((outcome) =>
+                  isResubmitted(outcome)
+                    ? Effect.fail(
+                        new Resubmit({ key: handle.claim, reason: outcome })
+                      )
+                    : Effect.succeed([outcome, handle] as const)
+                )
+              );
+            })
+          )
+        );
 
-        return counted(attempt(REQUEUES, 1));
+        return counted(
+          Effect.suspend(() => {
+            // Two budgets, spent independently: a requeue does not use up the rehydrate, nor the reverse.
+            const left = { rehydrate: 1, requeue: REQUEUES };
+
+            return attempt.pipe(
+              Effect.retry({
+                while: (error) => {
+                  if (!isResubmit(error) || left[error.reason] === 0) {
+                    return false;
+                  }
+
+                  left[error.reason] -= 1;
+
+                  return true;
+                },
+              }),
+              Effect.catchIf(isResubmit, ({ key: claim }) =>
+                Effect.fail(new WriterStopped({ key: claim }))
+              )
+            );
+          })
+        );
       };
 
       /** The key's live actor, claiming and hydrating it if none runs here: an observer's place in the key's queue. */
