@@ -5150,10 +5150,12 @@
                   one writer, its Binding, and takes no permit); each
                   ship&#x27;s storage steps and settings saves per canonical
                   path (<code>processLock</code>). A ship&#x27;s storage step
-                  holds its key in a fiber of its own until OpenCode answers, so
-                  a step whose caller stopped waiting (its 10 s deadline, or a
-                  reload) still lands before the session&#x27;s next one; the
-                  caller&#x27;s wait, never the step, is what ends.
+                  holds its key on the activation&#x27;s own fiber (Mailroom
+                  <code>detach</code>) until OpenCode answers, so a step whose
+                  caller stopped waiting (its 10 s deadline, or a reload) still
+                  lands before the session&#x27;s next one; the caller&#x27;s
+                  wait, never the step, is what ends, and the ship&#x27;s actor
+                  scope joins the step before its claim goes.
                 </p>
               </div>
               <div class="note-box note-rule">
