@@ -291,6 +291,12 @@ type HoldingActor = EffectActor<typeof holdingMachine>;
  * load other copies of this module that must share it. The holding machine runs in the copy that placed the lease, in a
  * scope of the holding's own (no activation's), so it outlives the activation that placed it, and that copy, for as long
  * as any copy still holds it; the thunks reach it there. `forget` removes the holding from the registry.
+ *
+ * Who still uses it (`count`) and whether its last user let it go (`letGo`) live here, beside the machine, not in its
+ * context: `retain` must decide synchronously, in whichever copy calls it, while the machine hears RELEASE only through
+ * its mailbox, later. Both are decided in one synchronous step on the JS thread, so no retain can slip in between the
+ * last release and the vacate it starts: once let go, `retain` refuses, and its caller waits for `released` and places a
+ * holding of its own.
  */
 const holdingOf = (
   actor: HoldingActor,
@@ -300,6 +306,7 @@ const holdingOf = (
   forget: () => void
 ) => {
   let count = 0;
+  let letGo = false;
 
   /** Once placing has ended: whether this process holds the lease since (placed, and neither lost nor let go). */
   const ready = waitFor(actor, (snapshot) => !snapshot.matches("placing")).pipe(
@@ -330,7 +337,7 @@ const holdingOf = (
     },
     /** Resolves once placement settles: whether this process holds the lease. */
     ready: () => run(ready),
-    /** Drops one user; the last one vacates the lease, unless it was lost, and the holding's scope closes. */
+    /** Drops one user; the last one lets the holding go (at once), vacates the lease unless it was lost, and closes. */
     release: () => {
       count -= 1;
 
@@ -338,6 +345,7 @@ const holdingOf = (
         return Promise.resolve();
       }
 
+      letGo = true;
       forget();
 
       return run(
@@ -354,11 +362,17 @@ const holdingOf = (
         ).pipe(Effect.andThen(close))
       );
     },
-    /** Counts one more user unless the holding was refused, failed, lost, or is let go. */
+    /** Resolves once the holding no longer runs: released (its lease vacated), lost, refused, or failed. */
+    released: () =>
+      run(
+        waitFor(actor, (snapshot) => !isRunning(snapshot)).pipe(Effect.ignore)
+      ),
+    /** Counts one more user unless the holding was let go, refused, failed, or lost. */
     retain: () => {
       const snapshot = actor.getSnapshot();
 
       if (
+        letGo ||
         !isRunning(snapshot) ||
         snapshot.matches("releasing") ||
         snapshot.context.release
@@ -694,10 +708,13 @@ const make = Effect.gen(function* make() {
     const current = registry()[keyOf(root)];
 
     if (current !== undefined) {
+      // A holding its last user let go meanwhile is not joined: its vacate is waited for, then a fresh one is placed.
       const joined = yield* Effect.acquireRelease(
         Effect.sync(() => current.retain()).pipe(
           Effect.flatMap((retained) =>
-            retained ? Effect.promise(current.ready) : Effect.succeed(false)
+            retained
+              ? Effect.promise(current.ready)
+              : Effect.promise(current.released).pipe(Effect.as(false))
           )
         ),
         (retained) => (retained ? Effect.promise(current.release) : Effect.void)

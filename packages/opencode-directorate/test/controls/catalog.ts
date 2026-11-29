@@ -1509,4 +1509,24 @@ export const controls = [
       "the boot waits for a stand-down still draining twice the close's cap before it gives up",
     rule: "every waiter on a writer's stop waits CLOSE_DEADLINE (30 s) at most: the boot fails, and runs again, past it (acceptance audit defect 7)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/records/lease.ts",
+        find: "      if (\n        letGo ||\n",
+        replace: "      if (\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/records-lease.test.ts",
+        title:
+          "a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one",
+      },
+    ],
+    id: "Q5",
+    mutation:
+      "`retain` reads only the holding machine's snapshot, which hears the last release only later, through its mailbox",
+    rule: "the lease file is vacated only on the process's last release: no copy retains a holding its last user let go (acceptance audit defect 5)",
+  }),
 ];

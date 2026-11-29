@@ -28,6 +28,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
   Schema,
   Scope,
 } from "effect";
@@ -564,6 +565,100 @@ test("a holding placed by one module copy outlives that copy's activation while 
 
         yield* b.release;
         assert.equal(existsSync(file), false, "the last release vacates it");
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+/** The holding this process keeps of `state`'s lease for `pid`, as every module copy finds it in the registry. */
+const registered = (state: string, pid: number) => {
+  const registry: unknown = Object.getOwnPropertyDescriptor(
+    globalThis,
+    Symbol.for("@rc312/opencode-directorate/lease@1")
+  )?.value;
+
+  const key = `${pid}:${nodePath.resolve(state)}`;
+
+  const holding: unknown =
+    Predicate.isObject(registry) && Predicate.hasProperty(registry, key)
+      ? registry[key]
+      : undefined;
+
+  const retain = Predicate.hasProperty(holding, "retain")
+    ? holding.retain
+    : undefined;
+
+  return Predicate.isFunction(retain)
+    ? Option.some(() => retain() === true)
+    : Option.none<() => boolean>();
+};
+
+test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+  const { cleanup, state } = fresh();
+  // A reload's copy of this module, which joins the holding the first copy placed.
+  const copy = await loadCopy("let-go");
+
+  try {
+    await runPromise(
+      Effect.gen(function* letGo() {
+        alive.add(1001);
+
+        const placing = yield* server(state, 1001);
+
+        const joining = yield* Effect.service(copy.ServerLease).pipe(
+          Effect.provide(
+            copy.ServerLease.layer.pipe(
+              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
+              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+                )
+              )
+            )
+          )
+        );
+
+        const a = yield* acquireIn(placing);
+
+        assert.ok(isGranted(a.outcome));
+
+        // The other copy finds the holding in the registry, as its `take` does first...
+        const retain = Option.getOrThrow(registered(state, 1001));
+
+        // ...then the last user lets it go, before the other copy's `retain`, its next step, runs.
+        const releasing = yield* Effect.forkChild(a.release, {
+          startImmediately: true,
+        });
+
+        assert.equal(
+          retain(),
+          false,
+          "a holding its last user let go is not retained: its lease is being vacated"
+        );
+
+        yield* Fiber.join(releasing);
+        assert.equal(
+          existsSync(join(state, LEASE_FILE)),
+          false,
+          "the last release vacated it"
+        );
+
+        // The other copy takes the lease afresh: a holding of its own, under a new token.
+        const b = yield* acquireIn(joining);
+
+        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.notEqual(
+          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          a.outcome.token,
+          "a fresh holding, not the one let go"
+        );
+        assert.equal(holderPid(state), 1001);
+
+        yield* b.release;
+        assert.equal(existsSync(join(state, LEASE_FILE)), false);
       })
     );
   } finally {
