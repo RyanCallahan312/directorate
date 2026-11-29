@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: A conditional write must not overwrite changed content in the selected scope.
     %% Question: Is resetting an already-absent file intentionally treated as success even when the caller previously observed a nonempty file?
     %% Source: feature/settings/store.ts#L63-L251@"const make = Effect.gen" feature/settings/file.ts#L93-L129@"export const normalizeSettings" feature/settings/configure.ts#L255-L314@"export const configureRpc" platform/keyed-lock.ts#L44-L130@"const PERMITS"
-    %% Tests: settings-store.test.ts#L112-L345@"removing a settings file that is not there" settings-standby.test.ts#L107-L198@"a standby server's settings RPC"
+    %% Tests: settings-store.test.ts#L112-L345@"removing a settings file that is not there" settings-standby.test.ts#L107-L199@"a standby server's settings RPC"
     state "Holding the path's permit" as Permit
     [*] --> Refused: RPC on a server on standby, or an activation closing / ServerElsewhere, naming the lease holder
     [*] --> Snapshot: read both scopes

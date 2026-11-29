@@ -136,8 +136,9 @@ export class TapWriteFailed extends Schema.TaggedError<
  * the host's record); one still queued at the deadline (behind a long refresh or filing) keeps its place, is never
  * withdrawn, and answers for itself: if it fails later, it marks the review due to reconcile, logged as `label`.
  * Whichever comes first, the failure or the deadline, decides who answers for it, so it is answered once. A write that
- * never reached its review (the activation closed or stood down, or its writer stopped first) owes `event` again: the
- * next tap of the process applies it once more, since the host's record does not show everything it carried.
+ * never reached its review (the activation closed or stood down, or its writer stopped first, or it was interrupted
+ * unheard) owes `event` again to the tap of the Location that heard it, which applies it once more, since the host's
+ * record does not show everything it carried; its review is marked owed a reconciliation too.
  */
 export const tapWrite = <T extends Revision<unknown>, E>(
   sessions: typeof Sessions.Service,

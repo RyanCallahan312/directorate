@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never pool region coverage across different sessions, and never treat a missing seat as silently complete.
     %% Question: Can a past completed run plus receipts from a still-running continuation mark the seat complete before that continuation hands off?
     %% Source: feature/dispatch/lifecycle.ts#L132-L208@"const SeatStatusSchema" feature/dispatch/launch.ts#L288-L325@"const stopUnowned = Effect.fn" feature/report/gates.ts#L54-L81@"export const seatsGate"
-    %% Tests: plugin.test.ts#L4021-L4037@"a completed report closes the ledger" plugin.test.ts#L4039-L4083@"child events: early completion is reconciled" ship.test.ts#L299-L364@"missing panel Seats require a new panel review"
+    %% Tests: plugin.test.ts#L4025-L4041@"a completed report closes the ledger" plugin.test.ts#L4043-L4087@"child events: early completion is reconciled" ship.test.ts#L299-L364@"missing panel Seats require a new panel review"
     state "Project current status" as Evaluate
     state "Launching or running" as Reserved
     state "Not launched" as NotLaunched

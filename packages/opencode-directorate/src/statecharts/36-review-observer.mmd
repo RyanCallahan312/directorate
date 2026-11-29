@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never claim a review another activation holds, and never bring one up while a handover may be under way: the grace waits for the next writer to announce itself on the bulletin. A review brought up here only to serve a read is quiet (it asks nothing of the host as it comes up). The observation ends once a reported seal was sent or a read failed, in any state.
     %% Question: An observer that brings a review up here makes this activation its writer until the review lingers out; should a quiet writer give way at once when a busy activation asks for it?
     %% Source: workflow/review/bureau.ts#L109-L124@"// ---------- the observer ----------" workflow/review/bureau.ts#L127-L218@"const WhereSchema =" workflow/review/bureau.ts#L220-L304@"export const observerMachine = setupEffect" workflow/review/bureau.ts#L1258-L1357@"const observe = (sealId"
-    %% Tests: review-observe-handover.test.ts#L102-L371@"a waiter spanning a handover between two activations" review-rehydrate.test.ts#L159-L185@"a review brought up only to serve an observer" dispatch-wait.test.ts#L376-L390@"a change committed between directorate_wait's read" machines-matrix.test.ts#L156-L158@"every event the ${name} machine can be sent"
+    %% Tests: review-observe-handover.test.ts#L102-L371@"a waiter spanning a handover between two activations" review-rehydrate.test.ts#L159-L185@"a review brought up only to serve an observer" dispatch-wait.test.ts#L376-L390@"a change committed between directorate_wait's read" machines-matrix.test.ts#L156-L162@"every event the ${name} machine can be sent"
     state following {
         [*] --> local
         state remote

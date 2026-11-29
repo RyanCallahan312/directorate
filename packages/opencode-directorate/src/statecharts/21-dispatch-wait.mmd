@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding; never miss a change committed between the entry read and the first snapshot.
     %% Question: A run that ends and restarts within one commit is never seen ended. Can one transaction both end and restart a watched run?
     %% Source: feature/dispatch/wait.ts#L18-L144@"export const waitTool" workflow/review/bureau.ts#L1168-L1244@"const elsewhere = (sealId" workflow/review/bureau.ts#L1258-L1357@"const observe = (sealId" workflow/review/bureau.ts#L220-L304@"export const observerMachine = setupEffect" platform/claims.ts#L191-L224@"const changeBulletin = {"
-    %% Tests: dispatch-wait.test.ts#L295-L390@"directorate_wait wakes on a committed run ending" review-observe-handover.test.ts#L102-L311@"a waiter spanning a handover between two activations" plugin.test.ts#L4170-L4241@"directorate_wait: the Liaison waits in its turn" plugin.test.ts#L4491-L4541@"directorate_wait: a budget that locks while it waits"
+    %% Tests: dispatch-wait.test.ts#L295-L390@"directorate_wait wakes on a committed run ending" review-observe-handover.test.ts#L102-L311@"a waiter spanning a handover between two activations" plugin.test.ts#L4174-L4245@"directorate_wait: the Liaison waits in its turn" plugin.test.ts#L4495-L4545@"directorate_wait: a budget that locks while it waits"
     [*] --> Baseline: owner admitted by a lockless read / fix call IDs and phase
     Baseline --> Reply: no runs outstanding or phase locked
     Baseline --> Observe: otherwise / follow Sessions.observe from the committed seal now
