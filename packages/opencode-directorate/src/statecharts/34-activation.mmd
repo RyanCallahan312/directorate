@@ -1,7 +1,7 @@
 stateDiagram-v2
     %% Title: The activation: whether it takes commands
-    %% See: Each Mailroom runs one small machine, hosted by `createEffectActor`, that is the one answer to whether its activation takes commands now. The Station commands it from its own states (granted: resume; deposed: stand down; draining: fence), and closing the activation's scope fences it.
-    %% Owns: Its context holds only whether a resume was asked while it still stood down. The process-wide Claims table holds the epoch's fence, set first, so a claim or a command racing the FENCE is refused at once. Its drain is every Office's: each Pump hears a close (chart 33).
+    %% See: Each Mailroom runs one small machine, hosted by `createEffectActor`, that is the one answer to whether its activation takes commands now. The Station commands it from its own states (granted: resume; deposed: stand down; draining: fence), and closing the activation's scope fences it. `opened` resolves once it takes commands (at once while `open`, or once a stand-down still draining ended and a resume opened it); the Station's boot waits on it, so a boot after a quick re-lease never runs against a refusing activation.
+    %% Owns: Its context holds only whether a resume was asked while it still stood down. The process-wide Claims table holds the epoch's fence, set first, so a claim or a command racing the FENCE is refused at once. Its drain is every Office's: each Pump hears a close (chart 33). Beside the Pumps, the activation's root scope holds its fire-and-forget work (Mailroom `detach`: a marker clear, a wake's synthetic send, a deposition, a ship's plugin-storage step, a reconcile told to a review not running here) and every command a hook or the tap posted (Mailroom `post`); the root scope closes only once every Pump stopped, so none of it outlives the activation. The one fiber that does is the close's own drain (`forkDetach`), which must outlive the closer's 30-second wait.
     %% Rule: Only `open` takes commands; standing down, suspended, fenced, and drained refuse them (`MailroomClosed`) and claim nothing. Standing down and fencing each stop every Pump, its command in flight finishing first and its actor told first. The closer waits for `drained` at most 30 s; only once it is reached do the Pumps' Scopes close, the epoch's leftover claims and its fence go, and `afterDrain` (the server lease) closes.
     %% Question: A stand-down whose writer never stops keeps the activation from leasing again usefully: the Station stands by after 30 s, and a resume waits for the drain. Is a writer that never stops possible once every host call in a commit is bounded?
     %% Source: platform/mailroom.ts#L1066-L1134@"const activationDesk =" platform/mailroom.ts#L1165-L1197@"const activation = yield* createEffectActor(activationMachine)" platform/mailroom.ts#L2061-L2094@"Closing: the sources of new work stop" platform/mailroom.ts#L2129-L2142@"opened: until(" platform/station.ts#L669-L687@"const bootLogic = createEffectLogic"
@@ -10,9 +10,9 @@ stateDiagram-v2
     open --> standingDown: SUSPEND, the server lost its lease
     open --> fenced: FENCE, the activation closes or the host shut its Location
     standingDown --> suspended: every Pump stopped
-    standingDown --> open: every Pump stopped, and a RESUME came meanwhile
+    standingDown --> open: every Pump stopped, and a RESUME came meanwhile / opened resolves: the boot runs
     standingDown --> fenced: FENCE
-    suspended --> open: RESUME, the lease is held again
+    suspended --> open: RESUME, the lease is held again / opened resolves: the boot runs
     suspended --> fenced: FENCE
     fenced --> drained: every Pump stopped
     drained --> [*]

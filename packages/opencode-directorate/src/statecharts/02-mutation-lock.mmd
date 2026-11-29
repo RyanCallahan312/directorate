@@ -1,8 +1,8 @@
 stateDiagram-v2
     %% Title: Single-server lease
     %% See: One OpenCode server process writes the state root. Every activation in that process shares one holding per root; a second server process is refused and its Station stands by. This replaces the per-review cross-process mutation lock: inside the server, Claims and one live actor per aggregate serialize writes.
-    %% Owns: Each covered root holds `server.lease`, a holder record placed whole by hard-linking a fully written temporary file; its mtime is the heartbeat. The process keeps one holding per root on `globalThis`, counted per activation. A custom `DIRECTORATE_STATE_DIR` takes the default root's lease too, default root first.
-    %% Rule: At most one live server holds a root. A holder that is provably dead on this host is reclaimed at once, any other after 90 s without a heartbeat, and a holder that finds its lease taken stops every writer.
+    %% Owns: Each covered root holds `server.lease`, a holder record placed whole by hard-linking a fully written temporary file; its mtime is the heartbeat. The process keeps one holding per root on `globalThis` (plain data and thunks every module copy shares), counted per user. The holding itself is a machine (`holdingMachine`, chart 35) hosted by `createEffectActor` in a scope of its own, in the copy that placed it: it belongs to no activation, so it outlives the activation that placed it, and that module copy, while another copy still holds it. A custom `DIRECTORATE_STATE_DIR` takes the default root's lease too, default root first.
+    %% Rule: At most one live server holds a root. A holder that is provably dead on this host is reclaimed at once, any other after 90 s without a heartbeat, and a holder that finds its lease taken stops every writer. The file is vacated only by the process's last release, after that activation's writers have all stopped; losing the lease to another process hands nothing over (its successor starts from the stored records).
     %% Question: A holder stopped for more than 90 s (SIGSTOP, a sleeping laptop) loses the lease to a successor and stops its writers at its next heartbeat. Can a commit it had in flight land after the successor started?
     %% Source: records/lease.ts#L53-L59@"export const LEASE_FILE" records/lease.ts#L198-L285@"export const holdingMachine = setupEffect" records/lease.ts#L295-L375@"const holdingOf = (" records/lease.ts#L512-L599@"const place = Effect.fnUntraced" records/lease.ts#L693-L722@"const take = Effect.fnUntraced" platform/station.ts#L654-L662@"const acquireLogic = createEffectLogic" platform/station.ts#L754-L799@"const deposeLogic = createEffectLogic" platform/mailroom.ts#L2061-L2094@"Closing: the sources of new work stop"
     %% Tests: records-lease.test.ts#L182-L383@"activations in one process share the lease" records-lease.test.ts#L511-L572@"a holding placed by one module copy outlives" station.test.ts#L142-L258@"a second server's activation stands by" chaos.test.ts#L172-L221@"closing the last activation mid commit keeps the server lease" chaos.test.ts#L320-L403@"a server that loses its lease mid commit" ship-landed.test.ts#L41-L139@"a plugin-storage write the host holds keeps the ship's claim"
@@ -11,15 +11,16 @@ stateDiagram-v2
     state "Judge the incumbent" as Judge
     state "Held: heartbeat every 15 s" as Held
     [*] --> Root
-    Root --> Held: this process already holds the root / one more user
+    Root --> Held: this process already holds the root, from any module copy / one more user
     Root --> Place: no holding in this process
-    Place --> Held: hard link succeeds / start heartbeat
+    Place --> Held: hard link succeeds / the holding machine starts its heartbeat (15 s on the Effect Clock)
     Place --> Judge: link fails, a lease exists
-    Judge --> Place: orphaned (undecodable, 90 s stale, this pid, or a dead pid here) / move aside, three placements at most
+    Judge --> Place: orphaned (undecodable, 90 s stale, this pid, or a dead pid here) / move aside, retried by schedule, three placements at most
     Judge --> Refused: live holder in another process or on another host / HeldElsewhere, keep neither root
     Held --> Held: heartbeat reads our token / touch mtime
     Held --> Lost: heartbeat finds the lease taken or removed / Station deposes: the activation stands down, and its lease scope closes once the last writer stopped
-    Held --> Released: last activation's writers have all stopped (its Mailroom's afterDrain closes) / remove our lease if still ours
+    Held --> Held: a user releases it while another, in any module copy, still holds it / one fewer user, the heartbeat goes on
+    Held --> Released: the process's last user releases it, once its activation's writers have all stopped (its Mailroom's afterDrain closes) / RELEASE: remove our lease if still ours
     Refused --> [*]: Station stands by and asks again in 15 s
     Lost --> [*]
     Released --> [*]
