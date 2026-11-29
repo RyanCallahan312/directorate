@@ -13,6 +13,7 @@ import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { ledgerTools } from "../src/feature/ledger/ledger.ts";
@@ -43,6 +44,12 @@ type ToolEditor = Parameters<
 >[0];
 
 const SEAL = "directorate-20260101000000-abcdef";
+
+/** A short real pause: the file and process work a tool body has in flight gets to finish before the clock moves. */
+const settle = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 10);
+  });
 
 /** Input each door-guarded tool decodes, so its body runs as far as the door. */
 const guarded = new Map(
@@ -145,6 +152,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
   await runPromise(
     Effect.gen(function* registerEvery() {
+      yield* TestClock.setTime(Date.now());
       const { tools } = yield* adapter<Services>();
 
       const report = yield* registerReport();
@@ -176,7 +184,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         running = definition.name;
 
         // Every input here decodes to itself, so the body gets it as the host would hand it over.
-        yield* definition
+        const call = yield* definition
           .execute(guarded.get(definition.name) ?? { seal: SEAL }, {
             agent: Agent.ID.make("directorate_liaison"),
             id: Tool.CallID.make("c"),
@@ -184,9 +192,22 @@ test("every door-guarded tool hands the door the name it registered under", asyn
             progress: () => Effect.void,
             sessionID: Session.ID.make("ses_lead"),
           })
-          .pipe(Effect.exit);
+          .pipe(Effect.exit, Effect.forkChild);
+
+        // A body that waits on a delay (directorate_seal's Binding, idle until it is released) waits on the test
+        // clock, not the wall clock: whatever real work the call has in flight settles first, then the clock steps a
+        // second, until the call ends.
+        for (;;) {
+          yield* Effect.promise(settle);
+
+          if (call.pollUnsafe() !== undefined) {
+            break;
+          }
+
+          yield* TestClock.adjust("1 second");
+        }
       }
-    }).pipe(Effect.provide(layer))
+    }).pipe(Effect.provide(layer), Effect.provide(TestClock.layer()))
   );
 
   const names = registered.map(({ name }) => name);
