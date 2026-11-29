@@ -3,7 +3,6 @@
 // demand handover between two activations sharing Claims, close fencing and draining, and dead-letter telemetry.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import {
   createEffectActor,
@@ -48,6 +47,7 @@ import {
   rootSteps,
 } from "./actors.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -453,7 +453,7 @@ test("an actor that stopped before admitting a command is rehydrated once; one t
       // Admission is not the answer: an actor that stopped after admitting the command ends the ask at once.
       const ended = yield* Effect.raceFirst(
         Fiber.await(asked).pipe(Effect.asSome),
-        Effect.promise(() => delay(2000)).pipe(Effect.as(Option.none()))
+        wallSleep(2000).pipe(Effect.as(Option.none()))
       );
 
       assert.ok(

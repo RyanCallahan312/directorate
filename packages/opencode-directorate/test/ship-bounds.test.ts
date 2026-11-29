@@ -9,7 +9,6 @@
 // review the test holds, on the test clock, with every root in the harness's temporary directory.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
@@ -55,6 +54,7 @@ import { AttachIntent } from "../src/workflow/ship/storage.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { state as stateDir, stateConfig } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -119,14 +119,13 @@ const fakeHost = () => {
 };
 
 /**
- * The review's door as the ship's stamp reaches it, over the stored seal: each ask first waits its turn as `queued(n)`
- * says (interruptibly: a caller that gives up takes it out of the queue), then runs one at a time, as the review's FIFO
- * does, on a fiber of its own that its caller's interruption does not stop: `committing(n)` holds it there, then the
- * transition runs on the stored seal and what it hands back is saved. `asked` counts the stamps the ship asked for.
+ * The review's door runs one stamp at a time independently of its caller. `queued(n)` waits interruptibly before a
+ * turn, `committing(n)` runs before the stamp, and `replying(n)` follows the save. `asked` counts even canceled asks.
  */
 const doorReview = (
   queued: (n: number) => Effect.Effect<void>,
-  committing: (n: number) => Effect.Effect<void> = () => Effect.void
+  committing: (n: number) => Effect.Effect<void> = () => Effect.void,
+  replying: (n: number) => Effect.Effect<void> = () => Effect.void
 ) => {
   const asked: string[] = [];
   const permit = Semaphore.makeUnsafe(1);
@@ -170,7 +169,7 @@ const doorReview = (
 
         return yield* Fiber.join(
           yield* Effect.forkDetach(Effect.provideContext(turn, built))
-        );
+        ).pipe(Effect.tap(() => replying(n)));
       }),
   });
 
@@ -354,7 +353,7 @@ test(
         assert.equal(
           yield* Effect.raceFirst(
             Fiber.await(closing).pipe(Effect.as("closed")),
-            Effect.promise(() => delay(2000, "held"))
+            wallSleep(2000).pipe(Effect.as("held"))
           ),
           "closed",
           "the actor's close did not wait for the review's answer"
@@ -429,29 +428,30 @@ test(
   { timeout: 10_000 },
   () => {
     const fake = fakeHost();
-    const asked = Deferred.makeUnsafe<true>();
+    const stamped = Deferred.makeUnsafe<true>();
+    const repairing = Deferred.makeUnsafe<true>();
 
-    // The review commits the stamp, then never answers: it holds its turn, and the answer is lost on its way.
     const review = doorReview(
-      () => Effect.void,
       (n) =>
-        n === 1
-          ? Deferred.succeed(asked, true).pipe(Effect.andThen(Effect.void))
-          : Effect.never
+        n === 2
+          ? Deferred.succeed(repairing, true).pipe(Effect.andThen(Effect.never))
+          : Effect.void,
+      () => Effect.void,
+      () => Deferred.succeed(stamped, true).pipe(Effect.andThen(Effect.never))
     );
 
     return withDesk(fake.host, review.sessions, (built) =>
       Effect.gen(function* lateAnswer() {
         review.over(built);
         const { actor, scope } = yield* sealedKickoff(built, fake.values);
-        yield* Deferred.await(asked);
-
-        // The first ask stamped; the second, the repair's, never gets its turn: the record decides.
+        // The first ask commits but loses its reply; the repair never gets its turn.
+        yield* Deferred.await(stamped);
         yield* TestClock.adjust("30 seconds");
-        yield* settle;
+        yield* Deferred.await(repairing);
         yield* TestClock.adjust("30 seconds");
         yield* rests(actor);
 
+        assert.deepEqual(review.asked, [SEAL, SEAL]);
         assert.deepEqual(
           storedShip(fake.values).chain,
           [SEAL],

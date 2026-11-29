@@ -182,16 +182,18 @@ test("the session's deletion goes first: a job still reading gives way at once, 
   await activeShip(h);
 
   const held = holdNextRead(h);
-  const forgetting = h.ship("forget msg_nothing");
-  await held.entered;
 
-  // The read stays held: the deletion does not wait for it.
-  await h.deleteSession("lead");
+  try {
+    // The read stays held: the deletion does not wait for it.
+    await Promise.all([
+      assert.rejects(h.ship("forget msg_nothing"), /The session was deleted/u),
+      held.entered.then(() => h.deleteSession("lead")),
+    ]);
 
-  assert.equal(storage.has(`ship:${lead}`), false, "the record is removed");
-  await assert.rejects(forgetting, /The session was deleted/u);
-
-  held.release();
+    assert.equal(storage.has(`ship:${lead}`), false, "the record is removed");
+  } finally {
+    held.release();
+  }
 });
 
 test("a deletion that arrives while a job's write is in flight lands once that write ends, removing the record", async () => {

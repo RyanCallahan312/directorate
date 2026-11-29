@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -30,6 +29,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -83,7 +83,7 @@ const stalledHost = (asked: Deferred.Deferred<true>) =>
 const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
   Effect.raceFirst(
     effect.pipe(Effect.asSome),
-    Effect.promise(() => delay(5000)).pipe(Effect.as(Option.none<A>()))
+    wallSleep(5000).pipe(Effect.as(Option.none<A>()))
   ).pipe(
     Effect.map((done) => {
       assert.ok(Option.isSome(done), what);

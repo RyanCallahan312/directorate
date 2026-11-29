@@ -17,19 +17,20 @@ import {
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Clock,
   ConfigProvider,
+  Duration,
   Effect,
   Exit,
   Fiber,
   Layer,
   Option,
   Predicate,
+  Queue,
   Schema,
   Scope,
 } from "effect";
@@ -111,13 +112,18 @@ const server = (state: string, pid: number) => {
 };
 
 /** Acquires in a fresh scope; closing the returned scope releases. */
-const acquireIn = (lease: ServerLease["Service"]) =>
+const acquireIn = (lease: ServerLease["Service"], makeScope = Scope.make()) =>
   Effect.gen(function* acquiring() {
-    const scope = yield* Scope.make();
+    const scope = yield* makeScope;
     const outcome = yield* lease.acquire.pipe(Scope.provide(scope));
 
     return { outcome, release: Scope.close(scope, Exit.void) };
   });
+
+const acquireScopedIn = (lease: ServerLease["Service"]) =>
+  Scope.Scope.pipe(
+    Effect.flatMap((parent) => acquireIn(lease, Scope.fork(parent)))
+  );
 
 /** Places a lease file in `state` as another process would, its heartbeat (mtime) at `heartbeatAt`. */
 const plant = (
@@ -249,29 +255,65 @@ test("another server process is refused while the holder lives, and takes over o
   }
 });
 
-/**
- * Moves the test clock one heartbeat on, and waits for the heartbeat it wakes to land: the lease in `state` refreshed to
- * the clock's new time. A real-time wait for that signal (the refresh is file I/O), bounded at 5 s; never a fixed sleep.
- */
-const nextBeat = (state: string) =>
-  Effect.gen(function* beat() {
-    yield* TestClock.adjust(HEARTBEAT_MS);
+const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
+  TestClock.testClockWith((clock) =>
+    Effect.gen(function* heartbeats() {
+      const arms = yield* Queue.unbounded<number>();
 
-    const now = yield* Clock.currentTimeMillis;
-    const file = join(state, LEASE_FILE);
+      const armed = clock.withLive(
+        Queue.take(arms).pipe(Effect.timeoutOption("5 seconds"))
+      );
 
-    const landed = () => existsSync(file) && statSync(file).mtimeMs === now;
+      const firstBeatArmed = Effect.gen(function* first() {
+        assert.equal(
+          Option.getOrUndefined(yield* armed),
+          HEARTBEAT_MS,
+          "the first heartbeat is armed"
+        );
+      });
 
-    for (let polls = 0; polls < 1000 && !landed(); polls += 1) {
-      yield* Effect.promise(() => delay(5));
-    }
+      const nextBeat = Effect.gen(function* beat() {
+        yield* TestClock.adjust(HEARTBEAT_MS);
 
-    assert.equal(
-      existsSync(file) ? statSync(file).mtimeMs : undefined,
-      now,
-      `the heartbeat at ${now} ms refreshed the lease`
-    );
-  });
+        const now = yield* Clock.currentTimeMillis;
+        const deadline = yield* armed;
+        const file = join(state, LEASE_FILE);
+
+        assert.equal(
+          existsSync(file) ? statSync(file).mtimeMs : undefined,
+          now,
+          `the heartbeat at ${now} ms refreshed the lease`
+        );
+        assert.equal(
+          Option.getOrUndefined(deadline),
+          now + HEARTBEAT_MS,
+          "the next heartbeat is armed before advancing time"
+        );
+      });
+
+      // The placing holder captures this clock; neither contenders nor test deadlines use it.
+      const acquire = acquireScopedIn(lease).pipe(
+        Effect.provideService(Clock.Clock, {
+          ...clock,
+          sleep: (duration) =>
+            Effect.gen(function* sleep() {
+              const due =
+                clock.currentTimeMillisUnsafe() + Duration.toMillis(duration);
+
+              // Register the real TestClock sleep before signaling: mtime can change before the actor re-arms.
+              const sleeper = yield* Effect.forkChild(clock.sleep(duration), {
+                startImmediately: true,
+              });
+
+              yield* Queue.offer(arms, due);
+              yield* Fiber.join(sleeper);
+            }),
+        })
+      );
+
+      return { acquire, firstBeatArmed, nextBeat };
+    })
+  );
 
 test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
   const { cleanup, state } = fresh();
@@ -281,16 +323,18 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
       Effect.gen(function* stale() {
         const primary = yield* server(state, 1001);
         const secondary = yield* server(state, 2002);
-        const a = yield* acquireIn(primary);
+        const beats = yield* heartbeatsIn(state, primary);
+        const a = yield* beats.acquire;
 
         assert.ok(isGranted(a.outcome));
+        yield* beats.firstBeatArmed;
 
         // Three stale periods, a heartbeat at a time: each one lands, so the lease never ages.
         for (let beat = 0; beat < (STALE_MS * 3) / HEARTBEAT_MS; beat += 1) {
-          yield* nextBeat(state);
+          yield* beats.nextBeat;
         }
 
-        const refused = yield* acquireIn(secondary);
+        const refused = yield* acquireScopedIn(secondary);
 
         assert.ok(isHeldElsewhere(refused.outcome), "heartbeats kept it");
 
@@ -303,7 +347,7 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
         plant(state, { pid: 3003 }, 0);
         yield* TestClock.adjust(STALE_MS);
 
-        const atLimit = yield* acquireIn(secondary);
+        const atLimit = yield* acquireScopedIn(secondary);
 
         assert.ok(isHeldElsewhere(atLimit.outcome));
         assert.equal(atLimit.outcome.pid, 3003);
@@ -311,12 +355,12 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
 
         yield* TestClock.adjust(1);
 
-        const reclaimed = yield* acquireIn(secondary);
+        const reclaimed = yield* acquireScopedIn(secondary);
 
         assert.ok(isGranted(reclaimed.outcome));
         assert.equal(holderPid(state), 2002);
         yield* reclaimed.release;
-      })
+      }).pipe(Effect.scoped)
     );
   } finally {
     cleanup();
@@ -563,8 +607,9 @@ test("a holding placed by one module copy outlives that copy's activation while 
           )
         );
 
-        const a = yield* acquireIn(placing);
-        const b = yield* acquireIn(joining);
+        const beats = yield* heartbeatsIn(state, placing);
+        const a = yield* beats.acquire;
+        const b = yield* acquireScopedIn(joining);
 
         assert.ok(isGranted(a.outcome));
         assert.equal(Schema.is(copy.Granted)(b.outcome), true);
@@ -580,8 +625,9 @@ test("a holding placed by one module copy outlives that copy's activation while 
 
         const file = join(state, LEASE_FILE);
 
-        yield* nextBeat(state);
-        yield* nextBeat(state);
+        yield* beats.firstBeatArmed;
+        yield* beats.nextBeat;
+        yield* beats.nextBeat;
 
         assert.equal(
           statSync(file).mtimeMs,
@@ -591,7 +637,7 @@ test("a holding placed by one module copy outlives that copy's activation while 
 
         yield* b.release;
         assert.equal(existsSync(file), false, "the last release vacates it");
-      })
+      }).pipe(Effect.scoped)
     );
   } finally {
     cleanup();

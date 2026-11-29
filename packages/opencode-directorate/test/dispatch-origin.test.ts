@@ -1,7 +1,6 @@
 // The subagent tool's after-hook finds the review a call was launched for without bringing any review up or claiming
-// it (plan §2.3: a hook waits at most 10 seconds; R6: a lookup never takes a writer): while another activation of the
-// process holds the review, busy, the hook returns at its deadline and that activation keeps the writer. The result the
-// hook carries is the activation's, queued on the review, and settles the launch once the review is free.
+// it (plan §2.3, R6). The hook returns at its 10-second deadline while another activation keeps the writer; the
+// activation owns the queued result, which settles the launch once the review is free.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -32,6 +31,7 @@ import {
 } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -191,7 +191,7 @@ const returnedWhileHeld = (evicted: boolean) =>
 
     const returned = yield* Effect.raceFirst(
       Fiber.join(after).pipe(Effect.as(true)),
-      Effect.promise(() => delay(5000)).pipe(Effect.as(false))
+      wallSleep(5000).pipe(Effect.as(false))
     );
 
     assert.ok(

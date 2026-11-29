@@ -23,7 +23,7 @@ import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { Claims, Host } from "../src/platform/platform.ts";
+import { bindingClaim, Claims, Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -182,7 +182,7 @@ const eventually = (check: () => boolean) =>
     return check();
   });
 
-test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", () =>
+test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", (t) =>
   runPromise(
     Effect.gen(function* acrossActivations() {
       const { holdList, host, marker, plant } = sharedHost();
@@ -192,6 +192,27 @@ test("an old review's epilogue in one activation cannot erase the newer review's
       const second = yield* activation(host);
       const old = review(lead, true);
       const newer = review(other);
+
+      const handover = yield* Deferred.make<true>();
+      const firstClaims = yield* Claims.pipe(Effect.provide(first.services));
+      const { claim } = firstClaims;
+
+      const observeClaim: typeof claim = (key, holder, epoch, stepDown) =>
+        claim(
+          key,
+          holder,
+          epoch,
+          key === bindingClaim(lead)
+            ? () => {
+                const stopped = stepDown();
+                Deferred.doneUnsafe(handover, Effect.succeed(true));
+
+                return stopped;
+              }
+            : stepDown
+        );
+
+      t.mock.method(firstClaims, "claim", observeClaim);
 
       yield* stored(old).pipe(Effect.provide(first.services));
       yield* stored(newer).pipe(Effect.provide(first.services));
@@ -215,11 +236,24 @@ test("an old review's epilogue in one activation cannot erase the newer review's
         })
         .pipe(Effect.provide(second.services), Effect.forkChild);
 
-      yield* Effect.promise(() => delay(100));
-      yield* Deferred.succeed(release, true);
+      // The epilogue owns the marker until the second activation asks its Binding to step down.
+      // A start that bypasses that handover can instead finish writing the newer marker first.
+      const beforeRelease = yield* Effect.raceFirst(
+        Deferred.await(handover),
+        Fiber.join(taking)
+      ).pipe(
+        Effect.map(() => marker(lead)),
+        Effect.ensuring(Deferred.succeed(release, true))
+      );
+
       yield* Fiber.join(taking);
       yield* Fiber.join(closing);
 
+      assert.equal(
+        beforeRelease,
+        `Active Directorate containment seal ${old.id}`,
+        "the old review keeps its marker while its epilogue holds the Binding"
+      );
       assert.ok(
         yield* eventually(() => marker(lead)?.includes(newer.id) === true),
         "the newer review's marker stays"

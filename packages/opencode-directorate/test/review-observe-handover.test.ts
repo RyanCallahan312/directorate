@@ -1,6 +1,5 @@
-// Observing a review across a change of its writer: a Liaison waiting in one activation (directorate_wait follows
-// Sessions.observe) keeps waiting when another activation of the same process takes the review's writer over, wakes
-// only when a run it waits for ends (or the phase moves, or the seal is reported), and never takes the writer back.
+// Across a handover between activations, directorate_wait follows Sessions.observe without retaking the writer.
+// The Liaison wakes only when the run it waits for ends, the phase moves, or the seal is reported.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +37,7 @@ import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -296,7 +296,7 @@ test("an observer in one activation wakes on a commit another activation's write
 
       const seen = yield* Effect.raceFirst(
         Fiber.join(waiter),
-        Effect.promise(() => delay(2000)).pipe(
+        wallSleep(2000).pipe(
           Effect.andThen(Effect.die("the waiter did not wake"))
         )
       );

@@ -6,7 +6,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -33,6 +32,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -159,7 +159,7 @@ test("the gap marks every home review without waiting for one another activation
       assert.equal(
         yield* Effect.raceFirst(
           bureau.gap.pipe(Effect.as("done")),
-          Effect.promise(() => delay(5000, "waiting"))
+          wallSleep(5000).pipe(Effect.as("waiting"))
         ),
         "done",
         "the gap waited for a review another activation holds"

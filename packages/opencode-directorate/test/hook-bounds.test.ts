@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Session } from "@opencode/schema/session";
@@ -42,6 +41,7 @@ import {
 } from "./harness.ts";
 import type { SessionHookEvent } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { wallSleep } from "./wall-sleep.ts";
 
 const START = DateTime.toEpochMillis(
   DateTime.makeUnsafe("2026-11-02T09:00:00.000Z")
@@ -198,9 +198,9 @@ const virtualMillis = (hook: () => Promise<void>, blocked: Promise<true>) =>
     const started = yield* Clock.currentTimeMillis;
     const running = yield* Effect.forkChild(Effect.promise(hook));
 
-    const realBound = Effect.promise(() => delay(SETTLE_MS)).pipe(
-      Effect.as("bound" as const)
-    );
+    // Each race starts its own watchdog: after a blocked read, the hook gets a fresh
+    // wall-clock bound to finish once virtual time has reached the deadline.
+    const realBound = wallSleep(SETTLE_MS).pipe(Effect.as("bound" as const));
 
     const first = yield* Effect.raceFirst(
       Effect.raceFirst(

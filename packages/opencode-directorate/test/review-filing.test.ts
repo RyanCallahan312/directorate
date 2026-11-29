@@ -295,10 +295,9 @@ test("directorate_refresh runs in the review's `refreshing` state and re-pins th
       writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
 
       // Run in its own state, not as a generic door job: its answer comes from `refreshing`, or not at all.
-      const answered = yield* Effect.raceFirst(
-        bureau.refresh(seal.id, refreshCall).pipe(Effect.asSome),
-        Effect.promise(() => delay(10_000)).pipe(Effect.as(Option.none()))
-      );
+      const answered = yield* bureau
+        .refresh(seal.id, refreshCall)
+        .pipe(Effect.timeoutOption("10 seconds"));
 
       assert.ok(
         seen.includes("open.work.refreshing"),
