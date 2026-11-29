@@ -15,7 +15,7 @@ import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
 import { nothingLive } from "./globals.ts";
-import { harness, repo, settled, settleOnClock, state } from "./harness.ts";
+import { harness, repo, secondsToSettle, settled, state } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -100,14 +100,20 @@ test(
             "the write is held"
           );
 
-          // The job stops waiting at its deadline; the write runs on.
-          await settleOnClock(emitted, adjust, "10 seconds");
+          // The job stops waiting at its 10-second deadline; the write runs on.
+          assert.equal(
+            await secondsToSettle(emitted, adjust, 60),
+            10,
+            "the tap's share returned at the job's 10-second deadline, not before or after"
+          );
 
-          // Closing waits at most 30 seconds; the ship's writer stays, and so does the lease.
-          await settleOnClock(
-            run(Scope.close(h.scope, Exit.void)),
-            adjust,
-            "30 seconds"
+          // Closing waits 30 seconds at most; the ship's writer stays, and so does the lease.
+          const closing = run(Scope.close(h.scope, Exit.void));
+
+          assert.equal(
+            await secondsToSettle(closing, adjust, 60),
+            30,
+            "closing returned at its 30-second cap, not before or after"
           );
 
           assert.deepEqual(

@@ -66,7 +66,7 @@ import {
   repo,
   sealOf,
   settled,
-  settleOnClock,
+  secondsToSettle,
   storage,
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
@@ -173,8 +173,11 @@ test(
       });
 
       assert.equal(await settlesWithin(failing, 50), "pending");
-      await settleOnClock(failing, adjust, "10 seconds");
-      assert.equal(await settlesWithin(failing), "settled", "the tap moved on");
+      assert.equal(
+        await secondsToSettle(failing, adjust, 60),
+        10,
+        "the tap moved on at the hook's 10-second deadline, not before or after"
+      );
       assert.equal(shipOf(lead).status, "active", "not applied yet");
 
       // Once the ship can be brought up here, it reconciles from the host's record.

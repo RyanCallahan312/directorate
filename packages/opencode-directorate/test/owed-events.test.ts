@@ -64,13 +64,15 @@ const idOf = (event: HostEvent) =>
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
 
 /**
- * One activation of Location `location` over its own event stream: the lease is granted at once, the gap does
- * nothing, and the review's share of each event is recorded with the test clock's time, after `slow(event)`.
+ * One activation of Location `location` over its own event stream: the lease is granted at once, the gap is `gap`
+ * (nothing by default), and the review's share of each event is recorded with the test clock's time, after
+ * `slow(event)`.
  */
 const activate = (
   location: string,
   applied: Ref.Ref<readonly (readonly [id: string, at: number])[]>,
-  slow: (event: HostEvent) => Effect.Effect<void> = () => Effect.void
+  slow: (event: HostEvent) => Effect.Effect<void> = () => Effect.void,
+  gap: (resubscribed: boolean) => Effect.Effect<void> = () => Effect.void
 ) =>
   Effect.gen(function* activation() {
     const host = yield* PubSub.unbounded<HostEvent>();
@@ -91,7 +93,7 @@ const activate = (
           Effect.succeed(Leased.make({ token: "granted" })),
           () => Effect.never,
           Effect.void,
-          () => Effect.void,
+          gap,
           Stream.unwrap(
             Effect.map(PubSub.subscribe(host), Stream.fromSubscription)
           ),
@@ -195,10 +197,9 @@ test("an owed event whose Location never comes back is kept OWED_FOR at most", (
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
-test("the replay and the gap share one SHARE_DEADLINE: a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event", () => {
+test("the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event", () => {
   expectWarnings(
-    /the review's share of a session\.idle event failed or ran past 10s/u,
-    /reconciling after the event stream ran past 30s/u
+    /the review's share of a session\.idle event failed or ran past 10s/u
   );
 
   return runPromise(
@@ -212,9 +213,15 @@ test("the replay and the gap share one SHARE_DEADLINE: a new event waits for the
         yield* oweEvent(location, event);
       }
 
+      const gaps = yield* Ref.make(0);
+
       // Each owed event's share takes 20 seconds; a new one's takes none.
-      const a = yield* activate(location, applied, (event) =>
-        slowIds.has(idOf(event)) ? Effect.sleep("20 seconds") : Effect.void
+      const a = yield* activate(
+        location,
+        applied,
+        (event) =>
+          slowIds.has(idOf(event)) ? Effect.sleep("20 seconds") : Effect.void,
+        () => Ref.update(gaps, (count) => count + 1)
       );
 
       // The tap subscribes (and its replay starts) before the host sends the new event.
@@ -255,6 +262,11 @@ test("the replay and the gap share one SHARE_DEADLINE: a new event waits for the
         ),
         `a new event waited ${Option.getOrUndefined(waited)}s for the replay and the gap: no more than ${Duration.toSeconds(SHARE_DEADLINE)}s`
       );
+      assert.equal(
+        yield* Ref.get(gaps),
+        1,
+        "the gap ran once, though the replay used the rest of the window"
+      );
       assert.deepEqual(
         yield* ids(applied),
         [idOf(owed[0] ?? fresh), idOf(fresh)],
@@ -281,6 +293,88 @@ test("the replay and the gap share one SHARE_DEADLINE: a new event waits for the
     }).pipe(Effect.provide(TestClock.layer()))
   );
 });
+
+test("the gap is never starved: three owed events whose writes use the whole window (each waits 12 seconds behind a long filing) still leave the gap run, first, as the tap subscribes", () => {
+  expectWarnings(
+    /the review's share of a session\.idle event failed or ran past 6s/u
+  );
+
+  return runPromise(
+    Effect.gen(function* starved() {
+      const location = `loc-owed-starved-${(unique += 1)}`;
+      const applied = yield* appliedLog;
+      const owed = [1, 2, 3].map(() => hostEvent("session.idle"));
+      const slowIds = new Set(owed.map(idOf));
+      const gaps = yield* Ref.make<readonly number[]>([]);
+
+      for (const event of owed) {
+        yield* oweEvent(location, event);
+      }
+
+      const start = yield* Clock.currentTimeMillis;
+
+      // Each owed event's write waits 12 seconds behind a long filing: the three use the whole window.
+      const a = yield* activate(
+        location,
+        applied,
+        (event) =>
+          slowIds.has(idOf(event)) ? Effect.sleep("12 seconds") : Effect.void,
+        () =>
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((at) =>
+              Ref.update(gaps, (seen) => [...seen, (at - start) / 1000])
+            )
+          )
+      );
+
+      yield* flush;
+
+      for (let second = 0; second < 30; second += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* flush;
+      }
+
+      assert.deepEqual(
+        yield* Ref.get(gaps),
+        [0],
+        "the gap ran once, at once, before the replay used the window"
+      );
+      assert.deepEqual(
+        yield* ids(applied),
+        owed.slice(0, 2).map(idOf),
+        "the replay used the window: two writes went, the third was cut at what was left"
+      );
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("an owed event whose replay a stop interrupts before its write is posted stays owed, with those after it", () =>
+  runPromise(
+    Effect.gen(function* interrupted() {
+      const location = `loc-owed-cut-${(unique += 1)}`;
+      const applied = yield* appliedLog;
+      const owed = [1, 2].map(() => hostEvent("session.idle"));
+
+      for (const event of owed) {
+        yield* oweEvent(location, event);
+      }
+
+      // The first owed event's write never gets posted before the activation closes.
+      const a = yield* activate(location, applied, () => Effect.never);
+
+      yield* flush;
+      yield* TestClock.adjust("1 second");
+      yield* flush;
+      yield* a.close;
+
+      assert.deepEqual(
+        (yield* takeOwed(location)).map(({ event }) => idOf(event)),
+        owed.map(idOf),
+        "the event in hand is owed again, ahead of the one after it"
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
 
 test(
   "end to end, two Locations: an event owed for a review of the first is never applied by the second's tap, which never claims that review; the first's next activation applies it",

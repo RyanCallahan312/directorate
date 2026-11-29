@@ -1175,7 +1175,7 @@ export const controls = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: /^ {16}beforeHookDeadline\(`the record of \$\{event\.sessionID\}`\),\n/mu,
+        find: /^ {6}beforeHookDeadline\(`the record of \$\{sessionID\}`\),\n/mu,
         replace: "",
       },
     ],
@@ -1426,21 +1426,21 @@ export const controls = [
     edits: [
       {
         file: "src/platform/station.ts",
-        find: "(yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);\n\n      window",
+        find: "(yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);\n\n        const gap",
         replace:
-          "(yield* Clock.currentTimeMillis) + 2 * Duration.toMillis(SHARE_DEADLINE);\n\n      window",
+          "(yield* Clock.currentTimeMillis) + 2 * Duration.toMillis(SHARE_DEADLINE);\n\n        const gap",
       },
     ],
     guards: [
       {
         file: "test/owed-events.test.ts",
         title:
-          "the replay and the gap share one SHARE_DEADLINE: a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
+          "the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
       },
     ],
     id: "Q2",
     mutation:
-      "the replay as the tap subscribes gets twice the share deadline before the gap and the first event",
+      "the gap and the replay as the tap subscribes get twice the share deadline before the first event",
     rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
   }),
   control({
@@ -1759,5 +1759,111 @@ export const controls = [
     id: "V3",
     mutation: "an actor told it is being stopped gets 30 seconds to flush",
     rule: "an actor told it is being stopped gets 10 seconds to finish what it queued, and is stopped at once when it finishes sooner (docs truth pass)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "        const gap = yield* duties.gap(resubscribed).pipe(",
+        replace:
+          "        yield* replay(until);\n\n        const gap = yield* (until <= (yield* Clock.currentTimeMillis)\n          ? Effect.void\n          : duties.gap(resubscribed)\n        ).pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/owed-events.test.ts",
+        title:
+          "the gap is never starved: three owed events whose writes use the whole window (each waits 12 seconds behind a long filing) still leave the gap run, first, as the tap subscribes",
+      },
+    ],
+    id: "W1",
+    mutation:
+      "the owed events are replayed before the gap, which is skipped when the replay used the whole window",
+    rule: "on every (re)subscription the gap is reconciled first and never skipped; the replay gets what is left of the window (acceptance audit 2, defect 1)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "          // Only once its share returned: a stop that interrupts it leaves the event in hand owed too.\n          next += 1;\n",
+        replace: "",
+      },
+      {
+        file: "src/platform/station.ts",
+        find: '          yield* shared(\n            "review",\n            entry.event,',
+        replace:
+          '          next += 1;\n\n          yield* shared(\n            "review",\n            entry.event,',
+      },
+    ],
+    guards: [
+      {
+        file: "test/owed-events.test.ts",
+        title:
+          "an owed event whose replay a stop interrupts before its write is posted stays owed, with those after it",
+      },
+    ],
+    id: "W2",
+    mutation:
+      "the replay counts an owed event done before its share returns, so a stop in its write drops it",
+    rule: "an owed event the replay had in hand when a stop interrupted it stays owed (acceptance audit 2, defect 2)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: "        child !== undefined || agentNamed(caller) !== undefined;",
+        replace:
+          "        child !== undefined || agentNamed(event.agent) !== undefined;",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out",
+      },
+    ],
+    id: "W3",
+    mutation:
+      "the fail-closed dispatch rule judges the caller by the request's agent alone, not the session's agent a request that names none resolves to",
+    rule: "any subagent a Directorate agent launches, named or resolved from its session, is refused when its review cannot be confirmed in time (acceptance audit 2, defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "export const CLOSE_DEADLINE = Duration.seconds(30);",
+        replace: "export const CLOSE_DEADLINE = Duration.seconds(60);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-landed.test.ts",
+        title:
+          "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
+      },
+    ],
+    id: "W4",
+    mutation: "closing an activation waits 60 seconds at most",
+    rule: "a test that claims the close's 30-second cap asserts it to the second (acceptance audit 2, weak test 2)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "export const HOOK_DEADLINE = Duration.seconds(10);",
+        replace: "export const HOOK_DEADLINE = Duration.seconds(20);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
+      },
+    ],
+    id: "W5",
+    mutation: "a hook's deadline is 20 seconds",
+    rule: "a test that claims the hook deadline asserts it to the second (acceptance audit 2, weak test 2)",
   }),
 ];

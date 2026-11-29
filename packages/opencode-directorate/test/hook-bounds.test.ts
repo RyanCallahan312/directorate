@@ -37,6 +37,7 @@ import {
   present,
   repo,
   sealOf,
+  sessionAgents,
   state,
 } from "./harness.ts";
 import type { SessionHookEvent } from "./harness.ts";
@@ -504,6 +505,92 @@ for (const locked of [false, true]) {
       }).pipe(unwedged, Effect.provide(TestClock.layer()))
     ));
 }
+
+test("a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out", () => {
+  /** The session this test names an agent for, in the host's record shared across tests: its entry goes at the end. */
+  let named = Option.none<string>();
+
+  return runPromise(
+    Effect.gen(function* unnamed() {
+      const { h, seal } = yield* sealedOnTestClock();
+      const other = h.S("other");
+      const hook = present(h.hooks["permission.evaluate"]);
+
+      expectWarnings(
+        /did not answer within the hook's 10s: the dispatch is refused until its review's budget is confirmed/u,
+        /did not answer within the hook's 10s: the host's own rules decide the launch/u
+      );
+
+      // The Liaison's session, its request naming no agent: the host names the Liaison, the hint is gone, and the disk
+      // never answers.
+      const lead = h.S("lead");
+      sessionAgents.set(lead, "directorate_liaison");
+      named = Option.some(lead);
+      const release = wedgeDisk();
+      yield* Effect.promise(() => forgetHints(lead, seal));
+
+      const directorate = {
+        action: "subagent",
+        agent: undefined,
+        effect: "allow",
+        message: "",
+        resources: ["general"],
+        sessionID: lead,
+      };
+
+      yield* returnsInTime(
+        "permission.evaluate",
+        () => hook(directorate),
+        diskEntries.next()
+      );
+      assert.equal(
+        directorate.effect,
+        "deny",
+        "a Directorate agent's launch is refused when its review could not be confirmed, though the request named no agent"
+      );
+      release();
+
+      // Another session, its request naming no agent: the host never hands its record over, nor its marker.
+      const record = wedge();
+      h.beforeGet(record.hold);
+      h.beforeEntries(record.hold);
+
+      const outside = {
+        action: "subagent",
+        agent: undefined,
+        effect: "allow",
+        message: "",
+        resources: ["general"],
+        sessionID: other,
+      };
+
+      yield* returnsInTime(
+        "permission.evaluate",
+        () => hook(outside),
+        record.next()
+      );
+      assert.equal(
+        outside.effect,
+        "allow",
+        "an agent the hook could not name is not taken for a Directorate one: the host's own rules decide"
+      );
+
+      record.release();
+      h.beforeGet();
+      h.beforeEntries();
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (Option.isSome(named)) {
+            sessionAgents.delete(named.value);
+          }
+        })
+      ),
+      unwedged,
+      Effect.provide(TestClock.layer())
+    )
+  );
+});
 
 test("a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide", () =>
   runPromise(

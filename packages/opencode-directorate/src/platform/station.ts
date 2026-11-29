@@ -439,6 +439,19 @@ const decodeType = Schema.decodeUnknownOption(
 );
 
 /**
+ * Until when the replay before the event in hand may run: what is left of the window the subscription opened, for its
+ * first event, or SHARE_DEADLINE from now.
+ */
+const replayUntil = (window: number | undefined) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.map((now) =>
+      window !== undefined && now <= window
+        ? window
+        : now + Duration.toMillis(SHARE_DEADLINE)
+    )
+  );
+
+/**
  * What a Station's effects reach outside its context: the lease's scope, the tap's items and their gates, and the
  * Station's own scope, where an event's reconciliation mark runs without holding the tap. The lease's scope forks from
  * `outlasting`, which closes only once every writer of the activation has stopped.
@@ -517,36 +530,20 @@ const deskOf = (
             return;
           }
 
-          next += 1;
-
           yield* shared(
             "review",
             entry.event,
             applied(entry.event),
             Duration.min(SHARE_DEADLINE, Duration.millis(left))
           );
+
+          // Only once its share returned: a stop that interrupts it leaves the event in hand owed too.
+          next += 1;
         }
       }).pipe(
         Effect.ensuring(Effect.suspend(() => oweAgain(owed.slice(next))))
       );
     });
-
-  /**
-   * When the replay window the last subscription opened closes: the gap and the replays before it, and the first
-   * event's replay after it, share it, so no event waits for them together longer than SHARE_DEADLINE.
-   */
-  let window = Option.none<number>();
-
-  /** Until when the replay before the event in hand may run: what is left of the window, or SHARE_DEADLINE from now. */
-  const replayUntil = Effect.gen(function* replayUntil() {
-    const now = yield* Clock.currentTimeMillis;
-    const open = window;
-    window = Option.none();
-
-    return Option.isSome(open) && now <= open.value
-      ? open.value
-      : now + Duration.toMillis(SHARE_DEADLINE);
-  });
 
   return {
     /** Takes the lease in a scope of its own, kept while the grant holds and closed when it does not. */
@@ -572,24 +569,11 @@ const deskOf = (
       return outcome;
     }),
     /**
-     * Opens the subscription's replay window, SHARE_DEADLINE from now, and replays this Location's owed events within it:
-     * when it closes (epoch millis), which the gap shares.
-     */
-    replayAsSubscribed: Effect.gen(function* replayAsSubscribed() {
-      const until =
-        (yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);
-
-      window = Option.some(until);
-      yield* replay(until);
-
-      return until;
-    }),
-    /**
      * Handles one item: a child's parent is hinted, then, unless a newer activation taps this Location or another one
      * heard the event first, the ship loop hears it and the review applies it, each bounded. True for this Location's
      * shutdown, which only drains.
      */
-    route: (item: number) =>
+    route: (item: number, window: number | undefined) =>
       Effect.gen(function* route() {
         const duties = yield* StationDuties;
         const claims = yield* Claims;
@@ -625,7 +609,7 @@ const deskOf = (
         }
 
         // What a review never got comes before what happened since, within what is left of the replay window.
-        yield* replay(yield* replayUntil);
+        yield* replay(yield* replayUntil(window));
 
         const id = decodeId(event);
 
@@ -660,6 +644,45 @@ const deskOf = (
         return found
           ? Deferred.succeed(found[1], true).pipe(Effect.asVoid)
           : Effect.void;
+      }),
+    /**
+     * Reconciles the gap since the last subscription, then replays this Location's owed events, within one window,
+     * SHARE_DEADLINE from now: when it closes (epoch millis), which the first event's replay shares. The gap goes first
+     * and never waits for an aggregate; one that outlasts the window finishes on the Station's scope, behind the stream,
+     * so it is never dropped. The replay gets what is left; what it had no time for stays owed.
+     */
+    subscribed: (resubscribed: boolean) =>
+      Effect.gen(function* subscribed() {
+        const duties = yield* StationDuties;
+
+        const until =
+          (yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);
+
+        const gap = yield* duties.gap(resubscribed).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "[directorate] could not reconcile after the event stream",
+              cause
+            )
+          ),
+          Effect.forkIn(station, { startImmediately: true })
+        );
+
+        const left = until - (yield* Clock.currentTimeMillis);
+
+        const marked = yield* Fiber.join(gap).pipe(
+          Effect.timeoutOption(Duration.millis(Math.max(0, left)))
+        );
+
+        if (Option.isNone(marked)) {
+          yield* Effect.logWarning(
+            `[directorate] reconciling after the event stream ran past ${Duration.format(SHARE_DEADLINE)}; it goes on behind the stream, and the owed events wait for the next event`
+          );
+        }
+
+        yield* replay(until);
+
+        return until;
       }),
     /** The lease's scope, taken out of the desk: whoever takes it closes it once the writers have stopped. */
     surrender: Effect.sync(() => {
@@ -812,19 +835,21 @@ const bootLogic = createEffectLogic({
   ),
 });
 
+/** When the window the last subscription opened closes (epoch millis), until its first event used it; none outside it. */
+const WindowSchema = Schema.UndefinedOr(Schema.Finite);
+
 /**
  * Reconciles what the stream may have missed before this subscription, unless a newer activation taps the Location:
- * this Location's events a review never got are applied again first, then the gap marks every aggregate to reconcile,
- * both within one SHARE_DEADLINE, which the first event's own replay shares too, so new events wait for them 30 seconds
- * at most; an owed event the replay had no time for stays owed for the next event's. The gap never waits for an
- * aggregate to come up; one past the deadline is left to its own watch, or to its next writer, which reconciles as it
- * comes up.
+ * the gap first marks every aggregate to reconcile (it never waits for one to come up, and one that outlasts the window
+ * finishes behind the stream, so it is never skipped), then this Location's events a review never got are applied
+ * again with what is left. Both share one SHARE_DEADLINE, which the first event's own replay shares too, so new events
+ * wait for them 30 seconds at most; an owed event the replay had no time for stays owed for the next event's. Its
+ * output is when that window closes, which the Station keeps for its first event.
  */
 const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
       const desk = yield* StationDesk;
-      const duties = yield* StationDuties;
 
       yield* desk.tapping;
 
@@ -832,27 +857,13 @@ const markLogic = createEffectLogic({
         return;
       }
 
-      const until = yield* desk.replayAsSubscribed;
-      const left = until - (yield* Clock.currentTimeMillis);
-
-      const marked =
-        left > 0
-          ? yield* duties
-              .gap(input.resubscribed)
-              .pipe(Effect.timeoutOption(Duration.millis(left)))
-          : Option.none();
-
-      if (Option.isNone(marked)) {
-        yield* Effect.logWarning(
-          `[directorate] reconciling after the event stream ran past ${Duration.format(SHARE_DEADLINE)}; what it did not reach reconciles on its own watch`
-        );
-      }
+      return yield* desk.subscribed(input.resubscribed);
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning(
           "[directorate] could not reconcile after the event stream",
           cause
-        )
+        ).pipe(Effect.andThen(Effect.undefined))
       )
     ),
   schemas: {
@@ -861,6 +872,7 @@ const markLogic = createEffectLogic({
       location: Schema.String,
       resubscribed: Schema.Boolean,
     }),
+    output: WindowSchema,
   },
 });
 
@@ -871,8 +883,11 @@ const eventsLogic = createEffectEventStreamLogic(
 const ItemSchema = Schema.Struct({ item: Schema.Finite });
 
 const routeLogic = createEffectLogic({
-  effect: ({ input }) => StationDesk.use((desk) => desk.route(input.item)),
-  schemas: { input: ItemSchema },
+  effect: ({ input }) =>
+    StationDesk.use((desk) => desk.route(input.item, input.window)),
+  schemas: {
+    input: Schema.Struct({ item: Schema.Finite, window: WindowSchema }),
+  },
 });
 
 /** The standing of a server that lost its lease to nobody it can name. */
@@ -947,7 +962,8 @@ const drainLogic = createEffectLogic({
 
 /**
  * A Station: the activation (the Mailroom's epoch) and the Location it serves, the lease token it holds, why it stands
- * by, the item in hand, and how often the tap has subscribed since the lease was granted. Whether it drains is its
+ * by, the item in hand, how often the tap has subscribed since the lease was granted, and the window the last
+ * subscription opened, until its first event used it. Whether it drains is its
  * state, `draining`; whether a review is home to it is the Review bureau's to say (`repo` is not kept here).
  */
 const StationContextSchema = Schema.Struct({
@@ -957,6 +973,7 @@ const StationContextSchema = Schema.Struct({
   location: Schema.String,
   standing: Schema.UndefinedOr(StandingSchema),
   subscriptions: Schema.Finite,
+  window: WindowSchema,
 });
 
 export const stationMachine = setupEffect({
@@ -1003,6 +1020,7 @@ export const stationMachine = setupEffect({
     location: input.location,
     standing: undefined,
     subscriptions: 0,
+    window: undefined,
   }),
   id: "station",
   initial: "leasing",
@@ -1058,7 +1076,10 @@ export const stationMachine = setupEffect({
               states: {
                 handling: {
                   invoke: {
-                    input: ({ context }) => ({ item: context.item }),
+                    input: ({ context }) => ({
+                      item: context.item,
+                      window: context.window,
+                    }),
                     onDone: ({ actions, context, event, self }, enq) => {
                       enq(actions.settle, { item: context.item, self });
 
@@ -1066,7 +1087,10 @@ export const stationMachine = setupEffect({
                         enq.raise({ type: "SHUTDOWN" });
                       }
 
-                      return { target: "idle" };
+                      return {
+                        context: { ...context, window: undefined },
+                        target: "idle",
+                      };
                     },
                     src: "route",
                   },
@@ -1087,10 +1111,13 @@ export const stationMachine = setupEffect({
                       location: context.location,
                       resubscribed: context.subscriptions > 1,
                     }),
-                    onDone: ({ actions, context, self }, enq) => {
+                    onDone: ({ actions, context, event, self }, enq) => {
                       enq(actions.settle, { item: context.item, self });
 
-                      return { target: "idle" };
+                      return {
+                        context: { ...context, window: event.output },
+                        target: "idle",
+                      };
                     },
                     src: "mark",
                   },
@@ -1150,6 +1177,7 @@ export const stationMachine = setupEffect({
                 lease: granted.token,
                 standing: undefined,
                 subscriptions: 0,
+                window: undefined,
               },
               target: "active",
             }),

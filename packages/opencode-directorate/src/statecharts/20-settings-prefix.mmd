@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: A later request reuses the first successful result, even no line, for as long as the review is open; a failed read answers the requests waiting on it with what failed and is not kept. `capturing` and `closing` answer "not served", and entering `closing` answers anyone still waiting.
     %% Question: A request that times out at the 10 s hook deadline reads its settings unfrozen, and its answer, if it comes later, is dropped. Can a slow first load make one Liaison request show a line the frozen one later disagrees with?
     %% Source: workflow/review/prefix.ts#L25-L136@"export const sessionPrefix" workflow/review/actor.ts#L275-L279@"const unserved = (" workflow/review/actor.ts#L405-L429@"capturing: {" workflow/review/actor.ts#L605-L674@"settings: {" workflow/review/bureau.ts#L1516-L1555@"const lineOf = (sealId" workflow/review/logic.ts#L670-L693@"export const settingsLogic = createEffectLogic" feature/settings/store.ts#L164-L177@"const load ="
-    %% Tests: settings-prefix.test.ts#L191-L333@"an unreadable settings file is shown for one request" hook-bounds.test.ts#L416-L505@"a Directorate agent's request for" hook-bounds.test.ts#L556-L584@"the Liaison's settings line read from a disk"
+    %% Tests: settings-prefix.test.ts#L191-L333@"an unreadable settings file is shown for one request" hook-bounds.test.ts#L417-L506@"a Directorate agent's request for" hook-bounds.test.ts#L643-L671@"the Liaison's settings line read from a disk"
     state "settings.unloaded" as unloaded
     state "settings.loading" as loading
     state "settings.frozen" as frozen

@@ -436,6 +436,25 @@ export const settleOnClock = async <A>(
   return settleOnClock(promise, adjust, step, steps - 1);
 };
 
+/**
+ * How many whole seconds `adjust`'s virtual clock moved, one at a time, before `promise` settled (at most `most`, then
+ * the promise is still pending): what a bound the work keeps on the test clock is, to the second.
+ */
+export const secondsToSettle = async (
+  promise: Promise<unknown>,
+  adjust: (duration: Duration.Input) => Promise<void>,
+  most: number,
+  moved = 0
+): Promise<number> => {
+  if (moved === most || (await settledWithin(promise))) {
+    return moved;
+  }
+
+  await adjust("1 second");
+
+  return secondsToSettle(promise, adjust, most, moved + 1);
+};
+
 afterEach(() => {
   storage.clear();
   storageReads.length = 0;

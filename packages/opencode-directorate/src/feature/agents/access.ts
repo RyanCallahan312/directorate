@@ -95,7 +95,8 @@ export const lockdown = Effect.fnUntraced(function* lockdown(
  * A Directorate agent's request whose review the hook could not resolve within its deadline: it may be locked, so the
  * request is built as at lockdown, conservatively, for this request only: only the tools the agent keeps at lockdown,
  * and a notice that says why (not that the budget is spent). The next request, once the review is resolved, is built as
- * the budget's phase says.
+ * the budget's phase says. Two costs: the changed tool list invalidates the prompt cache for this request and the next,
+ * and an agent with no review yet is built so too (a Liaison that has not sealed loses `directorate_seal` for it).
  */
 export const unconfirmed = Effect.fnUntraced(function* unconfirmed(
   event: SessionContext
@@ -124,6 +125,27 @@ export const refusesCaller = (
 };
 
 /**
+ * The agent of session `sessionID`, as the host records it, within the hook's deadline: none past it, which refuses a
+ * `covered` call and leaves any other launch to the host's own rules.
+ */
+const sessionAgent = (
+  sessions: Sessions["Service"],
+  sessionID: Parameters<Sessions["Service"]["agent"]>[0],
+  covered: boolean
+) =>
+  sessions
+    .agent(sessionID)
+    .pipe(
+      beforeHookDeadline(`the record of ${sessionID}`),
+      pastHookDeadline(
+        undefined,
+        covered
+          ? "the caller is refused"
+          : "the host's own rules decide the launch"
+      )
+    );
+
+/**
  * Only the Liaison dispatches Auditors, Seats, and Compliance, and only Directorate agents call the review tools. No new
  * Auditors or Seats once the budget drains; Compliance stays available until lock.
  */
@@ -144,21 +166,15 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         ? child !== undefined
         : yield* catalog.harness(event.action);
 
-      // A request that names no agent is the session's agent's, as the host resolves it; with neither, it is refused, and
-      // so is one whose session's record the host did not hand over within the hook's deadline.
-      if (
-        covered &&
-        refusesCaller(
-          event.agent ??
-            (yield* sessions
-              .agent(event.sessionID)
-              .pipe(
-                beforeHookDeadline(`the record of ${event.sessionID}`),
-                pastHookDeadline(undefined, "the caller is refused")
-              )),
-          child
-        )
-      ) {
+      // A request that names no agent is the session's agent's, as the host resolves it, asked only when a rule below
+      // needs it. With neither, a covered call is refused, and so is one whose session's record the host did not hand
+      // over within the hook's deadline; any other dispatch is then taken as outside The Directorate.
+      const caller =
+        event.agent !== undefined || !(covered || dispatching)
+          ? event.agent
+          : yield* sessionAgent(sessions, event.sessionID, covered);
+
+      if (covered && refusesCaller(caller, child)) {
         event.effect = "deny";
         event.message = LIAISON_ONLY;
 
@@ -172,7 +188,7 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
       // A Directorate dispatch (a Directorate subagent, or any subagent a Directorate agent launches) whose review the
       // hook could not confirm within its deadline is refused, retryably: the budget is never waived for lack of time.
       const directorate =
-        child !== undefined || agentNamed(event.agent) !== undefined;
+        child !== undefined || agentNamed(caller) !== undefined;
 
       const found = yield* sessions
         .hinted(event.sessionID)
