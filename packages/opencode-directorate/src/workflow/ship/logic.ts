@@ -416,19 +416,20 @@ const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
 );
 
 /**
- * Waits for `fiber`, a step running to its end on its own, at most `deadline`, failing with `late()` then. The wait,
- * not the step, is what a reload or the deadline stops.
+ * Waits for `fiber`, a step running to its end on its own, at most `deadline`, failing with `late()` then: the deadline
+ * stops the wait, never the step. (The timeout races the join on fibers of its own, which stay interruptible even when
+ * the wait runs in an uninterruptible region.)
  */
 const awaitAtMost = <A, E, L>(
   fiber: Fiber.Fiber<A, E>,
   deadline: Duration.Input,
   late: () => L
 ) =>
-  Effect.raceFirst(
-    Effect.interruptible(Fiber.join(fiber)),
-    Effect.interruptible(
-      Effect.sleep(deadline).pipe(Effect.andThen(Effect.fail(late())))
-    )
+  Fiber.join(fiber).pipe(
+    Effect.timeoutOrElse({
+      duration: deadline,
+      orElse: () => Effect.fail(late()),
+    })
   );
 
 // ---------- the desk ----------
