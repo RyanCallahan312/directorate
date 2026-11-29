@@ -451,6 +451,23 @@ const replayUntil = (window: number | undefined) =>
     )
   );
 
+/** Reports faults even when the scope interrupts the worker, without recovering cancellation. */
+const recoverReconciliation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.onExit((exit) =>
+      Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+        ? Effect.logWarning(
+            "[directorate] could not reconcile after the event stream",
+            exit.cause
+          )
+        : Effect.void
+    ),
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterrupts(cause),
+      () => Effect.undefined
+    )
+  );
+
 /**
  * What a Station's effects reach outside its context: the lease's scope, the tap's items and their gates, and the
  * Station's own scope, where an event's reconciliation mark runs without holding the tap. The lease's scope forks from
@@ -659,12 +676,8 @@ const deskOf = (
           (yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);
 
         const gap = yield* duties.gap(resubscribed).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(
-              "[directorate] could not reconcile after the event stream",
-              cause
-            )
-          ),
+          // The worker reports its own faults: marking may already have stopped waiting.
+          recoverReconciliation,
           Effect.forkIn(station, { startImmediately: true })
         );
 
@@ -680,9 +693,10 @@ const deskOf = (
           );
         }
 
-        yield* replay(until);
-
-        return until;
+        return yield* replay(until).pipe(
+          Effect.as(until),
+          recoverReconciliation
+        );
       }),
     /** The lease's scope, taken out of the desk: whoever takes it closes it once the writers have stopped. */
     surrender: Effect.sync(() => {
@@ -851,21 +865,17 @@ const markLogic = createEffectLogic({
     Effect.gen(function* mark() {
       const desk = yield* StationDesk;
 
-      yield* desk.tapping;
+      const replaced = yield* desk.tapping.pipe(
+        Effect.map(() => superseded(input.location, input.activation)),
+        recoverReconciliation
+      );
 
-      if (superseded(input.location, input.activation)) {
+      if (replaced !== false) {
         return;
       }
 
       return yield* desk.subscribed(input.resubscribed);
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "[directorate] could not reconcile after the event stream",
-          cause
-        ).pipe(Effect.andThen(Effect.undefined))
-      )
-    ),
+    }),
   schemas: {
     input: Schema.Struct({
       activation: Schema.String,
