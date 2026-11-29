@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen. A cancel of the START being served trips its latch: steps stop before the new review commits, never inside its commit, and a committed change finishes.
     %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
     %% Source: workflow/review/binding.ts#L1-L8@"// Binding: one short-lived actor per session" workflow/review/binding.ts#L292-L363@"export class BindingIntent" workflow/review/binding.ts#L506-L1040@"const validateLogic = createEffectLogic" workflow/review/binding.ts#L1046-L1201@"const RecoveredSchema =" workflow/review/binding.ts#L1256-L1528@"export const bindingMachine = setupEffect" workflow/review/binding.ts#L1558-L1606@"const clearMarker = (session" workflow/review/tools.ts#L35-L92@reviewTools
-    %% Tests: binding.test.ts#L98-L321@"a replacement stopped before its new review committed" binding-markers.test.ts#L185-L352@"an old review's epilogue in one activation" plugin.test.ts#L5178-L5259@"one review per session; abandon saves and notifies"
+    %% Tests: binding.test.ts#L98-L321@"a replacement stopped before its new review committed" binding-markers.test.ts#L185-L352@"an old review's epilogue in one activation" plugin-review-session.test.ts#L50-L131@"one review per session; abandon saves and notifies"
     state "changing.validate" as validate
     state "changing.reserve" as reserve
     state "changing.openOrTake" as openOrTake

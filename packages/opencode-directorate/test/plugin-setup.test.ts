@@ -1,0 +1,800 @@
+// The plugin as it loads: its tools, hooks, agents, and skill, the review scope defaults, and the export and review commands.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+import { Agent, Skill } from "@opencode/plugin/effect";
+import { Session } from "@opencode/schema/session";
+import { DateTime, Schema } from "effect";
+import type { Types } from "effect";
+import { Yaml } from "effect/encoding";
+
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
+import { LensSchema } from "../src/feature/ledger/entry.ts";
+import { CallIdSchema } from "../src/platform/host-id.ts";
+import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../src/records/export.ts";
+import { Seal, SealJson } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import {
+  globalSettings,
+  harness,
+  home,
+  present,
+  repo,
+  runEach,
+  sealOf,
+  state,
+} from "./harness.ts";
+import { runPromise } from "./logs.ts";
+import { exportHarness, readArchive, sealJson } from "./plugin-support.ts";
+
+test("registers review, export, and settings tools, four hooks, and the settings RPC; tools assert permission; auto target", async () => {
+  const { tools, hooks, call, asserted, rpcs } = await harness(repo());
+  assert.deepEqual([...rpcs.keys()], ["directorate"]);
+  assert.deepEqual([...tools.keys()].toSorted(), [
+    "directorate_configure",
+    "directorate_coverage",
+    "directorate_diff",
+    "directorate_export",
+    "directorate_export_list",
+    "directorate_grep",
+    "directorate_history",
+    "directorate_ledger_add",
+    "directorate_ledger_list",
+    "directorate_ledger_verdict",
+    "directorate_ls",
+    "directorate_note",
+    "directorate_read",
+    "directorate_refresh",
+    "directorate_report",
+    "directorate_seal",
+    "directorate_wait",
+  ]);
+  assert.ok(
+    hooks["session.context"] &&
+      hooks["permission.evaluate"] &&
+      hooks["tool.execute.before"] &&
+      hooks["tool.execute.after"]
+  );
+
+  for (const [name, tool] of tools) {
+    assert.doesNotMatch(
+      JSON.stringify(Schema.toJsonSchemaDocument(tool.input)),
+      /"null"/u,
+      `${name}: optional inputs are absent keys, not anyOf-null`
+    );
+  }
+
+  const contentResult = await call("directorate_seal", {
+    mode: "default",
+    target: { kind: "auto" },
+  });
+
+  const out = contentResult.content;
+
+  assert.match(out, /local changes .* 2 files · 2 regions/su);
+  assert.doesNotMatch(out, /\n{3,}/u);
+  sealOf(out);
+  assert.deepEqual(asserted, ["directorate_liaison:directorate_seal"]);
+});
+
+test("review scope falls back from explicit input to project, global, and branch defaults", async () => {
+  const dir = repo();
+  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args]);
+  git("switch", "-qc", "feature");
+  git("add", "src/a.ts");
+  git("commit", "-qm", "branch change");
+  const { call } = await harness(dir);
+
+  const seal = async (session: string, input = {}) => {
+    const result = await call(
+      "directorate_seal",
+      { mode: "full", ...input },
+      "directorate_liaison",
+      session
+    );
+
+    return sealJson(sealOf(result.content));
+  };
+
+  const branch = await seal("branch");
+  assert.match(
+    branch.description,
+    /branch 1 commit ahead of main plus local changes/u
+  );
+  assert.deepEqual(
+    branch.files.map((file: { path: string }) => file.path),
+    ["src/a.ts", "src/b.ts"]
+  );
+
+  mkdirSync(path.join(home, ".opencode"), { recursive: true });
+  writeFileSync(globalSettings, JSON.stringify({ default_scope: "local" }));
+  const local = await seal("global");
+  assert.deepEqual(
+    local.files.map((file: { path: string }) => file.path),
+    ["src/b.ts"]
+  );
+
+  await call(
+    "directorate_configure",
+    {
+      action: "write",
+      scope: "project",
+      settings: { default_scope: "repository" },
+    },
+    "build"
+  );
+  const targetResult = await seal("project");
+  assert.equal(targetResult.target.kind, "paths");
+  const baseShaResult = await seal("explicit", { scope: "local" });
+  assert.equal(baseShaResult.baseSha, local.baseSha);
+  const targetResult2 = await seal("target", { target: { kind: "commit" } });
+  assert.equal(targetResult2.target.kind, "commit");
+  await assert.rejects(
+    seal("ambiguous", { scope: "branch", target: { kind: "local" } }),
+    /Pass either scope or target/u
+  );
+});
+
+test("the plugin registers bundled review agents and skill without discovery files", async () => {
+  const { agents, skills } = await harness(repo());
+  assert.deepEqual(
+    [...agents.values()].map(({ id, mode, hidden }) => [id, mode, hidden]),
+    [
+      ["directorate_liaison", "all", false],
+      ["directorate_auditor", "subagent", true],
+      ["directorate_seat", "subagent", true],
+      ["directorate_compliance", "subagent", true],
+    ]
+  );
+
+  for (const agent of agents.values()) {
+    assert.ok(agent.system?.startsWith("# "));
+  }
+
+  const skill = skills.get("directorate-lenses");
+  assert.ok(skill);
+  assert.equal(skill.autoinvoke, false);
+  assert.match(skill.content, /^# Directorate lenses/u);
+  assert.ok(
+    statSync(path.join(skill.path, "../references/triage.md")).isFile()
+  );
+
+  // Verify bundled skill conforms to agentskills.io constraints and stays in sync with LENSES.
+  const rawSkill = readFileSync(skill.path, "utf-8");
+  const lines = rawSkill.split(/\r?\n/u);
+  assert.ok(lines.length < 500, `SKILL.md is ${lines.length} lines (<500)`);
+  const fmMatch = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(rawSkill);
+  assert.ok(fmMatch?.groups?.yaml, "SKILL.md has YAML frontmatter");
+
+  const PortableFrontmatter = Schema.Struct({
+    "allowed-tools": Schema.optionalKey(Schema.String),
+    compatibility: Schema.optionalKey(Schema.String),
+    description: Schema.String,
+    license: Schema.optionalKey(Schema.String),
+    metadata: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Boolean])
+      )
+    ),
+    name: Schema.String,
+  });
+
+  const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
+    Yaml.parse(fmMatch.groups.yaml),
+    { onExcessProperty: "error" }
+  );
+
+  assert.equal(fm.name, path.basename(path.dirname(skill.path)));
+  assert.ok(fm.description.length >= 1 && fm.description.length <= 1024);
+  assert.doesNotMatch(fm.description, /[<>]/u);
+
+  const refDir = path.join(path.dirname(skill.path), "references");
+
+  const refFiles = readdirSync(refDir)
+    .filter((f) => f.endsWith(".md"))
+    .toSorted();
+
+  const expectedRefs = [...LensSchema.literals, "triage"]
+    .map((n) => `${n}.md`)
+    .toSorted();
+
+  assert.deepEqual(refFiles, expectedRefs, "references match LENSES + triage");
+
+  for (const file of refFiles) {
+    assert.ok(
+      skill.content.includes(`references/${file}`),
+      `SKILL.md links references/${file}`
+    );
+  }
+});
+
+test("bundled registration preserves existing agent and skill overrides", async () => {
+  const dir = repo();
+
+  const agent: Types.DeepMutable<Agent.Info> = {
+    ...Agent.Info.default(Agent.ID.make("directorate_liaison")),
+    system: "Custom review instructions",
+  };
+
+  const skill = Skill.Info.make({
+    autoinvoke: true,
+    content: "Custom lens instructions",
+    id: Skill.ID.make("directorate-lenses"),
+    name: Skill.Name.make("Custom lenses"),
+    path: Skill.Info.fields.path.make(path.join(dir, "SKILL.md")),
+  });
+
+  const { agents, skills } = await harness(
+    dir,
+    undefined,
+    undefined,
+    undefined,
+    {
+      agent,
+      skill,
+    }
+  );
+
+  assert.deepEqual(agents.get(agent.id), agent);
+  assert.deepEqual(skills.get(skill.id), skill);
+  assert.deepEqual([...agents.keys()].toSorted(), [
+    "directorate_auditor",
+    "directorate_compliance",
+    "directorate_liaison",
+    "directorate_seat",
+  ]);
+});
+
+test("directorate_export archives every generation and available session trace for one seal", async () => {
+  const dir = repo();
+  const { call, prompts, requests, S } = await exportHarness(dir);
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const id = sealOf(content);
+  const reviewDir = path.join(state, id);
+  const oldOwner = S("lead");
+  await call(
+    "directorate_seal",
+    { resume: id },
+    "directorate_liaison",
+    "new-lead"
+  );
+  assert.deepEqual(sealJson(id).previousOwnerSessions, [oldOwner]);
+
+  writeFileSync(path.join(dir, "src/a.ts"), "export const a = 3\n");
+  await call(
+    "directorate_refresh",
+    { seal: id },
+    "directorate_liaison",
+    "new-lead"
+  );
+  const child = S("seat");
+  const absent = S("missing");
+  const s = sealJson(id);
+
+  const run = {
+    agent: "directorate_seat",
+    call: CallIdSchema.make("call-1"),
+    prompt: "private prompt",
+    startedAt: s.createdAt,
+  } as const;
+
+  writeFileSync(
+    path.join(reviewDir, "seal.json"),
+    Schema.encodeSync(SealJson)(
+      Seal.make({
+        ...s,
+        children: [
+          new Dispatch({ ...run, session: child, status: "completed" }),
+          new Dispatch({
+            ...run,
+            call: CallIdSchema.make("call-2"),
+            session: child,
+            status: "completed",
+          }),
+          new Dispatch({
+            ...run,
+            call: CallIdSchema.make("call-3"),
+            session: absent,
+            status: "completed",
+          }),
+        ],
+        reportedAt: s.createdAt,
+      })
+    )
+  );
+  writeFileSync(path.join(reviewDir, "report.md"), "# Saved Directive\n");
+  writeFileSync(
+    path.join(reviewDir, ".directorate-write-orphan"),
+    "not a review artifact"
+  );
+
+  const invoke = (seal: string) =>
+    call("directorate_export", { seal }, "build", "requester");
+
+  await assert.rejects(invoke("directorate-../outside"), /Unknown seal id/u);
+  const exported = await invoke(id);
+  assert.deepEqual(requests.at(-1), {
+    action: "directorate_export",
+    resources: [id],
+  });
+
+  const output = path.join(state, "exports");
+  const archives = readdirSync(output);
+  assert.equal(archives.length, 1, "staging directory is cleaned up");
+  const archive = path.join(output, present(archives[0]));
+
+  const files = await readArchive(archive);
+  const unzip = (name: string) => present(files.get(name));
+
+  if (process.platform !== "win32") {
+    assert.equal(statSync(archive).mode % 0o1000, 0o600);
+  }
+
+  const manifest = JSON.parse(unzip("manifest.json"));
+  assert.equal(manifest.seal, id);
+  assert.deepEqual(manifest.missingArtifacts, []);
+  assert.deepEqual(
+    manifest.sessions.map((session: { id: string }) => session.id),
+    [S("new-lead"), oldOwner, child, absent]
+  );
+  assert.match(
+    manifest.sessions.at(-1).error,
+    /Could not export transcript or event log/u
+  );
+  assert.deepEqual(manifest.artifacts, [
+    "seal/diff.g1.patch",
+    "seal/diff.patch",
+    "seal/ledger.json",
+    "seal/report.md",
+    "seal/seal.json",
+    "seal/snapshot",
+    "seal/snapshot.g1",
+  ]);
+  assert.equal(unzip("seal/report.md"), "# Saved Directive\n");
+  assert.match(unzip("seal/snapshot/src/a.ts"), /a = 2/u);
+  assert.match(unzip("seal/snapshot.g1/src/a.ts"), /a = 3/u);
+  assert.match(unzip(`sessions/${child}.json`), /private transcript/u);
+  assert.match(unzip(`sessions/${child}.sse`), /session\.created/u);
+  assert.match(exported.content, /unredacted.*Nothing was uploaded/u);
+  assert.equal(prompts.length, 0);
+});
+
+test("/directorate-export forwards the request and the agent can list review dates across linked worktrees", async () => {
+  const dir = repo();
+  const linked = path.join(dir, "linked workspace");
+  execFileSync("git", ["-C", dir, "worktree", "add", "-q", "--detach", linked]);
+
+  const { call, commands, prompts, S } = await harness(dir);
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const first = sealOf(content);
+  const template = sealJson(first);
+
+  const seed = (suffix: string, location: string, daysAgo: number) => {
+    const id = SealIdSchema.make(`directorate-20261025000000-${suffix}`);
+    const directory = path.join(state, id);
+
+    const createdAt = DateTime.subtract(DateTime.nowUnsafe(), {
+      days: daysAgo,
+    });
+
+    mkdirSync(directory);
+    writeFileSync(
+      path.join(directory, "seal.json"),
+      Schema.encodeSync(SealJson)(
+        Seal.make({
+          ...template,
+          createdAt,
+          id,
+          ownerSession: undefined,
+          repo: execFileSync(
+            "git",
+            ["-C", location, "rev-parse", "--show-toplevel"],
+            { encoding: "utf-8" }
+          ).trim(),
+        })
+      )
+    );
+    writeFileSync(path.join(directory, "diff.patch"), `patch for ${id}`);
+
+    return id;
+  };
+
+  const recent = seed("000001", dir, 24);
+  const worktree = seed("000002", linked, 5);
+  const old = seed("000003", dir, 40);
+  const unrelated = seed("000004", repo(), 5);
+  writeFileSync(
+    path.join(state, first, "seal.json"),
+    Schema.encodeSync(SealJson)(
+      Seal.make({ ...template, ownerSession: undefined })
+    )
+  );
+
+  const exportCommand = present(commands.get("directorate-export"));
+
+  const invoke = (text: string) =>
+    runPromise(
+      exportCommand.execute({
+        delivery: "queue",
+        prompt: { text },
+        sessionID: Session.ID.make(S("requester")),
+      })
+    );
+
+  const request = "everything in this project in the last month";
+  await invoke(request);
+  assert.equal(prompts.length, 1);
+  const submitted = present(prompts[0]);
+  assert.ok(
+    submitted.text.endsWith(`<user_request>\n${request}\n</user_request>`)
+  );
+  assert.match(submitted.text, /more than 3 reviews.*confirm/u);
+  assert.match(submitted.text, /directorate_export once per matching seal ID/u);
+  assert.match(submitted.text, /Do not open, attach, or upload/u);
+
+  const list = async (before?: string) => {
+    const result = await call(
+      "directorate_export_list",
+      before ? { before } : {},
+      "build",
+      "requester"
+    );
+
+    return JSON.parse(result.content);
+  };
+
+  const page = await list();
+  const ids = page.reviews.map((review: { seal: string }) => review.seal);
+  assert.deepEqual(new Set(ids), new Set([first, recent, worktree, old]));
+  assert.ok(!ids.includes(unrelated));
+  assert.ok(
+    page.reviews.every((review: { createdAt: string }) =>
+      Number.isFinite(Date.parse(review.createdAt))
+    )
+  );
+  const earlier = await list(worktree);
+
+  assert.deepEqual(
+    earlier.reviews.map((review: { seal: string }) => review.seal),
+    [recent]
+  );
+});
+
+test("directorate_export lists the owner's reads under its session, not as a missing session", async () => {
+  const dir = repo();
+  const { call, S } = await exportHarness(dir);
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const id = sealOf(content);
+  await call("directorate_diff", { seal: id });
+  assert.ok(sealJson(id).regions.some((r) => r.readBy.includes("owner")));
+
+  const exported = await call(
+    "directorate_export",
+    { seal: id },
+    "build",
+    "requester"
+  );
+
+  const output = path.join(state, "exports");
+
+  const archive = path.join(
+    output,
+    present(readdirSync(output).find((name) => name.startsWith(`${id}-`)))
+  );
+
+  const files = await readArchive(archive);
+  const manifest = JSON.parse(present(files.get("manifest.json")));
+
+  assert.deepEqual(manifest.sessions, [
+    {
+      id: S("lead"),
+      log: `sessions/${S("lead")}.sse`,
+      transcript: `sessions/${S("lead")}.json`,
+    },
+  ]);
+  assert.doesNotMatch(exported.content, /unavailable/u);
+});
+
+test("directorate_export_list pages by nextBefore through every review once, newest first", async () => {
+  const dir = repo();
+  const { call } = await harness(dir);
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const first = sealOf(content);
+  const template = sealJson(first);
+
+  const seeded = Array.from({ length: EXPORT_PAGE_SIZE + 2 }, (_, n) => {
+    const id = SealIdSchema.make(
+      `directorate-20261026000000-e${n.toString(16).padStart(5, "0")}`
+    );
+
+    mkdirSync(path.join(state, id));
+    writeFileSync(
+      path.join(state, id, "seal.json"),
+      Schema.encodeSync(SealJson)(
+        Seal.make({ ...template, id, ownerSession: undefined })
+      )
+    );
+
+    return id;
+  });
+
+  // Each page needs the previous page's cursor, so walk them one at a time.
+  const walk = async (before?: string): Promise<string[][]> => {
+    const result = await call(
+      "directorate_export_list",
+      before ? { before } : {},
+      "build",
+      "requester"
+    );
+
+    const page = JSON.parse(result.content);
+    const ids = page.reviews.map((review: { seal: string }) => review.seal);
+
+    return page.nextBefore === undefined
+      ? [ids]
+      : [ids, ...(await walk(page.nextBefore))];
+  };
+
+  const pages = await walk();
+
+  assert.equal(pages.length, 2);
+  assert.deepEqual(pages.flat(), [first, ...seeded].toSorted().toReversed());
+});
+
+test("/directorate-review forwards free-form requests and only offers setup questions for a bare command", async () => {
+  const { commands, prompts, S } = await harness(repo());
+  const review = commands.get("directorate-review");
+  assert.ok(review);
+
+  const sessionID = Session.ID.make(S("lead"));
+
+  const text =
+    "Review PR #123 with one model.\nFocus on migrations; skip generated files.\n\n ";
+
+  const files = [{ uri: "file:///tmp/context.md" }];
+  await runPromise(
+    review.execute({
+      delivery: "queue",
+      prompt: { files, text },
+      sessionID,
+    })
+  );
+
+  assert.equal(prompts.length, 1);
+  const [submitted] = prompts;
+  assert.ok(submitted);
+  assert.equal(submitted.sessionID, sessionID);
+  assert.equal(submitted.delivery, "queue");
+  assert.deepEqual(submitted.files, files);
+  assert.ok(
+    submitted.text.startsWith(
+      `<user_request>\n${text}\n</user_request>\n\nStart a Directorate code review using the <user_request> above.`
+    )
+  );
+  assert.match(
+    submitted.text,
+    /Use configured defaults for details the user didn't specify\. Ask only if a missing or conflicting detail/u
+  );
+  assert.doesNotMatch(
+    submitted.text,
+    /use the question tool to offer the mode/u
+  );
+  assert.match(
+    submitted.text,
+    /Dispatch directorate_liaison with the user's request/u
+  );
+
+  await runEach(["", " \n\t"], async (blank) => {
+    await runPromise(
+      review.execute({ delivery: "queue", prompt: { text: blank }, sessionID })
+    );
+    assert.match(
+      prompts.at(-1)?.text ?? "",
+      /^Start a Directorate code review\./u
+    );
+    assert.match(prompts.at(-1)?.text ?? "", /omit both target and scope/u);
+    assert.match(
+      prompts.at(-1)?.text ?? "",
+      /use the question tool to offer the mode/u
+    );
+  });
+
+  await runPromise(
+    review.execute({
+      delivery: "queue",
+      prompt: { text: "--scope local focus on tests" },
+      sessionID,
+    })
+  );
+  const scopedWithFocus = prompts.at(-1)?.text ?? "";
+  assert.ok(
+    scopedWithFocus.startsWith(
+      "<user_request>\nfocus on tests\n</user_request>\n\nStart a Directorate code review using the <user_request> above."
+    )
+  );
+  assert.match(scopedWithFocus, /pass scope: "local"/u);
+
+  await runPromise(
+    review.execute({
+      delivery: "queue",
+      prompt: { text: "--scope local" },
+      sessionID,
+    })
+  );
+  const scopedBare = prompts.at(-1)?.text ?? "";
+  assert.match(scopedBare, /^Start a Directorate code review\./u);
+  assert.doesNotMatch(scopedBare, /<user_request>/u);
+  assert.doesNotMatch(scopedBare, /use the question tool to offer the mode/u);
+  assert.match(scopedBare, /pass scope: "local"/u);
+
+  const count = prompts.length;
+  await assert.rejects(
+    runPromise(
+      review.execute({
+        delivery: "queue",
+        prompt: { text: "--scope nonsense" },
+        sessionID,
+      })
+    ),
+    /Use --scope branch/u
+  );
+  assert.equal(prompts.length, count);
+
+  await runPromise(
+    review.execute({
+      delivery: "queue",
+      prompt: {
+        text: "--recheck directorate-20260101000000-abcdef focus on the lock",
+      },
+      sessionID,
+    })
+  );
+  const recheck = prompts.at(-1)?.text ?? "";
+  assert.ok(
+    recheck.startsWith(
+      "<user_request>\nfocus on the lock\n</user_request>\n\nRe-check `directorate-20260101000000-abcdef` after fixes"
+    )
+  );
+  assert.match(recheck, /send that session a follow-up/u);
+  assert.match(recheck, /pass recheck: "directorate-20260101000000-abcdef"/u);
+  await runPromise(
+    review.execute({
+      delivery: "queue",
+      prompt: { text: "--recheck" },
+      sessionID,
+    })
+  );
+  assert.match(
+    prompts.at(-1)?.text ?? "",
+    /^Re-check the latest Directive after fixes\./u
+  );
+  assert.match(
+    prompts.at(-1)?.text ?? "",
+    /latest reported seal with directorate_ledger_list/u
+  );
+  await assert.rejects(
+    runPromise(
+      review.execute({
+        delivery: "queue",
+        prompt: { text: "--recheck=oops" },
+        sessionID,
+      })
+    ),
+    /Use --recheck alone/u
+  );
+});
+
+test("registered agents receive their role-specific tool permissions", async () => {
+  const { agents } = await harness(repo());
+
+  const allowed = (agent: string) => {
+    const rules = agents.get(agent)?.permissions;
+    assert.ok(rules, `${agent} is registered`);
+    assert.deepEqual(
+      rules[0],
+      { action: "*", effect: "deny", resource: "*" },
+      `${agent} denies everything first`
+    );
+    assert.ok(
+      rules.some(
+        ({ action, effect, resource }) =>
+          action === "skill" &&
+          effect === "allow" &&
+          resource === "directorate-lenses"
+      ),
+      `${agent} can load the lens skill`
+    );
+
+    // Direct file access reaches only the lens references; code is read through the sealed directorate_* tools.
+    for (const { action, resource, effect } of rules) {
+      if (
+        effect === "allow" &&
+        (action === "read" || action === "external_directory")
+      ) {
+        assert.ok(
+          (action === "read" &&
+            resource === "*/skills/directorate-lenses/references/*.md") ||
+            (action === "external_directory" &&
+              resource === "*/skills/directorate-lenses/*"),
+          `${agent}: ${action} is limited to the lens skill`
+        );
+      }
+    }
+
+    for (const action of ["webfetch", "websearch"]) {
+      assert.deepEqual(
+        rules.findLast((rule) => rule.action === action),
+        { action, effect: "allow", resource: "*" },
+        `${agent}: ${action} is available without per-action approval`
+      );
+    }
+
+    assert.ok(rules.every((rule) => rule.effect !== "ask"));
+
+    return rules
+      .filter(
+        ({ action, effect }) =>
+          action.startsWith("directorate_") && effect === "allow"
+      )
+      .map(({ action }) => action)
+      .toSorted();
+  };
+
+  const read = [
+    "directorate_diff",
+    "directorate_grep",
+    "directorate_history",
+    "directorate_ledger_list",
+    "directorate_ls",
+    "directorate_read",
+  ];
+
+  assert.deepEqual(
+    allowed("directorate_auditor"),
+    [
+      ...read.filter((t) => t !== "directorate_ledger_list"),
+      "directorate_ledger_add",
+      "directorate_note",
+    ].toSorted()
+  );
+  assert.deepEqual(
+    allowed("directorate_compliance"),
+    [...read, "directorate_ledger_verdict"].toSorted()
+  );
+  // Seats review independently: they file, but never list the other seats' entries.
+  assert.deepEqual(
+    allowed("directorate_seat"),
+    [
+      ...read.filter((t) => t !== "directorate_ledger_list"),
+      "directorate_ledger_add",
+      "directorate_note",
+    ].toSorted()
+  );
+  assert.deepEqual(allowed("directorate_liaison"), ["directorate_*"]);
+});
