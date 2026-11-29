@@ -1682,8 +1682,10 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const live =
         hint === undefined
           ? Option.none()
-          : Option.flatMap(yield* office.peek(hint), (snapshot) =>
-              Option.fromNullishOr(snapshot.context.seal)
+          : (yield* office.peek(hint)).pipe(
+              Option.flatMap((snapshot) =>
+                Option.fromNullishOr(snapshot.context.seal)
+              )
             );
 
       if (
