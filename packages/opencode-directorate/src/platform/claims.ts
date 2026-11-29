@@ -309,7 +309,10 @@ const owedOver = (owed: Owed) => ({
 
 /** The claims API over `table`. */
 const claimsOver = (table: Table) => {
-  /** Drops the claim if `holder` still has it. */
+  /**
+   * Drops the claim if `holder` still has it, and the handover asked of it: that holder has stopped, so a later holder of
+   * the key is asked through its own thunk, never told to wait on a handover that may never settle.
+   */
   const releaseUnsafe = (key: ClaimKey, holder: string) => {
     if (table.holders.get(key) !== holder) {
       return false;
@@ -318,6 +321,7 @@ const claimsOver = (table: Table) => {
     table.holders.delete(key);
     table.epochs.delete(key);
     table.yields.delete(key);
+    table.yielding.delete(key);
 
     return true;
   };

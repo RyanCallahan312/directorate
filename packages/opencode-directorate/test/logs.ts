@@ -6,6 +6,7 @@ import { inspect } from "node:util";
 import { Cause, Effect, Logger, LogLevel, Predicate } from "effect";
 
 import { inspection } from "../src/platform/mailroom.ts";
+import { verifyGlobals } from "./globals.ts";
 
 const logged: { level: LogLevel.LogLevel; text: string }[] = [];
 let expected: RegExp[] = [];
@@ -47,8 +48,9 @@ export const expectWarnings = (...patterns: RegExp[]) => {
 let { deadLetters: seen } = inspection();
 
 /**
- * Every warning or error the test logged was expected, and every expected one was logged; and no actor of any Mailroom
- * dropped an event, unless the test declared a dead letter on purpose.
+ * Every warning or error the test logged was expected, and every expected one was logged; no actor of any Mailroom
+ * dropped an event, unless the test declared a dead letter on purpose; and the test left nothing in the plugin's
+ * process-wide tables that the next test would see (`verifyGlobals`).
  */
 export const verifyLogs = () => {
   const { deadLetters } = inspection();
@@ -82,4 +84,6 @@ export const verifyLogs = () => {
     { missing: [], unexpected: [] },
     "the test logged a warning it did not expect, or not one it expected"
   );
+
+  verifyGlobals();
 };

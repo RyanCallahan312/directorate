@@ -353,3 +353,45 @@ test("a holder whose step-down fails keeps its claim: its writer may still commi
       yield* claims.release(key, "broken#1");
     })
   ));
+
+test("a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk", () =>
+  withClaims((claims) =>
+    Effect.gen(function* stale() {
+      const key = reviewClaim(freshSeal());
+      const context = yield* Effect.context<never>();
+
+      // The first holder is asked to step down and never answers; its activation drains and releases the claim.
+      yield* claims.claim(key, "stuck#1", "epoch-s", () =>
+        Effect.runPromiseWith(context)(Effect.never)
+      );
+
+      const stuck = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      yield* claims.release(key, "stuck#1");
+      yield* Fiber.interrupt(stuck);
+
+      // A later holder steps down when asked.
+      const asked = yield* Ref.make(0);
+
+      yield* claims.claim(key, "next#1", "epoch-n", () =>
+        Effect.runPromiseWith(context)(
+          Ref.update(asked, (n) => n + 1).pipe(
+            Effect.andThen(claims.release(key, "next#1")),
+            Effect.asVoid
+          )
+        )
+      );
+
+      const handedOver = yield* claims
+        .yield(key)
+        .pipe(Effect.timeoutOption("1 second"), Effect.map(Option.isSome));
+
+      assert.equal(
+        yield* Ref.get(asked),
+        1,
+        "the key's next holder was asked through its own thunk"
+      );
+      assert.ok(handedOver, "and its handover is the one waited for");
+      assert.equal(yield* claims.holderOf(key), undefined);
+    })
+  ));

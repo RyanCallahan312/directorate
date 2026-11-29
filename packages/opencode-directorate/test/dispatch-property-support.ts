@@ -407,6 +407,14 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   stateDir: string
 ) {
   const scope = yield* Scope.make();
+  const outer = yield* Effect.serviceOption(Scope.Scope);
+
+  // Closed with the caller's scope, if it has one, so no test leaves an instance (its claims, its activation) running
+  // into the next; `close` ends it earlier, as a reload does.
+  if (Option.isSome(outer)) {
+    yield* Scope.addFinalizer(outer.value, Scope.close(scope, Exit.void));
+  }
+
   yield* fake.rebus;
 
   const services = yield* Layer.buildWithScope(
