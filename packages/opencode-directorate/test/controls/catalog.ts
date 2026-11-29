@@ -190,7 +190,7 @@ export const controls = [
       },
       {
         file: "src/platform/station.ts",
-        find: "        Effect.timeoutOption(HOOK_DEADLINE),\n",
+        find: '        beforeHookDeadline("the activation\'s lease"),\n',
         replace: "",
       },
     ],
@@ -733,7 +733,7 @@ export const controls = [
     edits: [
       {
         file: "src/feature/dispatch/events.ts",
-        find: "    Effect.timeoutOption(HOOK_DEADLINE),\n    Effect.orElseSucceed(() => Option.none<A>())",
+        find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
           '    Effect.timeoutOption("120 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
       },
