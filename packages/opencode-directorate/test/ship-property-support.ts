@@ -50,6 +50,7 @@ import { TestClock } from "effect/testing";
 import directorate from "../src/index.ts";
 import { inspection } from "../src/platform/mailroom.ts";
 import { isolatedEnv } from "./env.ts";
+import { initFixtureRepo } from "./git-fixture.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
 
@@ -829,10 +830,7 @@ const directories = () => {
 
   mkdirSync(path.join(repo, "src"), { recursive: true });
   mkdirSync(state);
-  git(repo, "init", "-q", "-b", "main");
-  git(repo, "config", "core.autocrlf", "false");
-  git(repo, "config", "user.email", "t@e.com");
-  git(repo, "config", "user.name", "t");
+  initFixtureRepo(repo);
   writeFileSync(path.join(repo, "src/a.ts"), "export const a = 1\n");
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "init");

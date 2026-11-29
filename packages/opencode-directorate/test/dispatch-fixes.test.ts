@@ -35,6 +35,7 @@ import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
+import { initFixtureRepo } from "./git-fixture.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -76,10 +77,7 @@ const repo = () => {
   const g = (...a: string[]) =>
     execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
 
-  g("init", "-q", "-b", "main");
-  g("config", "core.autocrlf", "false");
-  g("config", "user.email", "t@e.com");
-  g("config", "user.name", "t");
+  initFixtureRepo(dir);
   mkdirSync(path.join(dir, "src"));
   writeFileSync(path.join(dir, "src/a.ts"), "export const a = 1\n");
   g("add", ".");

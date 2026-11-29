@@ -16,6 +16,7 @@ import { currentFingerprint } from "../src/seal/ends.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
 import { createSeal, emptyLedger } from "./fixtures.ts";
+import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise } from "./logs.ts";
 import {
   MATH,
@@ -248,9 +249,7 @@ test("path policy: symlinked parents withheld; secrets through symlinks, .git, a
 test("SHA-256 repositories: a first-commit-to-be and a root commit seal against their own empty tree", async () => {
   const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
   dirs.push(dir);
-  g(dir, "init", "-q", "-b", "main", "--object-format=sha256");
-  g(dir, "config", "user.email", "t@e.com");
-  g(dir, "config", "user.name", "t");
+  initFixtureRepo(dir, "sha256");
   write(dir, "a.ts", "export const a = 1\n");
   const unborn = await local(dir);
   assert.deepEqual(

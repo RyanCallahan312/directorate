@@ -28,6 +28,7 @@ import { Sessions } from "../src/seal/sessions.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { commandFixture, createSeal } from "./fixtures.ts";
+import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -137,15 +138,15 @@ export const write = (dir: string, p: string, c: string | Buffer) => {
   writeFileSync(join(dir, p), c);
 };
 
-export const repo = (
-  files: Record<string, string | Buffer> = defaultFiles
-): string => {
+const repoDir = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
   dirs.push(dir);
-  g(dir, "init", "-q", "-b", "main");
-  g(dir, "config", "core.autocrlf", "false");
-  g(dir, "config", "user.email", "t@e.com");
-  g(dir, "config", "user.name", "t");
+
+  return dir;
+};
+
+const initRepo = (dir: string, files: Record<string, string | Buffer>) => {
+  initFixtureRepo(dir);
 
   for (const [p, c] of Object.entries(files)) {
     write(dir, p, c);
@@ -153,6 +154,17 @@ export const repo = (
 
   g(dir, "add", ".");
   g(dir, "commit", "-qm", "init");
+};
+
+const defaultRepo = repoTemplate(repoDir, (dir) => initRepo(dir, defaultFiles));
+
+export const repo = (files?: Record<string, string | Buffer>): string => {
+  if (files === undefined) {
+    return defaultRepo();
+  }
+
+  const dir = repoDir();
+  initRepo(dir, files);
 
   return dir;
 };

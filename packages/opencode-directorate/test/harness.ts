@@ -55,6 +55,7 @@ import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import { isolatedEnv } from "./env.ts";
+import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
 export const present = <T>(value: T | null | undefined): T => {
@@ -181,20 +182,21 @@ after(() => {
   }
 });
 
-export const repo = (): string => {
+const repoDir = (): string => {
   const dir = realpathSync(
     mkdtempSync(path.join(tmpdir(), "directorate-repo-"))
   );
 
   dirs.push(dir);
 
+  return dir;
+};
+
+export const repo = repoTemplate(repoDir, (dir) => {
   const g = (...a: string[]) =>
     execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
 
-  g("init", "-q", "-b", "main");
-  g("config", "core.autocrlf", "false");
-  g("config", "user.email", "t@e.com");
-  g("config", "user.name", "t");
+  initFixtureRepo(dir);
   mkdirSync(path.join(dir, "src"));
   writeFileSync(path.join(dir, "src/a.ts"), "export const a = 1\n");
   writeFileSync(path.join(dir, "src/b.ts"), "export const b = 1\n");
@@ -205,9 +207,7 @@ export const repo = (): string => {
     "export const a = 2\nexport const div = (x: number, y: number) => x / y\n"
   );
   writeFileSync(path.join(dir, "src/b.ts"), "export const b = 2\n");
-
-  return dir;
-};
+});
 
 export interface BusEvent {
   created?: number;
