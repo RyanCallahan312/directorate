@@ -127,14 +127,29 @@ export const { DirectorateRpc } = await import("../src/rpc.ts");
 export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
 
-// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals.
-afterEach(() =>
-  runPromise(
+/** Settles as each test ends, before its plugins close; a new one waits for the next test. */
+let ending = Promise.withResolvers<void>();
+
+/**
+ * Waits for `held`, a read, write, admission, or event a test holds, or for the test's end, whichever is first: a test
+ * whose assertion failed before it let go leaves nothing held, so closing its plugins never waits out a real cap.
+ */
+export const releasable = <A>(held: Promise<A>) =>
+  Promise.race([held, ending.promise]);
+
+// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What the
+// test still holds goes first, however it ended.
+afterEach(async () => {
+  ending.resolve();
+
+  await runPromise(
     Effect.forEach(scopes.splice(0), (scope) => Scope.close(scope, Exit.void), {
       discard: true,
     })
-  )
-);
+  );
+
+  ending = Promise.withResolvers<void>();
+});
 
 // Global settings apply to every repository: no test leaves them for the next.
 afterEach(() => rmSync(home, { force: true, recursive: true }));
@@ -272,7 +287,9 @@ export const eventBus = (now: () => number) => {
             const { entered, release } = gate;
             gate = undefined;
             yield* Deferred.succeed(entered, true);
-            yield* Deferred.await(release);
+            yield* Effect.promise(() =>
+              releasable(Effect.runPromise(Deferred.await(release)))
+            );
           }
 
           return next.event;
@@ -614,7 +631,9 @@ export const harness = async (
     | undefined;
 
   const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
-    Effect.promise(() => duringAdmission?.(input) ?? Promise.resolve());
+    Effect.promise(() =>
+      releasable(duringAdmission?.(input) ?? Promise.resolve())
+    );
 
   /** Runs before each read of a session's record, and holds the read until it resolves. */
   let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
@@ -767,7 +786,7 @@ export const harness = async (
 
           return hold === undefined
             ? Effect.void
-            : Effect.promise(() => hold(sessionID));
+            : Effect.promise(() => releasable(hold(sessionID)));
         }).pipe(
           Effect.andThen(
             Effect.suspend(() =>
@@ -812,7 +831,7 @@ export const harness = async (
 
               return hold === undefined
                 ? Effect.void
-                : Effect.promise(() => hold(sessionID));
+                : Effect.promise(() => releasable(hold(sessionID)));
             }).pipe(
               Effect.andThen(
                 Effect.sync(() =>
@@ -965,7 +984,7 @@ export const harness = async (
 
           return hold === undefined
             ? Effect.void
-            : Effect.promise(() => hold(key));
+            : Effect.promise(() => releasable(hold(key)));
         }).pipe(
           Effect.andThen(
             Effect.sync(() => {
@@ -991,7 +1010,7 @@ export const harness = async (
 
           return hold === undefined
             ? Effect.void
-            : Effect.promise(() => hold(key, value));
+            : Effect.promise(() => releasable(hold(key, value)));
         }).pipe(
           Effect.andThen(
             Effect.sync(() => {
