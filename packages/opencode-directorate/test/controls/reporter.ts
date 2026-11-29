@@ -1,14 +1,24 @@
 // A node:test reporter for the negative controls: one JSON line per top-level test, with the innermost failure's first
 // line, where in a test file it was thrown, and a property suite's replay token.
+import type { TestEvent } from "node:test/reporters";
 import { inspect } from "node:util";
 
 import { Option, Predicate, Schema } from "effect";
 
+import { diagnosticLine } from "../ci/node-diagnostic.ts";
+
 /** One top-level test's result, as the reporter prints it and the runner reads it back. */
 export const ReportedSchema = Schema.Struct({
   detail: Schema.String,
-  passed: Schema.Boolean,
+  file: Schema.optional(Schema.String),
   replay: Schema.optional(Schema.String),
+  status: Schema.Literals([
+    "passed",
+    "failed",
+    "timeout",
+    "skipped",
+    "invalid",
+  ]),
   title: Schema.String,
 });
 
@@ -19,14 +29,19 @@ export const ReportLineSchema = Schema.fromJsonString(
   Schema.Struct({ reported: ReportedSchema })
 );
 
+export const reportComplete = '{"controlsReportComplete":true}';
+
 /** What node:test hands a reporter for each event this one reads. */
 const TestEventSchema = Schema.Struct({
   data: Schema.Struct({
     details: Schema.optional(
       Schema.Struct({ error: Schema.optional(Schema.Unknown) })
     ),
+    file: Schema.optional(Schema.String),
     name: Schema.String,
     nesting: Schema.Finite,
+    skip: Schema.optional(Schema.Union([Schema.Boolean, Schema.String])),
+    todo: Schema.optional(Schema.Union([Schema.Boolean, Schema.String])),
   }),
   type: Schema.String,
 });
@@ -36,6 +51,7 @@ const FailureSchema = Schema.Struct({
   actual: Schema.optional(Schema.Unknown),
   cause: Schema.optional(Schema.Unknown),
   expected: Schema.optional(Schema.Unknown),
+  failureType: Schema.optional(Schema.String),
   generatedMessage: Schema.optional(Schema.Boolean),
   message: Schema.optional(Schema.String),
   operator: Schema.optional(Schema.String),
@@ -117,36 +133,88 @@ const describe = (failure: Failure) => {
   };
 };
 
-const reportOf = (event: typeof TestEventSchema.Type) => {
+const reportOf = (
+  event: typeof TestEventSchema.Type,
+  nestedTimeout: Failure | undefined
+) => {
   const passed = event.type === "test:pass";
 
   if ((!passed && event.type !== "test:fail") || event.data.nesting !== 0) {
     return Option.none<Reported>();
   }
 
-  const failure = passed
-    ? { detail: "", replay: undefined }
-    : Option.match(decodeFailure(event.data.details?.error), {
-        onNone: () => ({ detail: "failed", replay: undefined }),
-        onSome: describe,
-      });
+  const directive = [event.data.skip, event.data.todo].find(
+    (value) => value !== undefined && value !== false
+  );
+
+  const error =
+    nestedTimeout ??
+    Option.getOrUndefined(decodeFailure(event.data.details?.error));
+
+  const status = (() => {
+    if (directive !== undefined) {
+      return "skipped";
+    }
+
+    if (error?.failureType === "testTimeoutFailure") {
+      return "timeout";
+    }
+
+    if (passed) {
+      return "passed";
+    }
+
+    return error?.failureType === "testCodeFailure" ? "failed" : "invalid";
+  })();
+
+  const evidence = error === undefined ? undefined : describe(error);
 
   return Option.some(
     ReportedSchema.make({
-      detail: failure.detail,
-      passed,
-      replay: failure.replay,
+      detail:
+        status === "skipped"
+          ? `skip/todo${Predicate.isString(directive) ? `: ${directive}` : ""}`
+          : evidence?.detail || (passed ? "" : "unidentified test failure"),
+      file: event.data.file,
+      replay: evidence?.replay,
+      status,
       title: event.data.name,
     })
   );
 };
 
-export default async function* reporter(source: AsyncIterable<object>) {
-  for await (const raw of source) {
-    const reported = Option.flatMap(decodeEvent(raw), reportOf);
+export default async function* reporter(source: AsyncIterable<TestEvent>) {
+  let nestedTimeout: Failure | undefined;
 
-    if (Option.isSome(reported)) {
-      yield `${JSON.stringify({ reported: reported.value })}\n`;
+  for await (const raw of source) {
+    const diagnostic = diagnosticLine(raw);
+
+    if (diagnostic !== null) {
+      yield diagnostic;
+    }
+
+    if (raw.type === "test:fail" && raw.data.nesting > 0) {
+      const failure = Option.getOrUndefined(
+        decodeFailure(raw.data.details.error)
+      );
+
+      if (failure?.failureType === "testTimeoutFailure") {
+        // Node reports the children before their top-level test, which can fail for a different reason.
+        nestedTimeout = failure;
+      }
+    }
+
+    const event = decodeEvent(raw);
+
+    if (Option.isSome(event)) {
+      const reported = reportOf(event.value, nestedTimeout);
+
+      if (Option.isSome(reported)) {
+        nestedTimeout = undefined;
+        yield `${JSON.stringify({ reported: reported.value })}\n`;
+      }
     }
   }
+
+  yield `${reportComplete}\n`;
 }

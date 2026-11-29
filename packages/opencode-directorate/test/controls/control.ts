@@ -23,15 +23,13 @@ export interface Control {
   readonly edits: readonly Edit[];
   /** Every one of these must fail under the mutation (and pass without it). */
   readonly guards: readonly Guard[];
-  /** A run that outlives `timeoutMs`, or a guard that hits the per-test timeout, counts as caught: hanging is how the guard fails under this mutation. */
-  readonly hangs?: boolean;
   /** How long the guarded run may take, mutation applied (default 90 s). */
   readonly timeoutMs?: number;
   /** Extra environment for the guarded run, such as a property suite's seed. */
   readonly env?: Readonly<Record<string, string>>;
   /**
    * Set when no existing test catches the mutation: why not. The control still runs and is reported, but does not fail
-   * the run; it fails the run only if its mutation no longer applies.
+   * the run unless CI is strict, the harness fails, or the mutation no longer applies.
    */
   readonly knownGap?: string;
   /** Why a caught control is kept, when the defect it re-introduces is not reachable by an ordinary path. */
