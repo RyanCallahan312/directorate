@@ -22,7 +22,7 @@ records/lease.ts#L198-L285@holdingMachine
 review-actor.test.ts#L181-L226@"the budget clock files an overdue review once"
 ```
 
-The anchor is text that must occur inside the cited lines: a symbol or state key for source, a distinctive fragment of the `test("…")` title for a test. Quote it when it holds spaces; it cannot hold a double quote. Choose it by reading the cited code, so that it names what the chart claims. A citation without an anchor, a range outside its file, or an anchor not inside its range fails both `build.py` and `test/statecharts-citations.test.ts` (part of `bun run check`, no Python needed), and the failure says the line the anchor is on now, so a refactor that moves cited code cannot leave a chart pointing at something else. The rendered page shows the range only (`actor.ts:706–772`), linked to `path#L706-L772`.
+The anchor is text that must occur inside the cited lines: a symbol or state key for source, a distinctive fragment of the `test("…")` title for a test. Quote it when it holds spaces; it cannot hold a double quote. Choose it by reading the cited code, so that it names what the chart claims. A citation without an anchor, a range outside its file, or an anchor not inside its range fails both `build.py` and `test/statecharts-citations.test.ts` (part of `bun run check`, no Python needed), and the failure says the line the anchor is on now, so a refactor that moves cited code cannot leave a chart pointing at something else. The check proves the anchor is still inside the range, not that the range still ends where the cited code does: when code moves, re-pin both ends. The rendered page shows the range only (`actor.ts:706–772`), linked to `path#L706-L772`.
 
 ## Charts and the live machines
 
