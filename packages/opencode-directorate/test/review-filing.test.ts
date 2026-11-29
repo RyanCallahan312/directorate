@@ -137,6 +137,27 @@ const traced = (sealId: Parameters<ReviewBureau["Service"]["states"]>[0]) =>
     return seen;
   });
 
+/** Whether a state path is the review's work region busy with a command: anything but `idle`. */
+const isWorking = (at: string) =>
+  at.startsWith("open.work.") && at !== "open.work.idle";
+
+/**
+ * The first busy state of the review's work region in `seen` at or after `from`: the state a command sent then ran in.
+ * It waits in real time, two seconds at most, for the command to be taken.
+ */
+const firstWork = (seen: readonly string[], from: number, tries = 400) =>
+  Effect.gen(function* taken(): Effect.fn.Return<string | undefined> {
+    const found = seen.slice(from).find(isWorking);
+
+    if (found !== undefined || tries === 0) {
+      return found;
+    }
+
+    yield* Effect.promise(() => delay(5));
+
+    return yield* firstWork(seen, from, tries - 1);
+  });
+
 const reportCall = ToolCall.make({
   actor: owner,
   callers: "owner",
@@ -183,6 +204,53 @@ test("directorate_report runs in the review's `filing` state: a gate that holds 
 
       // A reported review shows its saved report, read-only, from `closing`.
       assert.equal(yield* sessions.report(seal.id, reportCall, {}), md);
+    }).pipe(Effect.provide(bureauIn(dir)), Effect.scoped)
+  );
+});
+
+test("directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job", () => {
+  const dir = repo();
+
+  return runPromise(
+    Effect.gen(function* filingFirst() {
+      const sessions = yield* Sessions;
+      const store = yield* Records;
+      const seal = yield* sealed(dir);
+      const seen = yield* traced(seal.id);
+
+      // The first busy state the report puts the review in is `filing`; a door job's `transacting` would be first instead.
+      const reportFrom = seen.length;
+
+      const report = yield* Effect.exit(
+        sessions.report(seal.id, reportCall, {})
+      ).pipe(Effect.forkChild);
+
+      assert.equal(
+        yield* firstWork(seen, reportFrom),
+        "open.work.filing",
+        "directorate_report ran in `filing`"
+      );
+
+      const held = yield* Fiber.join(report);
+
+      assert.ok(Exit.isFailure(held), "the gate held");
+      assert.match(String(Exit.isFailure(held) && held.cause), /ProtocolHold/u);
+
+      // So does an unattended filing: the review is abandoned for a new one by its owner.
+      const autoFrom = seen.length;
+
+      const unattended = yield* sessions
+        .autoReport(seal.id, "replaced by a new review", LEAD)
+        .pipe(Effect.forkChild);
+
+      assert.equal(
+        yield* firstWork(seen, autoFrom),
+        "open.work.filing",
+        "the unattended filing ran in `filing`"
+      );
+
+      yield* Fiber.join(unattended);
+      assert.notEqual((yield* store.load(seal.id)).reportedAt, undefined);
     }).pipe(Effect.provide(bureauIn(dir)), Effect.scoped)
   );
 });
