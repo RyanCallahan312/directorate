@@ -414,6 +414,13 @@ const claimsOver = (table: Table) => {
     /** The parent `child` was created by, if a hint recorded it. */
     parentHint: (child: SessionId) =>
       Effect.sync(() => table.parents.get(child)),
+    /** Records that `session` works on `seal` unless a hint already names its review: a rebuilt hint never replaces one. */
+    rehintSeal: (session: SessionId, seal: SealId) =>
+      Effect.sync(() => {
+        if (!table.seals.has(session)) {
+          hint(table.seals, session, seal);
+        }
+      }),
     /** Drops `key` if `holder` still has it: true when it did. A later holder's claim is left alone. */
     release: (key: ClaimKey, holder: string) =>
       Effect.sync(() => releaseUnsafe(key, holder)),

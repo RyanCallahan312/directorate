@@ -13,8 +13,15 @@ import {
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
-import { adapter, Host, isSubagentTool } from "../../platform/platform.ts";
+import {
+  adapter,
+  beforeHookDeadline,
+  Host,
+  isSubagentTool,
+  pastHookDeadline,
+} from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
+import type { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { Sessions } from "../../seal/seal.ts";
 import type { DoorReview } from "../../seal/seal.ts";
@@ -148,7 +155,13 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         return;
       }
 
-      const seal = yield* sessions.active(ev.sessionID);
+      // No review found, or none within the hook's deadline: the launch goes as the host sent it, and its child is linked
+      // to the review from the host's events and records.
+      const seal = yield* sessions
+        .hinted(ev.sessionID)
+        .pipe(
+          pastHookDeadline(undefined, "the launch goes as the host sent it")
+        );
 
       if (!seal) {
         return;
@@ -281,7 +294,15 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       const child = session ?? launch?.session;
 
       if (launch && child) {
-        yield* sessions.interrupt(child);
+        yield* sessions
+          .interrupt(child)
+          .pipe(
+            beforeHookDeadline(`stopping ${child}`),
+            pastHookDeadline(
+              undefined,
+              "the host may still stop it, or the review's reconciliation does"
+            )
+          );
       }
     }
   );
@@ -303,7 +324,26 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
 
       // Found without bringing any review up or claiming it: a review another activation holds keeps its writer.
       const launchedFor = yield* sessions.takeOrigin(ev.id);
-      const seal = yield* sessions.active(ev.sessionID);
+
+      // The session's review not found within the hook's deadline: the review the call was launched for settles it from
+      // the host's record.
+      const found = yield* sessions
+        .hinted(ev.sessionID)
+        .pipe(
+          Effect.asSome,
+          pastHookDeadline(
+            Option.none<Seal | undefined>(),
+            "the review the call was launched for settles it from the host's record"
+          )
+        );
+
+      if (Option.isNone(found)) {
+        return yield* launchedFor
+          ? sessions.reconcile(launchedFor)
+          : Effect.void;
+      }
+
+      const seal = found.value;
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.
       if (!seal || (launchedFor && launchedFor !== seal.id)) {

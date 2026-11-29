@@ -574,6 +574,9 @@ export const harness = async (
   /** Runs before each read of a session's record, and holds the read until it resolves. */
   let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
 
+  /** Runs before each read of a session's instruction entries, and holds the read until it resolves. */
+  let beforeEntries: ((sessionID: string) => Promise<void>) | undefined;
+
   /** Runs before each plugin-storage read, and holds the read until it resolves. */
   let beforeStorageGet: ((key: string) => Promise<void>) | undefined;
 
@@ -759,11 +762,21 @@ export const harness = async (
       instructions: {
         entry: {
           list: ({ sessionID }: { sessionID: string }) =>
-            Effect.sync(() =>
-              [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
-                key,
-                value,
-              }))
+            Effect.suspend(() => {
+              const hold = beforeEntries;
+
+              return hold === undefined
+                ? Effect.void
+                : Effect.promise(() => hold(sessionID));
+            }).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
+                    key,
+                    value,
+                  }))
+                )
+              )
             ),
           put: ({
             sessionID,
@@ -1296,6 +1309,10 @@ export const harness = async (
     S,
     agents,
     asserted,
+    /** Holds each read of a session's instruction entries until `fn` resolves; none restores immediate reads. */
+    beforeEntries: (fn?: (sessionID: string) => Promise<void>) => {
+      beforeEntries = fn;
+    },
     /** Holds each read of a session's record until `fn` resolves; none restores immediate reads. */
     beforeGet: (fn?: (sessionID: string) => Promise<void>) => {
       beforeGet = fn;

@@ -75,13 +75,17 @@ export type { Activity } from "./host-record.ts";
 export { keyedLock, processLock } from "./keyed-lock.ts";
 
 export {
+  asHook,
   AskTimedOut,
+  beforeHookDeadline,
   ClaimContested,
   CLOSE_DEADLINE,
   HOOK_DEADLINE,
+  HookDeadlinePassed,
   Mailroom,
   MailroomClosed,
   NotAdmitted,
+  pastHookDeadline,
   RequestIdSchema,
   TOOL_DEADLINE,
   WriterStopped,

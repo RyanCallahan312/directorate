@@ -49,8 +49,8 @@ import { SessionIdSchema } from "./host-id.ts";
 import { locationKey } from "./host-record.ts";
 import { Host } from "./host.ts";
 import {
+  beforeHookDeadline,
   CLOSE_DEADLINE,
-  HOOK_DEADLINE,
   Mailroom,
   MailroomClosed,
   TOOL_DEADLINE,
@@ -1138,11 +1138,10 @@ const makeAt = (location: string) =>
             : Effect.fail(refusal(snapshot))
         )
       ),
-      /** Hooks: whether they run, once the lease is decided (a hook's deadline at most); inert otherwise. */
+      /** Hooks: whether they run, once the lease is decided (within the hook's deadline); inert otherwise. */
       serving: once(known).pipe(
         Effect.map((snapshot) => snapshot.matches("active")),
-        Effect.timeoutOption(HOOK_DEADLINE),
-        Effect.map(Option.getOrElse(() => false)),
+        beforeHookDeadline("the activation's lease"),
         Effect.orElseSucceed(() => false)
       ),
       /**

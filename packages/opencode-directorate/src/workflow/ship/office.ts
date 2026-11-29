@@ -37,6 +37,8 @@ import type { SessionId } from "../../platform/host-id.ts";
 import type { Channel, RequestId } from "../../platform/platform.ts";
 import {
   adapter,
+  asHook,
+  beforeHookDeadline,
   Claims,
   HOOK_DEADLINE,
   Host,
@@ -46,6 +48,7 @@ import {
   locationKey,
   Mailroom,
   MailroomClosed,
+  pastHookDeadline,
   RequestIdSchema,
   shipClaim,
 } from "../../platform/platform.ts";
@@ -193,13 +196,20 @@ export const registerShip = Effect.fn("Ship.register")(
         );
       });
 
+    /** The session's ship as plugin storage holds it, read on a hook path: within the hook's deadline. */
+    const storedOnHook = (sessionID: SessionId) =>
+      storage
+        .load(sessionID)
+        .pipe(beforeHookDeadline(`the ship of ${sessionID}`));
+
     type ShipEvent = Parameters<typeof office.tell>[1];
 
     /**
      * Admits `event(requestId)` into the session's actor with the Office's `direct` (bringing the actor up here first
-     * if none is served), then waits on `channel` for its answer, for the actor to stop, or for what is left of a hook's
-     * deadline, whichever comes first. None when no actor took the event within the deadline; otherwise its answer, or
-     * `none` when none came in time: the actor admits the event in any state, so once taken it is taken up in turn.
+     * if none is served), then waits on `channel` for its answer, for the actor to stop, or for what is left of the hook's
+     * deadline (HOOK_DEADLINE from the start for the tap), whichever comes first. None when no actor took the event within
+     * the deadline; otherwise its answer, or `none` when none came in time: the actor admits the event in any state, so
+     * once taken it is taken up in turn.
      */
     const deliver = <A>(
       channel: Channel<A, never>,
@@ -213,50 +223,47 @@ export const registerShip = Effect.fn("Ship.register")(
         `${mailroom.epoch}:direct:${sent}`
       );
 
-      return Effect.gen(function* delivering() {
-        const started = yield* Clock.currentTimeMillis;
-        const reply = yield* channel.open(requestId);
-        const message = event(requestId);
+      return asHook(
+        Effect.gen(function* delivering() {
+          const reply = yield* channel.open(requestId);
+          const message = event(requestId);
 
-        const brought = office.observe(sessionID).pipe(
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.andThen(office.direct(sessionID, message)),
-          Effect.orElseSucceed(() => false)
-        );
+          const brought = office.observe(sessionID).pipe(
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.andThen(office.direct(sessionID, message)),
+            Effect.orElseSucceed(() => false)
+          );
 
-        const taken = yield* office.direct(sessionID, message).pipe(
-          Effect.flatMap((took) => (took ? Effect.succeed(true) : brought)),
-          Effect.timeoutOption(HOOK_DEADLINE),
-          Effect.map(Option.getOrElse(() => false))
-        );
+          const taken = yield* office.direct(sessionID, message).pipe(
+            Effect.flatMap((took) => (took ? Effect.succeed(true) : brought)),
+            beforeHookDeadline(`the ship in ${sessionID}`),
+            Effect.catchTag("HookDeadlinePassed", () => Effect.succeed(false))
+          );
 
-        if (!taken) {
-          return Option.none<A>();
-        }
+          if (!taken) {
+            return Option.none<A>();
+          }
 
-        const left =
-          Duration.toMillis(HOOK_DEADLINE) -
-          ((yield* Clock.currentTimeMillis) - started);
+          const stopped = Option.match(yield* office.actor(sessionID), {
+            onNone: () => Effect.succeed(none),
+            onSome: (actor) =>
+              waitFor(actor, () => false).pipe(Effect.ignore, Effect.as(none)),
+          });
 
-        const stopped = Option.match(yield* office.actor(sessionID), {
-          onNone: () => Effect.succeed(none),
-          onSome: (actor) =>
-            waitFor(actor, () => false).pipe(Effect.ignore, Effect.as(none)),
-        });
-
-        return Option.some(
-          yield* Effect.raceFirst(
-            Deferred.await(reply).pipe(
-              Effect.map((exit) => (Exit.isSuccess(exit) ? exit.value : none))
-            ),
-            stopped
-          ).pipe(
-            Effect.timeoutOption(Math.max(0, left)),
-            Effect.map(Option.getOrElse(() => none))
-          )
-        );
-      }).pipe(Effect.ensuring(channel.forget(requestId)));
+          return Option.some(
+            yield* Effect.raceFirst(
+              Deferred.await(reply).pipe(
+                Effect.map((exit) => (Exit.isSuccess(exit) ? exit.value : none))
+              ),
+              stopped
+            ).pipe(
+              beforeHookDeadline(`the ship in ${sessionID}`),
+              Effect.catchTag("HookDeadlinePassed", () => Effect.succeed(none))
+            )
+          );
+        })
+      ).pipe(Effect.ensuring(channel.forget(requestId)));
     };
 
     /**
@@ -413,7 +420,16 @@ export const registerShip = Effect.fn("Ship.register")(
           )
         );
 
-        if (Object.keys(seen).length && (yield* wanted(sessionID))) {
+        // A ship whose storage did not answer within the hook's deadline hears nothing here: it reconciles on its own watch.
+        const heard =
+          Object.keys(seen).length > 0 &&
+          ((yield* runsHere(sessionID)) ||
+            (yield* storedOnHook(sessionID).pipe(
+              Effect.map(({ owned }) => owned),
+              pastHookDeadline(false, "the ship reconciles on its own watch")
+            )));
+
+        if (heard) {
           yield* deliver(
             replies.hooks,
             sessionID,
@@ -426,8 +442,21 @@ export const registerShip = Effect.fn("Ship.register")(
     // The synthetic admission only wakes the ship; it does not wait for a model request.
     const renderPlan = ({ sessionID, messages }: SessionContext) =>
       Effect.gen(function* gateContinuation() {
+        // A ship whose storage did not answer within the hook's deadline renders nothing into this request.
         if (!(yield* runsHere(sessionID))) {
-          const { owned, ship } = yield* storage.load(sessionID);
+          const stored = yield* storedOnHook(sessionID).pipe(
+            Effect.asSome,
+            pastHookDeadline(
+              Option.none<Effect.Success<ReturnType<typeof storage.load>>>(),
+              "the request goes without the ship's plan"
+            )
+          );
+
+          if (Option.isNone(stored)) {
+            return;
+          }
+
+          const { owned, ship } = stored.value;
 
           if (!owned || !ship?.plan || !isRunning(ship)) {
             return;

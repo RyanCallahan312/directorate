@@ -20,6 +20,7 @@ import type { HostEvent } from "../../platform/platform.ts";
 import {
   activity,
   AskTimedOut,
+  beforeHookDeadline,
   ClaimContested,
   Claims,
   HOOK_DEADLINE,
@@ -84,8 +85,8 @@ const nothingAfter = () => Effect.void;
 
 /**
  * A write a host hook makes to review `sealId`, queued now on the review (`Sessions.post`): from then on it belongs to
- * the review's Pump and the activation, never to the hook, which waits for it at most HOOK_DEADLINE (`answered`). It is
- * never withdrawn at that deadline: it keeps its place in the review's queue, behind a long refresh or filing, bounded by
+ * the review's Pump and the activation, never to the hook, which waits for it until the hook's deadline (`answered`). It
+ * is never withdrawn at that deadline: it keeps its place in the review's queue, behind a long refresh or filing, bounded by
  * the door's own deadline. `after` runs once it committed, in the same ownership; one that fails, or never runs, is
  * logged as `label` and marks the review due to settle its runs from the host's record, so what it carried is not lost.
  * `settled`: the write's outcome, which the hook waits on.
@@ -109,10 +110,11 @@ export const hookWrite = <T extends Revision<unknown>, E>(
     })
   );
 
-/** A hook write's answer if it came within HOOK_DEADLINE; none if it failed or is still queued. */
+/** A hook write's answer if it came within the hook's deadline; none if it failed or is still queued. */
 export const answered = <A, E>(write: Effect.Effect<A, E>) =>
   write.pipe(
-    Effect.timeoutOption(HOOK_DEADLINE),
+    Effect.asSome,
+    beforeHookDeadline("the review"),
     Effect.orElseSucceed(() => Option.none<A>())
   );
 

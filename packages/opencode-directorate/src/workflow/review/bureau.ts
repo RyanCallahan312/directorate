@@ -39,6 +39,7 @@ import { fileUnattended, issueDirective } from "../../feature/report/report.ts";
 import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
+  beforeHookDeadline,
   Claims,
   Git,
   Host,
@@ -1546,8 +1547,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const requestId = nextRequest("settings");
 
       return lineOf(sealId, requestId).pipe(
-        Effect.timeoutOption(HOOK_DEADLINE),
-        Effect.map(Option.flatten),
+        beforeHookDeadline("the review's settings line"),
+        Effect.orElseSucceed(() => Option.none<string | undefined>()),
         Effect.ensuring(lines.forget(requestId))
       );
     });
@@ -1695,6 +1696,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       }
     }),
     directory: base.directory,
+    hinted: base.hinted,
     info: base.info,
     interrupt: base.interrupt,
     launch,
@@ -1770,6 +1772,19 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
      * every home reported review whose filing's epilogue a stop cut short comes up to finish it.
      */
     boot: Effect.all([home, owed]).pipe(
+      // A hook never scans the store: a restart lost the process's hints, so each open home review's dispatched sessions
+      // are hinted to it again (a hint the process already holds stays), and a hook finds their review by them.
+      Effect.tap(([open]) =>
+        Effect.forEach(
+          open.flatMap((seal) =>
+            seal.children.flatMap((child) =>
+              child.session ? [[child.session, seal.id] as const] : []
+            )
+          ),
+          ([session, sealId]) => claims.rehintSeal(session, sealId),
+          { discard: true }
+        )
+      ),
       Effect.map(([open, reported]) => [...open, ...reported]),
       Effect.flatMap((seals) =>
         Effect.forEach(

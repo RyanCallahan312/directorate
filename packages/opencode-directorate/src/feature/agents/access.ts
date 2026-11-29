@@ -5,8 +5,10 @@ import { Effect } from "effect";
 
 import {
   adapter,
+  beforeHookDeadline,
   Host,
   isSubagentTool,
+  pastHookDeadline,
   ToolCatalog,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -117,11 +119,18 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         ? child !== undefined
         : yield* catalog.harness(event.action);
 
-      // A request that names no agent is the session's agent's, as the host resolves it; with neither, it is refused.
+      // A request that names no agent is the session's agent's, as the host resolves it; with neither, it is refused, and
+      // so is one whose session's record the host did not hand over within the hook's deadline.
       if (
         covered &&
         refusesCaller(
-          event.agent ?? (yield* sessions.agent(event.sessionID)),
+          event.agent ??
+            (yield* sessions
+              .agent(event.sessionID)
+              .pipe(
+                beforeHookDeadline(`the record of ${event.sessionID}`),
+                pastHookDeadline(undefined, "the caller is refused")
+              )),
           child
         )
       ) {
@@ -135,7 +144,12 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         return;
       }
 
-      const seal = yield* sessions.active(event.sessionID);
+      // No review found, or none within the hook's deadline: the host's own rules decide the launch.
+      const seal = yield* sessions
+        .hinted(event.sessionID)
+        .pipe(
+          pastHookDeadline(undefined, "the host's own rules decide the launch")
+        );
 
       if (!seal) {
         return;

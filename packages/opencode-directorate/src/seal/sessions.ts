@@ -19,8 +19,16 @@ import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
 import { SessionIdSchema } from "../platform/host-id.ts";
 import type { CallId, SessionId } from "../platform/host-id.ts";
-import { Claims, Host, ToolCatalog } from "../platform/platform.ts";
-import type { MailroomError } from "../platform/platform.ts";
+import {
+  beforeHookDeadline,
+  Claims,
+  Host,
+  ToolCatalog,
+} from "../platform/platform.ts";
+import type {
+  HookDeadlinePassed,
+  MailroomError,
+} from "../platform/platform.ts";
 import { Records } from "../records/records.ts";
 import type { AbandonRefused } from "../workflow/review/custody.ts";
 import { budget, PhaseSchema } from "../workflow/review/window.ts";
@@ -104,62 +112,120 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     return Predicate.isString(value) ? sealIdIn(value) : undefined;
   });
 
-  /** The unreported seal this session belongs to, recovered from persisted records after reload. */
+  /**
+   * The lookup `active` and `hinted` share: the session's hint, then the host's records. `read` runs each host read;
+   * `takenOver`, when given, finds the review of a dispatched session whose Liaison was taken over and that no hint names.
+   */
+  const lookup = <E, F>(
+    sessionID: SessionId,
+    read: <A>(
+      waited: string,
+      hostRead: Effect.Effect<A>
+    ) => Effect.Effect<A, E>,
+    takenOver?: Effect.Effect<Seal | undefined, F>
+  ) =>
+    Effect.gen(function* lookingUp() {
+      const cached = yield* boundTo(sessionID);
+
+      const loadActive = (id: SealId | undefined) =>
+        id
+          ? store
+              .find(id)
+              .pipe(
+                Effect.map((s) =>
+                  s && !s.reportedAt && participant(s, sessionID)
+                    ? s
+                    : undefined
+                )
+              )
+          : Effect.undefined;
+
+      const bound = yield* loadActive(cached);
+
+      if (bound) {
+        return bound;
+      }
+
+      // A hint that no longer holds goes, unless the session was hinted to another review while the seal loaded.
+      if (cached) {
+        yield* claims.dropSealHint(sessionID, cached);
+      }
+
+      // The marker is the durable record, read from the host when the hint does not hold.
+      let seal = yield* loadActive(
+        yield* read(`the marker of ${sessionID}`, recordedSeal(sessionID))
+      );
+
+      if (!seal) {
+        const parentID =
+          (yield* claims.parentHint(sessionID)) ??
+          (yield* read(`the record of ${sessionID}`, info(sessionID)))
+            ?.parentID;
+
+        if (parentID) {
+          seal =
+            (yield* loadActive(yield* claims.sealHint(parentID))) ??
+            (yield* loadActive(
+              yield* read(`the marker of ${parentID}`, recordedSeal(parentID))
+            ));
+
+          // After takeover the host's parent link is unchanged, but the former Liaison no longer records this seal.
+          if (
+            !seal &&
+            takenOver &&
+            dispatchableNamed(
+              (yield* read(`the record of ${sessionID}`, info(sessionID)))
+                ?.agent
+            )
+          ) {
+            seal = yield* takenOver;
+          }
+        }
+      }
+
+      if (seal) {
+        yield* bind(sessionID, seal.id);
+      }
+
+      return seal;
+    });
+
+  /**
+   * The unreported seal this session belongs to, recovered from persisted records after reload: for a tool or the tap,
+   * which may wait on the host and scan the store for a dispatched session a takeover left with no hint.
+   */
   const active = Effect.fn("Sessions.active")(function* active(
     sessionID: SessionId
   ) {
-    const cached = yield* boundTo(sessionID);
-
-    const loadActive = (id: SealId | undefined) =>
-      id
-        ? store
-            .find(id)
-            .pipe(
-              Effect.map((s) =>
-                s && !s.reportedAt && participant(s, sessionID) ? s : undefined
-              )
+    return yield* lookup(
+      sessionID,
+      (_, hostRead) => hostRead,
+      store
+        .list()
+        .pipe(
+          Effect.map((seals) =>
+            seals.find(
+              (s) =>
+                !s.reportedAt &&
+                s.children.some((ch) => ch.session === sessionID)
             )
-        : Effect.undefined;
+          )
+        )
+    );
+  });
 
-    const bound = yield* loadActive(cached);
-
-    if (bound) {
-      return bound;
-    }
-
-    // A hint that no longer holds goes, unless the session was hinted to another review while the seal loaded.
-    if (cached) {
-      yield* claims.dropSealHint(sessionID, cached);
-    }
-
-    // The marker is the durable record, read from the host when the hint does not hold.
-    let seal = yield* loadActive(yield* recordedSeal(sessionID));
-
-    if (!seal) {
-      const parentID =
-        (yield* claims.parentHint(sessionID)) ??
-        (yield* info(sessionID))?.parentID;
-
-      if (parentID) {
-        seal =
-          (yield* loadActive(yield* claims.sealHint(parentID))) ??
-          (yield* loadActive(yield* recordedSeal(parentID)));
-
-        // After takeover the host's parent link is unchanged, but the former Liaison no longer records this seal.
-        if (!seal && dispatchableNamed((yield* info(sessionID))?.agent)) {
-          seal = (yield* store.list()).find(
-            (s) =>
-              !s.reportedAt && s.children.some((ch) => ch.session === sessionID)
-          );
-        }
-      }
-    }
-
-    if (seal) {
-      yield* bind(sessionID, seal.id);
-    }
-
-    return seal;
+  /**
+   * `active` for a hook: the same lookup, each host read within the hook's deadline (HookDeadlinePassed when one did not
+   * answer in time), and never a scan of the store. A dispatched session a takeover left behind is found by its own
+   * hint: set as it was linked, returned, or called a tool, and rebuilt by boot adoption for every open home review.
+   */
+  const hinted = Effect.fn("Sessions.hinted")(function* hinted(
+    sessionID: SessionId
+  ) {
+    return yield* lookup<HookDeadlinePassed, never>(
+      sessionID,
+      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))
+    );
   });
 
   /** The seal, with a participating session bound to it. */
@@ -323,8 +389,8 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
       { concurrency: "unbounded", discard: true }
     );
 
-    for (const [session, hinted] of yield* claims.sealHints) {
-      if (hinted === seal.id) {
+    for (const [session, hintedTo] of yield* claims.sealHints) {
+      if (hintedTo === seal.id) {
         yield* claims.dropSealHint(session, seal.id);
       }
     }
@@ -346,6 +412,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     commit,
     directory: (sessionID: SessionId) =>
       info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
+    hinted,
     /** The host's record of a session, or none if it is gone or was never one. */
     info,
     interrupt,
@@ -534,6 +601,7 @@ export class Sessions extends Context.Service<
     | "boundSeals"
     | "boundTo"
     | "directory"
+    | "hinted"
     | "info"
     | "interrupt"
     | "notify"
