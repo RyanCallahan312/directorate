@@ -252,6 +252,7 @@ const makeWorld = Effect.gen(function* makeWorld() {
   const committing = yield* makeGate;
   const hydrating = yield* makeGate;
   const lingering = yield* makeGate;
+  const flushingGate = yield* makeGate;
 
   return {
     actors: Array.of<EffectActor<typeof toy>>(),
@@ -260,11 +261,14 @@ const makeWorld = Effect.gen(function* makeWorld() {
     flushed: Array.of<string>(),
     /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
     hold: committing.hold,
+    /** Holds the next flush of a toy told it is being stopped, before it records it. */
+    holdFlush: flushingGate.hold,
     /** Holds the next hydration before it creates its actor. */
     holdHydration: hydrating.hold,
     /** Holds the next command after it answered, its actor still busy. */
     holdLinger: lingering.hold,
     hydrations: new Map<string, number>(),
+    passFlush: flushingGate.pass,
     passGate: committing.pass,
     passHydration: hydrating.pass,
     passLinger: lingering.pass,
@@ -296,9 +300,13 @@ const activate = (world: World, deadline?: Duration.Input) =>
           world.disk.set(key, total);
         }),
       flush: (key) =>
-        Effect.sync(() => {
-          world.flushed.push(key);
-        }),
+        world.passFlush.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              world.flushed.push(key);
+            })
+          )
+        ),
       gate: world.passGate,
       linger: world.passLinger,
       reply: adds.reply,
@@ -1004,6 +1012,60 @@ test("closing an activation, or standing it down, tells each actor it is being s
       yield* a.close;
       assert.deepEqual(world.flushed, [stoodDown, closed], "closing");
     })
+  ));
+
+test("an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to finish what it queued: one still flushing is stopped at 10 seconds, not before; one that finishes sooner is stopped at once", () =>
+  scenario((world) =>
+    Effect.gen(function* grace() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const slow = freshSeal();
+      const quick = freshSeal();
+
+      // The slow toy never finishes flushing: the grace is all it gets.
+      yield* a.add(slow, 1);
+      const never = yield* world.holdFlush;
+      yield* Effect.addFinalizer(() => never.release);
+
+      const closing = yield* Effect.forkChild(a.close);
+      yield* never.entered;
+      yield* flush;
+      yield* TestClock.adjust("9999 millis");
+      yield* flush;
+      assert.equal(
+        world.writers.live,
+        1,
+        "an actor still flushing is not stopped before 10 seconds"
+      );
+
+      yield* TestClock.adjust("1 millis");
+      yield* flush;
+      assert.equal(
+        world.writers.live,
+        0,
+        "an actor still flushing is stopped at 10 seconds, not at the close's 30-second cap"
+      );
+      assert.deepEqual(world.flushed, [], "it never finished flushing");
+      yield* Fiber.join(closing);
+
+      // The quick toy finishes flushing at 3 seconds: it is stopped then, with no more time passing.
+      yield* b.add(quick, 1);
+      const done = yield* world.holdFlush;
+      yield* Effect.addFinalizer(() => done.release);
+
+      const closingB = yield* Effect.forkChild(b.close);
+      yield* done.entered;
+      yield* TestClock.adjust("3 seconds");
+      yield* done.release;
+      yield* flush;
+      assert.equal(
+        world.writers.live,
+        0,
+        "an actor that finished flushing is stopped at once"
+      );
+      assert.deepEqual(world.flushed, [quick], "after it finished flushing");
+      yield* Fiber.join(closingB);
+    }).pipe(Effect.provide(TestClock.layer()))
   ));
 
 test("a tell or an observe for a key a holder never hands over gives up within a tool's deadline", () =>

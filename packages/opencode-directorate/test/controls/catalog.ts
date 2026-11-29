@@ -1,5 +1,5 @@
 // The negative controls: plan §7's six, one per Directive finding and lead, the conformance audit's, the integration
-// lane's, and the final audit's.
+// lane's, the final audit's, and the docs truth pass's.
 import { control } from "./control.ts";
 
 export const controls = [
@@ -1702,5 +1702,62 @@ export const controls = [
     mutation:
       "a released claim keeps the handover asked of its old holder, which a later holder's askers then wait on",
     rule: "a handover belongs to its holder: once that holder released the claim, the key's next holder is asked through its own thunk (found by the test-isolation check)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "const OWED_KEPT = 512;",
+        replace: "const OWED_KEPT = 1024;",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "the process keeps 512 owed events: the 513th evicts the oldest, and the review whose event went is still owed a reconciliation",
+      },
+    ],
+    id: "V1",
+    mutation: "the process keeps 1024 owed events instead of 512",
+    rule: "the owed events are kept 512 at most across the process, the oldest going first, and a review whose event went is still owed a reconciliation (docs truth pass)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/claims.ts",
+        find: "      hint(owed.launches, call, seal);",
+        replace: "      owed.launches.set(call, seal);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/claims.test.ts",
+        title:
+          "launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint",
+      },
+    ],
+    id: "V2",
+    mutation: "launch hints are never evicted",
+    rule: "the launch hints are a few thousand at most: past 4096 the oldest goes (docs truth pass)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "export const FLUSH_DEADLINE = Duration.seconds(10);",
+        replace: "export const FLUSH_DEADLINE = Duration.seconds(30);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/mailroom.test.ts",
+        title:
+          "an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to finish what it queued: one still flushing is stopped at 10 seconds, not before; one that finishes sooner is stopped at once",
+      },
+    ],
+    id: "V3",
+    mutation: "an actor told it is being stopped gets 30 seconds to flush",
+    rule: "an actor told it is being stopped gets 10 seconds to finish what it queued, and is stopped at once when it finishes sooner (docs truth pass)",
   }),
 ];

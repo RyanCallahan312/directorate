@@ -7,7 +7,15 @@ import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
@@ -53,157 +61,212 @@ const eventually = (check: Effect.Effect<boolean>) =>
     return false;
   });
 
-test("a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free", () =>
-  runPromise(
-    Effect.gen(function* origin() {
-      yield* TestClock.setTime(STARTED);
-      const fs = yield* FileSystem.FileSystem;
+/** The spans of a scan of the store: each reads every seal it holds. */
+const STORE_SCANS = new Set([
+  "Records.list",
+  "Records.listWithout",
+  "Records.openSeals",
+]);
 
-      const stateDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "directorate-origin-",
-      });
+const returnedWhileHeld = (evicted: boolean) =>
+  Effect.gen(function* origin() {
+    yield* TestClock.setTime(STARTED);
+    const fs = yield* FileSystem.FileSystem;
 
-      const host = yield* makeHost;
-      host.sessions.set(LEAD, newSession("directorate_liaison"));
-      host.sessions.set(CHILD, newSession("directorate_auditor", LEAD));
+    const stateDir = yield* fs.makeTempDirectoryScoped({
+      prefix: "directorate-origin-",
+    });
 
-      // The activation that holds the review (B), then the one the subagent tool returns to (A): A's hooks are the
-      // host's now.
-      const holder = yield* loadPlugin(host, stateDir);
+    const host = yield* makeHost;
+    host.sessions.set(LEAD, newSession("directorate_liaison"));
+    host.sessions.set(CHILD, newSession("directorate_auditor", LEAD));
 
-      yield* openReview(
-        SEAL,
-        Effect.succeed({
-          ledger: Ledger.make({ entries: [], notes: [] }),
-          out: undefined,
-          seal: bareSeal({
-            budgetMinutes: 60,
-            children: [
-              new Dispatch({
-                agent: "directorate_auditor",
-                call: CALL,
-                prompt: "question: q",
-                startedAt: DateTime.makeUnsafe(STARTED),
-                status: "launching",
-              }),
-            ],
-            createdAt: DateTime.makeUnsafe(STARTED),
-            deadline: DateTime.makeUnsafe(STARTED + 60 * 60_000),
-            id: SEAL,
-            ownerSession: LEAD,
-          }),
-        })
-      ).pipe(holder.provide);
-      yield* holder.record(LEAD, SEAL);
+    // The activation that holds the review (B), then the one the subagent tool returns to (A): A's hooks are the
+    // host's now.
+    const holder = yield* loadPlugin(host, stateDir);
 
-      // B runs the review, recorded the launch, and is busy with a long command it will not step down from until done.
-      yield* holder.provide(
-        Sessions.use((sessions) => sessions.launch(CALL, SEAL, LEAD))
-      );
+    yield* openReview(
+      SEAL,
+      Effect.succeed({
+        ledger: Ledger.make({ entries: [], notes: [] }),
+        out: undefined,
+        seal: bareSeal({
+          budgetMinutes: 60,
+          children: [
+            new Dispatch({
+              agent: "directorate_auditor",
+              call: CALL,
+              prompt: "question: q",
+              startedAt: DateTime.makeUnsafe(STARTED),
+              status: "launching",
+            }),
+          ],
+          createdAt: DateTime.makeUnsafe(STARTED),
+          deadline: DateTime.makeUnsafe(STARTED + 60 * 60_000),
+          id: SEAL,
+          ownerSession: LEAD,
+        }),
+      })
+    ).pipe(holder.provide);
+    yield* holder.record(LEAD, SEAL);
 
-      const entered = yield* Deferred.make<true>();
-      const release = yield* Deferred.make<true>();
+    // B runs the review, recorded the launch, and is busy with a long command it will not step down from until done.
+    yield* holder.provide(
+      Sessions.use((sessions) => sessions.launch(CALL, SEAL, LEAD))
+    );
 
-      // However the test ends, the long command is let go before the plugin closes (closing waits for it).
-      yield* Effect.addFinalizer(() => Deferred.succeed(release, true));
+    if (evicted) {
+      yield* Claims.use((claims) =>
+        Effect.forEach(
+          Array.from({ length: 4096 }, (_, n) => `call-origin-newer-${n}`),
+          (call) => claims.hintLaunch(call, SEAL),
+          { discard: true }
+        )
+      ).pipe(Effect.provide(Claims.layer));
+    }
 
-      const long = yield* holder
-        .provide(
-          Sessions.use((sessions) =>
-            sessions.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
-              Deferred.succeed(entered, true).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.as({
-                  out: undefined,
-                  seal: Seal.make({ ...seal, description: "held by B" }),
-                })
-              )
+    const entered = yield* Deferred.make<true>();
+    const release = yield* Deferred.make<true>();
+
+    // However the test ends, the long command is let go before the plugin closes (closing waits for it).
+    yield* Effect.addFinalizer(() => Deferred.succeed(release, true));
+
+    const long = yield* holder
+      .provide(
+        Sessions.use((sessions) =>
+          sessions.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as({
+                out: undefined,
+                seal: Seal.make({ ...seal, description: "held by B" }),
+              })
             )
           )
         )
-        .pipe(Effect.forkChild);
+      )
+      .pipe(Effect.forkChild);
 
-      yield* Deferred.await(entered);
+    yield* Deferred.await(entered);
 
-      // The process-wide claims table, as every activation shares it.
-      const holderOf = Claims.use((claims) =>
-        claims.holderOf(reviewClaim(SEAL))
-      ).pipe(Effect.provide(Claims.layer));
+    // The process-wide claims table, as every activation shares it.
+    const holderOf = Claims.use((claims) =>
+      claims.holderOf(reviewClaim(SEAL))
+    ).pipe(Effect.provide(Claims.layer));
 
-      const held = yield* holderOf;
+    const held = yield* holderOf;
 
-      assert.ok(held, "B holds the review");
+    assert.ok(held, "B holds the review");
 
-      const returning = yield* loadPlugin(host, stateDir);
+    const returning = yield* loadPlugin(host, stateDir);
 
-      const after = yield* host
-        .hook("execute.after", {
-          agent: "directorate_liaison",
-          id: CALL,
+    const after = yield* host
+      .hook("execute.after", {
+        agent: "directorate_liaison",
+        id: CALL,
+        metadata: { sessionID: CHILD, status: "completed" },
+        result: {
+          content: "done",
           metadata: { sessionID: CHILD, status: "completed" },
-          result: {
-            content: "done",
-            metadata: { sessionID: CHILD, status: "completed" },
-          },
-          sessionID: LEAD,
-          status: "completed",
-          tool: "subagent",
-        })
-        .pipe(Effect.forkChild);
+        },
+        sessionID: LEAD,
+        status: "completed",
+        tool: "subagent",
+      })
+      .pipe(Effect.forkChild);
 
-      // The hook's deadline is on the test clock, fixed as it starts (the clock moves only when the test moves it): it
-      // still waits at 9 seconds (the busy review cannot answer), and has returned once the clock reaches 10. The real
-      // time it may take to finish then is a bound for failing only.
-      yield* flush;
-      yield* TestClock.adjust("9 seconds");
-      yield* flush;
-      assert.equal(
-        after.pollUnsafe(),
-        undefined,
-        "the after-hook still waits for the busy review at 9 seconds"
+    // The hook's deadline is on the test clock, fixed as it starts (the clock moves only when the test moves it): it
+    // still waits at 9 seconds (the busy review cannot answer), and has returned once the clock reaches 10. The real
+    // time it may take to finish then is a bound for failing only.
+    yield* flush;
+    yield* TestClock.adjust("9 seconds");
+    yield* flush;
+    assert.equal(
+      after.pollUnsafe(),
+      undefined,
+      "the after-hook still waits for the busy review at 9 seconds"
+    );
+
+    yield* TestClock.adjust("1 second");
+
+    const returned = yield* Effect.raceFirst(
+      Fiber.join(after).pipe(Effect.as(true)),
+      Effect.promise(() => delay(5000)).pipe(Effect.as(false))
+    );
+
+    assert.ok(
+      returned,
+      "the after-hook returned at its 10-second deadline of the test clock"
+    );
+
+    assert.deepEqual(
+      yield* holderOf,
+      held,
+      "the hook took no writer: B still holds the review"
+    );
+
+    // B's command ends; the result A queued settles the launch in its turn.
+    yield* Deferred.succeed(release, true);
+    yield* Fiber.join(long);
+
+    assert.ok(
+      yield* eventually(
+        returning.load(SEAL).pipe(
+          Effect.map((seal) =>
+            seal.children.some(
+              (run) => run.call === CALL && run.status === "completed"
+            )
+          ),
+          Effect.orElseSucceed(() => false)
+        )
+      ),
+      "the result settled the launch"
+    );
+    assert.equal((yield* returning.load(SEAL)).description, "held by B");
+
+    yield* returning.close;
+    yield* holder.close;
+  });
+
+/**
+ * The after-hook of a subagent result while activation B holds its review, busy, as activation A hears it. With
+ * `evicted`, the process's launch hint for the call went first (4096 newer launches pushed it out): A then knows the call
+ * by nothing, so the result is recorded on the session's review without the launched-for check, as for a launch made in
+ * another server process, and still without bringing a review up, claiming one, or scanning the store.
+ */
+const heldElsewhere = (evicted: boolean) =>
+  runPromise(
+    Effect.gen(function* origin() {
+      const tracer = yield* Effect.tracer;
+      const scans: string[] = [];
+
+      const watched = Tracer.make({
+        context: tracer.context,
+        span(options) {
+          if (STORE_SCANS.has(options.name)) {
+            scans.push(options.name);
+          }
+
+          return tracer.span(options);
+        },
+      });
+
+      return yield* returnedWhileHeld(evicted).pipe(
+        Effect.provideService(Tracer.Tracer, watched),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            assert.deepEqual(scans, [], "no scan of the store");
+          })
+        )
       );
-
-      yield* TestClock.adjust("1 second");
-
-      const returned = yield* Effect.raceFirst(
-        Fiber.join(after).pipe(Effect.as(true)),
-        Effect.promise(() => delay(5000)).pipe(Effect.as(false))
-      );
-
-      assert.ok(
-        returned,
-        "the after-hook returned at its 10-second deadline of the test clock"
-      );
-
-      assert.deepEqual(
-        yield* holderOf,
-        held,
-        "the hook took no writer: B still holds the review"
-      );
-
-      // B's command ends; the result A queued settles the launch in its turn.
-      yield* Deferred.succeed(release, true);
-      yield* Fiber.join(long);
-
-      assert.ok(
-        yield* eventually(
-          returning.load(SEAL).pipe(
-            Effect.map((seal) =>
-              seal.children.some(
-                (run) => run.call === CALL && run.status === "completed"
-              )
-            ),
-            Effect.orElseSucceed(() => false)
-          )
-        ),
-        "the result settled the launch"
-      );
-      assert.equal((yield* returning.load(SEAL)).description, "held by B");
-
-      yield* returning.close;
-      yield* holder.close;
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
     )
-  ));
+  );
+
+test("a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free", () =>
+  heldElsewhere(false));
+
+test("a subagent result whose launch hint was evicted takes the same way: back within 10 seconds, no writer taken, no scan of the store, and the result recorded on the session's review", () =>
+  heldElsewhere(true));
