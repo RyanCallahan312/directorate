@@ -47,6 +47,7 @@ import type { MailroomError } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";
 import {
   Leased,
+  oweEvent,
   Station,
   StationDuties,
   stationDuties,
@@ -334,6 +335,51 @@ test("a review write interrupted before it was answered (its activation closed f
         ),
         true,
         "and its review is owed a reconciliation"
+      );
+    })
+  ));
+
+test("the process keeps 512 owed events: the 513th evicts the oldest, and the review whose event went is still owed a reconciliation", () =>
+  runPromise(
+    Effect.gen(function* evicted() {
+      const others = "loc-tap-shares-others";
+
+      const takeMark = Claims.use((claims) => claims.takeReconcile(key)).pipe(
+        Effect.provide(Claims.layer)
+      );
+
+      yield* owedAt(TAPPED);
+      yield* takeMark;
+
+      const { sessions } = sessionsOver(Effect.interrupt);
+      yield* Effect.exit(share(sessions));
+
+      const newer = Array.from({ length: 512 }, (_, n) =>
+        // SAFETY: the owed table keeps a host event as it is, reading nothing of it.
+        Object.assign(Object.create(null) as SessionEvent, {
+          id: `evt-tap-newer-${n}`,
+          type: "session.idle",
+        })
+      );
+
+      for (const event of newer) {
+        yield* oweEvent(others, event);
+      }
+
+      assert.deepEqual(
+        yield* owedAt(TAPPED),
+        [],
+        "the 513th owed event evicted the oldest"
+      );
+      assert.deepEqual(
+        yield* owedAt(others),
+        newer,
+        "the 512 newer ones are all kept"
+      );
+      assert.equal(
+        yield* takeMark,
+        true,
+        "the review whose event was evicted is still owed a reconciliation"
       );
     })
   ));

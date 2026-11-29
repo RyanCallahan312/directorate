@@ -183,6 +183,38 @@ test("session hints stay bounded: the oldest go past a few thousand, and a delet
     })
   ));
 
+test("launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint", () =>
+  withClaims((claims) =>
+    Effect.gen(function* bounded() {
+      const seal = freshSeal();
+      const first = `call-claims-${(unique += 1)}`;
+      yield* claims.hintLaunch(first, seal);
+
+      const kept = Array.from(
+        { length: 4096 },
+        () => `call-claims-${(unique += 1)}`
+      );
+
+      for (const call of kept) {
+        yield* claims.hintLaunch(call, seal);
+      }
+
+      assert.equal(
+        yield* claims.takeLaunchHint(first),
+        undefined,
+        "the 4097th launch hint evicted the oldest"
+      );
+
+      for (const call of kept) {
+        assert.equal(
+          yield* claims.takeLaunchHint(call),
+          seal,
+          "the 4096 newer ones are all kept"
+        );
+      }
+    })
+  ));
+
 test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", () =>
   withClaims((claims) =>
     Effect.gen(function* forgotten() {
