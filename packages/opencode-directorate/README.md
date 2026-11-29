@@ -162,7 +162,7 @@ stateDiagram-v2
 
     state Reviewing {
         direction LR
-        Normal --> Drain: last 20% of the budget<br/>(at least 6 min)
+        Normal --> Drain: last 20% of the budget<br/>(6 min if longer, at most half)
         Drain --> Locked: deadline
     }
 

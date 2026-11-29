@@ -68,18 +68,23 @@ export class Window extends Schema.Class<
     deadline: Schema.DateTimeUtc,
   }).check(windowCheck) // the deadline never precedes createdAt
 ) {
+  /** When the window drains, in epoch milliseconds: the last 20% (6 minutes if longer, but never more than half). */
+  get drainsAt() {
+    const end = DateTime.toEpochMillis(this.deadline);
+    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
+
+    return end - Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
+  }
+
   /** Normal, then drain for the last 20% (6 minutes if longer, but never more than half), then locked at the deadline. */
   phaseAt(now: DateTime.Utc) {
     const at = DateTime.toEpochMillis(now);
-    const end = DateTime.toEpochMillis(this.deadline);
-    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
-    const drainMs = Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
 
-    if (at >= end) {
+    if (at >= DateTime.toEpochMillis(this.deadline)) {
       return "locked";
     }
 
-    return at >= end - drainMs ? "drain" : "normal";
+    return at >= this.drainsAt ? "drain" : "normal";
   }
 }
 
@@ -197,7 +202,7 @@ Eight live `@xstate/effect` machines run the plugin, each hosted by `createEffec
 - **Invariant W: commit, then adopt.** An effect that writes durable state writes from intent to outcome in one uninterruptible region, answers its caller inside that region, bounds every host call in it, and hands back only what it committed; the transition adopts that and nothing else. Closing the actor's Scope finishes such an effect but delivers no `onDone`. Never persist actor snapshots (`createSnapshotCodec`), and never resend a prompt or wake whose admission is uncertain. See [Invariant W](../ARCHITECTURE.md#invariant-w-commit-then-adopt).
 - **Handle every event a busy machine may receive, in every state it may arrive in.** An event a state does not handle is dropped without a trace: it is not a dead letter. `test/machines-matrix.test.ts` enumerates every event × configuration pair of the eight machines and fails on one unhandled, unless a reasoned rule there says it cannot arrive (the Pump offers commands only to an actor that is not `busy`; Review's `restore` is eventless; the Station's `SUBSCRIBED` and `ITEM` come only from its own gated stream). Put events that may come at any time on the root (the Review's `cancel`, `YIELD`, `RECONCILE`, `LAUNCH`, and `TAKE_ORIGIN`; Ship's `cancel` and `RECONCILE`, and `YIELD` on `live`; Binding's `cancel`, `YIELD`, and `CLEAR_MARKER_IF`; the Pump's `CANCEL`, `CLOSE`, `END`, `ENVELOPE`, and `STEP_DOWN`), handle them in each state (the activation's `FENCE`, `RESUME`, and `SUSPEND`, in every state that is not final), or admit them into context in every state (Ship's job-starting events go into its `inbox`), and give each command state an answer even when there is nothing to do (the Review's `capturing` and `closing` answer `GET_SETTINGS_LINE` with "not served").
 - **Timers run on the Effect `Clock`.** Use named `delays` read from context in `after`, and re-arm by re-entering the state (`reenter: true`, or an internal event such as `WINDOW_CHANGED`). Tests drive them with `TestClock`; nothing sleeps for real. Nothing in `src/` calls `Effect.sleep`: a machine's wait is an `after` delay (the lease holding's heartbeat too: `holding --after 15 s--> beating --> holding`), and any other wait is a deadline on one call (`Effect.timeout*`, `beforeHookDeadline`).
-- **Nothing fire-and-forget outlives the activation.** Work no caller waits for runs on the activation's own fiber (Mailroom `detach`), and a write a hook or the tap queues but does not own is posted (Mailroom `post`, `Sessions.post`): both live in the activation's root scope, which closes only after every Pump stopped. Never `Effect.forkDetach`: the one in `src/` is the Mailroom's own close, whose drain must outlive the closer's 30-second wait. Retry and repeat by `Effect.retry` and `Effect.repeat` with a schedule, never a loop.
+- **Nothing fire-and-forget outlives the activation.** Work no caller waits for runs on the activation's own fiber (Mailroom `detach`), and a write a hook or the tap queues but does not own is posted (Mailroom `post`, `Sessions.post`): both live in the activation's root scope, which closes only after every Pump stopped. Never `Effect.forkDetach`: the one in `src/` is the Mailroom's own close, whose drain must outlive the closer's 30-second wait. Retry and repeat by `Effect.retry` and `Effect.repeat` with a schedule (`times`, `while`, `until`), never a loop.
 - **A hook answers within its 10-second deadline, and never scans the store.** A hook body runs under one deadline (`asHook`, which the adapter's `hook` applies): whether the activation serves, every host, plugin-storage, or local-disk read, and every wait on a review or ship draw on it through `beforeHookDeadline`, and the hook names its outcome for a wait cut short with `pastHookDeadline` (refuse, defer to the host's rules, leave the work to a reconciliation or the next call). Budget enforcement fails closed: a Directorate dispatch whose review cannot be confirmed in time is refused (retryably), and a Directorate agent's request is built as at lockdown; only a session outside The Directorate falls back to the host's rules. Answer from the cheapest authoritative source first: `Sessions.hinted` asks the hinted review's live actor here (`peek`) before any host or disk read (`test/hook-bounds.test.ts`). Look a session's review up with `Sessions.hinted` on a hook path, never `Sessions.active`, whose fallback scans the store: a hint a hook needs is set where the session joins the review and rebuilt by boot adoption. A tool or the tap may take the authoritative lookup under its own deadline.
 - **Long-lived actors come from `createEffectActor`,** each in its own child Scope under its claim (the Mailroom's Office does this for Review, Binding, and Ship). Never spawn them as machine children: a spawned child is a plain XState actor without `sendAndAwait`, `waitFor`, or a Scope of its own.
 - **Zero dead letters.** An event an actor rejected (sent to a stopped actor, refused by its schemas, or an internal event sent from outside) is a protocol bug. The Mailroom counts and logs each one, and every test that registers `afterEach(verifyLogs)`, and every harness test, fails if any activation counted one during it. An unhandled event is not counted, which is why the rule above is a rule.
