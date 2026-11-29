@@ -157,16 +157,14 @@ export const tapWrite = <T extends Revision<unknown>, E>(
      * Owes `event` again to the tap of the Location that heard it, and marks the review owed a reconciliation: its next
      * writer reconciles from the host's record even if that Location's tap never comes back to apply it.
      */
-    const owe = claims
-      .oweReconcile(reviewClaim(sealId))
-      .pipe(
-        Effect.andThen(
-          Option.match(tappedAt, {
-            onNone: () => Effect.void,
-            onSome: (location) => oweEvent(location, event),
-          })
-        )
-      );
+    const owe = claims.oweReconcile(reviewClaim(sealId)).pipe(
+      Effect.andThen(
+        Option.match(tappedAt, {
+          onNone: () => Effect.void,
+          onSome: (location) => oweEvent(location, event),
+        })
+      )
+    );
 
     const { settled: writing } = yield* sessions.post(
       sealId,
