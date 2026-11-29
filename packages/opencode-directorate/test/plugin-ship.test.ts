@@ -9,7 +9,14 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { Deferred, Effect } from "effect";
 
 import { Worktree } from "../src/platform/worktree.ts";
-import { harness, present, repo, sealOf, storage } from "./harness.ts";
+import {
+  harness,
+  orTestEnd,
+  present,
+  repo,
+  sealOf,
+  storage,
+} from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import {
   enqueueOrdinary,
@@ -478,7 +485,7 @@ test("/directorate-ship does not dispatch a fix if user input is projected durin
         ...worktree,
         fingerprint: (...args) =>
           Deferred.succeed(entered, true).pipe(
-            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(orTestEnd(Deferred.await(release))),
             Effect.andThen(worktree.fingerprint(...args))
           ),
       })

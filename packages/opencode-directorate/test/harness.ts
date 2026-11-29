@@ -137,6 +137,13 @@ let ending = Promise.withResolvers<true>();
 export const releasable = <A>(held: Promise<A>) =>
   Promise.race([held, ending.promise]);
 
+/** `releasable` for an Effect: `held`, or the test's end, whichever is first. */
+export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    held,
+    Effect.promise(() => ending.promise)
+  );
+
 // Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What the
 // test still holds goes first, however it ended.
 afterEach(async () => {
@@ -287,10 +294,7 @@ export const eventBus = (now: () => number) => {
             const { entered, release } = gate;
             gate = undefined;
             yield* Deferred.succeed(entered, true);
-            yield* Effect.raceFirst(
-              Deferred.await(release),
-              Effect.promise(() => ending.promise)
-            );
+            yield* orTestEnd(Deferred.await(release));
           }
 
           return next.event;

@@ -25,7 +25,7 @@ import { ToolCall } from "../src/seal/door.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { sealing } from "../src/workflow/review/lifecycle.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
-import { repo, stateConfig } from "./harness.ts";
+import { orTestEnd, repo, stateConfig } from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -79,7 +79,7 @@ const holdingCommands = () => {
               armed = false;
             }).pipe(
               Effect.andThen(Deferred.succeed(entered, true)),
-              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(orTestEnd(Deferred.await(release))),
               Effect.andThen(real.spawn(command))
             )
           : real.spawn(command)
