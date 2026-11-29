@@ -52,7 +52,7 @@ BANDS = [
         "machines",
         "Live machines",
         "u3",
-        "The Review and Ship actors whole, and the Mailroom's ask: how a command reaches the one live writer of its aggregate, and how a writer is handed over.",
+        "The Review and Ship actors whole, the Mailroom's ask, the Pump, the activation, the lease holding, and the observer: how a command reaches the one live writer of its aggregate, how a writer is handed over, when an activation takes commands, how the process holds the server lease, and how a reader follows a review across its writers.",
     ),
 ]
 
@@ -62,15 +62,40 @@ def rich(text):
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
 
 
-def references(entries, folder):
+# One citation: `path#L10-L40@anchor`, or `path#L10-L40@"an anchor with spaces"`. The anchor is text that must occur
+# inside the cited lines (a symbol, a state key, or a fragment of a test's title), so a range that drifts off what it
+# cites fails the build instead of pointing at other code. `test/statecharts-citations.test.ts` applies the same rule.
+CITATION = re.compile(
+    r'(?P<path>[^\s#@"]+)#L(?P<start>\d+)-L(?P<end>\d+)@(?:"(?P<quoted>[^"]+)"|(?P<bare>[^\s"]+))'
+)
+
+
+def citations(entries):
+    """The citations of one `%% Source:` or `%% Tests:` field; anything else in it is an error."""
+    found = list(CITATION.finditer(entries))
+    rest = CITATION.sub("", entries)
+    if rest.strip() or not found:
+        raise ValueError(
+            f"Not a citation (want path#L10-L40@anchor or path#L10-L40@\"some anchor\"): {rest.strip() or entries}"
+        )
+    return [
+        (m["path"], int(m["start"]), int(m["end"]), m["quoted"] or m["bare"])
+        for m in found
+    ]
+
+
+def references(entries, folder, chart_name):
     links = []
-    for entry in entries.split():
-        name, line_range = entry.split("#")
-        path = HERE / folder / name
-        start, end = map(int, re.fullmatch(r"L(\d+)-L(\d+)", line_range).groups())
-        if not 0 < start <= end <= len(path.read_text().splitlines()):
-            raise ValueError(f"Invalid citation: {entry}")
-        href = escape(f"{folder}/{entry}", quote=True)
+    for name, start, end, anchor in citations(entries):
+        cited = f"{name}#L{start}-L{end}"
+        lines = (HERE / folder / name).read_text().splitlines()
+        if not 0 < start <= end <= len(lines):
+            raise ValueError(f"{chart_name}: {cited} is outside the file ({len(lines)} lines)")
+        if not any(anchor in line for line in lines[start - 1 : end]):
+            now = [str(i) for i, line in enumerate(lines, 1) if anchor in line]
+            where = f"it is on line {', '.join(now)} now" if now else "it is nowhere in the file"
+            raise ValueError(f"{chart_name}: {cited} does not contain its anchor {anchor!r}: {where}")
+        href = escape(f"{folder}/{cited}", quote=True)
         links.append(f'<a href="{href}">{escape(name)}:{start}–{end}</a>')
     return ", ".join(links)
 
@@ -81,6 +106,8 @@ def chart(source, renderer, scratch, rank, unit):
         raise ValueError(f"Missing chart {rank:02} before {source.name}")
     fields = dict(re.findall(r"^\s*%% (\w+): (.+)$", raw, re.M))
     code = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("%%"))
+    cited = references(fields["Source"], "..", source.name)
+    tested = references(fields["Tests"], "../../test", source.name)
     svg = scratch / source.with_suffix(".svg").name
     subprocess.run(
         ["sh", str(renderer), "render", str(source), "--out", str(svg)],
@@ -137,8 +164,8 @@ def chart(source, renderer, scratch, rank, unit):
           </div>
         </div>
         <footer class="chart-citations">
-          <p><strong>Source:</strong> {references(fields["Source"], "..")}</p>
-          <p><strong>Inspected tests (not run):</strong> {references(fields["Tests"], "../../test")}</p>
+          <p><strong>Source:</strong> {cited}</p>
+          <p><strong>Inspected tests (not run):</strong> {tested}</p>
         </footer>
       </article>""",
     )
@@ -158,6 +185,12 @@ def main(renderer, explain):
         for (start, _slug, _title, unit, _desc), end in band_ranges:
             for r in range(start, end):
                 unit_by_rank[r] = unit
+
+        # Every chart's citations first, so a stale one fails before anything is rendered.
+        for source in sources:
+            fields = dict(re.findall(r"^\s*%% (\w+): (.+)$", source.read_text(), re.M))
+            references(fields["Source"], "..", source.name)
+            references(fields["Tests"], "../../test", source.name)
 
         charts = [
             chart(source, renderer, scratch, rank, unit_by_rank[rank])

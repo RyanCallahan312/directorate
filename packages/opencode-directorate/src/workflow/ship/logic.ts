@@ -9,6 +9,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -19,6 +20,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import type { Duration } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { Digest } from "effect/crypto";
 
@@ -35,10 +37,10 @@ import {
   isInterrupted,
   isRunning as isExecuting,
   isSynthetic,
-  keyedLock,
   locationKey,
   Mailroom,
   ProcessIdentity,
+  processLock,
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId, Worktree } from "../../platform/platform.ts";
@@ -49,6 +51,7 @@ import { currentFingerprint, FreshnessUnchecked } from "../../seal/seal.ts";
 import { reviewRequest, ReviewScopeSchema } from "../review/request.ts";
 import { interruptedReview, shipStamp } from "../review/review.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
+import type { ShipId } from "../review/ship-link.ts";
 import {
   assertAgent,
   describe,
@@ -76,7 +79,6 @@ import {
   InboxKindSchema,
   refusedWith,
   relocated,
-  sameShip,
   SettledSchema,
   Traced,
   Unproven,
@@ -115,18 +117,92 @@ export const causeMessage = (cause: Cause.Cause<unknown>) =>
 /** How long an automatic continuation's admission may take before Ship treats it as uncertain and moves on. */
 const ADMISSION_CAP = "20 seconds";
 
+/** How long a plugin-storage step may keep a ship's job waiting before its outcome counts as unknown. */
+export const STORAGE_DEADLINE = "10 seconds";
+
+/** How long an attach waits for the review to stamp its seal before it reads the review's record instead. */
+export const STAMP_DEADLINE = "30 seconds";
+
+/** OpenCode did not answer an automatic admission within the cap: the input may be queued. */
+export class AdmissionTimedOut extends Schema.TaggedError<
+  AdmissionTimedOut,
+  { readonly brand: unique symbol }
+>()("AdmissionTimedOut", { message: Schema.String }) {}
+
+/** The activation closed while a manual prompt waited on OpenCode: the input may be queued. */
+export class AdmissionAbandoned extends Schema.TaggedError<
+  AdmissionAbandoned,
+  { readonly brand: unique symbol }
+>()("AdmissionAbandoned", { message: Schema.String }) {}
+
+/** The command's prompt is no longer kept: nothing was sent. */
+export class PromptGone extends Schema.TaggedError<
+  PromptGone,
+  { readonly brand: unique symbol }
+>()("PromptGone", { message: Schema.String }) {}
+
+/** Plugin storage did not answer in time: the step may still land, so it is never assumed and the next job reads again. */
+export class StorageUnanswered extends Schema.TaggedError<
+  StorageUnanswered,
+  { readonly brand: unique symbol }
+>()("StorageUnanswered", { message: Schema.String }) {}
+
+/** The review did not answer the stamp in time: whether it stamped is read from its record. */
+export class StampUnanswered extends Schema.TaggedError<
+  StampUnanswered,
+  { readonly brand: unique symbol }
+>()("StampUnanswered", { message: Schema.String }) {}
+
+/** The review sealed for the ship did not join its chain: the ship stopped, and why. */
+export class ReviewUnlinked extends Schema.TaggedError<
+  ReviewUnlinked,
+  { readonly brand: unique symbol }
+>()("ReviewUnlinked", { message: Schema.String }) {}
+
+/** The failures after which OpenCode may still hold the input queued: a wait that stopped before OpenCode answered. */
+const isUncertainAdmission = Schema.is(
+  Schema.Union([AdmissionTimedOut, AdmissionAbandoned])
+);
+
+/**
+ * Whether a failed admission may have left the input queued, from its typed failure: a refusal OpenCode typed precedes
+ * its enqueue, and a prompt that was gone was never sent, but a wait the cap or a reload stopped may not have. A defect
+ * or an interruption carries no answer from OpenCode at all, so it counts as uncertain too.
+ */
+const uncertainAdmission = (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterrupts(cause) ||
+  Option.match(Cause.findErrorOption(cause), {
+    onNone: () => true,
+    onSome: isUncertainAdmission,
+  });
+
+/** Why a session's deletion ends a command still queued or in flight. */
+const SESSION_DELETED = "The session was deleted, and its ship with it.";
+
 const MARKER =
   "Directorate Ship continuation marker. It does not request any action on its own.";
 
 // ---------- jobs ----------
-/** Who waits for a job's answer: a command's caller, an event's or a hook's consumer, or no one (the ship's own timer). */
-const JobKindSchema = Schema.Literals(["command", "event", "hook", "internal"]);
+/**
+ * Who waits for a job's answer: a command's caller, a new seal's Liaison (`event`, within a tool's deadline), a host
+ * hook or the event tap (`hook`, within a hook's deadline), a model request whose render left the job a verdict to
+ * write (answered with no replacement once it is written), or no one (the ship's own timer, a gap, a repair).
+ */
+const JobKindSchema = Schema.Literals([
+  "command",
+  "event",
+  "hook",
+  "render",
+  "internal",
+]);
 
 const isCommandJob = Schema.is(JobKindSchema.pick(["command"]));
 
 const isEventJob = Schema.is(JobKindSchema.pick(["event"]));
 
-const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
+export const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
+
+const isRenderJob = Schema.is(JobKindSchema.pick(["render"]));
 
 /** What each trigger carries, as its event spells it. */
 export const TriggerFields = {
@@ -186,11 +262,50 @@ export class MovedTrigger extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Moved", {}) {}
 
+/** The session was deleted: the ship's record goes, ahead of anything else queued. */
+export class DeletedTrigger extends Schema.TaggedClass<
+  DeletedTrigger,
+  { readonly brand: unique symbol }
+>()("Deleted", {}) {}
+
 /** The idle hook saw background subagents `seen` running, each with when. */
 export class IdleTrigger extends Schema.TaggedClass<
   IdleTrigger,
   { readonly brand: unique symbol }
 >()("Idle", TriggerFields.idle) {}
+
+/** A render found the plan's marker superseded or without provenance: the ship stops for `reason`. */
+export class PauseVerdict extends Schema.TaggedClass<
+  PauseVerdict,
+  { readonly brand: unique symbol }
+>()("Pause", { reason: Schema.String }) {}
+
+/** A render found a checkpoint hides the plan's promoted marker: the ship stops, its input no longer queued. */
+export class UnqueueVerdict extends Schema.TaggedClass<
+  UnqueueVerdict,
+  { readonly brand: unique symbol }
+>()("Unqueue", { reason: Schema.String }) {}
+
+/** A render found a prior boot's plan, never rendered, is no longer the step the seal and tree call for: it is dropped. */
+export class UnplanVerdict extends Schema.TaggedClass<
+  UnplanVerdict,
+  { readonly brand: unique symbol }
+>()("Unplan", {}) {}
+
+/** What a render found the plan needs besides its render, which `progress` writes, never the render itself. */
+export const VerdictSchema = Schema.Union([
+  PauseVerdict,
+  UnqueueVerdict,
+  UnplanVerdict,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type Verdict = typeof VerdictSchema.Type;
+
+/** A render's `verdict` on plan `plan`, for `progress` to write onto the ship as stored, if it still has that plan. */
+export class RenderedTrigger extends Schema.TaggedClass<
+  RenderedTrigger,
+  { readonly brand: unique symbol }
+>()("Rendered", { plan: MessageID, verdict: VerdictSchema }) {}
 
 /** Reconcile from the host's record what a missed callback or a prior instance left; `failed` is how the host said a turn ended. */
 export class ReconcileTrigger extends Schema.TaggedClass<
@@ -205,8 +320,10 @@ export const TriggerSchema = Schema.Union([
   EnqueuedTrigger,
   TerminalTrigger,
   MovedTrigger,
+  DeletedTrigger,
   IdleTrigger,
   ReconcileTrigger,
+  RenderedTrigger,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
 /** One unit of the ship's work: what started it, who waits for its answer, and what a failure logs. */
@@ -222,6 +339,8 @@ export const JobSchema = Schema.Struct({
 export type Job = typeof JobSchema.Type;
 
 export const isCommandTrigger = TriggerSchema.isAnyOf(["Command"]);
+
+export const isDeletedTrigger = TriggerSchema.isAnyOf(["Deleted"]);
 
 /** What a render answers: the request message `id` shows `text` in place of the plan's marker. */
 export const RenderReplySchema = Schema.Struct({
@@ -296,26 +415,22 @@ const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
   Schema.toTaggedUnion("_tag")
 );
 
-/** Holds an automatic admission to `ADMISSION_CAP`: a wedged host leaves it uncertain instead of blocking a reload. */
-const capped = <A, E>(send: Effect.Effect<A, E>) =>
-  Effect.gen(function* cappedSend() {
-    const fiber = yield* Effect.forkDetach(send);
-
-    return yield* Effect.raceFirst(
-      Effect.interruptible(Fiber.join(fiber)),
-      Effect.interruptible(
-        Effect.sleep(ADMISSION_CAP).pipe(
-          Effect.andThen(
-            Effect.die(
-              new Error(
-                `OpenCode did not answer the admission within ${ADMISSION_CAP}.`
-              )
-            )
-          )
-        )
-      )
-    );
-  });
+/**
+ * Waits for `fiber`, a step running to its end on its own, at most `deadline`, failing with `late()` then: the deadline
+ * stops the wait, never the step. (The timeout races the join on fibers of its own, which stay interruptible even when
+ * the wait runs in an uninterruptible region.)
+ */
+const awaitAtMost = <A, E, L>(
+  fiber: Fiber.Fiber<A, E>,
+  deadline: Duration.Input,
+  late: () => L
+) =>
+  Fiber.join(fiber).pipe(
+    Effect.timeoutOrElse({
+      duration: deadline,
+      orElse: () => Effect.fail(late()),
+    })
+  );
 
 // ---------- the desk ----------
 /** The activation's capabilities a ship works with, built once per activation and shared by its Ship actors. */
@@ -330,7 +445,12 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const uuid = random.uuidV4();
   const boot = yield* uuid;
   const { pid } = yield* ProcessIdentity;
-  const locks = yield* keyedLock;
+  /**
+   * Each session's write permit, shared by every activation in the process: progress's writes, the render's, and the
+   * record's removal take turns on it, so a write that re-checks the stored record under it never lands after a
+   * removal, even one an activation handing the ship over is still finishing.
+   */
+  const locks = yield* processLock("ship");
 
   const storage = shipStorage(host);
   const { location } = storage;
@@ -343,6 +463,17 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       HOOK_DEADLINE
     ),
   };
+
+  /**
+   * Done once the activation starts to close: a manual prompt still waiting on the host stops waiting then, and its
+   * outcome is an input that may be queued (written, like its intent, uninterruptibly), so a reload never waits on a
+   * wedged host.
+   */
+  const closing = yield* Deferred.make<true>();
+
+  yield* mailroom.beforeClose(
+    Deferred.succeed(closing, true).pipe(Effect.asVoid)
+  );
 
   /** Each command's invocation, by its request, while it runs: the prompt a manual submission sends. */
   const invocations = new Map<RequestId, CommandInvocation>();
@@ -379,6 +510,15 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
 
       const channel = isHookJob(job.kind) ? replies.hooks : replies.events;
 
+      // A render's verdict is written: the model request goes on with the plan's marker left inert.
+      if (requestId && isRenderJob(job.kind)) {
+        return logged.pipe(
+          Effect.andThen(
+            replies.renders.reply(requestId, Exit.succeed(Option.none()))
+          )
+        );
+      }
+
       return logged.pipe(
         Effect.andThen(
           requestId && (isEventJob(job.kind) || isHookJob(job.kind))
@@ -399,18 +539,95 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       )
     );
 
-  /** Writes `next` under the session's write lock, keeping a render the stored record already has; what was written. */
-  const commit = (sessionID: SessionId, next: ShipState) =>
-    locks.withPermit(
-      sessionID,
-      Effect.gen(function* committing() {
-        const ship = withRendered(next, yield* storage.peek(sessionID));
-        yield* storage.write(sessionID, ship);
-        written += 1;
+  /** Each session's plugin-storage steps still running: each is done once its step has ended, however it ended. */
+  const steps = new Map<SessionId, Set<Deferred.Deferred<true>>>();
 
-        return { owned: storage.owns(ship), ship, version: written };
+  /**
+   * Runs plugin-storage `step` under the session's write permit, on a fiber of the activation's own (Mailroom `detach`),
+   * waiting at most `STORAGE_DEADLINE` for it. A step OpenCode holds longer still runs to its end and keeps the permit
+   * until then, so no later write of the session lands before it; its caller fails with `StorageUnanswered` and assumes
+   * nothing (the next job reads the record again). A reload stops the wait, never the step. The step is tracked as the
+   * session's until it ends: the ship's actor, stopping, joins it (`landed`), so its claim, and with it the server lease,
+   * goes only once every write it started has landed.
+   */
+  const guarded = <A, E>(sessionID: SessionId, step: Effect.Effect<A, E>) =>
+    Effect.gen(function* guarding() {
+      const ended = yield* Deferred.make<true>();
+
+      const running =
+        steps.get(sessionID) ?? new Set<Deferred.Deferred<true>>();
+
+      running.add(ended);
+      steps.set(sessionID, running);
+
+      const fiber = yield* mailroom.detach(
+        locks.withPermit(sessionID, step).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              running.delete(ended);
+
+              if (running.size === 0 && steps.get(sessionID) === running) {
+                steps.delete(sessionID);
+              }
+
+              return Deferred.succeed(ended, true);
+            })
+          )
+        )
+      );
+
+      return yield* awaitAtMost(
+        fiber,
+        STORAGE_DEADLINE,
+        () =>
+          new StorageUnanswered({
+            message: `OpenCode's plugin storage did not answer within ${STORAGE_DEADLINE}.`,
+          })
+      );
+    }).pipe(Effect.uninterruptible);
+
+  /**
+   * Holds an automatic admission to `ADMISSION_CAP`, on a fiber of the activation's own: a wedged host leaves it
+   * uncertain instead of blocking a reload. It writes nothing, so it does not hold the ship's claim: an admission that
+   * lands late is the host's, which a later reconciliation confirms from its history and never resends.
+   */
+  const capped = <A, E>(send: Effect.Effect<A, E>) =>
+    mailroom.detach(send).pipe(
+      Effect.flatMap((fiber) =>
+        awaitAtMost(
+          fiber,
+          ADMISSION_CAP,
+          () =>
+            new AdmissionTimedOut({
+              message: `OpenCode did not answer the admission within ${ADMISSION_CAP}.`,
+            })
+        )
+      )
+    );
+
+  /** Resolves once every plugin-storage step of `sessionID` that is running now has ended. */
+  const landed = (sessionID: SessionId) =>
+    Effect.suspend(() =>
+      Effect.forEach([...(steps.get(sessionID) ?? [])], Deferred.await, {
+        discard: true,
       })
     );
+
+  /** Stores `next`, keeping a render the stored record already has; what was written. Run under the write permit. */
+  const writeShip = Effect.fnUntraced(function* writeShip(
+    sessionID: SessionId,
+    next: ShipState
+  ) {
+    const ship = withRendered(next, yield* storage.peek(sessionID));
+    yield* storage.write(sessionID, ship);
+    written += 1;
+
+    return { owned: storage.owns(ship), ship, version: written };
+  });
+
+  /** Writes `next` under the session's write permit, keeping a render the stored record already has; what was written. */
+  const commit = (sessionID: SessionId, next: ShipState) =>
+    guarded(sessionID, writeShip(sessionID, next));
 
   const history = (sessionID: SessionId) =>
     host.session.context({ sessionID }).pipe(Effect.orElseSucceed(() => []));
@@ -600,26 +817,68 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       const invocation = requestId && invocations.get(requestId);
 
       return invocation
-        ? host.session.prompt({
-            ...invocation.prompt,
-            delivery: invocation.delivery,
-            id,
-            metadata: shipMark(state.id),
-            sessionID,
-            text,
-          })
-        : Effect.die(new Error("The ship command's prompt is gone."));
+        ? Effect.raceFirst(
+            host.session.prompt({
+              ...invocation.prompt,
+              delivery: invocation.delivery,
+              id,
+              metadata: shipMark(state.id),
+              sessionID,
+              text,
+            }),
+            Deferred.await(closing).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new AdmissionAbandoned({
+                    message:
+                      "The Directorate reloaded before OpenCode answered the admission.",
+                  })
+                )
+              )
+            )
+          )
+        : Effect.fail(
+            new PromptGone({ message: "The ship command's prompt is gone." })
+          );
     });
 
+  /**
+   * Asks the review of `seal` to stamp it for `ship` unless it names a ship already, for at most `STAMP_DEADLINE`: the
+   * ship the seal names once the review's door ran the ask, ordered after every stamp asked before it.
+   */
+  const stamped = (
+    seal: typeof SealIdSchema.Type,
+    ship: typeof ShipIdSchema.Type
+  ) =>
+    stampShip(seal, ship).pipe(
+      Effect.timeoutOrElse({
+        duration: STAMP_DEADLINE,
+        orElse: () =>
+          Effect.fail(
+            new StampUnanswered({
+              message: `The review did not record the ship within ${STAMP_DEADLINE}.`,
+            })
+          ),
+      })
+    );
+
   return {
-    /** Stamps seal `seal` for ship `state`, then adds it to the chain: the review stays the ship's either way. */
+    /**
+     * Records the attach of seal `seal` to ship `ship` first, so a stop at any point after leaves it to repair, then asks
+     * the seal's review to stamp it (`stamped`): the ship the seal names. The record is written to its end whatever
+     * happens to the caller; the ask is interruptible, and it fails when the review did not answer.
+     */
     attach: (
       sessionID: SessionId,
       seal: typeof SealIdSchema.Type,
-      next: ShipState
-    ) => stampShip(seal, next.id).pipe(Effect.andThen(commit(sessionID, next))),
+      ship: typeof ShipIdSchema.Type
+    ) =>
+      guarded(sessionID, storage.intend(sessionID, seal)).pipe(
+        Effect.andThen(stamped(seal, ship))
+      ),
     blocker,
     boot,
+    capped,
     checkpoint: (sessionID: SessionId, plan: Plan) =>
       history(sessionID).pipe(
         Effect.map((stored) => checkpointHidesPlan(stored, plan))
@@ -635,16 +894,11 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       ),
     commit,
     /**
-     * Writes a render's `next` only if it still applies: the plan's render delta onto whatever is stored for the same
-     * plan, or any other write onto exactly the record it was decided from, and never while an admission is in flight.
+     * Records the render of `base`'s plan if `render`, onto whatever is stored for the same plan (a write by `progress`
+     * meanwhile is kept, and a record removed meanwhile stays removed); whether the stored plan is rendered now.
      */
-    commitRender: (
-      sessionID: SessionId,
-      base: ShipState,
-      next: ShipState | undefined,
-      sending: boolean
-    ) =>
-      locks.withPermit(
+    commitRender: (sessionID: SessionId, base: ShipState, render: boolean) =>
+      guarded(
         sessionID,
         Effect.gen(function* rendering() {
           const current = yield* storage.peek(sessionID);
@@ -656,29 +910,15 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
             isRunning(current) &&
             current.plan?.id === plan.id;
 
-          if (next === undefined) {
-            return { applied: samePlan && current?.plan?.rendered === true };
-          }
-
-          const delta =
-            plan !== undefined && sameShip(next, planRendered(base));
-
-          let write: ShipState | undefined;
-
-          if (delta) {
-            write = samePlan && current ? planRendered(current) : undefined;
-          } else if (!sending && sameShip(current, base)) {
-            write = next;
-          }
-
-          if (!write) {
+          if (!samePlan || !current) {
             return { applied: false };
           }
 
-          if (sameShip(write, current)) {
-            return { applied: true };
+          if (!render || current.plan?.rendered) {
+            return { applied: current.plan?.rendered === true };
           }
 
+          const write = planRendered(current);
           yield* storage.write(sessionID, write);
           written += 1;
 
@@ -693,8 +933,15 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         })
       ),
     decide,
-    /** Removes the ship's record. */
-    drop: storage.drop,
+    /**
+     * Removes the ship's record and any attach in flight, under the session's write permit: a render in flight lands
+     * first, or not at all.
+     */
+    drop: (sessionID: SessionId) =>
+      guarded(
+        sessionID,
+        storage.settle(sessionID).pipe(Effect.andThen(storage.drop(sessionID)))
+      ),
     finish,
     history,
     /** The host's session record: where the session is now, and whether its turn has settled. */
@@ -713,8 +960,22 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         settledAt: act && Option.getOrUndefined(idleAt(act)),
       };
     }),
+    /** The seal of the session's attach in flight, if one is recorded. */
+    intent: storage.intent,
     /** The command's invocation, kept by request while the command runs. */
     invocations,
+    landed,
+    /** Stores `next`, if there is one, then removes the attach in flight, in one turn of the session's write permit. */
+    link: (sessionID: SessionId, next: ShipState | undefined) =>
+      guarded(
+        sessionID,
+        Effect.gen(function* linking() {
+          const linked = next ? yield* writeShip(sessionID, next) : undefined;
+          yield* storage.settle(sessionID);
+
+          return Option.fromNullishOr(linked);
+        })
+      ),
     load: storage.load,
     location,
     marker,
@@ -731,8 +992,50 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         }))
       ),
     settled,
+    /**
+     * The ship id the seal of an unfinished attach names, decided by its review: asked again to stamp it for `ship`
+     * unless it names a ship already (`stamped`), so a stamp still on its way lands first and is seen. A review that
+     * does not answer is read from its record instead: a seal that names a ship says which, and one that is gone is
+     * none; a seal that names none yet is undecided (a stamp may still land), which fails StampUnanswered.
+     */
+    stampOf: (seal: typeof SealIdSchema.Type, ship: ShipId | undefined) =>
+      (ship === undefined
+        ? Effect.fail(
+            new StampUnanswered({ message: "The ship is not this location's." })
+          )
+        : stamped(seal, ship).pipe(Effect.map(Option.some<ShipId | undefined>))
+      ).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) =>
+            store.find(seal).pipe(
+              Effect.mapError(
+                () => new StampUnanswered({ message: causeMessage(cause) })
+              ),
+              Effect.flatMap((found) => {
+                if (found === undefined) {
+                  return Effect.succeed(Option.none<ShipId | undefined>());
+                }
+
+                return found.ship === undefined
+                  ? Effect.fail(
+                      new StampUnanswered({ message: causeMessage(cause) })
+                    )
+                  : Effect.succeedSome<ShipId | undefined>(found.ship);
+              })
+            )
+        )
+      ),
     stillPlanned,
     storage,
+    /** Answers `job`, which a session's deletion ends: a command hears that the ship is gone, an event that it was taken. */
+    supersede: (job: Job) =>
+      finish(
+        job,
+        isCommandJob(job.kind)
+          ? Exit.fail(new ShipCommandRefused({ message: SESSION_DELETED }))
+          : Exit.succeed(true)
+      ),
     uuid,
   };
 });
@@ -755,7 +1058,10 @@ const AtFields = {
   failed: Schema.optional(Schema.String),
 };
 
-/** The ship as stored now, for the job about to run, and the time it is read at. A command reads its session too. */
+/**
+ * The ship as stored now, for the job about to run, and the time it is read at. A command reads its session too, and a
+ * reconciliation any attach a stop left unfinished.
+ */
 export const load = createEffectLogic({
   effect: ({ input }) =>
     ShipDesk.use((desk) =>
@@ -777,8 +1083,13 @@ export const load = createEffectLogic({
             ? yield* desk.session(input.sessionID)
             : undefined;
 
+          const attaching = TriggerSchema.isAnyOf(["Reconcile"])(trigger)
+            ? Option.getOrUndefined(yield* desk.intent(input.sessionID))
+            : undefined;
+
           return {
             ...loaded,
+            attaching,
             now,
             session: session && {
               elsewhere: session.elsewhere,
@@ -1110,8 +1421,10 @@ export const decided = createEffectLogic({
 /**
  * Submits the next input with its exact intent stored first (Invariant W). The intent is written, the input sent (a
  * manual prompt interruptibly; an automatic marker uninterruptibly, capped so a wedged host cannot block a reload),
- * then the post-send state written: submitted, unsent, refused (uncertain unless the refusal was typed), or
- * unacknowledged. The job is answered in the same uninterruptible region; the transition adopts the last write.
+ * then the post-send state written: submitted; unsent when the intent was not stored (nothing was sent); refused,
+ * certain or uncertain as the send's typed failure says (`uncertainAdmission`); or unacknowledged, the submitted state
+ * written once more when its first write failed. Every write is bounded (`guarded`). The job is answered in the same
+ * uninterruptible region; the transition adopts the last write.
  */
 export const submitted = createEffectLogic({
   effect: ({ input }) =>
@@ -1129,17 +1442,15 @@ export const submitted = createEffectLogic({
           )
         );
 
-      /** Stores what a failed stage leaves, as `outcome` describes it from the failure. */
-      const failedWith =
-        (outcome: (cause: Cause.Cause<unknown>) => ShipState) =>
-        (cause: Cause.Cause<unknown>) =>
-          persist(outcome(cause)).pipe(
-            Effect.catchCause((failure) =>
-              Effect.logWarning(
-                `[directorate] could not persist ship pause after prompt failure: ${Cause.pretty(failure)}`
-              )
+      /** Stores what a failed stage leaves; a failure to store it is only logged, as the next job reads the record. */
+      const leave = (ship: ShipState) =>
+        persist(ship).pipe(
+          Effect.catchCause((failure) =>
+            Effect.logWarning(
+              `[directorate] could not persist ship pause after prompt failure: ${Cause.pretty(failure)}`
             )
-          );
+          )
+        );
 
       const send = manual
         ? desk
@@ -1148,28 +1459,36 @@ export const submitted = createEffectLogic({
         : desk.marker(sessionID, admitted, id).pipe(Effect.asVoid);
 
       return Effect.uninterruptibleMask((restore) =>
-        persist(intent).pipe(
-          Effect.onError(
-            failedWith((cause) => unsentWith(admitted, causeMessage(cause)))
-          ),
-          Effect.andThen(
-            (manual ? restore(send) : capped(send)).pipe(
-              Effect.onError(
-                failedWith((cause) =>
-                  refusedWith(
-                    admitted,
-                    causeMessage(cause),
-                    // Typed admission failures precede host enqueue. A defect or interruption may have left it queued.
-                    Cause.hasDies(cause) || Cause.hasInterrupts(cause)
-                  )
-                )
+        Effect.gen(function* submitting() {
+          const intended = yield* Effect.exit(persist(intent));
+
+          // An intent not known to be stored is never followed by a send.
+          if (Exit.isFailure(intended)) {
+            yield* leave(unsentWith(admitted, causeMessage(intended.cause)));
+
+            return intended;
+          }
+
+          const sent = yield* Effect.exit(
+            manual ? restore(send) : desk.capped(send)
+          );
+
+          if (Exit.isFailure(sent)) {
+            yield* leave(
+              refusedWith(
+                admitted,
+                causeMessage(sent.cause),
+                uncertainAdmission(sent.cause)
               )
-            )
-          ),
-          Effect.andThen(
-            persist(admitted).pipe(Effect.onError(failedWith(() => admitted)))
-          ),
-          Effect.exit,
+            );
+
+            return sent;
+          }
+
+          return yield* Effect.exit(
+            persist(admitted).pipe(Effect.onError(() => leave(admitted)))
+          );
+        }).pipe(
           Effect.flatMap((exit) => desk.finish(job, exit)),
           Effect.map(() => Option.fromNullishOr(last))
         )
@@ -1187,18 +1506,74 @@ export const submitted = createEffectLogic({
   },
 });
 
-/** Stamps the new seal for the ship, then adds it to the chain, and answers the job. */
+/**
+ * Records the attach of the new seal, then asks its review to stamp it for the ship: `failure` is why the stamp is not
+ * known to have landed (the review's record then says), none once it has. Nothing here writes the ship.
+ */
 export const attached = createEffectLogic({
   effect: ({ input }) =>
     ShipDesk.use((desk) =>
-      desk.attach(input.sessionID, input.seal, input.write).pipe(
+      desk.attach(input.sessionID, input.seal, input.write.id).pipe(
+        Effect.map((named) =>
+          named === input.write.id
+            ? Option.none<string>()
+            : Option.some("it names another ship.")
+        ),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) => Effect.succeedSome(causeMessage(cause))
+        )
+      )
+    ).pipe(
+      Effect.map((failure) => ({
+        failure: Option.getOrUndefined(failure),
+        input,
+      }))
+    ),
+  schemas: {
+    input: Schema.Struct({ ...JobInput, seal: SealIdSchema, write: Ship }),
+  },
+});
+
+/**
+ * The ship id the seal of an unfinished attach names, decided by its review (none when the seal is gone). Undecided (the
+ * review did not answer, and its record names no ship yet), the job is answered with why and the value is none.
+ */
+export const repaired = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.settled(input.job, desk.stampOf(input.seal, input.ship))
+    ).pipe(Effect.map((value) => ({ input, value }))),
+  schemas: {
+    input: Schema.Struct({
+      ...JobInput,
+      seal: SealIdSchema,
+      ship: Schema.optional(ShipIdSchema),
+      why: Schema.optional(Schema.String),
+    }),
+  },
+});
+
+/**
+ * Ends an attach: stores `write` (the chain with its seal, or the ship stopped), removes the attach in flight, and
+ * answers the job, with `failure` when the review did not join the ship.
+ */
+export const linked = createEffectLogic({
+  effect: ({ input }) =>
+    ShipDesk.use((desk) =>
+      desk.link(input.sessionID, input.write).pipe(
         Effect.exit,
         Effect.flatMap((exit) =>
           desk
-            .finish(input.job, exit)
+            .finish(
+              input.job,
+              Exit.isSuccess(exit) && input.failure !== undefined
+                ? Exit.fail(new ReviewUnlinked({ message: input.failure }))
+                : exit
+            )
             .pipe(
               Effect.as(
-                Exit.isSuccess(exit) ? Option.some(exit.value) : Option.none()
+                Exit.isSuccess(exit) ? exit.value : Option.none<never>()
               )
             )
         ),
@@ -1206,7 +1581,11 @@ export const attached = createEffectLogic({
       )
     ),
   schemas: {
-    input: Schema.Struct({ ...JobInput, seal: SealIdSchema, write: Ship }),
+    input: Schema.Struct({
+      ...JobInput,
+      failure: Schema.optional(Schema.String),
+      write: Schema.optional(Ship),
+    }),
   },
 });
 
@@ -1359,7 +1738,7 @@ export const replanned = createEffectLogic({
 });
 
 /**
- * Stores a render's `write`, if it still applies, and answers the render: `text` in place of the marker only when the
+ * Records the plan's render, if it still applies, and answers the render: `text` in place of the marker only when the
  * plan is recorded as rendered.
  */
 export const renderCommitted = createEffectLogic({
@@ -1367,12 +1746,7 @@ export const renderCommitted = createEffectLogic({
     ShipDesk.use((desk) =>
       renderSettled(
         input.requestId,
-        desk.commitRender(
-          input.sessionID,
-          input.base,
-          input.write,
-          input.sending
-        )
+        desk.commitRender(input.sessionID, input.base, input.render)
       ).pipe(
         Effect.flatMap(
           Option.match({
@@ -1400,9 +1774,8 @@ export const renderCommitted = createEffectLogic({
     input: Schema.Struct({
       ...RenderInput,
       base: Ship,
-      sending: Schema.Boolean,
+      render: Schema.Boolean,
       text: Schema.optional(Schema.String),
-      write: Schema.optional(Ship),
     }),
   },
 });

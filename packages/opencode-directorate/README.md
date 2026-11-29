@@ -59,7 +59,7 @@ The plugin registers its four agents and the `directorate-lenses` skill when it 
 
 The Directorate runs in one OpenCode server process at a time. Reviews, ships, and settings live in your user-wide state directory and OpenCode's plugin storage, which every server you start shares, so the first server to load the plugin takes a lease (`server.lease` in the state directory) and writes alone. Every worktree and session that server opens uses the same Directorate.
 
-A second OpenCode server stands by: its Directorate hooks do nothing, and every Directorate tool and command answers with `ServerElsewhere`, naming the process that holds the lease. Use the Directorate in that server, or stop it; the standby server checks again every 15 seconds and takes over once the holder exits. A holder that crashed is replaced at once if its process is gone on this machine, otherwise after 90 seconds without a heartbeat. A custom `DIRECTORATE_STATE_DIR` does not get around this: the server also takes the default state directory's lease.
+A second OpenCode server stands by: its Directorate hooks do nothing, every Directorate tool and command answers with `ServerElsewhere`, naming the process that holds the lease, and `/directorate-configure` there refuses to read or save the settings, naming the same process. Use the Directorate in that server, or stop it; the standby server checks again every 15 seconds and takes over once the holder exits. A holder that crashed is replaced at once if its process is gone on this machine, otherwise after 90 seconds without a heartbeat. A custom `DIRECTORATE_STATE_DIR` does not get around this: the server also takes the default state directory's lease. A server that loses its lease stops its Directorate writers and hands nothing over: the server that takes the lease starts from the stored reviews and ships, and settles what it missed from OpenCode's own records.
 
 **Upgrading from 0.1.x.** Earlier versions do not honor the lease. Stop every OpenCode server running an older Directorate before you start one with this version, and do not run the two side by side.
 
@@ -162,7 +162,7 @@ stateDiagram-v2
 
     state Reviewing {
         direction LR
-        Normal --> Drain: last 20% of the budget<br/>(at least 6 min)
+        Normal --> Drain: last 20% of the budget<br/>(6 min if longer, at most half)
         Drain --> Locked: deadline
     }
 
@@ -269,7 +269,7 @@ flowchart LR
     class R verify
 ```
 
-- **Seats are assigned by the plugin.** The Liaison launches one `directorate_seat` per seat with no `model`. The Directorate's `execute.before` hook gives each launch the next open seat's model and adds the seat to its title, so the Liaison never copies model IDs.
+- **Seats are assigned by the plugin.** The Liaison launches one `directorate_seat` per seat with no `model`. The Directorate's `execute.before` hook gives each launch the next open seat's model and adds the seat to its title, so the Liaison never copies model IDs. (The hook waits for its review at most 10 seconds: a launch the review, busy with a long refresh or filing, could not take up in time goes as the Liaison sent it, with no seat model, and is still recorded and linked to its child.)
 - **Memetic isolation (independent reads).** Coverage is tracked per reader session, so every Seat reads every region. Seats cannot list the dossier, so they don't anchor on each other's entries.
 - **One verification path.** Seat entries go through Compliance like everything else. When several Seats raise the same root cause, one entry is confirmed and the rest become duplicates. The Directive credits every Seat that raised it (`seats 2/5`). Agreement is never treated as evidence.
 - **The Directive** adds a `Directorate Seats` line, a `seats k/N` tag on each finding, and a **Directorate Seats** table. For each model, the table shows whether its review completed, how many entries it raised, how many were confirmed, and which confirmed findings no other seat raised. A Seat that failed or never ran is listed under Outside Containment (Not Reviewed) and makes the Directive partial.
@@ -385,9 +385,9 @@ Who may decide an entry:
 
 ## How the code is laid out
 
-The plugin is one Effect program organized as vertical slices: each directory under `src/` owns one part of a review, with its schemas, services, tools, hooks, and prompt text kept together. Services are Effect `Context.Service`s with a `Layer`, built once when the plugin starts. `src/index.ts` builds those layers, runs each slice's registration in order, and connects the slices to each other. Four long-lived `@xstate/effect` actors do the work that waits, retries, or must not happen twice: a Station per activation (the server lease, the boot scan, and the session-event stream), a Review per open seal (the only writer of its seal and ledger, with the budget clock, the deadline filing, and recovery), a Binding per session while it takes a review on, and a Ship per ship session.
+The plugin is one Effect program organized as vertical slices: each directory under `src/` owns one part of a review, with its schemas, services, tools, hooks, and prompt text kept together. Services are Effect `Context.Service`s with a `Layer`, built once when the plugin starts. `src/index.ts` builds those layers, runs each slice's registration in order, and connects the slices to each other. Long-lived `@xstate/effect` machines run every lifecycle with phases to come back to (claiming, handing over, draining, filing, holding the lease, anything that must not happen twice); what stays plain Effect is a single step or a shared table of plain data (a deadline on one call, the fiber of one posted command, the lease holding's count of users, one bounded replay of the events a review never got), as [ARCHITECTURE.md](ARCHITECTURE.md) lists. Four machines are actors: a Station per activation (the server lease, the boot scan, and the session-event stream), a Review per open seal (the only writer of its seal and ledger, with the budget clock, the deadline filing, and recovery), a Binding per session while it takes a review on, and a Ship per ship session. Four smaller ones serve them: the Mailroom's Pump per aggregate and its activation, the server process's holding of the lease, and an observer that follows a review for `directorate_wait`.
 
-- **Seams.** `platform/` wraps Git, the working tree, the OpenCode host, and the tool adapter, and runs the actors: `Claims` (one live writer per review, ship, and session process-wide), the `Mailroom` that queues each actor's commands, and the `Station`. `records/` keeps review records (`Records`): the seal directory, the single-server lease, retention, and export.
+- **Seams.** `platform/` wraps Git, the working tree, the OpenCode host, and the tool adapter, and runs the actors: `Claims` (one live writer per review, ship, and session process-wide), the `Mailroom`, whose small machines queue each actor's commands and track whether the activation takes them, and the `Station`. `records/` keeps review records (`Records`): the seal directory, the single-server lease, retention, and export.
 - **The review.** `seal/` is what is under review: capture, the read tools, and `Sessions`, the one door every write to a review goes through; each review's live actor serves it.
 - **Features.** Five siblings that never import each other: `agents` (who may do what), `dispatch` (Auditor, Seat, and Compliance runs), `ledger` (the dossier), `report` (protocol gates and the Directive), and `settings` (`directorate.json` and its RPC).
 - **Workflows.** `workflow/review` runs a review from seal to Directive; `workflow/ship` runs the review, fix, and re-check loop on top of it.
@@ -470,10 +470,11 @@ directorate-20261124071813-5eecd7/
 ├── diff.patch         the sealed diff (diff.g1.patch after a refresh)
 ├── snapshot/          changed working-tree files as sealed (snapshot.g1/ after a refresh)
 ├── report.md          written once, when the seal is reported
+├── epilogue.owed      present only between reporting the seal and closing its sessions and sending its notices
 └── commit.json        present only between the steps of saving the ledger and seal together
 ```
 
-Beside the seals, the state directory holds `server.lease` (see [One OpenCode server at a time](#one-opencode-server-at-a-time)), `.bindings/` (a session's pending review change, present only while a replacement or takeover is under way), and `exports/`.
+Beside the seals, the state directory holds `server.lease` (see [One OpenCode server at a time](#one-opencode-server-at-a-time)), `.bindings/` (a session's pending review change, present only while a replacement or takeover is under way, or while a session's `directorate-seal` marker waits to be written again), and `exports/`. `server.lease`, `.bindings/`, and `epilogue.owed` are the plugin's own bookkeeping and are never exported; `.bindings/` and `epilogue.owed` are written readable by your user only.
 
 ## Export a review
 

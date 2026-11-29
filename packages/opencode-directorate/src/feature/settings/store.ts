@@ -1,6 +1,7 @@
 // Directorate settings: defaults for new reviews, from directorate.json. The store reads both files and replaces one
-// scope's file; file.ts says how they merge. One OpenCode server writes settings: saves to one file take turns on an
-// in-process permit, and a save based on an older read of the file is refused rather than written over a newer one.
+// scope's file; file.ts says how they merge. One OpenCode server writes settings: saves to one file take turns on a
+// permit every activation in the process shares, and a save based on an older read of the file is refused rather than
+// written over a newer one.
 import {
   Config,
   Context,
@@ -13,7 +14,7 @@ import {
 } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { Git, keyedLock } from "../../platform/platform.ts";
+import { Git, processLock } from "../../platform/platform.ts";
 import { replacer } from "../../records/records.ts";
 import {
   isGlobalScope,
@@ -64,8 +65,11 @@ const make = Effect.gen(function* make() {
   const path = yield* Path.Path;
   const git = yield* Git;
   const replace = yield* replacer;
-  /** One save at a time per settings file, keyed by its canonical path. */
-  const saving = yield* keyedLock;
+  /**
+   * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two
+   * Locations, or a reload's old and new activations, save one file in turn.
+   */
+  const saving = yield* processLock("settings");
   /**
    * DIRECTORATE_SETTINGS, else directorate.json in OpenCode's global config directory: OPENCODE_CONFIG_DIR, else
    * $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. None without any of them.

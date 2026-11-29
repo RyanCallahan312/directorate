@@ -34,6 +34,7 @@ import {
   changedBetween,
   currentFingerprint,
   depsOf,
+  done,
   inDependencyDir,
   readable,
   repinned,
@@ -295,6 +296,41 @@ export const refreshSeal = Effect.fn("Directorate.refreshSeal")(
   }
 );
 
+/**
+ * directorate_refresh, the door transition its review's `refreshing` state runs: the moved target is re-pinned once and
+ * captured again (`refreshSeal`), and the new seal and ledger are handed back to commit with what to tell the Liaison. A
+ * seal re-contained once already is refused; one that did not drift is left as it is.
+ */
+export const refreshed = Effect.fn("Directorate.refreshed")(function* refreshed<
+  E,
+>(review: { readonly ledger: Effect.Effect<Ledger, E>; readonly seal: Seal }) {
+  const { seal } = review;
+
+  if (seal.refreshes >= 1) {
+    return yield* new ReviewConflict({
+      message:
+        "This seal was already re-contained once. Call directorate_report; it marks the directive stale if the artifact moved again.",
+    });
+  }
+
+  const r = yield* refreshSeal(seal, yield* review.ledger);
+
+  if (r.seal === seal) {
+    return {
+      out: yield* done(seal, "No drift detected since containment."),
+    };
+  }
+
+  return {
+    ledger: r.ledger,
+    out: yield* done(
+      r.seal,
+      `Re-contained. Changed: ${r.files.join(", ") || "none"}. Regions to read: ${r.newRegions.map((x) => x.id).join(" ") || "none"}. Reopened for re-verification: ${r.reopened.join(" ") || "none"}.`
+    ),
+    seal: r.seal,
+  };
+});
+
 /** Only a reported review can be re-checked; an unreported one is resumed. */
 export const recheckable = (prior: Seal) =>
   prior.reportedAt
@@ -500,13 +536,19 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
 
 /**
  * Stamps a review with the ship that owns it, through the door as the ship link: review's write, at the point the ship
- * hands over its id. The ship never writes the seal.
+ * hands over its id. The ship never writes the seal. Idempotent: a seal that names no ship is stamped, one that names
+ * this ship already is left as it is, and one that names another ship is never re-stamped. The ship the seal names
+ * once the review ran it, which the review's door orders after every stamp asked before it: an authoritative answer.
  */
 export const shipStamp = Effect.gen(function* shipStamp() {
   const sessions = yield* Sessions;
 
   return (sealID: SealId, shipID: ShipId) =>
-    sessions.mutate(sealID, ShipLink.make({}), (review) =>
-      Effect.succeed({ out: undefined, seal: shipped(review.seal, shipID) })
+    sessions.mutate(sealID, ShipLink.make({}), ({ seal }) =>
+      Effect.succeed(
+        seal.ship === undefined
+          ? { out: shipID, seal: shipped(seal, shipID) }
+          : { out: seal.ship, seal: undefined }
+      )
     );
 });

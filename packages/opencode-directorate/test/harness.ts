@@ -15,7 +15,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import {
+  setTimeout as delay,
+  setImmediate as turn,
+} from "node:timers/promises";
 
 import { Agent } from "@opencode/plugin/effect";
 import type { Skill } from "@opencode/plugin/effect";
@@ -124,14 +127,36 @@ export const { DirectorateRpc } = await import("../src/rpc.ts");
 export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
 
-// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals.
-afterEach(() =>
-  runPromise(
+/** Settles as each test ends, before its plugins close; a new one waits for the next test. */
+let ending = Promise.withResolvers<true>();
+
+/**
+ * Waits for `held`, a read, write, admission, or event a test holds, or for the test's end, whichever is first: a test
+ * whose assertion failed before it let go leaves nothing held, so closing its plugins never waits out a real cap.
+ */
+export const releasable = <A>(held: Promise<A>) =>
+  Promise.race([held, ending.promise]);
+
+/** `releasable` for an Effect: `held`, or the test's end, whichever is first. */
+export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    held,
+    Effect.promise(() => ending.promise)
+  );
+
+// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What the
+// test still holds goes first, however it ended.
+afterEach(async () => {
+  ending.resolve(true);
+
+  await runPromise(
     Effect.forEach(scopes.splice(0), (scope) => Scope.close(scope, Exit.void), {
       discard: true,
     })
-  )
-);
+  );
+
+  ending = Promise.withResolvers<true>();
+});
 
 // Global settings apply to every repository: no test leaves them for the next.
 afterEach(() => rmSync(home, { force: true, recursive: true }));
@@ -269,7 +294,7 @@ export const eventBus = (now: () => number) => {
             const { entered, release } = gate;
             gate = undefined;
             yield* Deferred.succeed(entered, true);
-            yield* Deferred.await(release);
+            yield* orTestEnd(Deferred.await(release));
           }
 
           return next.event;
@@ -290,6 +315,9 @@ export const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
 /** Host state that outlives a plugin reload: instruction entries per session, and each child session's parent. */
 export const entries = new Map<string, Map<string, string>>();
 export const parents = new Map<string, string>();
+
+/** Sessions whose instruction-entry writes the host refuses, while a test leaves them here. */
+export const failingEntries = new Set<string>();
 
 /** Each session's agent, which the host records when the session is created. */
 export const sessionAgents = new Map<string, string>();
@@ -364,6 +392,67 @@ export const settled = async (
   await delay(1);
 
   return settled(adjust);
+};
+
+/** False once `left` turns of the event loop have passed. */
+const turns = async (left: number): Promise<boolean> => {
+  if (left === 0) {
+    return false;
+  }
+
+  await turn();
+
+  return turns(left - 1);
+};
+
+/** Whether `promise` has settled within `hops` turns of the event loop: no real time is waited for. */
+const settledWithin = (promise: Promise<unknown>, hops = 100) => {
+  const settling = async () => {
+    await Promise.allSettled([promise]);
+
+    return true;
+  };
+
+  return Promise.race([settling(), turns(hops)]);
+};
+
+/**
+ * Moves `adjust`'s virtual clock on by `step` until `promise` settles, at most `steps` times, and returns it. Work that
+ * waits on the clock (a deadline registered as the work reached it) is waited for by its own outcome, never by a real
+ * delay: a step moves the clock only once the event loop has gone quiet without the work settling.
+ */
+export const settleOnClock = async <A>(
+  promise: Promise<A>,
+  adjust: (duration: Duration.Input) => Promise<void>,
+  step: Duration.Input,
+  steps = 3
+): Promise<A> => {
+  if (steps === 0 || (await settledWithin(promise))) {
+    return promise;
+  }
+
+  await adjust(step);
+
+  return settleOnClock(promise, adjust, step, steps - 1);
+};
+
+/**
+ * How many whole seconds `adjust`'s virtual clock moved, one at a time, before `promise` settled (at most `most`, then
+ * the promise is still pending): what a bound the work keeps on the test clock is, to the second.
+ */
+export const secondsToSettle = async (
+  promise: Promise<unknown>,
+  adjust: (duration: Duration.Input) => Promise<void>,
+  most: number,
+  moved = 0
+): Promise<number> => {
+  if (moved === most || (await settledWithin(promise))) {
+    return moved;
+  }
+
+  await adjust("1 second");
+
+  return secondsToSettle(promise, adjust, most, moved + 1);
 };
 
 afterEach(() => {
@@ -566,10 +655,23 @@ export const harness = async (
     | undefined;
 
   const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
-    Effect.promise(() => duringAdmission?.(input) ?? Promise.resolve());
+    Effect.promise(() =>
+      releasable(duringAdmission?.(input) ?? Promise.resolve())
+    );
 
   /** Runs before each read of a session's record, and holds the read until it resolves. */
   let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
+
+  /** Runs before each read of a session's instruction entries, and holds the read until it resolves. */
+  let beforeEntries: ((sessionID: string) => Promise<void>) | undefined;
+
+  /** Runs before each plugin-storage read, and holds the read until it resolves. */
+  let beforeStorageGet: ((key: string) => Promise<void>) | undefined;
+
+  /** Runs before each plugin-storage write, and holds the write until it resolves. */
+  let beforeSet:
+    | ((key: string, value: Schema.Json) => Promise<void>)
+    | undefined;
 
   const enqueue = (item: InboxItem) => {
     const held = inbox.find(({ id }) => id === item.id);
@@ -708,7 +810,7 @@ export const harness = async (
 
           return hold === undefined
             ? Effect.void
-            : Effect.promise(() => hold(sessionID));
+            : Effect.promise(() => releasable(hold(sessionID)));
         }).pipe(
           Effect.andThen(
             Effect.suspend(() =>
@@ -748,11 +850,21 @@ export const harness = async (
       instructions: {
         entry: {
           list: ({ sessionID }: { sessionID: string }) =>
-            Effect.sync(() =>
-              [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
-                key,
-                value,
-              }))
+            Effect.suspend(() => {
+              const hold = beforeEntries;
+
+              return hold === undefined
+                ? Effect.void
+                : Effect.promise(() => releasable(hold(sessionID)));
+            }).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
+                    key,
+                    value,
+                  }))
+                )
+              )
             ),
           put: ({
             sessionID,
@@ -763,11 +875,19 @@ export const harness = async (
             sessionID: string;
             value: string;
           }) =>
-            Effect.sync(() => {
-              const map = entries.get(sessionID) ?? new Map<string, string>();
-              entries.set(sessionID, map);
-              map.set(key, value);
-            }),
+            failingEntries.has(sessionID)
+              ? Effect.fail(
+                  new Denied({
+                    message: `the host refused ${key} for ${sessionID}`,
+                  })
+                )
+              : Effect.sync(() => {
+                  const map =
+                    entries.get(sessionID) ?? new Map<string, string>();
+
+                  entries.set(sessionID, map);
+                  map.set(key, value);
+                }),
           remove: ({ sessionID, key }: { key: string; sessionID: string }) =>
             Effect.sync(() => {
               entries.get(sessionID)?.delete(key);
@@ -883,11 +1003,21 @@ export const harness = async (
     },
     storage: {
       get: (key: string) =>
-        Effect.sync(() => {
-          storageReads.push(key);
+        Effect.suspend(() => {
+          const hold = beforeStorageGet;
 
-          return structuredClone(storage.get(key));
-        }),
+          return hold === undefined
+            ? Effect.void
+            : Effect.promise(() => releasable(hold(key)));
+        }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              storageReads.push(key);
+
+              return structuredClone(storage.get(key));
+            })
+          )
+        ),
       remove: (key: string) =>
         Effect.sync(() => {
           storage.delete(key);
@@ -899,9 +1029,19 @@ export const harness = async (
           ),
         })),
       set: (key: string, value: Schema.Json) =>
-        Effect.sync(() => {
-          storage.set(key, structuredClone(value));
-        }),
+        Effect.suspend(() => {
+          const hold = beforeSet;
+
+          return hold === undefined
+            ? Effect.void
+            : Effect.promise(() => releasable(hold(key, value)));
+        }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              storage.set(key, structuredClone(value));
+            })
+          )
+        ),
     },
     tool: {
       hook: (
@@ -1257,9 +1397,21 @@ export const harness = async (
     S,
     agents,
     asserted,
+    /** Holds each read of a session's instruction entries until `fn` resolves; none restores immediate reads. */
+    beforeEntries: (fn?: (sessionID: string) => Promise<void>) => {
+      beforeEntries = fn;
+    },
     /** Holds each read of a session's record until `fn` resolves; none restores immediate reads. */
     beforeGet: (fn?: (sessionID: string) => Promise<void>) => {
       beforeGet = fn;
+    },
+    /** Holds each plugin-storage write until `fn` resolves; none restores immediate writes. */
+    beforeSet: (fn?: (key: string, value: Schema.Json) => Promise<void>) => {
+      beforeSet = fn;
+    },
+    /** Holds each plugin-storage read until `fn` resolves; none restores immediate reads. */
+    beforeStorageGet: (fn?: (key: string) => Promise<void>) => {
+      beforeStorageGet = fn;
     },
     /** What this activation was built from, so `reload` can build its successor the same way. */
     built: { commandsLayer, deny, dir, existing, ids: tag, run },

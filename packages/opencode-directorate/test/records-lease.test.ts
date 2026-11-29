@@ -10,22 +10,26 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
+  Clock,
   ConfigProvider,
   Effect,
   Exit,
   Fiber,
   Layer,
   Option,
+  Predicate,
   Schema,
   Scope,
 } from "effect";
@@ -43,10 +47,17 @@ import {
   ServerLease,
   STALE_MS,
 } from "../src/records/lease.ts";
+import type * as LeaseCopy from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
+
+type LeaseModule = typeof LeaseCopy;
+
+/** A fresh evaluation of lease.ts, as a reload's copy of the module loads it. */
+const loadCopy = (copy: string): Promise<LeaseModule> =>
+  import(`../src/records/lease.ts?copy=${copy}`);
 
 const { join } = nodePath;
 
@@ -238,6 +249,30 @@ test("another server process is refused while the holder lives, and takes over o
   }
 });
 
+/**
+ * Moves the test clock one heartbeat on, and waits for the heartbeat it wakes to land: the lease in `state` refreshed to
+ * the clock's new time. A real-time wait for that signal (the refresh is file I/O), bounded at 5 s; never a fixed sleep.
+ */
+const nextBeat = (state: string) =>
+  Effect.gen(function* beat() {
+    yield* TestClock.adjust(HEARTBEAT_MS);
+
+    const now = yield* Clock.currentTimeMillis;
+    const file = join(state, LEASE_FILE);
+
+    const landed = () => existsSync(file) && statSync(file).mtimeMs === now;
+
+    for (let polls = 0; polls < 1000 && !landed(); polls += 1) {
+      yield* Effect.promise(() => delay(5));
+    }
+
+    assert.equal(
+      existsSync(file) ? statSync(file).mtimeMs : undefined,
+      now,
+      `the heartbeat at ${now} ms refreshed the lease`
+    );
+  });
+
 test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
   const { cleanup, state } = fresh();
 
@@ -250,7 +285,10 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
 
         assert.ok(isGranted(a.outcome));
 
-        yield* TestClock.adjust(STALE_MS * 3);
+        // Three stale periods, a heartbeat at a time: each one lands, so the lease never ages.
+        for (let beat = 0; beat < (STALE_MS * 3) / HEARTBEAT_MS; beat += 1) {
+          yield* nextBeat(state);
+        }
 
         const refused = yield* acquireIn(secondary);
 
@@ -498,3 +536,158 @@ test(
     }
   }
 );
+
+test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+  const { cleanup, state } = fresh();
+  // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
+  const copy = await loadCopy("hand-off");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* handOff() {
+        alive.add(1001);
+
+        const placing = yield* server(state, 1001);
+
+        const joining = yield* Effect.service(copy.ServerLease).pipe(
+          Effect.provide(
+            copy.ServerLease.layer.pipe(
+              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
+              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+                )
+              )
+            )
+          )
+        );
+
+        const a = yield* acquireIn(placing);
+        const b = yield* acquireIn(joining);
+
+        assert.ok(isGranted(a.outcome));
+        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(
+          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          a.outcome.token,
+          "the other copy joined the same holding"
+        );
+
+        // The activation of the copy that placed it closes: the holding is not its.
+        yield* a.release;
+        assert.equal(holderPid(state), 1001, "never vacated");
+
+        const file = join(state, LEASE_FILE);
+
+        yield* nextBeat(state);
+        yield* nextBeat(state);
+
+        assert.equal(
+          statSync(file).mtimeMs,
+          2 * HEARTBEAT_MS,
+          "the heartbeat goes on"
+        );
+
+        yield* b.release;
+        assert.equal(existsSync(file), false, "the last release vacates it");
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+/** The holding this process keeps of `state`'s lease for `pid`, as every module copy finds it in the registry. */
+const registered = (state: string, pid: number) => {
+  const registry: unknown = Object.getOwnPropertyDescriptor(
+    globalThis,
+    Symbol.for("@rc312/opencode-directorate/lease@1")
+  )?.value;
+
+  const key = `${pid}:${nodePath.resolve(state)}`;
+
+  const holding: unknown =
+    Predicate.isObject(registry) && Predicate.hasProperty(registry, key)
+      ? registry[key]
+      : undefined;
+
+  const retain = Predicate.hasProperty(holding, "retain")
+    ? holding.retain
+    : undefined;
+
+  return Predicate.isFunction(retain)
+    ? Option.some(() => retain() === true)
+    : Option.none<() => boolean>();
+};
+
+test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+  const { cleanup, state } = fresh();
+  // A reload's copy of this module, which joins the holding the first copy placed.
+  const copy = await loadCopy("let-go");
+
+  try {
+    await runPromise(
+      Effect.gen(function* letGo() {
+        alive.add(1001);
+
+        const placing = yield* server(state, 1001);
+
+        const joining = yield* Effect.service(copy.ServerLease).pipe(
+          Effect.provide(
+            copy.ServerLease.layer.pipe(
+              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
+              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+                )
+              )
+            )
+          )
+        );
+
+        const a = yield* acquireIn(placing);
+
+        assert.ok(isGranted(a.outcome));
+
+        // The other copy finds the holding in the registry, as its `take` does first...
+        const retain = Option.getOrThrow(registered(state, 1001));
+
+        // ...then the last user lets it go, before the other copy's `retain`, its next step, runs.
+        const releasing = yield* Effect.forkChild(a.release, {
+          startImmediately: true,
+        });
+
+        assert.equal(
+          retain(),
+          false,
+          "a holding its last user let go is not retained: its lease is being vacated"
+        );
+
+        yield* Fiber.join(releasing);
+        assert.equal(
+          existsSync(join(state, LEASE_FILE)),
+          false,
+          "the last release vacated it"
+        );
+
+        // The other copy takes the lease afresh: a holding of its own, under a new token.
+        const b = yield* acquireIn(joining);
+
+        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.notEqual(
+          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          a.outcome.token,
+          "a fresh holding, not the one let go"
+        );
+        assert.equal(holderPid(state), 1001);
+
+        yield* b.release;
+        assert.equal(existsSync(join(state, LEASE_FILE)), false);
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});

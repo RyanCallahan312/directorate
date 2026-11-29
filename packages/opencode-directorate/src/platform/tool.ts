@@ -17,6 +17,7 @@ import {
 import { Actor, Agent, agentNamed } from "../feature/agents/agent.ts";
 import { recover } from "./error.ts";
 import { Host } from "./host.ts";
+import { asHook } from "./mailroom.ts";
 
 /** A tool, hook, or locked-section body: a generator over Effects that may use the services R. */
 type Body<Args extends unknown[], A, R> = (
@@ -168,20 +169,25 @@ export const adapter = <R>() =>
       }),
       /**
        * Hooks run in host fibers: give them the plugin's services, and log (never raise) their failures. A hook is inert
-       * while the activation does not serve.
+       * while the activation does not serve. Whether it serves, and everything the body waits on, share the hook's one
+       * deadline (`asHook`): each wait on a hook path is `beforeHookDeadline`, and the body decides its safe outcome when
+       * one is cut short.
        */
       hook: <A>(name: string, body: Body<[event: A], void, R | Host>) => {
         const run = Effect.fn(`Directorate.${name}`)(body);
 
         return (event: A) =>
-          gate.serving().pipe(
-            Effect.flatMap((serving) =>
-              serving
-                ? run(event).pipe(Effect.provideContext(services))
-                : Effect.void
-            ),
-            recover(name)
-          );
+          asHook(
+            gate
+              .serving()
+              .pipe(
+                Effect.flatMap((serving) =>
+                  serving
+                    ? run(event).pipe(Effect.provideContext(services))
+                    : Effect.void
+                )
+              )
+          ).pipe(recover(name));
       },
       /**
        * Runs `register` once: declares every tool it defines in the ToolCatalog now, and returns the host's tool

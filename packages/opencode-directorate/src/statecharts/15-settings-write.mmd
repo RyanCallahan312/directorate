@@ -1,12 +1,13 @@
 stateDiagram-v2
     %% Title: Scoped settings replacement and reset
-    %% See: Compare-and-swap checks normalized content of the chosen scope file, not a revision counter and not a joint snapshot of both scopes. One OpenCode server writes settings, so saves to one file take turns on an in-process permit; there is no lock directory.
-    %% Owns: The caller optionally supplies the previous settings snapshot. SettingsStore owns resolved paths and one permit per canonical path (`keyedLock`), so two spellings of one file share it; the other scope is read separately.
+    %% See: Compare-and-swap checks normalized content of the chosen scope file, not a revision counter and not a joint snapshot of both scopes. One OpenCode server writes settings: its Gate refuses the settings RPC on a server on standby, and saves to one file take turns on a permit every activation in the process shares; there is no lock directory.
+    %% Owns: The caller optionally supplies the previous settings snapshot. SettingsStore owns resolved paths and one permit per canonical path (`processLock`, on `globalThis`), so two spellings of one file, and two activations saving it, share it; the other scope is read separately. The activation's Gate decides whether the RPC runs at all.
     %% Rule: A conditional write must not overwrite changed content in the selected scope.
     %% Question: Is resetting an already-absent file intentionally treated as success even when the caller previously observed a nonempty file?
-    %% Source: feature/settings/store.ts#L62-L248 feature/settings/file.ts#L89-L146 feature/settings/configure.ts#L244-L290
-    %% Tests: settings-store.test.ts#L110-L274
+    %% Source: feature/settings/store.ts#L63-L251@"const make = Effect.gen" feature/settings/file.ts#L93-L129@"export const normalizeSettings" feature/settings/configure.ts#L255-L314@"export const configureRpc" platform/keyed-lock.ts#L44-L130@"const PERMITS"
+    %% Tests: settings-store.test.ts#L112-L345@"removing a settings file that is not there" settings-standby.test.ts#L107-L199@"a standby server's settings RPC"
     state "Holding the path's permit" as Permit
+    [*] --> Refused: RPC on a server on standby, or an activation closing / ServerElsewhere, naming the lease holder
     [*] --> Snapshot: read both scopes
     [*] --> Prepare: direct replacement or reset
     Snapshot --> Prepare: submit draft with selected scope's previous content

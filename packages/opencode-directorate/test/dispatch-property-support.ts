@@ -6,6 +6,7 @@
 // state directory and builds a new instance over them, as OpenCode does.
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Cause,
   ConfigProvider,
   DateTime,
   Deferred,
@@ -29,11 +30,12 @@ import {
   subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
 import { platformLayer } from "../src/index.ts";
+import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import type { Sessions } from "../src/seal/seal.ts";
+import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -375,14 +377,26 @@ export type FakeHost = Effect.Success<typeof makeHost>;
 
 /**
  * Dispatch's hooks, and an ordered consumer of the host's session events in the scope, as the Station's tap applies them
- * without the ship loop: each event is applied before the next is read.
+ * without the ship loop: each event is applied before the next is read, and a share that fails is logged as the tap logs
+ * it (the suites settle runs themselves, so it marks nothing to reconcile).
  */
 export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
   const host = yield* Host;
 
   yield* registerDispatch();
   yield* subscribeSessionEvents(host).pipe(
-    Stream.runForEach(applySessionEvent),
+    Stream.runForEach((event) =>
+      applySessionEvent(event).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning(
+              `[directorate] the review's share of a ${event.type} event failed`,
+              cause
+            )
+        )
+      )
+    ),
     Effect.forkScoped
   );
 });
@@ -393,6 +407,14 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   stateDir: string
 ) {
   const scope = yield* Scope.make();
+  const outer = yield* Effect.serviceOption(Scope.Scope);
+
+  // Closed with the caller's scope, if it has one, so no test leaves an instance (its claims, its activation) running
+  // into the next; `close` ends it earlier, as a reload does.
+  if (Option.isSome(outer)) {
+    yield* Scope.addFinalizer(outer.value, Scope.close(scope, Exit.void));
+  }
+
   yield* fake.rebus;
 
   const services = yield* Layer.buildWithScope(
@@ -411,6 +433,19 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
+    /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
+    adopt: (seal: SealId) =>
+      ReviewBureau.use((bureau) => bureau.adopt(seal)).pipe(
+        Effect.provide(services)
+      ),
+    /**
+     * Arms this instance as the plugin does at registration: from now on its reviews do unattended work on their own
+     * (the property suites leave it unarmed, and sweep explicitly).
+     */
+    arm: now.pipe(
+      Effect.flatMap((at) => ReviewBureau.use((bureau) => bureau.arm(at))),
+      Effect.provide(services)
+    ),
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */
     close: Scope.close(scope, Exit.void),
     /** The saved seal, as storage holds it now. */
@@ -422,14 +457,11 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     provide: <A, E>(effect: Effect.Effect<A, E, Records | Sessions | Host>) =>
       effect.pipe(Effect.provide(services)),
     /** Records the review on the Liaison's session, as sealing does. */
-    record: (
-      session: Parameters<Sessions["Service"]["record"]>[0],
-      seal: SealId
-    ) =>
+    record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const sessions = yield* Sessions;
+        const bureau = yield* ReviewBureau;
         const store = yield* Records;
-        yield* sessions.record(session, yield* store.load(seal));
+        yield* bureau.markers.put(session, yield* store.load(seal));
       }).pipe(Effect.provide(services)),
     /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>

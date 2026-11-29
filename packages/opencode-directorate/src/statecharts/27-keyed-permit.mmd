@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Keyed permit and map eviction
-    %% See: A key stays in the map as long as any caller is registered, including the window between permit release, waking the next waiter, and final deregistration. The permit excludes callers in one activation only; Claims excludes writers across activations.
-    %% Owns: Directorate tracks the registered-user count per key. Effect owns the semaphore permit, wait queue, and interruption cleanup. Callers: the Mailroom's hydration per claim key, the session markers, each ship's writes, and settings saves per canonical path.
-    %% Rule: Allow at most one active body per key per lock instance, and evict the map entry only when the last caller deregisters.
-    %% Question: Does any caller still need exclusion across activations that Claims or the review's one live writer does not already give it?
-    %% Source: platform/keyed-lock.ts#L1-L38 platform/mailroom.ts#L395-L401 seal/sessions.ts#L76-L207 workflow/ship/logic.ts#L329-L334 feature/settings/store.ts#L215-L230
-    %% Tests: keyed-lock.test.ts#L13-L100 settings-store.test.ts#L127-L212
+    %% See: A key stays in the map as long as any caller is registered, including the window between permit release, waking the next waiter, and final deregistration. A `keyedLock` excludes callers in one activation only; a `processLock` excludes callers of one family across every activation and module copy in the process; Claims excludes writers across activations.
+    %% Owns: Directorate tracks the registered-user count per key. For a `keyedLock`, Effect owns the semaphore permit, wait queue, and interruption cleanup; a `processLock` keeps each key's tail Promise and user count on `globalThis` (strings, native Promises, and resolve thunks only), and a caller that leaves, even while waiting, settles its own tail so the next waits for the one ahead. Callers: the Mailroom's hydration per claim key (`keyedLock`; a session's marker has one writer, its Binding, and takes no permit); each ship's storage steps and settings saves per canonical path (`processLock`). A ship's storage step holds its key on the activation's own fiber (Mailroom `detach`) until OpenCode answers, so a step whose caller stopped waiting (its 10 s deadline, or a reload) still lands before the session's next one; the caller's wait, never the step, is what ends, and the ship's actor scope joins the step before its claim goes.
+    %% Rule: Allow at most one active body per key per `keyedLock` instance, or per family process-wide for a `processLock`, and evict the map entry only when the last caller deregisters.
+    %% Question: Does any remaining `keyedLock` caller need exclusion across activations that Claims or the review's one live writer does not already give it?
+    %% Source: platform/keyed-lock.ts#L13-L130@"export const keyedLock" platform/mailroom.ts#L1821-L1848@"const pumpFor = (key" workflow/ship/logic.ts#L453-L453@"const locks = yield* processLock" workflow/ship/logic.ts#L553-L587@"const guarded = <A, E>" feature/settings/store.ts#L72-L72@"const saving = yield* processLock"
+    %% Tests: keyed-lock.test.ts#L23-L313@"starts from many sessions, finished, failed" settings-store.test.ts#L129-L213@"two spellings of one settings file share one save permit" settings-store.test.ts#L287-L345@"two activations saving one settings file"
     state Key {
         state Registry {
             [*] --> Missing

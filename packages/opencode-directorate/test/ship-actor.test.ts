@@ -1,13 +1,15 @@
 // The live Ship actor over the fake OpenCode host: a render the host requests from inside an admission is answered by
 // the actor's parallel `context` region while `progress` is still submitting; a reload in the middle of an automatic
 // submission leaves both its intent and its outcome on disk and never resends the input; a ship is handed between two
-// activations through Claims, one writer at a time; and the actor's own watch reconciles a missed terminal callback on
-// the test clock. Every test runs on the harness's temporary state root and host storage. The Mailroom logs each dead
-// letter as a warning, which `verifyLogs` (registered by the harness) fails the test on: none of these has one.
+// activations through Claims, one writer at a time; the actor's own watch, and its restore, reconcile what the host
+// recorded unheard; the two regions never write over each other or bring a deleted ship back; a gap in the event
+// stream is never lost to a busy ship; and a cancelled command or a reload stops at the right point. Every test runs on
+// the harness's temporary state root and host storage, and none leaves a dead letter: each test checks the process's
+// Mailroom count, besides the warning the Mailroom logs for each one.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
@@ -16,6 +18,8 @@ import { TestClock } from "effect/testing";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { inspection } from "../src/platform/mailroom.ts";
+import { noProvenance } from "../src/workflow/ship/evidence.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import {
   harness,
@@ -27,12 +31,28 @@ import {
   sealOf,
   settled,
   storage,
+  storageReads,
   twoLocations,
 } from "./harness.ts";
 import type { Harness, SyntheticPrompt, SubmittedPrompt } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
 
 const LIAISON = "directorate_liaison";
+
+/** The process's dead letters before each test: every activation's Mailroom adds to one count. */
+let lettersBefore = 0;
+
+beforeEach(() => {
+  lettersBefore = inspection().deadLetters;
+});
+
+afterEach(() => {
+  assert.equal(
+    inspection().deadLetters - lettersBefore,
+    0,
+    "the Ship actors reported dead letters"
+  );
+});
 
 const FIXED_SOURCE = "export const a = 3\n";
 
@@ -225,8 +245,10 @@ test(
   { timeout: 20_000 },
   () =>
     onTestClock(async ({ adjust, load }) => {
-      // The capped admission fails the terminal event's job, which the event consumer logs.
-      expectWarnings(/could not settle ship session execution/u);
+      // The capped admission fails the terminal event's job with a typed timeout, never a defect; the job logs it.
+      expectWarnings(
+        /could not settle ship session execution: AdmissionTimedOut: OpenCode did not answer the admission within 20 seconds/u
+      );
 
       const dir = repo();
       const h = await load(dir, "ship-actor-reload");
@@ -312,16 +334,17 @@ test("a ship is handed between two activations on demand, one writer at a time",
 
   const original = present(await holderOf(lead));
 
-  // The other activation asks about this ship: the first hands it over, and the second reads it from storage.
+  // The other activation sends this ship a command (status only reads, so it is a resume the ship refuses): the first
+  // hands it over, and the second reads it from storage.
   await assert.rejects(
     runPromise(
       present(second.commands.get("directorate-ship")).execute({
         delivery: "queue",
-        prompt: { text: "status" },
+        prompt: { text: "resume" },
         sessionID: SessionIdSchema.make(lead),
       })
     ),
-    /Directorate ship active/u
+    /already active/u
   );
 
   const taken = present(await holderOf(lead));
@@ -487,3 +510,325 @@ test("a resume whose caller cancelled before its intent stops at the latch: noth
   assert.equal(h.prompts.length, prompts + 1);
   assert.equal(shipOf(lead).status, "waiting");
 });
+
+test("a render whose write is held while the session is deleted never brings the deleted ship back", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  const key = `ship:${lead}`;
+  await reportedShip(h);
+
+  // The continuation is sent and its marker promoted; the model request that renders it has not been assembled yet.
+  await h.finish();
+  const marker = present(h.synthetics[0]).id;
+  projectInput(present(inbox.find(({ id }) => id === marker)));
+  assert.equal(shipOf(lead).plan?.rendered, false);
+
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // Hold the render's write of the plan's render, after it re-read the stored ship.
+  h.beforeSet(async (written, value) => {
+    if (
+      written === key &&
+      Schema.decodeUnknownSync(ShipState)(value).plan?.rendered
+    ) {
+      h.beforeSet();
+      await runPromise(
+        Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release))
+        )
+      );
+    }
+  });
+
+  const rendering = h.modelContext(lead);
+  await runPromise(Deferred.await(entered));
+
+  // The host deletes the session while the render's write is in flight.
+  const deleting = h.deleteSession("lead");
+  await delay(20);
+  await runPromise(Deferred.succeed(release, true));
+  await Promise.all([rendering, deleting]);
+
+  assert.equal(storage.has(key), false, "the deleted ship stays deleted");
+});
+
+test(
+  "a gap in the host's event stream while a watch job is in flight is reconciled once, as soon as that job ends",
+  { timeout: 20_000 },
+  () =>
+    onTestClock(async ({ adjust, load, settle }) => {
+      expectWarnings(/event stream/u);
+
+      const dir = repo();
+      const h = await load(dir, "ship-actor-gap");
+      const lead = h.S("lead");
+      await reportedShip(h);
+      await h.finish();
+      assert.match((await h.deliver()) ?? "", /Fix all confirmed findings/u);
+      await settle();
+
+      const entered = Deferred.makeUnsafe<true>();
+      const release = Deferred.makeUnsafe<true>();
+
+      // The watch's reconciliation reads the session's record: hold it there.
+      h.beforeGet(async (sessionID) => {
+        if (sessionID === lead) {
+          h.beforeGet();
+          await runPromise(
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release))
+            )
+          );
+        }
+      });
+
+      await adjust(30_000);
+      await runPromise(Deferred.await(entered));
+
+      // The host drops the event stream; the tap subscribes again after its backoff, and marks the gap meanwhile.
+      h.bus.drop();
+      await adjust(5000);
+      await delay(50);
+
+      // Each job of the ship reads its stored record once, first.
+      const before = storageReads.filter(
+        (key) => key === `ship:${lead}`
+      ).length;
+
+      await runPromise(Deferred.succeed(release, true));
+      await settle();
+
+      assert.equal(
+        storageReads.filter((key) => key === `ship:${lead}`).length - before,
+        1,
+        "exactly one reconciliation followed the watch job, for the gap"
+      );
+      assert.equal(h.synthetics.length, 1, "nothing was resent");
+    })
+);
+
+test(
+  "a running ship a prior boot drove reconciles from the host's record as soon as it is restored, without waiting for its watch",
+  { timeout: 20_000 },
+  () =>
+    onTestClock(async ({ adjust, load }) => {
+      const dir = repo();
+      const h = await load(dir, "ship-actor-restore");
+      const lead = h.S("lead");
+      await reportedShip(h);
+      await h.finish();
+      assert.match((await h.deliver()) ?? "", /Fix all confirmed findings/u);
+
+      // The fix lands and its turn succeeds while no instance listens.
+      writeFileSync(path.join(dir, "src/a.ts"), FIXED_SOURCE);
+      await runPromise(Scope.close(h.scope, Exit.void));
+      await adjust(1000);
+      h.projectOutcome("succeeded");
+
+      // Booting adopts the ship, and its restore reconciles at once: the host's record moves it on, once.
+      const reloaded = await load(dir, "ship-actor-restore");
+      await eventually(
+        () => reloaded.synthetics.length === 1,
+        "the restored ship advanced"
+      );
+
+      const recheck = shipOf(lead);
+
+      assert.equal(recheck.rounds, 2);
+      assert.ok(recheck.step && StepSchema.isAnyOf(["Recheck"])(recheck.step));
+      assert.equal(h.synthetics.length + reloaded.synthetics.length, 2);
+    })
+);
+
+test("a render that stops the ship is not lost to a write the ship's job made from what it read before", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  const key = `ship:${lead}`;
+  await reportedShip(h);
+  await h.finish();
+
+  const marker = present(inbox.find(({ id }) => id === h.synthetics[0]?.id));
+  const entered = Deferred.makeUnsafe<true>();
+  const release = Deferred.makeUnsafe<true>();
+
+  // The marker's delivery: the ship's job records it, and that write is held.
+  h.beforeSet(async (written, value) => {
+    if (
+      written === key &&
+      Schema.decodeUnknownSync(ShipState)(value).inbox?.deliveredAt !==
+        undefined
+    ) {
+      h.beforeSet();
+      await runPromise(
+        Deferred.succeed(entered, true).pipe(
+          Effect.andThen(Deferred.await(release))
+        )
+      );
+    }
+  });
+
+  const delivering = h.promote(marker);
+  await runPromise(Deferred.await(entered));
+
+  // Meanwhile the host assembles a request that lists the marker without the input it follows: no provenance.
+  const rendering = present(h.hooks["session.context"])({
+    agent: "build",
+    messages: [
+      {
+        content: [{ text: "marker", type: "text" }],
+        id: marker.id,
+        role: "user",
+      },
+    ],
+    sessionID: lead,
+    system: [],
+    tools: {},
+  });
+
+  await delay(20);
+  await runPromise(Deferred.succeed(release, true));
+  await Promise.all([delivering, rendering]);
+  await eventually(() => shipOf(lead).status === "paused", "the ship stopped");
+
+  assert.equal(shipOf(lead).reason, noProvenance);
+  assert.equal(h.synthetics.length, 1, "nothing more was sent");
+});
+
+test("after a handover, the activation that gave the ship up renders through a fresh actor, never the one it stopped", async () => {
+  const { first, second } = await twoLocations(repo(), repo());
+  const lead = first.S("lead");
+  await reportedShip(first);
+  await first.finish();
+
+  const marker = present(
+    inbox.find(({ id }) => id === first.synthetics[0]?.id)
+  );
+
+  projectInput(marker);
+
+  const original = present(await holderOf(lead));
+
+  // The other activation sends the ship a command it refuses: the first stops its actor and hands the claim over.
+  await assert.rejects(
+    runPromise(
+      present(second.commands.get("directorate-ship")).execute({
+        delivery: "queue",
+        prompt: { text: "resume" },
+        sessionID: SessionIdSchema.make(lead),
+      })
+    ),
+    /queued ship input/u
+  );
+  assert.notEqual(present(await holderOf(lead)).epoch, original.epoch);
+
+  // A model request in the ship's own activation renders the plan: it reached a live actor there, not the stopped one.
+  const messages = await first.modelContext(lead);
+
+  assert.match(
+    textIn(messages, marker.id) ?? "",
+    /Fix all confirmed findings/u
+  );
+  assert.equal(present(await holderOf(lead)).epoch, original.epoch);
+  assert.equal(shipOf(lead).plan?.rendered, true);
+});
+
+test("a pause or stop whose caller cancelled stops at the latch: nothing is written or removed", async () => {
+  const h = await harness(repo());
+  const lead = h.S("lead");
+  await h.createSession("lead", "build");
+  await h.ship("");
+  await h.deliver();
+  assert.equal(shipOf(lead).status, "active");
+
+  /** Runs `command`, its caller going away while the job holds its read of the session. */
+  const cancelledMidway = async (command: string) => {
+    const entered = Deferred.makeUnsafe<true>();
+    const release = Deferred.makeUnsafe<true>();
+
+    // The command's job reads the session once it is admitted: hold that read while its caller goes away.
+    h.beforeGet(async (sessionID) => {
+      if (sessionID === lead) {
+        h.beforeGet();
+        await runPromise(
+          Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Deferred.await(release))
+          )
+        );
+      }
+    });
+
+    await runPromise(
+      Effect.gen(function* cancelled() {
+        const running = yield* Effect.forkChild(h.shipCommand(command));
+        yield* Deferred.await(entered);
+
+        // The interrupted caller sends the cancel at once, then waits for the job to end.
+        const stopping = yield* Effect.forkChild(Fiber.interrupt(running));
+        yield* Effect.promise(() => delay(20));
+        yield* Deferred.succeed(release, true);
+        yield* Fiber.join(stopping);
+      })
+    );
+  };
+
+  await cancelledMidway("pause");
+  assert.equal(shipOf(lead).status, "active", "pause: nothing written");
+  await cancelledMidway("stop");
+  assert.equal(shipOf(lead).status, "active", "stop: nothing removed");
+
+  await h.ship("pause");
+  assert.equal(shipOf(lead).status, "paused");
+});
+
+test(
+  "a reload while a manual prompt waits on a wedged host interrupts the send at once, storing an input that may be queued",
+  { timeout: 20_000 },
+  () =>
+    onTestClock(async ({ load }) => {
+      const dir = repo();
+      const h = await load(dir, "ship-actor-manual-reload");
+      const lead = h.S("lead");
+      await h.createSession("lead", "build");
+      await h.ship("");
+      await h.deliver();
+      await h.ship("pause");
+      const prompts = h.prompts.length;
+
+      const entered = Deferred.makeUnsafe<true>();
+
+      // A wedged host: it queued the prompt, then never answers the admission.
+      h.duringAdmission(async () => {
+        await runPromise(
+          Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never))
+        );
+      });
+
+      const resuming = h.ship("resume").then(
+        () => "answered",
+        () => "failed"
+      );
+
+      await runPromise(Deferred.await(entered));
+      const input = present(h.prompts[prompts]).id;
+
+      // Closing the activation does not wait for the host: no time passes on the test clock.
+      const closing = runPromise(Scope.close(h.scope, Exit.void));
+
+      assert.equal(
+        await Promise.race([
+          closing.then(() => "closed"),
+          delay(2000, "waiting"),
+        ]),
+        "closed"
+      );
+      assert.equal(await resuming, "failed");
+
+      const outcome = shipOf(lead);
+
+      assert.equal(outcome.status, "paused");
+      assert.equal(outcome.admitting, undefined);
+      assert.equal(outcome.inbox?.id, input, "it still names the input");
+      assert.equal(h.prompts.length, prompts + 1, "sent once");
+    })
+);

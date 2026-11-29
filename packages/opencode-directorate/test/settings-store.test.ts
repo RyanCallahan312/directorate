@@ -21,9 +21,11 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Result,
 } from "effect";
 
 import { SettingsStore } from "../src/feature/settings/settings.ts";
+import { SettingsChanged } from "../src/feature/settings/store.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -271,4 +273,73 @@ test("saving and removing settings never creates a lock directory, and ignores o
     "the leftover is left alone, and no other lock appears"
   );
   expectWarnings();
+});
+
+/** One activation's store over `fs`, as each platformLayer build makes its own. */
+const activation = (config: Layer.Layer<never>, fs: FileSystem.FileSystem) =>
+  SettingsStore.pipe(
+    Effect.provide(
+      Layer.fresh(SettingsStore.layer).pipe(Layer.provide(config))
+    ),
+    Effect.provideService(FileSystem.FileSystem, fs)
+  );
+
+test("two activations saving one settings file from the same read take turns: one saves, the other is refused", async () => {
+  const { config, dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const at = join(dir, "directorate.json");
+  writeFileSync(at, '{\n  "mode": "full"\n}\n');
+
+  const outcomes = await run(
+    Effect.gen(function* twoActivations() {
+      const files = yield* FileSystem.FileSystem;
+      const started = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      // The first activation's save pauses after its check, while it writes the new file.
+      const pausing = FileSystem.FileSystem.of({
+        ...files,
+        writeFileString: (path, text, options) =>
+          Deferred.succeed(started, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(files.writeFileString(path, text, options))
+          ),
+      });
+
+      const first = yield* activation(config, pausing);
+      const second = yield* activation(config, files);
+      const { global: previous } = yield* first.load(dir);
+
+      const saving = yield* Effect.forkChild(
+        first
+          .write("global", dir, { mode: "code-quality" }, previous)
+          .pipe(Effect.result)
+      );
+
+      yield* Deferred.await(started);
+
+      const racing = yield* Effect.forkChild(
+        second
+          .write("global", dir, { mode: "default" }, previous)
+          .pipe(Effect.result)
+      );
+
+      // Give the second save every chance to check and write while the first holds the file's permit.
+      yield* Effect.sleep("200 millis");
+      yield* Deferred.succeed(release, true);
+
+      return [yield* Fiber.join(saving), yield* Fiber.join(racing)] as const;
+    })
+  );
+
+  const [saved, refused] = outcomes;
+
+  assert.ok(Result.isSuccess(saved), "the first save lands");
+  assert.ok(
+    Result.isFailure(refused) && refused.failure instanceof SettingsChanged,
+    "the second save is refused: the file changed since it was read"
+  );
+  assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
 });

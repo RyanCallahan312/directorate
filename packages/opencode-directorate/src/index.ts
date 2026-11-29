@@ -4,13 +4,14 @@
 // commands; this module builds the Layers, registers the slices in order, connects the handles they hand each other,
 // and starts the activation's Station with the duties it does through them.
 import { Plugin } from "@opencode/plugin/effect";
-import { Clock, Effect, Layer } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 
 import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
 import {
   applySessionEvent,
   isSessionEvent,
   registerDispatch,
+  sealsTouched,
   SessionEventTypeSchema,
   waitTool,
 } from "./feature/dispatch/dispatch.ts";
@@ -22,11 +23,13 @@ import {
   SettingsStore,
 } from "./feature/settings/settings.ts";
 import { ignore } from "./platform/error.ts";
+import { SessionIdSchema } from "./platform/host-id.ts";
 import {
   adapter,
   Claims,
   Git,
   Host,
+  isShipShare,
   Leased,
   Mailroom,
   nodeLayer,
@@ -47,10 +50,9 @@ import {
   StateRoot,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools } from "./seal/seal.ts";
-import type { Sessions } from "./seal/seal.ts";
+import { readTools, Sessions } from "./seal/seal.ts";
 import {
-  bureauLayer,
+  armedBureauLayer,
   reviewCommand,
   ReviewBureau,
   reviewTools,
@@ -58,23 +60,28 @@ import {
 } from "./workflow/review/review.ts";
 import { registerShip } from "./workflow/ship/ship.ts";
 
+/** The session a host event names. */
+const decodeSession = Schema.decodeUnknownOption(
+  Schema.Struct({ data: Schema.Struct({ sessionID: SessionIdSchema }) })
+);
+
 const register = Effect.fn("Directorate.register")(function* register() {
   const host = yield* Host;
   const bureau = yield* ReviewBureau;
   const lease = yield* ServerLease;
   const station = yield* Station;
   const store = yield* Records;
+  const sessions = yield* Sessions;
   const services = yield* Effect.context<Services>();
   const { command, tools } = yield* adapter<Services>();
-  const loadedAt = yield* Clock.currentTimeMillis;
 
   yield* registerBundled();
   yield* configureRpc();
   const ship = yield* registerShip();
 
-  // The deadline filing and a replaced review file through report's unattended filer.
+  // A replaced review files through report's unattended filer; the deadline filing is the bureau's own, armed as it was
+  // built.
   const report = yield* registerReport();
-  yield* bureau.arm(loadedAt, report.autoReport);
 
   // Abandoning files through report; a new seal goes to the ship loop, which may own it.
   const seal = yield* reviewTools(report.autoReport, ship.sealed);
@@ -143,7 +150,31 @@ const register = Effect.fn("Directorate.register")(function* register() {
         (event) =>
           isSessionEvent(event)
             ? applySessionEvent(event).pipe(Effect.provideContext(services))
-            : Effect.void
+            : Effect.void,
+        lease.holder.pipe(
+          Effect.map(
+            Option.map((held) =>
+              held.host === undefined
+                ? Refused.make({ pid: held.pid })
+                : Refused.make({ host: held.host, pid: held.pid })
+            )
+          )
+        ),
+        // A share that failed or overran: exactly what it touched reconciles from the host's record, the ship of the
+        // session the event names for the ship loop's, the review each session it names works on for the review's.
+        (share, event) =>
+          isShipShare(share)
+            ? Option.match(decodeSession(event), {
+                onNone: () => Effect.void,
+                onSome: ({ data }) => ship.reconcile(data.sessionID),
+              })
+            : sealsTouched(event).pipe(
+                Effect.flatMap((seals) =>
+                  Effect.forEach(seals, bureau.reconcile, { discard: true })
+                ),
+                Effect.provideService(Sessions, sessions),
+                ignore("could not mark a review to reconcile", "Warn")
+              )
       )
     )
   );
@@ -175,7 +206,7 @@ export default Plugin.define({
   effect: (ctx) =>
     Layer.build(
       Station.layer.pipe(
-        Layer.provideMerge(bureauLayer),
+        Layer.provideMerge(armedBureauLayer),
         Layer.provideMerge(ServerLease.layer),
         Layer.provideMerge(Layer.succeed(Host, ctx)),
         Layer.provideMerge(platformLayer)

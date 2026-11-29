@@ -4,9 +4,18 @@ import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Effect, Option } from "effect";
 
 import { agentNamed, Liaison } from "../../feature/agents/agent.ts";
-import { lockdown, withholdHarness } from "../../feature/agents/agents.ts";
+import {
+  lockdown,
+  unconfirmed,
+  withholdHarness,
+} from "../../feature/agents/agents.ts";
 import { describe, SettingsStore } from "../../feature/settings/settings.ts";
-import { adapter, Host } from "../../platform/platform.ts";
+import {
+  adapter,
+  beforeHookDeadline,
+  Host,
+  pastHookDeadline,
+} from "../../platform/platform.ts";
 import type { ToolCatalog } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import { Sessions } from "../../seal/seal.ts";
@@ -20,19 +29,40 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const bureau = yield* ReviewBureau;
   const { hook } = yield* adapter<ToolCatalog>();
 
-  /** The configured defaults for the session's directory, read now; a read that fails says so, for this request only. */
+  /**
+   * The configured defaults for the session's directory, read now; a read that fails says so, for this request only.
+   * None when the host did not name the session's directory within the hook's deadline.
+   */
   const unfrozen = Effect.fnUntraced(function* unfrozen(
     event: SessionContext,
     seal: Seal | undefined
   ) {
-    const directory =
-      seal?.repo ??
-      (yield* sessions.directory(event.sessionID)) ??
-      host.location.directory;
+    const named =
+      seal?.repo === undefined
+        ? yield* sessions
+            .directory(event.sessionID)
+            .pipe(
+              beforeHookDeadline(`the record of ${event.sessionID}`),
+              Effect.asSome,
+              pastHookDeadline(
+                Option.none<string | undefined>(),
+                "the request goes without a settings line"
+              )
+            )
+        : Option.some(seal.repo);
 
+    if (Option.isNone(named)) {
+      return;
+    }
+
+    const directory = named.value ?? host.location.directory;
+
+    // Read from the local disk within the hook's deadline; past it, the request goes without a settings line.
     return yield* settings.load(directory).pipe(
       Effect.map((loaded) => describe(loaded.effective)),
-      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`))
+      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`)),
+      beforeHookDeadline(`the settings of ${directory}`),
+      pastHookDeadline(undefined, "the request goes without a settings line")
     );
   });
 
@@ -73,7 +103,25 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
           return;
         }
 
-        const seal = yield* sessions.active(event.sessionID);
+        // A Directorate agent's review the hook could not tell within its deadline (no live review here answered, and the
+        // host or the disk did not in time): the request is built conservatively, as at lockdown, for this request only.
+        const found = yield* sessions
+          .hinted(event.sessionID)
+          .pipe(
+            Effect.asSome,
+            pastHookDeadline(
+              Option.none<Seal | undefined>(),
+              "the request offers only the tools kept at lockdown"
+            )
+          );
+
+        if (Option.isNone(found)) {
+          yield* unconfirmed(event);
+
+          return;
+        }
+
+        const seal = found.value;
 
         yield* settingsLine(event, seal);
 

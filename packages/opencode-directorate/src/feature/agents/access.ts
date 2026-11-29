@@ -1,12 +1,15 @@
 // Access: only Directorate agents call the review tools, only the Liaison dispatches, no new Auditors or Seats in drain,
 // nothing new once locked; and what each agent still holds in its session prefix.
 import type { SessionContext } from "@opencode/plugin/effect/session";
-import { Effect } from "effect";
+import { Duration, Effect, Option } from "effect";
 
 import {
   adapter,
+  beforeHookDeadline,
+  HOOK_DEADLINE,
   Host,
   isSubagentTool,
+  pastHookDeadline,
   ToolCatalog,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -57,6 +60,17 @@ export const withholdHarness = Effect.fnUntraced(function* withholdHarness(
   return true;
 });
 
+/** Keeps in the request only the tools its agent keeps at lockdown. */
+const keepAtLockdown = Effect.fnUntraced(function* keepAtLockdown(
+  event: SessionContext
+) {
+  const catalog = yield* ToolCatalog;
+
+  yield* dropTools(event, (name) =>
+    Effect.map(catalog.keeps(event.agent, name), (keeps) => !keeps)
+  );
+});
+
 /** Once the seal's budget is locked: the lockdown notice, and only the tools the agent keeps at lockdown. */
 export const lockdown = Effect.fnUntraced(function* lockdown(
   event: SessionContext,
@@ -68,17 +82,31 @@ export const lockdown = Effect.fnUntraced(function* lockdown(
     return;
   }
 
-  const catalog = yield* ToolCatalog;
-
   // Unknown agents read the Liaison's notice.
   event.system.push({
     text: budgetNotice(agentNamed(event.agent) ?? Liaison, b.phase),
     type: "text",
   });
 
-  yield* dropTools(event, (name) =>
-    Effect.map(catalog.keeps(event.agent, name), (keeps) => !keeps)
-  );
+  yield* keepAtLockdown(event);
+});
+
+/**
+ * A Directorate agent's request whose review the hook could not resolve within its deadline: it may be locked, so the
+ * request is built as at lockdown, conservatively, for this request only: only the tools the agent keeps at lockdown,
+ * and a notice that says why (not that the budget is spent). The next request, once the review is resolved, is built as
+ * the budget's phase says. Two costs: the changed tool list invalidates the prompt cache for this request and the next,
+ * and an agent with no review yet is built so too (a Liaison that has not sealed loses `directorate_seal` for it).
+ */
+export const unconfirmed = Effect.fnUntraced(function* unconfirmed(
+  event: SessionContext
+) {
+  event.system.push({
+    text: `[DIRECTORATE] This review's budget could not be confirmed in time for this request, so it offers only the tools kept at lockdown, as if the budget were locked. If it is not, the next request offers every tool again.`,
+    type: "text",
+  });
+
+  yield* keepAtLockdown(event);
 });
 
 /**
@@ -95,6 +123,27 @@ export const refusesCaller = (
 
   return child ? !by?.dispatches.includes(child.id) : !by;
 };
+
+/**
+ * The agent of session `sessionID`, as the host records it, within the hook's deadline: none past it, which refuses a
+ * `covered` call and leaves any other launch to the host's own rules.
+ */
+const sessionAgent = (
+  sessions: Sessions["Service"],
+  sessionID: Parameters<Sessions["Service"]["agent"]>[0],
+  covered: boolean
+) =>
+  sessions
+    .agent(sessionID)
+    .pipe(
+      beforeHookDeadline(`the record of ${sessionID}`),
+      pastHookDeadline(
+        undefined,
+        covered
+          ? "the caller is refused"
+          : "the host's own rules decide the launch"
+      )
+    );
 
 /**
  * Only the Liaison dispatches Auditors, Seats, and Compliance, and only Directorate agents call the review tools. No new
@@ -117,14 +166,15 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         ? child !== undefined
         : yield* catalog.harness(event.action);
 
-      // A request that names no agent is the session's agent's, as the host resolves it; with neither, it is refused.
-      if (
-        covered &&
-        refusesCaller(
-          event.agent ?? (yield* sessions.agent(event.sessionID)),
-          child
-        )
-      ) {
+      // A request that names no agent is the session's agent's, as the host resolves it, asked only when a rule below
+      // needs it. With neither, a covered call is refused, and so is one whose session's record the host did not hand
+      // over within the hook's deadline; any other dispatch is then taken as outside The Directorate.
+      const caller =
+        event.agent !== undefined || !(covered || dispatching)
+          ? event.agent
+          : yield* sessionAgent(sessions, event.sessionID, covered);
+
+      if (covered && refusesCaller(caller, child)) {
         event.effect = "deny";
         event.message = LIAISON_ONLY;
 
@@ -135,7 +185,34 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         return;
       }
 
-      const seal = yield* sessions.active(event.sessionID);
+      // A Directorate dispatch (a Directorate subagent, or any subagent a Directorate agent launches) whose review the
+      // hook could not confirm within its deadline is refused, retryably: the budget is never waived for lack of time.
+      const directorate =
+        child !== undefined || agentNamed(caller) !== undefined;
+
+      const found = yield* sessions
+        .hinted(event.sessionID)
+        .pipe(
+          Effect.asSome,
+          pastHookDeadline(
+            Option.none<Seal | undefined>(),
+            directorate
+              ? "the dispatch is refused until its review's budget is confirmed"
+              : "the host's own rules decide the launch"
+          )
+        );
+
+      if (Option.isNone(found)) {
+        if (directorate) {
+          event.effect = "deny";
+          event.message = `Directorate: <We/The Directorate> could not confirm this review's budget within ${Duration.format(HOOK_DEADLINE)}, so the ${target || "subagent"} dispatch is refused for now. Nothing changed: dispatch it again.`;
+        }
+
+        return;
+      }
+
+      // No review: the host's own rules decide the launch.
+      const seal = found.value;
 
       if (!seal) {
         return;

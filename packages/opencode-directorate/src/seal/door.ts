@@ -49,6 +49,18 @@ export class Lockdown extends Schema.TaggedError<
   }
 }
 
+/** A protocol gate of directorate_report pushes back: the Liaison reads why, and calling again proceeds. */
+export class ProtocolHold extends Schema.TaggedError<
+  ProtocolHold,
+  { readonly brand: unique symbol }
+>()("ProtocolHold", { message: Schema.String }) {}
+
+/** The Liaison's prose a Directive is filed with: whether the approach fits, and the synthesis, both optional. */
+export const ProseSchema = Schema.Struct({
+  approach: Schema.optional(Schema.String),
+  synthesis: Schema.optional(Schema.String),
+});
+
 // ---------- writers ----------
 // Who writes to a review decides which of the root's guards apply. Guards apply to an open seal. A reported seal accepts
 // no change from any writer but the ship link; each meets it in its own way: refused, left alone silently, or shown

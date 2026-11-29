@@ -1,8 +1,12 @@
 // The Ship Office: this activation's front for its Ship actors, one per ship session, claimed process-wide as
-// `ship:<sessionID>`. Commands, host events, new seals, hooks, and recovery each ask the session's actor and wait for
-// its answer, so the ordered event consumer hears the ship finish an event before the review takes its share. A
-// model request's render goes straight to the live actor's `context` region, never behind a job in flight: the host
-// may assemble a request from inside an admission that job is waiting on.
+// `ship:<sessionID>`. Commands and new seals ask the session's actor through the Mailroom, FIFO, within a tool's
+// deadline. Host events, the idle hook, and a model request's render go straight to the live actor instead (the
+// Office's `direct`), never behind a job in flight, and wait at most a hook's deadline: the actor admits each in any
+// state (a render in its `context` region, an event into its inbox), so a sender that stops waiting once the actor took
+// the event loses nothing, and the ordered event consumer still hears the ship finish an event before the review takes
+// its share whenever the ship is quick enough. An event no actor took within the deadline fails the tap's share, and
+// the Station marks that ship to reconcile from the host's record. `status` reads plugin storage, or the live actor's
+// committed ship when storage does not answer in time, and never waits behind a job.
 import type {
   CommandDefinition,
   CommandInvocation,
@@ -11,58 +15,105 @@ import type {
   SessionContext,
   SessionIdle,
 } from "@opencode/plugin/effect/session";
-import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
-import type { EffectActor } from "@xstate/effect";
-import { Clock, Deferred, Effect, Match, Option, Schema, Stream } from "effect";
+import { createEffectActor, waitFor } from "@xstate/effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Function,
+  Match,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
 
 import { Liaison } from "../../feature/agents/agent.ts";
 import type { SessionEvent } from "../../feature/dispatch/dispatch.ts";
 import { recover } from "../../platform/error.ts";
-import { MessageIdSchema } from "../../platform/host-id.ts";
+import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
+import type { Channel, RequestId } from "../../platform/platform.ts";
 import {
   adapter,
+  asHook,
+  beforeHookDeadline,
+  Claims,
   HOOK_DEADLINE,
   Host,
+  IO_CONCURRENCY,
   isShutdown,
   isUserStop,
   locationKey,
   Mailroom,
+  MailroomClosed,
+  pastHookDeadline,
   RequestIdSchema,
   shipClaim,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
-import { shipMachine } from "./actor.ts";
+import { handover, HandoverSchema, shipMachine } from "./actor.ts";
 import {
+  describe,
   hasAttachments,
+  isStatus,
   parseShipCommand,
   refusesAttachments,
   ShipCommandRefused,
+  ShipStatus,
 } from "./command.ts";
 import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
-import type { EntrySchema } from "./handoff.ts";
-import { ShipDesk } from "./logic.ts";
+import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
+import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
 
 const asMessageId = Schema.decodeUnknownOption(MessageIdSchema);
+
+/** A ship's handover as text on the process-wide table, which any module copy decodes alike. */
+const HandoverText = Schema.fromJsonString(HandoverSchema);
+
+const decodeHandover = Schema.decodeUnknownOption(HandoverText);
+
+const encodeHandover = Schema.encodeSync(HandoverText);
+
+/** No handover: nothing queued, no input's kind known. */
+const nothingHanded = HandoverSchema.make({ inbox: [], kinds: {} });
+
+/** No Ship actor took a host event within a hook's deadline: the ship reconciles from the host's record instead. */
+export class ShipEventUnheard extends Schema.TaggedError<
+  ShipEventUnheard,
+  { readonly brand: unique symbol }
+>()("ShipEventUnheard", { session: SessionIdSchema }) {
+  override get message() {
+    return `The ship in ${this.session} did not take a host event within ${Duration.format(HOOK_DEADLINE)}; it reconciles from the host's record.`;
+  }
+}
+
+/** What `status` shows for `ship`, as a refusal its caller reads. */
+const statusOf = (ship: ShipState | undefined) =>
+  new ShipStatus({
+    message: ship ? describe(ship) : "No Directorate ship in this session.",
+  });
 
 export const registerShip = Effect.fn("Ship.register")(
   function* registerShip() {
     const host = yield* Host;
     const mailroom = yield* Mailroom;
+    const claims = yield* Claims;
     const desk = yield* ShipDesk;
     const { replies, storage } = desk;
     const { location } = storage;
     const run = { boot: desk.boot, location, pid: desk.pid };
 
-    /** This activation's live Ship actors, by session: a render reaches one without queueing behind its job. */
-    const live = new Map<SessionId, EffectActor<typeof shipMachine>>();
+    let sent = 0;
 
-    let renders = 0;
-
+    // A render, a host event, or the idle hook reaches the session's actor with the Office's `direct`, never behind the
+    // job its FIFO serves; after a handover the Office never hands out the stopped actor, so the next send hydrates a
+    // fresh one here, claiming the ship back.
     const office = yield* mailroom.office({
       accepted: (snapshot) => snapshot.context.accepted,
       busy: (snapshot) => snapshot.hasTag("busy"),
@@ -70,18 +121,60 @@ export const registerShip = Effect.fn("Ship.register")(
       claim: shipClaim,
       hydrate: (sessionID: SessionId) =>
         Effect.gen(function* hydrate() {
+          const key = shipClaim(sessionID);
           const { owned, ship } = yield* storage.load(sessionID);
+          const intent = yield* storage.intent(sessionID);
+
+          // What the ship's last writer in the process left: the events its inbox never took up, taken up here first,
+          // and a reconciliation owed for a job it was cut off in. Text another module copy can read the same way.
+          const text = yield* claims.takeLeft(key);
+
+          const left = Option.flatMap(
+            Option.fromNullishOr(text),
+            decodeHandover
+          );
+
+          // A handover this copy cannot read (another release's) is reconciled from the host's record instead.
+          const owed =
+            (yield* claims.takeReconcile(key)) ||
+            (text !== undefined && Option.isNone(left));
+
+          // Every plugin-storage step the actor started is joined once it has stopped (registered before it, so it
+          // runs after), and only then does the Pump release the claim, and the activation its lease.
+          yield* Effect.addFinalizer(() => desk.landed(sessionID));
 
           const actor = yield* createEffectActor(shipMachine, {
-            input: { owned, run, sessionID, ship },
+            input: {
+              attaching: Option.isSome(intent),
+              handed: Option.getOrElse(left, () => nothingHanded),
+              owed,
+              owned,
+              run,
+              sessionID,
+              ship,
+            },
           }).pipe(Effect.provideService(ShipDesk, desk));
 
-          live.set(sessionID, actor);
-
+          // As the actor stops (registered after it, so it runs first, while it still runs): what its inbox still
+          // holds is handed to the ship's next writer, with the job in hand if it was still reading (it wrote nothing);
+          // a job cut off past that leaves a reconciliation owed.
           yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              if (live.get(sessionID) === actor) {
-                live.delete(sessionID);
+            Effect.gen(function* leaving() {
+              const snapshot = actor.getSnapshot();
+              const { context } = snapshot;
+
+              const unstarted = snapshot.matches({
+                live: { progress: "loading" },
+              });
+
+              const handed = handover(context, unstarted);
+
+              if (handed.inbox.length || Object.keys(handed.kinds).length) {
+                yield* claims.leave(key, encodeHandover(handed));
+              }
+
+              if (context.job !== undefined && !unstarted) {
+                yield* claims.oweReconcile(key);
               }
             })
           );
@@ -91,23 +184,134 @@ export const registerShip = Effect.fn("Ship.register")(
       yielding: () => ({ type: "YIELD" as const }),
     });
 
+    /** Whether an actor runs the session's ship in this activation now. */
+    const runsHere = (sessionID: SessionId) =>
+      office.actor(sessionID).pipe(Effect.map(Option.isSome));
+
     /** Whether this activation should hand the session's events to a Ship actor: one runs here, or the ship is this location's. */
     const wanted = (sessionID: SessionId) =>
-      live.has(sessionID)
-        ? Effect.succeed(true)
-        : storage.load(sessionID).pipe(Effect.map(({ owned }) => owned));
+      Effect.gen(function* isWanted() {
+        return (
+          (yield* runsHere(sessionID)) || (yield* storage.load(sessionID)).owned
+        );
+      });
 
-    /** Asks the session's actor to take a host event, if the ship is this activation's to drive. */
+    /** The session's ship as plugin storage holds it, read on a hook path: within the hook's deadline. */
+    const storedOnHook = (sessionID: SessionId) =>
+      storage
+        .load(sessionID)
+        .pipe(beforeHookDeadline(`the ship of ${sessionID}`));
+
+    type ShipEvent = Parameters<typeof office.tell>[1];
+
+    /**
+     * Admits `event(requestId)` into the session's actor with the Office's `direct` (bringing the actor up here first
+     * if none is served), then waits on `channel` for its answer, for the actor to stop, or for what is left of the hook's
+     * deadline (HOOK_DEADLINE from the start for the tap), whichever comes first. None when no actor took the event within
+     * the deadline; otherwise its answer, or `none` when none came in time: the actor admits the event in any state, so
+     * once taken it is taken up in turn.
+     */
+    const deliver = <A>(
+      channel: Channel<A, never>,
+      sessionID: SessionId,
+      event: (requestId: RequestId) => ShipEvent,
+      none: A
+    ) => {
+      sent += 1;
+
+      const requestId = RequestIdSchema.make(
+        `${mailroom.epoch}:direct:${sent}`
+      );
+
+      return asHook(
+        Effect.gen(function* delivering() {
+          const reply = yield* channel.open(requestId);
+          const message = event(requestId);
+
+          const brought = office.observe(sessionID).pipe(
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.andThen(office.direct(sessionID, message)),
+            Effect.orElseSucceed(() => false)
+          );
+
+          const taken = yield* office.direct(sessionID, message).pipe(
+            Effect.flatMap((took) => (took ? Effect.succeed(true) : brought)),
+            beforeHookDeadline(`the ship in ${sessionID}`),
+            Effect.catchTag("HookDeadlinePassed", () => Effect.succeed(false))
+          );
+
+          if (!taken) {
+            return Option.none<A>();
+          }
+
+          const stopped = Option.match(yield* office.actor(sessionID), {
+            onNone: () => Effect.succeed(none),
+            onSome: (actor) =>
+              waitFor(actor, () => false).pipe(Effect.ignore, Effect.as(none)),
+          });
+
+          return Option.some(
+            yield* Effect.raceFirst(
+              Deferred.await(reply).pipe(
+                Effect.map((exit) => (Exit.isSuccess(exit) ? exit.value : none))
+              ),
+              stopped
+            ).pipe(
+              beforeHookDeadline(`the ship in ${sessionID}`),
+              Effect.catchTag("HookDeadlinePassed", () => Effect.succeed(none))
+            )
+          );
+        })
+      ).pipe(Effect.ensuring(channel.forget(requestId)));
+    };
+
+    /**
+     * Hands the session's actor a host event, if the ship is this activation's to drive: the tap's share is done once the
+     * actor admitted the event into its inbox. One no actor took within a hook's deadline (none could be brought up, the
+     * claim stayed elsewhere, the activation closes, the actor stopped first) fails ShipEventUnheard, so the Station
+     * marks the ship to reconcile from the host's record.
+     */
     const tell = (
       sessionID: SessionId,
-      label: string,
-      event: Parameters<typeof office.ask>[2]
+      event: (requestId: RequestId) => ShipEvent
     ) =>
       Effect.gen(function* told() {
-        if (yield* wanted(sessionID)) {
-          yield* office.ask(replies.events, sessionID, event);
+        if (!(yield* wanted(sessionID))) {
+          return;
         }
-      }).pipe(recover(label));
+
+        const taken = yield* deliver(replies.hooks, sessionID, event, true);
+
+        if (Option.isNone(taken)) {
+          return yield* new ShipEventUnheard({ session: sessionID });
+        }
+      });
+
+    /**
+     * Marks the session's ship to reconcile from the host's record, if it is this activation's to drive. It never waits
+     * for a ship to come up: its live actor hears `RECONCILE` at once, in any state; one not served here is marked owed
+     * (its next writer in the process reconciles as it comes up) and brought up on the activation's own fiber (taking
+     * the ship back if it must).
+     */
+    const reconcile = (sessionID: SessionId) =>
+      Effect.gen(function* marked() {
+        if (!(yield* wanted(sessionID))) {
+          return;
+        }
+
+        if (
+          !(yield* office.direct(sessionID, { type: "RECONCILE" as const }))
+        ) {
+          yield* claims.oweReconcile(shipClaim(sessionID));
+          yield* mailroom.detach(
+            office.tell(sessionID, { type: "RECONCILE" as const }).pipe(
+              Effect.catchTag("MailroomClosed", () => Effect.void),
+              recover(`could not reconcile ship in ${sessionID}`)
+            )
+          );
+        }
+      }).pipe(recover(`could not reconcile ship in ${sessionID}`));
 
     // ---------- the command ----------
     const execute = ({ sessionID, prompt, delivery }: CommandInvocation) =>
@@ -119,6 +323,29 @@ export const registerShip = Effect.fn("Ship.register")(
           return yield* new ShipCommandRefused({
             message: `The ${raw.trim().toLowerCase()} command does not accept attachments. Run it without attachments.`,
           });
+        }
+
+        // Status writes nothing and never waits behind a job: it reads the stored record, which every job's answer
+        // follows (an actor adopts its write only after answering), or the live actor's committed ship when storage
+        // does not answer in time.
+        if (isStatus(command)) {
+          const stored = yield* storage
+            .load(sessionID)
+            .pipe(
+              Effect.timeoutOption(STORAGE_DEADLINE),
+              Effect.option,
+              Effect.map(Option.flatten)
+            );
+
+          const held = Option.isSome(stored)
+            ? Option.none()
+            : yield* office.peek(sessionID);
+
+          return yield* statusOf(
+            Option.isSome(stored)
+              ? stored.value.ship
+              : Option.getOrUndefined(held)?.context.ship
+          );
         }
 
         const asked: Parameters<typeof desk.invocations.delete>[0][] = [];
@@ -193,73 +420,47 @@ export const registerShip = Effect.fn("Ship.register")(
           )
         );
 
-        if (Object.keys(seen).length && (yield* wanted(sessionID))) {
-          yield* office.ask(replies.hooks, sessionID, (requestId) => ({
-            requestId,
-            seen,
-            type: "IDLE" as const,
-          }));
+        // A ship whose storage did not answer within the hook's deadline hears nothing here: it reconciles on its own watch.
+        const heard =
+          Object.keys(seen).length > 0 &&
+          ((yield* runsHere(sessionID)) ||
+            (yield* storedOnHook(sessionID).pipe(
+              Effect.map(({ owned }) => owned),
+              pastHookDeadline(false, "the ship reconciles on its own watch")
+            )));
+
+        if (heard) {
+          yield* deliver(
+            replies.hooks,
+            sessionID,
+            (requestId) => ({ requestId, seen, type: "IDLE" as const }),
+            true
+          );
         }
       }).pipe(recover("ship idle hook failed"));
-
-    /** Sends a render to the live actor's `context` region and waits for its answer, or for the actor to stop. */
-    const askRender = (
-      actor: EffectActor<typeof shipMachine>,
-      entries: readonly (typeof EntrySchema.Type)[]
-    ) => {
-      renders += 1;
-
-      const requestId = RequestIdSchema.make(
-        `${mailroom.epoch}:render:${renders}`
-      );
-
-      return replies.renders.open(requestId).pipe(
-        Effect.flatMap((reply) =>
-          sendAndAwait(actor, {
-            entries,
-            requestId,
-            type: "RENDER_PLAN",
-          }).pipe(
-            Effect.andThen(
-              Effect.raceFirst(
-                Deferred.await(reply).pipe(Effect.flatten),
-                waitFor(actor, () => false).pipe(
-                  Effect.ignore,
-                  Effect.as(Option.none<RenderReply>())
-                )
-              )
-            ),
-            Effect.catchTags({
-              ActorStoppedError: () => Effect.succeedNone,
-              EventRejectedError: () => Effect.succeedNone,
-            })
-          )
-        ),
-        Effect.timeoutOption(HOOK_DEADLINE),
-        Effect.map(Option.flatten),
-        Effect.ensuring(replies.renders.forget(requestId))
-      );
-    };
 
     // The synthetic admission only wakes the ship; it does not wait for a model request.
     const renderPlan = ({ sessionID, messages }: SessionContext) =>
       Effect.gen(function* gateContinuation() {
-        if (!live.has(sessionID)) {
-          const { owned, ship } = yield* storage.load(sessionID);
+        // A ship whose storage did not answer within the hook's deadline renders nothing into this request.
+        if (!(yield* runsHere(sessionID))) {
+          const stored = yield* storedOnHook(sessionID).pipe(
+            Effect.asSome,
+            pastHookDeadline(
+              Option.none<Effect.Success<ReturnType<typeof storage.load>>>(),
+              "the request goes without the ship's plan"
+            )
+          );
+
+          if (Option.isNone(stored)) {
+            return;
+          }
+
+          const { owned, ship } = stored.value;
 
           if (!owned || !ship?.plan || !isRunning(ship)) {
             return;
           }
-
-          yield* office
-            .observe(sessionID)
-            .pipe(Stream.take(1), Stream.runDrain);
-        }
-
-        const actor = live.get(sessionID);
-
-        if (!actor) {
-          return;
         }
 
         const entries = messages.flatMap((message) =>
@@ -269,7 +470,18 @@ export const registerShip = Effect.fn("Ship.register")(
           })
         );
 
-        const shown = yield* askRender(actor, entries);
+        const shown = Option.flatten(
+          yield* deliver(
+            replies.renders,
+            sessionID,
+            (requestId) => ({
+              entries,
+              requestId,
+              type: "RENDER_PLAN" as const,
+            }),
+            Option.none<RenderReply>()
+          )
+        );
 
         if (Option.isNone(shown)) {
           return;
@@ -287,81 +499,81 @@ export const registerShip = Effect.fn("Ship.register")(
       }).pipe(recover("could not render ship continuation"));
 
     // ---------- recovery ----------
-    /** This location's running ships, by session, from every page of plugin storage. */
-    const runningShips = Effect.gen(function* runningShips() {
-      const found: SessionId[] = [];
-      let after: string | undefined;
-
-      do {
-        const page = yield* storage.scan(after);
-
-        for (const { sessionID, snapshot } of page.ships) {
+    /** This location's running ships, by session, from the page of plugin storage after `after` and every one after it. */
+    const runningFrom = (
+      after?: string
+    ): Effect.Effect<
+      SessionId[],
+      Effect.Error<ReturnType<typeof storage.scan>>
+    > =>
+      storage.scan(after).pipe(
+        Effect.flatMap((page) => {
           // Settled records and other locations' need no actor; one that changes is seen next time.
-          if (isRunning(snapshot) && storage.owns(snapshot)) {
-            found.push(sessionID);
-          }
-        }
+          const running = page.ships.flatMap(({ sessionID, snapshot }) =>
+            isRunning(snapshot) && storage.owns(snapshot) ? [sessionID] : []
+          );
 
-        after = page.next;
-      } while (after);
+          return page.next
+            ? runningFrom(page.next).pipe(
+                Effect.map((rest) => [...running, ...rest])
+              )
+            : Effect.succeed(running);
+        })
+      );
 
-      return found;
-    });
+    /** This location's running ships, by session, from every page of plugin storage. */
+    const runningShips = runningFrom();
 
-    /** The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. */
+    /**
+     * The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. A ship
+     * the activation refused (it stood down or closes) fails the boot, which runs again; any other failure is logged.
+     */
     const adopt = runningShips.pipe(
+      recover("could not adopt this location's ships"),
       Effect.flatMap((found) =>
         Effect.forEach(
-          found,
+          found ?? [],
           (sessionID) =>
-            office
-              .observe(sessionID)
-              .pipe(
-                Stream.take(1),
-                Stream.runDrain,
-                recover(`could not adopt ship in ${sessionID}`)
-              ),
-          { discard: true }
+            office.observe(sessionID).pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.as(false),
+              Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
+              recover(`could not adopt ship in ${sessionID}`),
+              Effect.map((refused) => refused === true)
+            ),
+          { concurrency: IO_CONCURRENCY }
         )
       ),
-      recover("could not adopt this location's ships")
+      Effect.flatMap((refused) =>
+        refused.some(Function.identity)
+          ? Effect.fail(new MailroomClosed({ key: "this Location's ships" }))
+          : Effect.void
+      )
     );
 
     /**
      * The Station's gap: the host's event stream restarted with no replay, so each ship live here and each of this
-     * location's running ships reconciles from the host's record once it can, for the callbacks it missed.
+     * location's running ships reconciles from the host's record once it can, for the callbacks it missed. It never
+     * waits for a ship to come up.
      */
     const gap = Effect.gen(function* gap() {
       const ids = new Set([...(yield* office.keys), ...(yield* runningShips)]);
 
-      yield* Effect.forEach(
-        ids,
-        (sessionID) =>
-          office
-            .tell(sessionID, {
-              failed: undefined,
-              requestId: RequestIdSchema.make(
-                `${mailroom.epoch}:gap:${sessionID}`
-              ),
-              type: "RECONCILE" as const,
-            })
-            .pipe(recover(`could not reconcile ship in ${sessionID}`)),
-        { discard: true }
-      );
+      yield* Effect.forEach(ids, reconcile, {
+        concurrency: IO_CONCURRENCY,
+        discard: true,
+      });
     }).pipe(recover("could not reconcile this location's ships"));
 
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
-      tell(
-        sessionID,
-        "could not settle ship session execution",
-        (requestId) => ({
-          at,
-          reason,
-          requestId,
-          type: "TERMINAL" as const,
-        })
-      );
+      tell(sessionID, (requestId) => ({
+        at,
+        reason,
+        requestId,
+        type: "TERMINAL" as const,
+      }));
 
     const inboxSettled = (
       sessionID: SessionId,
@@ -369,7 +581,7 @@ export const registerShip = Effect.fn("Ship.register")(
       delivered: boolean,
       at: number
     ) =>
-      tell(sessionID, "could not handle ship inbox delivery", (requestId) => ({
+      tell(sessionID, (requestId) => ({
         at,
         delivered,
         id,
@@ -377,27 +589,34 @@ export const registerShip = Effect.fn("Ship.register")(
         type: "SETTLED" as const,
       }));
 
-    /** The ship loop's share of each session event dispatch consumes, heard before the review's runs take theirs. */
+    /**
+     * The ship loop's share of each session event dispatch consumes, heard before the review's runs take theirs: done once
+     * the session's actor admitted the event, and failed (the Station then marks the ship to reconcile) otherwise.
+     */
     const sessionEvent = Match.type<SessionEvent>().pipe(
       Match.discriminatorsExhaustive("type")({
         "session.created": () => Effect.void,
         "session.deleted": ({ data }) =>
           Effect.gen(function* removed() {
-            const stored = live.has(data.sessionID)
-              ? true
-              : (yield* storage.peek(data.sessionID)) !== undefined;
+            const stored =
+              (yield* runsHere(data.sessionID)) ||
+              (yield* storage.peek(data.sessionID)) !== undefined;
 
-            if (stored) {
-              yield* office.ask(
-                replies.events,
-                data.sessionID,
-                (requestId) => ({
-                  requestId,
-                  type: "DELETED" as const,
-                })
-              );
+            if (!stored) {
+              return;
             }
-          }).pipe(recover("could not remove ship for deleted session")),
+
+            const taken = yield* deliver(
+              replies.hooks,
+              data.sessionID,
+              (requestId) => ({ requestId, type: "DELETED" as const }),
+              true
+            );
+
+            if (Option.isNone(taken)) {
+              return yield* new ShipEventUnheard({ session: data.sessionID });
+            }
+          }),
         "session.execution.failed": ({ created, data }) =>
           terminal(
             data.sessionID,
@@ -426,24 +645,19 @@ export const registerShip = Effect.fn("Ship.register")(
         "session.inbox.delivered": ({ created, data }) =>
           inboxSettled(data.sessionID, data.inboxID, true, created),
         "session.inbox.enqueued": ({ data }) =>
-          tell(
-            data.sessionID,
-            "could not record ship inbox enqueue",
-            (requestId) => ({
-              id: data.inboxID,
-              kind: inboxKind(data.item),
-              requestId,
-              type: "ENQUEUED" as const,
-            })
-          ),
+          tell(data.sessionID, (requestId) => ({
+            id: data.inboxID,
+            kind: inboxKind(data.item),
+            requestId,
+            type: "ENQUEUED" as const,
+          })),
         "session.moved": ({ data }) =>
           locationKey(data.location) === location
             ? Effect.void
-            : tell(
-                data.sessionID,
-                "could not pause ship after moving session",
-                (requestId) => ({ requestId, type: "MOVED" as const })
-              ),
+            : tell(data.sessionID, (requestId) => ({
+                requestId,
+                type: "MOVED" as const,
+              })),
       })
     );
 
@@ -471,6 +685,7 @@ export const registerShip = Effect.fn("Ship.register")(
         name: "directorate-ship",
       } satisfies CommandDefinition,
       gap,
+      reconcile,
       sealed,
       sessionEvent,
     };

@@ -128,23 +128,102 @@ test("a fenced epoch claims nothing new, and releasing all of its claims leaves 
     })
   ));
 
-test("session hints are strings: a seal hint is dropped only by the binding that names it", () =>
+test("session hints are strings: a child's parent, as session.created named it", () =>
   withClaims((claims) =>
     Effect.gen(function* hints() {
       const session = freshSession();
       const parent = freshSession();
-      const first = freshSeal();
-      const second = freshSeal();
 
-      yield* claims.hintSeal(session, first);
-      yield* claims.hintSeal(session, second);
-      yield* claims.dropSealHint(session, first);
-      assert.equal(yield* claims.sealHint(session), second);
-      yield* claims.dropSealHint(session, second);
-      assert.equal(yield* claims.sealHint(session), undefined);
-
+      assert.equal(yield* claims.parentHint(session), undefined);
       yield* claims.hintParent(session, parent);
       assert.equal(yield* claims.parentHint(session), parent);
+    })
+  ));
+
+test("a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays", () =>
+  withClaims((claims) =>
+    Effect.gen(function* sealHints() {
+      const session = freshSession();
+      const older = freshSeal();
+      const newer = freshSeal();
+
+      yield* claims.hintSeal(session, older);
+      yield* claims.hintSeal(session, newer);
+
+      // The older review's close drops its own hint: the session works on the newer review now, and that hint stays.
+      yield* claims.dropSealHint(session, older);
+      assert.equal(
+        yield* claims.sealHint(session),
+        newer,
+        "the newer review's hint stays"
+      );
+
+      yield* claims.dropSealHint(session, newer);
+      assert.equal(yield* claims.sealHint(session), undefined);
+    })
+  ));
+
+test("session hints stay bounded: the oldest go past a few thousand, and a deleted session's parent goes", () =>
+  withClaims((claims) =>
+    Effect.gen(function* bounded() {
+      const parent = freshSession();
+      const first = freshSession();
+      yield* claims.hintParent(first, parent);
+
+      for (let n = 0; n < 4096; n += 1) {
+        yield* claims.hintParent(freshSession(), parent);
+      }
+
+      assert.equal(yield* claims.parentHint(first), undefined, "the oldest");
+
+      const deleted = freshSession();
+      yield* claims.hintParent(deleted, parent);
+      yield* claims.dropParentHint(deleted);
+      assert.equal(yield* claims.parentHint(deleted), undefined);
+    })
+  ));
+
+test("launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint", () =>
+  withClaims((claims) =>
+    Effect.gen(function* bounded() {
+      const seal = freshSeal();
+      const first = `call-claims-${(unique += 1)}`;
+      yield* claims.hintLaunch(first, seal);
+
+      const kept = Array.from(
+        { length: 4096 },
+        () => `call-claims-${(unique += 1)}`
+      );
+
+      for (const call of kept) {
+        yield* claims.hintLaunch(call, seal);
+      }
+
+      assert.equal(
+        yield* claims.takeLaunchHint(first),
+        undefined,
+        "the 4097th launch hint evicted the oldest"
+      );
+
+      for (const call of kept) {
+        assert.equal(
+          yield* claims.takeLaunchHint(call),
+          seal,
+          "the 4096 newer ones are all kept"
+        );
+      }
+    })
+  ));
+
+test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", () =>
+  withClaims((claims) =>
+    Effect.gen(function* forgotten() {
+      const epoch = `epoch-gone-${(unique += 1)}`;
+
+      yield* claims.fence(epoch);
+      assert.equal(yield* claims.isFenced(epoch), true);
+      yield* claims.releaseAll(epoch);
+      assert.equal(yield* claims.isFenced(epoch), false);
     })
   ));
 
@@ -204,9 +283,12 @@ test("spike 6: two independently loaded copies of the module share one table, ex
 
   assert.equal(handedOver?.holder, "b#1");
 
-  // A holder whose thunk never releases still loses the claim once its thunk settles.
+  // Only the holder releases: a thunk that settles without releasing leaves the claim where it was.
   await runPromise(inA.yield(key));
-  assert.equal(await runPromise(inB.holderOf(key)), undefined);
+  const kept = await runPromise(inB.holderOf(key));
+
+  assert.equal(kept?.holder, "b#1");
+  await runPromise(inB.release(key, "b#1"));
 });
 
 test("yield waits for the holder to finish, and a free key yields at once", () =>
@@ -219,7 +301,12 @@ test("yield waits for the holder to finish, and a free key yields at once", () =
       yield* claims.yield(key);
 
       yield* claims.claim(key, "slow#1", "epoch-s", () =>
-        Effect.runPromiseWith(context)(Effect.asVoid(Deferred.await(finish)))
+        Effect.runPromiseWith(context)(
+          Deferred.await(finish).pipe(
+            Effect.andThen(claims.release(key, "slow#1")),
+            Effect.asVoid
+          )
+        )
       );
 
       const yielding = yield* Effect.forkChild(claims.yield(key));
@@ -234,6 +321,109 @@ test("yield waits for the holder to finish, and a free key yields at once", () =
 
       yield* Deferred.succeed(finish, true);
       assert.ok(Exit.isSuccess(yield* Fiber.await(yielding)));
+      assert.equal(yield* claims.holderOf(key), undefined);
+    })
+  ));
+
+test("an asker that stops waiting leaves the claim with its holder: the handover is the holder's, and the next asker joins it", () =>
+  withClaims((claims) =>
+    Effect.gen(function* interrupted() {
+      const key = reviewClaim(freshSeal());
+      const finish = yield* Deferred.make<true>();
+      const context = yield* Effect.context<never>();
+      const asked = yield* Ref.make(0);
+
+      // The holder steps down only once its commit finishes, and releases its claim itself.
+      yield* claims.claim(key, "holder#1", "epoch-h", () =>
+        Effect.runPromiseWith(context)(
+          Ref.update(asked, (n) => n + 1).pipe(
+            Effect.andThen(Deferred.await(finish)),
+            Effect.andThen(claims.release(key, "holder#1")),
+            Effect.asVoid
+          )
+        )
+      );
+
+      const first = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(first);
+
+      assert.equal(
+        (yield* claims.holderOf(key))?.holder,
+        "holder#1",
+        "the holder keeps its claim until it has stepped down"
+      );
+
+      const second = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      assert.equal((yield* claims.holderOf(key))?.holder, "holder#1");
+
+      yield* Deferred.succeed(finish, true);
+      yield* Fiber.join(second);
+
+      assert.equal(yield* claims.holderOf(key), undefined);
+      assert.equal(yield* Ref.get(asked), 1, "one handover, shared");
+    })
+  ));
+
+test("a holder whose step-down fails keeps its claim: its writer may still commit", () =>
+  withClaims((claims) =>
+    Effect.gen(function* rejected() {
+      const key = shipClaim(freshSession());
+
+      yield* claims.claim(key, "broken#1", "epoch-r", () =>
+        Promise.reject(new Error("could not step down"))
+      );
+      yield* claims.yield(key);
+
+      assert.equal((yield* claims.holderOf(key))?.holder, "broken#1");
+      assert.ok(
+        ClaimResultSchema.guards.HeldBy(
+          yield* claims.claim(key, "asker#1", "epoch-q", noYield)
+        )
+      );
+      yield* claims.release(key, "broken#1");
+    })
+  ));
+
+test("a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk", () =>
+  withClaims((claims) =>
+    Effect.gen(function* stale() {
+      const key = reviewClaim(freshSeal());
+      const context = yield* Effect.context<never>();
+
+      // The first holder is asked to step down and never answers; its activation drains and releases the claim.
+      yield* claims.claim(key, "stuck#1", "epoch-s", () =>
+        Effect.runPromiseWith(context)(Effect.never)
+      );
+
+      const stuck = yield* Effect.forkChild(claims.yield(key));
+      yield* Effect.yieldNow;
+      yield* claims.release(key, "stuck#1");
+      yield* Fiber.interrupt(stuck);
+
+      // A later holder steps down when asked.
+      const asked = yield* Ref.make(0);
+
+      yield* claims.claim(key, "next#1", "epoch-n", () =>
+        Effect.runPromiseWith(context)(
+          Ref.update(asked, (n) => n + 1).pipe(
+            Effect.andThen(claims.release(key, "next#1")),
+            Effect.asVoid
+          )
+        )
+      );
+
+      const handedOver = yield* claims
+        .yield(key)
+        .pipe(Effect.timeoutOption("1 second"), Effect.map(Option.isSome));
+
+      assert.equal(
+        yield* Ref.get(asked),
+        1,
+        "the key's next holder was asked through its own thunk"
+      );
+      assert.ok(handedOver, "and its handover is the one waited for");
       assert.equal(yield* claims.holderOf(key), undefined);
     })
   ));

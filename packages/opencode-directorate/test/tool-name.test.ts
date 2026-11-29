@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
@@ -13,6 +14,7 @@ import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { ledgerTools } from "../src/feature/ledger/ledger.ts";
@@ -43,6 +45,9 @@ type ToolEditor = Parameters<
 >[0];
 
 const SEAL = "directorate-20260101000000-abcdef";
+
+/** A short real pause: the file and process work a tool body has in flight gets to finish before the clock moves. */
+const settle = () => delay(10);
 
 /** Input each door-guarded tool decodes, so its body runs as far as the door. */
 const guarded = new Map(
@@ -91,10 +96,14 @@ test("every door-guarded tool hands the door the name it registered under", asyn
       Effect.andThen(Effect.die("stopped at the door"))
     );
 
-  // SAFETY: tool bodies reach Sessions only through the door; any other method they touch is a defect the test ignores.
+  // SAFETY: tool bodies reach Sessions only through the door (directorate_report through `report`, a command to the
+  // review's `filing` state), and a session's Binding coming up reads its marker (none here); any other method they
+  // touch is a defect the test ignores.
   const sessions = Object.assign(Object.create(null) as Sessions["Service"], {
     mutate: door,
     read: door,
+    recordedSeal: () => Effect.undefined,
+    report: door,
   });
 
   // SAFETY: registration and the adapter use only permission.assert; nothing here registers hooks.
@@ -105,8 +114,16 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.succeed(Sessions, sessions),
     Layer.succeed(Host, host),
-    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at.
-    Layer.succeed(ReviewBureau, Object.create(null) as ReviewBureau["Service"]),
+    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at; the
+    // session bindings only hand it their marker clearer as they are built.
+    Layer.succeed(
+      ReviewBureau,
+      Object.assign(Object.create(null) as ReviewBureau["Service"], {
+        markers: { clearWith: () => Effect.void },
+        // directorate_refresh is a command to the review's `refreshing` state.
+        refresh: door,
+      })
+    ),
     Layer.succeed(
       ActiveSeal,
       ActiveSeal.of({
@@ -133,6 +150,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
   await runPromise(
     Effect.gen(function* registerEvery() {
+      yield* TestClock.setTime(Date.now());
       const { tools } = yield* adapter<Services>();
 
       const report = yield* registerReport();
@@ -164,7 +182,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         running = definition.name;
 
         // Every input here decodes to itself, so the body gets it as the host would hand it over.
-        yield* definition
+        const call = yield* definition
           .execute(guarded.get(definition.name) ?? { seal: SEAL }, {
             agent: Agent.ID.make("directorate_liaison"),
             id: Tool.CallID.make("c"),
@@ -172,9 +190,22 @@ test("every door-guarded tool hands the door the name it registered under", asyn
             progress: () => Effect.void,
             sessionID: Session.ID.make("ses_lead"),
           })
-          .pipe(Effect.exit);
+          .pipe(Effect.exit, Effect.forkChild);
+
+        // A body that waits on a delay (directorate_seal's Binding, idle until it is released) waits on the test
+        // clock, not the wall clock: whatever real work the call has in flight settles first, then the clock steps a
+        // second, until the call ends.
+        for (;;) {
+          yield* Effect.promise(settle);
+
+          if (call.pollUnsafe() !== undefined) {
+            break;
+          }
+
+          yield* TestClock.adjust("1 second");
+        }
       }
-    }).pipe(Effect.provide(layer))
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
   );
 
   const names = registered.map(({ name }) => name);

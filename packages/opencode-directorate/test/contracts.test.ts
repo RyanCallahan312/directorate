@@ -3,10 +3,19 @@
 // hand-edited directorate.json is normalized when written, so its normalized fixtures re-encode to their committed
 // *.expected.json golden.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+import { after, test } from "node:test";
 
-import { Schema, SchemaAST } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Schema,
+  SchemaAST,
+} from "effect";
 
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
@@ -15,8 +24,15 @@ import {
   normalizeSettings,
   SettingsJson,
 } from "../src/feature/settings/file.ts";
+import { platformLayer } from "../src/index.ts";
+import { Records } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { BindingIntent } from "../src/workflow/review/binding.ts";
 import { ShipState, toStored } from "../src/workflow/ship/state.ts";
+import { AttachIntent } from "../src/workflow/ship/storage.ts";
+import { bareSeal, emptyLedger } from "./fixtures.ts";
+import { runPromise } from "./logs.ts";
 // ---------- end stored codecs ----------
 
 /** The host's plugin storage holds ship state as a JSON value under `ship:<sessionID>`; it is stored as this text. */
@@ -24,6 +40,12 @@ const ShipJson = Schema.fromJsonString(ShipState, { space: 2 });
 
 const read = (name: string) =>
   readFileSync(new URL(`stored/${name}`, import.meta.url), "utf-8");
+
+/** A pending-binding intent, as Binding writes it under `<StateRoot>/.bindings/<session>.json`. */
+const IntentJson = Schema.fromJsonString(BindingIntent);
+
+/** An attach in flight, as plugin storage holds it under `ship-attach:<sessionID>`, stored as this text. */
+const AttachJson = Schema.fromJsonString(AttachIntent, { space: 2 });
 
 /** What each contract's reader and writer do to stored text, end to end. */
 const sealRoundTrip = (text: string) =>
@@ -44,6 +66,14 @@ const settingsRoundTrip = (text: string) =>
 // value back.
 const shipRoundTrip = (text: string) =>
   Schema.encodeSync(ShipJson)(Schema.decodeSync(ShipJson)(text));
+
+// workflow/review/binding.ts reads an intent with default options and writes the decoded value back.
+const intentRoundTrip = (text: string) =>
+  Schema.encodeSync(IntentJson)(Schema.decodeSync(IntentJson)(text));
+
+// workflow/ship/storage.ts reads the attach intent with default options and writes it as encoded.
+const attachRoundTrip = (text: string) =>
+  Schema.encodeSync(AttachJson)(Schema.decodeSync(AttachJson)(text));
 
 const contracts = [
   {
@@ -75,6 +105,19 @@ const contracts = [
     name: "ship state",
     roundTrip: shipRoundTrip,
     stored: ShipJson.to.ast,
+  },
+  {
+    // The first sets every field (a marker repair, with its Location); the legacy one predates both.
+    current: ["binding-intent.json", "binding-intent.legacy.json"],
+    name: "binding intent",
+    roundTrip: intentRoundTrip,
+    stored: IntentJson.to.ast,
+  },
+  {
+    current: ["ship-attach.json"],
+    name: "ship attach intent",
+    roundTrip: attachRoundTrip,
+    stored: AttachJson.to.ast,
   },
 ];
 
@@ -321,3 +364,60 @@ test("seal.json: the root re-applies the Window check, so a deadline before crea
 
   assert.equal(sealRoundTrip(spent), spent);
 });
+
+test("binding intent: a legacy intent, written before a Location or a marker repair was recorded, still decodes", () => {
+  const legacy = Schema.decodeSync(IntentJson)(
+    read("binding-intent.legacy.json")
+  );
+
+  assert.equal(legacy.location, undefined);
+  assert.equal(legacy.kind, "replace");
+
+  const repair = Schema.decodeSync(IntentJson)(read("binding-intent.json"));
+
+  assert.equal(repair.kind, "repair");
+  assert.equal(repair.location, '["/work/repo",""]');
+});
+
+/** The epilogue note test's own state root, never the user's. */
+const stateDir = mkdtempSync(nodePath.join(tmpdir(), "directorate-contracts-"));
+
+after(() => rmSync(stateDir, { force: true, recursive: true }));
+
+test("epilogue.owed: the owed-epilogue note is the empty file a filing publishes beside its seal, read back as owed until the epilogue ran", () =>
+  runPromise(
+    Effect.gen(function* owed() {
+      const store = yield* Records;
+      const fs = yield* FileSystem.FileSystem;
+
+      const seal = bareSeal({
+        id: SealIdSchema.make("directorate-20260103000000-cccccc"),
+      });
+
+      const note = nodePath.join(store.root, seal.id, "epilogue.owed");
+
+      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+      yield* store.publish(
+        seal.withProtocol({ reportedAt: seal.createdAt }),
+        "# Directive"
+      );
+
+      assert.equal(yield* fs.readFileString(note), read("epilogue.owed"));
+      assert.deepEqual(yield* store.owedEpilogues, [seal.id]);
+
+      yield* store.epilogueDone(seal.id);
+      assert.deepEqual(yield* store.owedEpilogues, []);
+    }).pipe(
+      Effect.provide(
+        platformLayer.pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnvRecord({
+                DIRECTORATE_STATE_DIR: stateDir,
+              })
+            )
+          )
+        )
+      )
+    )
+  ));

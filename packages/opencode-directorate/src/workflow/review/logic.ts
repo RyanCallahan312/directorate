@@ -27,6 +27,7 @@ import {
 import { describe } from "../../feature/settings/file.ts";
 import { SettingsStore } from "../../feature/settings/settings.ts";
 import { ignore, recover } from "../../platform/error.ts";
+import { SessionIdSchema } from "../../platform/host-id.ts";
 import {
   activity,
   Host,
@@ -35,6 +36,7 @@ import {
   isSucceeded,
   isSynthetic,
   locationKey,
+  Mailroom,
   ProcessIdentity,
   RequestIdSchema,
 } from "../../platform/platform.ts";
@@ -43,13 +45,25 @@ import { Records, sameVersion, StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { RecoveryWake, Sessions } from "../../seal/seal.ts";
+import {
+  ProseSchema,
+  RecoveryWake,
+  Sessions,
+  ToolCall,
+} from "../../seal/seal.ts";
 import { halted, Recovery, waking, woken } from "./custody.ts";
 import { interruptedReview } from "./interrupted.ts";
 import { GRACE_MS } from "./window.ts";
 
 /** How long a recovery wake may wait for the host to admit it; past that it is uncertain, and never sent again. */
 export const WAKE_TIMEOUT = "20 seconds";
+
+/**
+ * How long a host read in the probe or the recovery wake may take. The wake runs uninterruptibly (its intent and outcome
+ * are written in one region), so a read the host never answers would keep the review's writer alive through a reload
+ * or shutdown: past this, the read is given up and the Liaison is not woken this time.
+ */
+export const HOST_READ_TIMEOUT = "10 seconds";
 
 /** Why the deadline filing files a review the Liaison did not report. */
 export const OVERDUE_REASON =
@@ -65,12 +79,11 @@ export const OutcomeSchema = Schema.Literals([
 ]);
 
 /**
- * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, the store
- * version it left, and whether the review's subagent calls are still open. Only what is on disk is ever handed back.
+ * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, and the
+ * store version it left. Only what is on disk is ever handed back.
  */
 export const TransactedSchema = Schema.Struct({
   at: Schema.Finite,
-  lingers: Schema.Boolean,
   outcome: OutcomeSchema,
   seal: Schema.UndefinedOr(Seal),
   version: Schema.UndefinedOr(StoreVersion),
@@ -81,24 +94,60 @@ export type Transacted = typeof TransactedSchema.Type;
 /** A door job a caller left for the actor: it runs the caller's transition, commits, and answers the caller itself. */
 export type DoorJob = Effect.Effect<Transacted>;
 
+/** directorate_report, as the review's `filing` state takes it: the Liaison's call, its prose, and the request. */
+export const ReportRequestSchema = Schema.TaggedStruct("Report", {
+  call: ToolCall,
+  prose: ProseSchema,
+  requestId: RequestIdSchema,
+});
+
+/**
+ * An unattended filing: the review abandoned for a new one by `abandonedBy`, or past its deadline. Its request is the
+ * caller's (a Binding retiring the review); the deadline's own filing has none, and answers no one.
+ */
+export const AutoReportRequestSchema = Schema.TaggedStruct("AutoReport", {
+  abandonedBy: Schema.UndefinedOr(SessionIdSchema),
+  reason: Schema.String,
+  requestId: Schema.UndefinedOr(RequestIdSchema),
+});
+
+/** What the review's `filing` state files: the Liaison's Directive, or an unattended one. */
+export const FilingRequestSchema = Schema.Union([
+  ReportRequestSchema,
+  AutoReportRequestSchema,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type FilingRequest = typeof FilingRequestSchema.Type;
+
+/** directorate_refresh, as the review's `refreshing` state takes it: the Liaison's call and the request. */
+export const RefreshRequestSchema = Schema.Struct({
+  call: ToolCall,
+  requestId: RequestIdSchema,
+});
+
+export type RefreshRequest = typeof RefreshRequestSchema.Type;
+
 /**
  * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
- * the latch a cancel trips in one), the answer to the requests for the settings line, when this activation loaded, its
- * unattended filer, and the subagent calls still open.
+ * the latch a cancel trips in one), the filing and the refresh its own states run (each answers its caller on its reply
+ * Channel), the answer to the requests for the settings line, and when this activation loaded.
  */
 export class ReviewDesk extends Context.Service<
   ReviewDesk,
   {
     readonly cancel: (requestId: RequestId) => Effect.Effect<void>;
-    readonly autoReport: (
+    readonly file: (
       sealId: SealId,
-      reason: string
-    ) => Effect.Effect<void>;
+      request: FilingRequest | undefined
+    ) => Effect.Effect<Transacted>;
     readonly line: (
       answer: typeof LineAnswerSchema.Type
     ) => Effect.Effect<void>;
-    readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
     readonly loadedAt: () => number;
+    readonly refresh: (
+      sealId: SealId,
+      request: RefreshRequest | undefined
+    ) => Effect.Effect<Transacted>;
     readonly take: (
       requestId: RequestId
     ) => Effect.Effect<Option.Option<DoorJob>>;
@@ -142,11 +191,9 @@ export const adopted = Effect.fnUntraced(function* adopted(
   committed?: Committed
 ) {
   const store = yield* Records;
-  const desk = yield* ReviewDesk;
 
   return TransactedSchema.make({
     at: yield* Clock.currentTimeMillis,
-    lingers: yield* desk.lingering(sealId),
     outcome,
     seal: committed?.seal,
     // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
@@ -203,7 +250,6 @@ export const captureLogic = createEffectLogic({
         ? yield* job.value
         : TransactedSchema.make({
             at: yield* Clock.currentTimeMillis,
-            lingers: false,
             outcome: "cancelled",
             seal: undefined,
             version: undefined,
@@ -226,17 +272,23 @@ export const transactLogic = createEffectLogic({
   schemas: { input: RequestInputSchema },
 });
 
-/** `freshening`: whether the stored seal was written since the actor read it (a repair, another process). */
+/**
+ * `freshening`: whether the stored seal was written since the actor read it (a repair, another process), and the time
+ * now on the Effect Clock, which the review checks its budget's phase against.
+ */
 export const freshLogic = createEffectLogic({
   effect: ({ input }) => {
     const held = input.version;
 
-    return held === undefined
-      ? Effect.succeed(false)
-      : Records.use((store) => store.version(input.id)).pipe(
-          Effect.map((version) => !sameVersion(version, held)),
-          Effect.orElseSucceed(() => false)
-        );
+    const changed =
+      held === undefined
+        ? Effect.succeed(false)
+        : Records.use((store) => store.version(input.id)).pipe(
+            Effect.map((version) => !sameVersion(version, held)),
+            Effect.orElseSucceed(() => false)
+          );
+
+    return Effect.all({ at: Clock.currentTimeMillis, changed });
   },
   schemas: {
     input: Schema.Struct({
@@ -261,26 +313,39 @@ export const restoreLogic = createEffectLogic({
 });
 
 /**
- * `filing`: past the deadline and its grace period, the unattended Directive. The filer re-checks the time itself under
- * the door; a failure is logged and leaves the review open.
+ * `filing`: the review files its Directive: the Liaison's (`REPORT`: the protocol gates, the freshness check, drift, the
+ * dossier), or an unattended one (`AUTO_REPORT`, or past the deadline and its grace period, which the filer checks again
+ * itself). Everything up to the commit runs interruptibly, stopped by its caller's cancel; the commit, the publish of
+ * `report.md` with the reported seal, and the answer run in one uninterruptible region. A gate that holds commits the
+ * gaps it remembered and answers ProtocolHold. A failure is answered (or, for the deadline's own filing, logged) and
+ * leaves the review open.
  */
 export const fileLogic = createEffectLogic({
   effect: ({ input }) =>
-    Effect.gen(function* file() {
-      const desk = yield* ReviewDesk;
-
-      const seal = yield* behindInnerDoor(
-        input.id,
-        desk
-          .autoReport(input.id, OVERDUE_REASON)
-          .pipe(
-            ignore(`could not save the deadline report for ${input.id}`, "Warn")
-          )
-      );
-
-      return yield* adopted(input.id, seal ? "filed" : "unchanged", seal);
+    ReviewDesk.use((desk) => desk.file(input.id, input.filing)),
+  schemas: {
+    input: Schema.Struct({
+      filing: Schema.UndefinedOr(FilingRequestSchema),
+      id: SealIdSchema,
     }),
-  schemas: { input: IdInputSchema },
+  },
+});
+
+/**
+ * `refreshing`: directorate_refresh re-pins the moved target and captures it again (three attempts against drift);
+ * unchanged regions keep their marks, drift is cleared, and entries resting on what moved reopen. The capture runs
+ * interruptibly, stopped by its caller's cancel before the commit; the commit of the new seal and ledger and the answer
+ * run in one uninterruptible region.
+ */
+export const refreshLogic = createEffectLogic({
+  effect: ({ input }) =>
+    ReviewDesk.use((desk) => desk.refresh(input.id, input.refresh)),
+  schemas: {
+    input: Schema.Struct({
+      id: SealIdSchema,
+      refresh: Schema.UndefinedOr(RefreshRequestSchema),
+    }),
+  },
 });
 
 /**
@@ -375,6 +440,9 @@ export const probeLogic = createEffectLogic({
         (yield* sessions.recordedSeal(sessionID)) === seal.id
       );
     }).pipe(
+      // A host that does not answer leaves the Liaison unwoken this time; the next watch tick looks again.
+      Effect.timeoutOption(HOST_READ_TIMEOUT),
+      Effect.map(Option.getOrElse(() => false)),
       Effect.catchCause((cause) =>
         Effect.logWarning(
           `[directorate] could not recover review ${input.id}`,
@@ -400,6 +468,7 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
   const host = yield* Host;
   const sessions = yield* Sessions;
   const desk = yield* ReviewDesk;
+  const mailroom = yield* Mailroom;
   const { pid } = yield* ProcessIdentity;
   const loadedAt = desk.loadedAt();
 
@@ -411,12 +480,24 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         !sessionID ||
         !recoverable(current, loadedAt) ||
         current.ownerSession !== sessionID ||
-        (yield* stalledOwner(current)) !== sessionID
+        Option.getOrUndefined(
+          yield* stalledOwner(current).pipe(
+            Effect.timeoutOption(HOST_READ_TIMEOUT)
+          )
+        ) !== sessionID
       ) {
         return { out: undefined };
       }
 
-      const messages = yield* host.session.context({ sessionID });
+      const history = yield* host.session
+        .context({ sessionID })
+        .pipe(Effect.timeoutOption(HOST_READ_TIMEOUT));
+
+      if (Option.isNone(history)) {
+        return { out: undefined };
+      }
+
+      const messages = history.value;
 
       if (interruptedReview(current, messages)) {
         return { out: undefined, seal: halted(current) };
@@ -454,18 +535,20 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         ownerSession: sessionID,
       });
 
-      // The intent is saved before the wake; past the bound, the wake stays uncertain and is not sent again.
+      // The intent is saved before the wake; past the bound, the wake stays uncertain and is not sent again. The send runs
+      // on the activation's own fiber, so the bound stops the wait, never the host's admission.
       yield* review.checkpoint(waking(current, pid, recovery));
 
-      const sent = yield* host.session
-        .synthetic({
-          delivery: "queue",
-          id: recovery.id,
-          sessionID,
-          text: `Continue the existing Directorate review ${sealId} after OpenCode reloaded or restarted. Use its saved coverage, child runs and ledger, and finish with directorate_report. Do not start a new seal or extend the deadline.`,
-        })
+      const sent = yield* mailroom
+        .detach(
+          host.session.synthetic({
+            delivery: "queue",
+            id: recovery.id,
+            sessionID,
+            text: `Continue the existing Directorate review ${sealId} after OpenCode reloaded or restarted. Use its saved coverage, child runs and ledger, and finish with directorate_report. Do not start a new seal or extend the deadline.`,
+          })
+        )
         .pipe(
-          Effect.forkDetach,
           Effect.flatMap(Fiber.join),
           Effect.timeoutOption(WAKE_TIMEOUT),
           Effect.map(Option.isSome),
@@ -547,9 +630,10 @@ export const notifyRecoveredReview = Effect.fnUntraced(
 /**
  * `closing`'s epilogue, once the filing is committed and its caller answered: the review's sessions close (running
  * children stop, and bindings and the seal marker go), then the notice the filing calls for: the
- * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. It runs again after
- * a reload, which changes nothing already done: each notice has one host message id. A failure is logged; nothing here
- * reopens the seal.
+ * owner hears of an unattended filing, the caller of a recovered review hears the Liaison filed it. Then the note that
+ * it is owed goes: a stop before that leaves it, and the next boot brings the review up to run it again. It runs again
+ * after a reload too, which changes nothing already done: each notice has one host message id. A failure is logged;
+ * nothing here reopens the seal.
  */
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -572,6 +656,9 @@ export const epilogueLogic = createEffectLogic({
             })
           : LiaisonFiling.make({})
       );
+
+      // Done, as far as it goes: a failure above was logged and is not tried again.
+      yield* store.epilogueDone(seal.id);
     }).pipe(ignore(`could not finish the filing of ${input.id}`, "Warn")),
   schemas: { input: SealInputSchema },
 });

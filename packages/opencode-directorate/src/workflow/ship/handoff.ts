@@ -1,13 +1,17 @@
 // Ship's prompt handoff policy: what an input's admission, promotion, delivery, and terminal evidence mean for the stored
 // ship. Pure helpers only; the live Ship actor (`actor.ts`) gathers the evidence in its own states and composes these.
-import { Predicate, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId } from "../../platform/host-id.ts";
+import type { SealId } from "../../seal/seal-id.ts";
+import type { ShipId } from "../review/ship-link.ts";
 import {
   admitting,
+  attached,
   enqueued,
   isActive,
+  isComplete,
   isWaiting,
   paused,
   planned,
@@ -311,6 +315,48 @@ export const withRendered = (
   current.plan.rendered
     ? planRendered(next)
     : next;
+
+/** Why a ship stops when the review sealed for it did not join its chain, for `why`. */
+export const unlinked = (seal: SealId, why: string) =>
+  `Review ${seal} was sealed for this ship but did not join it: ${why} Use /directorate-ship resume to go on.`;
+
+/** Why an attach left without an answer of its own stops the ship, when the review never recorded the ship. */
+export const unstamped =
+  "The Directorate stopped before the review recorded the ship.";
+
+/**
+ * What an attach left unfinished comes to, as the review decided it, `stamp` (the ship id its seal names, or none when
+ * the seal is gone). The seal the attach named is the single candidate: stamped for this ship, it joins the chain;
+ * already in the chain, nothing changes. Anything else stops a ship that is still going, for `why` when the attach said
+ * why: `write` is what to store, `failure` what to tell.
+ */
+export const relinked = (
+  ship: ShipState | undefined,
+  seal: SealId,
+  stamp: Option.Option<ShipId | undefined>,
+  why: string | undefined
+) => {
+  if (!ship || ship.chain.includes(seal)) {
+    return {};
+  }
+
+  if (Option.isSome(stamp) && stamp.value === ship.id) {
+    return { write: attached(ship, seal) };
+  }
+
+  const reason = Option.match(stamp, {
+    onNone: () => "its seal is gone.",
+    onSome: (named) =>
+      named === undefined ? (why ?? unstamped) : "it names another ship.",
+  });
+
+  return isComplete(ship)
+    ? { failure: unlinked(seal, reason) }
+    : {
+        failure: unlinked(seal, reason),
+        write: paused(ship, unlinked(seal, reason)),
+      };
+};
 
 /** The ship once its intent could not be stored: the input was never sent, so it cannot be queued. */
 export const unsentWith = (submitted: ShipState, message: string) =>

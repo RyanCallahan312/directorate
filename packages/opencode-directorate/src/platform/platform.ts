@@ -72,16 +72,20 @@ export {
 
 export type { Activity } from "./host-record.ts";
 
-export { keyedLock } from "./keyed-lock.ts";
+export { keyedLock, processLock } from "./keyed-lock.ts";
 
 export {
+  asHook,
   AskTimedOut,
+  beforeHookDeadline,
   ClaimContested,
   CLOSE_DEADLINE,
   HOOK_DEADLINE,
+  HookDeadlinePassed,
   Mailroom,
   MailroomClosed,
   NotAdmitted,
+  pastHookDeadline,
   RequestIdSchema,
   TOOL_DEADLINE,
   WriterStopped,
@@ -94,11 +98,14 @@ export { ProcessIdentity } from "./process-identity.ts";
 export {
   LeaseUnavailable,
   Leased,
+  oweEvent,
   Refused,
+  isShipShare,
   ServerElsewhere,
   Station,
   StationDuties,
   stationDuties,
+  TappedAt,
 } from "./station.ts";
 
 export type { HostEvent } from "./station.ts";

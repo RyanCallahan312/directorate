@@ -489,7 +489,7 @@
 
     <section id="inventory">
       <h2>Ranked directory</h2>
-      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists. Four charts draw one live actor whole: <a href="#06-review-custody">06 (Binding)</a>, <a href="#28-plugin-activation">28 (Station)</a>, <a href="#30-review-actor">30 (Review)</a>, and <a href="#31-ship-actor">31 (Ship)</a>, each naming exactly its machine's states (a test walks each machine and checks); a chart that draws one region of an actor names its states as the machine does.</p>
+      <p>Charts are ordered by blast radius: higher ranks sit where a bad transition can strand work, misroute callers, or lose a durable record. Rank reflects impact, not a claim that a bug exists. Eight charts draw one live machine whole: the four actors, <a href="#06-review-custody">06 (Binding)</a>, <a href="#28-plugin-activation">28 (Station)</a>, <a href="#30-review-actor">30 (Review)</a>, and <a href="#31-ship-actor">31 (Ship)</a>; the Mailroom's two, <a href="#33-pump">33 (the Pump)</a> and <a href="#34-activation">34 (the activation)</a>; <a href="#35-lease-holding">35 (the lease holding)</a>; and <a href="#36-review-observer">36 (the observer)</a>, each naming exactly its machine's states (a test walks each machine and checks); a chart that draws one region of a machine names its states as the machine does. Every cited line range carries an anchor that must occur inside it, checked on every build and test run, so a citation cannot drift onto other code unnoticed.</p>
       <ul class="inventory">
         @INDEX@
       </ul>
@@ -502,7 +502,7 @@
       <ul class="check-list">
         <li>
           <h3>Regression: retention preserves a freshly journaled review</h3>
-          <p>The <a href="#09-retention">retention test</a> publishes a fresh <a href="#03-pair-journal">pair journal</a> after the sweep observes an old directory, then makes the first canonical file replacement fail. It checks that the review survives and readers still see the new revision.</p>
+          <p>The <a href="#09-retention">retention test</a> publishes a fresh <a href="#03-pair-journal">pair journal</a> after a retention pass observes an old directory, then makes the first canonical file replacement fail. It checks that the review survives and readers still see the new revision.</p>
         </li>
         <li>
           <h3>Can Ship recover a missed delivery callback without reloading?</h3>

@@ -24,6 +24,8 @@ export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
   BackgroundWrite,
+  ProseSchema,
+  ProtocolHold,
   RecoveryWake,
   ShipLink,
   Takeover,
@@ -37,6 +39,7 @@ export {
   openReview,
   Sessions,
   sessionsBase,
+  takesPart,
 } from "./sessions.ts";
 
 export type { DoorReview, DoorStepError } from "./sessions.ts";

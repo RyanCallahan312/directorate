@@ -12,14 +12,14 @@ import { Records, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
-  BackgroundWrite,
   changesSinceSeal,
   currentFingerprint,
   FreshnessUnchecked,
+  ProtocolHold,
   Sessions,
   ToolCall,
 } from "../../seal/seal.ts";
-import type { Current } from "../../seal/seal.ts";
+import type { Current, ProseSchema } from "../../seal/seal.ts";
 import { abandoned, AbandonRefused } from "../../workflow/review/custody.ts";
 import { budget, GRACE_MS } from "../../workflow/review/window.ts";
 import { Liaison } from "../agents/agent.ts";
@@ -42,6 +42,22 @@ type CurrentCheck = Result.Result<
   Effect.Error<ReturnType<typeof currentFingerprint>>
 >;
 
+/** What directorate_report answers: the report, and the seal it reported now (none if the seal was reported before). */
+const ReportedSchema = Schema.Struct({
+  md: Schema.String,
+  seal: Schema.UndefinedOr(Seal),
+});
+
+type Reported = typeof ReportedSchema.Type;
+
+/** directorate_report's answer: the report shown. */
+const shown = (reported: Reported): Result.Result<Reported, ProtocolHold> =>
+  Result.succeed(reported);
+
+/** directorate_report's answer: a gate held. */
+const heldBack = (hold: ProtocolHold): Result.Result<Reported, ProtocolHold> =>
+  Result.fail(hold);
+
 /** How a Directive is filed: with the Liaison's prose, or unattended (`auto`) with the reasons it was filed without it. */
 const FilingSchema = Schema.Struct({
   approach: ReportSchema.fields.approach,
@@ -49,18 +65,6 @@ const FilingSchema = Schema.Struct({
   extraReasons: Schema.optionalKey(Schema.Array(Schema.String)),
   synthesis: ReportSchema.fields.synthesis,
 });
-
-/** What directorate_report answers: the report, and the seal it reported now (none if the seal was reported before). */
-const ReportedSchema = Schema.Struct({
-  md: Schema.String,
-  seal: Schema.UndefinedOr(Seal),
-});
-
-/** A protocol gate pushes back: the Liaison reads why, and calling again proceeds. */
-class ProtocolHold extends Schema.TaggedError<
-  ProtocolHold,
-  { readonly brand: unique symbol }
->()("ProtocolHold", { message: Schema.String }) {}
 
 /** What changed since the seal; failures to check are reported as unverified, never raised. */
 const freshness = (seal: Seal, cur: CurrentCheck) =>
@@ -182,14 +186,14 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
 export const issueDirective = Effect.fn("Directorate.issueDirective")(
   function* issueDirective<E>(
     review: FilingReview<E>,
-    prose: Pick<typeof FilingSchema.Type, "approach" | "synthesis">
+    prose: typeof ProseSchema.Type
   ) {
     const { seal } = review;
 
     // A reported seal shows its saved report to anyone allowed to ask.
     if (seal.reportedAt) {
       return {
-        out: Result.succeed({
+        out: shown({
           md: yield* (yield* Records).readReport(seal.id),
           seal: undefined,
         }),
@@ -204,7 +208,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
       message,
       remembered,
     }: NonNullable<ReturnType<typeof heldBeforeFreshness>>) => ({
-      out: Result.fail(new ProtocolHold({ message })),
+      out: heldBack(new ProtocolHold({ message })),
       seal: pushedBack(seal, remembered),
     });
 
@@ -235,7 +239,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     );
 
     return {
-      out: Result.succeed(reported),
+      out: shown(reported),
       report: reported.md,
       seal: reported.seal,
     };
@@ -342,11 +346,11 @@ export const epilogue = (wires: EpilogueWires) =>
   });
 
 /**
- * Directive filing for this plugin instance: directorate_report, and the unattended filer. What follows a filing (the
- * epilogue) is the review's own actor's to run, once the filing is committed and its caller answered.
+ * Directive filing for this plugin instance: directorate_report, and the unattended filer. Both are commands to the
+ * review's actor, which files in its own `filing` state (`issueDirective` or `fileUnattended`); what follows a filing (the
+ * epilogue) is its to run, once the filing is committed and its caller answered.
  */
 export const registerReport = Effect.fnUntraced(function* registerReport() {
-  const store = yield* Records;
   const sessions = yield* Sessions;
 
   /** Reported, without the Liaison: abandoned for a new review, or past the deadline and its grace period. */
@@ -355,20 +359,16 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
     reason: string,
     abandonedBy?: SessionId
   ) {
-    yield* sessions.mutate(id, BackgroundWrite.make({}), (review) =>
-      fileUnattended(review, reason, abandonedBy)
-    );
+    yield* sessions.autoReport(id, reason, abandonedBy);
   });
 
-  const reportTool = (
-    tool: DefineTool<Host | Effect.Services<ReturnType<typeof finalize>>>
-  ) => {
+  const reportTool = (tool: DefineTool<Host>) => {
     // Reported: each gate pushes back once per new gap; locked budgets pass every gate.
     tool({
       description:
         "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
       *execute(input, c, name) {
-        const filing = yield* sessions.mutate(
+        const md = yield* sessions.report(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
             actor: actor(c),
@@ -377,16 +377,8 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
             reported: "shown",
             tool: name,
           }),
-          (review) =>
-            issueDirective(review, input).pipe(
-              Effect.provideService(Records, store)
-            )
+          { approach: input.approach, synthesis: input.synthesis }
         );
-
-        const { md } = yield* Effect.fromResult<
-          typeof ReportedSchema.Type,
-          ProtocolHold
-        >(filing);
 
         return { content: md };
       },

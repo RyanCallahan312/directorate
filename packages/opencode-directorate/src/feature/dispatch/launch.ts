@@ -1,20 +1,36 @@
 // Launching: the subagent tool's hooks. A launch is registered before the child runs, so a fast child is never missed,
 // and the subagent's result settles it even if session.created was missed.
 import type { ToolHooks } from "@opencode/plugin/effect/tool";
-import { DateTime, Effect, Match, Option, Predicate, Schema } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 
-import { ignore, orWarn } from "../../platform/error.ts";
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
-import { adapter, Host, isSubagentTool } from "../../platform/platform.ts";
+import {
+  adapter,
+  beforeHookDeadline,
+  Host,
+  isSubagentTool,
+  pastHookDeadline,
+} from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
+import type { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
+import { Sessions } from "../../seal/seal.ts";
+import type { DoorReview } from "../../seal/seal.ts";
 import {
   dispatchableNamed,
   DispatchableIdSchema,
   Seat as SeatAgent,
 } from "../agents/agent.ts";
+import { answered, hookWrite } from "./events.ts";
 import {
   Dispatch,
   followUpPrompt,
@@ -35,6 +51,12 @@ const decodeAssignment = Schema.decodeUnknownOption(
     sessionID: Schema.optional(SessionIdSchema),
   })
 );
+
+/**
+ * How a launch hook's wait for its registration was decided, once, by whichever came first: the registration took a
+ * seat while the hook waited, or the hook went on without it (past HOOK_DEADLINE).
+ */
+const HookWaitSchema = Schema.Literals(["taken", "abandoned"]);
 
 /** What the subagent tool reports about the child it ran. */
 const decodeChildMeta = Schema.decodeUnknownOption(
@@ -107,19 +129,28 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
           return;
         }
 
-        const seal = yield* store.find(id);
+        // Read from the local disk within the hook's deadline; past it, the child's next tool call marks it running.
+        const seal = yield* store
+          .find(id)
+          .pipe(
+            beforeHookDeadline(`the seal ${id}`),
+            pastHookDeadline(undefined, "its next tool call marks it running")
+          );
 
         if (!seal || !resumed(seal, ev.sessionID)) {
           return;
         }
 
-        yield* sessions
-          .mutate(id, BackgroundWrite.make({}), ({ seal: s }) =>
+        // The host waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
+        const marked = yield* hookWrite(
+          sessions,
+          id,
+          `could not mark ${ev.sessionID} running in ${id}`,
+          ({ seal: s }) =>
             Effect.succeed({ out: undefined, seal: resumed(s, ev.sessionID) })
-          )
-          .pipe(
-            ignore(`could not mark ${ev.sessionID} running in ${id}`, "Warn")
-          );
+        );
+
+        yield* answered(marked.settled);
 
         return;
       }
@@ -130,18 +161,33 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         return;
       }
 
-      const seal = yield* sessions.active(ev.sessionID);
+      // No review found, or none within the hook's deadline: the launch goes as the host sent it, and its child is linked
+      // to the review from the host's events and records.
+      const seal = yield* sessions
+        .hinted(ev.sessionID)
+        .pipe(
+          pastHookDeadline(undefined, "the launch goes as the host sent it")
+        );
 
       if (!seal) {
         return;
       }
 
       const startedAt = yield* DateTime.now;
+      const decided = yield* Deferred.make<typeof HookWaitSchema.Type>();
 
-      // Assign seats under the seal lock so parallel launches take different models. Only a launch the seal saved is
-      // registered and sent on.
-      const launch = yield* sessions
-        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) => {
+      // Assign seats in the review's actor so parallel launches take different models. Only a launch the seal saved is
+      // registered (its origin recorded) and sent on. The host waits at most HOOK_DEADLINE: a registration still queued
+      // then (behind a long refresh or filing) commits in its turn, recorded as the child will run, with the input the
+      // host already sent: no seat model is assigned to it. Whichever comes first, the transition taking the seat or the
+      // hook giving up, decides.
+      const registration = ({ seal: s }: DoorReview) =>
+        Effect.gen(function* register() {
+          const waited = yield* Deferred.succeed(
+            decided,
+            HookWaitSchema.make("taken")
+          );
+
           // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
           const prior = assignment.sessionID
             ? s.children.findLast((c) => c.session === assignment.sessionID)
@@ -160,14 +206,11 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
               status: "launching",
             });
 
-            return Effect.succeed({
-              out: followUp,
-              seal: launched(s, followUp),
-            });
+            return { out: followUp, seal: launched(s, followUp) };
           }
 
           const model =
-            SeatAgent.is(assignment.agent) && !assignment.model
+            waited && SeatAgent.is(assignment.agent) && !assignment.model
               ? openSeat(s)
               : undefined;
 
@@ -183,13 +226,51 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
             status: "launching",
           });
 
-          return Effect.succeed({ out: fresh, seal: launched(s, fresh) });
-        })
-        .pipe(orWarn(`could not register ${assignment.agent} in ${seal.id}`));
+          return { out: fresh, seal: launched(s, fresh) };
+        });
 
-      if (launch) {
-        yield* sessions.launch(ev.id, seal.id, ev.sessionID);
-      }
+      // Only a launch the seal saved is recorded as the review's own, once it is.
+      const { settled: write } = yield* hookWrite(
+        sessions,
+        seal.id,
+        `could not register ${assignment.agent} in ${seal.id}`,
+        registration,
+        (saved) =>
+          saved ? sessions.launch(ev.id, seal.id, ev.sessionID) : Effect.void
+      );
+
+      const launch = yield* answered(write).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Deferred.succeed(decided, HookWaitSchema.make("abandoned")).pipe(
+                // Gave up first: the input goes titled as the registration still queued will record it, with no seat
+                // model, so the child links to it when it appears. Taken first: the seat is committing; it is waited for.
+                Effect.flatMap((gaveUp) =>
+                  gaveUp
+                    ? Effect.succeedSome(
+                        new Dispatch({
+                          agent: assignment.agent,
+                          call: ev.id,
+                          description: assignment.description,
+                          ...(assignment.sessionID && {
+                            followUp: {},
+                            session: assignment.sessionID,
+                          }),
+                          model: assignment.model,
+                          prompt: assignment.prompt ?? "",
+                          startedAt,
+                          status: "launching",
+                        })
+                      )
+                    : answered(write)
+                )
+              ),
+            onSome: (saved) => Effect.succeedSome(saved),
+          })
+        ),
+        Effect.map(Option.getOrUndefined)
+      );
 
       if (launch && Predicate.isObject(ev.input)) {
         ev.input = launch.followUp
@@ -210,7 +291,18 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       sealId: SealId | undefined,
       session: SessionId | undefined
     ) {
-      const reported = sealId ? yield* store.find(sealId) : undefined;
+      // Read from the local disk within the hook's deadline; past it, the child is not stopped here.
+      const reported = sealId
+        ? yield* store
+            .find(sealId)
+            .pipe(
+              beforeHookDeadline(`the seal ${sealId}`),
+              pastHookDeadline(
+                undefined,
+                "a child of a reported review is left running"
+              )
+            )
+        : undefined;
 
       const launch = reported?.reportedAt
         ? reported.children.find((x) => x.call === call && isLaunching(x))
@@ -219,7 +311,15 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       const child = session ?? launch?.session;
 
       if (launch && child) {
-        yield* sessions.interrupt(child);
+        yield* sessions
+          .interrupt(child)
+          .pipe(
+            beforeHookDeadline(`stopping ${child}`),
+            pastHookDeadline(
+              undefined,
+              "the host may still stop it, or the review's reconciliation does"
+            )
+          );
       }
     }
   );
@@ -239,8 +339,37 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      const launchedFor = yield* sessions.takeOrigin(ev.id);
-      const seal = yield* sessions.active(ev.sessionID);
+      // Found without bringing any review up or claiming it: a review another activation holds keeps its writer. Past the
+      // hook's deadline, the result is recorded against the session's review without the launched-for check.
+      const launchedFor = yield* sessions
+        .takeOrigin(ev.id)
+        .pipe(
+          beforeHookDeadline(`the origin of ${ev.id}`),
+          pastHookDeadline(
+            undefined,
+            "the result is recorded without its launch's origin"
+          )
+        );
+
+      // The session's review not found within the hook's deadline: the review the call was launched for settles it from
+      // the host's record.
+      const found = yield* sessions
+        .hinted(ev.sessionID)
+        .pipe(
+          Effect.asSome,
+          pastHookDeadline(
+            Option.none<Seal | undefined>(),
+            "the review the call was launched for settles it from the host's record"
+          )
+        );
+
+      if (Option.isNone(found)) {
+        return yield* launchedFor
+          ? sessions.reconcile(launchedFor)
+          : Effect.void;
+      }
+
+      const seal = found.value;
 
       // Launched for a review that is no longer this session's, even if the Liaison has sealed another since.
       if (!seal || (launchedFor && launchedFor !== seal.id)) {
@@ -255,8 +384,13 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
 
       // The child session the saved result names, if any; none for a call that is no run of this review, or a launch
       // the subagent tool rejected before it ran.
-      const child = yield* sessions
-        .mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
+      // The host waits at most HOOK_DEADLINE; a result still queued then is recorded in its turn, and one that cannot
+      // be recorded leaves the run to the review's reconciliation from the host's record.
+      const recorded = yield* hookWrite(
+        sessions,
+        seal.id,
+        `could not record subagent result in ${seal.id}`,
+        ({ seal: s }) =>
           Effect.sync(() => {
             const settled = returned(
               s,
@@ -268,13 +402,19 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
             );
 
             return { out: settled.child, seal: settled.seal };
-          })
-        )
-        .pipe(orWarn(`could not record subagent result in ${seal.id}`));
+          }),
+        // The review recorded the result here, so it runs here now: the call's origin goes from its actor.
+        (child) =>
+          Effect.all(
+            [
+              child ? sessions.bind(child, seal.id) : Effect.void,
+              sessions.takeOrigin(ev.id),
+            ],
+            { discard: true }
+          )
+      );
 
-      if (child) {
-        yield* sessions.bind(child, seal.id);
-      }
+      yield* answered(recorded.settled);
     })
   );
 });
