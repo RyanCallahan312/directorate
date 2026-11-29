@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Command owns capped byte accumulators and exit classification. The spawner owns native handles, exit notification, and process cleanup.
     %% Rule: Never return truncated diff bytes as success, and always release owned handles on interruption.
     %% Question: How long can scoped cleanup extend a caller's deadline, and what stays alive if child descendants keep a pipe open?
-    %% Source: platform/command.ts#L38-L126 platform/platform.ts#L78-L107
-    %% Tests: review.test.ts#L239-L310
+    %% Source: platform/command.ts#L38-L126@"const MAX_OUTPUT_BYTES" platform/platform.ts#L37-L37@"export { command } from"
+    %% Tests: review.test.ts#L239-L274@"the command adapter keeps argv and binary output intact"
     state "Three concurrent branches" as Collect {
         state "Standard output" as Out {
             [*] --> ReadOut

@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The region holds the frozen line and the requests waiting for it; concurrent requests share one load. The bureau's settings Channel holds each request's reply. `SettingsStore` reads the files. The session prefix hook (`workflow/review/prefix.ts`) pushes the line on each Liaison request, and reads its settings unfrozen when no actor runs the review here or the review did not serve the line.
     %% Rule: A later request reuses the first successful result, even no line, for as long as the review is open; a failed read answers the requests waiting on it with what failed and is not kept. `capturing` and `closing` answer "not served", and entering `closing` answers anyone still waiting.
     %% Question: A request that times out at the 10 s hook deadline reads its settings unfrozen, and its answer, if it comes later, is dropped. Can a slow first load make one Liaison request show a line the frozen one later disagrees with?
-    %% Source: workflow/review/prefix.ts#L1-L63 workflow/review/actor.ts#L271-L276 workflow/review/actor.ts#L402-L580 workflow/review/actor.ts#L602-L671 workflow/review/bureau.ts#L1200-L1242 workflow/review/logic.ts#L663-L689 feature/settings/store.ts#L163-L177
-    %% Tests: settings-prefix.test.ts#L1-L3 settings-prefix.test.ts#L191-L333
+    %% Source: workflow/review/prefix.ts#L16-L88@"export const sessionPrefix" workflow/review/actor.ts#L275-L279@"const unserved = (" workflow/review/actor.ts#L405-L429@"capturing: {" workflow/review/actor.ts#L605-L674@"settings: {" workflow/review/bureau.ts#L1514-L1553@"const lineOf = (sealId" workflow/review/logic.ts#L670-L693@"export const settingsLogic = createEffectLogic" feature/settings/store.ts#L164-L177@"const load ="
+    %% Tests: settings-prefix.test.ts#L191-L333@"an unreadable settings file is shown for one request"
     state "settings.unloaded" as unloaded
     state "settings.loading" as loading
     state "settings.frozen" as frozen

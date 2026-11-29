@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: Ship tracks child observation times, notice inbox IDs, and `wokeAt`; the actor keeps a classifier cache (`kinds`) that a rehydrated actor forgets. OpenCode owns notice creation and delivery.
     %% Rule: Never clear a tracked child on stale or unrelated evidence, and never advance without an attributed parent success.
     %% Question: A notice the host never announced (its event missed in a gap) is made up only by the watch's reconciliation; can a notice from an earlier run of the same child arrive after a newer observation?
-    %% Source: workflow/ship/actor.ts#L298-L331 workflow/ship/actor.ts#L638-L679 workflow/ship/actor.ts#L830-L890 workflow/ship/actor.ts#L1113-L1196 workflow/ship/actor.ts#L1982-L2081 workflow/ship/handoff.ts#L197-L225 workflow/ship/state.ts#L276-L300
-    %% Tests: ship-evidence.test.ts#L276-L310 ship-handoff.test.ts#L1-L60 ship-inbox.test.ts#L142-L177
+    %% Source: workflow/ship/actor.ts#L680-L721@"const settledInbox =" workflow/ship/actor.ts#L934-L949@"const queue = (" workflow/ship/actor.ts#L1093-L1104@"driving: {" workflow/ship/handoff.ts#L197-L225@"export const yieldsTo =" workflow/ship/state.ts#L284-L315@"export const awaited =" workflow/ship/evidence.ts#L230-L267@"export const held ="
+    %% Tests: ship-evidence.test.ts#L276-L310@"held: a running subagent is busy" ship-transitions.test.ts#L242-L276@"a queued notice is recorded by inbox ID" ship-inbox.test.ts#L142-L177@"a host event a busy ship hears is admitted at once"
     state "active.executing" as executing
     state "active.parkedForChildren" as parked
     state "active.wokenByNotice" as woken

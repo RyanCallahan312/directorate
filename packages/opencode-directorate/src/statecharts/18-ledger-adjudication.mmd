@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: The Dossier stores entry status, verdicts, history, evidence, duplicate links, and carry provenance. Review owns cross-seal carry.
     %% Rule: Authors cannot confirm or resolve their own entries. Refuting or resolving a root reopens its dependent duplicates.
     %% Question: Should a past confirmation still require Compliance after a second re-check carries an immediately prior open entry as unverified?
-    %% Source: feature/ledger/decide.ts#L28-L62 feature/ledger/decide.ts#L76-L286 feature/ledger/tools.ts#L213-L325 workflow/review/lifecycle.ts#L451-L496
-    %% Tests: ledger-decide.test.ts#L57-L92 review.test.ts#L2050-L2144 plugin.test.ts#L6512-L6650
+    %% Source: feature/ledger/decide.ts#L29-L62@"export const currentSeverity" feature/ledger/decide.ts#L77-L287@"const recordsVerdicts =" feature/ledger/tools.ts#L213-L326@"Decide a dossier (ledger) entry" workflow/review/lifecycle.ts#L456-L486@"const carriedStatus ="
+    %% Tests: ledger-decide.test.ts#L57-L92@"resolvedTarget: follows a chain to its root" review.test.ts#L2050-L2109@"verdict rules: lead decides only minor entries" plugin.test.ts#L6512-L6650@"re-check: the same Liaison session re-seals a reported review"
     state Decision <<choice>>
     [*] --> Open: validate claim / append entry
     Open --> Decision: authorized verdict or eligible withdrawal

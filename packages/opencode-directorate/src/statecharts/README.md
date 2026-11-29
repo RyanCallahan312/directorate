@@ -10,7 +10,19 @@ python3 build.py \
   "$HOME/.config/opencode/skills/explain-domain"
 ```
 
-The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. It checks that cited line ranges are within file bounds and that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
+The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. It checks every citation (below) before it renders anything, and that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
+
+## Citations
+
+Each chart's `%% Source:` line cites source files (relative to `src/`) and its `%% Tests:` line test files (relative to `test/`), separated by spaces. Every citation names a line range and an anchor:
+
+```text
+workflow/review/actor.ts#L706-L772@"window: {"
+records/lease.ts#L198-L285@holdingMachine
+review-actor.test.ts#L181-L226@"the budget clock files an overdue review once"
+```
+
+The anchor is text that must occur inside the cited lines: a symbol or state key for source, a distinctive fragment of the `test("…")` title for a test. Quote it when it holds spaces; it cannot hold a double quote. Choose it by reading the cited code, so that it names what the chart claims. A citation without an anchor, a range outside its file, or an anchor not inside its range fails both `build.py` and `test/statecharts-citations.test.ts` (part of `bun run check`, no Python needed), and the failure says the line the anchor is on now, so a refactor that moves cited code cannot leave a chart pointing at something else. The rendered page shows the range only (`actor.ts:706–772`), linked to `path#L706-L772`.
 
 ## Charts and the live machines
 

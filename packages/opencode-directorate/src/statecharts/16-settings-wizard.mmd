@@ -4,8 +4,8 @@ stateDiagram-v2
     %% Owns: One wizard session owns the chosen scope, baseline, draft, and menu position. Desktop and terminal supply different dialog adapters to the same flow.
     %% Rule: Only an explicit dirty Save writes to disk, and ordinary Back must not discard unsaved edits without confirmation.
     %% Question: Should replacement by another host dialog behave like Back? If a conflict reload fails, can the wizard preserve the user's unsaved edits?
-    %% Source: feature/settings/configure-flow.ts#L754-L875 feature/settings/configure-client.ts#L32-L74 gui.ts#L43-L55 tui.ts#L62-L70
-    %% Tests: settings-configure.test.ts#L102-L203 settings-standby.test.ts#L138-L198 plugin.test.ts#L4535-L4801
+    %% Source: feature/settings/configure-flow.ts#L755-L875@"const menuAction =" feature/settings/configure-client.ts#L32-L75@"export const fromHost =" gui.ts#L44-L56@"export const configureInGui" tui.ts#L56-L72@directorate.configure
+    %% Tests: settings-configure.test.ts#L102-L203@"a file changed under the dialog is read again" settings-standby.test.ts#L138-L198@"on a standby server, /directorate-configure"
     state "Choose available scope" as Scope
     state "Review and edit draft" as Draft
     state "Confirm discard" as Discard
