@@ -266,6 +266,8 @@ test("a deadline filing that fails once is filed again on the review's next watc
       const states: (readonly string[])[] = [];
 
       yield* bureau.arm(DateTime.toEpochMillis(T0));
+      // Brought up 10 seconds in, so its 30-second watch never ticks in the instant the deadline's grace ends.
+      yield* TestClock.adjust("10 seconds");
       yield* bureau.adopt(seal.id);
       yield* Stream.runForEach(bureau.states(seal.id), (now) =>
         Effect.sync(() => states.push(now))
@@ -275,8 +277,14 @@ test("a deadline filing that fails once is filed again on the review's next watc
       // A seal directory that cannot be written fails the filing's commit, which leaves the review open.
       chmodSync(dir, 0o500);
 
-      // Past the deadline and its grace period: the first filing fails, and the review is back at idle.
-      yield* TestClock.adjust("12 minutes");
+      // Past the deadline and its grace period: the first filing fails, and the review is back at idle. The clock moves
+      // in 10-second steps, each settled before the next, so every watch tick reads the time it fired at: a tick that
+      // read a later time would find the grace over before the window's own timer did, and re-classify the window into
+      // `overdue` a second time, owing the filing again whether or not `overdue` re-arms.
+      for (let step = 0; step < 72; step += 1) {
+        yield* TestClock.adjust("10 seconds");
+        yield* Effect.promise(() => delay(2));
+      }
 
       assert.ok(
         yield* eventually(
