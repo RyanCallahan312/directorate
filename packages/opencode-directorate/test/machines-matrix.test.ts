@@ -154,7 +154,11 @@ const machines: readonly (readonly [
 
 for (const [name, machine, rules] of machines) {
   test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
-    assert.deepEqual(unhandled(machine, rules), []);
+    assert.deepEqual(
+      unhandled(machine, rules),
+      [],
+      `every event the ${name} machine can be sent is handled, or exempted by a named rule, in each of its configurations`
+    );
   });
 }
 

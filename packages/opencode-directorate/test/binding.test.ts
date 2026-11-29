@@ -282,7 +282,11 @@ test("abandoning files the old review without erasing the new review's marker", 
   await settled();
 
   assert.ok(stored(a).reportedAt);
-  assert.match(marker(lead), new RegExp(b, "u"));
+  assert.match(
+    marker(lead),
+    new RegExp(b, "u"),
+    "the new review's marker stays"
+  );
   assert.doesNotMatch(marker(lead), new RegExp(a, "u"));
   assert.equal(existsSync(intentFile(lead)), false);
 });

@@ -718,7 +718,11 @@ test("a handover asked while the holder is still hydrating waits for it: one liv
       const second = yield* Effect.forkChild(b.add(key, 10));
       yield* flush;
 
-      assert.equal((yield* holderOf(key))?.epoch, a.mailroom.epoch);
+      assert.equal(
+        (yield* holderOf(key))?.epoch,
+        a.mailroom.epoch,
+        "A keeps the key while it hydrates: B's handover waits, so one writer lives"
+      );
       assert.equal(world.hydrations.get(key), 1, "B waits for A's hydration");
 
       yield* hydration.release;
@@ -1058,9 +1062,14 @@ test("direct reaches the served actor at once, past the job in flight, and never
       // Nothing runs the key: nothing is hydrated or claimed for it.
       assert.equal(
         yield* a.office.direct(key, { requestId: told, type: "cancel" }),
-        false
+        false,
+        "direct reaches no one when nothing runs the key"
       );
-      assert.equal(world.hydrations.get(key), undefined);
+      assert.equal(
+        world.hydrations.get(key),
+        undefined,
+        "direct never hydrates"
+      );
       assert.equal(yield* holderOf(key), undefined);
 
       yield* a.add(key, 1);
@@ -1143,9 +1152,11 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
           const heard = Array.of<boolean>();
           const runSync = Effect.runSyncWith(yield* Effect.context<never>());
 
-          yield* claims.subscribe(claim, () => {
+          const unsubscribe = yield* claims.subscribe(claim, () => {
             heard.push(runSync(claims.holderOf(claim)) === undefined);
           });
+
+          yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
 
           return heard;
         });

@@ -62,5 +62,9 @@ test("a recovery read whose end is still the session's last message settles the 
 });
 
 test("a recovery read whose history moved on within the same millisecond leaves the run running, though the times match", () => {
-  assert.equal(settle(reread("msg_resumed")), undefined);
+  assert.equal(
+    settle(reread("msg_resumed")),
+    undefined,
+    "a run whose history moved on within the same millisecond stays running"
+  );
 });

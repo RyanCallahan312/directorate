@@ -121,7 +121,8 @@ test("a standby server's settings RPC refuses to read or write, naming the lease
         scope: "global",
         settings: { mode: "code-quality" },
       }),
-      { message: elsewhere, type: "rejected" }
+      { message: elsewhere, type: "rejected" },
+      "a standby server's settings RPC refuses to save, naming the holder"
     );
     await assert.rejects(present(rpc.settings)(Function.constUndefined()), {
       message: elsewhere,

@@ -15,7 +15,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import {
+  setTimeout as delay,
+  setImmediate as turn,
+} from "node:timers/promises";
 
 import { Agent } from "@opencode/plugin/effect";
 import type { Skill } from "@opencode/plugin/effect";
@@ -367,6 +370,48 @@ export const settled = async (
   await delay(1);
 
   return settled(adjust);
+};
+
+/** False once `left` turns of the event loop have passed. */
+const turns = async (left: number): Promise<boolean> => {
+  if (left === 0) {
+    return false;
+  }
+
+  await turn();
+
+  return turns(left - 1);
+};
+
+/** Whether `promise` has settled within `hops` turns of the event loop: no real time is waited for. */
+const settledWithin = (promise: Promise<unknown>, hops = 100) => {
+  const settling = async () => {
+    await Promise.allSettled([promise]);
+
+    return true;
+  };
+
+  return Promise.race([settling(), turns(hops)]);
+};
+
+/**
+ * Moves `adjust`'s virtual clock on by `step` until `promise` settles, at most `steps` times, and returns it. Work that
+ * waits on the clock (a deadline registered as the work reached it) is waited for by its own outcome, never by a real
+ * delay: a step moves the clock only once the event loop has gone quiet without the work settling.
+ */
+export const settleOnClock = async <A>(
+  promise: Promise<A>,
+  adjust: (duration: Duration.Input) => Promise<void>,
+  step: Duration.Input,
+  steps = 3
+): Promise<A> => {
+  if (steps === 0 || (await settledWithin(promise))) {
+    return promise;
+  }
+
+  await adjust(step);
+
+  return settleOnClock(promise, adjust, step, steps - 1);
 };
 
 afterEach(() => {

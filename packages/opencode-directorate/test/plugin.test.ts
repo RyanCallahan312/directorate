@@ -1882,7 +1882,11 @@ test(
       );
       const reloaded = await load(dir, "ship-intent");
       await sweep();
-      assert.equal(reloaded.synthetics.length, 0);
+      assert.equal(
+        reloaded.synthetics.length,
+        0,
+        "an admission a prior boot left uncertain, which the history does not show, is never sent again"
+      );
       assert.equal(shipState(lead).status, "paused");
       assert.deepEqual(shipState(lead).inbox, { continuation: true, id });
       assert.match(String(shipState(lead).reason), /could not confirm/iu);
@@ -5992,7 +5996,11 @@ test(
       reviseSeal(seal, (s) => Seal.make({ ...s, recovery: intent }));
       const unsent = await load(dir, "review-intent");
       await sweep();
-      assert.equal(unsent.synthetics.length, 0);
+      assert.equal(
+        unsent.synthetics.length,
+        0,
+        "a recovery wake whose admission is uncertain is never sent again"
+      );
       assert.equal(sealJson(seal).recovery?.id, id);
       assert.equal(sealJson(seal).recovery?.admitted, undefined);
       await sweep();

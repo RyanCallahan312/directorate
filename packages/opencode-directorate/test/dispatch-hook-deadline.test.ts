@@ -9,6 +9,7 @@ import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Ledger } from "../src/feature/ledger/entry.ts";
+import { Claims } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -30,6 +31,9 @@ const STARTED = DateTime.toEpochMillis(
 const LEAD = SessionIdSchema.make("ses_deadline-lead");
 const CHILD = SessionIdSchema.make("ses_deadline-child");
 const SEAL = SealIdSchema.make("directorate-20261011100000-dead11");
+
+/** Lets every fiber the last step woke run as far as it can, without moving any clock. */
+const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
 
 /** Waits, in real time, until `check` holds. */
 const eventually = (check: Effect.Effect<boolean>) =>
@@ -115,26 +119,36 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
         tool: "subagent",
       };
 
+      // The Liaison's hint names the review, whose actor runs here: everything the hook does before it waits is in
+      // memory, so letting the plugin's fibers run (`flush`) brings it to its wait without any real time passing.
+      yield* Claims.use((claims) => claims.hintSeal(LEAD, SEAL)).pipe(
+        Effect.provide(Claims.layer)
+      );
+
       const hooked = yield* host
         .hook("execute.before", launch)
         .pipe(Effect.forkChild);
 
-      yield* Effect.promise(() => delay(20));
+      yield* flush;
       assert.equal(hooked.pollUnsafe(), undefined, "still waiting at 0 s");
 
-      // The hook's own deadline starts once its lookups (real file reads) are done, which a loaded machine may take
-      // longer than a moment for: the test clock moves on by the deadline until the hook has given up, in real time.
-      for (let tries = 0; tries < 50 && !hooked.pollUnsafe(); tries += 1) {
-        yield* TestClock.adjust("10 seconds");
-        yield* Effect.promise(() => delay(20));
-      }
-
-      yield* Effect.raceFirst(
-        Fiber.join(hooked),
-        Effect.promise(() => delay(1000)).pipe(
-          Effect.andThen(Effect.die("the hook did not return at its deadline"))
-        )
+      yield* TestClock.adjust("9 seconds");
+      yield* flush;
+      assert.equal(
+        hooked.pollUnsafe(),
+        undefined,
+        "still waiting for the busy review at 9 s"
       );
+
+      yield* TestClock.adjust("1 second");
+      yield* flush;
+      assert.notEqual(
+        hooked.pollUnsafe(),
+        undefined,
+        "the hook returned at its 10-second deadline of the test clock"
+      );
+      yield* Fiber.join(hooked);
+
       // Titled as the registration still queued will record it, so the child links to it; no seat model was assigned.
       assert.equal(launch.input.description, "probe · c1");
       assert.equal("model" in launch.input, false);

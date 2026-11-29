@@ -59,7 +59,15 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
-import { harness, present, repo, sealOf, settled, storage } from "./harness.ts";
+import {
+  harness,
+  present,
+  repo,
+  sealOf,
+  settled,
+  settleOnClock,
+  storage,
+} from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
@@ -163,9 +171,8 @@ test(
         type: "session.execution.failed",
       });
 
-      await delay(20);
       assert.equal(await settlesWithin(failing, 50), "pending");
-      await adjust(10_000);
+      await settleOnClock(failing, adjust, "10 seconds");
       assert.equal(await settlesWithin(failing), "settled", "the tap moved on");
       assert.equal(shipOf(lead).status, "active", "not applied yet");
 
@@ -173,7 +180,11 @@ test(
       handOver();
       await settled(adjust);
 
-      assert.equal(shipOf(lead).status, "paused");
+      assert.equal(
+        shipOf(lead).status,
+        "paused",
+        "the ship reconciled from the host's record once it could be brought up: the event is not lost"
+      );
     });
   }
 );

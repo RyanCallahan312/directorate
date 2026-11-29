@@ -170,7 +170,11 @@ test("the tap subscribes before it reconciles the gap: an event the host sends m
       yield* gapsReach(world, 1);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(during)]);
+      assert.deepEqual(
+        yield* Ref.get(world.heard),
+        [idOf(during)],
+        "the event the host sent while the gap was reconciled is heard"
+      );
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(during)]);
       yield* a.close;
     })
@@ -199,7 +203,11 @@ test("a share that fails marks the event to reconcile, and the next event is sti
       yield* PubSub.publish(world.host, good);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.missed), [`ship:${idOf(bad)}`]);
+      assert.deepEqual(
+        yield* Ref.get(world.missed),
+        [`ship:${idOf(bad)}`],
+        "the failed share's event is marked to reconcile, never dropped"
+      );
       assert.deepEqual(yield* Ref.get(world.heard), [idOf(good)]);
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(bad), idOf(good)]);
       yield* a.close;
@@ -285,7 +293,11 @@ test("an event two Locations both hear is handled by the first, both shares, nev
       yield* PubSub.publish(world.host, event);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(event)]);
+      assert.deepEqual(
+        yield* Ref.get(world.heard),
+        [idOf(event)],
+        "the second Location's tap never handled the event the first heard"
+      );
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(event)]);
       yield* a.close;
       yield* b.close;

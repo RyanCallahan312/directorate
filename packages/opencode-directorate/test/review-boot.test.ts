@@ -154,11 +154,12 @@ test("the gap marks every home review without waiting for one another activation
         () => Promise.withResolvers<undefined>().promise
       );
 
-      // No time passes on the test clock: the gap waits for no review to come up.
+      // No time passes on the test clock: the gap waits for no review to come up. (The real-time bound is only for
+      // failing: a gap that waits for the held review never ends here.)
       assert.equal(
         yield* Effect.raceFirst(
           bureau.gap.pipe(Effect.as("done")),
-          Effect.promise(() => delay(2000, "waiting"))
+          Effect.promise(() => delay(5000, "waiting"))
         ),
         "done",
         "the gap waited for a review another activation holds"

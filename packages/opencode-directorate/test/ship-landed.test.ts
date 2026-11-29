@@ -14,7 +14,7 @@ import { TestClock } from "effect/testing";
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
-import { harness, repo, settled, state } from "./harness.ts";
+import { harness, repo, settled, settleOnClock, state } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -93,22 +93,21 @@ test(
           assert.equal(
             await Promise.race([
               entered.promise.then(() => "held"),
-              delay(1000, "not held"),
+              delay(5000, "not held"),
             ]),
             "held",
             "the write is held"
           );
 
           // The job stops waiting at its deadline; the write runs on.
-          await adjust("10 seconds");
-          await emitted;
-          await delay(20);
+          await settleOnClock(emitted, adjust, "10 seconds");
 
           // Closing waits at most 30 seconds; the ship's writer stays, and so does the lease.
-          const closing = run(Scope.close(h.scope, Exit.void));
-          await delay(20);
-          await adjust("30 seconds");
-          await closing;
+          await settleOnClock(
+            run(Scope.close(h.scope, Exit.void)),
+            adjust,
+            "30 seconds"
+          );
 
           assert.deepEqual(
             await shipHolder(lead),

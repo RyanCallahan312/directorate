@@ -409,7 +409,11 @@ test(
 
         const ship = storedShip(fake.values);
 
-        assert.deepEqual(ship.chain, []);
+        assert.deepEqual(
+          ship.chain,
+          [],
+          "a stamp that names another ship never joins this ship's chain"
+        );
         assert.match(ship.reason, /did not join it: it names another ship/u);
         assert.equal(yield* stampOf(services), OTHER, "never re-stamped");
         assert.equal(fake.values.has(INTENT_KEY), false, "the intent is gone");
@@ -448,7 +452,11 @@ test(
         yield* TestClock.adjust("30 seconds");
         yield* rests(actor);
 
-        assert.deepEqual(storedShip(fake.values).chain, [SEAL]);
+        assert.deepEqual(
+          storedShip(fake.values).chain,
+          [SEAL],
+          "the attach a stop cut short is decided by the review: the ship joins it"
+        );
         assert.equal(fake.values.has(INTENT_KEY), false);
 
         yield* Scope.close(scope, Exit.void);

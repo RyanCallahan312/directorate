@@ -36,6 +36,9 @@ const CHILD = SessionIdSchema.make("ses_origin-child");
 const CALL = CallIdSchema.make("call-origin");
 const SEAL = SealIdSchema.make("directorate-20261012100000-0a1b2c");
 
+/** Lets every fiber the last step woke run as far as it can, without moving any clock. */
+const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
+
 /** Waits, in real time, until `check` holds. */
 const eventually = (check: Effect.Effect<boolean>) =>
   Effect.gen(function* poll() {
@@ -145,23 +148,28 @@ test("a subagent result returned while another activation holds its review, busy
         })
         .pipe(Effect.forkChild);
 
-      // The hook's deadline is on the test clock: it has returned once 10 seconds have passed, never later.
-      for (let second = 0; second < 10 && !after.pollUnsafe(); second += 1) {
-        yield* Effect.promise(() => delay(30));
-        yield* TestClock.adjust("1 second");
-      }
+      // The hook's deadline is on the test clock, fixed as it starts (the clock moves only when the test moves it): it
+      // still waits at 9 seconds (the busy review cannot answer), and has returned once the clock reaches 10. The real
+      // time it may take to finish then is a bound for failing only.
+      yield* flush;
+      yield* TestClock.adjust("9 seconds");
+      yield* flush;
+      assert.equal(
+        after.pollUnsafe(),
+        undefined,
+        "the after-hook still waits for the busy review at 9 seconds"
+      );
 
-      yield* Effect.raceFirst(
-        Fiber.join(after),
-        Effect.promise(() => delay(1000)).pipe(
-          Effect.andThen(
-            Effect.sync(() =>
-              assert.fail(
-                "the after-hook was still waiting 10 seconds into its deadline"
-              )
-            )
-          )
-        )
+      yield* TestClock.adjust("1 second");
+
+      const returned = yield* Effect.raceFirst(
+        Fiber.join(after).pipe(Effect.as(true)),
+        Effect.promise(() => delay(5000)).pipe(Effect.as(false))
+      );
+
+      assert.ok(
+        returned,
+        "the after-hook returned at its 10-second deadline of the test clock"
       );
 
       assert.deepEqual(

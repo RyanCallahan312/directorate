@@ -16,6 +16,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Ref,
   Scope,
 } from "effect";
@@ -75,12 +76,20 @@ const stalledHost = (asked: Deferred.Deferred<true>) =>
   });
 
 /** `effect`, failing the test after two seconds of real time instead of hanging. */
+/**
+ * `effect`, which must finish without the test clock moving: a real-time bound (5 s) only for failing, never a wait a
+ * passing run depends on. Past it the test fails on an assertion naming `what`.
+ */
 const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
   Effect.raceFirst(
-    effect,
-    Effect.promise(() => delay(2000)).pipe(
-      Effect.andThen(Effect.die(`${what} did not happen`))
-    )
+    effect.pipe(Effect.asSome),
+    Effect.promise(() => delay(5000)).pipe(Effect.as(Option.none<A>()))
+  ).pipe(
+    Effect.map((done) => {
+      assert.ok(Option.isSome(done), what);
+
+      return done.value;
+    })
   );
 
 const activation = (asked: Deferred.Deferred<true>) =>
@@ -138,13 +147,21 @@ test("a host read that never answers during a recovery wake does not keep the wr
         Effect.forkDetach
       );
 
-      // Well inside the Mailroom's 30-second close cap, the wake gives the read up and the writer stops.
-      for (let tries = 0; tries < 25 && !(yield* Ref.get(closed)); tries += 1) {
-        yield* TestClock.adjust("1 second");
-        yield* Effect.promise(() => delay(10));
-      }
+      // The wake waits for the read inside its uninterruptible region: at 9 seconds the activation cannot close yet.
+      yield* TestClock.adjust("9 seconds");
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
+      assert.equal(
+        yield* Ref.get(closed),
+        false,
+        "at 9 seconds the wake still waits for the history"
+      );
 
+      // At 10 seconds it gives the read up, the writer stops, and the activation closes, well inside the 30-second cap.
+      yield* TestClock.adjust("1 second");
+      yield* within(
+        Fiber.join(closing),
+        "the activation closed once the wake gave its read up at 10 seconds"
+      );
       assert.ok(yield* Ref.get(closed), "the activation closed");
-      yield* within(Fiber.join(closing), "closing");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));

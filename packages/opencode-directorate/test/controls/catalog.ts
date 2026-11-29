@@ -735,7 +735,7 @@ export const controls = [
         file: "src/feature/dispatch/events.ts",
         find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
-          '    Effect.timeoutOption("120 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
+          '    Effect.timeoutOption("11 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
       },
     ],
     guards: [
@@ -747,7 +747,7 @@ export const controls = [
     ],
     id: "A1",
     mutation:
-      "a hook waits for its review write up to a tool's 120-second deadline",
+      "a hook waits for its review write 11 seconds, a second past its deadline",
     rule: "a host hook waits at most 10 s for a review write (audit N1)",
   }),
   control({
@@ -938,7 +938,7 @@ export const controls = [
     edits: [
       {
         file: "src/platform/station.ts",
-        find: '    if (!(yield* mailroom.opened)) {\n      return yield* new MailroomClosed({ key: "the Directorate" });\n    }\n',
+        find: '    const opened = yield* mailroom.opened.pipe(\n      Effect.timeoutOrElse({\n        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),\n      })\n    );\n\n    if (!opened) {\n      return yield* new MailroomClosed({ key: "the Directorate" });\n    }\n',
         replace: "",
       },
     ],
@@ -1029,7 +1029,7 @@ export const controls = [
     edits: [
       {
         file: "src/feature/dispatch/events.ts",
-        find: "              : (undelivered(cause) ? oweEvent(event) : Effect.void).pipe(",
+        find: "              : (undelivered(cause) ? owe : Effect.void).pipe(",
         replace: "              : Effect.void.pipe(",
       },
     ],
@@ -1043,7 +1043,7 @@ export const controls = [
     id: "F3b",
     mutation:
       "a tap write that never reached its review (the activation closed first) is only logged: its event is not owed, so no tap applies it again",
-    rule: "a share is done only once its event is committed, or on its way and recoverable: an undelivered review write owes its event to the next tap (final audit defect 3)",
+    rule: "a share is done only once its event is committed, or on its way and recoverable: an undelivered review write owes its event to its Location's next tap (final audit defect 3)",
   }),
   control({
     edits: [
@@ -1682,5 +1682,25 @@ export const controls = [
     mutation:
       "a hook looks the session's review up on the host and the disk even when the review its hint names runs here",
     rule: "the common case never waits: a hook decides from the hinted review's live actor, with no host or disk read (acceptance audit defect 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/claims.ts",
+        find: "    table.yields.delete(key);\n    table.yielding.delete(key);\n",
+        replace: "    table.yields.delete(key);\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/claims.test.ts",
+        title:
+          "a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk",
+      },
+    ],
+    id: "Q9",
+    mutation:
+      "a released claim keeps the handover asked of its old holder, which a later holder's askers then wait on",
+    rule: "a handover belongs to its holder: once that holder released the claim, the key's next holder is asked through its own thunk (found by the test-isolation check)",
   }),
 ];

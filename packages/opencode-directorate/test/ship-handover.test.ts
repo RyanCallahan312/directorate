@@ -9,7 +9,15 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ShipState } from "../src/workflow/ship/state.ts";
-import { harness, present, reload, repo, settled, storage } from "./harness.ts";
+import {
+  harness,
+  present,
+  reload,
+  repo,
+  settled,
+  settleOnClock,
+  storage,
+} from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -65,26 +73,27 @@ test(
           assert.equal(
             await Promise.race([
               reading.promise.then(() => "reading"),
-              delay(1000, "not reading"),
+              delay(5000, "not reading"),
             ]),
             "reading",
             "the ship is reading for the first notice"
           );
-          await adjust("10 seconds");
-          const one = await first;
+          const one = await settleOnClock(first, adjust, "10 seconds");
 
           // A second notice waits in the inbox behind it.
-          const second = h.notice("second");
-          await delay(20);
-          await adjust("10 seconds");
-          const two = await second;
+          const two = await settleOnClock(
+            h.notice("second"),
+            adjust,
+            "10 seconds"
+          );
 
           // The plugin reloads: the ship is stopped while it still reads (it waits at most 10 seconds for it).
-          const reloading = reload(h);
-          await delay(20);
-          await adjust("10 seconds");
+          const successor = await settleOnClock(
+            reload(h),
+            adjust,
+            "10 seconds"
+          );
 
-          const successor = await reloading;
           await settled(adjust);
 
           const notices = shipOf(lead).notices ?? {};
