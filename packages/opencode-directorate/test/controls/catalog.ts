@@ -1129,6 +1129,117 @@ export const controls = [
   control({
     edits: [
       {
+        file: "src/seal/sessions.ts",
+        find: "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))\n",
+        replace: "      (waited, hostRead) => hostRead\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name and leaving a launch to the host's rules",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "each session prefix hook returns within 10 seconds when the host never answers, and the request goes without Directorate lines",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation",
+      },
+    ],
+    id: "H2",
+    mutation:
+      "a hook's lookup of the session's review reads the host (the session's marker and record) with no bound",
+    rule: "no Directorate hook waits on the host past its 10-second deadline: a host read on a hook path is bounded, and the hook takes its safe outcome when it is cut short (plan §2.3 step 3, R6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/office.ts",
+        find: /\n {8}\.pipe\(beforeHookDeadline\(`the ship of \$\{sessionID\}`\)\);\n/u,
+        replace: ";\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "the ship loop's context and idle hooks return within 10 seconds when plugin storage never answers",
+      },
+    ],
+    id: "H2b",
+    mutation:
+      "the ship loop's context and idle hooks read the session's ship from plugin storage with no bound",
+    rule: "no Directorate hook waits on the host past its 10-second deadline: the ship loop's hooks read plugin storage within it (plan §2.3 step 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: /^ {16}beforeHookDeadline\(`the record of \$\{event\.sessionID\}`\),\n/mu,
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name and leaving a launch to the host's rules",
+      },
+    ],
+    id: "H2c",
+    mutation:
+      "permission.evaluate reads the session's record (for a request that names no agent) with no bound",
+    rule: "permission.evaluate answers within 10 seconds, and fails closed (refuses) a caller whose record the host did not hand over in time (plan R6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/sessions.ts",
+        find: "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))\n    );\n  });",
+        replace:
+          "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited)),\n      store\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );\n  });",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart",
+      },
+    ],
+    id: "H3",
+    mutation:
+      "a hook's lookup of a dispatched session's review falls back to scanning the store when no hint names it",
+    rule: "no hook scans the store: a dispatched session a takeover left behind is found by its session hint (plan R6, lockless O(1) reads)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "          ([session, sealId]) => claims.rehintSeal(session, sealId),\n",
+        replace: "          () => Effect.void,\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart",
+      },
+    ],
+    id: "H4",
+    mutation:
+      "boot adoption does not rebuild the session hints of an open home review's dispatched sessions after a restart",
+    rule: "after a restart a hook still finds a dispatched session's review by its hint, which boot adoption rebuilds (plan R6)",
+  }),
+  control({
+    edits: [
+      {
         file: "src/workflow/review/actor.ts",
         find: '                REFRESH: ({ context, event }) => ({\n                  context: admitRefresh(\n                    context,\n                    RefreshRequestSchema.make({\n                      call: event.call,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "refreshing",',
         replace:
@@ -1145,8 +1256,49 @@ export const controls = [
     id: "N4",
     mutation:
       "an open review takes directorate_refresh into the generic door state `transacting` instead of its own `refreshing`",
-    note: "The filing half of N4 (REPORT into `filing`) has no fast assertion: its guard, routed to `transacting`, waits for an answer on the 120-second tool channel and fails only by a harness timeout, so this control mutates the refresh half, whose test races the answer against a 10-second real-time deadline and fails on the assertion that it ran in `refreshing`.",
     rule: "a refresh runs in the review's own `refreshing` state, with its own invoke (conformance audit N4; plan decision 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/actor.ts",
+        find: '                REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    ReportRequestSchema.make({\n                      call: event.call,\n                      prose: event.prose,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "filing",',
+        replace:
+          '                REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    ReportRequestSchema.make({\n                      call: event.call,\n                      prose: event.prose,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-filing.test.ts",
+        title:
+          "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
+      },
+    ],
+    id: "N4b",
+    mutation:
+      "an open review takes REPORT into the generic door state `transacting` instead of its own `filing`",
+    rule: "directorate_report runs in the review's own `filing` state, with its own invoke (conformance audit N4; plan decision 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/actor.ts",
+        find: '                AUTO_REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    AutoReportRequestSchema.make({\n                      abandonedBy: event.abandonedBy,\n                      reason: event.reason,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "filing",',
+        replace:
+          '                AUTO_REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    AutoReportRequestSchema.make({\n                      abandonedBy: event.abandonedBy,\n                      reason: event.reason,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+      },
+    ],
+    guards: [
+      {
+        file: "test/review-filing.test.ts",
+        title:
+          "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
+      },
+    ],
+    id: "N4c",
+    mutation:
+      "an open review takes AUTO_REPORT into the generic door state `transacting` instead of its own `filing`",
+    rule: "an unattended filing runs in the review's own `filing` state, with its own invoke (conformance audit N4; plan decision 4)",
   }),
   control({
     edits: [
