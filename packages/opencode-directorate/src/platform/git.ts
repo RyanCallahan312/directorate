@@ -77,6 +77,39 @@ const GIT_ENV = (extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
+const GIT_TIMEOUT = 120_000;
+
+const lsFilesFailed = (message: string) =>
+  new GitFailed({ message: `git ls-files failed: ${message}` });
+
+const parseListing = (out: string) => {
+  const extra: string[] = [];
+  const flagged = [];
+
+  for (const line of out.split("\0").filter(Boolean)) {
+    if (line.startsWith("? ")) {
+      extra.push(line.slice(2));
+      continue;
+    }
+
+    // -v lowercases assume-unchanged tags and uses S for skip-worktree; -s adds mode and oid before the tab.
+    const tag = line.slice(0, 1);
+    const sparse = isSkipWorktree(tag);
+    const tab = line.indexOf("\t");
+    const [mode, oid] = line.slice(2, tab).split(" ");
+
+    if (sparse || tag !== tag.toUpperCase()) {
+      flagged.push({
+        indexed: `${mode} ${oid}`,
+        path: line.slice(tab + 1),
+        sparse,
+      });
+    }
+  }
+
+  return { extra, flagged };
+};
+
 /** A pull request as `gh pr view --json` describes it: its two ends by name and commit. */
 const PullRequestSchema = Schema.Struct({
   baseRefName: Schema.String,
@@ -106,14 +139,12 @@ const make = Effect.gen(function* make() {
       Effect.provideService(ChildProcessSpawner, spawner)
     );
 
-  /** git's stdout; a nonzero exit fails unless it is listed in `ok`. */
-  const run = Effect.fn("Git.run")(function* run(
+  const execGit = (
     repo: string,
     args: readonly string[],
-    ok: readonly number[] = [0],
     env: Record<string, string> = {}
-  ) {
-    const output = yield* exec(
+  ) =>
+    exec(
       "git",
       [
         "-c",
@@ -126,8 +157,17 @@ const make = Effect.gen(function* make() {
         repo,
         ...args,
       ],
-      { env: GIT_ENV(env), timeout: 120_000 }
-    ).pipe(
+      { env: GIT_ENV(env), timeout: GIT_TIMEOUT }
+    );
+
+  /** git's stdout; a nonzero exit fails unless it is listed in `ok`. */
+  const run = Effect.fn("Git.run")(function* run(
+    repo: string,
+    args: readonly string[],
+    ok: readonly number[] = [0],
+    env: Record<string, string> = {}
+  ) {
+    const output = yield* execGit(repo, args, env).pipe(
       Effect.catch((error) =>
         error.stdout !== undefined &&
         Predicate.isNumber(error.code) &&
@@ -381,42 +421,70 @@ const make = Effect.gen(function* make() {
       ...(paths ?? []),
     ]).pipe(Effect.map((out) => out.split("\0").filter(Boolean)));
 
+  const worktreeListing = Effect.fnUntraced(
+    function* worktreeListing(repo: string, paths?: readonly string[]) {
+      const combined = yield* Effect.result(
+        execGit(repo, [
+          "ls-files",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "-v",
+          "-s",
+          "-z",
+          "--",
+          ...(paths ?? []),
+        ])
+      );
+
+      if (Result.isSuccess(combined)) {
+        return parseListing(decodeUtf8(combined.success));
+      }
+
+      if (!combined.failure.stdoutExceeded) {
+        return yield* lsFilesFailed(combined.failure.message);
+      }
+
+      // The combined stream may exceed one cap even when the original streams fit independently.
+      return yield* Effect.all(
+        {
+          extra: untracked(repo, paths),
+          flagged: run(repo, [
+            "ls-files",
+            "-v",
+            "-s",
+            "-z",
+            "--",
+            ...(paths ?? []),
+          ]).pipe(Effect.map((out) => parseListing(out).flagged)),
+        },
+        { concurrency: 2 }
+      );
+    },
+    // Retrying the listing must not restart its deadline.
+    (effect) =>
+      Effect.timeoutOrElse(effect, {
+        duration: GIT_TIMEOUT,
+        orElse: () =>
+          Effect.fail(lsFilesFailed(`timed out after ${GIT_TIMEOUT / 1000}s`)),
+      })
+  );
+
   /**
-   * Tracked files git is told not to check (assume-unchanged, or skip-worktree yet checked out) whose git patch misdescribes
-   * the working copy: git's diff trusts the flag and diffs the index entry instead, so it never lists a working edit and
-   * lists a staged one even where the working bytes are back at `base`. Such a file's working bytes differ from `base`, or
-   * its index entry does. An absent skip-worktree file is a sparse checkout, not a deletion.
+   * Untracked files and tracked files whose flags hide changes from git's diff. Git trusts assume-unchanged and
+   * skip-worktree, so it never lists a working edit and lists a staged one even if the working bytes are back at `base`.
+   * Such a file's working bytes differ from `base`, or its index entry does. An absent skip-worktree file is a sparse
+   * checkout, not a deletion.
    */
-  const unwatched = Effect.fnUntraced(function* unwatched(
+  const listedWorktree = Effect.fnUntraced(function* listedWorktree(
     repo: string,
     base: string,
     paths?: readonly string[]
   ) {
-    // ls-files -v tags skip-worktree files S (s when also assume-unchanged) and assume-unchanged files in lower case; -s adds
-    // each index entry's mode and oid before the tab.
-    const flagged = (yield* run(repo, [
-      "ls-files",
-      "-v",
-      "-s",
-      "-z",
-      "--",
-      ...(paths ?? []),
-    ]))
-      .split("\0")
-      .filter(Boolean)
-      .flatMap((line) => {
-        const tag = line.slice(0, 1);
-        const sparse = isSkipWorktree(tag);
-        const tab = line.indexOf("\t");
-        const [mode, oid] = line.slice(2, tab).split(" ");
-
-        return sparse || tag !== tag.toUpperCase()
-          ? [{ indexed: `${mode} ${oid}`, path: line.slice(tab + 1), sparse }]
-          : [];
-      });
+    const { extra, flagged } = yield* worktreeListing(repo, paths);
 
     if (!flagged.length) {
-      return [];
+      return { extra, hidden: [] };
     }
 
     // Each record is `mode type oid`, a tab, and the path.
@@ -457,20 +525,20 @@ const make = Effect.gen(function* make() {
       { concurrency: 8 }
     );
 
-    return [...new Set(changed.map((f) => f.path))];
+    return { extra, hidden: [...new Set(changed.map((f) => f.path))] };
   });
 
   /**
    * How the working tree differs from `base`, as the post-image the diff describes: every changed path; those `gone` from it,
    * which git's diff deletes even where an ignored working copy remains (a path removed from the index is part of the
-   * post-image only while it is untracked and not ignored); and those whose git patch is `hidden` or misread (see unwatched).
+   * post-image only while it is untracked and not ignored); and those whose git patch is `hidden` or misread.
    */
   const changes = Effect.fn("Git.changes")(function* changes(
     repo: string,
     base: string,
     paths?: readonly string[]
   ) {
-    const [tracked, extra, hidden] = yield* Effect.all(
+    const [tracked, { extra, hidden }] = yield* Effect.all(
       [
         run(repo, [
           "diff",
@@ -481,10 +549,9 @@ const make = Effect.gen(function* make() {
           "--",
           ...(paths ?? []),
         ]),
-        untracked(repo, paths),
-        unwatched(repo, base, paths),
+        listedWorktree(repo, base, paths),
       ],
-      { concurrency: 3 }
+      { concurrency: 2 }
     );
 
     // Without renames, each record is a status and one path.
