@@ -1402,4 +1402,50 @@ export const controls = [
       "the Review machine's root `RECONCILE` handler is removed: the event is dropped in every state",
     rule: "every event a live machine can be sent is handled in every configuration, or provably cannot arrive (the event × state matrix)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "    owed.entries = kept.filter((entry) => entry.location !== location);\n\n    return kept.filter((entry) => entry.location === location);",
+        replace: "    owed.entries = [];\n\n    return kept;",
+      },
+    ],
+    guards: [
+      {
+        file: "test/owed-events.test.ts",
+        title:
+          "an event one Location's tap owes is applied again only by that Location's tap: another Location's tap neither applies nor takes it",
+      },
+      {
+        file: "test/owed-events.test.ts",
+        title:
+          "end to end, two Locations: an event owed for a review of the first is never applied by the second's tap, which never claims that review; the first's next activation applies it",
+      },
+    ],
+    id: "Q1",
+    mutation:
+      "any Location's tap takes every owed event in the process, whichever Location's tap owed it",
+    rule: "an incoming event auto-claims only this Location's aggregates: an owed event is applied again only by its own Location's tap (plan R2; acceptance audit defect 1)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "(yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);\n\n      window",
+        replace:
+          "(yield* Clock.currentTimeMillis) + 2 * Duration.toMillis(SHARE_DEADLINE);\n\n      window",
+      },
+    ],
+    guards: [
+      {
+        file: "test/owed-events.test.ts",
+        title:
+          "the replay and the gap share one SHARE_DEADLINE: a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
+      },
+    ],
+    id: "Q2",
+    mutation:
+      "the replay as the tap subscribes gets twice the share deadline before the gap and the first event",
+    rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
+  }),
 ];

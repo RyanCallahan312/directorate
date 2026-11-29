@@ -30,6 +30,7 @@ import {
 import type { EffectActor } from "@xstate/effect";
 import {
   Cause,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -239,24 +240,50 @@ const firstHearing = (id: string) => {
   return true;
 };
 
-/** Where every module copy in the process keeps the events a review never got; the version names the shape. */
-const OWED = Symbol.for("@rc312/opencode-directorate/owed-events@1");
+/**
+ * The Location key of the tap whose share of an event runs on this fiber, if any: what an event that share owes again is
+ * recorded under, so only a tap of the same Location applies it again.
+ */
+export const TappedAt = Context.Reference<Option.Option<string>>(
+  "directorate/TappedAt",
+  { defaultValue: () => Option.none() }
+);
 
-/** How many owed events the process keeps: the oldest goes first, and its review reconciles instead. */
+/** Where every module copy in the process keeps the events a review never got; the version names the shape. */
+const OWED = Symbol.for("@rc312/opencode-directorate/owed-events@2");
+
+/** How many owed events the process keeps, every Location's together: the oldest goes first. */
 const OWED_KEPT = 512;
 
-const freshOwed = () => ({ events: Array.of<HostEvent>(), layout: 1 });
+/**
+ * How long an owed event is kept for its Location's next tap: one whose Location never comes back goes after it. Its
+ * review was marked owed a reconciliation as the event was owed, so its next writer reconciles from the host's record.
+ */
+export const OWED_FOR = Duration.minutes(10);
+
+/** One owed event: the host event as the host sent it, the Location whose tap owes it, and when it was owed. */
+const owedEntry = (at: number, event: HostEvent, location: string) => ({
+  at,
+  event,
+  location,
+});
+
+type OwedEntry = ReturnType<typeof owedEntry>;
+
+const freshOwed = () => ({ entries: Array.of<OwedEntry>(), layout: 2 });
 
 type OwedEvents = ReturnType<typeof freshOwed>;
 
 const isOwedEvents = (u: unknown): u is OwedEvents =>
-  Schema.is(Schema.Struct({ layout: Schema.Literal(1) }))(u);
+  Schema.is(Schema.Struct({ layout: Schema.Literal(2) }))(u);
 
 /**
  * The process's owed events, oldest first: host events (plain data, as the host sent them) whose review write a drain,
- * a stand-down, or a handover cut off before it ran. A reconciliation from the host's record does not recover what such
- * an event carried (a follow-up's queueing, delivery, or cancellation in a child's inbox), so the tap of whichever
- * activation hears its Location's events next applies them again, before its next event and as it subscribes.
+ * a stand-down, or a handover cut off before it ran, each with the Location whose tap heard it. A reconciliation from the
+ * host's record does not recover what such an event carried (a follow-up's queueing, delivery, or cancellation in a
+ * child's inbox), so the tap of whichever activation hears that Location's events next applies them again, before its
+ * next event and as it subscribes. Another Location's tap never takes them: its review write would claim, and pull to
+ * its own activation, a review no demand of its own asked for.
  */
 const owedEvents = () => {
   const found = Object.getOwnPropertyDescriptor(globalThis, OWED)?.value;
@@ -271,26 +298,48 @@ const owedEvents = () => {
   return made;
 };
 
+/** Whether an entry owed at `at` is still kept at `now`. */
+const keptAt = (now: number) => (entry: OwedEntry) =>
+  now - entry.at < Duration.toMillis(OWED_FOR);
+
 /**
- * Owes the review's share of `event` again: its write never ran. The next tap in the process applies it again, ahead of
- * new events; a review's share is idempotent, so one applied twice changes nothing the second time.
+ * Owes the review's share of `event` again for the tap of Location `location`: its write never ran. That Location's
+ * next tap applies it again, ahead of new events; a review's share is idempotent, so one applied twice changes nothing
+ * the second time. Kept OWED_FOR at most, and OWED_KEPT across the process.
  */
-export const oweEvent = (event: HostEvent) =>
+export const oweEvent = (location: string, event: HostEvent) =>
+  Effect.gen(function* owe() {
+    const now = yield* Clock.currentTimeMillis;
+    const owed = owedEvents();
+
+    owed.entries = [
+      ...owed.entries.filter(keptAt(now)),
+      owedEntry(now, event, location),
+    ].slice(-OWED_KEPT);
+  });
+
+/**
+ * Takes Location `location`'s owed events still kept, oldest first: the tap that applies them again owns them from
+ * then on. Every other Location's stay owed; any entry past OWED_FOR goes.
+ */
+export const takeOwed = (location: string) =>
+  Effect.gen(function* take() {
+    const now = yield* Clock.currentTimeMillis;
+    const owed = owedEvents();
+    const kept = owed.entries.filter(keptAt(now));
+
+    owed.entries = kept.filter((entry) => entry.location !== location);
+
+    return kept.filter((entry) => entry.location === location);
+  });
+
+/** Owes `entries` again, ahead of what was owed since, as they were: a replay that ran out of time leaves them owed. */
+const oweAgain = (entries: readonly OwedEntry[]) =>
   Effect.sync(() => {
     const owed = owedEvents();
 
-    owed.events = [...owed.events, event].slice(-OWED_KEPT);
+    owed.entries = [...entries, ...owed.entries].slice(-OWED_KEPT);
   });
-
-/** Takes every owed event, oldest first: the tap that applies them again owns them from then on. */
-export const takeOwed = Effect.sync(() => {
-  const owed = owedEvents();
-  const { events } = owed;
-
-  owed.events = [];
-
-  return events;
-});
 
 /** Where every module copy in the process records which activations tap each Location; the version names the shape. */
 const TAPS = Symbol.for("@rc312/opencode-directorate/taps@1");
@@ -418,14 +467,18 @@ const deskOf = (
       Effect.asVoid
     );
 
-  /** One share of `event`, bounded: a failure or an overrun marks what it touched to reconcile. */
-  const shared = (
+  /**
+   * One share of `event`, bounded by `deadline` (SHARE_DEADLINE unless less is left): a failure or an overrun marks
+   * what it touched to reconcile.
+   */
+  const shared = <R>(
     share: Share,
     event: HostEvent,
-    effect: Effect.Effect<void, unknown>
+    effect: Effect.Effect<void, unknown, R>,
+    deadline: Duration.Duration = SHARE_DEADLINE
   ) =>
     effect.pipe(
-      Effect.timeout(SHARE_DEADLINE),
+      Effect.timeout(deadline),
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>
@@ -433,19 +486,66 @@ const deskOf = (
             `[directorate] the ${SHARE_NAMES[share]}'s share of a ${Option.match(
               decodeType(event),
               { onNone: () => "session", onSome: ({ type }) => type }
-            )} event failed or ran past ${Duration.format(SHARE_DEADLINE)}; it reconciles from the host's record`,
+            )} event failed or ran past ${Duration.format(deadline)}; it reconciles from the host's record`,
             cause
           ).pipe(Effect.andThen(missed(share, event)))
       )
     );
 
-  /** The review's share of every owed event, again, oldest first, each bounded: one that fails again reconciles. */
-  const replay = Effect.gen(function* replay() {
-    const duties = yield* StationDuties;
+  /** The review's share of `event`, as this Location's tap: an event it owes again is this Location's. */
+  const applied = (event: HostEvent) =>
+    StationDuties.use((duties) => duties.apply(event)).pipe(
+      Effect.provideService(TappedAt, Option.some(location))
+    );
 
-    for (const event of yield* takeOwed) {
-      yield* shared("review", event, duties.apply(event));
-    }
+  /**
+   * The review's share of each of this Location's owed events, again, oldest first, until `until` (epoch millis): each
+   * is bounded by what is left, and one that fails again reconciles. Those it had no time for stay owed, for the next
+   * pass; so do those a stop interrupted it before.
+   */
+  const replay = (until: number) =>
+    Effect.gen(function* replaying() {
+      const owed = yield* takeOwed(location);
+      let next = 0;
+
+      yield* Effect.gen(function* each() {
+        while (next < owed.length) {
+          const left = until - (yield* Clock.currentTimeMillis);
+          const entry = owed[next];
+
+          if (left <= 0 || entry === undefined) {
+            return;
+          }
+
+          next += 1;
+
+          yield* shared(
+            "review",
+            entry.event,
+            applied(entry.event),
+            Duration.min(SHARE_DEADLINE, Duration.millis(left))
+          );
+        }
+      }).pipe(
+        Effect.ensuring(Effect.suspend(() => oweAgain(owed.slice(next))))
+      );
+    });
+
+  /**
+   * When the replay window the last subscription opened closes: the gap and the replays before it, and the first
+   * event's replay after it, share it, so no event waits for them together longer than SHARE_DEADLINE.
+   */
+  let window = Option.none<number>();
+
+  /** Until when the replay before the event in hand may run: what is left of the window, or SHARE_DEADLINE from now. */
+  const replayUntil = Effect.gen(function* replayUntil() {
+    const now = yield* Clock.currentTimeMillis;
+    const open = window;
+    window = Option.none();
+
+    return Option.isSome(open) && now <= open.value
+      ? open.value
+      : now + Duration.toMillis(SHARE_DEADLINE);
   });
 
   return {
@@ -471,7 +571,19 @@ const deskOf = (
 
       return outcome;
     }),
-    replay,
+    /**
+     * Opens the subscription's replay window, SHARE_DEADLINE from now, and replays this Location's owed events within it:
+     * when it closes (epoch millis), which the gap shares.
+     */
+    replayAsSubscribed: Effect.gen(function* replayAsSubscribed() {
+      const until =
+        (yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);
+
+      window = Option.some(until);
+      yield* replay(until);
+
+      return until;
+    }),
     /**
      * Handles one item: a child's parent is hinted, then, unless a newer activation taps this Location or another one
      * heard the event first, the ship loop hears it and the review applies it, each bounded. True for this Location's
@@ -512,8 +624,8 @@ const deskOf = (
           return false;
         }
 
-        // What a review never got comes before what happened since.
-        yield* replay;
+        // What a review never got comes before what happened since, within what is left of the replay window.
+        yield* replay(yield* replayUntil);
 
         const id = decodeId(event);
 
@@ -522,7 +634,7 @@ const deskOf = (
         }
 
         yield* shared("ship", event, duties.hear(event));
-        yield* shared("review", event, duties.apply(event));
+        yield* shared("review", event, applied(event));
 
         const deleted = decodeDeleted(event);
 
@@ -688,9 +800,11 @@ const bootLogic = createEffectLogic({
 
 /**
  * Reconciles what the stream may have missed before this subscription, unless a newer activation taps the Location:
- * the events a review never got are applied again first, then the gap marks every aggregate to reconcile, within the
- * share deadline in all (new events wait for it). The gap never waits for an aggregate to come up; one past the
- * deadline is left to its own watch, or to its next writer, which reconciles as it comes up.
+ * this Location's events a review never got are applied again first, then the gap marks every aggregate to reconcile,
+ * both within one SHARE_DEADLINE, which the first event's own replay shares too, so new events wait for them 30 seconds
+ * at most; an owed event the replay had no time for stays owed for the next event's. The gap never waits for an
+ * aggregate to come up; one past the deadline is left to its own watch, or to its next writer, which reconciles as it
+ * comes up.
  */
 const markLogic = createEffectLogic({
   effect: ({ input }) =>
@@ -704,11 +818,15 @@ const markLogic = createEffectLogic({
         return;
       }
 
-      yield* desk.replay;
+      const until = yield* desk.replayAsSubscribed;
+      const left = until - (yield* Clock.currentTimeMillis);
 
-      const marked = yield* duties
-        .gap(input.resubscribed)
-        .pipe(Effect.timeoutOption(SHARE_DEADLINE));
+      const marked =
+        left > 0
+          ? yield* duties
+              .gap(input.resubscribed)
+              .pipe(Effect.timeoutOption(Duration.millis(left)))
+          : Option.none();
 
       if (Option.isNone(marked)) {
         yield* Effect.logWarning(

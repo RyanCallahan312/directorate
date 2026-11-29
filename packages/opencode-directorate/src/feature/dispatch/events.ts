@@ -36,6 +36,8 @@ import {
   MailroomClosed,
   NotAdmitted,
   oweEvent,
+  reviewClaim,
+  TappedAt,
   WriterStopped,
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
@@ -147,6 +149,23 @@ export const tapWrite = <T extends Revision<unknown>, E>(
 ) =>
   Effect.gen(function* tapped() {
     const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
+    const claims = yield* Claims;
+    const tappedAt = yield* TappedAt;
+
+    /**
+     * Owes `event` again to the tap of the Location that heard it, and marks the review owed a reconciliation: its next
+     * writer reconciles from the host's record even if that Location's tap never comes back to apply it.
+     */
+    const owe = claims
+      .oweReconcile(reviewClaim(sealId))
+      .pipe(
+        Effect.andThen(
+          Option.match(tappedAt, {
+            onNone: () => Effect.void,
+            onSome: (location) => oweEvent(location, event),
+          })
+        )
+      );
 
     const { settled: writing } = yield* sessions.post(
       sealId,
@@ -155,9 +174,11 @@ export const tapWrite = <T extends Revision<unknown>, E>(
       (exit) =>
         Exit.match(exit, {
           onFailure: (cause) =>
+            // Interrupted before it was answered (the activation's close cut it off): it may never have run, so it is
+            // owed (applying it again changes nothing if it did).
             Cause.hasInterruptsOnly(cause)
-              ? Effect.void
-              : (undelivered(cause) ? oweEvent(event) : Effect.void).pipe(
+              ? owe
+              : (undelivered(cause) ? owe : Effect.void).pipe(
                   Effect.andThen(Deferred.succeed(answers, "write")),
                   Effect.flatMap((tapWaits) =>
                     tapWaits

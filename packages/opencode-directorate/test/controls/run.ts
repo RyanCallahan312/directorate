@@ -73,12 +73,13 @@ const ID = /^(?<family>[A-Z])(?<n>\d+)(?<suffix>\w*)$/u;
 
 /**
  * Plan §7's controls first, then the Directive's findings, its leads, the conformance audit's, the integration lane's, the
- * final audit's defects (F), and its Binding, hint, N-item, lease, and matrix controls (B, H, N, Z, M): each by number.
+ * final audit's defects (F), its Binding, hint, N-item, lease, and matrix controls (B, H, N, Z, M), and the acceptance
+ * audit's (Q): each by number.
  */
 const rank = (id: string) => {
   const { family = "", n = "0", suffix = "" } = ID.exec(id)?.groups ?? {};
 
-  return ["PDLAIFBHNZM".indexOf(family), Number(n), suffix] as const;
+  return ["PDLAIFBHNZMQ".indexOf(family), Number(n), suffix] as const;
 };
 
 const byRank = (a: Control, b: Control) => {

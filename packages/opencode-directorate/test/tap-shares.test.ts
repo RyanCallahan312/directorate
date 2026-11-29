@@ -50,6 +50,7 @@ import {
   StationDuties,
   stationDuties,
   takeOwed,
+  TappedAt,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";
 import { Records } from "../src/records/records.ts";
@@ -226,9 +227,19 @@ const sessionsOver = (door: Effect.Effect<never, MailroomError>) => {
   return { reconciled, sessions };
 };
 
-/** Runs the review's share with `sessions`, on the test clock; the other services it names are not reached. */
+/** The Location whose tap the shares of these tests run as. */
+const TAPPED = "loc-tap-shares";
+
+/** The events Location `location` owes again, taking them. */
+const owedAt = (location: string) =>
+  Effect.map(takeOwed(location), (entries) =>
+    entries.map(({ event }) => event)
+  );
+
+/** Runs the review's share with `sessions`, as Location TAPPED's tap; the other services it names are not reached. */
 const share = (sessions: Sessions["Service"]) =>
   applySessionEvent(childSucceeded).pipe(
+    Effect.provideService(TappedAt, Option.some(TAPPED)),
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(Sessions, sessions),
@@ -264,9 +275,16 @@ for (const failure of failures) {
         assert.match(String(exit.cause), new RegExp(failure._tag, "u"));
         assert.deepEqual(reconciled, [], "the write marked nothing itself");
         assert.deepEqual(
-          yield* takeOwed,
+          yield* owedAt(TAPPED),
           [childSucceeded],
-          "its event is owed again: the write never reached its review"
+          "its event is owed again to its Location's tap: the write never reached its review"
+        );
+        assert.equal(
+          yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
+            Effect.provide(Claims.layer)
+          ),
+          true,
+          "and its review is owed a reconciliation, should that tap never come back"
         );
 
         const touched = yield* sealsTouched(childSucceeded).pipe(
@@ -370,9 +388,7 @@ test("a review write the tap stopped waiting for that never reached its review o
 
   return runPromise(
     Effect.gen(function* owed() {
-      // What earlier tests' failed writes owed is not this test's.
-      yield* takeOwed;
-
+      const location = `loc-owed-${SEAL}`;
       const host = yield* PubSub.unbounded<HostEvent>();
       let posts = 0;
 
@@ -424,7 +440,7 @@ test("a review write the tap stopped waiting for that never reached its review o
       const scope = yield* Scope.make();
 
       const built = yield* Layer.buildWithScope(
-        Station.layerAt(`loc-owed-${SEAL}`).pipe(
+        Station.layerAt(location).pipe(
           Layer.provideMerge(Mailroom.layer),
           Layer.provideMerge(Claims.layer)
         ),
@@ -480,7 +496,10 @@ test("a review write the tap stopped waiting for that never reached its review o
       yield* flush;
 
       assert.equal(posts, 2, "the owed event was applied again");
-      assert.deepEqual(yield* takeOwed, [], "and is owed no more");
+      assert.deepEqual(yield* owedAt(location), [], "and is owed no more");
+      yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
+        Effect.provide(Claims.layer)
+      );
       yield* Scope.close(scope, Exit.void);
     }).pipe(Effect.provide(TestClock.layer()))
   );

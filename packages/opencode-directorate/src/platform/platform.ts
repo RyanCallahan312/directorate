@@ -105,6 +105,7 @@ export {
   Station,
   StationDuties,
   stationDuties,
+  TappedAt,
 } from "./station.ts";
 
 export type { HostEvent } from "./station.ts";
