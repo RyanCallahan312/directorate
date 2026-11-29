@@ -12,6 +12,7 @@ import {
 } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import {
+  Cause,
   Context,
   Data,
   Deferred,
@@ -1160,4 +1161,65 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
 
       yield* a.close;
     })
+  ));
+
+test("closing waits for every posted command to be heard before the root goes: an owner still recording what a refused post carried finishes recording it", () =>
+  runPromise(
+    makeWorld.pipe(
+      Effect.flatMap((world) =>
+        Effect.gen(function* postedOnClose() {
+          const claims = yield* Claims;
+          const a = yield* activate(world);
+          const key = freshSeal();
+
+          const recorded = yield* Ref.make(
+            Array.of<Exit.Exit<unknown, unknown>>()
+          );
+
+          // Another holder keeps the key and never hands it over: the post waits until the close fences it.
+          yield* claims.claim(
+            reviewClaim(key),
+            "elsewhere",
+            "elsewhere-epoch",
+            () => Promise.withResolvers<undefined>().promise
+          );
+
+          // Its owner records what it heard only after a step of its own, as an owner marking it owed may.
+          yield* a.office.post(
+            a.adds,
+            key,
+            (requestId) => ({ fail: false, n: 1, requestId, type: "ADD" }),
+            (exit) =>
+              Effect.sleep("1 second").pipe(
+                Effect.andThen(Ref.update(recorded, (seen) => [...seen, exit]))
+              )
+          );
+
+          const closing = yield* Effect.forkChild(a.close);
+
+          yield* flush;
+          yield* TestClock.adjust("1 second");
+          yield* flush;
+          yield* Fiber.join(closing);
+
+          const heard = yield* Ref.get(recorded);
+
+          assert.equal(
+            heard.length,
+            1,
+            "the owner finished recording the post before the root closed"
+          );
+          assert.ok(
+            heard.every(
+              (exit) =>
+                Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+            ),
+            "it recorded that the post was refused"
+          );
+          yield* claims.release(reviewClaim(key), "elsewhere");
+        }).pipe(Effect.provide(Claims.layer))
+      ),
+      Effect.scoped,
+      Effect.provide(TestClock.layer())
+    )
   ));

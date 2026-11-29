@@ -1448,4 +1448,44 @@ export const controls = [
       "the replay as the tap subscribes gets twice the share deadline before the gap and the first event",
     rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/platform/mailroom.ts",
+        find: "          Effect.suspend(() => Fiber.awaitAll([...posting])).pipe(",
+        replace: "          Effect.void.pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/mailroom.test.ts",
+        title:
+          "closing waits for every posted command to be heard before the root goes: an owner still recording what a refused post carried finishes recording it",
+      },
+    ],
+    id: "Q6",
+    mutation:
+      "closing shuts the activation's root scope as soon as its Pumps have stopped, without waiting for posted commands to be heard",
+    rule: "a posted command is heard (answered, failed, or owed) before its activation's root scope closes (acceptance audit defect 6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/events.ts",
+        find: "            Cause.hasInterruptsOnly(cause)\n              ? owe\n",
+        replace:
+          "            Cause.hasInterruptsOnly(cause)\n              ? Effect.void\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation",
+      },
+    ],
+    id: "Q6b",
+    mutation: "a tap write interrupted before it was answered owes nothing",
+    rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
+  }),
 ];

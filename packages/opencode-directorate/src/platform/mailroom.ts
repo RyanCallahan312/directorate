@@ -1239,6 +1239,8 @@ const make = Effect.gen(function* make() {
   let inflight = 0;
   /** What stops on close before the fence: the sources of new work, such as the event tap. */
   const closers: Effect.Effect<void>[] = [];
+  /** The posted commands not yet heard (`post`): close waits for each to be answered, or to fail, before the root goes. */
+  const posting = new Set<Fiber.Fiber<unknown, unknown>>();
 
   let count = 0;
 
@@ -2052,8 +2054,10 @@ const make = Effect.gen(function* make() {
          * channel's deadline (queueing included), moved to a fresh Pump if the one it queued on stops first, and `then`
          * hears how it ended, on the same fiber: its answer, or why it never got one (the activation closed or stood down
          * before it ran, its writer stopped, or it ran out of time), so its owner can mark what it carried owed. That
-         * fiber runs in the activation's root scope, which closes only after every Pump has stopped: nothing of it outlives
-         * the activation. `settled`: the command's outcome, for a caller that waits on it.
+         * fiber runs in the activation's root scope, which closes only after every Pump has stopped and every posted
+         * command was heard (that wait is capped at CLOSE_DEADLINE: one still unheard then is interrupted as the root
+         * closes, and `then` hears the interruption): nothing of it outlives the activation, and none goes unheard.
+         * `settled`: the command's outcome, for a caller that waits on it.
          */
         post: <A, E>(
           channel: Channel<A, E>,
@@ -2067,6 +2071,16 @@ const make = Effect.gen(function* make() {
             const requestId = nextId();
             const reply = yield* channel.open(requestId);
 
+            /** Whether `then` has heard the command's outcome: once only, even if the root closes while it runs. */
+            let heard = false;
+
+            const hear = (exit: Exit.Exit<A, E | HE | MailroomError>) =>
+              Effect.suspend(() => {
+                heard = true;
+
+                return then(exit);
+              });
+
             const delivered = submit(
               key,
               "ask",
@@ -2079,7 +2093,14 @@ const make = Effect.gen(function* make() {
               Effect.andThen(Deferred.await(reply)),
               Effect.flatten,
               Effect.exit,
-              Effect.tap(then),
+              Effect.tap(hear),
+              // Interrupted before it was heard (the activation's root closed first): `then` hears that it was never
+              // answered, so its owner marks what it carried owed.
+              Effect.onInterrupt((interruptors) =>
+                heard
+                  ? Effect.void
+                  : hear(Exit.failCause(Cause.interrupt(...interruptors)))
+              ),
               Effect.ensuring(channel.forget(requestId)),
               Effect.flatten
             );
@@ -2094,9 +2115,12 @@ const make = Effect.gen(function* make() {
               return { settled: Effect.fail(closed) };
             }
 
-            return {
-              settled: Fiber.join(yield* Effect.forkIn(delivered, root)),
-            };
+            const fiber = yield* Effect.forkIn(delivered, root);
+
+            posting.add(fiber);
+            fiber.addObserver(() => posting.delete(fiber));
+
+            return { settled: Fiber.join(fiber) };
           }),
         /**
          * Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer; claiming,
@@ -2148,6 +2172,13 @@ const make = Effect.gen(function* make() {
       yield* fence;
 
       const finishing = yield* drained.pipe(
+        // Every posted command is heard before the root goes: answered, failed, or owed by its owner. One whose owner
+        // still runs past the close's cap is interrupted as the root closes, and hears that instead.
+        Effect.andThen(
+          Effect.suspend(() => Fiber.awaitAll([...posting])).pipe(
+            Effect.timeoutOption(CLOSE_DEADLINE)
+          )
+        ),
         Effect.andThen(Scope.close(root, Exit.void)),
         // Nothing of this epoch runs now: whatever it still holds, it holds by mistake.
         Effect.andThen(claims.releaseAll(epoch)),

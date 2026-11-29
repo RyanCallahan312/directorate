@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Cause,
   Context,
   Deferred,
   Effect,
@@ -299,6 +300,32 @@ for (const failure of failures) {
       })
     ));
 }
+
+test("a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation", () =>
+  runPromise(
+    Effect.gen(function* interrupted() {
+      const { reconciled, sessions } = sessionsOver(Effect.interrupt);
+      const exit = yield* Effect.exit(share(sessions));
+
+      assert.ok(
+        Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+        "the share was interrupted with its write"
+      );
+      assert.deepEqual(reconciled, [], "nothing was marked through the review");
+      assert.deepEqual(
+        yield* owedAt(TAPPED),
+        [childSucceeded],
+        "its event is owed again to its Location's tap"
+      );
+      assert.equal(
+        yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
+          Effect.provide(Claims.layer)
+        ),
+        true,
+        "and its review is owed a reconciliation"
+      );
+    })
+  ));
 
 test("a review write still queued at the hook deadline is the activation's: the share is done, and if it fails later the write marks its review itself", () => {
   expectWarnings(
