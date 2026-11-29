@@ -13,8 +13,10 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
+import type { Scope } from "effect";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { TestClock } from "effect/testing";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
@@ -158,6 +160,31 @@ const firstWork = (seen: readonly string[], from: number, tries = 400) =>
     return yield* firstWork(seen, from, tries - 1);
   });
 
+/**
+ * Runs `body` with `layer` on a test clock that stands still while it runs. If it fails, the clock is stepped while the
+ * layer closes: a command the failure left in flight is bounded by the close's 30-second cap, which then passes on the
+ * test clock in a moment instead of on the wall clock.
+ */
+const closingOnTestClock =
+  <ROut, E2>(layer: Layer.Layer<ROut, E2>) =>
+  <A, E>(body: Effect.Effect<A, E, ROut | Scope.Scope>) =>
+    Effect.gen(function* onTestClock() {
+      yield* TestClock.setTime(Date.now());
+
+      return yield* body.pipe(
+        Effect.onError(() =>
+          Effect.forkScoped(
+            Effect.forever(
+              Effect.promise(() => delay(5)).pipe(
+                Effect.andThen(TestClock.adjust("1 second"))
+              )
+            )
+          )
+        ),
+        Effect.provide(layer)
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()));
+
 const reportCall = ToolCall.make({
   actor: owner,
   callers: "owner",
@@ -251,7 +278,7 @@ test("directorate_report and an unattended filing are each taken straight into t
 
       yield* Fiber.join(unattended);
       assert.notEqual((yield* store.load(seal.id)).reportedAt, undefined);
-    }).pipe(Effect.provide(bureauIn(dir)), Effect.scoped)
+    }).pipe(closingOnTestClock(bureauIn(dir)))
   );
 });
 
