@@ -171,7 +171,7 @@ def chart(source, renderer, scratch, rank, unit):
     )
 
 
-def main(renderer, explain):
+def main(renderer, explain, check):
     with TemporaryDirectory(prefix="directorate-charts-") as temporary:
         scratch = Path(temporary)
         sources = sorted(HERE.glob("[0-9][0-9]-*.mmd"))
@@ -235,7 +235,8 @@ def main(renderer, explain):
             .replace("@INDEX@", "\n".join(index))
             .replace("@CHARTS@", "\n".join(groups))
         )
-        output = HERE / "index.html"
+        published = HERE / "index.html"
+        output = scratch / "index.html" if check else published
         subprocess.run(
             [
                 sys.executable,
@@ -247,13 +248,16 @@ def main(renderer, explain):
             check=True,
         )
         subprocess.run(
-            ["bun", "run", "oxfmt", str(output)], cwd=HERE.parents[3], check=True
+            ["bun", "run", "oxfmt", "--config", "oxfmt.config.ts", str(output)],
+            cwd=HERE.parents[3], check=True
         )
+        if check and (not published.is_file() or published.read_bytes() != output.read_bytes()):
+            sys.exit(f"Stale {published}: rebuild the statechart atlas")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 3 and not (len(sys.argv) == 4 and sys.argv[3] == "--check"):
         sys.exit(
-            "Usage: python3 build.py PATH/TO/stately-check PATH/TO/explain-domain"
+            "Usage: python3 build.py PATH/TO/stately-check PATH/TO/explain-domain [--check]"
         )
-    main(*(Path(arg).expanduser().resolve() for arg in sys.argv[1:]))
+    main(*(Path(arg).expanduser().resolve() for arg in sys.argv[1:3]), len(sys.argv) == 4)

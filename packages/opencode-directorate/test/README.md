@@ -10,12 +10,18 @@ Run these from `packages/opencode-directorate`. Every `node --test` here uses a 
 
 Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The harness's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
 
-## Before a merge: the full gate, once
+## Before a merge: run local CI once
 
-`bun run verify` runs, in the order that fails fastest:
+Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml` and the [atlas tools](../src/statecharts/README.md). The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), every mutation and its pristine baseline, and rebuilding and comparing the atlas. A missing tool or stale atlas fails CI. CI leaves the published atlas and the committed controls report alone.
 
-1. the atlas citations (`test/statecharts-citations.test.ts`, under a second);
-2. `bun run check` from the repository root: lint, formatting, type checking, the build, and the whole suite;
-3. `bun run controls`: every negative control and its baseline, which rewrites `controls/RESULTS.md`.
+Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation. The local CI timing target is under 60 seconds on the 18-core M5 Pro with toolchains installed and a warm dependency cache. Measure the whole command, not an individual stage or a Turbo cache hit.
 
-Run the full gate once per merge, not after every edit. While you edit, use the commands above.
+One temporary Node bytecode cache is shared by the positive package tests for the entire CI invocation, including all seven stress passes. It never caches test results. The unchanged dispatch property splits its 600 cases between the test process and one satellite and reports one result. Developer test commands and mutation controls still run the property serially.
+
+Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
+
+On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `xcrun`. If `/bin/dash` is executable and the temporary path contains no colon, CI puts a directory containing only a Git launcher first on the test `PATH`, leaving the remaining entries in order. Otherwise, CI keeps the resolved Git directory just before `/usr/bin`.
+
+## Concurrency or harness changes: also run stress
+
+Run `bun run ci:stress` at the root on the same revision. It runs the entire package suite five times at normal concurrency and twice with `--test-concurrency=18`, in sequence. The stress campaign is timed separately and does not repeat the mutation, atlas, lint, or typecheck stages. When a pass fails, reproduce the named test at the reported concurrency before running the campaign again.

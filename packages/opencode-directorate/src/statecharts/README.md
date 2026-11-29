@@ -10,6 +10,8 @@ python3 build.py \
   "$HOME/.config/opencode/skills/explain-domain"
 ```
 
+Add `--check` after the two paths to render and format in a temporary directory and compare the result byte-for-byte against `index.html`. This is the mode used by `bun run ci`.
+
 The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. It checks every citation (below) before it renders anything, and that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
 
 ## Citations

@@ -22,7 +22,7 @@ test(
     timeout: 120_000,
   },
   () => {
-    const smoke = spawnSync("bun", ["test", "./test/smoke-bun.ts"], {
+    const smoke = spawnSync("bun", ["run", "--silent", "smoke:bun"], {
       cwd: root,
       encoding: "utf-8",
       timeout: 110_000,
@@ -31,7 +31,7 @@ test(
     assert.equal(
       smoke.status,
       0,
-      `bun test ./test/smoke-bun.ts failed:\n${smoke.stdout}\n${smoke.stderr}`
+      `bun run smoke:bun failed:\n${smoke.stdout}\n${smoke.stderr}`
     );
   }
 );

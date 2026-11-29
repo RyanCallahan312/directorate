@@ -30,12 +30,12 @@
     "controls": "node test/controls/run.ts",
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
-    "smoke:bun": "bun test ./test/smoke-bun.ts",
+    "smoke:bun": "node ../../tools/ci-bun-test.ts ./test/smoke-bun.ts",
     "test": "node --test --test-timeout=60000 test/*.test.ts",
     "test:changed": "node test/changed.ts --run",
     "test:file": "node --test --test-timeout=60000",
     "typecheck": "tsc --noEmit",
-    "verify": "node --test --test-timeout=60000 test/statecharts-citations.test.ts && (cd ../.. && bun run check) && node test/controls/run.ts"
+    "verify": "bun run --cwd ../.. ci"
   },
   "dependencies": {
     "@effect/platform-node": "4.1.0",
