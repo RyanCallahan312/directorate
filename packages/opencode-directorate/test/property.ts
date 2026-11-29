@@ -1,12 +1,12 @@
-// Property checks run through Effect's `Arbitrary`. A check that does not pass fails the test, reporting the minimized
-// input, its replay token, and the failure.
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
 
 import { Arbitrary, Effect, Match } from "effect";
 
+import { isDispatchPair } from "./ci/dispatch.ts";
+
 /** Checks `property`; anything but `Passed` fails with the shrunk input and the token that replays it. */
-export const check = <A, E>(
+const sequential = <A, E>(
   arbitrary: Arbitrary.Arbitrary<A>,
   property: (value: A) => boolean | Effect.Effect<boolean, E>,
   options?: Arbitrary.CheckOptions
@@ -30,3 +30,11 @@ export const check = <A, E>(
       )
     )
   );
+
+export type Check = typeof sequential;
+
+const dispatch = isDispatchPair()
+  ? await import("./property-dispatch-pair.ts")
+  : undefined;
+
+export const check = dispatch?.pair(sequential) ?? sequential;
