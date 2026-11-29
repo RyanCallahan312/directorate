@@ -62,7 +62,8 @@ export const LaunchSchema = Schema.Struct({
 /** What `observe` sees: a committed seal, and its budget phase when it was seen. */
 export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
 
-const participant = (s: Seal, sessionID: SessionId) =>
+/** Whether `sessionID` takes part in review `s`: its Liaison, or a session it dispatched. */
+export const takesPart = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||
   s.children.some((ch) => ch.session === sessionID);
 
@@ -113,15 +114,16 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   });
 
   /**
-   * The lookup `active` and `hinted` share: the session's hint, then the host's records. `read` runs each host read;
-   * `takenOver`, when given, finds the review of a dispatched session whose Liaison was taken over and that no hint names.
+   * The lookup `active` and `hinted` share: the session's hint, then the host's records. `read` runs each read that may
+   * wait, the host's and the local disk's (a seal loaded from the store); `takenOver`, when given, finds the review of a
+   * dispatched session whose Liaison was taken over and that no hint names.
    */
   const lookup = <E, F>(
     sessionID: SessionId,
-    read: <A>(
+    read: <A, X>(
       waited: string,
-      hostRead: Effect.Effect<A>
-    ) => Effect.Effect<A, E>,
+      wait: Effect.Effect<A, X>
+    ) => Effect.Effect<A, X | E>,
     takenOver?: Effect.Effect<Seal | undefined, F>
   ) =>
     Effect.gen(function* lookingUp() {
@@ -129,15 +131,11 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
 
       const loadActive = (id: SealId | undefined) =>
         id
-          ? store
-              .find(id)
-              .pipe(
-                Effect.map((s) =>
-                  s && !s.reportedAt && participant(s, sessionID)
-                    ? s
-                    : undefined
-                )
+          ? read(`the seal ${id}`, store.find(id)).pipe(
+              Effect.map((s) =>
+                s && !s.reportedAt && takesPart(s, sessionID) ? s : undefined
               )
+            )
           : Effect.undefined;
 
       const bound = yield* loadActive(cached);
@@ -197,9 +195,9 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   const active = Effect.fn("Sessions.active")(function* active(
     sessionID: SessionId
   ) {
-    return yield* lookup(
+    return yield* lookup<never, Effect.Error<ReturnType<typeof store.list>>>(
       sessionID,
-      (_, hostRead) => hostRead,
+      (_, wait) => wait,
       store
         .list()
         .pipe(
@@ -215,16 +213,16 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   });
 
   /**
-   * `active` for a hook: the same lookup, each host read within the hook's deadline (HookDeadlinePassed when one did not
-   * answer in time), and never a scan of the store. A dispatched session a takeover left behind is found by its own
-   * hint: set as it was linked, returned, or called a tool, and rebuilt by boot adoption for every open home review.
+   * `active` for a hook: the same lookup, each read that may wait (the host's, and a seal loaded from the local disk)
+   * within the hook's deadline (HookDeadlinePassed when one did not answer in time), and never a scan of the store. A
+   * dispatched session a takeover left with no hint is found by its own hint: set as it was linked, returned, or called a
+   * tool, and rebuilt by boot adoption for every open home review.
    */
   const hinted = Effect.fn("Sessions.hinted")(function* hinted(
     sessionID: SessionId
   ) {
-    return yield* lookup<HookDeadlinePassed, never>(
-      sessionID,
-      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))
+    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>
+      wait.pipe(beforeHookDeadline(waited))
     );
   });
 
@@ -234,7 +232,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     sessionID: SessionId,
     seal: Seal
   ) {
-    if (participant(seal, sessionID) && !seal.reportedAt) {
+    if (takesPart(seal, sessionID) && !seal.reportedAt) {
       yield* bind(sessionID, seal.id);
     }
 

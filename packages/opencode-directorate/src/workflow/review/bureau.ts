@@ -79,6 +79,7 @@ import {
   openReview,
   Sessions,
   sessionsBase,
+  takesPart,
 } from "../../seal/seal.ts";
 import type {
   done,
@@ -1668,6 +1669,34 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       type: "AUTO_REPORT" as const,
     })).pipe(Effect.withSpan("Review.autoReport"));
 
+  /**
+   * `Sessions.hinted`, for a hook: first the cheapest authoritative answer, the committed seal of the review the
+   * session's process-wide hint names, from its actor running here (no host read, no disk read, no wait); only when no
+   * actor runs it here, or it no longer counts the session in, the base lookup (host and disk reads, within the hook's
+   * deadline).
+   */
+  const hinted = (sessionID: SessionId) =>
+    Effect.gen(function* liveFirst() {
+      const hint = yield* claims.sealHint(sessionID);
+
+      const live =
+        hint === undefined
+          ? Option.none()
+          : Option.flatMap(yield* office.peek(hint), (snapshot) =>
+              Option.fromNullishOr(snapshot.context.seal)
+            );
+
+      if (
+        Option.isSome(live) &&
+        !live.value.reportedAt &&
+        takesPart(live.value, sessionID)
+      ) {
+        return live.value;
+      }
+
+      return yield* base.hinted(sessionID);
+    });
+
   const sessions = Sessions.of({
     active: base.active,
     agent: base.agent,
@@ -1696,7 +1725,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       }
     }),
     directory: base.directory,
-    hinted: base.hinted,
+    hinted,
     info: base.info,
     interrupt: base.interrupt,
     launch,
@@ -1772,13 +1801,17 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
      * every home reported review whose filing's epilogue a stop cut short comes up to finish it.
      */
     boot: Effect.all([home, owed]).pipe(
-      // A hook never scans the store: a restart lost the process's hints, so each open home review's dispatched sessions
-      // are hinted to it again (a hint the process already holds stays), and a hook finds their review by them.
+      // A hook never scans the store: a restart lost the process's hints, so each open home review's Liaison and
+      // dispatched sessions are hinted to it again (a hint the process already holds stays), and a hook finds their
+      // review by them, from its actor here, without reading the host or the disk.
       Effect.tap(([open]) =>
         Effect.forEach(
           open.flatMap((seal) =>
-            seal.children.flatMap((child) =>
-              child.session ? [[child.session, seal.id] as const] : []
+            [
+              seal.ownerSession,
+              ...seal.children.map((child) => child.session),
+            ].flatMap((session) =>
+              session ? [[session, seal.id] as const] : []
             )
           ),
           ([session, sealId]) => claims.rehintSeal(session, sealId),

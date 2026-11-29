@@ -4,7 +4,11 @@ import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Effect, Option } from "effect";
 
 import { agentNamed, Liaison } from "../../feature/agents/agent.ts";
-import { lockdown, withholdHarness } from "../../feature/agents/agents.ts";
+import {
+  lockdown,
+  unconfirmed,
+  withholdHarness,
+} from "../../feature/agents/agents.ts";
 import { describe, SettingsStore } from "../../feature/settings/settings.ts";
 import {
   adapter,
@@ -53,9 +57,12 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
 
     const directory = named.value ?? host.location.directory;
 
+    // Read from the local disk within the hook's deadline; past it, the request goes without a settings line.
     return yield* settings.load(directory).pipe(
       Effect.map((loaded) => describe(loaded.effective)),
-      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`))
+      Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`)),
+      beforeHookDeadline(`the settings of ${directory}`),
+      pastHookDeadline(undefined, "the request goes without a settings line")
     );
   });
 
@@ -96,18 +103,21 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
           return;
         }
 
-        // A review the hook could not tell within its deadline: the request goes without Directorate lines.
+        // A Directorate agent's review the hook could not tell within its deadline (no live review here answered, and the
+        // host or the disk did not in time): the request is built conservatively, as at lockdown, for this request only.
         const found = yield* sessions
           .hinted(event.sessionID)
           .pipe(
             Effect.asSome,
             pastHookDeadline(
               Option.none<Seal | undefined>(),
-              "the request goes without Directorate lines"
+              "the request offers only the tools kept at lockdown"
             )
           );
 
         if (Option.isNone(found)) {
+          yield* unconfirmed(event);
+
           return;
         }
 

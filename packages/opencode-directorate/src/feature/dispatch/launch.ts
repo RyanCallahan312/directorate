@@ -129,7 +129,13 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
           return;
         }
 
-        const seal = yield* store.find(id);
+        // Read from the local disk within the hook's deadline; past it, the child's next tool call marks it running.
+        const seal = yield* store
+          .find(id)
+          .pipe(
+            beforeHookDeadline(`the seal ${id}`),
+            pastHookDeadline(undefined, "its next tool call marks it running")
+          );
 
         if (!seal || !resumed(seal, ev.sessionID)) {
           return;
@@ -285,7 +291,18 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
       sealId: SealId | undefined,
       session: SessionId | undefined
     ) {
-      const reported = sealId ? yield* store.find(sealId) : undefined;
+      // Read from the local disk within the hook's deadline; past it, the child is not stopped here.
+      const reported = sealId
+        ? yield* store
+            .find(sealId)
+            .pipe(
+              beforeHookDeadline(`the seal ${sealId}`),
+              pastHookDeadline(
+                undefined,
+                "a child of a reported review is left running"
+              )
+            )
+        : undefined;
 
       const launch = reported?.reportedAt
         ? reported.children.find((x) => x.call === call && isLaunching(x))
@@ -322,8 +339,17 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         () => ({ sessionID: undefined, status: undefined })
       );
 
-      // Found without bringing any review up or claiming it: a review another activation holds keeps its writer.
-      const launchedFor = yield* sessions.takeOrigin(ev.id);
+      // Found without bringing any review up or claiming it: a review another activation holds keeps its writer. Past the
+      // hook's deadline, the result is recorded against the session's review without the launched-for check.
+      const launchedFor = yield* sessions
+        .takeOrigin(ev.id)
+        .pipe(
+          beforeHookDeadline(`the origin of ${ev.id}`),
+          pastHookDeadline(
+            undefined,
+            "the result is recorded without its launch's origin"
+          )
+        );
 
       // The session's review not found within the hook's deadline: the review the call was launched for settles it from
       // the host's record.

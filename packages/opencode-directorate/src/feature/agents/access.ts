@@ -1,11 +1,12 @@
 // Access: only Directorate agents call the review tools, only the Liaison dispatches, no new Auditors or Seats in drain,
 // nothing new once locked; and what each agent still holds in its session prefix.
 import type { SessionContext } from "@opencode/plugin/effect/session";
-import { Effect } from "effect";
+import { Duration, Effect, Option } from "effect";
 
 import {
   adapter,
   beforeHookDeadline,
+  HOOK_DEADLINE,
   Host,
   isSubagentTool,
   pastHookDeadline,
@@ -59,6 +60,17 @@ export const withholdHarness = Effect.fnUntraced(function* withholdHarness(
   return true;
 });
 
+/** Keeps in the request only the tools its agent keeps at lockdown. */
+const keepAtLockdown = Effect.fnUntraced(function* keepAtLockdown(
+  event: SessionContext
+) {
+  const catalog = yield* ToolCatalog;
+
+  yield* dropTools(event, (name) =>
+    Effect.map(catalog.keeps(event.agent, name), (keeps) => !keeps)
+  );
+});
+
 /** Once the seal's budget is locked: the lockdown notice, and only the tools the agent keeps at lockdown. */
 export const lockdown = Effect.fnUntraced(function* lockdown(
   event: SessionContext,
@@ -70,17 +82,30 @@ export const lockdown = Effect.fnUntraced(function* lockdown(
     return;
   }
 
-  const catalog = yield* ToolCatalog;
-
   // Unknown agents read the Liaison's notice.
   event.system.push({
     text: budgetNotice(agentNamed(event.agent) ?? Liaison, b.phase),
     type: "text",
   });
 
-  yield* dropTools(event, (name) =>
-    Effect.map(catalog.keeps(event.agent, name), (keeps) => !keeps)
-  );
+  yield* keepAtLockdown(event);
+});
+
+/**
+ * A Directorate agent's request whose review the hook could not resolve within its deadline: it may be locked, so the
+ * request is built as at lockdown, conservatively, for this request only: only the tools the agent keeps at lockdown,
+ * and a notice that says why (not that the budget is spent). The next request, once the review is resolved, is built as
+ * the budget's phase says.
+ */
+export const unconfirmed = Effect.fnUntraced(function* unconfirmed(
+  event: SessionContext
+) {
+  event.system.push({
+    text: `[DIRECTORATE] This review's budget could not be confirmed in time for this request, so it offers only the tools kept at lockdown, as if the budget were locked. If it is not, the next request offers every tool again.`,
+    type: "text",
+  });
+
+  yield* keepAtLockdown(event);
 });
 
 /**
@@ -144,12 +169,34 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
         return;
       }
 
-      // No review found, or none within the hook's deadline: the host's own rules decide the launch.
-      const seal = yield* sessions
+      // A Directorate dispatch (a Directorate subagent, or any subagent a Directorate agent launches) whose review the
+      // hook could not confirm within its deadline is refused, retryably: the budget is never waived for lack of time.
+      const directorate =
+        child !== undefined || agentNamed(event.agent) !== undefined;
+
+      const found = yield* sessions
         .hinted(event.sessionID)
         .pipe(
-          pastHookDeadline(undefined, "the host's own rules decide the launch")
+          Effect.asSome,
+          pastHookDeadline(
+            Option.none<Seal | undefined>(),
+            directorate
+              ? "the dispatch is refused until its review's budget is confirmed"
+              : "the host's own rules decide the launch"
+          )
         );
+
+      if (Option.isNone(found)) {
+        if (directorate) {
+          event.effect = "deny";
+          event.message = `Directorate: <We/The Directorate> could not confirm this review's budget within ${Duration.format(HOOK_DEADLINE)}, so the ${target || "subagent"} dispatch is refused for now. Nothing changed: dispatch it again.`;
+        }
+
+        return;
+      }
+
+      // No review: the host's own rules decide the launch.
+      const seal = found.value;
 
       if (!seal) {
         return;

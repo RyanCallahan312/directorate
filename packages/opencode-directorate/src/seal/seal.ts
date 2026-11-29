@@ -39,6 +39,7 @@ export {
   openReview,
   Sessions,
   sessionsBase,
+  takesPart,
 } from "./sessions.ts";
 
 export type { DoorReview, DoorStepError } from "./sessions.ts";

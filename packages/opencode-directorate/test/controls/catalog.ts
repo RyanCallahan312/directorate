@@ -1130,30 +1130,25 @@ export const controls = [
     edits: [
       {
         file: "src/seal/sessions.ts",
-        find: "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))\n",
-        replace: "      (waited, hostRead) => hostRead\n",
+        find: / {8}yield\* read\(`the marker of \$\{sessionID\}`, recordedSeal\(sessionID\)\)\n/u,
+        replace: "        yield* recordedSeal(sessionID)\n",
       },
     ],
     guards: [
       {
         file: "test/hook-bounds.test.ts",
         title:
-          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name and leaving a launch to the host's rules",
-      },
-      {
-        file: "test/hook-bounds.test.ts",
-        title:
-          "each session prefix hook returns within 10 seconds when the host never answers, and the request goes without Directorate lines",
-      },
-      {
-        file: "test/hook-bounds.test.ts",
-        title:
           "the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide",
       },
     ],
     id: "H2",
     mutation:
-      "a hook's lookup of the session's review reads the host (the session's marker and record) with no bound",
+      "a hook's lookup of the session's review reads the session's marker from the host with no bound",
     rule: "no Directorate hook waits on the host past its 10-second deadline: a host read on a hook path is bounded, and the hook takes its safe outcome when it is cut short (plan §2.3 step 3, R6)",
   }),
   control({
@@ -1188,7 +1183,7 @@ export const controls = [
       {
         file: "test/hook-bounds.test.ts",
         title:
-          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name and leaving a launch to the host's rules",
+          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name",
       },
     ],
     id: "H2c",
@@ -1200,9 +1195,9 @@ export const controls = [
     edits: [
       {
         file: "src/seal/sessions.ts",
-        find: "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited))\n    );\n  });",
+        find: "    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>\n      wait.pipe(beforeHookDeadline(waited))\n    );",
         replace:
-          "      (waited, hostRead) => hostRead.pipe(beforeHookDeadline(waited)),\n      store\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );\n  });",
+          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      store\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
       },
     ],
     guards: [
@@ -1547,5 +1542,145 @@ export const controls = [
     id: "Q8",
     mutation: "the holding beats every 30 seconds instead of every 15",
     rule: "a held lease is refreshed HEARTBEAT_MS (15 s) after each heartbeat, by the holding machine's own timer (acceptance audit, heartbeat)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/sessions.ts",
+        find: / {10}\? read\(`the seal \$\{id\}`, store\.find\(id\)\)\.pipe\(/u,
+        replace: "          ? store.find(id).pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
+      },
+    ],
+    id: "Q3",
+    mutation:
+      "a hook's lookup of the session's review loads the seal from the local disk with no bound",
+    rule: "no Directorate hook waits more than 10 seconds, on the local disk either: a seal a hook loads is read within its deadline (acceptance audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/prefix.ts",
+        find: / {6}beforeHookDeadline\(`the settings of \$\{directory\}`\),\n/u,
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line",
+      },
+    ],
+    id: "Q3b",
+    mutation:
+      "the session prefix reads the Liaison's settings from the local disk with no bound",
+    rule: "no Directorate hook waits more than 10 seconds, on the local disk either: the unfrozen settings line is read within the deadline (acceptance audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/launch.ts",
+        find: / {12}beforeHookDeadline\(`the seal \$\{id\}`\),\n/u,
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch",
+      },
+    ],
+    id: "Q3c",
+    mutation:
+      "a resumed child's tool call reads its review's seal from the local disk with no bound",
+    rule: "no Directorate hook waits more than 10 seconds, on the local disk either: the subagent hooks read a seal within the deadline (acceptance audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: '        if (directorate) {\n          event.effect = "deny";',
+        replace: '        if (false) {\n          event.effect = "deny";',
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for a locked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+    ],
+    id: "Q4",
+    mutation:
+      "a Directorate dispatch whose review cannot be confirmed within the hook's deadline is left to the host's rules (allowed)",
+    rule: "budget enforcement fails closed: a Directorate dispatch whose review the hook cannot confirm in time is refused, retryably (acceptance audit defect 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/prefix.ts",
+        find: "          yield* unconfirmed(event);\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
+      },
+    ],
+    id: "Q4b",
+    mutation:
+      "a Directorate agent's request whose review cannot be resolved in time goes with every tool and no notice",
+    rule: "budget enforcement fails closed: a Directorate agent's request whose review the hook cannot resolve in time is built as at lockdown (acceptance audit defect 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/review/bureau.ts",
+        find: "    directory: base.directory,\n    hinted,\n",
+        replace: "    directory: base.directory,\n    hinted: base.hinted,\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
+      },
+    ],
+    id: "Q4c",
+    mutation:
+      "a hook looks the session's review up on the host and the disk even when the review its hint names runs here",
+    rule: "the common case never waits: a hook decides from the hinted review's live actor, with no host or disk read (acceptance audit defect 4)",
   }),
 ];
