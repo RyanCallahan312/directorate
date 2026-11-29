@@ -1488,4 +1488,25 @@ export const controls = [
     mutation: "a tap write interrupted before it was answered owes nothing",
     rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/platform/station.ts",
+        find: "        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),",
+        replace:
+          "        duration: Duration.times(CLOSE_DEADLINE, 2),\n        orElse: () => Effect.fail(stillStandingDown),",
+      },
+    ],
+    guards: [
+      {
+        file: "test/station-tap.test.ts",
+        title:
+          "a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands",
+      },
+    ],
+    id: "Q7",
+    mutation:
+      "the boot waits for a stand-down still draining twice the close's cap before it gives up",
+    rule: "every waiter on a writer's stop waits CLOSE_DEADLINE (30 s) at most: the boot fails, and runs again, past it (acceptance audit defect 7)",
+  }),
 ];

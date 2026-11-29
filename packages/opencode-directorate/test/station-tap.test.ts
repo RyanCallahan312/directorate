@@ -502,6 +502,87 @@ test("a lease taken again while the last stand-down still drains boots only once
   );
 });
 
+test("a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands", () => {
+  expectWarnings(
+    /this server lost its lease/u,
+    /standing down took longer than 30 seconds/u,
+    /the boot scan failed; it runs again in 15 seconds[\s\S]*still draining after 30s/u
+  );
+
+  return scenario((world) =>
+    Effect.gen(function* boundedBoot() {
+      const lose = yield* Deferred.make<true>();
+      const landed = yield* Deferred.make<true>();
+      const grants = yield* Ref.make(0);
+      const boots = yield* Ref.make(0);
+
+      const a = yield* activate(
+        `loc-boot-bound-${(unique += 1)}`,
+        duties(world, {
+          acquire: Ref.updateAndGet(grants, (n) => n + 1).pipe(
+            Effect.map((n) => Leased.make({ token: `grant-${n}` }))
+          ),
+          boot: Ref.update(boots, (n) => n + 1),
+          lost: (token) =>
+            token === "grant-1" ? Deferred.await(lose) : Effect.never,
+        })
+      );
+
+      yield* flush;
+      yield* a.gate.admit();
+
+      // A writer whose stop waits for a write that does not land; the lease is lost, then taken again 45 seconds on.
+      const { up } = yield* officeOf(a.mailroom, Deferred.await(landed));
+      yield* up("ses_wedged-stop");
+      yield* Deferred.succeed(lose, true);
+      yield* flush;
+      yield* TestClock.adjust("30 seconds");
+      yield* flush;
+      yield* TestClock.adjust("15 seconds");
+      yield* flush;
+      assert.equal(yield* Ref.get(grants), 2, "the lease was taken again");
+
+      // The boot waits for the stand-down 30 seconds, and no longer: then tools are refused, naming why.
+      yield* TestClock.adjust("29 seconds");
+      yield* flush;
+
+      const waiting = yield* Effect.forkChild(Effect.flip(a.gate.admit()));
+      yield* flush;
+      assert.equal(
+        waiting.pollUnsafe(),
+        undefined,
+        "at 29 seconds the boot still waits"
+      );
+
+      yield* TestClock.adjust("1 second");
+      yield* flush;
+      assert.notEqual(
+        waiting.pollUnsafe(),
+        undefined,
+        "at 30 seconds the boot gave up waiting for the stand-down"
+      );
+
+      const refused = yield* Fiber.join(waiting);
+
+      assert.match(
+        refused.message,
+        /could not finish adopting/u,
+        "at 30 seconds the boot gave up, and tools are refused as not ready"
+      );
+      assert.equal(yield* Ref.get(boots), 1, "no boot ran meanwhile");
+
+      // The write lands; the scan runs again 15 seconds after it failed, and the activation is ready.
+      yield* Deferred.succeed(landed, true);
+      yield* flush;
+      yield* TestClock.adjust("15 seconds");
+      yield* flush;
+      yield* a.gate.admit();
+      assert.equal(yield* Ref.get(boots), 2);
+      yield* a.close;
+    })
+  );
+});
+
 test("reconciling a gap that runs past the share deadline holds new events no longer than that", () => {
   expectWarnings(/reconciling after the event stream ran past 30s/u);
 

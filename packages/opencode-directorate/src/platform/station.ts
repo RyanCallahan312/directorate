@@ -773,17 +773,31 @@ const guardLogic = createEffectLogic({
   schemas: { input: Schema.Struct({ lease: Schema.String }) },
 });
 
+/** The boot's wait for a stand-down still draining ran out: the scan fails, and runs again 15 seconds later. */
+const stillStandingDown = new StationNotReady({
+  message: `The last stand-down was still draining after ${Duration.format(CLOSE_DEADLINE)}: a writer of it has not stopped yet.`,
+});
+
 /**
  * The boot scan, once the activation takes commands again: a stand-down still draining (the lease was lost, then taken
- * again before every writer stopped) is waited for, since a writer the boot adopts meanwhile would be refused. A boot
- * whose adoptions the activation refused fails; a failure is logged, and the scan runs again 15 seconds later.
+ * again before every writer stopped) is waited for, since a writer the boot adopts meanwhile would be refused, but at
+ * most CLOSE_DEADLINE, as every waiter on a writer's stop is; the writers' own stop is not hurried. A boot whose wait
+ * ran out, or whose adoptions the activation refused, fails; a failure is logged, tools are refused (StationNotReady)
+ * meanwhile, and the scan runs again 15 seconds later.
  */
 const bootLogic = createEffectLogic({
   effect: Effect.gen(function* boot() {
     const mailroom = yield* Mailroom;
     const duties = yield* StationDuties;
 
-    if (!(yield* mailroom.opened)) {
+    const opened = yield* mailroom.opened.pipe(
+      Effect.timeoutOrElse({
+        duration: CLOSE_DEADLINE,
+        orElse: () => Effect.fail(stillStandingDown),
+      })
+    );
+
+    if (!opened) {
       return yield* new MailroomClosed({ key: "the Directorate" });
     }
 
