@@ -141,11 +141,12 @@ export const replacer = Effect.gen(function* replacer() {
     text: string,
     options: typeof ReplaceSchema.Type
   ) {
-    const tmp = yield* fs.makeTempFileScoped({
+    const directory = yield* fs.makeTempDirectoryScoped({
       directory: paths.dirname(path),
       prefix: options.prefix,
     });
 
+    const tmp = paths.join(directory, "payload");
     yield* fs.writeFileString(tmp, text, { mode: options.mode });
     yield* fs.rename(tmp, path);
   }, Effect.scoped);

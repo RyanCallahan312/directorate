@@ -339,6 +339,16 @@ test("commit writes what a revision changed by the door's rule and returns the v
   );
   assert.match(readFileSync(join(review, "seal.json"), "utf-8"), /"gen": 2/u);
   assert.deepEqual(ledgerFile(review), emptyLedger);
+
+  if (process.platform !== "win32") {
+    for (const name of ["seal.json", "ledger.json", "report.md"]) {
+      assert.equal(
+        fs.statSync(join(review, name)).mode % 0o100,
+        0,
+        `${name} is private`
+      );
+    }
+  }
 });
 
 test("the version changes with every committed write, even one that keeps the file's size", async () => {
