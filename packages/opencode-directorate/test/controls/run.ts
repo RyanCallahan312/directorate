@@ -1,13 +1,16 @@
 // Negative controls: each re-introduces one defect into a throwaway copy of the package and requires the tests that
 // guard the rule to fail; once per run, those tests must pass on an unmutated copy. `node test/controls/run.ts`
-// (`bun run controls`) runs them all and writes RESULTS.md; `--only <id>[,<id>…]` runs some, `--jobs <n>` bounds the
-// parallelism, `--verbose` prints each mutated run's output, `--keep` leaves the throwaway copies in place, and
-// `--survey <file>[,<file>…]` runs whole test files under each selected mutation and lists what fails. Exits non-zero
-// when a control is not caught, a mutation no longer applies, or the baseline fails.
+// (`bun run controls`) runs them all and writes RESULTS.md; `--only <id>[,<id>…]` runs some, `--changed [<ref>]` runs
+// those whose mutated file or guarding test (or a test helper it imports) changed since `ref` (by default the
+// merge-base with v0.2.0-development), `--jobs <n>` bounds the parallelism, `--verbose` prints each mutated run's
+// output, `--keep` leaves the throwaway copies in place, and `--survey <file>[,<file>…]` runs whole test files under
+// each selected mutation and lists what fails. Exits non-zero when a control is not caught, is caught only by a test
+// timing out, runs past its time limit, a mutation no longer applies, or the baseline fails.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -22,6 +25,12 @@ import { fileURLToPath } from "node:url";
 
 import { Option, Schema } from "effect";
 
+import {
+  changedFiles,
+  defaultRef,
+  reachedFrom,
+  TEST_TIMEOUT_MS,
+} from "../changed.ts";
 import { controls } from "./catalog.ts";
 import type { Control, Edit, Guard } from "./control.ts";
 import { ReportLineSchema } from "./reporter.ts";
@@ -32,7 +41,8 @@ const repoRoot = path.resolve(packageRoot, "../..");
 const resultsFile = fileURLToPath(new URL("RESULTS.md", import.meta.url));
 const reporter = fileURLToPath(new URL("reporter.ts", import.meta.url));
 
-const DEFAULT_TIMEOUT_MS = 180_000;
+/** How long one guarded run may take, wall clock, before it is killed and its control reported by name. */
+const DEFAULT_TIMEOUT_MS = 90_000;
 
 // ---------- arguments ----------
 
@@ -52,7 +62,7 @@ const list = (name: string) =>
 const only = list("--only");
 
 const jobs = Number(
-  argument("--jobs") ?? Math.max(2, Math.min(8, availableParallelism() / 2))
+  argument("--jobs") ?? Math.max(2, availableParallelism() - 2)
 );
 
 const keep = process.argv.includes("--keep");
@@ -89,9 +99,52 @@ const byRank = (a: Control, b: Control) => {
   return fa - fb || na - nb || sa.localeCompare(sb);
 };
 
-const selected = (
-  only ? controls.filter((c) => only.includes(c.id)) : [...controls]
-).toSorted(byRank);
+/** `--changed [<ref>]`: the ref, when the flag is given. */
+const changedSince = process.argv.includes("--changed")
+  ? (() => {
+      const next = argument("--changed");
+
+      return next === undefined || next.startsWith("--") ? defaultRef() : next;
+    })()
+  : undefined;
+
+/**
+ * Whether `control` could turn out differently after the changes in `changed`: its mutated file changed (the mutation
+ * may no longer apply), or a guarding test file did, or a test helper one imports (not the sources: nearly every guard
+ * reaches all of them, and a source change the guards cannot see is the full run's to find).
+ */
+const touched = (control: Control, changed: ReadonlySet<string>) =>
+  control.edits.some((edit) => changed.has(edit.file)) ||
+  control.guards.some((guard) =>
+    [...reachedFrom(guard.file)].some(
+      (file) => file.startsWith("test/") && changed.has(file)
+    )
+  );
+
+const chosen = (() => {
+  const all = only
+    ? controls.filter((c) => only.includes(c.id))
+    : [...controls];
+
+  if (changedSince === undefined) {
+    return all;
+  }
+
+  const changed = changedFiles(changedSince);
+
+  const [run, skipped] = [
+    all.filter((c) => touched(c, changed)),
+    all.filter((c) => !touched(c, changed)),
+  ];
+
+  process.stderr.write(
+    `--changed ${changedSince}: running ${run.length}, skipping ${skipped.length}${skipped.length > 0 ? `: ${skipped.map((c) => c.id).join(", ")}` : ""}\n`
+  );
+
+  return run;
+})();
+
+const selected = chosen.toSorted(byRank);
 
 // ---------- the throwaway copy ----------
 
@@ -140,6 +193,49 @@ const occurrences = (text: string, find: string | RegExp) =>
       ].length
     : text.split(find).length - 1;
 
+/** The one full copy of the package this run makes; each control's copy links its files. */
+const pristine = copyPackage("pristine");
+
+/** Hard-links every file under `from` into `to`, recreating the directories (and leaving out `node_modules`). */
+const linkTree = (from: string, to: string) => {
+  mkdirSync(to, { recursive: true });
+
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.name !== "node_modules") {
+      const source = path.join(from, entry.name);
+      const target = path.join(to, entry.name);
+
+      if (entry.isDirectory()) {
+        linkTree(source, target);
+      } else {
+        linkSync(source, target);
+      }
+    }
+  }
+};
+
+/**
+ * A control's copy, laid out as `copyPackage` lays one out, its files hard links to the pristine copy's: a hard link
+ * resolves `../src/...` from its own path (a symlink would resolve from the pristine copy's), and `mutate` replaces a
+ * file it edits rather than writing through the link.
+ */
+const overlay = (name: string) => {
+  const root = path.join(scratch, name);
+  const pkg = path.join(root, "packages", "opencode-directorate");
+
+  linkTree(pristine, pkg);
+  symlinkSync(
+    path.join(packageRoot, "node_modules"),
+    path.join(pkg, "node_modules")
+  );
+  symlinkSync(
+    path.join(repoRoot, "node_modules"),
+    path.join(root, "node_modules")
+  );
+
+  return pkg;
+};
+
 /** Applies `control`'s edits in the copy at `pkg`, each matching exactly once; why one did not, if one did not. */
 const mutate = (control: Control, pkg: string) => {
   const misfit = (edit: Edit) => {
@@ -151,6 +247,8 @@ const mutate = (control: Control, pkg: string) => {
       return `mutation no longer applies: ${control.id} ${edit.file} (matched ${found} times, expected once)`;
     }
 
+    // A new file, not a write through the hard link the pristine copy shares.
+    rmSync(file);
     writeFileSync(file, text.replace(edit.find, edit.replace));
   };
 
@@ -195,6 +293,7 @@ const runGuards = async (
       "--test",
       // In-process, so a failure keeps its causes for the reporter (a child process sends only their inspection).
       "--test-isolation=none",
+      `--test-timeout=${TEST_TIMEOUT_MS}`,
       `--test-reporter=${reporter}`,
       ...guards.map(
         (guard) => `--test-name-pattern=^${escapeRegExp(guard.title)}$`
@@ -286,6 +385,9 @@ interface Result {
   readonly seconds: number;
 }
 
+/** A test that failed by outliving node --test's timeout, which names no broken rule. */
+const TIMED_OUT = /^test timed out after \d+ms/u;
+
 /** Guards grouped by test file. */
 const byFile = (guards: readonly Guard[]) => {
   const files = new Map<string, Guard[]>();
@@ -336,10 +438,10 @@ const runControl = async (control: Control): Promise<Result> => {
     detail,
     outcome,
     replay,
-    seconds: Math.round((Date.now() - started) / 1000),
+    seconds: Math.round((Date.now() - started) / 100) / 10,
   });
 
-  const pkg = copyPackage(control.id);
+  const pkg = overlay(control.id);
   const misfit = mutate(control, pkg);
 
   if (misfit !== undefined) {
@@ -393,6 +495,15 @@ const runControl = async (control: Control): Promise<Result> => {
     );
   }
 
+  const timedOut = results.filter(({ test }) => TIMED_OUT.test(test.detail));
+
+  if (timedOut.length > 0 && !control.hangs) {
+    return result(
+      "harness failure",
+      `failed only by timing out, not on its assertion: ${timedOut.map(({ file, test }) => `${file}: "${test.title}"`).join("; ")}`
+    );
+  }
+
   const [first] = results;
 
   if (first === undefined) {
@@ -416,7 +527,7 @@ interface BaselineFailure {
 const runBaseline = async (
   selection: readonly Control[]
 ): Promise<BaselineFailure[]> => {
-  const pkg = copyPackage("baseline");
+  const pkg = pristine;
 
   const files = new Map<
     string,
@@ -551,7 +662,7 @@ const failed = (r: Result) =>
 
 /** Runs `files` whole under `control`'s mutation: the tests that fail under it, by file. */
 const surveyControl = async (control: Control, files: readonly string[]) => {
-  const pkg = copyPackage(`${control.id}-survey`);
+  const pkg = overlay(`${control.id}-survey`);
   const misfit = mutate(control, pkg);
 
   if (misfit !== undefined) {
@@ -606,7 +717,7 @@ const main = async () => {
   process.stdout.write(text);
 
   // A partial run leaves the committed record alone.
-  if (only === undefined) {
+  if (only === undefined && changedSince === undefined) {
     writeFileSync(resultsFile, text);
   }
 
@@ -620,8 +731,15 @@ const main = async () => {
 
   const bad = results.filter(failed);
 
+  const slowest = results
+    .toSorted((a, b) => b.seconds - a.seconds)
+    .slice(0, 5)
+    .map((r) => `${r.control.id} ${r.seconds} s`);
+
+  process.stderr.write(`\nslowest: ${slowest.join(", ")}\n`);
+
   process.stderr.write(
-    `\n${results.length} controls, ${bad.length} failing, baseline ${baseline.length === 0 ? "green" : "red"}, ${Math.round((Date.now() - started) / 1000)} s\n`
+    `${results.length} controls, ${bad.length} failing, baseline ${baseline.length === 0 ? "green" : "red"}, ${Math.round((Date.now() - started) / 1000)} s\n`
   );
 
   return bad.length > 0 || baseline.length > 0 ? 1 : 0;
