@@ -1529,4 +1529,23 @@ export const controls = [
       "`retain` reads only the holding machine's snapshot, which hears the last release only later, through its mailbox",
     rule: "the lease file is vacated only on the process's last release: no copy retains a holding its last user let go (acceptance audit defect 5)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/records/lease.ts",
+        find: "  delays: { heartbeat: () => HEARTBEAT_MS },",
+        replace: "  delays: { heartbeat: () => 2 * HEARTBEAT_MS },",
+      },
+    ],
+    guards: [
+      {
+        file: "test/records-lease.test.ts",
+        title:
+          "a live holder's heartbeat keeps it; 90 s without one is reclaimed",
+      },
+    ],
+    id: "Q8",
+    mutation: "the holding beats every 30 seconds instead of every 15",
+    rule: "a held lease is refreshed HEARTBEAT_MS (15 s) after each heartbeat, by the holding machine's own timer (acceptance audit, heartbeat)",
+  }),
 ];

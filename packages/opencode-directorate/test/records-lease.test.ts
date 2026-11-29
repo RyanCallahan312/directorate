@@ -22,6 +22,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
+  Clock,
   ConfigProvider,
   Effect,
   Exit,
@@ -248,6 +249,30 @@ test("another server process is refused while the holder lives, and takes over o
   }
 });
 
+/**
+ * Moves the test clock one heartbeat on, and waits for the heartbeat it wakes to land: the lease in `state` refreshed to
+ * the clock's new time. A real-time wait for that signal (the refresh is file I/O), bounded at 5 s; never a fixed sleep.
+ */
+const nextBeat = (state: string) =>
+  Effect.gen(function* beat() {
+    yield* TestClock.adjust(HEARTBEAT_MS);
+
+    const now = yield* Clock.currentTimeMillis;
+    const file = join(state, LEASE_FILE);
+
+    const landed = () => existsSync(file) && statSync(file).mtimeMs === now;
+
+    for (let polls = 0; polls < 1000 && !landed(); polls += 1) {
+      yield* Effect.promise(() => delay(5));
+    }
+
+    assert.equal(
+      existsSync(file) ? statSync(file).mtimeMs : undefined,
+      now,
+      `the heartbeat at ${now} ms refreshed the lease`
+    );
+  });
+
 test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
   const { cleanup, state } = fresh();
 
@@ -260,7 +285,10 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
 
         assert.ok(isGranted(a.outcome));
 
-        yield* TestClock.adjust(STALE_MS * 3);
+        // Three stale periods, a heartbeat at a time: each one lands, so the lease never ages.
+        for (let beat = 0; beat < (STALE_MS * 3) / HEARTBEAT_MS; beat += 1) {
+          yield* nextBeat(state);
+        }
 
         const refused = yield* acquireIn(secondary);
 
@@ -552,10 +580,8 @@ test("a holding placed by one module copy outlives that copy's activation while 
 
         const file = join(state, LEASE_FILE);
 
-        yield* TestClock.adjust(HEARTBEAT_MS);
-        yield* Effect.promise(() => delay(50));
-        yield* TestClock.adjust(HEARTBEAT_MS);
-        yield* Effect.promise(() => delay(50));
+        yield* nextBeat(state);
+        yield* nextBeat(state);
 
         assert.equal(
           statSync(file).mtimeMs,

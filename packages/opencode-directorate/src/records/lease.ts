@@ -164,17 +164,10 @@ const placeLogic = createEffectLogic({
   schemas: { input: LeaseInputSchema },
 });
 
-/**
- * One heartbeat: HEARTBEAT_MS on the Effect Clock, then the lease's mtime refreshed, on the same fiber (so a test clock
- * that wakes the timer also sees the refresh start). Whether the lease is still this holding's.
- */
+/** One heartbeat: the lease's mtime refreshed if it is still this holding's, and whether it is. */
 const beatLogic = createEffectLogic({
   effect: ({ input }) =>
-    Effect.sleep(HEARTBEAT_MS).pipe(
-      Effect.andThen(
-        LeaseDesk.use((desk) => desk.beat(input.root, input.token))
-      )
-    ),
+    LeaseDesk.use((desk) => desk.beat(input.root, input.token)),
   schemas: { input: LeaseInputSchema },
 });
 
@@ -185,19 +178,22 @@ const vacateLogic = createEffectLogic({
 });
 
 /**
- * One process's holding of one root's lease: placed whole, then held, its heartbeat refreshing it every HEARTBEAT_MS (on
- * the Effect Clock), until its last user releases it, which vacates the file, or a heartbeat finds it gone or another
- * holder's (`lost`). A live holder elsewhere refuses it (`refused`); a root it cannot write at all fails it (`failed`). A
- * release asked while it is placing waits in context for placing to end.
+ * One process's holding of one root's lease: placed whole, then held, a heartbeat refreshing it HEARTBEAT_MS after each
+ * one (a delay on the Effect Clock), until its last user releases it, which vacates the file, or a heartbeat finds it
+ * gone or another holder's (`lost`). A live holder elsewhere refuses it (`refused`); a root it cannot write at all fails
+ * it (`failed`). A release asked while it is placing waits in context for placing to end; one asked while it beats
+ * stops the beat and vacates.
  *
- *   placing ──placed──▶ holding ⟲ (each heartbeat still ours) ──RELEASE──▶ releasing ──▶ released
- *      │ held elsewhere / unwritable   │ a heartbeat found it gone or another's
- *      ▼                               ▼
- *   refused | failed                 lost
+ *   placing ──placed──▶ holding ──after 15 s──▶ beating ──still ours──▶ holding
+ *      │                   │ RELEASE              │ RELEASE ──▶ releasing ──▶ released
+ *      │ held elsewhere /  ▼                      │ gone or another's
+ *      ▼ unwritable     releasing ──▶ released    ▼
+ *   refused | failed                            lost
  */
 export const holdingMachine = setupEffect({
   actions: { lose: () => LeaseDesk.use((desk) => desk.lose) },
   actors: { beat: beatLogic, place: placeLogic, vacate: vacateLogic },
+  delays: { heartbeat: () => HEARTBEAT_MS },
   schemas: {
     actions: { lose: { params: Schema.Struct({}) } },
     context: Schema.Struct({
@@ -223,18 +219,20 @@ export const holdingMachine = setupEffect({
   id: "holding",
   initial: "placing",
   states: {
-    failed: { type: "final" },
-    // Each heartbeat that finds the lease still this holding's starts the next.
-    holding: {
+    // A heartbeat: one that finds the lease still this holding's (or cannot tell) holds it HEARTBEAT_MS more.
+    beating: {
       invoke: {
         input: ({ context }) => ({ root: context.root, token: context.token }),
         onDone: ({ event }) =>
-          event.output
-            ? { reenter: true, target: "holding" }
-            : { target: "lost" },
-        onError: { reenter: true, target: "holding" },
+          event.output ? { target: "holding" } : { target: "lost" },
+        onError: { target: "holding" },
         src: "beat",
       },
+      on: { RELEASE: { target: "releasing" } },
+    },
+    failed: { type: "final" },
+    holding: {
+      after: { heartbeat: { target: "beating" } },
       on: { RELEASE: { target: "releasing" } },
     },
     lost: {
@@ -311,7 +309,10 @@ const holdingOf = (
   /** Once placing has ended: whether this process holds the lease since (placed, and neither lost nor let go). */
   const ready = waitFor(actor, (snapshot) => !snapshot.matches("placing")).pipe(
     Effect.map(
-      (snapshot) => snapshot.matches("holding") || snapshot.matches("releasing")
+      (snapshot) =>
+        snapshot.matches("holding") ||
+        snapshot.matches("beating") ||
+        snapshot.matches("releasing")
     ),
     Effect.orElseSucceed(() => false)
   );
