@@ -104,6 +104,9 @@ test("a subagent result returned while another activation holds its review, busy
       const entered = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
 
+      // However the test ends, the long command is let go before the plugin closes (closing waits for it).
+      yield* Effect.addFinalizer(() => Deferred.succeed(release, true));
+
       const long = yield* holder
         .provide(
           Sessions.use((sessions) =>

@@ -85,6 +85,9 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
       const entered = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
 
+      // However the test ends, the long command is let go before the plugin closes (closing waits for it).
+      yield* Effect.addFinalizer(() => Deferred.succeed(release, true));
+
       const long = yield* plugin
         .provide(
           Sessions.use((sessions) =>
