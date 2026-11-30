@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   accepts,
+  acceptsPath,
   architecture,
   baselineRows,
   checkComments,
@@ -17,30 +18,67 @@ import {
   matchesInventory,
   sourceRoot,
   testRoot,
+  toolingTests,
   tsFile,
+  witnessMode,
   witnessesIn,
 } from "./ledger-check.ts";
-import type { BaselineRow } from "./ledger-check.ts";
+import type { BaselineRow, File, Proof, Resolution } from "./ledger-check.ts";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
-const baseline = "e6e803f37e77c69426cb72983c4c773f323b34c8";
+const repository = fileURLToPath(new URL("../../", import.meta.url));
+export const baseline = "e6e803f37e77c69426cb72983c4c773f323b34c8";
 const manifestPath = "refactor/ledger/baseline.json";
 const resolutionsRoot = "refactor/ledger/resolutions";
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf-8" });
+const originalFiles = (root: string, includeWitnesses: boolean) => {
+  const prefixes = includeWitnesses
+    ? [sourceRoot, testRoot, architecture, ...toolingTests]
+    : [sourceRoot];
 
-const readOriginal = (path: string) => ({
-  path,
-  text: git("show", `${baseline}:${path}`),
-});
-
-const originalPaths = (prefix: string) =>
-  git("ls-tree", "-rz", "--name-only", baseline, "--", prefix)
+  const paths = execFileSync(
+    "git",
+    ["ls-tree", "-rz", "--name-only", baseline, "--", ...prefixes],
+    { cwd: root, encoding: "utf-8" }
+  )
     .split("\0")
-    .filter(Boolean);
+    .filter((path) => {
+      const mode = witnessMode(path);
 
-const livePaths = (prefix: string, suffix: RegExp) => {
+      return includeWitnesses ? mode !== undefined : mode === "code";
+    });
+
+  const blobs = execFileSync("git", ["cat-file", "--batch", "-Z"], {
+    cwd: root,
+    input: paths.map((path) => `${baseline}:${path}\0`).join(""),
+    maxBuffer: 16 * 1024 * 1024,
+  });
+
+  let cursor = 0;
+
+  const files = paths.map((path) => {
+    const headerEnd = blobs.indexOf(0, cursor);
+    const header = blobs.toString("utf-8", cursor, headerEnd);
+    const size = /^[a-f0-9]+ blob (?<size>\d+)$/u.exec(header)?.groups?.size;
+    const end = headerEnd + 1 + Number(size);
+
+    if (headerEnd === -1 || !size || blobs[end] !== 0) {
+      throw new Error(`${baseline}:${path}: invalid git blob (${header})`);
+    }
+
+    const text = blobs.toString("utf-8", headerEnd + 1, end);
+    cursor = end + 1;
+
+    return { path, text };
+  });
+
+  if (cursor !== blobs.length) {
+    throw new Error("unexpected data after baseline Git blobs");
+  }
+
+  return files;
+};
+
+const livePaths = (root: string, prefix: string, suffix: RegExp) => {
   const dir = pathUtil.join(root, prefix);
 
   if (!existsSync(dir)) {
@@ -71,7 +109,7 @@ const livePaths = (prefix: string, suffix: RegExp) => {
     .toSorted();
 };
 
-const readLive = (path: string) => {
+const readLive = (root: string, path: string) => {
   const absolute = pathUtil.join(root, path);
 
   if (!lstatSync(absolute).isFile()) {
@@ -81,41 +119,59 @@ const readLive = (path: string) => {
   return { path, text: readFileSync(absolute, "utf-8") };
 };
 
-const originalWitnesses = () =>
+const liveWitnessPaths = (root: string) =>
   [
-    ...originalPaths(sourceRoot).filter((path) => tsFile.test(path)),
-    ...originalPaths(testRoot).filter((path) => tsFile.test(path)),
-    architecture,
-  ].flatMap((path) => witnessesIn(readOriginal(path)));
+    ...livePaths(root, sourceRoot, tsFile),
+    ...livePaths(root, testRoot, tsFile),
+    ...toolingTests.flatMap((prefix) =>
+      livePaths(root, prefix, /\.test\.ts$/u)
+    ),
+    ...livePaths(root, docStaging, /\.md$/u),
+    ...(existsSync(pathUtil.join(root, architecture)) ? [architecture] : []),
+  ].filter((path) => witnessMode(path));
 
-const liveWitnessPaths = () => [
-  ...livePaths(sourceRoot, tsFile),
-  ...livePaths(testRoot, tsFile),
-  ...livePaths(docStaging, /\.md$/u),
-  ...(existsSync(pathUtil.join(root, architecture)) ? [architecture] : []),
-];
-
-const check = (rows: BaselineRow[], complete: boolean) => {
-  if (!matchesInventory(readLive(manifestPath).text, baseline, rows)) {
+const check = (
+  root: string,
+  rows: BaselineRow[],
+  files: File[],
+  resolutions: Resolution[],
+  complete: boolean
+) => {
+  if (!matchesInventory(readLive(root, manifestPath).text, baseline, rows)) {
     throw new Error(
       `${manifestPath}: inventory differs from the pinned baseline; restore the missing or modified rows`
     );
   }
 
-  const resolutions = livePaths(resolutionsRoot, /\.json$/u).flatMap((path) =>
-    decodeResolutions(readLive(path).text, path)
-  );
+  const namesIn = (path: string) =>
+    new Set(
+      resolutions
+        .values()
+        .filter(({ destination }) => acceptsPath(destination, path))
+        .map(({ proof }) => proof.name)
+    );
+
+  const findWitnesses = (file: File) => {
+    const names = namesIn(file.path);
+
+    return names.size > 0 ? witnessesIn(file, names) : [];
+  };
 
   const { accepted, errors } = checkResolutions(
     rows,
     resolutions,
     resolutions.length === 0
       ? []
-      : liveWitnessPaths().flatMap((path) => witnessesIn(readLive(path))),
-    resolutions.length === 0 ? [] : originalWitnesses()
+      : liveWitnessPaths(root).flatMap((path) =>
+          findWitnesses(readLive(root, path))
+        ),
+    resolutions.length === 0 ? [] : files.flatMap(findWitnesses)
   );
 
-  const current = commentsIn(livePaths(sourceRoot, tsFile).map(readLive));
+  const current = commentsIn(
+    livePaths(root, sourceRoot, tsFile).map((path) => readLive(root, path))
+  );
+
   errors.push(...checkComments(rows, current, accepted));
   const auto = rows.filter((row) => row.auto).length;
   const unresolved = rows.length - auto - accepted.size;
@@ -161,18 +217,28 @@ const inspect = (rows: BaselineRow[], filter: string) => {
 };
 
 const printProof = (
+  root: string,
   destination: string,
   path: string,
   name: string,
   line: string | undefined
 ) => {
-  if (!isDestination(destination) || !liveWitnessPaths().includes(path)) {
+  const paths = liveWitnessPaths(root);
+
+  if (
+    !isDestination(destination) ||
+    !paths.includes(path) ||
+    !acceptsPath(destination, path)
+  ) {
     throw new Error(
       `not a supported destination or path: ${destination} ${path}`
     );
   }
 
-  const found = witnessesIn(readLive(path)).filter(
+  const names = new Set([name]);
+  const local = witnessesIn(readLive(root, path), names);
+
+  const found = local.filter(
     (witness) =>
       witness.name === name &&
       accepts(destination, witness) &&
@@ -187,26 +253,53 @@ const printProof = (
     );
   }
 
-  console.log(
-    JSON.stringify({ digest: witness.digest, name: witness.name }, null, 2)
+  const matches = (candidate: typeof witness) =>
+    candidate.name === witness.name &&
+    candidate.digest === witness.digest &&
+    accepts(destination, candidate);
+
+  if (local.filter(matches).length !== 1) {
+    throw new Error(
+      `${path}: identical ${destination} witnesses need distinct code or separate files`
+    );
+  }
+
+  const ambiguous = paths.some(
+    (other) =>
+      other !== path &&
+      acceptsPath(destination, other) &&
+      witnessesIn(readLive(root, other), names).some(matches)
   );
+
+  const proof: Proof = { digest: witness.digest, name: witness.name };
+
+  if (ambiguous) {
+    proof.path = path;
+  }
+
+  console.log(JSON.stringify(proof, null, 2));
 };
 
-const main = (args: string[]) => {
+export const runLedger = (args: string[], root = repository) => {
   const [command, first, second, third, fourth] = args;
 
   if (command === "--proof" && first && second && third && args.length <= 5) {
-    printProof(first, second, third, fourth);
+    printProof(root, first, second, third, fourth);
 
     return;
   }
 
+  const resolutions =
+    command === "--check"
+      ? livePaths(root, resolutionsRoot, /\.json$/u).flatMap((path) =>
+          decodeResolutions(readLive(root, path).text, path)
+        )
+      : [];
+
+  const files = originalFiles(root, resolutions.length > 0);
+
   const rows = baselineRows(
-    commentsIn(
-      originalPaths(sourceRoot)
-        .filter((path) => tsFile.test(path))
-        .map(readOriginal)
-    )
+    commentsIn(files.filter(({ path }) => witnessMode(path) === "code"))
   );
 
   if (command === "--init" && args.length === 1) {
@@ -217,7 +310,7 @@ const main = (args: string[]) => {
     command === "--check" &&
     (args.length === 1 || (first === "--complete" && args.length === 2))
   ) {
-    check(rows, first === "--complete");
+    check(root, rows, files, resolutions, first === "--complete");
   } else {
     throw new Error(
       "Usage: ledger.ts --init | --inspect [sample|id|path] | --proof <destination> <path> <name> [line] | --check [--complete]"
@@ -227,7 +320,7 @@ const main = (args: string[]) => {
 
 if (import.meta.main) {
   try {
-    main(process.argv.slice(2));
+    runLedger(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
