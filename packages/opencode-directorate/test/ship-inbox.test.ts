@@ -35,6 +35,7 @@ import {
   ShipCommandRefused,
 } from "../src/workflow/ship/command.ts";
 import type { load } from "../src/workflow/ship/effect/load.ts";
+import { JobSchema } from "../src/workflow/ship/logic.ts";
 import type { inquired } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import {
@@ -311,6 +312,8 @@ const parked = createEffectLogic({
 
 const unexpectedReply = () => Effect.die("unexpected ship reply");
 
+const isJobArgument = Schema.is(Schema.Struct({ job: JobSchema }));
+
 const routing = {
   actions: {
     abort: unexpectedReply,
@@ -384,15 +387,25 @@ test("Ship deletion supersedes exactly the preemptible busy leaves and queues be
   );
 
   for (const { before, leaf } of busy) {
-    const [after] = transition(shipMachine, before, deleted);
+    const [after, effects] = transition(shipMachine, before, deleted);
+
+    const replies = effects.filter(
+      (effect) => effect.kind === "action" && effect.type === "supersede"
+    );
 
     assert.equal(after.context.accepted, deleted.requestId, leaf.id);
 
     if (preemptible.includes(leaf.key)) {
+      assert.equal(replies.length, 1, leaf.id);
+      const reply = replies[0]?.args[0];
+
+      assert.ok(isJobArgument(reply), leaf.id);
+      assert.equal(reply.job.requestId, moved.requestId, leaf.id);
       assert.ok(after.matches({ live: { progress: "dropping" } }), leaf.id);
       assert.equal(after.context.job?.requestId, deleted.requestId, leaf.id);
       assert.deepEqual(after.context.inbox, [], leaf.id);
     } else {
+      assert.equal(replies.length, 0, leaf.id);
       assert.deepEqual(after.value, before.value, leaf.id);
       assert.equal(after.context.job?.requestId, moved.requestId, leaf.id);
       assert.equal(
@@ -426,14 +439,16 @@ test("Ship MOVED then DELETED witnesses abandoning and restore as well as the li
   runPromise(
     Effect.gen(function* witnessDeletion() {
       const entered = yield* Deferred.make<true>();
-      const superseded = yield* Deferred.make<string | undefined>();
+      const superseded: (string | undefined)[] = [];
       const dropped = yield* Deferred.make<true>();
 
       const machine = shipMachine.provide({
         actions: {
           ...routing.actions,
           supersede: ({ job }) =>
-            Deferred.succeed(superseded, job.requestId).pipe(Effect.asVoid),
+            Effect.sync(() => {
+              superseded.push(job.requestId);
+            }),
         },
         actors: {
           ...routing.actors,
@@ -480,9 +495,9 @@ test("Ship MOVED then DELETED witnesses abandoning and restore as well as the li
       ]);
       const removing = yield* sendAndAwait(actor, deleted);
       assert.ok(removing.matches({ live: { progress: "dropping" } }));
-      assert.equal(yield* Deferred.await(superseded), moved.requestId);
       yield* Deferred.await(dropped);
       yield* waitFor(actor, (snapshot) => snapshot.matches("gone"));
+      assert.deepEqual(superseded, [moved.requestId]);
       assert.equal(rejected, 0);
     }).pipe(Effect.scoped)
   ));
