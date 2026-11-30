@@ -1,0 +1,35 @@
+# Report: scoring key
+
+One point per numbered fact; **29 points** total. Evidence is from `sem-base`, relative to `packages/opencode-directorate/src/feature/report/`.
+
+Excluded: Records’ publication order, Review’s reply/adoption and boot replay scheduling, recipient resolution behind notice ports, and host delivery/de-duplication guarantees.
+
+1. `Sessions.report`. (`filing.ts:365–381`)
+2. The Markdown supplied by its report port. (`filing.ts:371–383`)
+3. Seal owner. (`filing.ts:371–380`)
+4. Stored Markdown through `Records.readReport`, with no new report revision. (`filing.ts:191–200`)
+5. `Sessions.autoReport`, with seal ID, reason, and any abandoning session. (`filing.ts:353–363`)
+6. Unattended filing returns `AbandonRefused`. (`filing.ts:151–161`)
+7. Before deadline plus the configured grace interval; equality is eligible. (`filing.ts:163–169`)
+8. Coverage → Seats → Active Personnel. (`gates.ts:149–153`; `filing.ts:215–223`)
+9. Containment Drift (when a current fingerprint is available), then Unverified Dossier. (`gates.ts:155–172`; `filing.ts:221–231`)
+10. The remembered gate gaps. (`filing.ts:203–219,223–232`; `directive.ts:95–97`)
+11. `ProtocolHold`, not published Markdown. (`filing.ts:203–219,223–232`)
+12. A set whose IDs are all already remembered. (`gates.ts:101–111`)
+13. It records the union of previous and current IDs. (`gates.ts:105–111`)
+14. Yes: drift compares against only the last held fingerprint. (`gates.ts:113–127,159–172`)
+15. Both gap and drift holds are bypassed. (`gates.ts:105–127`)
+16. Drift cannot hold after the refresh count reaches one. (`gates.ts:117–127`)
+17. An unverified freshness reason, not trusted evidence of a matching artifact. (`filing.ts:69–96,108–116`; `directive.ts:173–184`)
+18. Stale. (`directive.ts:123–130,188–193`)
+19. Makes it partial. (`directive.ts:123–130,151–154,188–193`)
+20. Adds a time-budget reason without making the report partial. (`directive.ts:178–193`)
+21. Changes complete to partial. (`filing.ts:113–119`)
+22. Only confirmed entries; other statuses may appear in other sections. (`render.ts:428–438,481–486`)
+23. The revision contains the Markdown and the reported seal together. (`filing.ts:234–245`)
+24. It asks `Sessions.close` to close the review's sessions. (`filing.ts:314–322`)
+25. `Sessions.notify` receives the filed seal, a message containing the reason and Markdown, and the derived notice ID. (`filing.ts:328–339`)
+26. When the seal's recovery owner matches its current owner. (`filing.ts:324–328`)
+27. Close is run through `recover`; the notice selection is still executed after the recovered close. (`filing.ts:314–342`)
+28. The stored `reportedAt`, with a zero fallback, not the replay clock. (`filing.ts:287–295`)
+29. The raw seal ID and notice kind joined with a colon. (`filing.ts:295–302`)

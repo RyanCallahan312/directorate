@@ -1,0 +1,327 @@
+[
+  {
+    "id": "A1-2cd8c674d699497e",
+    "destination": "protocol",
+    "proposal": "Document the single report-owned Protocol field group: gate memory, freshness, and filed status on the seal."
+  },
+  {
+    "id": "A1-9bb0a951375d0495",
+    "destination": "mode",
+    "proposal": "Separate accumulating gap IDs from the single remembered drift fingerprint."
+  },
+  {
+    "id": "A1-ae6c48c40fb4090a",
+    "destination": "value",
+    "proposal": "Keep Remembered as a typed partial patch over the persisted gate keys."
+  },
+  {
+    "id": "A1-6afc32156d6288cc",
+    "destination": "property",
+    "proposal": "Pin suppression for all-seen gap IDs and last-fingerprint-only drift memory, not all prior fingerprints."
+  },
+  {
+    "id": "A1-f051ad765d010d1d",
+    "destination": "discard",
+    "proposal": "Gates.remembering already immutably overlays supplied memory."
+  },
+  {
+    "id": "A1-b5434009b3f0e498",
+    "destination": "mode",
+    "proposal": "Model report status as complete, partial, or stale independently of gate holds."
+  },
+  {
+    "id": "A1-7dda604f755305bf",
+    "destination": "value",
+    "proposal": "Keep filing-time status and ordered reasons together in the stored Directive value."
+  },
+  {
+    "id": "A1-212bb2853111901c",
+    "destination": "protocol",
+    "proposal": "Document the exact seal field group that report transitions may update."
+  },
+  {
+    "id": "A1-6b86e216af2165c8",
+    "destination": "protocol",
+    "proposal": "Record the Report-to-Ship contract: persisted Directive status is readable without parsing Markdown."
+  },
+  {
+    "id": "A1-536b55427b7dcf0f",
+    "destination": "mode",
+    "proposal": "Represent observed drift and inability to verify freshness separately."
+  },
+  {
+    "id": "A1-e656b988f8ca3829",
+    "destination": "mode",
+    "proposal": "Name the hold revision that updates gate memory without filing."
+  },
+  {
+    "id": "A1-7d110d842dd371ff",
+    "destination": "property",
+    "proposal": "Pin refresh clearing gate memory and prior freshness fields."
+  },
+  {
+    "id": "A1-233859c8a6d63208",
+    "destination": "discard",
+    "proposal": "freshnessChecked directly writes observed stale files and unverified reason to the seal."
+  },
+  {
+    "id": "A1-9885e51d7538f857",
+    "destination": "mode",
+    "proposal": "Name the filed seal revision with Directive, report time, and unattended flag."
+  },
+  {
+    "id": "A1-9b1f1e4468385229",
+    "destination": "branch",
+    "proposal": "Name stale-over-partial precedence in the status decision."
+  },
+  {
+    "id": "A1-c73938c7b4671578",
+    "destination": "protocol",
+    "proposal": "Document that status/reasons are assessed independently of filing gate admission."
+  },
+  {
+    "id": "A1-276cc8277e3f9cc6",
+    "destination": "branch",
+    "proposal": "Give each report reason explicit partial-status impact; lock alone does not make it partial."
+  },
+  {
+    "id": "A1-87cb5765152f383b",
+    "destination": "protocol",
+    "proposal": "Document manual issue versus unattended filing and existing-report readback; do not infer exactly-once publication from this slice."
+  },
+  {
+    "id": "A1-183f2efe5ed22c13",
+    "destination": "mode",
+    "proposal": "Keep fingerprint success versus unverified reason explicit in the freshness input."
+  },
+  {
+    "id": "A1-d586c8a0738a3173",
+    "destination": "mode",
+    "proposal": "Name first filing versus readback in the result carrying Markdown and an optional newly reported seal."
+  },
+  {
+    "id": "A1-214ebeef2fb07b7b",
+    "destination": "discard",
+    "proposal": "The shown helper already wraps the displayed report as a successful result."
+  },
+  {
+    "id": "A1-a1e8c125945cb7e9",
+    "destination": "mode",
+    "proposal": "Keep a ProtocolHold distinct from both a reported document and a failed I/O operation."
+  },
+  {
+    "id": "A1-a5b9d2eb11117607",
+    "destination": "mode",
+    "proposal": "Distinguish manual prose from unattended reason in the filing input without changing wire values."
+  },
+  {
+    "id": "A1-c30a71f4f567d540",
+    "destination": "branch",
+    "proposal": "Name unverified freshness outcomes instead of treating fingerprint errors as successful comparison or filing refusal."
+  },
+  {
+    "id": "A1-750e6c4aeb5ef7e5",
+    "destination": "protocol",
+    "proposal": "Document what finalize hands the door: Markdown and its reported seal, reusing the caller's freshness result when supplied."
+  },
+  {
+    "id": "A1-8ea0a13583293962",
+    "destination": "mode",
+    "proposal": "Keep filing input as the current seal plus lazy ledger read, not an eagerly read dossier for every branch."
+  },
+  {
+    "id": "A1-571715ba92349690",
+    "destination": "branch",
+    "proposal": "Name abandoned-by-owner, wrong-owner refusal, and before-deadline-plus-grace no-op as separate outcomes."
+  },
+  {
+    "id": "A1-130f9a7f6d793443",
+    "destination": "branch",
+    "proposal": "Name saved readback, before-freshness hold, after-freshness hold, and file decisions with their actual ordering."
+  },
+  {
+    "id": "A1-66d7688300fecc17",
+    "destination": "property",
+    "proposal": "Pin manual readback of saved Markdown without gates or a new report write; admission belongs to the caller's port."
+  },
+  {
+    "id": "A1-f7cae2cd9a169b05",
+    "destination": "property",
+    "proposal": "Pin unchanged gap suppression after a committed hold; don't promise the next call bypasses other gates."
+  },
+  {
+    "id": "A1-b1500bb630350555",
+    "destination": "mode",
+    "proposal": "Keep an unattended filing tag carrying its reason."
+  },
+  {
+    "id": "A1-ebe5b14b67e2fcad",
+    "destination": "mode",
+    "proposal": "Keep manual Liaison filing as its own tag."
+  },
+  {
+    "id": "A1-f21767438137938d",
+    "destination": "branch",
+    "proposal": "Name notice selection by filing kind and recovery eligibility."
+  },
+  {
+    "id": "A1-863ee6e4b7967f9e",
+    "destination": "protocol",
+    "proposal": "Describe the recovered-notice port as a delegation; recipient checks in Review are not implemented in Report."
+  },
+  {
+    "id": "A1-c74e06c12c027b92",
+    "destination": "value",
+    "proposal": "Keep unattended and recovered notice kinds as distinct ID inputs."
+  },
+  {
+    "id": "A1-eed05e8a71658bbf",
+    "destination": "regression",
+    "proposal": "Pin the raw notice ID across replay of the same stored filing; it does not prove host delivery or acceptance."
+  },
+  {
+    "id": "A1-55596add2e39b6e6",
+    "destination": "protocol",
+    "proposal": "Document close-before-notice and logged handled failures; do not guarantee idempotent close internals, exactly-once delivery, or immunity from interruption."
+  },
+  {
+    "id": "A1-d2303566d56ec9d5",
+    "destination": "protocol",
+    "proposal": "Document Sessions report requests and the epilogue handoff on committed filing at the Review boundary."
+  },
+  {
+    "id": "A1-e1def694d9ac715f",
+    "destination": "mode",
+    "proposal": "Keep the auto-report request with its reason and optional abandoning owner."
+  },
+  {
+    "id": "A1-98594496a13e9e60",
+    "destination": "property",
+    "proposal": "Compare remembered gaps and lock bypass on manual reports without treating bypass as completeness."
+  },
+  {
+    "id": "A1-0a1f5aa0c705bb55",
+    "destination": "protocol",
+    "proposal": "Document the five filing gates and the fingerprint-check boundary in the ordered Report protocol."
+  },
+  {
+    "id": "A1-a3e14857280b3d1b",
+    "destination": "value",
+    "proposal": "Preserve a gate hold value pairing key, gaps, and Liaison-facing explanation."
+  },
+  {
+    "id": "A1-d5e7bb1c56d67c78",
+    "destination": "branch",
+    "proposal": "Name unread-region coverage gap; no unread regions means no hold candidate."
+  },
+  {
+    "id": "A1-c44bba0f56f399b3",
+    "destination": "branch",
+    "proposal": "Name missing-panel-seat gap using Dispatch's missing-seat projection, not a requirement that every seat already completed."
+  },
+  {
+    "id": "A1-305b081c8330fbc0",
+    "destination": "branch",
+    "proposal": "Name personnel gap for outstanding launches or running children."
+  },
+  {
+    "id": "A1-b0c579e3ed390316",
+    "destination": "branch",
+    "proposal": "Name unresolved-dossier gate, including unresolved duplicate chains rather than just open status."
+  },
+  {
+    "id": "A1-7a8687ddd5c7fe34",
+    "destination": "property",
+    "proposal": "Pin all-seen suppression, new-gap accumulation, and lock bypass for gap gates."
+  },
+  {
+    "id": "A1-1c115dee0cd63b57",
+    "destination": "property",
+    "proposal": "Pin drift holding A then B then A before refresh; only last-held fingerprint is remembered, and lock bypasses it."
+  },
+  {
+    "id": "A1-5e9e54de9ffdeb24",
+    "destination": "mode",
+    "proposal": "Name the hold outcome with a persisted memory patch and a ProtocolHold reply."
+  },
+  {
+    "id": "A1-c28c45db5c41d375",
+    "destination": "discard",
+    "proposal": "The helper already returns a hold only when the gate exists and pushesBack yields new memory."
+  },
+  {
+    "id": "A1-50a64d15223bf557",
+    "destination": "value",
+    "proposal": "Keep current fingerprint and optional unavailable-PR-head reason together."
+  },
+  {
+    "id": "A1-a34fa6056efcdc3f",
+    "destination": "branch",
+    "proposal": "Name pre-fingerprint gate order: Coverage, Seats, Active Personnel."
+  },
+  {
+    "id": "A1-9f4295b1770bd98f",
+    "destination": "branch",
+    "proposal": "Name post-fingerprint gate order: Drift with available evidence, then Dossier."
+  },
+  {
+    "id": "A1-8c74c86abaa33319",
+    "destination": "property",
+    "proposal": "Pin that only confirmed entries appear as findings, not that other entries are absent from the entire Markdown."
+  },
+  {
+    "id": "A1-298978580ca29ef3",
+    "destination": "value",
+    "proposal": "Name the entry-root and duplicates-by-root projections; cyclic or missing targets are unresolved and grouped entries keep ledger order."
+  },
+  {
+    "id": "A1-c60edee2c985b3ad",
+    "destination": "property",
+    "proposal": "Pin panel credit for both direct raising and a duplicate of a confirmed root."
+  },
+  {
+    "id": "A1-f843c6e990e0049c",
+    "destination": "value",
+    "proposal": "Keep a named per-coverage-note file-display cap of twenty."
+  },
+  {
+    "id": "A1-175ece2c6be00940",
+    "destination": "property",
+    "proposal": "Pin one line per distinct bulk disposition note, with compressed file and range references."
+  },
+  {
+    "id": "A1-1e23484f509cc583",
+    "destination": "property",
+    "proposal": "Pin that Seat problems use the seat projection rather than duplicating individual failed sessions."
+  },
+  {
+    "id": "A1-de0acb38e3bc00a9",
+    "destination": "value",
+    "proposal": "Keep the finding projection pairing an already-confirmed Entry with its effective severity."
+  },
+  {
+    "id": "A1-93020ae7fb45a99f",
+    "destination": "discard",
+    "proposal": "Who is already typed as an Actor-to-string projection and supplied by actorName."
+  },
+  {
+    "id": "A1-794786783a79738f",
+    "destination": "discard",
+    "proposal": "The decision formatter spells out the displayed decider, rationale, evidence and unknown placeholder."
+  },
+  {
+    "id": "A1-79d6f1a2104b10b9",
+    "destination": "property",
+    "proposal": "Pin per-seat raised, confirmed, and exclusive-confirmed counts against direct and duplicate credit."
+  },
+  {
+    "id": "A1-42c57bdce8277a79",
+    "destination": "value",
+    "proposal": "Name the render input: assessed seal, dossier, status/reasons, and optional Liaison prose (not necessarily a reported seal yet)."
+  },
+  {
+    "id": "A1-0e29f407e19270ae",
+    "destination": "protocol",
+    "proposal": "Document Report exports for manual/automatic filing and epilogue separately from rendering internals."
+  }
+]
