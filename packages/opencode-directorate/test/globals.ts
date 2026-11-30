@@ -12,32 +12,86 @@ import { Predicate } from "effect";
 /** One collection field of a table: a Map, a Set, or an array. */
 type Collection = Map<unknown, unknown> | Set<unknown> | unknown[];
 
-export const readInspection = () => {
-  const value: unknown = Object.getOwnPropertyDescriptor(
+const inspectionSlot = Symbol.for("@rc312/opencode-directorate/inspect@1");
+
+const readInspection = () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
     globalThis,
-    Symbol.for("@rc312/opencode-directorate/inspect@1")
-  )?.value;
-
-  const deadLetters =
-    Predicate.hasProperty(value, "deadLetters") &&
-    Predicate.isNumber(value.deadLetters)
-      ? value.deadLetters
-      : 0;
-
-  const probes: ReadonlyMap<unknown, unknown> =
-    Predicate.hasProperty(value, "settled") && value.settled instanceof Map
-      ? value.settled
-      : new Map();
-
-  const settled = new Map(
-    [...probes].flatMap(([epoch, probe]) =>
-      Predicate.isString(epoch) && Predicate.isFunction(probe)
-        ? [[epoch, () => probe() === true] as const]
-        : []
-    )
+    inspectionSlot
   );
 
+  if (!descriptor) {
+    return;
+  }
+
+  const value: unknown = descriptor.value;
+  assert.ok(
+    Predicate.hasProperty(value, "layout") && value.layout === 1,
+    "inspect@1.layout must be 1"
+  );
+  assert.ok(
+    Predicate.hasProperty(value, "deadLetters") &&
+      Predicate.isNumber(value.deadLetters) &&
+      Number.isSafeInteger(value.deadLetters) &&
+      value.deadLetters >= 0,
+    "inspect@1.deadLetters must be a nonnegative integer"
+  );
+  assert.ok(
+    Predicate.hasProperty(value, "settled") && value.settled instanceof Map,
+    "inspect@1.settled must be a native Map"
+  );
+
+  const { deadLetters, settled } = value;
+
   return { deadLetters, settled };
+};
+
+const checkProbes = (
+  settled: ReadonlyMap<unknown, unknown>,
+  evaluate: boolean
+) => {
+  let quiet = true;
+
+  for (const [epoch, probe] of settled) {
+    assert.ok(
+      Predicate.isString(epoch),
+      "inspect@1.settled epoch must be a string"
+    );
+    assert.ok(
+      Predicate.isFunction(probe),
+      `inspect@1.settled probe for ${epoch} must be a function`
+    );
+
+    // A busy probe short-circuits calls, not validation of the remaining entries.
+    if (evaluate && quiet) {
+      const result: unknown = probe();
+      assert.ok(
+        Predicate.isBoolean(result),
+        `inspect@1.settled probe for ${epoch} must return boolean`
+      );
+      quiet = result;
+    }
+  }
+
+  return quiet;
+};
+
+export const inspectionDeadLetters = () => {
+  const found = readInspection();
+
+  if (!found) {
+    return 0;
+  }
+
+  checkProbes(found.settled, false);
+
+  return found.deadLetters;
+};
+
+export const inspectionQuiet = () => {
+  const found = readInspection();
+
+  return found === undefined || checkProbes(found.settled, true);
 };
 
 const isCollection = (value: unknown): value is Collection =>
