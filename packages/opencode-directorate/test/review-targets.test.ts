@@ -27,6 +27,7 @@ import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { Records } from "../src/records/records.ts";
 import {
   checkQuote,
+  legacyMatchQuote,
   linesOf,
   readable,
   sealedFile,
@@ -39,7 +40,6 @@ import {
   ToolCall,
 } from "../src/seal/door.ts";
 import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
-import { matchQuote } from "../src/seal/quote.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
@@ -305,14 +305,16 @@ test("pure quote matching preserves the old snap and exact refusal text", async 
               blob: () => Effect.succeed(encodeUtf8(content)),
             }),
             Effect.result,
-            Effect.map((old) => {
-              assert.deepEqual(
-                matchQuote(request, text, linesOf(content)),
-                old
-              );
+            Effect.flatMap((current) =>
+              legacyMatchQuote(request, text, linesOf(content)).pipe(
+                Effect.result,
+                Effect.map((old) => {
+                  assert.deepEqual(current, old);
 
-              return true;
-            })
+                  return true;
+                })
+              )
+            )
           );
         },
         { runs: 10_000, seed: "w1-e/quote-v1", size: 7 }
