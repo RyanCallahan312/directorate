@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, SchemaTransformation } from "effect";
 
-import { invalid } from "../platform/stored.ts";
+import { failInvalidSchemaValue } from "../platform/stored.ts";
 
 /**
  * The repository-relative form of `input`, or none if it is absolute or climbs out; the root itself is "". POSIX only:
@@ -37,7 +37,7 @@ export const RepoScope = Schema.String.pipe(
       decode: (input, options) =>
         Option.match(inRepo(input), {
           onNone: () =>
-            invalid(
+            failInvalidSchemaValue(
               input,
               options,
               `Path ${input} must be relative to the repository and stay inside it.`
@@ -69,7 +69,7 @@ export const LineRef = Schema.String.pipe(
         const path = m?.[1];
 
         if (!m || path === undefined) {
-          return invalid(
+          return failInvalidSchemaValue(
             input,
             options,
             'use a bare path:line, path:start-end, or URL, with no side marker such as (old) and no prose; both sides are checked, and notes such as "none: searched …" go in trigger, brief, or rationale'
@@ -80,12 +80,12 @@ export const LineRef = Schema.String.pipe(
         const end = Number(m[3] ?? m[2]);
 
         if (start < 1 || end < start) {
-          return invalid(input, options, "invalid line range");
+          return failInvalidSchemaValue(input, options, "invalid line range");
         }
 
         return Option.match(inRepo(path), {
           onNone: () =>
-            invalid(
+            failInvalidSchemaValue(
               input,
               options,
               `Path ${m[1]} must be relative to the repository and stay inside it.`
@@ -93,7 +93,7 @@ export const LineRef = Schema.String.pipe(
           onSome: (relative) =>
             relative
               ? Effect.succeed({ end, path: relative, start })
-              : invalid(
+              : failInvalidSchemaValue(
                   input,
                   options,
                   "Expected a file path, not the repository root."

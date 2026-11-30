@@ -30,12 +30,12 @@ import {
 
 import { Liaison } from "../../feature/agents/agent.ts";
 import type { SessionEvent } from "../../feature/dispatch/dispatch.ts";
-import { recover } from "../../platform/error.ts";
+import { warnUnlessInterrupted } from "../../platform/error.ts";
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { Channel, RequestId } from "../../platform/platform.ts";
 import {
-  adapter,
+  bindHostAdapter,
   asHook,
   beforeHookDeadline,
   WriterCarryover,
@@ -44,7 +44,7 @@ import {
   IO_CONCURRENCY,
   isShutdown,
   isUserStop,
-  locationKey,
+  hostLocationKey,
   Mailroom,
   MailroomClosed,
   pastHookDeadline,
@@ -307,11 +307,13 @@ export const registerShip = Effect.fn("Ship.register")(
           yield* mailroom.detach(
             office.tell(sessionID, { type: "RECONCILE" as const }).pipe(
               Effect.catchTag("MailroomClosed", () => Effect.void),
-              recover(`could not reconcile ship in ${sessionID}`)
+              warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
             )
           );
         }
-      }).pipe(recover(`could not reconcile ship in ${sessionID}`));
+      }).pipe(
+        warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
+      );
 
     // ---------- the command ----------
     const execute = ({ sessionID, prompt, delivery }: CommandInvocation) =>
@@ -404,7 +406,7 @@ export const registerShip = Effect.fn("Ship.register")(
         ship: shipID,
         type: "SEALED" as const,
       }));
-    }, recover("could not associate seal with ship"));
+    }, warnUnlessInterrupted("could not associate seal with ship"));
 
     // ---------- hooks ----------
     // Only idle observes background work. Ordered parent inbox deliveries consume its completion notices.
@@ -437,7 +439,7 @@ export const registerShip = Effect.fn("Ship.register")(
             true
           );
         }
-      }).pipe(recover("ship idle hook failed"));
+      }).pipe(warnUnlessInterrupted("ship idle hook failed"));
 
     // The synthetic admission only wakes the ship; it does not wait for a model request.
     const renderPlan = ({ sessionID, messages }: SessionContext) =>
@@ -496,7 +498,7 @@ export const registerShip = Effect.fn("Ship.register")(
             content: [{ text: shown.value.text, type: "text" }],
           };
         }
-      }).pipe(recover("could not render ship continuation"));
+      }).pipe(warnUnlessInterrupted("could not render ship continuation"));
 
     // ---------- recovery ----------
     /** This location's running ships, by session, from the page of plugin storage after `after` and every one after it. */
@@ -529,7 +531,7 @@ export const registerShip = Effect.fn("Ship.register")(
      * the activation refused (it stood down or closes) fails the boot, which runs again; any other failure is logged.
      */
     const adopt = runningShips.pipe(
-      recover("could not adopt this location's ships"),
+      warnUnlessInterrupted("could not adopt this location's ships"),
       Effect.flatMap((found) =>
         Effect.forEach(
           found ?? [],
@@ -539,7 +541,7 @@ export const registerShip = Effect.fn("Ship.register")(
               Stream.runDrain,
               Effect.as(false),
               Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
-              recover(`could not adopt ship in ${sessionID}`),
+              warnUnlessInterrupted(`could not adopt ship in ${sessionID}`),
               Effect.map((refused) => refused === true)
             ),
           { concurrency: IO_CONCURRENCY }
@@ -564,7 +566,7 @@ export const registerShip = Effect.fn("Ship.register")(
         concurrency: IO_CONCURRENCY,
         discard: true,
       });
-    }).pipe(recover("could not reconcile this location's ships"));
+    }).pipe(warnUnlessInterrupted("could not reconcile this location's ships"));
 
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
@@ -652,7 +654,7 @@ export const registerShip = Effect.fn("Ship.register")(
             type: "ENQUEUED" as const,
           })),
         "session.moved": ({ data }) =>
-          locationKey(data.location) === location
+          hostLocationKey(data.location) === location
             ? Effect.void
             : tell(data.sessionID, (requestId) => ({
                 requestId,
@@ -661,7 +663,7 @@ export const registerShip = Effect.fn("Ship.register")(
       })
     );
 
-    const { hook } = yield* adapter<never>();
+    const { hook } = yield* bindHostAdapter<never>();
 
     yield* host.session.hook(
       "experimental.idle",

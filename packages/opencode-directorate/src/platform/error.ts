@@ -1,11 +1,9 @@
 import { Cause, Effect } from "effect";
 import type { LogLevel } from "effect";
 
-/** Best-effort steps still leave a trace: the full cause is logged at the given level. */
 export const ignore = (message: string, log: LogLevel.Severity = "Debug") =>
   Effect.ignore({ log, message: `[directorate] ${message}` });
 
-/** A failure is logged as a warning and replaced by `fallback` (undefined if omitted); defects and interruption propagate. */
 export const orWarn =
   <B = undefined>(message: string, fallback?: B) =>
   <A, E, R>(self: Effect.Effect<A, E, R>) =>
@@ -16,8 +14,7 @@ export const orWarn =
       Effect.orElseSucceed(() => fallback)
     );
 
-/** Logs failures instead of raising them; interruption propagates with its original reasons. */
-export const recover =
+export const warnUnlessInterrupted =
   (name: string) =>
   <A, E, R>(self: Effect.Effect<A, E, R>) =>
     self.pipe(
@@ -31,3 +28,5 @@ export const recover =
           : Effect.logWarning(`[directorate] ${name}: ${Cause.pretty(cause)}`)
       )
     );
+
+export { warnUnlessInterrupted as recover };

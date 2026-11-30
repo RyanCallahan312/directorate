@@ -18,7 +18,7 @@ import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
-  activity,
+  readHostSessionActivity,
   AskTimedOut,
   beforeHookDeadline,
   ClaimContested,
@@ -26,12 +26,12 @@ import {
   WriterCarryover,
   HOOK_DEADLINE,
   Host,
-  idleAt,
-  isIdle,
-  isOrphaned,
-  isRunning,
+  hostSessionIdleAt,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
   isShutdown,
-  isSucceeded,
+  isHostOutcomeSucceeded,
   isUserInput,
   isUserStop,
   MailroomClosed,
@@ -249,12 +249,12 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
           ? yield* sessions.info(session)
           : undefined;
 
-      const act = info ? yield* activity(host, info) : undefined;
+      const act = info ? yield* readHostSessionActivity(host, info) : undefined;
 
       // A settled session's record was read again after the wait: read its history again too, which ends with that turn
       // unless another began since. An orphaned turn has no end to show, so its history stays the one read first.
       const messages =
-        act && isIdle(act.state) ? yield* history(act.session.id) : before;
+        act && isHostSessionIdle(act) ? yield* history(act.session.id) : before;
 
       // A run that never began has not been orphaned; one that began and will never end has failed.
       if (
@@ -262,19 +262,18 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         Option.isNone(messages) ||
         !info ||
         !act ||
-        isRunning(act.state) ||
-        (isOrphaned(act.state) && !act.session.time.busy)
+        isHostSessionRunning(act) ||
+        (isHostSessionOrphaned(act) && !act.session.time.busy)
       ) {
         continue;
       }
 
-      const idle = idleAt(act);
+      const idle = hostSessionIdleAt(act);
 
-      const completed = Option.isSome(idle) && isSucceeded(act.session.outcome);
+      const completed =
+        Option.isSome(idle) && isHostOutcomeSucceeded(act.session.outcome);
 
-      const endedAt = Option.isSome(idle)
-        ? DateTime.makeUnsafe(idle.value)
-        : yield* DateTime.now;
+      const endedAt = Option.isSome(idle) ? idle.value : yield* DateTime.now;
 
       // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
       // inside the door: an end the run resumed after, or any turn since, no longer settles it.
@@ -296,7 +295,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
                   now && Option.isSome(later)
                     ? sighted(now, later.value)
                     : undefined,
-                orphaned: isOrphaned(act.state),
+                orphaned: isHostSessionOrphaned(act),
                 read: sighted(act.session, messages.value),
               }
             ),

@@ -1,5 +1,6 @@
 import {
   DateTime,
+  Duration,
   Effect,
   FileSystem,
   Path,
@@ -10,11 +11,12 @@ import {
 
 import type { SessionId } from "../platform/host-id.ts";
 import {
-  Git,
+  GitCommands,
+  GitHistory,
   Host,
-  command,
   isDirectory,
   isFile,
+  runChildCommand,
 } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { isOwnerMark } from "../seal/region.ts";
@@ -30,7 +32,7 @@ import {
   snapshotName,
 } from "./repository.ts";
 
-const TIMEOUT = 120_000;
+const EXPORT_DEADLINE = Duration.seconds(120);
 const SESSION_ID = /^ses[\w-]+$/u;
 
 const ExportManifest = Schema.fromJsonString(
@@ -66,14 +68,18 @@ export const listExportReviews = Effect.fn("Directorate.listExportReviews")(
   ) {
     const store = yield* Records;
     const sessions = yield* ActiveSeal;
-    const git = yield* Git;
+    const git = yield* GitCommands;
 
     const directory =
       (yield* sessions.directory(sessionID)) ??
       (yield* Host).location.directory;
 
     const repo = yield* git.root(directory);
-    const roots = new Set([repo, ...(yield* git.worktrees(repo))]);
+
+    const roots = new Set([
+      repo,
+      ...(yield* (yield* GitHistory).worktrees(repo)),
+    ]);
 
     const page = (yield* store.list())
       .filter(
@@ -244,20 +250,20 @@ export const exportReview = Effect.fn("Directorate.exportReview")(
         }
 
         // shortcut: the plugin context doesn't expose transcript/log reads; use the OpenCode CLI until it does.
-        const transcript = yield* command(
+        const transcript = yield* runChildCommand(
           "opencode",
           ["session", "export", session],
-          { timeout: TIMEOUT }
+          { timeout: EXPORT_DEADLINE }
         ).pipe(Effect.result);
 
-        const log = yield* command(
+        const log = yield* runChildCommand(
           "opencode",
           [
             "api",
             "get",
             `/api/experimental/session/${session}/log?follow=false`,
           ],
-          { timeout: TIMEOUT }
+          { timeout: EXPORT_DEADLINE }
         ).pipe(Effect.result);
 
         const exportedTranscript =

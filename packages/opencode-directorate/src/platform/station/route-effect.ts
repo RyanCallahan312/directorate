@@ -4,7 +4,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 
 import { firstHearing } from "../heard.ts";
 import { SessionIdSchema } from "../host-id.ts";
-import { locationKey } from "../host-record.ts";
+import { hostLocationKey } from "../host-record.ts";
 import { SessionHints } from "../session-hints.ts";
 import { StationTap } from "./duties.ts";
 import {
@@ -74,7 +74,7 @@ export const routeLogic = createEffectLogic({
       if (Option.isSome(shutdown)) {
         const named = shutdown.value.location;
 
-        return named === undefined || locationKey(named) === input.location
+        return named === undefined || hostLocationKey(named) === input.location
           ? drainLocation
           : continueTap;
       }

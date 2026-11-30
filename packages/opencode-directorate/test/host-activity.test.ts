@@ -5,12 +5,47 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { Agent } from "@opencode/schema/agent";
+import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
-import { DateTime, Deferred, Effect, Fiber, Option } from "effect";
+import { SessionMessage } from "@opencode/schema/session-message";
+import { Tool } from "@opencode/schema/tool";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
-import { activity, idleAt, isIdle } from "../src/platform/platform.ts";
-import { runPromise, verifyLogs } from "./logs.ts";
+import { Liaison } from "../src/feature/agents/agent.ts";
+import { recover } from "../src/platform/error.ts";
+import { sha256 } from "../src/platform/hash.ts";
+import { turns } from "../src/platform/host-record.ts";
+import {
+  activity,
+  idleAt,
+  isIdle,
+  adapter,
+  Gate,
+  Host,
+  locationKey,
+  nodeLayer,
+  ProcessIdentity,
+  ToolCatalog,
+} from "../src/platform/platform.ts";
+import { sortedFields } from "../src/platform/stored.ts";
+import { decodeUtf8 } from "../src/platform/utf8.ts";
+import {
+  expectWarnings,
+  runPromise,
+  runPromiseExit,
+  verifyLogs,
+} from "./logs.ts";
 
 afterEach(verifyLogs);
 
@@ -26,6 +61,10 @@ interface SessionRecord {
 
 const makeHost = Effect.gen(function* makeHost() {
   const record: SessionRecord = { executing: false };
+  const readFailure = new Tool.Error({ message: "fresh record unavailable" });
+  const waitFailure = new Tool.Error({ message: "wait unavailable" });
+  let failRead = false;
+  let failWait = false;
 
   /** Signals each wait that finds the session executing; it then returns only once `release` is done. */
   const waiting = yield* Deferred.make<true>();
@@ -34,31 +73,39 @@ const makeHost = Effect.gen(function* makeHost() {
   const ctx = {
     session: {
       get: () =>
-        Effect.sync(() => ({
-          agent: "build",
-          id: SESSION,
-          location: { directory: "/test" },
-          ...(record.outcome && { outcome: record.outcome }),
-          time: {
-            busy:
-              record.busy === undefined
-                ? undefined
-                : DateTime.makeUnsafe(record.busy),
-            idle:
-              record.idle === undefined
-                ? undefined
-                : DateTime.makeUnsafe(record.idle),
-          },
-        })),
+        Effect.suspend(() =>
+          failRead
+            ? Effect.fail(readFailure)
+            : Effect.sync(() => ({
+                agent: "build",
+                id: SESSION,
+                location: { directory: "/test" },
+                ...(record.outcome && { outcome: record.outcome }),
+                time: {
+                  busy:
+                    record.busy === undefined
+                      ? undefined
+                      : DateTime.makeUnsafe(record.busy),
+                  idle:
+                    record.idle === undefined
+                      ? undefined
+                      : DateTime.makeUnsafe(record.idle),
+                },
+              }))
+        ),
       // Returns at once unless the session is executing in this process.
       wait: () =>
-        Effect.suspend(() =>
-          record.executing
+        Effect.suspend(() => {
+          if (failWait) {
+            return Effect.fail(waitFailure);
+          }
+
+          return record.executing
             ? Deferred.succeed(waiting, true).pipe(
                 Effect.andThen(Deferred.await(release))
               )
-            : Effect.void
-        ),
+            : Effect.void;
+        }),
     },
   };
 
@@ -66,6 +113,12 @@ const makeHost = Effect.gen(function* makeHost() {
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
 
   return {
+    failReads: () => {
+      failRead = true;
+    },
+    failWaits: () => {
+      failWait = true;
+    },
     /** An execution ends as `outcome` at `at`: past the previous end, even within one millisecond. */
     finish: (at: number, outcome: "succeeded" | "failed") => {
       record.idle = Math.max(
@@ -78,6 +131,7 @@ const makeHost = Effect.gen(function* makeHost() {
     host,
     /** The session's record as the host shows it now. */
     read: host.session.get({ sessionID: SESSION }),
+    readFailure,
     /** Lets every wait return, and later ones block again. */
     release: Effect.gen(function* releaseWaits() {
       yield* Deferred.succeed(release, true);
@@ -249,4 +303,292 @@ test("a session executing with its start after its last end is running", () =>
 
       assert.equal(act.state, "running");
     })
+  ));
+
+test("a typed wait failure returns the original record without trying to reread", () =>
+  run((fake) =>
+    Effect.gen(function* waitFailed() {
+      const prior = yield* fake.read;
+
+      fake.failWaits();
+      fake.failReads();
+
+      const observed = yield* activity(fake.host, prior);
+
+      assert.equal(observed.state, "running");
+      assert.equal(observed.session, prior);
+    })
+  ));
+
+test("a successful quiet probe does not recover failure of the fresh record read", () =>
+  run((fake) =>
+    Effect.gen(function* readFailed() {
+      const prior = yield* fake.read;
+
+      fake.failReads();
+
+      const error = yield* activity(fake.host, prior).pipe(Effect.flip);
+
+      assert.equal(error, fake.readFailure);
+    })
+  ));
+
+const messageTime = (at: number) => ({ created: DateTime.makeUnsafe(at) });
+
+test("turns select idle messages only, preserving input order rather than sorting by timestamp", () => {
+  const idle = SessionMessage.Idle.make({
+    id: SessionMessage.ID.make("msg_first"),
+    outcome: "interrupted",
+    time: messageTime(30),
+    type: "idle",
+  });
+
+  const laterInInput = SessionMessage.Idle.make({
+    id: SessionMessage.ID.make("msg_last"),
+    outcome: "failed",
+    time: messageTime(10),
+    type: "idle",
+  });
+
+  const user = SessionMessage.User.make({
+    id: SessionMessage.ID.make("msg_user"),
+    text: "a request",
+    time: messageTime(20),
+    type: "user",
+  });
+
+  const synthetic = SessionMessage.Synthetic.make({
+    id: SessionMessage.ID.make("msg_notice"),
+    text: "a notice",
+    time: messageTime(40),
+    type: "synthetic",
+  });
+
+  assert.deepEqual(turns([idle, user, synthetic, laterInInput]), [
+    idle,
+    laterInInput,
+  ]);
+});
+
+test("location keys retain both the directory and the workspace without interpreting path text", () => {
+  const directory = '/same/../same/quoted"directory';
+  const decode = Schema.decodeUnknownSync(Location.Ref);
+  const without = locationKey(decode({ directory }));
+  assert.equal(without, JSON.stringify([directory, ""]));
+  assert.equal(locationKey(decode({ directory })), without);
+  const workspaceID = "wrk_example";
+  const within = locationKey(decode({ directory, workspaceID }));
+  assert.equal(within, JSON.stringify([directory, workspaceID]));
+  assert.notEqual(within, without);
+});
+
+test("hook supervision warns on failures, but a mixed cause keeps just the interrupt reasons", async () => {
+  expectWarnings(/\[directorate\] boundary: .*visible/u);
+
+  await runPromise(Effect.die("visible").pipe(recover("boundary")));
+
+  const interrupted = Cause.interrupt(42);
+
+  const mixed = Cause.fromReasons([
+    ...Cause.fail(new Error("would warn")).reasons,
+    ...interrupted.reasons,
+  ]);
+
+  const exit = await runPromiseExit(
+    Effect.failCause(mixed).pipe(recover("boundary"))
+  );
+
+  assert.ok(Exit.isFailure(exit));
+  assert.deepEqual(exit.cause.reasons, interrupted.reasons);
+});
+
+test("sorting a stored struct preserves checked fields and omitted keys", () => {
+  const counts = { z: Schema.Int };
+
+  const fields = Schema.Struct(
+    sortedFields({
+      ...counts,
+      a: Schema.optionalKey(Schema.String),
+      m: Schema.Literal("mode"),
+    })
+  );
+
+  const json = Schema.fromJsonString(fields);
+
+  assert.equal(
+    Schema.encodeSync(json)({ a: "a", m: "mode", z: 2 }),
+    '{"a":"a","m":"mode","z":2}'
+  );
+  assert.equal(
+    Schema.encodeSync(json)({ m: "mode", z: 2 }),
+    '{"m":"mode","z":2}'
+  );
+  assert.throws(() => Schema.decodeSync(json)('{"m":"mode","z":2.5}'));
+});
+
+test("host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use the exact input bytes", async () => {
+  const input = Uint8Array.of(239, 187, 191, 255);
+  assert.equal(decodeUtf8(input), "\uFEFF\uFFFD");
+  assert.equal(
+    await runPromise(sha256(input).pipe(Effect.provide(nodeLayer))),
+    "3a65a09d5d0864601ff6a4d19cbc2538512174ddd5ee6877be8edab24a6b009b"
+  );
+});
+
+test("only ESRCH from the local PID probe proves the process is gone", async (t) => {
+  const probe = ProcessIdentity.use((identity) =>
+    identity.isAlive(process.pid)
+  ).pipe(Effect.provide(nodeLayer));
+
+  assert.equal(await runPromise(probe), true);
+
+  let code: string | undefined;
+
+  const kill = t.mock.method(
+    process,
+    "kill",
+    (...[pid, signal]: Parameters<typeof process.kill>) => {
+      assert.equal(pid, process.pid);
+      assert.equal(signal, 0);
+
+      throw Object.assign(new Error("probe failed"), { code });
+    }
+  );
+
+  const assertProbe = async (reason: string | undefined, alive: boolean) => {
+    code = reason;
+    assert.equal(await runPromise(probe), alive);
+  };
+
+  await assertProbe("ESRCH", false);
+  await assertProbe("EPERM", true);
+  await assertProbe(undefined, true);
+
+  assert.equal(kill.mock.callCount(), 3);
+});
+
+type Editor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0];
+
+test("the tool catalog publishes default harness and lockdown policies and replaces a declaration by name", () =>
+  runPromise(
+    Effect.gen(function* catalogPolicy() {
+      const catalog = yield* ToolCatalog;
+
+      // SAFETY: no editor transform or tool invocation runs in this test.
+      const host = Object.create(null) as Plugin.Context;
+
+      const bound = yield* adapter<never>().pipe(
+        Effect.provideService(Host, host)
+      );
+
+      const spec = {
+        description: "fixture",
+        *execute() {
+          return yield* Effect.succeed({ content: "ok" });
+        },
+        input: Schema.Struct({}),
+        name: "directorate_example",
+      };
+
+      yield* bound.tools((tool) => {
+        tool(spec);
+        tool({ ...spec, name: "outside_namespace" });
+      });
+      assert.equal(yield* catalog.harness(spec.name), true);
+      assert.equal(yield* catalog.harness("outside_namespace"), false);
+      assert.equal(yield* catalog.keeps(Liaison.id, spec.name), false);
+
+      yield* bound.tools((tool) => {
+        tool({ ...spec, harness: false, lockdown: [Liaison] });
+      });
+      assert.equal(yield* catalog.harness(spec.name), false);
+      assert.equal(yield* catalog.keeps(Liaison.id, spec.name), true);
+      assert.equal(yield* catalog.keeps("build", spec.name), false);
+    }).pipe(Effect.provide(ToolCatalog.layer))
+  ));
+
+test("tool admission, permission and execution preserve an existing host tool error", () =>
+  runPromise(
+    Effect.gen(function* failingTool() {
+      const calls: unknown[] = [];
+      const original = new Tool.Error({ message: "already a host error" });
+      const tools: Tool.Info[] = [];
+
+      // SAFETY: this adapter only accesses the permission domain.
+      const host = Object.assign(Object.create(null) as Plugin.Context, {
+        permission: {
+          assert: ({
+            action,
+            resources,
+          }: Parameters<Plugin.Context["permission"]["assert"]>[0]) =>
+            Effect.sync(() => {
+              calls.push([action, resources]);
+            }),
+        },
+      });
+
+      const ctx = {
+        agent: Agent.ID.make("directorate_liaison"),
+        id: Tool.CallID.make("call"),
+        messageID: SessionMessage.ID.make("msg_id"),
+        progress: () => Effect.void,
+        sessionID: SESSION,
+      };
+
+      const bound = yield* adapter<never>().pipe(
+        Effect.provideService(Host, host),
+        Effect.provideService(Gate, {
+          admit: () =>
+            Effect.sync(() => {
+              calls.push("admit");
+            }),
+          serving: () => Effect.succeed(true),
+        })
+      );
+
+      const input = Schema.Struct({
+        files: Schema.Array(Schema.String),
+        seal: Schema.String,
+      });
+
+      const execute = function* execute(
+        _input: typeof input.Type,
+        _context: Tool.Context,
+        name: string
+      ) {
+        calls.push(["body", name]);
+
+        return yield* original;
+      };
+
+      const edit = yield* bound.tools((tool) =>
+        tool({
+          description: "test tool",
+          execute,
+          files: ({ files }) => files,
+          input,
+          name: "exact_tool",
+        })
+      );
+
+      // SAFETY: the transform only calls add.
+      edit(
+        Object.assign(Object.create(null) as Editor, {
+          add: (info: Tool.Info) => tools.push(info),
+        })
+      );
+      const [tool] = tools;
+      assert.ok(tool);
+
+      const error = yield* tool
+        .execute({ files: ["a", "b"], seal: "seal" }, ctx)
+        .pipe(Effect.flip);
+
+      assert.equal(error, original);
+      assert.deepEqual(calls, [
+        "admit",
+        ["exact_tool", ["seal", "a", "b"]],
+        ["body", "exact_tool"],
+      ]);
+    }).pipe(Effect.provide(ToolCatalog.layer))
   ));

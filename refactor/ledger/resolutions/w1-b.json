@@ -534,7 +534,7 @@
     "destination": "branch",
     "reason": "Child deletion clears the parent routing hint only after the two shares.",
     "proof": {
-      "digest": "3e2ac1f57ff07e2846b84357260f26feec9e78e8e1956a9597103c74ebcc0221",
+      "digest": "4fd6ec5cc0fffe1e5400fa63c7bbdbcc4f42b977fa44f7d1050bd174ed687e02",
       "name": "routeLogic",
       "path": "packages/opencode-directorate/src/platform/station/route-effect.ts"
     }
@@ -1034,7 +1034,7 @@
     "destination": "branch",
     "reason": "The parent's routing hint is set before live event shares.",
     "proof": {
-      "digest": "3e2ac1f57ff07e2846b84357260f26feec9e78e8e1956a9597103c74ebcc0221",
+      "digest": "4fd6ec5cc0fffe1e5400fa63c7bbdbcc4f42b977fa44f7d1050bd174ed687e02",
       "name": "routeLogic",
       "path": "packages/opencode-directorate/src/platform/station/route-effect.ts"
     }
@@ -1044,7 +1044,7 @@
     "destination": "branch",
     "reason": "Child-deletion cleanup happens only after both bounded shares return.",
     "proof": {
-      "digest": "3e2ac1f57ff07e2846b84357260f26feec9e78e8e1956a9597103c74ebcc0221",
+      "digest": "4fd6ec5cc0fffe1e5400fa63c7bbdbcc4f42b977fa44f7d1050bd174ed687e02",
       "name": "routeLogic",
       "path": "packages/opencode-directorate/src/platform/station/route-effect.ts"
     }
@@ -1164,7 +1164,7 @@
     "destination": "branch",
     "reason": "Route order preserves parent hint, shutdown, supersession, replay, first hearing, Ship, Review, and deletion with a named verdict.",
     "proof": {
-      "digest": "3e2ac1f57ff07e2846b84357260f26feec9e78e8e1956a9597103c74ebcc0221",
+      "digest": "4fd6ec5cc0fffe1e5400fa63c7bbdbcc4f42b977fa44f7d1050bd174ed687e02",
       "name": "routeLogic",
       "path": "packages/opencode-directorate/src/platform/station/route-effect.ts"
     }
@@ -1174,7 +1174,7 @@
     "destination": "branch",
     "reason": "Older owed Review payload is applied prior to the live ID decision while there is time remaining.",
     "proof": {
-      "digest": "3e2ac1f57ff07e2846b84357260f26feec9e78e8e1956a9597103c74ebcc0221",
+      "digest": "4fd6ec5cc0fffe1e5400fa63c7bbdbcc4f42b977fa44f7d1050bd174ed687e02",
       "name": "routeLogic",
       "path": "packages/opencode-directorate/src/platform/station/route-effect.ts"
     }
@@ -1432,9 +1432,9 @@
   {
     "id": "A1-8cc1d9a807882c9d",
     "destination": "mode",
-    "reason": "One Station per Location runs over its activation's Mailroom and explicit address.",
+    "reason": "Each Station is constructed for an explicit Location and starts with the Mailroom captured from its activation.",
     "proof": {
-      "digest": "60fa6cc144180610ee404d4b37184dedfd25d45b36b2a6d522a9f86ce85bec38",
+      "digest": "52690202f8ca4b1ed7b314d4529175a18f7530c72a82806711ab84205df71718",
       "name": "makeAt",
       "path": "packages/opencode-directorate/src/platform/station.ts"
     }

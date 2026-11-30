@@ -8,6 +8,7 @@ import { createEffectLogic } from "@xstate/effect";
 import {
   Cause,
   Context,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -27,22 +28,28 @@ import { orWarn } from "../../platform/error.ts";
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
-  activity,
-  Git,
+  readHostSessionActivity,
+  GitCommands,
   HOOK_DEADLINE,
   Host,
-  idleAt,
-  isIdle,
-  isInterrupted,
-  isRunning as isExecuting,
+  hostSessionIdleAt,
+  isHostSessionIdle,
+  isHostOutcomeInterrupted,
+  isHostSessionRunning,
   isSynthetic,
-  locationKey,
+  hostLocationKey,
   Mailroom,
   ProcessIdentity,
   processLock,
   RequestIdSchema,
 } from "../../platform/platform.ts";
-import type { RequestId, Worktree } from "../../platform/platform.ts";
+import type {
+  RequestId,
+  Worktree,
+  GitHistory,
+  GitHub,
+  GitListing,
+} from "../../platform/platform.ts";
 import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -437,11 +444,15 @@ const awaitAtMost = <A, E, L>(
 /** The activation's capabilities a ship works with, built once per activation and shared by its Ship actors. */
 export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const host = yield* Host;
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const store = yield* Records;
   const mailroom = yield* Mailroom;
   const stampShip = yield* shipStamp;
-  const services = yield* Effect.context<Git | Worktree | Digest.Digest>();
+
+  const services = yield* Effect.context<
+    GitCommands | GitHistory | GitHub | GitListing | Worktree | Digest.Digest
+  >();
+
   const random = yield* SecureRandom.SecureRandom;
   const uuid = random.uuidV4();
   const boot = BootIdSchema.make(yield* uuid);
@@ -774,14 +785,14 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         continue;
       }
 
-      const act = yield* activity(host, info.value);
+      const act = yield* readHostSessionActivity(host, info.value);
       const blocked = held(act, now, unnoticed);
 
       if (
         child === owner &&
         seal &&
-        !isExecuting(act.state) &&
-        (isInterrupted(act.session.outcome) ||
+        !isHostSessionRunning(act) &&
+        (isHostOutcomeInterrupted(act.session.outcome) ||
           interruptedReview(
             seal,
             yield* host.session.context({ sessionID: act.session.id })
@@ -948,19 +959,23 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
     /** The host's session record: where the session is now, and whether its turn has settled. */
     hostSession: Effect.fnUntraced(function* hostSession(sessionID: SessionId) {
       const session = yield* host.session.get({ sessionID });
-      const elsewhere = locationKey(session.location) !== location;
+      const elsewhere = hostLocationKey(session.location) !== location;
 
       const act =
         elsewhere || session.time.archived || session.revert
           ? undefined
-          : yield* activity(host, session);
+          : yield* readHostSessionActivity(host, session);
 
       return {
-        idle: act !== undefined && isIdle(act.state),
+        idle: act !== undefined && isHostSessionIdle(act),
         relocated: elsewhere,
         settledAt:
           act &&
-          Option.getOrUndefined(Option.map(idleAt(act), EpochMillis.make)),
+          Option.getOrUndefined(
+            Option.map(hostSessionIdleAt(act), (at) =>
+              EpochMillis.make(DateTime.toEpochMillis(at))
+            )
+          ),
       };
     }),
     /** The seal of the session's attach in flight, if one is recorded. */
@@ -991,7 +1006,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       host.session.get({ sessionID }).pipe(
         Effect.map((session) => ({
           agent: session.agent,
-          elsewhere: locationKey(session.location) !== location,
+          elsewhere: hostLocationKey(session.location) !== location,
         }))
       ),
     settled,

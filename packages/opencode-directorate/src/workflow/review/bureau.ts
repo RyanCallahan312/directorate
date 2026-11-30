@@ -33,7 +33,7 @@ import type { EventFromLogic, SnapshotFrom, StateValue } from "xstate";
 
 import { isLaunching } from "../../feature/dispatch/lifecycle.ts";
 import { fileUnattended, issueDirective } from "../../feature/report/report.ts";
-import { orWarn, recover } from "../../platform/error.ts";
+import { orWarn, warnUnlessInterrupted } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
   beforeHookDeadline,
@@ -41,7 +41,7 @@ import {
   SessionHints,
   WriterCarryover,
   WriterClaims,
-  Git,
+  GitCommands,
   Host,
   HOOK_DEADLINE,
   IO_CONCURRENCY,
@@ -251,7 +251,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const carryover = yield* WriterCarryover;
   const bulletin = yield* ChangeBulletin;
   const host = yield* Host;
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   // Outside a repository there is none to match; any other git failure leaves this Location with its own reviews only.
   const myRepo = yield* Effect.cached(
@@ -1478,7 +1478,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     mailroom.detach(
       office.tell(sealId, { type: "RECONCILE" as const }).pipe(
         Effect.catchTag("MailroomClosed", () => Effect.void),
-        recover(`could not reconcile review ${sealId}`)
+        warnUnlessInterrupted(`could not reconcile review ${sealId}`)
       )
     );
 
@@ -1687,7 +1687,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               Effect.as(false),
               // The activation took no new writer (it stood down or closes): the boot failed, and runs again.
               Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
-              recover(`could not adopt review ${seal.id}`),
+              warnUnlessInterrupted(`could not adopt review ${seal.id}`),
               Effect.map((refused) => refused === true)
             ),
           { concurrency: IO_CONCURRENCY }

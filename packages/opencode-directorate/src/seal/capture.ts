@@ -4,7 +4,8 @@ import { Bytes, Effect, FileSystem, Path, Predicate, Schema } from "effect";
 
 import { exclusionReason, scopeOf } from "../exclusions.ts";
 import {
-  Git,
+  GitCommands,
+  GitListing,
   IO_CONCURRENCY,
   isDeletedSignature,
   isDeletion,
@@ -133,7 +134,7 @@ const baseMode = Effect.fnUntraced(function* baseMode(
   base: string,
   path: string
 ) {
-  const out = yield* (yield* Git).run(repo, [
+  const out = yield* (yield* GitCommands).run(repo, [
     "ls-tree",
     "-z",
     base,
@@ -153,7 +154,9 @@ const baseVersion = Effect.fnUntraced(function* baseVersion(
   const mode = yield* baseMode(repo, base, path);
 
   const buf =
-    mode === undefined ? undefined : yield* (yield* Git).blob(repo, base, path);
+    mode === undefined
+      ? undefined
+      : yield* (yield* GitCommands).blob(repo, base, path);
 
   return mode === undefined || buf === undefined
     ? undefined
@@ -175,7 +178,7 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
       return;
     }
 
-    const git = yield* Git;
+    const git = yield* GitCommands;
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
@@ -337,13 +340,13 @@ const capturePaths = Effect.fn("Directorate.capturePaths")(
     scope: readonly string[] | undefined,
     changed: ReadonlySet<string>
   ) {
-    const git = yield* Git;
+    const git = yield* GitCommands;
     const wt = yield* Worktree;
 
     const [tracked, extra] = yield* Effect.all(
       [
         git.run(top, ["ls-files", "-z", "--", ...(scope ?? [])]),
-        git.untracked(top, scope),
+        (yield* GitListing).untracked(top, scope),
       ],
       { concurrency: 2 }
     );
@@ -466,7 +469,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   unwatched: readonly string[],
   sigs: Readonly<Record<string, string>> | undefined
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const worktree = !seal.pinsCommit;
 
   const tracked = yield* decodeRawDiff(
@@ -489,7 +492,10 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     )
   );
 
-  const untracked = worktree ? yield* git.untracked(seal.repo, scope) : [];
+  const untracked = worktree
+    ? yield* (yield* GitListing).untracked(seal.repo, scope)
+    : [];
+
   const untrackedNames = new Set(untracked);
 
   const replacements = new Map(
@@ -577,7 +583,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     hidden,
     names: changed,
   } = worktree
-    ? yield* (yield* Git).changes(top, seal.baseSha, scope)
+    ? yield* (yield* GitListing).changes(top, seal.baseSha, scope)
     : { gone: new Set<string>(), hidden: [], names: [] };
 
   // Sign every changed path (see Worktree.signature), snapshotting the bytes read for those not excluded from the diff.
@@ -674,12 +680,12 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
       });
     }
 
-    const git = yield* Git;
+    const listing = yield* GitListing;
 
     const [heads, bases] = yield* Effect.all(
       [
-        git.diffNames(seal.repo, seal.headSha, cur.headSha),
-        git.diffNames(seal.repo, seal.baseSha, cur.baseSha),
+        listing.diffNames(seal.repo, seal.headSha, cur.headSha),
+        listing.diffNames(seal.repo, seal.baseSha, cur.baseSha),
       ],
       { concurrency: 2 }
     );

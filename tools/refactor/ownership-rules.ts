@@ -31,7 +31,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W1-c",
-    /^platform\/(?:git|command|worktree|tool|hook|host|host-record|process-identity|stored|error|utf8|hash|host-id)\.ts$/u,
+    /^platform\/(?:git|git-command|git-history|git-listing|github|command|worktree|tool|hook|host|host-record|process-identity|stored|error|utf8|hash|host-id)\.ts$/u,
   ],
   ["W1-d", /^records\//u],
   ["W1-e", /^(?:seal\/|exclusions\.ts$)/u],

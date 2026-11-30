@@ -4,9 +4,14 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { Clock, DateTime, Effect, Result, Schema } from "effect";
 import type { Digest } from "effect/crypto";
 
-import { recover } from "../../platform/error.ts";
+import { warnUnlessInterrupted } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import { actor, optional, sha256, str } from "../../platform/platform.ts";
+import {
+  actorFromToolContext,
+  optional,
+  sha256,
+  str,
+} from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
@@ -321,7 +326,9 @@ export const epilogue = (wires: EpilogueWires) =>
 
     yield* sessions
       .close(seal)
-      .pipe(recover(`closing the sessions of the filed ${seal.id}`));
+      .pipe(
+        warnUnlessInterrupted(`closing the sessions of the filed ${seal.id}`)
+      );
 
     const notice = FilingKindSchema.match(filing, {
       Liaison: () =>
@@ -341,7 +348,9 @@ export const epilogue = (wires: EpilogueWires) =>
     });
 
     if (notice) {
-      yield* notice.pipe(recover(`telling of the filing of ${seal.id}`));
+      yield* notice.pipe(
+        warnUnlessInterrupted(`telling of the filing of ${seal.id}`)
+      );
     }
   });
 
@@ -371,7 +380,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
         const md = yield* sessions.report(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
-            actor: actor(c),
+            actor: actorFromToolContext(c),
             callers: "owner",
             lockdown: "exempt",
             reported: "shown",

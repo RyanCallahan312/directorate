@@ -4,7 +4,7 @@ stateDiagram-v2
     %% Owns: The observer asks whether this process executes the session, then rereads the stored record and compares it with the caller's snapshot; it never mutates host execution.
     %% Rule: Stored times alone never classify a session as idle: OpenCode stamps a start with its own millisecond and each end past the previous one, so a turn begun in the millisecond two others ended looks older than they do. Every observation asks the local wait first, and a failed or cancelled observation must never authorize a recovery action.
     %% Question: A turn that begins between a quiet wait and the reread, within the millisecond of two ends, still reads as idle. Should Ship's reconciliation and the Review actor's wake probe compare message identity, as Dispatch's recovery does?
-    %% Source: export const activity = Effect.fnUntraced
+    %% Source: export const readHostSessionActivity = Effect.fnUntraced
     %% Source: export const settleChildren
     %% Source: export const held =
     %% Source: const stalledOwner = Effect.fnUntraced
