@@ -20,7 +20,11 @@ import type {
   RawTrace,
 } from "../packages/opencode-directorate/test/blackbox/trace.ts";
 import { startBatch } from "./oracle-process.ts";
-import { decodeRawTrace, validateCompletion } from "./oracle-trace.ts";
+import {
+  decodeRawTrace,
+  observedShipReuse,
+  validateCompletion,
+} from "./oracle-trace.ts";
 
 interface Side {
   readonly commit: string;
@@ -220,6 +224,17 @@ const compareObserved = (
   }
 
   if ("error" in candidateIdentities) {
+    const witnessed = observedShipReuse(old, next);
+
+    if (witnessed !== undefined) {
+      // Validate the remaining metadata and causal/witness invariants, not trace equality.
+      const self = { ...next, freshIds: witnessed.unique };
+
+      if (compareTraces(self, self) === undefined) {
+        return firstDifference(request, witnessed.reuse, old, next);
+      }
+    }
+
     throw new Error(
       `Invalid candidate identity evidence for ${request.scriptHash}: ${candidateIdentities.error}`
     );

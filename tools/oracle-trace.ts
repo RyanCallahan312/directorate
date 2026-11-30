@@ -1,11 +1,152 @@
+import { isDeepStrictEqual } from "node:util";
+
+import { generatedMessage } from "../packages/opencode-directorate/test/blackbox/recording.ts";
 import type { Script } from "../packages/opencode-directorate/test/blackbox/script.ts";
 import type {
+  FreshId,
   RawEvent,
   RawTrace,
+  TraceValue,
 } from "../packages/opencode-directorate/test/blackbox/trace.ts";
-import { decodeReceipt } from "../packages/opencode-directorate/tools/oracle-schema.ts";
+import {
+  decodeReceipt,
+  isShipIntent,
+  isShipStorage,
+} from "../packages/opencode-directorate/tools/oracle-schema.ts";
 
 export { decodeRawTrace } from "../packages/opencode-directorate/tools/oracle-schema.ts";
+
+const shipIntentId = (value: TraceValue | undefined) => {
+  if (!isShipIntent(value) || !generatedMessage(value.inbox.id)) {
+    return;
+  }
+
+  const issues = value.inbox.continuation
+    ? value.admitting === true && value.status === "waiting"
+    : value.status === "paused" &&
+      value.reason === "Could not send the ship prompt.";
+
+  return issues ? value.inbox.id : undefined;
+};
+
+// shortcut: only successful Ship writes prove reuse; extend when other producers have raw issuance witnesses.
+const shipIssuances = (trace: RawTrace) => {
+  const stored = new Map<string, TraceValue>();
+  const counts = new Map<string, number>();
+  const claims: FreshId[] = [];
+  const events = new Map<string, RawEvent>();
+
+  for (const event of trace.events) {
+    if (!event.subject.startsWith("ship:")) {
+      continue;
+    }
+
+    if (event.kind === "storage.error") {
+      return;
+    }
+
+    if (event.kind !== "storage.write" && event.kind !== "storage.remove") {
+      continue;
+    }
+
+    const { data } = event;
+
+    if (!isShipStorage(data)) {
+      return;
+    }
+
+    const { key, value, previous } = data;
+
+    if (
+      key !== event.subject &&
+      event.subject === key.replace(/^ship-attach:/u, "ship:")
+    ) {
+      continue;
+    }
+
+    if (
+      key !== event.subject ||
+      (event.kind === "storage.write") !== (value !== undefined) ||
+      !isDeepStrictEqual(previous, stored.get(key))
+    ) {
+      return;
+    }
+
+    if (value === undefined) {
+      stored.delete(key);
+      continue;
+    }
+
+    stored.set(key, value);
+    const id = shipIntentId(value);
+
+    if (id !== undefined && id !== shipIntentId(previous)) {
+      const count = counts.get(key) ?? 0;
+      const origin = `prompt:${key.slice("ship:".length)}:${count}`;
+
+      counts.set(key, count + 1);
+      claims.push({ kind: "ship-message", origin, value: id });
+      events.set(origin, event);
+    }
+  }
+
+  if (
+    isDeepStrictEqual(
+      claims,
+      trace.freshIds.filter(({ kind }) => kind === "ship-message")
+    )
+  ) {
+    return events;
+  }
+};
+
+export const observedShipReuse = (base: RawTrace, candidate: RawTrace) => {
+  const before = shipIssuances(base);
+  const after = shipIssuances(candidate);
+
+  if (before === undefined || after === undefined) {
+    return;
+  }
+
+  const shipValues = new Map<string | number, string>();
+  const unique: FreshId[] = [];
+  let reuse;
+
+  for (const id of candidate.freshIds) {
+    const first =
+      id.kind === "ship-message" ? shipValues.get(id.value) : undefined;
+
+    if (first === undefined) {
+      if (id.kind === "ship-message") {
+        shipValues.set(id.value, id.origin);
+      }
+
+      unique.push(id);
+      continue;
+    }
+
+    const baseline = before.get(id.origin);
+    const repeated = after.get(id.origin);
+
+    if (
+      !before.has(first) ||
+      baseline === undefined ||
+      repeated === undefined
+    ) {
+      return;
+    }
+
+    reuse ??= {
+      base: baseline,
+      candidate: repeated,
+      reason: `candidate: reused a raw Ship message ID at ${first} and ${id.origin}`,
+      step: repeated.step,
+      subject: repeated.subject,
+    };
+  }
+
+  return reuse === undefined ? undefined : { reuse, unique };
+};
 
 const call = new Set(["command", "hook", "rpc", "tool"]);
 
