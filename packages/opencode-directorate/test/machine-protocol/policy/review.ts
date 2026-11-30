@@ -35,6 +35,7 @@ import {
   actor,
   at,
   call,
+  encodeSeal,
   epoch,
   message,
   region,
@@ -148,10 +149,19 @@ test("P-CLOCK: generated elapsed spans and independent stored budgets", () => {
     check(
       Arbitrary.schema(WindowRecipeSchema),
       ({ budgetMinutes, elapsed }) => {
-        windowEdges(elapsed, budgetMinutes);
+        try {
+          windowEdges(elapsed, budgetMinutes);
+        } catch (error) {
+          if (error instanceof assert.AssertionError) {
+            return Effect.fail(error.message);
+          }
+
+          throw error;
+        }
+
         checked += 1;
 
-        return true;
+        return Effect.succeed(true);
       },
       { runs: 128, seed: "sem-policy-v1" }
     )
@@ -376,9 +386,9 @@ test("P-CUSTODY: first takeover, same owner, no owner and repeated owner preserv
       },
       "P-CUSTODY only the resume fields change"
     );
-    assert.deepEqual(
-      abandoned(changed),
-      changed,
+    assert.equal(
+      encodeSeal(abandoned(changed)),
+      encodeSeal(changed),
       "reapplying abandonment preserves the seal value"
     );
     validSeal(changed);

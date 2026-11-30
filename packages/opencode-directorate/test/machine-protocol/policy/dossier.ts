@@ -73,6 +73,7 @@ const verdict = (
 const isLedger = Schema.is(Ledger);
 const encodeLedger = Schema.encodeSync(LedgerJson);
 const decodeLedger = Schema.decodeSync(LedgerJson);
+const encodeGates = Schema.encodeSync(Schema.fromJsonString(Gates));
 
 const validLedger = (ledger: Ledger) => {
   assert.ok(isLedger(ledger));
@@ -117,9 +118,14 @@ const checkRevision = (
   const ended = decide(graph, decidedRoot);
   const toReopen = graph.entries.slice(1, chainLength + 1);
   const unrelated = graph.entries.slice(chainLength + 1);
-  assert.deepEqual(
-    ended.ledger.entries.slice(chainLength + 1),
-    unrelated,
+  assert.equal(
+    encodeLedger(
+      Ledger.make({
+        entries: ended.ledger.entries.slice(chainLength + 1),
+        notes: [],
+      })
+    ),
+    encodeLedger(Ledger.make({ entries: unrelated, notes: [] })),
     "L-GRAPH independent root and duplicate keep their values"
   );
   assert.deepEqual(
@@ -187,9 +193,11 @@ test("L-GRAPH: refute or resolve reopens just the target's entire duplicate chai
     assert.deepEqual(unresolved(graph), []);
     checkRevision(graph, root, "refuted", length);
     checkRevision(graph, root, "resolved", length);
-    assert.deepEqual(
-      decide(graph, entry(99)),
-      { ledger: graph, reopened: [] },
+    const absent = decide(graph, entry(99));
+    assert.deepEqual(absent.reopened, []);
+    assert.equal(
+      encodeLedger(absent.ledger),
+      encodeLedger(graph),
       "absent replacement preserves ledger value"
     );
   }
@@ -299,7 +307,10 @@ test("R-GATES: ordered holds accumulate IDs, are quiet when repeated and are byp
     undefined,
     "R-GATES remembered dossier must not hold again"
   );
-  assert.deepEqual(remembered.gates.remembering({}), remembered.gates);
+  assert.equal(
+    encodeGates(remembered.gates.remembering({})),
+    encodeGates(remembered.gates)
+  );
   validSeal(remembered);
 });
 

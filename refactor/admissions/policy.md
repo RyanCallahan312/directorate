@@ -31,6 +31,8 @@ Apply one edit in the disposable copy. Run `node --test --test-name-pattern='<se
 
 **Observed:** 19/19 tests passed on the untouched baseline and again after restoring from all mutants. All 50 single-site mutants below matched once and failed the selected test at the named assertion, with no preceding unrelated failure. Paths are relative to the package's `src/`. Property names are title prefixes or distinguishing phrases in the collected tests.
 
+Generated replay check: in `workflow/review/window.ts`, add `+ (this.budgetMinutes > 30 ? 1 : 0)` to the deadline threshold in `phaseAt` and select `P-CLOCK: generated elapsed`. The assertion `P-CLOCK deadline is inclusive` minimized to `{ budgetMinutes: 31, elapsed: 0 }`. Replacing the generated check options with `{ replay: '[1,"sem-policy-v1",1,0,[1,0,0,4,1],"PropertyError"]' }` reproduced that input and assertion. A plain `Error` thrown from `phaseAt` remained a defect and emitted no replay token.
+
 | Mutant | Single baseline edit | Test title / property | Required assertion |
 | --- | --- | --- | --- |
 | CLOCK-floor | `workflow/review/window.ts`: compare against `Math.floor(this.drainsAt)` in `phaseAt` | P-CLOCK: exact drain | `P-CLOCK real instant just before drain` |
