@@ -5,12 +5,37 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
-import { DateTime, Deferred, Effect, Fiber, Option } from "effect";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
-import { activity, idleAt, isIdle } from "../src/platform/platform.ts";
-import { runPromise, verifyLogs } from "./logs.ts";
+import { recover } from "../src/platform/error.ts";
+import { sha256 } from "../src/platform/hash.ts";
+import {
+  activity,
+  idleAt,
+  isIdle,
+  locationKey,
+  nodeLayer,
+} from "../src/platform/platform.ts";
+import { sortedFields } from "../src/platform/stored.ts";
+import { decodeUtf8 } from "../src/platform/utf8.ts";
+import {
+  expectWarnings,
+  runPromise,
+  runPromiseExit,
+  verifyLogs,
+} from "./logs.ts";
 
 afterEach(verifyLogs);
 
@@ -250,3 +275,68 @@ test("a session executing with its start after its last end is running", () =>
       assert.equal(act.state, "running");
     })
   ));
+
+test("location keys retain both the directory and the workspace without interpreting path text", () => {
+  const directory = '/same/../same/quoted"directory';
+  const decode = Schema.decodeUnknownSync(Location.Ref);
+  const without = locationKey(decode({ directory }));
+  assert.equal(without, JSON.stringify([directory, ""]));
+  assert.equal(locationKey(decode({ directory })), without);
+  const workspaceID = "wrk_example";
+  const within = locationKey(decode({ directory, workspaceID }));
+  assert.equal(within, JSON.stringify([directory, workspaceID]));
+  assert.notEqual(within, without);
+});
+
+test("hook supervision warns on failures, but a mixed cause keeps just the interrupt reasons", async () => {
+  expectWarnings(/\[directorate\] boundary: .*visible/u);
+
+  await runPromise(Effect.die("visible").pipe(recover("boundary")));
+
+  const interrupted = Cause.interrupt(42);
+
+  const mixed = Cause.fromReasons([
+    ...Cause.fail(new Error("would warn")).reasons,
+    ...interrupted.reasons,
+  ]);
+
+  const exit = await runPromiseExit(
+    Effect.failCause(mixed).pipe(recover("boundary"))
+  );
+
+  assert.ok(Exit.isFailure(exit));
+  assert.deepEqual(exit.cause.reasons, interrupted.reasons);
+});
+
+test("sorting a stored struct preserves checked fields and omitted keys", () => {
+  const counts = { z: Schema.Int };
+
+  const fields = Schema.Struct(
+    sortedFields({
+      ...counts,
+      a: Schema.optionalKey(Schema.String),
+      m: Schema.Literal("mode"),
+    })
+  );
+
+  const json = Schema.fromJsonString(fields);
+
+  assert.equal(
+    Schema.encodeSync(json)({ a: "a", m: "mode", z: 2 }),
+    '{"a":"a","m":"mode","z":2}'
+  );
+  assert.equal(
+    Schema.encodeSync(json)({ m: "mode", z: 2 }),
+    '{"m":"mode","z":2}'
+  );
+  assert.throws(() => Schema.decodeSync(json)('{"m":"mode","z":2.5}'));
+});
+
+test("host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use the exact input bytes", async () => {
+  const input = Uint8Array.of(239, 187, 191, 255);
+  assert.equal(decodeUtf8(input), "\uFEFF\uFFFD");
+  assert.equal(
+    await runPromise(sha256(input).pipe(Effect.provide(nodeLayer))),
+    "3a65a09d5d0864601ff6a4d19cbc2538512174ddd5ee6877be8edab24a6b009b"
+  );
+});
