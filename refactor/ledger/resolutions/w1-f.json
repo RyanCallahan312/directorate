@@ -1114,5 +1114,41 @@
       "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
       "name": "Recovering a missed event"
     }
+  },
+  {
+    "id": "A1-01e1a5f13d395d9d",
+    "destination": "protocol",
+    "reason": "End evidence settles eligible child runs; user stop also halts only the owner.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-1be73e0a19695f58",
+    "destination": "protocol",
+    "reason": "Only a user interruption of the owner sets halted custody, once, so later owner-like work cannot pretend that halt did not occur.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-05cb8b95b69d95f0",
+    "destination": "protocol",
+    "reason": "Each forwarded host event is classified once into one Review share operation or an explicit no-op.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-785840548c83423c",
+    "destination": "protocol",
+    "reason": "Host shutdown means suspended work can later restore, so it is not an execution ending or custody halt.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
   }
 ]

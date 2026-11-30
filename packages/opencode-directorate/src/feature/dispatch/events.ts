@@ -1,28 +1,23 @@
 // Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
 // session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Effect, Match, Option, Predicate, Schema } from "effect";
+import { Effect, Match, Option, Predicate, Schema } from "effect";
 import type { Stream } from "effect";
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
-import {
-  Claims,
-  isShutdown,
-  isUserInput,
-  isUserStop,
-} from "../../platform/platform.ts";
+import { Claims } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
 import { Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
-import { mayBeFollowUp } from "./lifecycle.ts";
-import type { TerminalStatus } from "./lifecycle.ts";
 import { tapWrite } from "./post.ts";
-import { claimed, enqueued, finished, inboxSettled } from "./settlement.ts";
-import type { EndMarker } from "./settlement.ts";
+import { EndEvidenceCases } from "./protocol.ts";
+import { sessionEvidence } from "./session-evidence.ts";
+import type { SessionEvidenceSchema } from "./session-evidence.ts";
+import { claimed, enqueued, finishedFrom, inboxSettled } from "./settlement.ts";
 
 /** The host's session events the tap reads: every one a review's runs or the ship loop act on. */
 export const SessionEventTypeSchema = Schema.Literals([
@@ -134,94 +129,19 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   );
 });
 
-/** A session's execution ended as `ending`: settle its runs. The user stopping the Liaison itself halts the review. */
-const ended = (
-  event: SessionEvent,
-  ending: TerminalStatus,
-  marker: EndMarker,
-  stopped: boolean
-) => {
-  const { sessionID } = event.data;
-  const at = DateTime.makeUnsafe(event.created);
-
-  return childEvent(event, sessionID, (s) => {
-    const next = finished(s, sessionID, ending, at, marker);
-
-    // The user stopped the Liaison itself: a later successful turn must not read as the review's own.
-    return stopped && s.ownerSession === sessionID && !s.halted
-      ? halted(next ?? s)
-      : next;
-  });
-};
-
-/** The review's share of one event. */
-const forRuns = Match.type<SessionEvent>().pipe(
-  Match.discriminatorsExhaustive("type")({
-    "session.created": (event) =>
-      event.data.parentID
-        ? claimChild(
-            event,
-            event.data.sessionID,
-            event.data.parentID,
-            String(event.data.agent ?? ""),
-            event.data.title
-          )
-        : Effect.void,
-    // A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
-    "session.deleted": ({ data: { sessionID } }) =>
-      Claims.use((claims) =>
-        claims
-          .sealHint(sessionID)
-          .pipe(
-            Effect.flatMap((seal) =>
-              seal === undefined
-                ? Effect.void
-                : claims.dropSealHint(sessionID, seal)
-            )
-          )
-      ),
-    "session.execution.failed": (event) =>
-      ended(event, "failed", "execution", false),
-    "session.execution.interrupted": (event) =>
-      // OpenCode restores suspended executions and jobs after shutdown.
-      isShutdown(event.data.reason)
-        ? Effect.void
-        : ended(event, "failed", "execution", isUserStop(event.data.reason)),
-    "session.execution.succeeded": (event) =>
-      ended(event, "completed", "execution", false),
-    "session.idle": (event) => ended(event, "completed", "idle", false),
-    "session.inbox.cancelled": (event) => {
-      const { inboxID, sessionID } = event.data;
-      const at = DateTime.makeUnsafe(event.created);
-
-      return childEvent(event, sessionID, (s) =>
-        inboxSettled(s, sessionID, inboxID, false, at)
-      );
-    },
-    "session.inbox.delivered": (event) => {
-      const { inboxID, sessionID } = event.data;
-      const at = DateTime.makeUnsafe(event.created);
-
-      return childEvent(event, sessionID, (s) =>
-        inboxSettled(s, sessionID, inboxID, true, at)
-      );
-    },
-    "session.inbox.enqueued": (event) => {
-      const { inboxID, item, sessionID } = event.data;
-
-      if (!isUserInput(item) || !mayBeFollowUp(item.payload.text)) {
-        return Effect.void;
-      }
-
-      const { text } = item.payload;
-
-      return childEvent(event, sessionID, (s) =>
-        enqueued(s, sessionID, inboxID, text)
-      );
-    },
-    "session.moved": () => Effect.void,
-  })
-);
+// A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
+const forgetDeletedSession = (sessionID: SessionId) =>
+  Claims.use((claims) =>
+    claims
+      .sealHint(sessionID)
+      .pipe(
+        Effect.flatMap((seal) =>
+          seal === undefined
+            ? Effect.void
+            : claims.dropSealHint(sessionID, seal)
+        )
+      )
+  );
 
 /**
  * The review's share of one session event: done once what the event changed in the review is committed, or its write
@@ -231,7 +151,60 @@ const forRuns = Match.type<SessionEvent>().pipe(
  * review to reconcile from the host's record (`sealsTouched`). Apply events one at a time, in the host's order: a
  * child's session.created must be applied before its terminal events.
  */
-export const applySessionEvent = (event: SessionEvent) => forRuns(event);
+export const applySessionEvent = (event: SessionEvent) => {
+  const { sessionID } = event.data;
+
+  const apply = Match.type<typeof SessionEvidenceSchema.Type>().pipe(
+    Match.discriminatorsExhaustive("_tag")({
+      Cancelled: ({ at, inbox }) =>
+        childEvent(event, sessionID, (seal) =>
+          inboxSettled(seal, sessionID, inbox, false, at)
+        ),
+      ChildCreated: ({ agent, parent, title }) =>
+        claimChild(event, sessionID, parent, agent, title),
+      Deleted: () => forgetDeletedSession(sessionID),
+      Delivered: ({ at, inbox }) =>
+        childEvent(event, sessionID, (seal) =>
+          inboxSettled(seal, sessionID, inbox, true, at)
+        ),
+      Enqueued: ({ inbox, text }) =>
+        childEvent(event, sessionID, (seal) =>
+          enqueued(seal, sessionID, inbox, text)
+        ),
+      ExecutionEnded: ({ at, status }) =>
+        childEvent(event, sessionID, (seal) =>
+          finishedFrom(
+            seal,
+            sessionID,
+            EndEvidenceCases.Execution.make({ endedAt: at, status })
+          )
+        ),
+      Idle: ({ at }) =>
+        childEvent(event, sessionID, (seal) =>
+          finishedFrom(
+            seal,
+            sessionID,
+            EndEvidenceCases.Idle.make({ endedAt: at, status: "completed" })
+          )
+        ),
+      Ignored: () => Effect.void,
+      UserStopped: ({ at }) =>
+        childEvent(event, sessionID, (seal) => {
+          const settled = finishedFrom(
+            seal,
+            sessionID,
+            EndEvidenceCases.Execution.make({ endedAt: at, status: "failed" })
+          );
+
+          return seal.ownerSession === sessionID && !seal.halted
+            ? halted(settled ?? seal)
+            : settled;
+        }),
+    })
+  );
+
+  return apply(sessionEvidence(event));
+};
 
 /** The sessions a host event names: its own, and a new child's parent. */
 const decodeNamed = Schema.decodeUnknownOption(
