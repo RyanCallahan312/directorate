@@ -86,7 +86,10 @@ const identities = (
     event("write", 1, `review:${seal}`, {
       content: `${state}/${seal}/seal.json`,
       first,
-      pid,
+    }),
+    event("storage.write", 1, "ship:sesOne", {
+      key: "ship:sesOne",
+      value: { pid },
     }),
     event("admission-attempt", 2, "session:sesOne", { id: second }),
     event("reply", 3, "tool:details", {
@@ -324,4 +327,77 @@ test("filing replay compares literal IDs on both pre-dedupe attempts and demands
     })?.reason ?? "",
     /not fresh/u
   );
+});
+
+const wireTrace = (
+  root: string,
+  pid: number,
+  change = (text: string) => text
+): RawTrace => {
+  const file = (name: string) => `${root}/state/${name}`;
+  const lease = `{"acquiredAt":10, "host":"node", "pid":${pid}, "extra":{"pid":10}, "note":"\\"pid\\":10"}`;
+  const seal = `{\n  "host": ${JSON.stringify(`${root}/repo`)}, "repo": ${JSON.stringify(`${root}/repo`)}, "pid": ${pid}, "description": "/outside/other"\n}`;
+  const journal = `{"ledger":"{}", "seal":${JSON.stringify(seal)}}`;
+
+  return {
+    ...trace(
+      event("fs.read", 0, file("server.lease"), {
+        file: file("server.lease"),
+        text: change(lease),
+      }),
+      event("fs.write", 1, "review:seal", {
+        file: file("seal/commit.json"),
+        value: { text: change(journal) },
+      }),
+      event("barrier", 2, "world", {
+        files: [{ file: file("seal/seal.json"), text: change(seal) }],
+      })
+    ),
+    freshIds: [{ kind: "pid", origin: "process", value: pid }],
+    roots: { REPO: `${root}/repo`, STATE: `${root}/state` },
+  };
+};
+
+test("only observed lease and seal fields rename while journal escaping and file bytes remain significant", () => {
+  const base = wireTrace('/tmp/a"quoted', 10);
+  const candidate = '/tmp/b"quoted';
+  assert.equal(compareTraces(base, wireTrace(candidate, 11)), undefined);
+
+  const edits = [
+    (text: string) => text.replace('"acquiredAt":10', '"acquiredAt":11'),
+    (text: string) => text.replace('"extra":{"pid":10}', '"extra":{"pid":11}'),
+    (text: string) =>
+      text.replace(String.raw`\"pid\":10`, String.raw`\"pid\":11`),
+    (text: string) => text.replace('"pid":11,', '"pid":11.0,'),
+    (text: string) =>
+      text.replace('"host":"node", "pid":11', '"pid":11, "host":"node"'),
+    (text: string) => text.replace(', "seal":', ',"seal":'),
+    (text: string) =>
+      text.startsWith('{"ledger"')
+        ? text.replace("/outside/other", String.raw`\/outside/other`)
+        : text,
+    (text: string) =>
+      text.startsWith('{"ledger"')
+        ? text.replace("/outside/other", `${candidate}/repo`)
+        : text,
+  ];
+
+  for (const edit of edits) {
+    assert.ok(
+      compareTraces(base, wireTrace(candidate, 11, edit)),
+      edit.toString()
+    );
+  }
+});
+
+const replyWithPid = (pid: number): RawTrace => ({
+  ...trace(
+    event("reply", 1, "tool:details", { pid, text: `{"pid":${pid}}` }),
+    barrier
+  ),
+  freshIds: [{ kind: "pid", origin: "process", value: pid }],
+});
+
+test("a reply's unrelated PID and JSON-shaped prose are compared literally", () => {
+  assert.equal(compareTraces(replyWithPid(10), replyWithPid(11))?.step, 1);
 });
