@@ -417,8 +417,8 @@ test("D2: execution settles multiple delivered follow-ups but not queued, foreig
     "D2 all delivered follow-ups settle"
   );
   assert.deepEqual(
-    done.children.slice(2, 5),
-    [queued, other, future],
+    done.children.slice(2, 5).map(storedDispatch),
+    [queued, other, future].map(storedDispatch),
     "D2 execution leaves queued, foreign and later runs untouched"
   );
   assert.deepEqual(

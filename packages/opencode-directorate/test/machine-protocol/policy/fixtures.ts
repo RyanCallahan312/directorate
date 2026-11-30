@@ -33,7 +33,7 @@ export const region = (ownerRead = false) =>
   });
 
 const isSeal = Schema.is(Seal);
-const encodeSeal = Schema.encodeSync(SealJson);
+export const encodeSeal = Schema.encodeSync(SealJson);
 const decodeSeal = Schema.decodeSync(SealJson);
 
 export const validSeal = (seal: Seal) => {
