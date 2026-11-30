@@ -18,6 +18,10 @@ Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node 
 
 Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation. The local CI timing target is under 60 seconds on the 18-core M5 Pro with toolchains installed and a warm dependency cache. Measure the whole command, not an individual stage or a Turbo cache hit.
 
+During the semantic refactor, `bun run ci` also runs a fixed batch against `sem-base` in a separate oracle stage. At a wave gate, run `bun run ci:deep` from the repository root for 2,000 scripts with a fresh seed. Use `node tools/oracle.ts --deep --seed <N>` to repeat a corpus. The oracle needs Git history and the `sem-base` tag; it does not run in the mutation sandboxes or during the seven stress passes.
+
+The stored-contract and reload-overlap tests use the `v0.2.0` tag. Stored bytes pass between processes with separate frozen installs. Reload exercises both source revisions in one process with the same installed dependencies. These checks answer different questions; run both when changing stored records or process tables.
+
 One temporary Node bytecode cache is shared by the positive package tests for the entire CI invocation, including all seven stress passes. It never caches test results. The unchanged dispatch property splits its 600 cases between the test process and one satellite and reports one result. Developer test commands and mutation controls still run the property serially.
 
 Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
