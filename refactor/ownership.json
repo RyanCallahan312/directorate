@@ -315,14 +315,17 @@
       "edits": ["src/workflow/ship/logic.ts"],
       "guards": [
         {
-          "file": "test/ship-actor.test.ts",
-          "title": "a render whose write is held while the session is deleted never brings the deleted ship back"
+          "file": "test/ship-bounds.test.ts",
+          "title": "Ship deletion cannot remove a record while the render holds its write permit"
         }
       ],
       "owner": "W2-e"
     },
     "D11": {
-      "edits": ["src/workflow/ship/actor.ts"],
+      "edits": [
+        "src/workflow/ship/machine/machine.ts",
+        "src/workflow/ship/machine/progress.ts"
+      ],
       "guards": [
         {
           "file": "test/ship-actor.test.ts",
@@ -456,7 +459,7 @@
       "owner": "W2-b"
     },
     "F3a": {
-      "edits": ["src/workflow/ship/actor.ts"],
+      "edits": ["src/workflow/ship/machine/selectors.ts"],
       "guards": [
         {
           "file": "test/ship-handover.test.ts",
@@ -794,7 +797,7 @@
       "owner": "W2-b"
     },
     "P2a": {
-      "edits": ["src/workflow/ship/actor.ts"],
+      "edits": ["src/workflow/ship/machine/assessing.ts"],
       "guards": [
         {
           "file": "test/plugin-ship-reload.test.ts",
@@ -858,7 +861,7 @@
       "owner": "W1-a"
     },
     "P6": {
-      "edits": ["src/workflow/ship/actor.ts"],
+      "edits": ["src/workflow/ship/machine/context.ts"],
       "guards": [
         {
           "file": "test/ship-actor.test.ts",
@@ -1026,6 +1029,47 @@
         }
       ],
       "owner": "W1-b"
+    },
+    "SP1": {
+      "compile": {
+        "code": 2344,
+        "line": 12,
+        "negative": "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt",
+        "positive": "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt"
+      },
+      "edits": [],
+      "guards": [],
+      "owner": "W2-d"
+    },
+    "SP3a": {
+      "edits": ["src/workflow/ship/machine/progress.ts"],
+      "guards": [
+        {
+          "file": "test/ship-inbox.test.ts",
+          "title": "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "SP3b": {
+      "edits": ["src/workflow/ship/machine/progress.ts"],
+      "guards": [
+        {
+          "file": "test/ship-inbox.test.ts",
+          "title": "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "SP7": {
+      "edits": ["src/workflow/ship/machine/progress.ts"],
+      "guards": [
+        {
+          "file": "test/ship-inbox.test.ts",
+          "title": "Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route"
+        }
+      ],
+      "owner": "W2-d"
     },
     "V1": {
       "edits": ["src/platform/station.ts"],
@@ -1412,16 +1456,6 @@
         "usedBy": ["src/statecharts/06-review-custody.mmd"]
       },
       {
-        "sources": ["src/workflow/ship/actor.ts"],
-        "usedBy": [
-          "src/statecharts/01-ship-prompt.mmd",
-          "src/statecharts/11-ship-review-link.mmd",
-          "src/statecharts/12-ship-child-notices.mmd",
-          "src/statecharts/14-ship-progress.mmd",
-          "src/statecharts/31-ship-actor.mmd"
-        ]
-      },
-      {
         "sources": ["src/workflow/ship/evidence.ts"],
         "usedBy": [
           "src/statecharts/12-ship-child-notices.mmd",
@@ -1429,7 +1463,10 @@
         ]
       },
       {
-        "sources": ["src/workflow/ship/handoff.ts"],
+        "sources": [
+          "src/workflow/ship/handoff.ts",
+          "src/workflow/ship/machine/route.ts"
+        ],
         "usedBy": [
           "src/statecharts/01-ship-prompt.mmd",
           "src/statecharts/11-ship-review-link.mmd",
@@ -1447,9 +1484,60 @@
         ]
       },
       {
+        "sources": [
+          "src/workflow/ship/machine/assessing.ts",
+          "src/workflow/ship/machine/recovery-routing.ts",
+          "test/plugin-ship.test.ts",
+          "test/ship-handoff.test.ts"
+        ],
+        "usedBy": ["src/statecharts/01-ship-prompt.mmd"]
+      },
+      {
+        "sources": [
+          "src/workflow/ship/machine/job-routing.ts",
+          "test/ship-evidence.test.ts"
+        ],
+        "usedBy": ["src/statecharts/12-ship-child-notices.mmd"]
+      },
+      {
+        "sources": [
+          "src/workflow/ship/machine/machine.ts",
+          "src/workflow/ship/machine/selectors.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-yield.test.ts",
+          "test/xstate-effect-lifecycle.test.ts"
+        ],
+        "usedBy": ["src/statecharts/31-ship-actor.mmd"]
+      },
+      {
+        "sources": ["src/workflow/ship/machine/progress.ts"],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/14-ship-progress.mmd"
+        ]
+      },
+      {
+        "sources": [
+          "src/workflow/ship/machine/reconciling.ts",
+          "test/ship-bounds.test.ts"
+        ],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd"
+        ]
+      },
+      {
         "sources": ["src/workflow/ship/office.ts"],
         "usedBy": [
           "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/31-ship-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/protocol.ts", "test/ship-inbox.test.ts"],
+        "usedBy": [
+          "src/statecharts/12-ship-child-notices.mmd",
           "src/statecharts/31-ship-actor.mmd"
         ]
       },
@@ -1572,10 +1660,6 @@
         ]
       },
       {
-        "sources": ["test/plugin-ship.test.ts", "test/ship-handoff.test.ts"],
-        "usedBy": ["src/statecharts/01-ship-prompt.mmd"]
-      },
-      {
         "sources": ["test/records-journal.test.ts"],
         "usedBy": [
           "src/statecharts/03-pair-journal.mmd",
@@ -1674,32 +1758,6 @@
           "src/statecharts/01-ship-prompt.mmd",
           "src/statecharts/11-ship-review-link.mmd",
           "src/statecharts/14-ship-progress.mmd",
-          "src/statecharts/31-ship-actor.mmd"
-        ]
-      },
-      {
-        "sources": ["test/ship-bounds.test.ts"],
-        "usedBy": [
-          "src/statecharts/01-ship-prompt.mmd",
-          "src/statecharts/11-ship-review-link.mmd"
-        ]
-      },
-      {
-        "sources": ["test/ship-evidence.test.ts"],
-        "usedBy": ["src/statecharts/12-ship-child-notices.mmd"]
-      },
-      {
-        "sources": [
-          "test/ship-handover.test.ts",
-          "test/ship-yield.test.ts",
-          "test/xstate-effect-lifecycle.test.ts"
-        ],
-        "usedBy": ["src/statecharts/31-ship-actor.mmd"]
-      },
-      {
-        "sources": ["test/ship-inbox.test.ts"],
-        "usedBy": [
-          "src/statecharts/12-ship-child-notices.mmd",
           "src/statecharts/31-ship-actor.mmd"
         ]
       },
@@ -1833,12 +1891,26 @@
           "src/workflow/review/ship-link.ts",
           "src/workflow/review/tools.ts",
           "src/workflow/review/window.ts",
-          "src/workflow/ship/actor.ts",
           "src/workflow/ship/command.ts",
+          "src/workflow/ship/effect/drop.ts",
+          "src/workflow/ship/effect/load.ts",
           "src/workflow/ship/evidence.ts",
           "src/workflow/ship/handoff.ts",
           "src/workflow/ship/logic.ts",
+          "src/workflow/ship/machine/assessing.ts",
+          "src/workflow/ship/machine/command-routing.ts",
+          "src/workflow/ship/machine/context.ts",
+          "src/workflow/ship/machine/job-routing.ts",
+          "src/workflow/ship/machine/machine.ts",
+          "src/workflow/ship/machine/progress.ts",
+          "src/workflow/ship/machine/reconciling.ts",
+          "src/workflow/ship/machine/recovery-routing.ts",
+          "src/workflow/ship/machine/render-routing.ts",
+          "src/workflow/ship/machine/route.ts",
+          "src/workflow/ship/machine/selectors.ts",
+          "src/workflow/ship/machine/watch.ts",
           "src/workflow/ship/office.ts",
+          "src/workflow/ship/protocol.ts",
           "src/workflow/ship/ship.ts",
           "src/workflow/ship/state.ts",
           "src/workflow/ship/step.ts",
@@ -1916,12 +1988,24 @@
           "src/workflow/review/prefix.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
-          "src/workflow/ship/actor.ts",
           "src/workflow/ship/command.ts",
+          "src/workflow/ship/effect/drop.ts",
+          "src/workflow/ship/effect/load.ts",
           "src/workflow/ship/evidence.ts",
           "src/workflow/ship/handoff.ts",
           "src/workflow/ship/logic.ts",
-          "src/workflow/ship/state.ts",
+          "src/workflow/ship/machine/assessing.ts",
+          "src/workflow/ship/machine/command-routing.ts",
+          "src/workflow/ship/machine/context.ts",
+          "src/workflow/ship/machine/job-routing.ts",
+          "src/workflow/ship/machine/machine.ts",
+          "src/workflow/ship/machine/progress.ts",
+          "src/workflow/ship/machine/reconciling.ts",
+          "src/workflow/ship/machine/recovery-routing.ts",
+          "src/workflow/ship/machine/render-routing.ts",
+          "src/workflow/ship/machine/route.ts",
+          "src/workflow/ship/machine/watch.ts",
+          "src/workflow/ship/protocol.ts",
           "src/workflow/ship/step.ts",
           "src/workflow/ship/storage.ts"
         ],
@@ -1984,6 +2068,9 @@
           "Q4b",
           "Q4c",
           "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2000,12 +2087,7 @@
           "src/feature/ledger/decide.ts",
           "src/feature/ledger/entry.ts",
           "src/feature/report/directive.ts",
-          "src/platform/error.ts",
-          "src/platform/host-record.ts",
-          "src/platform/host.ts",
-          "src/platform/station.ts",
           "src/platform/stored.ts",
-          "src/platform/tool.ts",
           "src/seal/coverage.ts",
           "src/seal/record.ts",
           "src/seal/region.ts",
@@ -2083,6 +2165,10 @@
           "Q6b",
           "Q7",
           "Q8",
+          "SP1",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2174,6 +2260,9 @@
           "Q4b",
           "Q4c",
           "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2188,6 +2277,7 @@
           "src/feature/ledger/show.ts",
           "src/feature/ledger/tools.ts",
           "src/index.ts",
+          "src/workflow/ship/machine/selectors.ts",
           "src/workflow/ship/office.ts",
           "src/workflow/ship/ship.ts"
         ],
@@ -2249,6 +2339,9 @@
           "Q4b",
           "Q4c",
           "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2306,6 +2399,9 @@
           "Q4b",
           "Q4c",
           "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2319,11 +2415,7 @@
         "usedBy": ["D5"]
       },
       {
-        "sources": [
-          "src/platform/claims.ts",
-          "src/platform/host-id.ts",
-          "src/seal/seal-id.ts"
-        ],
+        "sources": ["src/platform/claims.ts"],
         "usedBy": [
           "A1",
           "A2",
@@ -2402,6 +2494,9 @@
           "Q7",
           "Q8",
           "Q9",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "V2",
           "V3",
@@ -2487,7 +2582,193 @@
           "Q5",
           "Q6b",
           "Q8",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5",
+          "Z1"
+        ]
+      },
+      {
+        "sources": [
+          "src/platform/error.ts",
+          "src/platform/host-record.ts",
+          "src/platform/host.ts",
+          "src/platform/station.ts",
+          "src/platform/tool.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A6",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "N7b",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q5",
+          "Q6b",
+          "Q7",
+          "Q8",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5",
+          "Z1"
+        ]
+      },
+      {
+        "sources": ["src/platform/host-id.ts", "src/seal/seal-id.ts"],
+        "usedBy": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D1",
+          "D10",
+          "D11",
+          "D2",
+          "D2b",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H1",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I2",
+          "I3",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "N7b",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P5",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q5",
+          "Q6",
+          "Q6b",
+          "Q7",
+          "Q8",
+          "Q9",
+          "SP1",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "V2",
+          "V3",
           "W1",
           "W2",
           "W3",
@@ -2573,6 +2854,9 @@
           "Q6b",
           "Q7",
           "Q8",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "V3",
           "W1",
@@ -2581,6 +2865,79 @@
           "W4",
           "W5",
           "Z1"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/state.ts"],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "SP1",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
         ]
       },
       {
@@ -2605,6 +2962,14 @@
           "test/property.ts"
         ],
         "usedBy": ["P2a", "P3b", "P4"]
+      },
+      {
+        "sources": [
+          "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt",
+          "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt",
+          "test/ship-transitions.test.ts"
+        ],
+        "usedBy": ["SP1"]
       },
       {
         "sources": ["test/dispatch-property-support.ts"],
@@ -2655,6 +3020,9 @@
           "Q4b",
           "Q4c",
           "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "W1",
           "W2",
@@ -2671,6 +3039,7 @@
           "A7b",
           "A8",
           "B1",
+          "D10",
           "D7",
           "D8",
           "D9",
@@ -2769,6 +3138,10 @@
           "Q7",
           "Q8",
           "Q9",
+          "SP1",
+          "SP3a",
+          "SP3b",
+          "SP7",
           "V1",
           "V2",
           "V3",
@@ -2809,6 +3182,7 @@
           "A5",
           "A7",
           "A7b",
+          "D10",
           "D2",
           "D2b",
           "D3",
@@ -3142,8 +3516,21 @@
           "src/workflow/review/prefix.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
-          "src/workflow/ship/actor.ts",
+          "src/workflow/ship/effect/drop.ts",
+          "src/workflow/ship/effect/load.ts",
           "src/workflow/ship/logic.ts",
+          "src/workflow/ship/machine/assessing.ts",
+          "src/workflow/ship/machine/command-routing.ts",
+          "src/workflow/ship/machine/context.ts",
+          "src/workflow/ship/machine/job-routing.ts",
+          "src/workflow/ship/machine/machine.ts",
+          "src/workflow/ship/machine/progress.ts",
+          "src/workflow/ship/machine/reconciling.ts",
+          "src/workflow/ship/machine/recovery-routing.ts",
+          "src/workflow/ship/machine/render-routing.ts",
+          "src/workflow/ship/machine/route.ts",
+          "src/workflow/ship/machine/watch.ts",
+          "src/workflow/ship/protocol.ts",
           "src/workflow/ship/storage.ts"
         ],
         "usedBy": [
@@ -3485,6 +3872,7 @@
           "src/feature/ledger/ledger.ts",
           "src/feature/ledger/tools.ts",
           "src/index.ts",
+          "src/workflow/ship/machine/selectors.ts",
           "src/workflow/ship/office.ts",
           "src/workflow/ship/ship.ts"
         ],
@@ -6190,6 +6578,7 @@
           "test/ship-handover.test.ts",
           "test/ship-inbox.test.ts",
           "test/ship-landed.test.ts",
+          "test/ship-transitions.test.ts",
           "test/ship-yield.test.ts",
           "test/smoke-bun.test.ts",
           "test/station-tap-schedules.property.test.ts",
@@ -6603,12 +6992,26 @@
     "src/workflow/review/ship-link.ts": "W2-c",
     "src/workflow/review/tools.ts": "W2-b",
     "src/workflow/review/window.ts": "W2-a",
-    "src/workflow/ship/actor.ts": "W2-d",
     "src/workflow/ship/command.ts": "W2-e",
+    "src/workflow/ship/effect/drop.ts": "W2-e",
+    "src/workflow/ship/effect/load.ts": "W2-e",
     "src/workflow/ship/evidence.ts": "W2-e",
     "src/workflow/ship/handoff.ts": "W2-d",
     "src/workflow/ship/logic.ts": "W2-e",
+    "src/workflow/ship/machine/assessing.ts": "W2-d",
+    "src/workflow/ship/machine/command-routing.ts": "W2-d",
+    "src/workflow/ship/machine/context.ts": "W2-d",
+    "src/workflow/ship/machine/job-routing.ts": "W2-d",
+    "src/workflow/ship/machine/machine.ts": "W2-d",
+    "src/workflow/ship/machine/progress.ts": "W2-d",
+    "src/workflow/ship/machine/reconciling.ts": "W2-d",
+    "src/workflow/ship/machine/recovery-routing.ts": "W2-d",
+    "src/workflow/ship/machine/render-routing.ts": "W2-d",
+    "src/workflow/ship/machine/route.ts": "W2-d",
+    "src/workflow/ship/machine/selectors.ts": "W2-d",
+    "src/workflow/ship/machine/watch.ts": "W2-d",
     "src/workflow/ship/office.ts": "W2-e",
+    "src/workflow/ship/protocol.ts": "W2-d",
     "src/workflow/ship/ship.ts": "orchestrator",
     "src/workflow/ship/state.ts": "W2-d",
     "src/workflow/ship/step.ts": "W2-d",
@@ -6688,6 +7091,8 @@
     "test/controls/catalog/ship-office.ts": "W2-e",
     "test/controls/catalog/station.ts": "W1-b",
     "test/controls/control.ts": "orchestrator",
+    "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt": "W2-d",
+    "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt": "W2-d",
     "test/controls/harness.test.ts": "orchestrator",
     "test/controls/reporter.ts": "orchestrator",
     "test/controls/run.ts": "orchestrator",

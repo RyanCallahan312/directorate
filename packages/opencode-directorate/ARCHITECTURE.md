@@ -124,7 +124,23 @@ src/
         ├── state.ts*
         ├── step.ts*
         ├── handoff.ts*
-        ├── actor.ts
+        ├── protocol.ts
+        ├── effect/
+        │   ├── load.ts
+        │   └── drop.ts
+        ├── machine/
+        │   ├── machine.ts
+        │   ├── context.ts
+        │   ├── progress.ts
+        │   ├── watch.ts
+        │   ├── assessing.ts
+        │   ├── reconciling.ts
+        │   ├── route.ts
+        │   ├── job-routing.ts
+        │   ├── command-routing.ts
+        │   ├── recovery-routing.ts
+        │   ├── render-routing.ts
+        │   └── selectors.ts
         ├── logic.ts
         ├── office.ts
         ├── evidence.ts
