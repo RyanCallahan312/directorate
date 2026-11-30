@@ -1,0 +1,20 @@
+[
+  {
+    "id": "A1-7c99fe534b0157ac",
+    "destination": "protocol",
+    "reason": "The entry still names the registrations and live Review provider. The workflow section explains their different callers, the review lifecycle, and why Ship asks Review to stamp its link.",
+    "proof": {
+      "digest": "17417f41d98b65f88144b1dd005eee7a8f00a9f5d6584691ebca8ab854a40826",
+      "name": "Which workflow owns the next turn?"
+    }
+  },
+  {
+    "id": "A1-9bdedf4c1a15fe7a",
+    "destination": "protocol",
+    "reason": "The single registration remains the slice entry. The workflow section distinguishes finishing a review from finishing the session's review, fix and re-check sequence; it states when Ship can stop cleanly or pause.",
+    "proof": {
+      "digest": "17417f41d98b65f88144b1dd005eee7a8f00a9f5d6584691ebca8ab854a40826",
+      "name": "Which workflow owns the next turn?"
+    }
+  }
+]
