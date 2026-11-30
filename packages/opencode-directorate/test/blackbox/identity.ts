@@ -10,8 +10,123 @@ type Token = readonly [kind: FreshId["kind"] | "root", origin: string];
 interface Identity {
   readonly origins: ReadonlySet<string>;
   readonly text: (value: string) => string;
-  readonly value: (value: TraceValue, field?: string) => TraceValue;
+  readonly value: (value: TraceValue, kind: string) => TraceValue;
 }
+
+interface Span {
+  readonly start: number;
+  readonly end: number;
+  readonly token: Token;
+}
+
+// Scan selected top-level fields without reserializing their containing wire record.
+const jsonTokens = /"(?:\\.|[^"\\])*"|[{}[\]:,]|[^\s{}[\]:,"]+/gu;
+
+const fields = (raw: string, names: ReadonlySet<string>) => {
+  const tokens = [...raw.matchAll(jsonTokens)];
+  const found = [];
+  let depth = 0;
+
+  for (const [index, match] of tokens.entries()) {
+    const [word] = match;
+
+    if (word === "{" || word === "[") {
+      depth += 1;
+    } else if (word === "}" || word === "]") {
+      depth -= 1;
+    } else if (
+      depth === 1 &&
+      names.has(word) &&
+      tokens[index + 1]?.[0] === ":"
+    ) {
+      const value = tokens[index + 2];
+
+      if (value) {
+        found.push({ field: word, start: value.index, word: value[0] });
+      }
+    }
+  }
+
+  return found;
+};
+
+const leaseFields = new Set(['"pid"']);
+const sealFields = new Set(['"host"', '"pid"', '"repo"']);
+const journalFields = new Set(['"seal"']);
+const bindingFields = new Set(['"location"']);
+
+// Binding.save writes a scoped `.intent-` file before renaming over the session record.
+const bindingPath =
+  /^\.bindings\/(?:ses[\w-]+\.json|\.intent-[\da-z]{6,}\/000000000000)$/u;
+
+// host-record.ts: locationKey is JSON.stringify([directory, workspaceID ?? ""]).
+const locationTuple = /^\["(?:\\.|[^"\\])*","(?:\\.|[^"\\])*"\]$/u;
+
+const stringContent = (word: string): string | undefined => {
+  if (!word.startsWith('"')) {
+    return undefined;
+  }
+
+  try {
+    const decoded: TraceValue = JSON.parse(word);
+
+    // Only the serializer's actual escaping is eligible. Changed escaping remains observable.
+    return isString(decoded) && JSON.stringify(decoded) === word
+      ? decoded
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const embeddedSpans = (
+  raw: string,
+  names: ReadonlySet<string>,
+  spansOf: (nested: string) => readonly Span[]
+) =>
+  fields(raw, names).flatMap(({ start, word }) => {
+    const nested = stringContent(word);
+
+    if (nested === undefined) {
+      return [];
+    }
+
+    const escapedOffset = (offset: number) =>
+      start + JSON.stringify(nested.slice(0, offset)).length - 1;
+
+    return spansOf(nested).map((span) => ({
+      end: escapedOffset(span.end),
+      start: escapedOffset(span.start),
+      token: span.token,
+    }));
+  });
+
+const fileOf = (
+  raw: TraceValue,
+  kind: string,
+  location: string,
+  file?: string
+) => {
+  if (
+    (["fs.read", "fs.write", "host.seed"].includes(kind) && location === "") ||
+    (kind === "barrier" && location === "/files/*")
+  ) {
+    return isObject(raw) && "file" in raw && isString(raw.file)
+      ? raw.file
+      : undefined;
+  }
+
+  return file;
+};
+
+const shipPid = (kind: string, location: string, key?: string) =>
+  (kind.startsWith("storage.") &&
+    key?.startsWith("ship:") &&
+    ["/value/pid", "/previous/pid", "/entries/*/value/pid"].includes(
+      location
+    )) ||
+  (kind === "barrier" && /^\/storage\/ship:[^/]+\/pid$/u.test(location)) ||
+  (kind === "inbox.attempt" && location === "/visibleShip/pid");
 
 const alternatives = (values: Iterable<string>) =>
   [...values]
@@ -75,40 +190,68 @@ export const identity = (
     }
   }
 
-  const patterns = [];
+  const matcher = (includeRoots: boolean) => {
+    const patterns = [];
 
-  if (roots.size > 0) {
-    patterns.push(
-      String.raw`(?<![\w/.-])(?:${alternatives(roots.keys())})(?=/|$|[\s"'(),:;<>\x60\]}])`
-    );
-  }
+    if (includeRoots && roots.size > 0) {
+      patterns.push(
+        String.raw`(?<![\w/.-])(?:${alternatives(roots.keys())})(?=/|$|[\s"'(),:;<>\x60\]}])`
+      );
+    }
 
-  if (texts.size > 0) {
-    patterns.push(
-      String.raw`(?<![\w-])(?:${alternatives(texts.keys())})(?![\w-])`
-    );
-  }
+    if (texts.size > 0) {
+      patterns.push(
+        String.raw`(?<![\w-])(?:${alternatives(texts.keys())})(?![\w-])`
+      );
+    }
 
-  const matcher = new RegExp(patterns.join("|"), "gu");
+    return patterns.length > 0
+      ? new RegExp(patterns.join("|"), "gu")
+      : undefined;
+  };
 
-  const text = (raw: string) => {
+  const plain = matcher(true);
+  const wire = matcher(false);
+  const patterns = { literal: undefined, plain, record: wire };
+
+  const text = (
+    raw: string,
+    special: readonly Span[] = [],
+    mode: "plain" | "record" | "literal" = "plain"
+  ) => {
     const parts: (string | Token)[] = [];
+    const spans = [...special];
+
+    const pattern = patterns[mode];
+
     let offset = 0;
 
-    if (patterns.length > 0) {
-      for (const match of raw.matchAll(matcher)) {
+    if (pattern) {
+      for (const match of raw.matchAll(pattern)) {
         const [key] = match;
         const token = roots.get(key) ?? texts.get(key);
 
         if (token) {
           const prefix =
             token[0] === "seal"
-              ? (sealParts.exec(key)?.groups?.prefix ?? "")
-              : "";
+              ? (sealParts.exec(key)?.groups?.prefix?.length ?? 0)
+              : 0;
 
-          parts.push(raw.slice(offset, match.index) + prefix, token);
-          offset = match.index + key.length;
+          spans.push({
+            end: match.index + key.length,
+            start: match.index + prefix,
+            token,
+          });
         }
+      }
+    }
+
+    for (const { start, end, token } of spans.toSorted(
+      (a, b) => a.start - b.start || b.end - a.end
+    )) {
+      if (start >= offset) {
+        parts.push(raw.slice(offset, start), token);
+        offset = end;
       }
     }
 
@@ -118,12 +261,138 @@ export const identity = (
     return JSON.stringify(parts);
   };
 
-  const value = (raw: TraceValue, field?: string): TraceValue => {
-    if (isString(raw)) {
-      return text(raw);
+  const encodedRoots = [...roots.entries()]
+    .toSorted(([a], [b]) => b.length - a.length)
+    .map(
+      ([root, token]) => [JSON.stringify(root).slice(1, -1), token] as const
+    );
+
+  const recordSpans = (raw: string, names: ReadonlySet<string>) =>
+    fields(raw, names).flatMap(({ field, start, word }): Span[] => {
+      if (field === '"pid"') {
+        const pid = Number(word);
+        const token = pids.get(pid);
+
+        return token && String(pid) === word
+          ? [{ end: start + word.length, start, token }]
+          : [];
+      }
+
+      const root = encodedRoots.find(
+        ([path]) => word === `"${path}"` || word.startsWith(`"${path}/`)
+      );
+
+      return root
+        ? [
+            {
+              end: start + 1 + root[0].length,
+              start: start + 1,
+              token: root[1],
+            },
+          ]
+        : [];
+    });
+
+  const bindingSpans = (location: string): readonly Span[] => {
+    const repo = encodedRoots.find(([, token]) => token[1] === "REPO");
+
+    if (!repo || !locationTuple.test(location)) {
+      return [];
     }
 
-    if (field === "pid" && isNumber(raw)) {
+    const [path, token] = repo;
+    const first = `["${path}`;
+
+    return location.startsWith(`${first}"`) || location.startsWith(`${first}/`)
+      ? [{ end: first.length, start: 2, token }]
+      : [];
+  };
+
+  const fileText = (raw: string, file: string) => {
+    const state = trace.roots.STATE;
+
+    if (
+      state &&
+      file.startsWith(`${state}/`) &&
+      bindingPath.test(file.slice(state.length + 1))
+    ) {
+      return text(
+        raw,
+        embeddedSpans(raw, bindingFields, bindingSpans),
+        "literal"
+      );
+    }
+
+    if (
+      [trace.roots.STATE, trace.roots.HOME].some(
+        (root) => root && file.startsWith(`${root}/`)
+      )
+    ) {
+      if (file.endsWith("/server.lease")) {
+        return text(raw, recordSpans(raw, leaseFields), "record");
+      }
+
+      if (file.endsWith("/seal.json")) {
+        return text(raw, recordSpans(raw, sealFields), "record");
+      }
+
+      if (file.endsWith("/commit.json")) {
+        return text(
+          raw,
+          embeddedSpans(raw, journalFields, (nested) =>
+            recordSpans(nested, sealFields)
+          ),
+          "record"
+        );
+      }
+    }
+
+    return text(raw);
+  };
+
+  const archiveEntry = (raw: TraceValue, file: string) => {
+    const state = trace.roots.STATE;
+
+    if (
+      !state ||
+      !file.startsWith(`${state}/exports/`) ||
+      !file.endsWith(".zip") ||
+      !isObject(raw) ||
+      !("path" in raw) ||
+      raw.path !== "seal/seal.json" ||
+      !("type" in raw) ||
+      raw.type !== "File" ||
+      !("text" in raw) ||
+      !isString(raw.text)
+    ) {
+      return raw;
+    }
+
+    return {
+      ...raw,
+      text: text(raw.text, recordSpans(raw.text, sealFields), "literal"),
+    };
+  };
+
+  const value = (
+    raw: TraceValue,
+    kind: string,
+    location = "",
+    file?: string,
+    storageKey?: string
+  ): TraceValue => {
+    if (file && ["/value/archive/*", "/files/*/archive/*"].includes(location)) {
+      return archiveEntry(raw, file);
+    }
+
+    if (isString(raw)) {
+      return file &&
+        ["/text", "/value/text", "/files/*/text"].includes(location)
+        ? fileText(raw, file)
+        : text(raw);
+    }
+
+    if (isNumber(raw) && shipPid(kind, location, storageKey)) {
       const token = pids.get(raw);
 
       if (token) {
@@ -132,12 +401,20 @@ export const identity = (
     }
 
     if (Array.isArray(raw)) {
-      return raw.map((item: TraceValue) => value(item));
+      return raw.map((item: TraceValue) =>
+        value(item, kind, `${location}/*`, file, storageKey)
+      );
     }
 
     if (isObject(raw)) {
+      const currentFile = fileOf(raw, kind, location, file);
+      const key = "key" in raw && isString(raw.key) ? raw.key : storageKey;
+
       return Object.fromEntries(
-        Object.entries(raw).map(([key, item]) => [text(key), value(item, key)])
+        Object.entries(raw).map(([field, item]) => [
+          text(field),
+          value(item, kind, `${location}/${field}`, currentFile, key),
+        ])
       );
     }
 
