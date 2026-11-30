@@ -18,6 +18,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { badArgument } from "effect/PlatformError";
@@ -681,6 +682,11 @@ test("version distinguishes a missing file, unreported mtime and other stat fail
       );
 
       assert.equal(yield* blocked.version(ID).pipe(Effect.flip), denied);
+      assert.deepEqual(
+        yield* blocked.commit(ID, { out: undefined }).pipe(Effect.result),
+        Result.fail(denied),
+        "even a no-write commit must sample the store version"
+      );
     })
   );
 });

@@ -76,7 +76,9 @@ const make = Effect.gen(function* make() {
       yield* writes.save(revision.seal);
     }
 
-    return yield* reads.version(id);
+    const versionAfterRevision = yield* reads.version(id);
+
+    return versionAfterRevision;
   }, Effect.uninterruptible);
 
   const records = {

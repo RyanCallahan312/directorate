@@ -202,7 +202,7 @@
     "destination": "regression",
     "reason": "The actual archive writer rejects a nonregular artifact with its name and produces the typed ExportFailed diagnostic when the archive stalls through its deadline. Following links and returning a raw timeout error both fail independently.",
     "proof": {
-      "digest": "a89c4b67d87971b36215b07b8307742264980cdcc62ed49bf4912168b36b1fd4",
+      "digest": "d20bc69845b0e254dba90e41acc09e64571fe92f1cd5258a25662a40beab57b2",
       "name": "archive refuses nonregular entries and reports its deadline as an export failure"
     }
   },
@@ -1030,16 +1030,16 @@
     "destination": "property",
     "reason": "A missing path has a null stamp; the witness distinguishes this from an existing stamp with a null mtime.",
     "proof": {
-      "digest": "1000291d4a779efdae50c7b8c690df198cf862b1ef767f1461dceffe69eed6f6",
+      "digest": "30f68256235fe99bb6ec1e554466518e72b5641a086f0711f9455055d156b6bc",
       "name": "version distinguishes a missing file, unreported mtime and other stat failures"
     }
   },
   {
     "id": "A1-e032d46a24326669",
     "destination": "property",
-    "reason": "The dedicated stat probe confirms non-missing filesystem errors propagate instead of looking like absent files or unchanged records.",
+    "reason": "The dedicated stat probe confirms non-missing errors propagate from both direct sampling and a no-write commit. Skipping sampling for a no-write revision fails on sem-base.",
     "proof": {
-      "digest": "1000291d4a779efdae50c7b8c690df198cf862b1ef767f1461dceffe69eed6f6",
+      "digest": "30f68256235fe99bb6ec1e554466518e72b5641a086f0711f9455055d156b6bc",
       "name": "version distinguishes a missing file, unreported mtime and other stat failures"
     }
   },

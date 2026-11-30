@@ -26,7 +26,7 @@ import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/platform.ts";
-import { ExportFailed, writeArchive } from "../src/records/archive.ts";
+import { ExportFailed, zipRegularFileTree } from "../src/records/archive.ts";
 import { exportReview } from "../src/records/export.ts";
 import {
   ActiveSeal,
@@ -136,9 +136,9 @@ test("archive refuses nonregular entries and reports its deadline as an export f
   try {
     await runPromise(
       Effect.gen(function* archiveFailures() {
-        const invalid = yield* writeArchive(dir, destination, ["linked"]).pipe(
-          Effect.flip
-        );
+        const invalid = yield* zipRegularFileTree(dir, destination, [
+          "linked",
+        ]).pipe(Effect.flip);
 
         assert.ok(Schema.is(ExportFailed)(invalid));
         assert.equal(invalid.message, "Not a regular export artifact: linked");
@@ -146,7 +146,9 @@ test("archive refuses nonregular entries and reports its deadline as an export f
         const files = yield* FileSystem.FileSystem;
         const drained = yield* Deferred.make<true>();
 
-        const pending = yield* writeArchive(dir, destination, ["regular"]).pipe(
+        const pending = yield* zipRegularFileTree(dir, destination, [
+          "regular",
+        ]).pipe(
           Effect.provideService(
             FileSystem.FileSystem,
             FileSystem.FileSystem.of({

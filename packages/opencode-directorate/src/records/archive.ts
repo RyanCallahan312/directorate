@@ -23,8 +23,8 @@ type ArchiveEntry = Zip.ContentEntry | Zip.Entry<PlatformError>;
 
 const zipDeadline = Duration.minutes(2);
 
-export const writeArchive = Effect.fn("Directorate.writeArchive")(
-  function* writeArchive(
+export const zipRegularFileTree = Effect.fn("Directorate.writeArchive")(
+  function* zipRegularFileTree(
     root: string,
     destination: string,
     entries: readonly string[]
@@ -106,7 +106,11 @@ export const publishFinishedArchive = Effect.fnUntraced(
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
     const zip = paths.join(staging, "archive.zip");
-    yield* writeArchive(staging, zip, ["manifest.json", "seal", "sessions"]);
+    yield* zipRegularFileTree(staging, zip, [
+      "manifest.json",
+      "seal",
+      "sessions",
+    ]);
 
     const archive = paths.join(
       output,
