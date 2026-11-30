@@ -719,6 +719,35 @@ const holderOf = (key: SealId) =>
 /** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
+test("the latest stand-down intent wins without restarting the writer's drain", () =>
+  scenario((world) =>
+    Effect.gen(function* latestIntent() {
+      const a = yield* Effect.acquireRelease(
+        activate(world),
+        (activation) => activation.close
+      );
+
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      const gate = yield* world.holdFlush;
+      const first = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* gate.entered;
+      yield* a.mailroom.resume;
+      const latest = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* flush;
+      yield* gate.release;
+      yield* Fiber.join(first);
+      yield* Fiber.join(latest);
+
+      assert.equal(yield* a.mailroom.taking, false, "latest intent suspends");
+      assert.deepEqual(world.flushed, [key], "one writer drain");
+      assert.equal(yield* holderOf(key), undefined, "the drained claim went");
+      yield* a.mailroom.resume;
+      assert.equal(yield* a.add(key, 2), 3);
+    })
+  ));
+
 test("an asker interrupted while the holder commits leaves the key with the holder until its actor has stopped; the next asker then hydrates the only successor", () =>
   scenario((world) =>
     Effect.gen(function* interruptedHandover() {

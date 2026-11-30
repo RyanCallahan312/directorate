@@ -63,6 +63,17 @@ import {
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
 import { ActivationIdSchema } from "./activation-id.ts";
+import { ActivationDesk, activationDesk } from "./activation/desk.ts";
+import { activationMachine } from "./activation/machine/machine.ts";
+import {
+  isActivationActive,
+  isActivationDrained,
+  isActivationOpen,
+  isActivationOpenOrFenced,
+  isActivationQuiet,
+  isStandDownComplete,
+} from "./activation/machine/selectors.ts";
+import type { ActivationSnapshot } from "./activation/machine/selectors.ts";
 import {
   Claims,
   ClaimFamilySchema,
@@ -941,83 +952,6 @@ const accepting = (snapshot: PumpSnapshot) =>
     snapshot.matches("hydrating") ||
     snapshot.matches("live"));
 
-// ---------- the activation machine ----------
-
-/** What the activation's effects reach: every Office's drain. */
-const activationDesk = (drain: Effect.Effect<void>) => ({ drain });
-
-class ActivationDesk extends Context.Service<
-  ActivationDesk,
-  ReturnType<typeof activationDesk>
->()("directorate/ActivationDesk") {}
-
-/** Every Pump of the activation stops (its command in flight finishing first) and releases its claim. */
-const drainLogic = createEffectLogic({
-  effect: ActivationDesk.use((desk) => desk.drain),
-});
-
-/**
- * Whether this activation takes commands. `open` does. Standing down (the server lost its lease), every Pump stops,
- * then it is `suspended` until resumed; a resume asked while it still stands down applies once it has. Fenced (closing),
- * every Pump stops, and it ends `drained`.
- */
-export const activationMachine = setupEffect({
-  actors: { drain: drainLogic },
-  schemas: {
-    context: Schema.Struct({ resume: Schema.Boolean }),
-    events: {
-      FENCE: Schema.Struct({}),
-      RESUME: Schema.Struct({}),
-      SUSPEND: Schema.Struct({}),
-    },
-  },
-}).createMachine({
-  context: { resume: false },
-  id: "activation",
-  initial: "open",
-  states: {
-    drained: { type: "final" },
-    fenced: {
-      invoke: { onDone: { target: "drained" }, src: "drain" },
-      on: { FENCE: {}, RESUME: {}, SUSPEND: {} },
-      tags: ["busy"],
-    },
-    open: {
-      on: {
-        FENCE: { target: "fenced" },
-        RESUME: {},
-        SUSPEND: { target: "standingDown" },
-      },
-    },
-    standingDown: {
-      invoke: {
-        onDone: ({ context }) => ({
-          context: { ...context, resume: false },
-          target: context.resume ? "open" : "suspended",
-        }),
-        src: "drain",
-      },
-      on: {
-        FENCE: { target: "fenced" },
-        RESUME: ({ context }) => ({ context: { ...context, resume: true } }),
-        SUSPEND: ({ context }) => ({ context: { ...context, resume: false } }),
-      },
-      tags: ["busy"],
-    },
-    suspended: {
-      on: {
-        FENCE: { target: "fenced" },
-        RESUME: { target: "open" },
-        SUSPEND: {},
-      },
-    },
-  },
-});
-
-type ActivationSnapshot = ReturnType<
-  EffectActor<typeof activationMachine>["getSnapshot"]
->;
-
 const make = Effect.gen(function* make() {
   const claims = yield* Claims;
   const context = yield* Effect.context<never>();
@@ -1062,7 +996,7 @@ const make = Effect.gen(function* make() {
   /** Sends `event` to the activation machine unless it has ended. */
   const tellActivation = (event: Parameters<typeof activation.send>[0]) =>
     Effect.suspend(() =>
-      isActive(activation.getSnapshot())
+      isActivationActive(activation.getSnapshot())
         ? sendAndAwait(activation, event).pipe(Effect.ignore)
         : Effect.void
     );
@@ -1075,13 +1009,13 @@ const make = Effect.gen(function* make() {
     .isFenced(epoch)
     .pipe(
       Effect.map(
-        (fenced) => fenced || !activation.getSnapshot().matches("open")
+        (fenced) => fenced || !isActivationOpen(activation.getSnapshot())
       )
     );
 
   const settledUnsafe = () =>
     inflight === 0 &&
-    !activation.getSnapshot().hasTag("busy") &&
+    isActivationQuiet(activation.getSnapshot()) &&
     quiet.every((probe) => probe());
 
   inspection().settled.set(epoch, settledUnsafe);
@@ -1974,7 +1908,7 @@ const make = Effect.gen(function* make() {
     );
 
   /** Resolves once every Pump of a fenced activation has stopped. */
-  const drained = until((snapshot) => snapshot.matches("drained"));
+  const drained = until(isActivationDrained);
 
   // Closing: the sources of new work stop, no new commands from now on, and each Pump's command in flight finishes, then
   // its actor stops and releases its claim. The closer waits at most 30 seconds; a writer still committing then finishes
@@ -2051,17 +1985,12 @@ const make = Effect.gen(function* make() {
      * Resolves once the activation takes commands: at once while it is open, and once a stand-down still draining has
      * finished and a resume opened it. True if it is open then; false if it was fenced or stopped instead.
      */
-    opened: until(
-      (snapshot) =>
-        snapshot.matches("open") ||
-        snapshot.matches("fenced") ||
-        snapshot.matches("drained")
-    ).pipe(
+    opened: until(isActivationOpenOrFenced).pipe(
       Effect.andThen(
         Effect.sync(
           () =>
-            isActive(activation.getSnapshot()) &&
-            activation.getSnapshot().matches("open")
+            isActivationActive(activation.getSnapshot()) &&
+            isActivationOpen(activation.getSnapshot())
         )
       )
     ),
@@ -2075,12 +2004,7 @@ const make = Effect.gen(function* make() {
      * once all have. `resume` lifts it.
      */
     suspend: tellActivation({ type: "SUSPEND" }).pipe(
-      Effect.andThen(
-        until(
-          (snapshot) =>
-            !snapshot.matches("standingDown") && !snapshot.matches("fenced")
-        )
-      )
+      Effect.andThen(until(isStandDownComplete))
     ),
     /** Whether the activation takes commands now: open, neither standing down, suspended, nor fenced. */
     taking: refusing.pipe(Effect.map((refused) => !refused)),

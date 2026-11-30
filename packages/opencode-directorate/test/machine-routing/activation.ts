@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
 
-import { activationMachine } from "../../src/platform/mailroom.ts";
+import { activationMachine } from "../../src/platform/activation/machine/machine.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
