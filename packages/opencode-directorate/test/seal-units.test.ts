@@ -102,6 +102,27 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
     [summary.assessed, summary.read, summary.unread.length],
     [1, 1, 0]
   );
+
+  const ownerPage = [Shown.make({ complete: true, id: "a", next: 0 })];
+
+  const owned = markShown(
+    markShown(scouted, ownerPage, owner),
+    ownerPage,
+    owner
+  );
+
+  assert.deepEqual(
+    owned.regions.map((r) => [r.isRead, r.readBy]),
+    [
+      [true, [scoutSession, "owner"]],
+      [false, []],
+      [false, []],
+    ]
+  );
+  assert.equal(
+    dispose(owned, ["a"], "skipped", "not assessed").seal.regions[0]?.isRead,
+    false
+  );
 });
 
 test("the 600-line chunk counts both geometries in seal order and reports only explicit omissions", () => {
