@@ -51,25 +51,31 @@ export const driver = (
 ) => {
   const world = worldFor(roots, trace, runtime.now);
   const operations = callbacks(runtime, trace, signal);
+  const sent = new Map<string, HostEvent>();
+  const idleSent = new Set<string>();
   let current: Awaited<ReturnType<typeof worldActivation>> | undefined;
   let scope: Scope.Closeable | undefined;
   const worldActivation = () => runtime.run(world.activate, { signal });
   const live = () => required(current, "open activation");
 
   const emit = async (
+    key: string,
     event: HostEvent,
-    notification: "emit" | "miss" | "repeat" = "emit"
+    notification: "emit" | "miss"
   ) => {
     if (notification === "miss") {
       return;
     }
 
-    const stamped = { created: runtime.now(), ...event };
+    const stamped = { created: runtime.now(), ...event, id: world.eventId() };
+    sent.set(key, stamped);
     await runtime.run(live().emit(stamped, true), { signal });
+  };
 
-    if (notification === "repeat") {
-      await runtime.run(live().emit(stamped, true), { signal });
-    }
+  const repeat = (key: string) => {
+    const event = required(sent.get(key), `previously emitted event ${key}`);
+
+    return runtime.run(live().emit(event, true), { signal });
   };
 
   const open = async () => {
@@ -118,10 +124,16 @@ export const driver = (
     title?: string
   ) => {
     const id = Session.ID.make(sessionID);
+    const key = `session:${id}:${operation}`;
+
+    if (notification === "repeat") {
+      return repeat(key);
+    }
 
     if (operation === "delete") {
       required(world.sessions.get(id), `session ${id}`).deleted = true;
       await emit(
+        key,
         { data: { sessionID: id }, type: "session.deleted" },
         notification
       );
@@ -132,6 +144,7 @@ export const driver = (
         parentID ? { agent: role, parentID } : { agent: role }
       );
       await emit(
+        key,
         {
           data: { agent: role, parentID, sessionID: id, title },
           type: "session.created",
@@ -146,6 +159,12 @@ export const driver = (
     outcome: "started" | Outcome,
     notification: "emit" | "miss" | "repeat"
   ) => {
+    const key = `execution:${sessionID}:${outcome}`;
+
+    if (notification === "repeat") {
+      return repeat(key);
+    }
+
     const record = required(
       world.sessions.get(sessionID),
       `session ${sessionID}`
@@ -173,6 +192,7 @@ export const driver = (
     }
 
     await emit(
+      key,
       {
         created: now,
         data: {
@@ -195,6 +215,12 @@ export const driver = (
     itemID?: string,
     text?: string
   ) => {
+    const notificationKey = `inbox:${sessionID}:${operation}:${itemID ?? ""}`;
+
+    if (notification === "repeat") {
+      return repeat(notificationKey);
+    }
+
     const id =
       itemID === "$latest"
         ? [...world.queued]
@@ -218,6 +244,7 @@ export const driver = (
       world.inbox.set(item.id, item);
       world.queued.add(item.id);
       await emit(
+        notificationKey,
         {
           data: { inboxID: item.id, item, sessionID },
           type: "session.inbox.enqueued",
@@ -237,6 +264,7 @@ export const driver = (
 
     world.queued.delete(key);
     await emit(
+      notificationKey,
       {
         data: { inboxID: key, sessionID },
         type:
@@ -298,8 +326,10 @@ export const driver = (
       await checkpoint(Boolean(current), signal, current?.pending);
       trace.observe("barrier", "world", {
         files: snapshot(roots.world),
+        history: Object.fromEntries(world.history),
         inbox: [...world.queued].map((id) => world.inbox.get(id)),
         name,
+        sessions: Object.fromEntries(world.sessions),
         storage: Object.fromEntries(world.storage),
       });
     },
@@ -319,7 +349,6 @@ export const driver = (
       });
     },
     edit,
-    emit,
     entered: (point: string) =>
       wait(
         required(world.gates.get(point), `hold ${point}`).entered.promise,
@@ -351,19 +380,28 @@ export const driver = (
         `session ${sessionID}`
       );
 
-      const messages = (world.history.get(sessionID) ?? []).map((item) =>
+      const messages = (world.history.get(sessionID) ?? []).flatMap((item) =>
         item.type === "idle"
-          ? item
-          : {
-              ...item.payload,
-              id: item.id,
-              time: item.time,
-              type: item.type,
-            }
+          ? []
+          : [
+              {
+                content: [{ text: item.payload.text, type: "text" }],
+                id: item.id,
+                metadata: item.payload.metadata,
+                role: "user",
+              },
+            ]
       );
 
       const defaults = name.startsWith("session.")
-        ? { background: [], messages, options: {}, system: [], tools: {} }
+        ? {
+            background: [],
+            messages,
+            model: { modelID: "fixture", providerID: "oracle" },
+            options: {},
+            system: [],
+            tools: {},
+          }
         : { codemode: false, messageID: `msg_oracle_call_${step}` };
 
       return operations.hook(live(), step, name, {
@@ -378,19 +416,19 @@ export const driver = (
       sessionID: string,
       notification: "emit" | "miss" | "repeat"
     ) => {
-      if (notification !== "miss") {
-        await operations.hook(live(), step, "session.experimental.idle", {
-          background: [],
-          sessionID,
-        });
-
-        if (notification === "repeat") {
-          await operations.hook(live(), step, "session.experimental.idle", {
-            background: [],
-            sessionID,
-          });
-        }
+      if (notification === "miss") {
+        return;
       }
+
+      if (notification === "repeat" && !idleSent.has(sessionID)) {
+        throw new Error(`No idle callback previously sent for ${sessionID}`);
+      }
+
+      idleSent.add(sessionID);
+      await operations.hook(live(), step, "session.experimental.idle", {
+        background: [],
+        sessionID,
+      });
     },
     inbox,
     leaseLoss: async () => {
@@ -419,7 +457,7 @@ export const driver = (
       await close();
       await open();
     },
-    rpc: (step: number, name: string, input: Schema.Json) =>
+    rpc: (step: number, name: string, input: Schema.Json | undefined) =>
       operations.rpc(live(), step, name, input),
     seedFiling,
     session,

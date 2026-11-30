@@ -32,7 +32,10 @@ const normalizeFailure = <E>(cause: Cause.Cause<E>) =>
     return { kind: "interrupted" };
   });
 
-const decode = async (schema: Tool.ValueSchema, data: Schema.Json) => {
+const decode = async (
+  schema: Tool.ValueSchema,
+  data: Schema.Json | undefined
+) => {
   const interpretation = Schema.isSchema(schema)
     ? Schema.toStandardSchemaV1(schema)
     : schema;
@@ -207,7 +210,7 @@ export const callbacks = (
     host: Host,
     step: number,
     name: string,
-    input: Schema.Json
+    input: Schema.Json | undefined
   ) => {
     const { method, schema } = required(host.rpcs.get(name), `RPC ${name}`);
     const parsed = await decode(schema.input, input);

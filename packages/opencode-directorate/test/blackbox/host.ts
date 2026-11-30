@@ -123,7 +123,7 @@ const program = (
         await host.rpc(
           index,
           `directorate.${step.method}`,
-          step.method === "settings" ? {} : subst(step.input)
+          step.method === "settings" ? undefined : subst(step.input)
         );
 
         return;

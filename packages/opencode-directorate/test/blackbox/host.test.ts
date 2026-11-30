@@ -12,6 +12,64 @@ const entry = new URL(
   process.env.ORACLE_ENTRY ?? import.meta.resolve("@rc312/opencode-directorate")
 );
 
+test("repeated notifications reuse one envelope without projecting the host turn twice", async () => {
+  const session = "ses_lead";
+
+  const ending = {
+    notification: "emit",
+    op: "execution",
+    outcome: "succeeded",
+    session,
+  } as const;
+
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate" },
+      { agent: "build", notification: "emit", op: "sessionCreate", session },
+      ending,
+      { ...ending, notification: "repeat" },
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const events = trace.events.filter(
+    (event) =>
+      event.kind === "host.event" &&
+      field(event.data, "type") === "session.execution.succeeded"
+  );
+
+  assert.equal(events.length, 2);
+  const [first, second] = events;
+  assert.ok(first && second);
+  assert.deepEqual(first.data, second.data);
+  const barrier = trace.events.find((event) => event.kind === "barrier");
+  const history = field(field(barrier?.data, "history"), session);
+  assert.ok(Array.isArray(history));
+  assert.equal(history.length, 1);
+});
+
+test("the registered settings RPC accepts the omitted input", async () => {
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate" },
+      { method: "settings", op: "rpc" },
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const reply = trace.events.find(
+    (event) =>
+      event.kind === "reply" && event.subject === "directorate.settings"
+  );
+
+  assert.equal(
+    field(field(reply?.data, "value"), "effective"),
+    "Directorate defaults"
+  );
+});
+
 test("public Ship sends only after visible exact-ID intent and answers after acknowledgement", async () => {
   const [, script] = ciScripts;
   assert.ok(script);

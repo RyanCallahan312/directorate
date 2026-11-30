@@ -1,6 +1,7 @@
 import { Agent } from "@opencode/plugin/effect";
 import type { Plugin, Rpc, Skill, Tool } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
+import { Event } from "@opencode/schema/event";
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
 import {
@@ -43,7 +44,7 @@ export const rpcError = (
 });
 
 type RpcMethod = (
-  input: Schema.Json,
+  input: Schema.Json | undefined,
   context: { error: typeof rpcError }
 ) => Effect.Effect<unknown, unknown>;
 
@@ -53,6 +54,7 @@ export interface HostEvent {
   readonly type: string;
   readonly data: unknown;
   readonly created?: number;
+  readonly id?: Event.ID;
 }
 
 interface RecordState {
@@ -109,8 +111,14 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const crashed = new Set<string>();
   const ack = new Set<string>();
   let idCounter = 0;
+  let eventCounter = 0;
   const time = () => ({ created: DateTime.makeUnsafe(now()) });
   const hostId = () => SessionMessage.ID.make(`msg_host_${(idCounter += 1)}`);
+
+  // A second script must not be suppressed by the process-wide event ring.
+  const eventId = () =>
+    Event.ID.make(`evt_(${roots.home})/${(eventCounter += 1)}`);
+
   const list = (sessionID: string) => history.get(sessionID) ?? [];
 
   const project = (sessionID: string, item: Item | Idle) => {
@@ -176,7 +184,8 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     const emit = (event: HostEvent, wait: boolean) =>
       Effect.gen(function* publish() {
         const handed = Promise.withResolvers<true>();
-        const stamped = { created: now(), ...event };
+        const id = event.id ?? eventId();
+        const stamped = { created: now(), ...event, id };
         trace.observe(
           "host.event",
           String(field(event.data, "sessionID") ?? "location"),
@@ -747,6 +756,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     activate,
     attempts,
     crashed,
+    eventId,
     faults,
     gates,
     history,
