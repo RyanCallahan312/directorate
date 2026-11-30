@@ -72,17 +72,23 @@ import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
   BackgroundWrite,
+  LaunchOrigins,
   ObservedSchema,
   openReview,
+  ReviewDoor,
+  ReviewObservation,
+  ReviewReconciliation,
+  SessionMarkers,
+  SessionRouting,
   Sessions,
   sessionsBase,
   takesPart,
 } from "../../seal/seal.ts";
 import type {
-  done,
   DoorReview,
   DoorStepError,
   ProtocolHold,
+  withBudgetFooter,
 } from "../../seal/seal.ts";
 import { reviewMachine } from "./actor.ts";
 import { refreshed } from "./lifecycle.ts";
@@ -184,7 +190,48 @@ type AutoReportError =
   | Effect.Error<ReturnType<typeof fileUnattended<LedgerError>>>;
 
 /** What directorate_refresh answers: what to tell the Liaison. */
-type RefreshAnswer = Effect.Success<ReturnType<typeof done>>;
+type RefreshAnswer = Effect.Success<ReturnType<typeof withBudgetFooter>>;
+
+const reviewPorts = (
+  sessions: typeof Sessions.Service,
+  markers: Pick<typeof SessionMarkers.Service, "putMarker" | "removeMarkerIf">
+) =>
+  Context.make(Sessions, sessions).pipe(
+    Context.add(ReviewDoor, {
+      autoReport: sessions.autoReport,
+      mutate: sessions.mutate,
+      post: sessions.post,
+      read: sessions.read,
+      report: sessions.report,
+      sealFor: sessions.sealFor,
+    }),
+    Context.add(ReviewObservation, { observe: sessions.observe }),
+    Context.add(ReviewReconciliation, { reconcile: sessions.reconcile }),
+    Context.add(LaunchOrigins, {
+      launch: sessions.launch,
+      launchesBy: sessions.launchesBy,
+      lingering: sessions.lingering,
+      takeOrigin: sessions.takeOrigin,
+    }),
+    Context.add(SessionRouting, {
+      active: sessions.active,
+      agent: sessions.agent,
+      directory: sessions.directory,
+      hintSession: sessions.bind,
+      hinted: sessions.hinted,
+      hintedSeal: sessions.boundTo,
+      hintedSeals: sessions.boundSeals,
+      info: sessions.info,
+      interrupt: sessions.interrupt,
+      notify: sessions.notify,
+    }),
+    Context.add(SessionMarkers, {
+      close: sessions.close,
+      putMarker: markers.putMarker,
+      recordedMarker: sessions.recordedSeal,
+      removeMarkerIf: markers.removeMarkerIf,
+    })
+  );
 
 /** What directorate_refresh may fail with, besides reaching the review. */
 type RefreshError =
@@ -472,7 +519,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     }).pipe(Effect.ensuring(forgetLatch(request?.requestId)));
 
   /** The live Sessions, for the actors' own effects; ready once built below. */
-  const ready = yield* Deferred.make<typeof Sessions.Service>();
+  const ready = yield* Deferred.make<ReturnType<typeof reviewPorts>>();
 
   let asked = 0;
 
@@ -520,7 +567,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       claim: reviewClaim,
       hydrate: (id: SealId) =>
         Effect.gen(function* hydrate() {
-          const sessions = yield* Deferred.await(ready);
+          const ports = yield* Deferred.await(ready);
           const key = reviewClaim(id);
           const capture = captures.get(id);
           captures.delete(id);
@@ -549,7 +596,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               seal: stored?.seal,
               version: stored?.version,
             },
-          }).pipe(Effect.provideService(Sessions, sessions));
+          }).pipe(Effect.provideContext(ports));
 
           // Its start, every committed change, and every move of the budget's phase are announced process-wide: an
           // observer in another activation reads the committed seal again then. Its stop is announced by its Pump, once
@@ -715,7 +762,9 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         heard
       );
 
-      return { settled: Deferred.await(settled) };
+      const afterHandled = Deferred.await(settled);
+
+      return { afterHandled, settled: afterHandled };
     });
 
   /**
@@ -1547,7 +1596,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     takeOrigin,
   });
 
-  yield* Deferred.succeed(ready, sessions);
+  const ports = reviewPorts(sessions, base);
+  yield* Deferred.succeed(ready, ports);
 
   /**
    * Whether a review is this Location's: sealed here, or of its repository. (Session hints are process-wide, shared
@@ -1585,7 +1635,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     );
   });
 
-  return {
+  const reviewBureau = {
     activeSeal: ActiveSeal.of({
       active: base.active,
       claimed,
@@ -1688,6 +1738,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     settingsLine,
     states,
   };
+
+  return { ports, reviewBureau };
 });
 
 /**
@@ -1699,22 +1751,18 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
  */
 export class ReviewBureau extends Context.Service<
   ReviewBureau,
-  Effect.Success<ReturnType<typeof make>>
+  Effect.Success<ReturnType<typeof make>>["reviewBureau"]
 >()("directorate/ReviewBureau") {}
 
 /** ReviewBureau, Sessions, and records' ActiveSeal port, all over one Review Office. */
 const layerOf = (armedOnBuild: boolean) =>
-  Layer.effect(ReviewBureau, make(armedOnBuild)).pipe((layer) =>
-    Layer.mergeAll(
-      Layer.effect(
-        Sessions,
-        Effect.map(Effect.service(ReviewBureau), (b) => b.sessions)
-      ),
-      Layer.effect(
-        ActiveSeal,
-        Effect.map(Effect.service(ReviewBureau), (b) => b.activeSeal)
+  Layer.effectContext(
+    Effect.map(make(armedOnBuild), ({ ports, reviewBureau }) =>
+      ports.pipe(
+        Context.add(ActiveSeal, reviewBureau.activeSeal),
+        Context.add(ReviewBureau, reviewBureau)
       )
-    ).pipe(Layer.provideMerge(layer))
+    )
   );
 
 /**

@@ -681,6 +681,21 @@ test("closing an activation fences new commands, drains the one in flight, and r
       );
       yield* Fiber.join(closed);
 
+      const heard = yield* Deferred.make<Exit.Exit<number, unknown>>();
+
+      const { afterHandled } = yield* a.office.post(
+        a.adds,
+        other,
+        (requestId) => ({ fail: false, n: 1, requestId, type: "ADD" }),
+        (exit) => Deferred.succeed(heard, exit).pipe(Effect.asVoid)
+      );
+
+      assert.ok(yield* Deferred.isDone(heard), "refusal was heard inline");
+      const refusedPost = yield* afterHandled.pipe(Effect.flip);
+
+      assert.equal(refusedPost._tag, "MailroomClosed");
+      assert.deepEqual(yield* Deferred.await(heard), Exit.fail(refusedPost));
+
       const claimed = yield* Claims.use((claims) => claims.claimedSeals).pipe(
         Effect.provide(Claims.layer)
       );

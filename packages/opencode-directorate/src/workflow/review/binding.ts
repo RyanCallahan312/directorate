@@ -48,7 +48,14 @@ import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { done, RepoScope, Sessions, Takeover } from "../../seal/seal.ts";
+import {
+  RepoScope,
+  ReviewDoor,
+  SessionMarkers,
+  SessionRouting,
+  Takeover,
+  withBudgetFooter,
+} from "../../seal/seal.ts";
 import { TargetKindSchema } from "../../seal/target.ts";
 import {
   BindingIntent,
@@ -310,7 +317,7 @@ const validateLogic = createEffectLogic({
       input.requestId,
       Effect.gen(function* validate() {
         const store = yield* Records;
-        const sessions = yield* Sessions;
+        const routing = yield* SessionRouting;
         const start = startOf(input.start);
 
         if (Option.isNone(start)) {
@@ -328,7 +335,7 @@ const validateLogic = createEffectLogic({
           yield* recheckable(earlier);
         }
 
-        const prior = yield* sessions.active(actor.session);
+        const prior = yield* routing.active(actor.session);
 
         const replaced =
           prior && prior.id !== request.resume ? prior : undefined;
@@ -424,7 +431,8 @@ const opening = Effect.fnUntraced(function* opening(
 ) {
   const host = yield* Host;
   const bureau = yield* ReviewBureau;
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
+  const routing = yield* SessionRouting;
   const store = yield* Records;
   const settings = yield* SettingsStore;
   const { pid } = yield* ProcessIdentity;
@@ -465,7 +473,7 @@ const opening = Effect.fnUntraced(function* opening(
   }
 
   if (plan.resume) {
-    const { seal, previousOwner } = yield* sessions.mutate(
+    const { seal, previousOwner } = yield* door.mutate(
       plan.resume,
       Takeover.make({}),
       (review) =>
@@ -517,7 +525,7 @@ const opening = Effect.fnUntraced(function* opening(
 
   const repo =
     request.repo ||
-    (yield* sessions.directory(a.session)) ||
+    (yield* routing.directory(a.session)) ||
     host.location.directory;
 
   yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
@@ -667,7 +675,8 @@ const markLogic = createEffectLogic({
       const bureau = yield* ReviewBureau;
       const claims = yield* Claims;
       const desk = yield* BindingDesk;
-      const sessions = yield* Sessions;
+      const routing = yield* SessionRouting;
+      const markers = yield* SessionMarkers;
       const { opened, session } = input;
 
       if (!opened) {
@@ -684,13 +693,13 @@ const markLogic = createEffectLogic({
           yield* desk.clearMarker(previousOwner, seal.id);
         }
       } else {
-        yield* sessions.bind(session, seal.id);
+        yield* routing.hintSession(session, seal.id);
       }
 
       // The process-wide hint first, then the durable marker: every activation routes the session to the review.
       yield* claims.hintSeal(session, seal.id);
 
-      return yield* bureau.markers.put(session, seal).pipe(
+      return yield* markers.putMarker(session, seal).pipe(
         Effect.timeoutOption(MARKER_TIMEOUT),
         Effect.map(Option.isSome),
         Effect.catchCause((cause) =>
@@ -712,7 +721,7 @@ const markLogic = createEffectLogic({
 const clearLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* clear() {
-      const bureau = yield* ReviewBureau;
+      const markers = yield* SessionMarkers;
       const claims = yield* Claims;
 
       yield* Effect.forEach(
@@ -722,8 +731,8 @@ const clearLogic = createEffectLogic({
             .dropSealHint(input.session, seal)
             .pipe(
               Effect.andThen(
-                bureau.markers
-                  .removeIf(input.session, seal)
+                markers
+                  .removeMarkerIf(input.session, seal)
                   .pipe(Effect.timeoutOption(MARKER_TIMEOUT))
               )
             ),
@@ -828,7 +837,11 @@ const finishLogic = createEffectLogic({
       }
 
       if (input.opened) {
-        const { content } = yield* done(input.opened.seal, input.opened.text);
+        const { content } = yield* withBudgetFooter(
+          input.opened.seal,
+          input.opened.text
+        );
+
         yield* desk.answer(input.requestId, Exit.succeed(content));
       }
     }),
@@ -859,11 +872,11 @@ const RecoveredSchema = Schema.Struct({
  */
 const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
   const claims = yield* Claims;
-  const sessions = yield* Sessions;
+  const markers = yield* SessionMarkers;
   const store = yield* Records;
 
-  const marked = yield* sessions
-    .recordedSeal(session)
+  const marked = yield* markers
+    .recordedMarker(session)
     .pipe(
       Effect.timeoutOption(MARKER_TIMEOUT),
       Effect.map(Option.flatMap(Option.fromNullishOr))

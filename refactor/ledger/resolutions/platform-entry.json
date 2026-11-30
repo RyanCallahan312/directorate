@@ -1,0 +1,29 @@
+[
+  {
+    "id": "A1-355a1ee1fba4a3ce",
+    "destination": "protocol",
+    "reason": "The platform-entry section names the exported host capabilities and explains how claims, Mailroom and Station differ from the door that decides what happens to a seal.",
+    "proof": {
+      "digest": "80181cc194422090e4364867b0adc792b9b3cc0df46a9c1566b38e4bb346f080",
+      "name": "Where the host ends and review policy begins"
+    }
+  },
+  {
+    "id": "A1-46334b7c1e18c644",
+    "destination": "discard",
+    "reason": "The comment restated ambientOr's entire lookup: serviceOption reads the supplied key, onSome returns that same service with Layer.succeed, and onNone returns fallback. The platform-entry section names which two services opt into this rule.",
+    "proof": {
+      "digest": "95d834cdea9007f8056adf668eb274f80cd1a2819df3459cb34381066801d3ff",
+      "name": "ambientOr"
+    }
+  },
+  {
+    "id": "A1-be81fbe0e7cbb7b0",
+    "destination": "discard",
+    "reason": "The comment listed the five services constructed by nodeLayer. The declaration retains processLayer, NodeCrypto.layer and nodeProcessIdentity and provides fileSystemLayer and NodePath.layer; the platform-entry section records the two override points.",
+    "proof": {
+      "digest": "179fbed2b6c2185f2d12ddee52eed45d366e4924fec0a64aaa2610c184d5b019",
+      "name": "nodeLayer"
+    }
+  }
+]

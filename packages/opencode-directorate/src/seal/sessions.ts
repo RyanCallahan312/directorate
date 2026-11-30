@@ -584,6 +584,7 @@ interface LiveSessions {
       exit: Exit.Exit<T["out"] | undefined, DoorError | E>
     ) => Effect.Effect<void>
   ) => Effect.Effect<{
+    readonly afterHandled: Effect.Effect<T["out"] | undefined, DoorError | E>;
     readonly settled: Effect.Effect<T["out"] | undefined, DoorError | E>;
   }>;
 }
@@ -610,8 +611,58 @@ export class Sessions extends Context.Service<
     Record<"mutate", Mutate>
 >()("directorate/Sessions") {}
 
+export class ReviewDoor extends Context.Service<
+  ReviewDoor,
+  Pick<
+    Sessions["Service"],
+    "autoReport" | "mutate" | "post" | "read" | "report" | "sealFor"
+  >
+>()("directorate/ReviewDoor") {}
+
+export class ReviewObservation extends Context.Service<
+  ReviewObservation,
+  Pick<Sessions["Service"], "observe">
+>()("directorate/ReviewObservation") {}
+
+export class ReviewReconciliation extends Context.Service<
+  ReviewReconciliation,
+  Pick<Sessions["Service"], "reconcile">
+>()("directorate/ReviewReconciliation") {}
+
+export class LaunchOrigins extends Context.Service<
+  LaunchOrigins,
+  Pick<
+    Sessions["Service"],
+    "launch" | "launchesBy" | "lingering" | "takeOrigin"
+  >
+>()("directorate/LaunchOrigins") {}
+
+export class SessionRouting extends Context.Service<
+  SessionRouting,
+  Pick<
+    Sessions["Service"],
+    | "active"
+    | "agent"
+    | "directory"
+    | "hinted"
+    | "info"
+    | "interrupt"
+    | "notify"
+  > &
+    Record<"hintSession", Base["bind"]> &
+    Record<"hintedSeal", Base["boundTo"]> &
+    Record<"hintedSeals", Base["boundSeals"]>
+>()("directorate/SessionRouting") {}
+
+export class SessionMarkers extends Context.Service<
+  SessionMarkers,
+  Pick<Sessions["Service"], "close"> &
+    Pick<Base, "putMarker" | "removeMarkerIf"> &
+    Record<"recordedMarker", Base["recordedSeal"]>
+>()("directorate/SessionMarkers") {}
+
 /** A tool result; while the seal is open, it ends with the caller's budget line (the Liaison's for unknown callers). */
-export const done = Effect.fnUntraced(function* done(
+export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
   seal: Seal,
   text: string,
   by?: Actor
@@ -622,6 +673,8 @@ export const done = Effect.fnUntraced(function* done(
       : `${text}\n\n${yield* budgetLine(by?.role ?? Liaison, seal.window)}`,
   };
 });
+
+export { withBudgetFooter as done };
 
 /** A new review's first seal and ledger. */
 const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });

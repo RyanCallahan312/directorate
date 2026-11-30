@@ -34,14 +34,14 @@ import {
   changedBetween,
   currentFingerprint,
   depsOf,
-  done,
   inDependencyDir,
   readable,
   repinned,
   resolveEnds,
-  Sessions,
-  settled,
+  retryCaptureOnDrift,
+  ReviewDoor,
   ShipLink,
+  withBudgetFooter,
 } from "../../seal/seal.ts";
 import { Target } from "../../seal/target.ts";
 import { started } from "./custody.ts";
@@ -166,7 +166,7 @@ export const sealing = Effect.fn("Directorate.sealing")(function* sealing(
 
       return { ledger: emptyLedger, out: seal, seal };
     }).pipe(
-      settled(
+      retryCaptureOnDrift(
         "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
       )
     )
@@ -255,7 +255,7 @@ export const refreshSeal = Effect.fn("Directorate.refreshSeal")(
       scopeOf(seal.target.paths),
       beforeCapture
     ).pipe(
-      settled(
+      retryCaptureOnDrift(
         "Files kept changing during refresh (3 attempts). Wait until edits stop, then call directorate_refresh again."
       )
     );
@@ -317,13 +317,16 @@ export const refreshed = Effect.fn("Directorate.refreshed")(function* refreshed<
 
   if (r.seal === seal) {
     return {
-      out: yield* done(seal, "No drift detected since containment."),
+      out: yield* withBudgetFooter(
+        seal,
+        "No drift detected since containment."
+      ),
     };
   }
 
   return {
     ledger: r.ledger,
-    out: yield* done(
+    out: yield* withBudgetFooter(
       r.seal,
       `Re-contained. Changed: ${r.files.join(", ") || "none"}. Regions to read: ${r.newRegions.map((x) => x.id).join(" ") || "none"}. Reopened for re-verification: ${r.reopened.join(" ") || "none"}.`
     ),
@@ -526,7 +529,7 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
           seal,
         };
       }).pipe(
-        settled(
+        retryCaptureOnDrift(
           "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
         )
       )
@@ -541,10 +544,10 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
  * once the review ran it, which the review's door orders after every stamp asked before it: an authoritative answer.
  */
 export const shipStamp = Effect.gen(function* shipStamp() {
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
 
   return (sealID: SealId, shipID: ShipId) =>
-    sessions.mutate(sealID, ShipLink.make({}), ({ seal }) =>
+    door.mutate(sealID, ShipLink.make({}), ({ seal }) =>
       Effect.succeed(
         seal.ship === undefined
           ? { out: shipID, seal: shipped(seal, shipID) }

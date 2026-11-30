@@ -24,7 +24,7 @@ import { Anchor, readerOf, Region } from "../src/seal/region.ts";
 import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/sessions.ts";
+import { ReviewDoor, SessionMarkers } from "../src/seal/sessions.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { commandFixture, createSeal } from "./fixtures.ts";
@@ -259,7 +259,7 @@ export const duplicateOf = (of: string) =>
 
 /** The live Review bureau over a host no write here reaches: the door's commands run on each review's actor. */
 export const withBureau = <A, E>(
-  effect: Effect.Effect<A, E, Platform | Sessions>
+  effect: Effect.Effect<A, E, Platform | ReviewDoor>
 ): Effect.Effect<A, E, Platform> =>
   effect.pipe(
     Effect.provide(Layer.fresh(bureauLayer)),
@@ -269,8 +269,8 @@ export const withBureau = <A, E>(
 
 /** A background write through the door that runs `body` before it saves nothing. */
 export const doorWrite = <E>(sealId: SealId, body: Effect.Effect<void, E>) =>
-  Sessions.use((sessions) =>
-    sessions.mutate(sealId, BackgroundWrite.make({}), () =>
+  ReviewDoor.use((door) =>
+    door.mutate(sealId, BackgroundWrite.make({}), () =>
       body.pipe(Effect.as({ out: undefined }))
     )
   );
@@ -288,6 +288,6 @@ export const confirmedBy = (by: Actor, evidence: string[]) =>
 
 /** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
 export const recordedBy = (sessionID: SessionId) =>
-  Sessions.use((s) => s.recordedSeal(sessionID)).pipe(
+  SessionMarkers.use((markers) => markers.recordedMarker(sessionID)).pipe(
     Effect.provide(Layer.fresh(bureauLayer))
   );
