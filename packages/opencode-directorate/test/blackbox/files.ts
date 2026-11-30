@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, PlatformError, Schema, Stream } from "effect";
 import type { FileSystem } from "effect";
 import { Zip } from "effect/encoding";
 
@@ -189,7 +189,60 @@ export const recordingFs = (
   };
 
   const placed = new Map<string, number>();
+  const tempFiles = new Map<string, number>();
   let exports = 0;
+
+  const scopedTempFile = (parent: string, prefix: string, suffix: string) => {
+    const allocate = (): Effect.Effect<string, PlatformError.PlatformError> =>
+      Effect.suspend(() => {
+        const serial = (tempFiles.get(parent) ?? 0) + 1;
+        tempFiles.set(parent, serial);
+
+        const directory = path.join(
+          parent,
+          `${prefix}${serial.toString(36).padStart(6, "0")}`
+        );
+
+        if (!directory.startsWith(`${parent}${path.sep}`)) {
+          return Effect.fail(
+            PlatformError.badArgument({
+              description: "temporary file prefix escapes its parent",
+              method: "makeTempFileScoped",
+              module: "FileSystem",
+            })
+          );
+        }
+
+        return track(fs.makeDirectory(directory, { mode: 0o700 })).pipe(
+          Effect.as(directory),
+          Effect.catchReason("PlatformError", "AlreadyExists", allocate)
+        );
+      });
+
+    return Effect.gen(function* createScopedTempFile() {
+      const directory = yield* Effect.acquireRelease(allocate(), (owned) =>
+        track(fs.remove(owned, { force: true, recursive: true })).pipe(
+          Effect.orDie
+        )
+      );
+
+      const file = path.join(directory, `000000000000${suffix}`);
+
+      if (path.dirname(file) !== directory) {
+        return yield* PlatformError.badArgument({
+          description:
+            "temporary file suffix must keep the file in its scope directory",
+          method: "makeTempFileScoped",
+          module: "FileSystem",
+        });
+      }
+
+      // The native allocator does not record its initial empty file.
+      yield* track(fs.writeFile(file, new Uint8Array(0), { flag: "wx" }));
+
+      return file;
+    });
+  };
 
   const replaced = (action: string, file: string) =>
     Effect.gen(function* observeReplacement() {
@@ -259,7 +312,16 @@ export const recordingFs = (
           )
       );
     },
-    makeTempFileScoped: (...args) => track(fs.makeTempFileScoped(...args)),
+    makeTempFileScoped: (options) => {
+      const parent = options?.directory
+        ? path.resolve(options.directory)
+        : undefined;
+
+      return parent &&
+        (parent === root || parent.startsWith(`${root}${path.sep}`))
+        ? scopedTempFile(parent, options?.prefix ?? "", options?.suffix ?? "")
+        : track(fs.makeTempFileScoped(options));
+    },
     readDirectory: (...args) => track(fs.readDirectory(...args)),
     readFile: (...args) => track(fs.readFile(...args)),
     readFileString: (file, options) =>
