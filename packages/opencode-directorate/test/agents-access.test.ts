@@ -7,15 +7,20 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Cause, Effect, Exit, FileSystem } from "effect";
 
-import { refusesCaller } from "../src/feature/agents/access.ts";
 import {
   AgentIdSchema,
+  agentNamed,
   agentOf,
   Auditor,
   Compliance,
   Liaison,
   SeatAgent,
 } from "../src/feature/agents/agent.ts";
+import {
+  accessDecision,
+  AccessRequestSchema,
+  isCallerRefused,
+} from "../src/feature/agents/permission-policy.ts";
 import {
   BundledFileInvalid,
   parseMarkdown,
@@ -38,7 +43,7 @@ test("Agent.is: true only for the agent's own id; false for another agent's, an 
   }
 });
 
-test("refusesCaller: unnamed, unknown, and non-dispatching callers are refused", () => {
+test("accessDecision: unnamed, unknown, and non-dispatching callers are refused", () => {
   const cases = [
     [undefined, undefined, true, "unnamed caller, harness tool"],
     [undefined, Auditor, true, "unnamed caller, dispatch"],
@@ -52,7 +57,15 @@ test("refusesCaller: unnamed, unknown, and non-dispatching callers are refused",
   ] as const;
 
   for (const [caller, child, refused, name] of cases) {
-    assert.equal(refusesCaller(caller, child), refused, name);
+    const request = child
+      ? AccessRequestSchema.cases.DirectorateChild.make({ child })
+      : AccessRequestSchema.cases.HarnessTool.make({});
+
+    assert.equal(
+      isCallerRefused(accessDecision(request, agentNamed(caller))),
+      refused,
+      name
+    );
   }
 });
 

@@ -58,6 +58,19 @@ test("only the Liaison runs a review: other agents cannot dispatch its subagents
     }
   );
 
+  await runEach(["directorate_auditor", "directorate_seat"], async (caller) => {
+    assert.deepEqual(
+      await decide(
+        permissionEvent(caller, "subagent", "directorate_compliance")
+      ),
+      [
+        "deny",
+        "Only directorate_liaison runs a Directorate review: it seals, reads, dispatches its own Auditors, Seats, and Compliance, and returns the Directive. Dispatch directorate_liaison with the target and focus, and relay its Directive verbatim. If you already dispatched one, send the follow-up to that session instead of starting another. To re-check after fixes, send that session a follow-up asking for a re-check, or dispatch a new Liaison with the seal id from the Directive's Containment line.",
+      ],
+      `${caller} may not dispatch directorate_compliance`
+    );
+  });
+
   const resultResult2 = await decide(
     permissionEvent("build", "subagent", "directorate_liaison")
   );

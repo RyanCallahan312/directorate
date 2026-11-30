@@ -4079,7 +4079,6 @@
           "agents/directorate_liaison.md",
           "agents/directorate_seat.md",
           "skills/directorate-lenses/SKILL.md",
-          "src/feature/agents/access.ts",
           "src/feature/agents/permission-policy.ts",
           "src/feature/agents/registration.ts"
         ],
@@ -4377,6 +4376,7 @@
       },
       {
         "sources": [
+          "src/feature/agents/access.ts",
           "src/feature/agents/agents.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
@@ -6478,7 +6478,6 @@
           "src/seal/views.ts"
         ],
         "usedBy": [
-          "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
@@ -6582,7 +6581,6 @@
           "src/records/state-root.ts"
         ],
         "usedBy": [
-          "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
@@ -6693,7 +6691,6 @@
           "src/records/lease/protocol.ts"
         ],
         "usedBy": [
-          "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
@@ -6849,7 +6846,6 @@
           "src/seal/tools.ts"
         ],
         "usedBy": [
-          "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
@@ -6947,7 +6943,6 @@
       {
         "sources": ["src/seal/repo-path.ts"],
         "usedBy": [
-          "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
