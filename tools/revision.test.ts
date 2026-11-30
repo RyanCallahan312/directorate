@@ -183,7 +183,9 @@ test("a failed frozen install does not call the consumer or leave a worktree", a
 
   await assert.rejects(
     withRevision({ mode: "installed", ref: "HEAD", repoRoot: root }, () => {
-      throw new Error("delivered a revision without a successful frozen install");
+      throw new Error(
+        "delivered a revision without a successful frozen install"
+      );
     }),
     /bun install --frozen-lockfile/u
   );
