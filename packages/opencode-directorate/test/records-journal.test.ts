@@ -8,6 +8,7 @@ import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,
+  DateTime,
   Effect,
   Equal,
   FileSystem,
@@ -24,6 +25,7 @@ import {
   Records,
   ReportPublication,
   sameVersion,
+  StateRoot,
 } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -322,6 +324,72 @@ test("a report published after an unsettled journal keeps the journal's ledger",
     "# Directive\n"
   );
   assert.deepEqual(ledgerFile(review), fixtureLedger);
+});
+
+test("filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement", async () => {
+  const { review, run, state } = fresh();
+  const operations: string[] = [];
+  const text = "# Final Directive\n";
+  const reported = g2.withProtocol({ reportedAt: DateTime.makeUnsafe(42) });
+
+  expectWarnings(/finishing the pair commit of \S+: [\s\S]*injected stop/u);
+
+  await run(
+    Effect.gen(function* filing() {
+      const st = yield* Records;
+      yield* st.create(ID, st.saveBoth(g0, emptyLedger));
+      yield* (yield* recordsWith(yield* stoppingAt("seal.json"))).saveBoth(
+        g1,
+        fixtureLedger
+      );
+
+      const native = yield* FileSystem.FileSystem;
+
+      const files = FileSystem.FileSystem.of({
+        ...native,
+        rename: (from, to) =>
+          native.rename(from, to).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                operations.push(nodePath.basename(to));
+              })
+            )
+          ),
+      });
+
+      yield* Effect.gen(function* publishing() {
+        const publication = yield* ReportPublication;
+        assert.equal(
+          yield* publication.readReport(ID),
+          `${ID} was reported, but its report file is missing.`
+        );
+        assert.deepEqual(yield* publication.owedEpilogues, []);
+        yield* publication.publish(reported, text);
+        assert.deepEqual(operations, [
+          "ledger.json",
+          "seal.json",
+          "epilogue.owed",
+          "report.md",
+          "seal.json",
+        ]);
+        assert.equal(yield* publication.readReport(ID), text);
+        assert.equal(readFileSync(join(review, "epilogue.owed"), "utf-8"), "");
+        assert.equal(
+          readFileSync(join(review, "seal.json"), "utf-8"),
+          yield* Schema.encodeEffect(SealJson)(reported)
+        );
+        assert.deepEqual(yield* publication.owedEpilogues, [ID]);
+        yield* publication.epilogueDone(ID);
+        assert.deepEqual(yield* publication.owedEpilogues, []);
+        assert.equal(existsSync(join(review, "epilogue.owed")), false);
+        assert.equal(yield* publication.readReport(ID), text);
+      }).pipe(
+        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provideService(FileSystem.FileSystem, files),
+        Effect.provideService(StateRoot, state)
+      );
+    })
+  );
 });
 
 test("open reads the seal, the ledger and the version they came from, preferring an unsettled journal", async () => {

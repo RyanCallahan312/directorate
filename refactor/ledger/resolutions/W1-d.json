@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-e2e84c0f44817fc1",
+    "destination": "regression",
+    "reason": "The trace pins the old journal replay before filing writes, then the report before the final reported seal. Skipping the first apply or reversing the final two writes each fails.",
+    "proof": {
+      "digest": "0c6c3e81bb4a442d2b0ebef4cc34e0af2d11de70c65bfb4111c44efa8c11493f",
+      "name": "filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement"
+    }
+  },
+  {
+    "id": "A1-6c40983f3531bca3",
+    "destination": "regression",
+    "reason": "Filing makes the seal discoverable for its owed marker; acknowledgement clears it from disk and discovery but does not remove the report. Making acknowledgement a no-op fails.",
+    "proof": {
+      "digest": "0c6c3e81bb4a442d2b0ebef4cc34e0af2d11de70c65bfb4111c44efa8c11493f",
+      "name": "filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement"
+    }
+  },
+  {
+    "id": "A1-b7f0a53eddc4d696",
+    "destination": "regression",
+    "reason": "Reading the reported seal's report returns exact saved text, or the original missing-report message before publication. Replacing that diagnostic with an empty result fails.",
+    "proof": {
+      "digest": "0c6c3e81bb4a442d2b0ebef4cc34e0af2d11de70c65bfb4111c44efa8c11493f",
+      "name": "filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement"
+    }
+  },
+  {
     "id": "A1-46eb46edb43a75e9",
     "destination": "property",
     "reason": "The actual 15-second refresh changes mtime without changing one byte of the placed holder; an older acquiredAt does not set freshness. Mutations rewriting the payload or using acquiredAt were caught.",

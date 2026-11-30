@@ -13,7 +13,6 @@ export const reportPublicationOf = (
   { file, root, writeText }: RecordFiles,
   { applyPendingJournal, save: saveReportedSeal }: RecordWrites["Service"]
 ) => {
-  /** The report and its reported seal, written together, once any unfinished pair commit is finished. */
   const publish = (s: Seal, md: string) =>
     applyPendingJournal(s.id).pipe(
       Effect.andThen(writeText(file(s.id, EPILOGUE_OWED), "")),
@@ -25,7 +24,6 @@ export const reportPublicationOf = (
   return Effect.gen(function* publication() {
     const fs = yield* FileSystem.FileSystem;
 
-    /** The saved report of a reported seal. */
     const readReport = (id: SealId) =>
       fs
         .readFileString(file(id, "report.md"))
@@ -38,7 +36,6 @@ export const reportPublicationOf = (
     const epilogueDone = (id: SealId) =>
       fs.remove(file(id, EPILOGUE_OWED), { force: true });
 
-    /** The seals whose filing's epilogue is owed: published, and not finished since. */
     const owedEpilogues = knownReviewIds(fs, root).pipe(
       Effect.flatMap((all) =>
         Effect.filter(

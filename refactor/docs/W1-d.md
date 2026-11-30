@@ -182,3 +182,7 @@ The freshness witness uses literal 15- and 90-second clocks, not the constants u
 ## Reload fixture isolation
 
 Repair 02's locked CI passed the oracle and package tests, but the mutation runner failed traversing a lease reload fixture in its pristine package while the fixture was being removed. The Records test now stages its second full source graph under the system temporary directory, links to the originating package's installed dependencies, asserts the service class is a distinct module instance, and keeps test-owned cleanup. The runner, shared overlap test, and production registry are unchanged.
+
+## Filing witness
+
+One injected filesystem records successful replacements during a real publication with a pending pair. The order is old ledger, old seal, owed marker, report, reported seal. The case also checks the absent-report diagnostic, exact published text and seal, and discovery before and after marker acknowledgement. It passed on `sem-base`; independent mutants for premature publication, sealing before the report, a no-op acknowledgement, and a missing diagnostic all failed. See `w1d-closure-publication-admission.log`.
