@@ -8,7 +8,7 @@ import {
   Path,
   Schema,
 } from "effect";
-import type { Digest } from "effect/crypto";
+import { Digest } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 
 import { isSecret } from "../exclusions.ts";
@@ -285,7 +285,17 @@ const fingerprintOf = (
 const make = Effect.gen(function* make() {
   const services = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | GitCommands | GitListing | Digest.Digest
-  >();
+  >().pipe(
+    Effect.map(
+      Context.pick(
+        FileSystem.FileSystem,
+        Path.Path,
+        GitCommands,
+        GitListing,
+        Digest.Digest
+      )
+    )
+  );
 
   const provide = Effect.provideContext(services);
 
