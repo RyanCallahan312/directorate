@@ -14,6 +14,7 @@ import { hashScript } from "./script.ts";
 import { field } from "./world.ts";
 
 const exec = promisify(execFile);
+const pluginEntry = new URL(import.meta.resolve("@rc312/opencode-directorate"));
 
 const runBatch = async (entry: URL, scripts: readonly Script[]) => {
   const request = scripts.map((script, seq) => ({
@@ -135,10 +136,7 @@ test("a trace is not published if its worker fails on exit", async () => {
 });
 
 test("reload racing a tool preserves the shared session's reads and permission in each scheduled order", async () => {
-  const { traces } = await runBatch(
-    new URL("../../src/index.ts", import.meta.url),
-    competingReloadScripts
-  );
+  const { traces } = await runBatch(pluginEntry, competingReloadScripts);
 
   const initial = [
     "history.read",
@@ -209,8 +207,6 @@ const seal = (session: string) =>
   }) as const;
 
 test("an earlier review cannot leak its session binding into an independent review with the same seal ID", async () => {
-  const entry = new URL(import.meta.resolve("@rc312/opencode-directorate"));
-
   const predecessor: Script = {
     steps: [
       activate,
@@ -237,8 +233,8 @@ test("an earlier review cannot leak its session binding into an independent revi
   };
 
   const [base, candidate] = await Promise.all([
-    runBatch(entry, [probe]),
-    runBatch(entry, [predecessor, probe]),
+    runBatch(pluginEntry, [probe]),
+    runBatch(pluginEntry, [predecessor, probe]),
   ]);
 
   assert.notEqual(base.pid, candidate.pid);
