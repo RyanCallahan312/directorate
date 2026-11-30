@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { Schema } from "effect";
 import type { Project } from "typescript/unstable/sync";
 
 import {
@@ -15,6 +14,20 @@ import {
   withArchitectureProject,
 } from "../../packages/opencode-directorate/test/architecture-graph.ts";
 import { observePackageArchitecture } from "../../packages/opencode-directorate/test/architecture-semantic.ts";
+import {
+  decodeBudgetObject,
+  decodeProviders,
+  gates,
+  owners,
+  parseBudget,
+  sourcePath,
+} from "../../packages/opencode-directorate/tools/budget-schema.ts";
+import type {
+  Budget,
+  Gate,
+  GuardObservations,
+  Observation,
+} from "../../packages/opencode-directorate/tools/budget-schema.ts";
 import { budgetFile, git, readBudgetHistory } from "./budget-history.ts";
 import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { lintGates, observeLintGates } from "./lint-gates.ts";
@@ -23,86 +36,21 @@ import { fileOwner } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
 import { observeSize, sizeGates, sourcePoint, unalias } from "./size.ts";
 
+export {
+  gates,
+  parseBudget,
+} from "../../packages/opencode-directorate/tools/budget-schema.ts";
+
+export type {
+  Budget,
+  GuardObservations,
+  Observation,
+} from "../../packages/opencode-directorate/tools/budget-schema.ts";
+
 const packageDir = "packages/opencode-directorate";
 
 // Integration pins the final foundation seed after admitting all guard updates.
 const foundationSeed: string | undefined = undefined;
-
-const gateSchema = Schema.Literals([
-  "G1",
-  "G2",
-  "G3",
-  "G4",
-  "G5",
-  "G6",
-  "G7",
-  "G8",
-  ...sizeGates,
-]);
-
-export const gates = gateSchema.literals;
-
-type Gate = typeof gateSchema.Type;
-
-const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const ownerCounts = {
-  "W1-a": count,
-  "W1-b": count,
-  "W1-c": count,
-  "W1-d": count,
-  "W1-e": count,
-  "W1-f": count,
-  "W1-g": count,
-  "W2-a": count,
-  "W2-b": count,
-  "W2-c": count,
-  "W2-d": count,
-  "W2-e": count,
-  "W3-a": count,
-  "W3-b": count,
-  orchestrator: count,
-} satisfies Record<Owner, typeof count>;
-
-const owners = Object.keys(ownerCounts).filter((owner): owner is Owner =>
-  Object.hasOwn(ownerCounts, owner)
-);
-
-const budgetSchema = Schema.Record(gateSchema, Schema.Struct(ownerCounts));
-
-export type Budget = typeof budgetSchema.Type;
-
-const decodeBudgetJSON = Schema.decodeUnknownSync(
-  Schema.fromJsonString(budgetSchema)
-);
-
-const decodeBudgetObject = Schema.decodeUnknownSync(budgetSchema);
-
-export const parseBudget = (json: string) =>
-  decodeBudgetJSON(json, { onExcessProperty: "error" });
-
-const positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
-
-const sourcePath = /^src\/(?:[\w.-]+\/)*[\w.-]+\.(?:[cm]?ts|tsx)$/u;
-
-const findingSchema = Schema.Struct({
-  column: positive,
-  file: Schema.String.check(Schema.isPattern(sourcePath)),
-  gate: gateSchema,
-  line: positive,
-  message: Schema.NonEmptyString,
-});
-
-const providerSchema = Schema.Struct({
-  gates: Schema.NonEmptyArray(gateSchema),
-  observations: Schema.Array(findingSchema),
-});
-
-const decodeProviders = Schema.decodeUnknownSync(Schema.Array(providerSchema));
-
-export type Observation = typeof findingSchema.Type;
-
-export type GuardObservations = typeof providerSchema.Type;
 
 export type ProjectGuards = (
   project: Project,
