@@ -1,0 +1,21 @@
+{
+  "band": 2,
+  "description": "Containment: the Review aggregate root",
+  "files": {
+    "seal.ts": "entry: Sessions and the door, its writers, openReview, read tools, capture",
+    "record.ts*": "",
+    "seal-id.ts*": "",
+    "target.ts*": "",
+    "region.ts*": "",
+    "coverage.ts*": "",
+    "door.ts*": "the door's writers, revision schemas, tagged refusals, and pure admit()",
+    "sessions.ts": "the Sessions port (session ↔ seal bindings, the door, observe, launch origins), the door's shared steps, done(), and openReview",
+    "capture.ts": "",
+    "ends.ts": "",
+    "diff.ts": "",
+    "content.ts": "",
+    "views.ts": "",
+    "tools.ts": "",
+    "repo-path.ts*": ""
+  }
+}

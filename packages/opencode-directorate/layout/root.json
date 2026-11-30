@@ -1,0 +1,9 @@
+{
+  "files": {
+    "index.ts": "composition root: builds the Layers, runs each slice's registration in order, owns the tool list and command transforms, wires slices to each other, and starts the activation's Station",
+    "tui.ts": "terminal host entry",
+    "gui.ts": "desktop host entry",
+    "rpc.ts": "package entry; re-exports feature/settings/rpc.ts by name",
+    "exclusions.ts*": "shared kernel: withheld paths, dependency directories, scope matching"
+  }
+}

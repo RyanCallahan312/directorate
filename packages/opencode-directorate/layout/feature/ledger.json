@@ -1,0 +1,10 @@
+{
+  "band": 3,
+  "files": {
+    "ledger.ts": "",
+    "entry.ts*": "",
+    "decide.ts*": "",
+    "show.ts*": "",
+    "tools.ts": ""
+  }
+}
