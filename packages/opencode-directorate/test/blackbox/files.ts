@@ -11,7 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Option, PlatformError, Schema, Stream } from "effect";
+import {
+  Effect,
+  Option,
+  PlatformError,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import type { FileSystem } from "effect";
 import { Zip } from "effect/encoding";
 
@@ -189,14 +196,22 @@ export const recordingFs = (
   };
 
   const placed = new Map<string, number>();
-  const tempFiles = new Map<string, number>();
+  const tempDirectories = new Map<string, number>();
+  const io = Semaphore.makeUnsafe(1);
   let exports = 0;
 
-  const scopedTempFile = (parent: string, prefix: string, suffix: string) => {
+  const inside = (file: string) =>
+    file === root || file.startsWith(`${root}${path.sep}`);
+
+  // Capture fibers race even before writing: each stats and reads its source, then prepares its destination.
+  const ordered = <A, E, R>(file: string, effect: Effect.Effect<A, E, R>) =>
+    track(inside(file) ? io.withPermit(effect) : effect);
+
+  const scopedTempDirectory = (parent: string, prefix: string) => {
     const allocate = (): Effect.Effect<string, PlatformError.PlatformError> =>
       Effect.suspend(() => {
-        const serial = (tempFiles.get(parent) ?? 0) + 1;
-        tempFiles.set(parent, serial);
+        const serial = (tempDirectories.get(parent) ?? 0) + 1;
+        tempDirectories.set(parent, serial);
 
         const directory = path.join(
           parent,
@@ -206,26 +221,32 @@ export const recordingFs = (
         if (!directory.startsWith(`${parent}${path.sep}`)) {
           return Effect.fail(
             PlatformError.badArgument({
-              description: "temporary file prefix escapes its parent",
-              method: "makeTempFileScoped",
+              description: "temporary directory prefix escapes its parent",
+              method: "makeTempDirectoryScoped",
               module: "FileSystem",
             })
           );
         }
 
-        return track(fs.makeDirectory(directory, { mode: 0o700 })).pipe(
+        return ordered(
+          directory,
+          fs.makeDirectory(directory, { mode: 0o700 })
+        ).pipe(
           Effect.as(directory),
           Effect.catchReason("PlatformError", "AlreadyExists", allocate)
         );
       });
 
-    return Effect.gen(function* createScopedTempFile() {
-      const directory = yield* Effect.acquireRelease(allocate(), (owned) =>
-        track(fs.remove(owned, { force: true, recursive: true })).pipe(
-          Effect.orDie
-        )
-      );
+    return Effect.acquireRelease(allocate(), (owned) =>
+      ordered(owned, fs.remove(owned, { force: true, recursive: true })).pipe(
+        Effect.orDie
+      )
+    );
+  };
 
+  const scopedTempFile = (parent: string, prefix: string, suffix: string) =>
+    Effect.gen(function* createScopedTempFile() {
+      const directory = yield* scopedTempDirectory(parent, prefix);
       const file = path.join(directory, `000000000000${suffix}`);
 
       if (path.dirname(file) !== directory) {
@@ -242,7 +263,6 @@ export const recordingFs = (
 
       return file;
     });
-  };
 
   const replaced = (action: string, file: string) =>
     Effect.gen(function* observeReplacement() {
@@ -292,9 +312,18 @@ export const recordingFs = (
     exists: (...args) => track(fs.exists(...args)),
     link: (from, to) =>
       track(fs.link(from, to).pipe(Effect.tap(() => replaced("link", to)))),
-    lstat: (...args) => track(fs.lstat(...args)),
-    makeDirectory: (...args) => track(fs.makeDirectory(...args)),
+    lstat: (file) => ordered(file, fs.lstat(file)),
+    makeDirectory: (file, options) =>
+      ordered(file, fs.makeDirectory(file, options)),
     makeTempDirectoryScoped: (options) => {
+      if (options?.prefix === ".directorate-settings-" && options.directory) {
+        const parent = path.resolve(options.directory);
+
+        if (inside(parent)) {
+          return scopedTempDirectory(parent, options.prefix);
+        }
+      }
+
       if (options?.prefix !== ".export-" || !options.directory) {
         return track(fs.makeTempDirectoryScoped(options));
       }
@@ -317,13 +346,12 @@ export const recordingFs = (
         ? path.resolve(options.directory)
         : undefined;
 
-      return parent &&
-        (parent === root || parent.startsWith(`${root}${path.sep}`))
+      return parent && inside(parent)
         ? scopedTempFile(parent, options?.prefix ?? "", options?.suffix ?? "")
         : track(fs.makeTempFileScoped(options));
     },
     readDirectory: (...args) => track(fs.readDirectory(...args)),
-    readFile: (...args) => track(fs.readFile(...args)),
+    readFile: (file) => ordered(file, fs.readFile(file)),
     readFileString: (file, options) =>
       track(
         fs.readFileString(file, options).pipe(
@@ -336,10 +364,11 @@ export const recordingFs = (
           )
         )
       ),
-    readLink: (...args) => track(fs.readLink(...args)),
+    readLink: (file) => ordered(file, fs.readLink(file)),
     realPath: (...args) => track(fs.realPath(...args)),
     remove: (file, options) =>
-      track(
+      ordered(
+        file,
         named(root, file)
           ? Effect.sync(() => existsSync(file)).pipe(
               Effect.flatMap((existed) =>
@@ -372,7 +401,8 @@ export const recordingFs = (
         )
       ),
     writeFile: (file, data, options) =>
-      track(
+      ordered(
+        file,
         fs.writeFile(file, data, options).pipe(
           Effect.tap(() =>
             Effect.sync(() => {
