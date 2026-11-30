@@ -1,7 +1,13 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import { IO_CONCURRENCY } from "../platform/platform.ts";
+import { Records } from "../records/records.ts";
+import { sealedFile } from "./content.ts";
 import { Shown } from "./coverage.ts";
-import { OutputPageBudget } from "./page-budget.ts";
+import { onNewSide, onOldSide, patchLine } from "./diff.ts";
+import { OutputPageBudget, pad, splitLong } from "./page-budget.ts";
+import type { Seal } from "./record.ts";
+import type { Reader, Region } from "./region.ts";
 
 const LoadedRegionSchema = Schema.Struct({
   body: Schema.Array(Schema.String),
@@ -126,7 +132,7 @@ const showRegion = (
   };
 };
 
-export const pageRegionBodies = (
+export const pageRegions = (
   regions: readonly LoadedRegion[],
   start: number | undefined,
   reported: boolean
@@ -156,3 +162,128 @@ export const pageRegionBodies = (
 
   return { shown, text: parts.join("\n\n") };
 };
+
+const regionTitle = (r: Region, isHunk: boolean): string => {
+  if (!isHunk) {
+    return `### ${r.id} ${r.file} (metadata only)`;
+  }
+
+  const suffix = r.newEnd
+    ? ` (new lines ${r.newStart}-${r.newEnd})`
+    : " (removed lines only)";
+
+  return `### ${r.id} ${r.file}${suffix}`;
+};
+
+const numberedHunkLines = (lines: readonly string[], r: Region) => {
+  const body: string[] = [];
+  let oldLine = r.oldLine ?? 0;
+  let newLine = r.newLine ?? 0;
+
+  for (let p = r.patchStart; p <= r.patchEnd; p += 1) {
+    const line = lines[p - 1] ?? "";
+
+    if (line.startsWith("@@")) {
+      body.push(line);
+
+      continue;
+    }
+
+    const kind = patchLine(line);
+    const old = onOldSide(kind);
+    const newSide = onNewSide(kind);
+
+    body.push(
+      ...(old || newSide
+        ? splitLong(
+            `${pad(old ? oldLine : "")} ${pad(newSide ? newLine : "")} `,
+            line
+          )
+        : [`${pad("")} ${pad("")} ${line}`])
+    );
+
+    oldLine += Number(old);
+    newLine += Number(newSide);
+  }
+
+  return body;
+};
+
+const patchSectionHeading = (lines: readonly string[], first: number) => {
+  const body: string[] = [];
+
+  for (let p = first; p <= lines.length; p += 1) {
+    const l = lines[p - 1] ?? "";
+
+    if (p > first && (l.startsWith("@@") || l.startsWith("diff --git "))) {
+      break;
+    }
+
+    if (!l.startsWith("index ")) {
+      body.push(...splitLong("", l));
+    }
+  }
+
+  return body;
+};
+
+const regionBody = Effect.fnUntraced(function* regionBody(
+  seal: Seal,
+  r: Region,
+  lines: readonly string[]
+) {
+  if (r.patchStart === 0) {
+    const content = yield* sealedFile(seal, r.file);
+    const title = `### ${r.id} ${r.file}:${r.newStart}-${r.newEnd} (whole file)`;
+
+    if (content === undefined) {
+      return { body: [], missing: true, title };
+    }
+
+    return {
+      body: content
+        .split("\n")
+        .slice(r.newStart - 1, r.newEnd)
+        .flatMap((l, i) => splitLong(`${pad(r.newStart + i)} `, l)),
+      title,
+    };
+  }
+
+  const sectionStart = r.sectionStart ?? r.patchStart;
+  const isHunk = r.hunkStart !== undefined;
+  const title = regionTitle(r, isHunk);
+  const heading = patchSectionHeading(lines, sectionStart);
+
+  return {
+    body: isHunk ? [...heading, ...numberedHunkLines(lines, r)] : heading,
+    title,
+  };
+});
+
+export const renderRegions = Effect.fn("Directorate.renderRegions")(
+  function* renderRegions(
+    seal: Seal,
+    regions: readonly Region[],
+    reader: Reader,
+    start?: number
+  ) {
+    const lines = (yield* (yield* Records).readDiff(seal)).split("\n");
+
+    const loaded = yield* Effect.forEach(
+      regions,
+      (r) =>
+        regionBody(seal, r, lines).pipe(
+          Effect.map(({ body, missing, title }) => ({
+            body,
+            id: r.id,
+            missing,
+            offset: r.offsets?.[reader.key] ?? 0,
+            title,
+          }))
+        ),
+      { concurrency: IO_CONCURRENCY }
+    );
+
+    return pageRegions(loaded, start, Boolean(seal.reportedAt));
+  }
+);

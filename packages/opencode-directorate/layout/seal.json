@@ -17,9 +17,12 @@
     "diff.ts": "",
     "raw-diff.ts": "decode Git raw records and their ordered patch sections",
     "content.ts": "",
-    "views.ts": "",
+    "views.ts": "sealed tree listings, code search, and the view entry points",
     "page-budget.ts": "UTF-8 byte and line accounting for displayed pages",
-    "region-page.ts": "present region bodies within one page",
+    "region-page.ts": "load, number, and page the captured region bodies",
+    "region-selection.ts": "diff request, selected chunk, and first-body continuation",
+    "file-page.ts": "source labels and bounded pages of numbered sealed file lines",
+    "history.ts": "bounded Git log, blame, and show",
     "tools.ts": "",
     "repo-path.ts*": ""
   }

@@ -14,15 +14,11 @@ import type { DefineTool, Git } from "../platform/platform.ts";
 import { sealIdOf } from "../records/records.ts";
 import type { Records } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
-import {
-  coverageSummary,
-  dispose,
-  markShown,
-  nextRegions,
-} from "./coverage.ts";
+import { coverageSummary, dispose, markShown } from "./coverage.ts";
 import type { Shown } from "./coverage.ts";
 import { ToolCall } from "./door.ts";
 import type { Seal } from "./record.ts";
+import { DiffPageRequest } from "./region-selection.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
 import { ReviewDoor, withBudgetFooter } from "./sessions.ts";
@@ -83,17 +79,12 @@ const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
   a: Actor
 ) {
   const reader = readerOf(a.session, seal.ownerSession);
+  const page = DiffPageRequest.make(input);
 
-  const { picked, omitted } = nextRegions(seal, reader, {
-    file: input.file,
-    ids: input.regions,
-  });
+  const { picked, omitted } = page.select(seal, reader);
 
   // A reported seal saves no offsets, so its reader names where a long region continues.
-  if (
-    input.from !== undefined &&
-    !(seal.reportedAt && input.regions?.length === 1)
-  ) {
+  if (!page.acceptsBodyOffset(seal)) {
     return yield* new InvalidRead({
       message: seal.reportedAt
         ? "from continues one region: pass exactly one region id with it."
@@ -103,13 +94,7 @@ const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
 
   if (!picked.length) {
     return {
-      out: yield* withBudgetFooter(
-        seal,
-        input.regions?.length || input.file
-          ? "No matching regions."
-          : "All regions have been read.",
-        a
-      ),
+      out: yield* withBudgetFooter(seal, page.emptyText, a),
     };
   }
 
@@ -117,7 +102,7 @@ const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
     seal,
     picked,
     reader,
-    input.from === undefined ? undefined : input.from - 1
+    page.firstBodyOffset
   );
 
   const read = seal.reportedAt ? seal : markShown(seal, shown, reader);
