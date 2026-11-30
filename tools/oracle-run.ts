@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -14,6 +14,7 @@ import type {
   RunRequest,
   Script,
 } from "../packages/opencode-directorate/test/blackbox/script.ts";
+import type { RawTrace } from "../packages/opencode-directorate/test/blackbox/trace.ts";
 import { startBatch } from "./oracle-process.ts";
 import { decodeRawTrace, validateCompletion } from "./oracle-trace.ts";
 
@@ -132,6 +133,24 @@ const verifyTrace = (
   }
 };
 
+const verifyRoots = (trace: RawTrace, home: string, seen: Set<string>) => {
+  for (const root of [trace.roots.HOME, trace.roots.REPO, trace.roots.STATE]) {
+    if (root === undefined || !path.isAbsolute(root)) {
+      throw new Error("Oracle child omitted an absolute script-local root");
+    }
+
+    const absolute = path.resolve(root);
+
+    if (!absolute.startsWith(`${home}${path.sep}`) || seen.has(absolute)) {
+      throw new Error(
+        `Oracle child reused or escaped its script-local roots: ${root}`
+      );
+    }
+
+    seen.add(absolute);
+  }
+};
+
 /** Differences stay provisional until both independent batches finish cleanly. */
 export const runPair = async (
   base: Side,
@@ -151,7 +170,9 @@ export const runPair = async (
       ? requests
       : requestsFor([predecessor, ...scripts]);
 
-  const scratch = await mkdtemp(path.join(tmpdir(), "directorate-oracle-"));
+  const scratch = await mkdtemp(
+    path.join(await realpath(tmpdir()), "directorate-oracle-")
+  );
 
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, parentSignal]);
@@ -169,6 +190,8 @@ export const runPair = async (
     left = launch(base, homes[0], requests, signal);
     right = launch(candidate, homes[1], candidateRequests, signal);
 
+    const roots = new Set<string>();
+
     if (
       left.pid === undefined ||
       right.pid === undefined ||
@@ -184,7 +207,9 @@ export const runPair = async (
         throw new Error("Oracle candidate did not complete its predecessor");
       }
 
-      verifyTrace("candidate", predecessor, first.value.trace);
+      const trace = verifyTrace("candidate", predecessor, first.value.trace);
+
+      verifyRoots(trace, homes[1], roots);
     }
 
     let difference: Difference | undefined;
@@ -199,6 +224,9 @@ export const runPair = async (
 
       const old = verifyTrace("base", request.script, a);
       const next = verifyTrace("candidate", request.script, b);
+
+      verifyRoots(old, homes[0], roots);
+      verifyRoots(next, homes[1], roots);
 
       const found = compareTraces(old, next);
 

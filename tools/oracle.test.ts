@@ -272,7 +272,8 @@ const fixtureSide = async (
   root: string,
   name: string,
   boundary: number,
-  exitCode = 0
+  exitCode = 0,
+  reuseRoot = false
 ) => {
   const packageRoot = path.join(root, name);
 
@@ -291,12 +292,14 @@ const fixtureSide = async (
     out({op:"hello",version:1,pid:process.pid});
     let count = 0;
     for await (const line of createInterface({input:process.stdin})) {
-      const {seq,scriptHash} = JSON.parse(line);
-      const events = [
-        {data:${boundary},kind:"barrier",order:0,step:0,subject:"script"},
-        {data:{op:"barrier"},kind:"step",order:1,step:0,subject:"script"},
-      ];
-      out({op:"result",seq,scriptHash,trace:{deadLetters:0,events,freshIds:[],roots:{}}});
+      const {seq,scriptHash,script} = JSON.parse(line);
+      const events = script.steps.flatMap((_, step) => [
+        {data:${boundary},kind:"barrier",order:step * 2,step,subject:"script"},
+        {data:{op:"barrier"},kind:"step",order:step * 2 + 1,step,subject:"script"},
+      ]);
+      const root = process.env.HOME + "/" + (${reuseRoot} ? "same" : seq);
+      const roots = {HOME:root + "/home",REPO:root + "/repo",STATE:root + "/state"};
+      out({op:"result",seq,scriptHash,trace:{deadLetters:0,events,freshIds:[],roots}});
       count++;
     }
     out({op:"done",count});
@@ -316,10 +319,11 @@ test("only a fully completed comparison can return a replayable difference", asy
 
   t.after(() => rm(root, { force: true, recursive: true }));
 
-  const [base, different, broken] = await Promise.all([
+  const [base, different, broken, stateful] = await Promise.all([
     fixtureSide(root, "base", 0),
     fixtureSide(root, "different", 1),
     fixtureSide(root, "broken", 1, 2),
+    fixtureSide(root, "stateful", 0, 0, true),
   ]);
 
   const script = { steps: [{ op: "barrier" }] } as const satisfies Script;
@@ -335,5 +339,14 @@ test("only a fully completed comparison can return a replayable difference", asy
   await assert.rejects(
     runPair(base, different, [script, script], signal),
     /Duplicate executable/u
+  );
+
+  const second = {
+    steps: [{ op: "barrier" }, { op: "barrier" }],
+  } as const satisfies Script;
+
+  await assert.rejects(
+    runPair(base, stateful, [script, second], signal),
+    /reused or escaped/u
   );
 });
