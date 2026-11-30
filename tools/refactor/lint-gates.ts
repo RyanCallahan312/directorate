@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempDisposableSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Project } from "typescript/unstable/sync";
+
 import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
+import { stateConfigSites } from "../oxlint/directorate/rules/state-config-symbol.ts";
 import { sourceRoot as source, tsFile } from "./ledger-check.ts";
 import { commentRanges } from "./ledger-source.ts";
 import { fileOwner } from "./ownership-rules.ts";
@@ -72,7 +81,10 @@ const rejectSuppressions = (cwd: string, file: string) => {
 };
 
 /** Package-relative paths, including clean files. Does not enforce or update a budget. */
-export const observeLintGates = (cwd = root): LintObservation[] => {
+export const observeLintGates = (
+  cwd = root,
+  project?: Project
+): LintObservation[] => {
   const files = tsFiles(cwd);
 
   assert.ok(
@@ -84,6 +96,28 @@ export const observeLintGates = (cwd = root): LintObservation[] => {
     rejectSuppressions(cwd, file);
   }
 
+  using override = project
+    ? mkdtempDisposableSync(path.join(tmpdir(), "directorate-lint-config-"))
+    : undefined;
+
+  let lintConfig = config;
+
+  if (project && override) {
+    lintConfig = path.join(override.path, "oxlint.json");
+    writeFileSync(
+      lintConfig,
+      JSON.stringify({
+        extends: [config],
+        settings: {
+          directorateStateConfigSites: stateConfigSites(
+            project,
+            files.map((file) => path.join(cwd, file))
+          ),
+        },
+      })
+    );
+  }
+
   const run = spawnSync(
     "bun",
     [
@@ -91,7 +125,7 @@ export const observeLintGates = (cwd = root): LintObservation[] => {
       "--silent",
       "oxlint",
       "--config",
-      config,
+      lintConfig,
       "--format",
       "json",
       "--no-ignore",
