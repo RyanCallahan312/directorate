@@ -149,7 +149,10 @@ export const runtimeDependencies = (
       ],
     ],
     ["test/ci/run.test.ts", ["test/harness.test.ts"]],
-    ["test/reload-overlap.test.ts", ["src/index.ts", "test/overlap/run.ts"]],
+    [
+      "test/reload-overlap.test.ts",
+      ["src/index.ts", "test/overlap/run.ts", "test/overlap/stuck-worker.ts"],
+    ],
     ["test/native-compiler-lifecycle.test.ts", [compilerPatch]],
     [
       "test/native-compiler-close-failures.test.ts",
