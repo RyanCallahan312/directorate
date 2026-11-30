@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-18bbf54e52d6c512",
+    "destination": "branch",
+    "reason": "matchQuote checks the candidate offsets in nearest-first order, returns an Anchor with both snapped line bounds, and distinguishes short, fragment and not-found refusals. checkQuote supplies the requested side's lines.",
+    "proof": {
+      "digest": "dd68fa83a5643fb091ab13acae0eae0ca285c7e946be8fea065c2ef3f53c3b97",
+      "name": "matchQuote"
+    }
+  },
+  {
+    "id": "A1-818ed893e171c4d3",
+    "destination": "branch",
+    "reason": "checkQuote converts only NotInSeal and Withheld into AnchorRejected. Other read failures remain in the Effect error channel; the pure matcher runs only after a successful read.",
+    "proof": {
+      "digest": "ac0de1e04392277845706d316f3a0fbc059c5872e40a371dfefd048eb7ba221f",
+      "name": "checkQuote"
+    }
+  },
+  {
     "id": "A1-592c0aaa2a3ffe68",
     "destination": "branch",
     "reason": "The Containment class includes Pins, Captured, and the generation and refresh counters; its repin transition increments both counters.",

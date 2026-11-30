@@ -83,3 +83,7 @@ These fixed test bodies ran against `sem-base` using `bun run --cwd packages/ope
 ## Admission clock witness
 
 Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'queued before lockdown' test/review-targets.test.ts`. On `sem-base` the test used the old `Sessions` tag. It runs the same tool successfully before its deadline, then starts it again behind a write held by a Deferred. `TestClock` reaches the deadline while the second caller is pending; after release, the tool is refused with the exact `Lockdown` payload without entering its body. Replacing only the phase sample in `sessions.ts` from `(yield* budget(seal.window)).phase` to `seal.window.phaseAt(seal.createdAt)` returned `success: 'ran'` instead. The candidate uses the `ReviewDoor` projection of the same writer; the focused run passed there too.
+
+## Quote matching equivalence
+
+`9e2c51e4bff276ef545191608922844f638fa08c` retains the original production matcher. Its temporary comparison runs 10,000 cases with seed `w1-e/quote-v1`, checking snapped anchors and exact typed refusal text. The comparison runs again with the new matcher on the production path before the temporary driver is retired. The exact-lines and nearest-match tests in `test/review-render.test.ts` remain live after retirement.

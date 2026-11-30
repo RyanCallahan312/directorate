@@ -8,8 +8,8 @@ import { decodeUtf8 } from "../platform/utf8.ts";
 import { Records } from "../records/records.ts";
 import { AnchorRejected, matchQuote } from "./quote.ts";
 import type { Seal } from "./record.ts";
-import { Anchor, isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
-import type { Side } from "./region.ts";
+import { isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
+import type { Anchor, Side } from "./region.ts";
 
 export const outsideWorktreeScope = (seal: Seal, path: string) =>
   !seal.pinsCommit && !inScope(path, scopeOf(seal.target.paths));
@@ -225,7 +225,6 @@ const rejected = (e: NotInSeal | Withheld) =>
     })
   );
 
-/** Checks the quote against the sealed side; returns the anchor snapped to the nearest place the quote really is, or fails saying why not. */
 export const checkQuote = Effect.fn("Directorate.checkQuote")(
   function* checkQuote(
     seal: Seal,
@@ -238,7 +237,6 @@ export const checkQuote = Effect.fn("Directorate.checkQuote")(
       });
     }
 
-    // Only a file the side lacks or withholds rejects the anchor; a file that could not be read is a failure of its own.
     const { content } = yield* readable(seal, anchor.path, anchor.side).pipe(
       Effect.catchTags({ NotInSeal: rejected, Withheld: rejected })
     );
@@ -248,99 +246,3 @@ export const checkQuote = Effect.fn("Directorate.checkQuote")(
     );
   }
 );
-
-const norm = (s: string) => s.replaceAll(/\s+/gu, " ").trim();
-const longEnough = (line: string) => line.replaceAll(/\s/gu, "").length >= 8;
-
-export const legacyMatchQuote = Effect.fnUntraced(function* legacyMatchQuote(
-  anchor: Pick<Anchor, "endLine" | "line" | "path" | "side">,
-  quote: string,
-  lines: readonly string[]
-) {
-  if (anchor.line < 1 || anchor.line > lines.length) {
-    return yield* new AnchorRejected({
-      message: `${anchor.path}:${anchor.line} is outside the file (${lines.length} lines).`,
-    });
-  }
-
-  const q = quote.split("\n").map(norm).filter(Boolean);
-
-  const [first] = q;
-
-  if (first === undefined) {
-    return yield* new AnchorRejected({
-      message: "quote is empty; copy the exact code at the anchor.",
-    });
-  }
-
-  if (!q.some(longEnough)) {
-    return yield* new AnchorRejected({
-      message:
-        "quote too short to identify the code; include at least one full line with 8 or more non-space characters.",
-    });
-  }
-
-  const matchAt = (i: number): number | undefined => {
-    let j = i;
-    let complete = false;
-
-    for (const [k, part] of q.entries()) {
-      if (k > 0) {
-        j += 1;
-
-        while (j < lines.length && !norm(lines[j] ?? "")) {
-          j += 1;
-        }
-      }
-
-      const h = norm(lines[j] ?? "");
-
-      if (h === part) {
-        complete ||= longEnough(part);
-      } else if (
-        !(
-          q.length > 1 &&
-          ((k === 0 && h.endsWith(part)) ||
-            (k === q.length - 1 && h.startsWith(part)))
-        )
-      ) {
-        return undefined;
-      }
-    }
-
-    return complete ? j : undefined;
-  };
-
-  const base = anchor.line - 1;
-
-  for (const d of [0, 1, -1, 2, -2, 3, -3]) {
-    const i = base + d;
-
-    if (i < 0 || i >= lines.length) {
-      continue;
-    }
-
-    const j = matchAt(i);
-
-    if (j !== undefined) {
-      return Anchor.make({ ...anchor, endLine: j + 1, line: i + 1 });
-    }
-  }
-
-  const window = norm(
-    lines.slice(Math.max(0, base - 3), base + q.length + 3).join("\n")
-  );
-
-  if (window.includes(norm(quote))) {
-    return yield* new AnchorRejected({
-      message:
-        "quote is a fragment; copy at least one complete line of the code at the anchor.",
-    });
-  }
-
-  const hit = lines.findIndex((l) => norm(l).includes(first));
-
-  return yield* new AnchorRejected({
-    message: `quote not found at ${anchor.path}:${anchor.line} on the ${SIDE_NAMES[anchor.side]} side.${hit === -1 ? " It does not appear in the file." : ` Its first line appears at line ${hit + 1}.`} Re-read with directorate_read and anchor to the real code.`,
-  });
-});
