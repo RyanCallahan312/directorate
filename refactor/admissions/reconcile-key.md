@@ -71,3 +71,9 @@ In both cases the successor's ordinary A transition saw A's original bytes, B's 
 Closing the old activation's actual Layer scope at the held rename gave a separate observation: A's claim was released while B still held its claim and close was pending. The successor took A and began its own history read. At close return B's write had landed and its old claim was gone; the successor's ordinary A transition had still not entered. No clock advancement or forced drain was needed.
 
 `sem/evidence-recovery-unload` at `0619c3d11c961858cdc6f03b0ce17d420afe96f6` retains both probes, replay instructions and raw logs (`refactor/review-ordering-probes.md`, `refactor/review-unload-probe.md`). Its package `src` tree equals `sem-base`; an independent replay passed all three new cases and verified the six published SHA-256s. These cuts do not establish the ordering of a previously queued old A command or the behavior of an unarmed successor.
+
+## A posted write returns ownership before its transition runs
+
+With A's first evidence read held, a real post to A returned its receipt with both files unchanged and before either the transition or its callback entered. On mismatch the transition waited for B's writer and saw B's completed bytes on entry. On equal keys the posted transition and its callback finished while unrelated B stayed held. In both cases the settlement returned A's description only after the callback returned. An ordering mechanism that blocks the ownership receipt as well as admission breaks this distinction.
+
+The two schedules and a caller-side mutant that waits for settlement before exposing the receipt are preserved at `2c425bd1af8331ae672a04a8c5b721d1dd0becf0` on the same evidence ref (`refactor/review-post-probe.md`). Independent replay reproduced both schedules and the mutant's early-receipt assertion failure, without a timeout. This probe does not specify ordering among multiple posts.
