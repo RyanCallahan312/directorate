@@ -12,6 +12,7 @@ import {
   Equal,
   FileSystem,
   Layer,
+  Option,
   Schema,
 } from "effect";
 import { badArgument } from "effect/PlatformError";
@@ -20,6 +21,7 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { Records, sameVersion } from "../src/records/records.ts";
+import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -372,4 +374,126 @@ test("the version changes with every committed write, even one that keeps the fi
   );
 
   assert.deepEqual(same, { rewritten: false, stable: true });
+});
+
+test("load and open keep a stored seal's embedded identity rather than the directory identity", async () => {
+  const { review, run } = fresh();
+  const embedded = SealIdSchema.make("directorate-20260101000000-fedcba");
+  const other = bareSeal({ gen: 2, id: embedded, postImage: "worktree" });
+  const text = Schema.encodeSync(SealJson)(other);
+
+  await run(
+    Records.use((store) => store.create(ID, store.saveBoth(g0, fixtureLedger)))
+  );
+  fs.writeFileSync(join(review, "seal.json"), text);
+
+  await run(
+    Records.use((store) =>
+      Effect.gen(function* read() {
+        assert.equal((yield* store.load(ID)).id, embedded);
+        const opened = yield* store.open(ID);
+        assert.equal(opened.seal.id, embedded);
+        assert.deepEqual(opened.ledger, fixtureLedger);
+        assert.equal(opened.version.commit, null);
+      })
+    )
+  );
+});
+
+test("version distinguishes a missing file, unreported mtime and other stat failures", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+
+  const denied = badArgument({
+    description: "injected seal stat failure",
+    method: "stat",
+    module: "FileSystem",
+  });
+
+  await run(
+    Effect.gen(function* versions() {
+      const store = yield* Records;
+      yield* store.create(ID, store.save(g0));
+      const real = yield* FileSystem.FileSystem;
+
+      const unknown = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            real
+              .stat(path)
+              .pipe(
+                Effect.map((info) =>
+                  path === sealPath ? { ...info, mtime: Option.none() } : info
+                )
+              ),
+        })
+      );
+
+      const observed = yield* unknown.version(ID);
+      assert.equal(observed.seal?.mtime, null);
+      assert.equal(observed.ledger, null);
+      assert.equal(observed.commit, null);
+
+      const blocked = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            path === sealPath ? Effect.fail(denied) : real.stat(path),
+        })
+      );
+
+      assert.equal(yield* blocked.version(ID).pipe(Effect.flip), denied);
+    })
+  );
+});
+
+test("open returns the third read and its after-stamps when every attempt races a write", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+  const encode = Schema.encodeSync(SealJson);
+  const observed = [g0, g1, g2].map((seal) => encode(seal));
+
+  await run(
+    Effect.gen(function* racing() {
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, fixtureLedger));
+      const real = yield* FileSystem.FileSystem;
+      let samples = 0;
+      let reads = 0;
+
+      const racingStore = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            path === sealPath
+              ? Effect.sync(() => {
+                  const text = observed[reads] ?? "";
+                  reads += 1;
+
+                  return text;
+                })
+              : real.readFileString(path, encoding),
+          stat: (path) =>
+            real.stat(path).pipe(
+              Effect.map((info) => {
+                if (path !== sealPath) {
+                  return info;
+                }
+
+                samples += 1;
+
+                return { ...info, ino: Option.some(BigInt(samples)) };
+              })
+            ),
+        })
+      );
+
+      const opened = yield* racingStore.open(ID);
+      assert.equal(reads, 3);
+      assert.equal(samples, 6);
+      assert.equal(opened.seal.gen, 2);
+      assert.equal(opened.version.seal?.ino, "6");
+    })
+  );
 });

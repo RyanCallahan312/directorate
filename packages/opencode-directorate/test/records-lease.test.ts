@@ -27,6 +27,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
   Option,
   Predicate,
@@ -403,6 +404,54 @@ test("a holder whose pid is gone, or this process's own leftover, is reclaimed a
         yield* fromHost.release;
         assert.equal(holderPid(state), 3005, "a refusal leaves it in place");
       })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("an existing lease with unreported mtime is fresh, not absent or as old as its payload", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+  plant(state, { host: "elsewhere.example", pid: 3005 }, 0);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* incumbent() {
+        yield* TestClock.setTime(2 * STALE_MS);
+        const fs = yield* FileSystem.FileSystem;
+
+        const unreported = FileSystem.FileSystem.of({
+          ...fs,
+          stat: (path) =>
+            fs
+              .stat(path)
+              .pipe(Effect.map((info) => ({ ...info, mtime: Option.none() }))),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, unreported),
+          Effect.provideService(ProcessIdentity, {
+            isAlive: () => Effect.die("foreign host must not probe local PID"),
+            pid: 2002,
+          }),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({})))
+        );
+
+        assert.ok(Option.exists(yield* lease.holder, isHeldElsewhere));
+        const acquired = yield* acquireScopedIn(lease);
+        assert.ok(isHeldElsewhere(acquired.outcome));
+        assert.equal(holderPid(state), 3005);
+        yield* acquired.release;
+
+        yield* fs.remove(file);
+        assert.ok(Option.isNone(yield* lease.holder));
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
     );
   } finally {
     cleanup();

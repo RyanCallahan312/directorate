@@ -12,9 +12,11 @@ import {
   FileSystem,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { badArgument } from "effect/PlatformError";
+import { TestClock } from "effect/testing";
 
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
@@ -167,6 +169,69 @@ test("export copies only generations up to the committed one", async () => {
   assert.equal(existsSync(join(staging, "seal", "snapshot.g1")), false);
 });
 
+test("the export copy excludes journal and epilogue records even when present", async () => {
+  const { run, state } = fresh();
+  const seal = sealed(state);
+  const records = join(state, ID);
+  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+
+  const out = await run(
+    Effect.gen(function* copy() {
+      const store = yield* Records;
+      yield* store.saveBoth(seal, emptyLedger);
+
+      fs.writeFileSync(join(records, "epilogue.owed"), "");
+      fs.writeFileSync(
+        join(records, "commit.json"),
+        JSON.stringify({
+          ledger: readFileSync(join(records, "ledger.json"), "utf-8"),
+          seal: readFileSync(join(records, "seal.json"), "utf-8"),
+        })
+      );
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
+    })
+  );
+
+  assert.deepEqual(out.artifacts, ["seal/ledger.json", "seal/seal.json"]);
+  assert.deepEqual(fs.readdirSync(join(staging, "seal")).toSorted(), [
+    "ledger.json",
+    "seal.json",
+  ]);
+});
+
+test("copying a saved snapshot rejects symlinks instead of following them", async () => {
+  const { run, state } = fresh();
+  const seal = sealed(state);
+  const records = join(state, ID);
+  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const snapshot = join(records, "snapshot");
+
+  mkdirSync(snapshot);
+  fs.symlinkSync(join(records, "ledger.json"), join(snapshot, "link"));
+
+  const failure = await run(
+    Effect.gen(function* copy() {
+      const store = yield* Records;
+      yield* store.saveBoth(seal, emptyLedger);
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal()),
+        Effect.result
+      );
+    })
+  );
+
+  assert.ok(Result.isFailure(failure), "copying a symlink must fail");
+  assert.match(
+    failure.failure.message,
+    /Not a regular export artifact: .*\/link/u
+  );
+  assert.equal(existsSync(join(staging, "seal", "snapshot", "link")), false);
+});
+
 test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and settling finishes it", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
@@ -267,6 +332,47 @@ test("retention uses the directory's age when no record files exist", async () =
   age(state);
   await run(Records.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
+});
+
+test("retention keeps write evidence with an unreported mtime or at the exact cutoff", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const journal = join(review, "commit.json");
+  const cutoff = new Date("2026-01-01T00:00:00.000Z");
+  const earlier = new Date(cutoff.getTime() - 1000);
+  sealed(state);
+  fs.writeFileSync(journal, "committed pair write evidence");
+  utimesSync(review, earlier, earlier);
+  utimesSync(journal, cutoff, cutoff);
+
+  await run(
+    Effect.gen(function* sweep() {
+      yield* TestClock.setTime(cutoff.getTime() + 31 * 86_400_000);
+      const real = yield* FileSystem.FileSystem;
+
+      const missingMtime = FileSystem.FileSystem.of({
+        ...real,
+        stat: (path) =>
+          real
+            .stat(path)
+            .pipe(
+              Effect.map((info) =>
+                path === journal ? { ...info, mtime: Option.none() } : info
+              )
+            ),
+      });
+
+      yield* (yield* recordsWith(real)).gc();
+      assert.ok(existsSync(review), "equality does not make a write old");
+
+      utimesSync(journal, earlier, earlier);
+      yield* (yield* recordsWith(missingMtime)).gc();
+      assert.ok(existsSync(review), "unknown mtime does not mean missing file");
+
+      yield* (yield* recordsWith(real)).gc();
+      assert.ok(!existsSync(review), "earlier known mtime permits removal");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
 });
 
 test("retention keeps an aged review that a writer made current after retention first saw it", async () => {
