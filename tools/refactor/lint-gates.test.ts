@@ -165,6 +165,30 @@ test("observes actual lint findings and clean files without changing the budget"
     ].join("\n")
   );
 
+  const regionFixtures = {
+    "typed-fake.ts": `import type { ShipSetup as RealSetup } from "./typed-kit.js";
+const local = <const T>(_path: string, config: T) => config;
+const localSetup = { createStateConfig: local };
+export type ShipSetup = typeof localSetup;
+export const sameAlias = (setup: ShipSetup) => setup.createStateConfig("live.progress", { always: { target: "#ship.loading" } });
+interface Lookalike { createStateConfig: RealSetup["createStateConfig"] }
+export const sameSignature = (setup: Lookalike) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: { target: "loading", reenter: true } }, loading: {} } });
+`,
+    "typed-kit.ts": `import { setupEffect } from "@xstate/effect";
+const setup = setupEffect({ states: { live: { states: { progress: { states: { restore: {}, loading: {} } } } } } });
+export type ShipSetup = typeof setup;
+`,
+    "typed-pilot.ts": `import type { ShipSetup } from "./typed-kit.js";
+export const prefix = "🐴"; export const progressRegion = (setup: ShipSetup) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: { target: "loading", reenter: true } }, loading: {} } });
+const outside = () => ({ target: "loading" } as const);
+export const outsideRegion = (setup: ShipSetup) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: outside }, loading: {} } });
+`,
+  };
+
+  for (const [file, text] of Object.entries(regionFixtures)) {
+    writeFileSync(path.join(src, file), text);
+  }
+
   const syntax = observeLintGates(project);
   const compiler = new API({ cwd: project });
 
@@ -175,6 +199,29 @@ test("observes actual lint findings and clean files without changing the budget"
 
     assert.ok(tsProject);
     const { program } = tsProject;
+
+    for (const file of Object.keys(regionFixtures)) {
+      const absolute = path.join(src, file);
+
+      assert.deepEqual(program.getSyntacticDiagnostics(absolute), [], file);
+      assert.deepEqual(program.getSemanticDiagnostics(absolute), [], file);
+    }
+
+    assert.deepEqual(observeLintGates(project, tsProject), syntax);
+    assert.deepEqual(
+      syntax
+        .filter(({ file }) =>
+          ["src/typed-fake.ts", "src/typed-pilot.ts"].includes(file)
+        )
+        .flatMap(({ file, findings }) =>
+          findings.map(({ gate, line }) => [file, gate, line])
+        ),
+      [
+        ["src/typed-fake.ts", "G2", 5],
+        ["src/typed-fake.ts", "G2", 7],
+        ["src/typed-pilot.ts", "G2", 3],
+      ]
+    );
 
     assert.ok(program.getSourceFile(routes));
     assert.deepEqual(program.getSyntacticDiagnostics(routes), []);

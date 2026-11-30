@@ -352,9 +352,9 @@ export const measureBudget = (
     }
   );
 
-  const syntax = observeLintGates(worktree);
-
   const reports = withArchitectureProject(packageRoot, (project) => {
+    const syntax = observeLintGates(worktree, project);
+
     const compilerReports = observeProjectBudget(
       project,
       packageRoot,
