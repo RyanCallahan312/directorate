@@ -7,6 +7,7 @@ import { vacateLogic } from "../effect/vacate.ts";
 import { HoldingLoss } from "../loss-listeners.ts";
 import {
   AwaitingPlacement,
+  BeatOutputSchema,
   HoldingContextSchema,
   leaseBeatInterval,
   LeaseInputSchema,
@@ -64,7 +65,10 @@ export const holdingMachine = setup.createMachine({
       invoke: {
         input: ({ context }) => ({ root: context.root, token: context.token }),
         onDone: ({ event }) =>
-          event.output ? { target: "holding" } : { target: "lost" },
+          BeatOutputSchema.match(event.output, {
+            LeaseKept: () => ({ target: "holding" as const }),
+            LeaseLost: () => ({ target: "lost" as const }),
+          }),
         onError: { target: "holding" },
         src: "beat",
       },

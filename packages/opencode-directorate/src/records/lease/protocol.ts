@@ -83,5 +83,10 @@ export const HoldingContextSchema = Schema.Struct({
 });
 
 export const PlaceOutputSchema = Schema.toType(PlacementSchema);
-export const BeatOutputSchema = Schema.Boolean;
+
+export const BeatOutputSchema = Schema.TaggedUnion({
+  LeaseKept: {},
+  LeaseLost: {},
+});
+
 export const VacateOutputSchema = Schema.Void;

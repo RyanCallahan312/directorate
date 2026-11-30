@@ -1,5 +1,14 @@
 [
   {
+    "id": "A1-56037770ee270557",
+    "destination": "branch",
+    "reason": "The heartbeat returns LeaseLost without a write for a missing or different token and LeaseKept after the mtime write; the paired 10,000-case beat run compares old and new results, write arguments and debug traces.",
+    "proof": {
+      "digest": "bf19ba2d113bbaa6dafd48ef0a8e5e681b4cb23b3759d705aaf92ef0a67f48f3",
+      "name": "refreshOwnedMtime"
+    }
+  },
+  {
     "id": "A1-6afa4171dbcd0e30",
     "destination": "protocol",
     "reason": "Records declares the port and Review supplies the association and writer capabilities.",

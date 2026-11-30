@@ -17,7 +17,12 @@ import {
 import { ignore } from "../../platform/error.ts";
 import { ProcessIdentity } from "../../platform/platform.ts";
 import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
-import { HeldElsewhere, LeaseUnplaced, Placed } from "./protocol.ts";
+import {
+  BeatOutputSchema,
+  HeldElsewhere,
+  LeaseUnplaced,
+  Placed,
+} from "./protocol.ts";
 import type { PlacementSchema } from "./protocol.ts";
 
 /** The lease file inside each covered root. */
@@ -277,20 +282,19 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
       : Option.none<HeldElsewhere>();
   });
 
-  /** Refreshes the lease's mtime if it still names `token`; false once it is gone or another holder's. */
   const refreshOwnedMtime = Effect.fnUntraced(
     function* refreshOwnedMtime(file: string, token: string) {
       const found = yield* read(file);
 
       if (Option.isNone(found) || !isHeldBy(found.value.text, token)) {
-        return false;
+        return BeatOutputSchema.cases.LeaseLost.make({});
       }
 
       const now = yield* DateTime.now;
 
       yield* fs.utimes(file, DateTime.toDateUtc(now), DateTime.toDateUtc(now));
 
-      return true;
+      return BeatOutputSchema.cases.LeaseKept.make({});
     },
     // An unreadable or unwritable lease is still ours: if it stays that way, another holder reclaims it and the next
     // heartbeat that reads it finds the lease lost.
@@ -302,7 +306,7 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
             failure
           )
         ),
-        Effect.orElseSucceed(() => true)
+        Effect.orElseSucceed(() => BeatOutputSchema.cases.LeaseKept.make({}))
       )
   );
 

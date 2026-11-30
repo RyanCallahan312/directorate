@@ -260,13 +260,40 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
       yield* failing.saveBoth(next, fixtureLedger);
 
       // A new Records, as after a restart.
-      const st = yield* recordsWith(yield* FileSystem.FileSystem);
+      const real = yield* FileSystem.FileSystem;
+      let journalReads = 0;
 
-      return {
-        entries: (yield* st.loadLedger(ID)).entries.length,
-        gen: (yield* st.load(ID)).gen,
-        list: (yield* (yield* RecordDiscovery).list()).map((s) => s.gen),
-      };
+      return yield* Effect.gen(function* reopen() {
+        const st = yield* Records;
+        const discovery = yield* RecordDiscovery;
+        const entries = (yield* st.loadLedger(ID)).entries.length;
+        const { gen } = yield* st.load(ID);
+        const list = (yield* discovery.list()).map((s) => s.gen);
+
+        assert.equal(
+          journalReads,
+          3,
+          "all three reads used the injected filesystem"
+        );
+
+        return { entries, gen, list };
+      }).pipe(
+        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...real,
+            readFileString: (file, encoding) =>
+              Effect.suspend(() => {
+                if (file === join(review, "commit.json")) {
+                  journalReads += 1;
+                }
+
+                return real.readFileString(file, encoding);
+              }),
+          })
+        )
+      );
     })
   );
 

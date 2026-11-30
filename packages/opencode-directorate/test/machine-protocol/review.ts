@@ -25,7 +25,11 @@ import {
   Mailroom,
   WriterStopped,
 } from "../../src/platform/mailroom.ts";
-import { Records } from "../../src/records/records.ts";
+import {
+  ActiveSeal,
+  Records,
+  SealUnavailable,
+} from "../../src/records/records.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../../src/seal/seal.ts";
@@ -152,15 +156,14 @@ for (const [index, cut] of cuts.entries()) {
               : native.rename(from, to),
         });
 
-        const records = yield* Records.pipe(
-          Effect.provide(Layer.fresh(Records.layer)),
+        const injected = yield* Layer.build(Layer.fresh(Records.layer)).pipe(
           Effect.provideContext(Context.add(context, FileSystem.FileSystem, fs))
         );
 
         const bureauContext = Context.add(
-          context,
+          Context.merge(context, injected),
           Records,
-          recordCommit(records, trace)
+          recordCommit(Context.get(injected, Records), trace)
         );
 
         const bureau = (ports: typeof context) =>
@@ -399,6 +402,21 @@ for (const [index, cut] of cuts.entries()) {
                 1
               );
               assert.ok(yield* native.exists(path.join(dir, "commit.json")));
+
+              const unavailable = yield* Context.get(services, ActiveSeal)
+                .quiesced(
+                  initial.id,
+                  Effect.die("copy cannot begin before the journal is applied")
+                )
+                .pipe(Effect.flip);
+
+              assert.ok(Schema.is(SealUnavailable)(unavailable));
+              assert.match(
+                unavailable.message,
+                /injected before review seal replacement/u
+              );
+              assert.ok(yield* native.exists(path.join(dir, "commit.json")));
+
               // The next authoritative write finishes the pending pair before the journal is removed.
               yield* raw.save(next);
               assert.ok(!(yield* native.exists(path.join(dir, "commit.json"))));

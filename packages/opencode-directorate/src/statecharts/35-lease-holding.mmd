@@ -24,8 +24,8 @@ stateDiagram-v2
     placing --> refused: a live holder in another process or on another host keeps it
     placing --> failed: the root cannot be written, or placing died
     holding --> beating: after 15 s on the Effect Clock
-    beating --> holding: the refreshed lease is still ours, or the refresh failed
-    beating --> lost: the lease is gone or another holder's / every listener hears it: the Station deposes
+    beating --> holding: LeaseKept (refreshed or could not tell), or invoke error
+    beating --> lost: LeaseLost (gone or another holder's) / every listener hears it: the Station deposes
     holding --> releasing: RELEASE, the process's last user let it go
     beating --> releasing: RELEASE / the heartbeat stops
     releasing --> released: the file vacated if it is still ours / RELEASE again changes nothing

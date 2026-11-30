@@ -17,6 +17,7 @@ import { pumpMachine } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { stationMachine } from "../src/platform/station.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
+import { BeatOutputSchema } from "../src/records/lease/protocol.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
@@ -279,6 +280,7 @@ test("every real machine and registered logic schema decodes 1,000 generated val
     all.map((machine) =>
       t.test(machine.id, async () => {
         const { roots } = machineSchemaRoots(machine);
+        const heartbeatOutcomes = new Set<string>();
 
         await Effect.runPromise(
           Effect.forEach(
@@ -286,13 +288,31 @@ test("every real machine and registered logic schema decodes 1,000 generated val
             ({ name, schema }) => {
               const decode = Schema.decodeUnknownSync(Schema.toType(schema));
 
-              return samples(name, Arbitrary.schema(schema), decode);
+              return samples(name, Arbitrary.schema(schema), (value) => {
+                const decoded = decode(value);
+
+                if (name === "holding.logic.beat.output") {
+                  heartbeatOutcomes.add(
+                    BeatOutputSchema.match(
+                      Schema.decodeUnknownSync(BeatOutputSchema)(decoded),
+                      {
+                        LeaseKept: () => "kept",
+                        LeaseLost: () => "lost",
+                      }
+                    )
+                  );
+                }
+              });
             },
             { discard: true }
           )
         );
 
         assert.equal(roots.length, rootCounts.get(machine.id));
+
+        if (machine.id === "holding") {
+          assert.deepEqual(heartbeatOutcomes, new Set(["kept", "lost"]));
+        }
       })
     )
   );
