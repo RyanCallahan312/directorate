@@ -97,7 +97,7 @@ test("G8 locates public aliases, external stars and non-host defaults in the com
       assert.deepEqual(project.program.getSemanticDiagnostics(), []);
 
       return observeProjectBudget(project, root, scanTree(src), () => ({
-        gates: [],
+        gates: ["G3", "G4", "G5"],
         observations: [],
       })).flatMap(({ observations }) =>
         observations.filter(({ gate }) => gate === "G8")
