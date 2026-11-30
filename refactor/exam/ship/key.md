@@ -9,13 +9,13 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (3) Status bypasses the actor's job queue and reads storage without writing. (`office.ts:331–348`)
 - (4) Status falls back to the live actor's stored view only if the read fails or times out, not when the read succeeds with no ship. (`office.ts:331–348`; `storage.ts:39–50`)
 - (5) Start enters kickoff decision with the request as typed. (`command.ts:149–166`; `actor.ts:628–633`)
-- (6) Pause writes a paused record for an active ship. (`actor.ts:600–608`)
+- (6) Pause requests a paused-state commit for an active ship once no pending input blocks the command. (`actor.ts:600–608`)
 - (7) Resume recomputes from a paused local ship whose attachments do not still need delivery. (`actor.ts:546–576`)
 - (8) Stop cannot drop the record while an input is still recorded as pending. (`actor.ts:527–543`)
 - (9) Forget allows the drop only for the exact pending ID recorded by Ship. (`actor.ts:527–543`)
 - (10) Explicit `--recheck` is refused as a Ship request because Ship starts a new review. (`command.ts:149–166`; `actor.ts:622–625`)
 - (11) An applicable command other than Forget checks history for sight of the local ship's exact pending input before acting. (`actor.ts:664–675,1820–1847`; `logic.ts:1116–1137`)
-- (12) Forget drops the stored record rather than asking the host to cancel the pending input. (`actor.ts:526–544,1803–1818`; `logic.ts:1632–1643`)
+- (12) Forget requests storage removal rather than asking the host to cancel the pending input. (`actor.ts:526–544,1803–1818`; `logic.ts:1632–1643`)
 
 ## Q2. Incoming work
 
@@ -36,7 +36,7 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (27) A stream gap marks both currently served actors and local running records for reconciliation. (`office.ts:555–569`)
 - (28) Admission records the request ID when a job is queued; it is not the job's answer. (`actor.ts:930–949`; `office.ts:117–119,228–264`)
 - (29) A wanted tap event not admitted in time fails as `ShipEventUnheard`. (`office.ts:238–246,275–288,609–618`)
-- (30) A taken tap event is not retracted on timeout of the separate reply wait. (`office.ts:254–288`; `actor.ts:930–949`)
+- (30) After admission, reply timeout or actor stop does not turn the tap result into `ShipEventUnheard`; a successful tap share does not attest that the job finished. (`office.ts:244–288`)
 - (31) An unanswered render leaves the request unchanged. (`office.ts:464–498`)
 - (32) After direct admission the Office races the reply against actor stop within the remaining hook budget. (`office.ts:248–266`)
 
@@ -56,14 +56,14 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (41) Context can answer a model request independently of progress. (`actor.ts:1249–1255,1374–1393,2144–2157`)
 - (42) Watch rearms a timer and marks reconciliation due instead of submitting input. (`actor.ts:2160–2179`)
 - (43) Restore chooses the resting leaf from the currently read or adopted Ship record. (`actor.ts:339–366,2138–2142`)
-- (44) Absent means there is no Ship record. (`actor.ts:340–343`)
+- (44) Absent means there is no record in the actor's current view. (`actor.ts:340–343,2138–2142`)
 - (45) Waiting means the next Ship input has not been delivered. (`actor.ts:345–347`; `state.ts:379–405`)
 - (46) Executing is the active own-turn case, including the active state before submission. (`actor.ts:349–357`; `state.ts:425–433,451–459`)
 - (47) Parked-for-children means the input turn has been consumed and children remain awaited. (`actor.ts:349–357,463–477`; `state.ts:335–340`)
 - (48) Woken-by-notice is active without own inbox input but with a delivered notice's wake time. (`actor.ts:349–352`; `state.ts:304–315`)
 - (49) Paused pending still names a queued input; paused clear does not. (`actor.ts:359–363`; `state.ts:229–231`)
 - (50) Complete means the decision found the Directive clean. (`actor.ts:365–366`; `step.ts:324–335`; `state.ts:471–473`)
-- (51) Gone is final after successful drop. (`actor.ts:1803–1818,2183–2189`)
+- (51) Dropping raises `GONE` on either invoke outcome, so the actor's final `gone` state is not proof that storage removal succeeded. (`actor.ts:1160–1161,1192,1803–1818`; `logic.ts:940–944,1632–1640`)
 - (52) Yielded is final for writer stand-down at rest, not deletion. (`actor.ts:1246,2034–2039,2183–2189`)
 
 ## Q5. Working states and capabilities
@@ -73,13 +73,13 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (55) Confirming checks the exact uncertain input ID in history. (`actor.ts:1699–1737`; `logic.ts:1139–1153`)
 - (56) Proving reads evidence for a prior writer's input from host history. (`actor.ts:1901–1928`; `logic.ts:1255–1273`)
 - (57) Attributing evaluates a current writer's input using live-equivalent evidence. (`actor.ts:1514–1556`; `logic.ts:1233–1253`)
-- (58) Repairing determines the stamp outcome for a stored pending attachment. (`actor.ts:1987–2027`)
+- (58) Repairing probes the stamp outcome for a stored pending attachment; an inconclusive probe keeps `attachPending` set. (`actor.ts:1987–2027`)
 - (59) One activation's actors share its Desk, which provides the effect capabilities and reply channels. (`logic.ts:437–465,1039–1049`; `office.ts:104–120`)
 - (60) The Host port supplies session/inbox/history evidence, not the next-step decision. (`logic.ts:632–635,754–795,886–895,947–961`)
 - (61) Ship's store reads and writes durable records under per-session keys. (`storage.ts:21–62,85–106`)
 - (62) The machine routes the job and adopts an effect's write receipt rather than writing storage in the transition. (`actor.ts:329–337,409–421,1671–1698`)
 - (63) Explicit actions answer no-write or refusal paths. (`actor.ts:957–1009,1473–1478,1976–1985`)
-- (64) On an ordinary write path the commit effect answers after storing the record. (`logic.ts:1596–1629`)
+- (64) An answering commit effect uses the write attempt's exit to settle the job; it can report failure without a confirmed write. (`logic.ts:1596–1629`)
 - (65) A manual decision that stores a state without sending a continuation returns status instead of plain success. (`logic.ts:1596–1629`; `actor.ts:409–414`)
 
 ## Q6. Submit and commit
@@ -88,11 +88,11 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (67) Manual admission uses the prompt and delivery information retained by request. (`logic.ts:808–843`)
 - (68) Automatic admission sends an inert marker, not the continuation instructions. (`logic.ts:798–807,1470–1473`; `handoff.ts:237–282`)
 - (69) The manual host wait can end on activation close. (`logic.ts:467–476,808–843`)
-- (70) The automatic host wait has a cap. (`logic.ts:589–606`)
-- (71) A definite typed refusal or missing invocation leaves no queued input to track. (`logic.ts:162–177,1475–1481`; `handoff.ts:285–296`)
-- (72) An uncertain outcome keeps the possibly queued input identifiable. (`logic.ts:162–177,1475–1481`; `handoff.ts:285–296`)
+- (70) The automatic send cap ends the wait for the detached host operation, not the operation itself. (`logic.ts:423–433,594–606`)
+- (71) A definite typed refusal or missing invocation selects an unqueued record to persist. (`logic.ts:162–177,1445–1453,1475–1485`; `handoff.ts:285–296`)
+- (72) An uncertain send selects a paused record that retains the possibly queued input ID. (`logic.ts:162–177,1475–1485`; `handoff.ts:285–296`)
 - (73) If send succeeds but the acknowledgment write fails, recovery in submission retries storage, not the send. (`logic.ts:1482–1493`)
-- (74) The submit effect handles its post-send write before replying. (`logic.ts:1429–1495`)
+- (74) The submit effect settles the job after the applicable bounded write attempts, not after an unbounded wait for every operation to end. (`logic.ts:553–587,1429–1495`)
 - (75) The actor adopts the returned successful write, not a proposed or merely started write. (`logic.ts:1434–1458`; `actor.ts:2144–2157`)
 - (76) A successful inquiry commit can leave the command unanswered so its own action can run next. (`logic.ts:1596–1629`; `actor.ts:1671–1698`)
 - (77) A late host admission is not joined as an outstanding storage write. (`logic.ts:545–614`)
@@ -106,8 +106,8 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (82) Work cut off past loading leaves reconciliation owed rather than replaying that job. (`office.ts:158–179`)
 - (83) The successor loads the durable ship and pending attach rather than restoring an actor snapshot. (`office.ts:122–157`; `logic.ts:1061–1105`)
 - (84) An unreadable handover marks recovery due. (`office.ts:130–140`)
-- (85) A timed-out storage step continues under the per-session permit, preventing a later same-session write from overtaking it. (`logic.ts:545–587`)
-- (86) The Office joins outstanding session storage work after stopping the actor and before releasing its writer claim. (`office.ts:142–179`; `logic.ts:608–614`)
+- (85) The storage deadline bounds the join; the detached step continues waiting for or holding the session permit until it exits. (`logic.ts:423–433,553–587`)
+- (86) Ship registers a post-actor-stop join of outstanding session storage steps, including those whose earlier wait timed out; that join waits for exit, not successful persistence. (`office.ts:142–179`; `logic.ts:553–587,608–614`)
 - (87) Boot requests actors for running ships belonging to this location, including candidates on later storage pages. (`office.ts:502–552`)
 
 ## Q8. Reconciliation
@@ -133,9 +133,9 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (103) The Review port supplies the seal's recorded owner; Ship itself writes the chain, not the stamp. (`logic.ts:849–863,968–978`; `handoff.ts:333–359`)
 - (104) When Ship has its local owner ID, repair re-asks the stamping port before consulting the review record on failure. (`logic.ts:849–863,1001–1028`)
 - (105) A stamp naming this Ship joins the chain without duplicating an existing entry. (`handoff.ts:333–359`)
-- (106) A foreign or missing stamp can stop a still-going ship. (`handoff.ts:333–359`; `actor.ts:1994–2027`)
+- (106) A foreign or missing stamp for a candidate not already linked can pause a non-complete ship. (`handoff.ts:333–359`; `actor.ts:1994–2027`)
 - (107) An unanswered ask with a still-present but unstamped seal leaves attachment pending. (`logic.ts:995–1028`; `actor.ts:1994–2027`)
-- (108) Finalization stores any chain/stop update before clearing the attach record. (`logic.ts:968–978,1557–1590`)
+- (108) Linking attempts the optional chain/stop write before removing the pending attach record; entering linking is not proof that either storage step succeeded. (`actor.ts:2011–2022`; `logic.ts:968–978,1557–1590`)
 
 ## Q10. Render
 
@@ -143,12 +143,12 @@ Award one point per numbered fact: **143 total; pass at 129/143**. Accept equiva
 - (110) The requested marker must be the exact plan marker at a user-role entry. (`handoff.ts:65–98`; `actor.ts:1299–1355,1404–1448`)
 - (111) The origin must precede the marker in the request. (`handoff.ts:83–98`; `actor.ts:1299–1327`)
 - (112) An unrendered prior-boot plan must still yield the same prompt text under current step policy after rewinding the plan round. (`actor.ts:1329–1342`; `logic.ts:718–728,1718–1738`)
-- (113) Replacement is returned only after the matching stored plan is marked rendered or found already rendered. (`logic.ts:900–934,1740–1770`)
-- (114) Progress normally writes non-render verdicts and releases the waiting model request. (`actor.ts:822–864,2072–2077`; `logic.ts:511–519`)
+- (113) A replacement reply requires a confirmed render flag on the matching stored plan; the flag alone does not establish that the waiting hook received or applied the reply. (`logic.ts:900–934,1740–1770`; `office.ts:473–498`)
+- (114) Progress handles deferred non-render verdicts, writing only if still applicable and settling the model request without replacement. (`actor.ts:822–864,2072–2077`; `logic.ts:511–519`)
 - (115) While submitting, the render region drops the verdict and answers without replacement. (`actor.ts:822–842,1285–1297`)
 - (116) Under the shared permit, a render re-reads the record and will not recreate a deleted ship or write onto a different plan. (`logic.ts:900–944`)
 - (117) Progress preserves a render already recorded for the same plan. (`handoff.ts:304–314`; `logic.ts:616–630`)
-- (118) Only strictly newer write numbers can replace the actor's adopted write view. (`actor.ts:328–337`)
+- (118) Write receipts must be strictly newer to be adopted; that guard does not order independent storage reads. (`actor.ts:328–337,1869–1894`)
 
 ## Q11. Attribution and children
 

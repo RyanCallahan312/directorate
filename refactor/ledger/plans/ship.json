@@ -37,7 +37,7 @@
   {
     "id": "A1-e73906c9bed3a7f1",
     "destination": "property",
-    "proposal": "Busy actors accept job starters in every live region; dequeue FIFO except deletion preemption."
+    "proposal": "Live actor records admission even while progress is busy; admission is not completion, and resting selects ordinary jobs FIFO after higher priorities."
   },
   {
     "id": "A1-0b2bbd6bddd7f5ac",
@@ -62,7 +62,7 @@
   {
     "id": "A1-c7259da581985e6f",
     "destination": "protocol",
-    "proposal": "ARCHITECTURE Ship render verdicts: context delegates non-render writes to progress and progress releases the request."
+    "proposal": "ARCHITECTURE Context defers non-render verdicts to progress, which can persist an applicable verdict and settle the request without replacement."
   },
   {
     "id": "A1-d9f6130325bc29f8",
@@ -82,7 +82,7 @@
   {
     "id": "A1-f3d7ce0956613405",
     "destination": "mode",
-    "proposal": "DrainingShip: finishes current work before exporting pending inputs, never starts another job."
+    "proposal": "DrainingShip: graceful yield lets the job in hand finish and takes no more at rest; forced stop has a separate handover disposition."
   },
   {
     "id": "A1-7b0fe4a2dbaf1e64",
@@ -197,7 +197,7 @@
   {
     "id": "A1-7323f2690b9c82ce",
     "destination": "property",
-    "proposal": "Commit successful turn consumption before waiting on a child or deciding the next step."
+    "proposal": "Consume the successful turn in the decision input; persist the consumed record when parking for children, otherwise pass it to advancement."
   },
   {
     "id": "A1-52f8095705749069",
@@ -212,7 +212,7 @@
   {
     "id": "A1-77ba5125b2fcee93",
     "destination": "branch",
-    "proposal": "RemovalBlockedByPossiblyQueuedInput: stop and forget cannot silently remove a record with unresolved input."
+    "proposal": "RemovalBlockedByPossiblyQueuedInput: stop refuses pending input; forget may request removal for its exact ID without cancelling it at the host."
   },
   {
     "id": "A1-9c0d3e5356f7ffd0",
@@ -237,7 +237,7 @@
   {
     "id": "A1-33dbb778dc6f925e",
     "destination": "branch",
-    "proposal": "SettledOwnInputOrOtherHandoff: own settlement always handled; other settlement may hand control back."
+    "proposal": "SettledOwnInputOrOtherHandoff: handle a first own settlement even if paused; another input can hand control back or wake a waiter."
   },
   {
     "id": "A1-474db115792a25c1",
@@ -297,7 +297,7 @@
   {
     "id": "A1-dc6d6039f6276f7c",
     "destination": "regression",
-    "proposal": "A completion-notice cancellation after reload still pauses the ship waiting for it."
+    "proposal": "A fresh matching notice cancelled after reload pauses the awaiting ship when it has no queued input."
   },
   {
     "id": "A1-4de471842f5bca33",
@@ -332,22 +332,22 @@
   {
     "id": "A1-cb6780e71ac51473",
     "destination": "property",
-    "proposal": "Caller cancellation suppresses the answer without abandoning already-admitted work."
+    "proposal": "Caller cancellation records the request ID; an eligible command can stop at its pre-write latch, but admitted host evidence and entered commits are not cancelled by it."
   },
   {
     "id": "A1-5b18663d60169611",
     "destination": "mode",
-    "proposal": "RemovedShip: terminal actor state for session deletion or removal command."
+    "proposal": "DropAttemptFinished: final actor state after either drop invoke outcome, not evidence of durable removal."
   },
   {
     "id": "A1-9d67fb1c13292960",
     "destination": "property",
-    "proposal": "Each external job event is admitted while progress is busy and is later taken from the inbox."
+    "proposal": "Every ordinary job event can be admitted while progress is busy; its receipt does not guarantee execution if deletion or stand-down wins."
   },
   {
     "id": "A1-f71379e4e18f1450",
     "destination": "mode",
-    "proposal": "StopAtRest: close admission to new work and retain queued transferable work for the next writer."
+    "proposal": "StopAtRest: do not take up a new job once resting sees yield; retain eligible queued work for handover."
   },
   {
     "id": "A1-b8403c25b49ae0c0",
@@ -362,7 +362,7 @@
   {
     "id": "A1-395a6d68b868a297",
     "destination": "protocol",
-    "proposal": "ARCHITECTURE Context sends render verdict to progress; progress completes the waiting model request."
+    "proposal": "ARCHITECTURE Context hands progress a verdict and request ID; progress settles the request if its reply channel is still open."
   },
   {
     "id": "A1-f7ca3747410641cd",
@@ -382,7 +382,7 @@
   {
     "id": "A1-bff9788b1120c695",
     "destination": "property",
-    "proposal": "A render answer with replacement follows the applicable durable render write."
+    "proposal": "A replacement reply requires a confirmed same-plan render flag; a late flag write need not result in applied replacement."
   },
   {
     "id": "A1-de3f02112622f6b6",
@@ -467,7 +467,7 @@
   {
     "id": "A1-e32e4a60fd03b854",
     "destination": "mode",
-    "proposal": "RemoveThenEnd: actor termination follows stored-record removal."
+    "proposal": "EndAfterDropAttempt: either invoke outcome raises GONE, even if guarded removal failed or timed out."
   },
   {
     "id": "A1-b8207f143cd0be40",
@@ -482,7 +482,7 @@
   {
     "id": "A1-1f9adb9fc5379e09",
     "destination": "mode",
-    "proposal": "ReadBeforeRoutingJob: every ordinary job enters with a fresh storage snapshot."
+    "proposal": "ReadBeforeRoutingJob: ordinary dispatch starts by reading storage; this read is not an ordered write receipt."
   },
   {
     "id": "A1-a97f4b58a4ef1fc1",
@@ -502,7 +502,7 @@
   {
     "id": "A1-95fccccad25f2848",
     "destination": "branch",
-    "proposal": "RepairAttachDisposition: same owner joins, other/gone stops only running ship, unknown retains repair record."
+    "proposal": "RepairAttachDisposition: matching owner can join; foreign or missing ownership can pause a non-complete ship; unknown keeps repair pending."
   },
   {
     "id": "A1-6a1e36d815ccaf04",
@@ -782,7 +782,7 @@
   {
     "id": "A1-dd26bb9b79fd255a",
     "destination": "branch",
-    "proposal": "FreshAwaitedNotice: match child and arrival after latest observed start."
+    "proposal": "FreshAwaitedNotice: match child and arrival at or after the observed start."
   },
   {
     "id": "A1-6afc7731f00f7199",
@@ -902,7 +902,7 @@
   {
     "id": "A1-731818eb58170689",
     "destination": "branch",
-    "proposal": "AwaitedNoticeSettled: delivery wakes; cancellation pauses."
+    "proposal": "AwaitedNoticeSettled: qualifying delivery wakes; qualifying cancellation pauses only with no queued input."
   },
   {
     "id": "A1-04444cfc7500e335",
@@ -962,7 +962,7 @@
   {
     "id": "A1-e296fd055efc3e67",
     "destination": "branch",
-    "proposal": "DecideFinishedAttach: associated candidate joins once; otherwise running ship stops with diagnostic."
+    "proposal": "DecideFinishedAttach: a new matching candidate joins; otherwise a non-complete ship can pause with a diagnostic."
   },
   {
     "id": "A1-d49c521439f8223f",
@@ -972,17 +972,17 @@
   {
     "id": "A1-a601f26753e4c900",
     "destination": "property",
-    "proposal": "Desk serializes writes, completes durable write/reply together, and adopts only effect-issued receipts."
+    "proposal": "Ship write effects serialize storage steps and settle callers from bounded attempts; the actor adopts only returned successful write receipts."
   },
   {
     "id": "A1-fba704371b3355ed",
     "destination": "duration",
-    "proposal": "AUTOMATIC_ADMISSION_CAP: bound wait for OpenCode admission, marking outcome uncertain."
+    "proposal": "AUTOMATIC_ADMISSION_CAP: bound the join, not the detached send; timeout leaves admission uncertain."
   },
   {
     "id": "A1-750dcf58765240ff",
     "destination": "duration",
-    "proposal": "SHIP_STORAGE_DEADLINE: maximum wait before a storage outcome is unknown."
+    "proposal": "SHIP_STORAGE_DEADLINE: bound the caller's storage join, not the detached storage step."
   },
   {
     "id": "A1-f62e21b324c1b9c3",
@@ -1182,12 +1182,12 @@
   {
     "id": "A1-78b63a5bb9b15998",
     "destination": "property",
-    "proposal": "Cross-activation session permit serializes render, progress and removal; a rechecked write cannot resurrect a removed record."
+    "proposal": "Cross-activation session permit serializes render, progress and removal; a render re-reading a removed record skips its update."
   },
   {
     "id": "A1-7f95d4bcfef70c6a",
     "destination": "regression",
-    "proposal": "Activation close releases a wedged manual send wait and durably records uncertain admission."
+    "proposal": "Activation close releases a wedged manual send wait and attempts to persist an uncertain outcome without assuming that write landed."
   },
   {
     "id": "A1-aae0ebd1851432a8",
@@ -1197,7 +1197,7 @@
   {
     "id": "A1-68bf05c9ae7408e8",
     "destination": "property",
-    "proposal": "Receipts carry strictly increasing write numbers so actor adoption never moves backward."
+    "proposal": "Receipts number successful ship writes; older receipts cannot replace newer adopted receipts, independently of unversioned loads."
   },
   {
     "id": "A1-313f9002d71aaa7a",
@@ -1227,12 +1227,12 @@
   {
     "id": "A1-232a2a288d2cd185",
     "destination": "property",
-    "proposal": "Timed-out storage keeps the write permit; stopping waits for detached steps before releasing the writer claim."
+    "proposal": "Storage timeout ends only the caller's join; detached steps retain their place for the permit until exit and are joined during writer teardown."
   },
   {
     "id": "A1-90565b5408870ea8",
     "destination": "property",
-    "proposal": "Late automatic admission does not hold the writer claim and is reconciled from host history without resend."
+    "proposal": "Detached automatic admission is not in the storage join set; later evidence may confirm it without resending it."
   },
   {
     "id": "A1-c52f4bbef095aa71",
@@ -1302,7 +1302,7 @@
   {
     "id": "A1-a2674003f407f736",
     "destination": "property",
-    "proposal": "Removal under the session permit clears ship and attach; concurrent render either lands earlier or not at all."
+    "proposal": "Guarded drop attempts attach removal before ship removal; a render re-reading after successful removal cannot resurrect the record."
   },
   {
     "id": "A1-b929c6474f3612f8",
@@ -1322,7 +1322,7 @@
   {
     "id": "A1-a931e1c73b0dcc0f",
     "destination": "property",
-    "proposal": "Finalizing attach writes resolved ship before removing pending record under one permit."
+    "proposal": "Linking attempts the optional ship write before attach removal under one permit; entering linking does not establish durable cleanup."
   },
   {
     "id": "A1-73b44a09d735d524",
@@ -1397,7 +1397,7 @@
   {
     "id": "A1-f07a8cda736358cb",
     "destination": "property",
-    "proposal": "Preceding evidence write completes before history proof and its receipt survives the probe."
+    "proposal": "Proof performs any required preceding write before probing history; only a confirmed write produces a receipt."
   },
   {
     "id": "A1-d004a13a6b2fdef3",
@@ -1447,7 +1447,7 @@
   {
     "id": "A1-cdb9db4858b85430",
     "destination": "property",
-    "proposal": "Attach finalizer commits ship and clears pending record before answering success or failure."
+    "proposal": "Attach finalizer tries the optional ship write then attach removal and routes the resulting outcome; failure does not establish that cleanup landed."
   },
   {
     "id": "A1-fbb16c71ab10b13a",
@@ -1457,7 +1457,7 @@
   {
     "id": "A1-5971a5ea124742ad",
     "destination": "property",
-    "proposal": "Remove effect completes durable deletion before acknowledging its job."
+    "proposal": "Drop replies or logs from the bounded removal exit; the event acknowledgment is not proof of deletion, and a timed-out step can still land."
   },
   {
     "id": "A1-3b758f139d4fd72b",
@@ -1522,7 +1522,7 @@
   {
     "id": "A1-6162d6686e6a8ed8",
     "destination": "property",
-    "proposal": "The claim and activation lease outlive all detached storage writes started by a stopping actor."
+    "proposal": "Ship registers a post-stop join of tracked session steps before returning control to its claim owner; it joins exit even if storage failed or the earlier wait timed out."
   },
   {
     "id": "A1-5b4c07f33a17f3c5",
@@ -1552,7 +1552,7 @@
   {
     "id": "A1-ddc711a9dd5e4132",
     "destination": "protocol",
-    "proposal": "ARCHITECTURE Event tap considers admitted events taken; unheard events fail so the caller can schedule reconciliation."
+    "proposal": "ARCHITECTURE A wanted but unheard event fails the tap; admitted-but-unanswered events still count as taken, not as completed work."
   },
   {
     "id": "A1-c271a9304c767382",
