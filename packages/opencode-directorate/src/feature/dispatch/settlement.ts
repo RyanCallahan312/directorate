@@ -27,16 +27,13 @@ type EndMarker = typeof EndMarkerSchema.Type;
 
 const settle = (
   seal: Seal,
-  eventFor: (
-    run: Dispatch,
-    children: readonly Dispatch[]
-  ) => SettlementEvent | undefined
+  eventFor: (run: Dispatch) => SettlementEvent | undefined
 ) => {
   const children: Dispatch[] = [];
   let changed = false;
 
   for (const run of seal.children) {
-    const event = eventFor(run, children);
+    const event = eventFor(run);
     const next = event ? stepRun(run, event) : run;
 
     changed ||= next !== run;
@@ -63,15 +60,31 @@ export const claimed = (
   agent: string,
   title: string | undefined
 ) => {
-  const held = seal.children.some((c) => c.session === session);
+  let firstMatch: readonly [index: number, run: Dispatch] | undefined;
 
-  return settle(seal, (_run, settled) => ({
-    agent,
-    linked: held || settled.some((c) => c.session === session),
-    session,
-    title,
-    type: "claim",
-  }));
+  for (const [index, run] of seal.children.entries()) {
+    if (run.session === session) {
+      return;
+    }
+
+    if (!firstMatch) {
+      const linked = stepRun(run, {
+        agent,
+        linked: false,
+        session,
+        title,
+        type: "claim",
+      });
+
+      if (linked && linked !== run) {
+        firstMatch = [index, linked];
+      }
+    }
+  }
+
+  return firstMatch
+    ? seal.withDispatches(seal.children.with(...firstMatch))
+    : undefined;
 };
 
 export const enqueued = (

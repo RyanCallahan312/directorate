@@ -105,14 +105,14 @@ const resumeOnToolCall = Effect.fnUntraced(function* resumeOnToolCall(
     return;
   }
 
-  const seal = yield* store
+  const recordedSeal = yield* store
     .find(id)
     .pipe(
       beforeHookDeadline(`the seal ${id}`),
       pastHookDeadline(undefined, "its next tool call marks it running")
     );
 
-  if (!seal || !resumed(seal, ev.sessionID)) {
+  if (!recordedSeal || !resumed(recordedSeal, ev.sessionID)) {
     return;
   }
 

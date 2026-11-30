@@ -346,7 +346,7 @@
     "destination": "branch",
     "reason": "The ordered fold leaves unchanged children identical and makes no seal revision when all children are unchanged.",
     "proof": {
-      "digest": "3fac8a06b6ed0d4cfe82e2dae96b6ffbb3ed7ea1f9d2dd3e9625374d95a05e07",
+      "digest": "59f3a8eb3d8c38435a525de981c8169b36577c9470ff67649e5dde8c5967ee8a",
       "name": "settle"
     }
   },
@@ -364,17 +364,17 @@
     "destination": "branch",
     "reason": "A new child links only to the first exact candidate if this seal does not already hold that session.",
     "proof": {
-      "digest": "82e3f301cd531d4aa291bf8b6d170279d0247637c2ddd5810f9ed5abbf0059d6",
-      "name": "matchesClaim"
+      "digest": "dcd93ee5b9bf549be7eb078e2a44df9c6a75834415d9692f7243281f08176334",
+      "name": "claimed"
     }
   },
   {
     "id": "A1-675153a5bb70daf5",
-    "destination": "discard",
-    "reason": "The unchanged claimed fold carries the already linked check into each claim event and uses earlier fold results to forbid a second match. D1 is the existing behavior witness.",
+    "destination": "property",
+    "reason": "The second exact launch stays unlinked and an owner later in seal order blocks even the first match. The baseline mutants independently remove each veto.",
     "proof": {
-      "digest": "2902972c19aefdb17f5fb08403e7b52117869d8cf5947914d78d454a4bb07d6e",
-      "name": "claimed"
+      "digest": "6454468bab1e79c7102a2c36a84972ed1822180a1994f305c531b9dd176bb7cd",
+      "name": "a child claims the first exact duplicate only when no run already owns its session"
     }
   },
   {
@@ -778,7 +778,7 @@
     "destination": "discard",
     "reason": "The module banner adds no rule beyond registerAccess, which resolves caller capability before using the separate budget policy.",
     "proof": {
-      "digest": "cf7e6495a699bd4cef624d2a8dd7dc210d4bf686a8ad22c36774c071c6ed7dc7",
+      "digest": "02d084866eb3d94c2e6eb17b40abf3ba4be17cc13784f36fb9ff9c6595cb88eb",
       "name": "registerAccess"
     }
   },
@@ -1462,7 +1462,7 @@
     "destination": "branch",
     "reason": "Separate ordinary child tool resume from before-hook launch, pre-checking an inexpensive read before posting a likely no-op.",
     "proof": {
-      "digest": "84ef3c8c6009cf216815a4a147bda0caf0777380cd8d966694b8a2865971bfd7",
+      "digest": "5a3fb330611feaaff1f1967360984a8f402a7dc6912f4243f9edaaa26110592f",
       "name": "resumeOnToolCall"
     }
   },

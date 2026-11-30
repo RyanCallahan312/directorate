@@ -68,5 +68,11 @@ The following focused additions ran against untouched `sem-base` before being us
 | Available panel seat | Replace `going` with `false`, ignoring the latest outstanding run. | `the latest live run reserves its seat` |
 | Available panel seat | Sort the missing model references before selecting the first. | `configuration order wins over sorting` |
 | Available panel seat | Remove the empty-region guard from `missingSeats`. | `a review without regions has nothing to allocate` |
+| Duplicate child claim | Remove the check for a session linked by an earlier fold result. | `the second exact match remains unlinked` |
+| Duplicate child claim | Remove the precheck for an already-held session. | `a later owner prevents even the first exact match` |
 
 W1-f's measured G1–G8 counts fell from `216,4,4,0,0,0,0,5` to all zero. L1–L4 fell from `3,9,2,0` to all zero. The lane budget records those measured values without changing another owner's allowance.
+
+The independent production-graph proof is `38e4b05b58a41d380af53e881078177657ecffa4` on `evidence/w1-f-production-graphs`. The three temporary assignment, permission and event comparison files were removed; no ledger row or control uses them. The targeted regressions remain.
+
+The isolated lane supplies `SessionHints` and `WriterCarryover` from the legacy Claims layer to verify the real Dispatch consumers without changing process slots. At integration retain the W1-b producers and root wiring, not the isolated compatibility layer. Keep Dispatch's `afterHandled` consumers and the shared malformed-event claim-release witness from `6dd4b07`.

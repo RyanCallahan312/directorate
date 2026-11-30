@@ -113,7 +113,7 @@ export const refusesCaller = (
   return child ? !by?.dispatches.includes(child.id) : !by;
 };
 
-const sessionAgent = (
+const sessionAgentBeforeHookDeadline = (
   routing: SessionRouting["Service"],
   sessionID: Parameters<SessionRouting["Service"]["agent"]>[0],
   covered: boolean
@@ -208,7 +208,7 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
       const caller =
         event.agent !== undefined || !readsCaller(request)
           ? event.agent
-          : yield* sessionAgent(
+          : yield* sessionAgentBeforeHookDeadline(
               routing,
               event.sessionID,
               checksCallerRole(request)
