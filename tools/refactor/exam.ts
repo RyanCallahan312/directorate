@@ -5,10 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SLICE_BANDS } from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import { sourceRoot, tsFile } from "./ledger-check.ts";
 import { commentRanges } from "./ledger-source.ts";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
-const src = "packages/opencode-directorate/src/";
+const repository = fileURLToPath(new URL("../../", import.meta.url));
+const src = `${sourceRoot}/`;
 
 const roots = new Map([
   ["feature/settings", ["gui.ts", "tui.ts", "rpc.ts"]],
@@ -16,8 +17,21 @@ const roots = new Map([
   ["seal", ["exclusions.ts"]],
 ]);
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf-8" });
+export const examSlices = ["package", ...SLICE_BANDS.keys()];
+
+export const examSliceOf = (file: string) => {
+  if (!file.startsWith(src) || !tsFile.test(file)) {
+    return;
+  }
+
+  const relative = file.slice(src.length);
+
+  return examSlices.find(
+    (slice) =>
+      roots.get(slice)?.includes(relative) ||
+      (slice !== "package" && relative.startsWith(`${slice}/`))
+  );
+};
 
 export const blindSource = (file: string, source: string) => {
   const pieces = [];
@@ -36,17 +50,24 @@ export const blindSource = (file: string, source: string) => {
   return pieces.join("") + source.slice(copied);
 };
 
-export const examPacket = (ref: string, slice: string) => {
-  if (slice !== "package" && !SLICE_BANDS.has(slice)) {
+export const examPacket = (ref: string, slice: string, cwd = repository) => {
+  if (!examSlices.includes(slice)) {
     throw new Error(`Not a Directorate slice: ${slice}`);
   }
 
-  const commit = git(
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    `${ref}^{commit}`
-  ).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf-8" });
+
+  const resolve = (revision: string) =>
+    git(
+      "rev-parse",
+      "--verify",
+      "--end-of-options",
+      `${revision}^{commit}`
+    ).trim();
+
+  const commit = resolve(ref);
+  const baseline = commit === resolve("refs/tags/sem-base");
 
   const paths = (roots.get(slice) ?? []).map((file) => `${src}${file}`);
 
@@ -54,9 +75,16 @@ export const examPacket = (ref: string, slice: string) => {
     paths.push(`${src}${slice}/`);
   }
 
-  const files = git("ls-tree", "-rz", "--name-only", commit, "--", ...paths)
+  const files = git("ls-tree", "-rz", commit, "--", ...paths)
     .split("\0")
-    .filter((file) => file.endsWith(".ts"));
+    .flatMap((entry) => {
+      const tab = entry.indexOf("\t");
+      const file = entry.slice(tab + 1);
+
+      return /^100(?:644|755) blob /u.test(entry) && examSliceOf(file) === slice
+        ? [file]
+        : [];
+    });
 
   if (files.length === 0) {
     throw new Error(`No TypeScript source for ${slice} at ${commit}`);
@@ -66,9 +94,15 @@ export const examPacket = (ref: string, slice: string) => {
 
   try {
     for (const file of files) {
+      const source = git("show", `${commit}:${file}`);
+
+      if (!baseline && commentRanges(file, source).length > 0) {
+        throw new Error(`Candidate exam source contains comments: ${file}`);
+      }
+
       const dest = path.join(directory, file.slice(src.length));
       mkdirSync(path.dirname(dest), { recursive: true });
-      writeFileSync(dest, blindSource(file, git("show", `${commit}:${file}`)));
+      writeFileSync(dest, baseline ? blindSource(file, source) : source);
     }
   } catch (error) {
     rmSync(directory, { force: true, recursive: true });

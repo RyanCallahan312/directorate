@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import { blindSource, examPacket } from "./exam.ts";
+import { sourceRoot } from "./ledger-check.ts";
+
+const remove = (directory: string) =>
+  rmSync(directory, { force: true, recursive: true });
+
+const readView = (directory: string) =>
+  readFileSync(path.join(directory, "platform/view.tsx"), "utf-8");
 
 test("blind source hides comments without changing types, literals, token separation, or locations", () => {
   const input = [
@@ -83,4 +100,93 @@ test("the reader receives only the selected slice at the pinned commit", (t) => 
     () => examPacket("sem-base", "../../test"),
     /Not a Directorate slice/u
   );
+});
+
+test("packets include all TypeScript source extensions, but only sem-base is stripped", (t) => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "directorate-exam-repo-"));
+
+  t.after(() => remove(cwd));
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
+
+  const write = (file: string, source: string) => {
+    const target = path.join(cwd, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, source);
+  };
+
+  const commit = (message: string) => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Exam Fixture",
+      "-c",
+      "user.email=fixture@example.com",
+      "-c",
+      "commit.gpgSign=false",
+      "commit",
+      "-qm",
+      message
+    );
+  };
+
+  git("init", "--quiet", "--template=");
+  git("config", "core.autocrlf", "false");
+
+  const root = `${sourceRoot}/platform`;
+  const comment = "/* hidden 😃\u2028answer */";
+  const jsx = 'export const view = <p title="/*literal*/">// text{1}</p>;\r\n';
+  const withComment = jsx.replace("{1}", `{${comment}1}`);
+  write(`${root}/view.tsx`, withComment);
+  write(`${root}/client.mts`, 'export const value = "// string";\r\n');
+  write(`${root}/runtime.cts`, "export = { answer: 1 };\n");
+  write(`${root}/host.d.ts`, "export declare const Host: unique symbol;\n");
+  write(`${root}/README.md`, "# Excluded slice documentation\n");
+  write(
+    `${sourceRoot}/seal/record.ts`,
+    "// Other slice\nexport const id = 1;\n"
+  );
+  write("refactor/exam/platform/key.md", "# Excluded answer key\n");
+  write(
+    "packages/opencode-directorate/test/platform.test.ts",
+    "// Excluded test\n"
+  );
+  symlinkSync("README.md", path.join(cwd, `${root}/doc.ts`));
+  commit("Baseline");
+  git("tag", "sem-base");
+
+  const base = examPacket(git("rev-parse", "HEAD"), "platform", cwd);
+  t.after(() => remove(base.directory));
+  const files = ["client.mts", "host.d.ts", "runtime.cts", "view.tsx"];
+  assert.deepEqual(readdirSync(base.directory), ["platform"]);
+  assert.deepEqual(
+    readdirSync(path.join(base.directory, "platform")).toSorted(),
+    files
+  );
+  assert.equal(base.modules, files.length);
+
+  const blank = comment.replaceAll(/[^\u2028]/gu, (character) =>
+    " ".repeat(character.length)
+  );
+
+  assert.equal(readView(base.directory), withComment.replace(comment, blank));
+
+  write(`${root}/view.tsx`, jsx);
+  commit("Clean candidate");
+  const candidate = examPacket("HEAD", "platform", cwd);
+  t.after(() => remove(candidate.directory));
+  assert.equal(candidate.modules, files.length);
+  assert.deepEqual(readdirSync(candidate.directory), ["platform"]);
+  assert.deepEqual(
+    readdirSync(path.join(candidate.directory, "platform")).toSorted(),
+    files
+  );
+  assert.equal(readView(candidate.directory), jsx);
+
+  write(`${root}/view.tsx`, withComment);
+  commit("Commented candidate");
+  assert.throws(() => examPacket("HEAD", "platform", cwd), {
+    message: `Candidate exam source contains comments: ${root}/view.tsx`,
+  });
 });
