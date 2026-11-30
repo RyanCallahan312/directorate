@@ -42,7 +42,7 @@ import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { ObservedSchema } from "../../src/seal/sessions.ts";
-import { Sessions } from "../../src/seal/sessions.ts";
+import { ReviewDoor, ReviewObservation } from "../../src/seal/sessions.ts";
 import { ReviewBureau, bureauLayer } from "../../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo, stateConfig } from "../harness.ts";
@@ -343,9 +343,10 @@ test(
         yield* records.create(seal.id, records.saveBoth(seal, emptyLedger));
         yield* Context.get(old, ReviewBureau).adopt(seal.id);
         const seen = yield* Queue.unbounded<typeof ObservedSchema.Type>();
-        const sessions = Context.get(newer, Sessions);
+        const observation = Context.get(newer, ReviewObservation);
+        const door = Context.get(newer, ReviewDoor);
 
-        const observing = yield* sessions.observe(seal.id).pipe(
+        const observing = yield* observation.observe(seal.id).pipe(
           Stream.tap((value) => Queue.offer(seen, value)),
           Stream.take(3),
           Stream.runDrain,
@@ -374,7 +375,7 @@ test(
           "remote observation reuses the same seal at a new phase"
         );
 
-        const writing = yield* sessions
+        const writing = yield* door
           .mutate(seal.id, BackgroundWrite.make({}), ({ seal: current }) =>
             Effect.succeed({
               out: undefined,
