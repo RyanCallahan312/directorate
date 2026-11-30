@@ -43,3 +43,11 @@ Two-argument `createStateConfig(path, config)` carries Effect actions, named inv
   The runner compared 10,000 fixed-seed (`0x51a7cafe`) five-event scripts, plus direct deletion and command-load completions. It compares settled state, context, state inputs, tags, status, output, errors, child IDs, and ordered executable descriptors with invocation inputs, action args, and timer events. The state-value projection removes only the deliberate extra parent; it preserves refusal fields and compares stable actor IDs rather than live references. These are pure routing checks with seeded active leaves, not host or storage coverage.
 
 - The candidate's routing, state validation, handover, and mutation checks do not substitute for §4.0 admission of the shared preservation suites, including the differential oracle.
+
+### Admission follow-up
+
+- **P2:** The nested context validator accepts a `ShipState` decoded from storage. The same decoded fields without the class identity fail at `state.context` before the registered action or invoke runs.
+- **P3:** The pure matrix observes exactly one `supersede` action for the held request in each of the 12 preemptible leaves and none in the four protected leaves. The live `MOVED → DELETED` witness counts executions rather than Deferred completions. Separate live runs in `attaching`, `attributing`, and `proving` hold the actual storage write, observe the superseded caller's reply while deletion is pending, and record the write landing before either removal.
+- **P6:** The success witness still releases a replaced load into inquiry. The failure witness releases a replaced load under `TestClock`, checks the transient `aborting` route and the live command's correlated defect reply, and records zero rejections from the local actor system.
+
+All nine focused witnesses also passed against pinned `sem-base` in a scratch copy, with test-only import and state-path adapters. In separate one-sided runs on both revisions, the tests failed as expected when the class validator was removed, the supersede action was duplicated or miscorrelated, a protected commit was preempted, deletion bypassed the write permit, or the load error skipped aborting.

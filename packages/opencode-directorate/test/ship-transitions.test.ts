@@ -9,7 +9,11 @@ import {
   waitFor,
 } from "@xstate/effect";
 import { Context, Deferred, Effect, Equal, Schema } from "effect";
-import { standardSchemaValidator } from "xstate/validation";
+import { types } from "xstate";
+import {
+  isActorValidationError,
+  standardSchemaValidator,
+} from "xstate/validation";
 
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -49,6 +53,7 @@ const Evidence = Schema.Struct({
 });
 
 const Ready = Schema.Struct({
+  ship: Schema.toType(ShipState),
   source: Schema.String.check(Schema.isNonEmpty()),
 });
 
@@ -78,8 +83,13 @@ const setup = setupEffect({
   },
   schemas: {
     actions: { note: { params: Evidence } },
-    context: Schema.Struct({ source: Schema.NullOr(Schema.String) }),
-    events: { GO: Schema.Struct({ id: Schema.String, source: Schema.String }) },
+    context: Schema.Struct({
+      ship: Schema.Unknown,
+      source: Schema.NullOr(Schema.String),
+    }),
+    events: {
+      GO: types<{ id: string; ship: ShipState; source: string }>(),
+    },
   },
   states: {
     live: {
@@ -113,7 +123,7 @@ const loading = setup.createStateConfig("live.ready.loading", {
 });
 
 export const extracted = setup.createMachine({
-  context: { source: null },
+  context: { ship: null, source: null },
   initial: "live",
   states: {
     live: {
@@ -122,7 +132,7 @@ export const extracted = setup.createMachine({
         idle: {
           on: {
             GO: ({ event }) => ({
-              context: { source: event.source },
+              context: { ship: event.ship, source: event.source },
               input: { id: event.id },
               target: "ready.loading",
             }),
@@ -137,82 +147,8 @@ export const extracted = setup.createMachine({
   },
 });
 
-test("a nested path-literal config runs its registered Effect action and named invoke", () =>
-  runPromise(
-    Effect.gen(function* nestedSources() {
-      const noted = yield* Deferred.make<string>();
-      const release = yield* Deferred.make<true>();
-
-      const actor = yield* createEffectActor(extracted).pipe(
-        Effect.provideService(NoteEvidence, {
-          note: (id) => Deferred.succeed(noted, id).pipe(Effect.asVoid),
-        }),
-        Effect.provideService(ReadEvidence, {
-          read: (id) => Deferred.await(release).pipe(Effect.as(id)),
-        })
-      );
-
-      const active = yield* sendAndAwait(actor, {
-        id: "queued",
-        source: "history:",
-        type: "GO",
-      });
-
-      assert.deepEqual(Object.values(active.getInputs()), [{ id: "queued" }]);
-      assert.equal(yield* Deferred.await(noted), "HISTORY:queued");
-      yield* Deferred.succeed(release, true);
-
-      const done = yield* waitFor(actor, (snapshot) =>
-        snapshot.matches({ live: { ready: "done" } })
-      );
-
-      assert.equal(done.context.source, "queued");
-      assert.deepEqual(done.getInputs(), {});
-    }).pipe(Effect.scoped)
-  ));
-
-test("Effect validation checks nested state input and ancestor context before their effects run", () =>
-  runPromise(
-    Effect.gen(function* stateValidation() {
-      for (const [id, source, field] of [
-        ["", "known", "input"],
-        ["queued", "", "context"],
-      ] as const) {
-        yield* Effect.scoped(
-          Effect.gen(function* rejectsInvalidStateData() {
-            let calls = 0;
-
-            const reached = Effect.sync(() => {
-              calls += 1;
-            });
-
-            const actor = yield* createEffectActor(extracted).pipe(
-              Effect.provideService(NoteEvidence, { note: () => reached }),
-              Effect.provideService(ReadEvidence, {
-                read: () => reached.pipe(Effect.as("wrong")),
-              })
-            );
-
-            yield* sendAndAwait(actor, { id, source, type: "GO" });
-
-            const failed = yield* waitFor(
-              actor,
-              (snapshot) => snapshot.status === "error"
-            );
-
-            assert.ok(failed.error instanceof Error);
-            assert.match(failed.error.message, new RegExp(field, "iu"));
-            assert.equal(calls, 0);
-          })
-        );
-      }
-    })
-  ));
-
 const SEAL = SealIdSchema.make("directorate-20260101000000-aaaaaa");
-
 const CHILD = SessionIdSchema.make("ses_child");
-
 const MARKER = MessageIdSchema.make("msg_marker");
 
 const fields = {
@@ -243,6 +179,96 @@ const fields = {
 
 const waiting = ShipState.make({ ...fields, status: "waiting" });
 const active = ShipState.make({ ...fields, status: "active" });
+
+test("a nested path-literal config runs its registered Effect action and named invoke", () =>
+  runPromise(
+    Effect.gen(function* nestedSources() {
+      const noted = yield* Deferred.make<string>();
+      const release = yield* Deferred.make<true>();
+
+      const actor = yield* createEffectActor(extracted).pipe(
+        Effect.provideService(NoteEvidence, {
+          note: (id) => Deferred.succeed(noted, id).pipe(Effect.asVoid),
+        }),
+        Effect.provideService(ReadEvidence, {
+          read: (id) => Deferred.await(release).pipe(Effect.as(id)),
+        })
+      );
+
+      const reading = yield* sendAndAwait(actor, {
+        id: "queued",
+        ship: yield* Schema.decodeEffect(ShipState)(toStored(waiting)),
+        source: "history:",
+        type: "GO",
+      });
+
+      assert.deepEqual(Object.values(reading.getInputs()), [{ id: "queued" }]);
+      assert.ok(reading.context.ship instanceof ShipState);
+      assert.equal(yield* Deferred.await(noted), "HISTORY:queued");
+      yield* Deferred.succeed(release, true);
+
+      const done = yield* waitFor(actor, (snapshot) =>
+        snapshot.matches({ live: { ready: "done" } })
+      );
+
+      assert.equal(done.context.source, "queued");
+      assert.deepEqual(done.getInputs(), {});
+    }).pipe(Effect.scoped)
+  ));
+
+test("Effect validation rejects bad state input, ancestor context, and non-ShipState values before effects run", () =>
+  runPromise(
+    Effect.gen(function* stateValidation() {
+      // Lose the class identity without changing any of the decoded fields.
+      const malformed = yield* Schema.decodeEffect(ShipState)(
+        toStored(waiting)
+      );
+
+      Object.setPrototypeOf(malformed, Object.prototype);
+
+      for (const [id, ship, source, field] of [
+        ["", waiting, "known", "input"],
+        ["queued", waiting, "", "context"],
+        ["queued", malformed, "known", "context"],
+      ] as const) {
+        yield* Effect.scoped(
+          Effect.gen(function* rejectsInvalidStateData() {
+            let calls = 0;
+
+            const reached = Effect.sync(() => {
+              calls += 1;
+            });
+
+            const actor = yield* createEffectActor(extracted).pipe(
+              Effect.provideService(NoteEvidence, { note: () => reached }),
+              Effect.provideService(ReadEvidence, {
+                read: () => reached.pipe(Effect.as("wrong")),
+              })
+            );
+
+            yield* sendAndAwait(actor, {
+              id,
+              ship,
+              source,
+              type: "GO",
+            });
+
+            const failed = yield* waitFor(
+              actor,
+              (snapshot) =>
+                snapshot.status === "error" ||
+                snapshot.matches({ live: { ready: "done" } })
+            );
+
+            assert.equal(failed.status, "error");
+            assert.ok(isActorValidationError(failed.error));
+            assert.equal(failed.error.boundary, `state.${field}`);
+            assert.equal(calls, 0);
+          })
+        );
+      }
+    })
+  ));
 
 test("a ship whose input is no longer queued pauses the same way from every handler", () => {
   // The context hook sees the ship waiting or active; a cancelled or rejected input finds it waiting.
