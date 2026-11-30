@@ -1081,11 +1081,11 @@
   },
   {
     "id": "A1-2d2950b2efba7706",
-    "destination": "branch",
-    "reason": "observeEnding reads history before routing.info and checks live activity afterward. P3a guards message identity, not the order of these reads.",
+    "destination": "property",
+    "reason": "The host trace checks history before info outside and inside the door, including the activity wait and fresh record between the two observations. Swapping either read pair independently fails it.",
     "proof": {
-      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
-      "name": "observeEnding"
+      "digest": "ac772e40e57ec1e90648faaa763bbe37dcd06a37e13ba4858f750279e774fbb2",
+      "name": "same-key reconciliation and A's competing command finish while B stays held"
     }
   },
   {
@@ -1117,11 +1117,11 @@
   },
   {
     "id": "A1-01e1a5f13d395d9d",
-    "destination": "branch",
-    "reason": "The union defines the payload for each host observation, including distinct idle, execution, and user-stop evidence. Construction projects already typed host fields without decoding them again.",
+    "destination": "property",
+    "reason": "Owner shutdown leaves the seal unchanged. A child user stop settles that run as failed without halting; only the owner user stop halts the seal.",
     "proof": {
-      "digest": "31e0ce05578367c40b636a89ff030703c84274ff5c2fcaef073eb27c36843ca8",
-      "name": "SessionEvidenceSchema"
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
+      "name": "an owner session shutdown is not a custody halt, but a user stop is"
     }
   },
   {
@@ -1129,7 +1129,7 @@
     "destination": "regression",
     "reason": "Only a user interruption of the owner sets halted custody, once, so later owner-like work cannot pretend that halt did not occur.",
     "proof": {
-      "digest": "3e4a672180da9d0a7106365d02053e95e4f77d9e51e2a3bf94cce03adf04d0ef",
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
       "name": "an owner session shutdown is not a custody halt, but a user stop is"
     }
   },
@@ -1138,7 +1138,7 @@
     "destination": "discard",
     "reason": "Redundant with applySessionEvent: Each forwarded host event is classified once into one Review share operation or an explicit no-op.",
     "proof": {
-      "digest": "bc59560b7487055ae69678d0eef19c0f4e2ff500a8382d1798b8ccb7328c9b3f",
+      "digest": "8bd1e240be679cdd4dbf56e168781341175d937797f9d9178f1138d44468155a",
       "name": "applySessionEvent"
     }
   },
@@ -1147,7 +1147,7 @@
     "destination": "regression",
     "reason": "Host shutdown means suspended work can later restore, so it is not an execution ending or custody halt.",
     "proof": {
-      "digest": "3e4a672180da9d0a7106365d02053e95e4f77d9e51e2a3bf94cce03adf04d0ef",
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
       "name": "an owner session shutdown is not a custody halt, but a user stop is"
     }
   },

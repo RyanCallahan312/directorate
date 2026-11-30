@@ -265,10 +265,10 @@ const fakeHost = Effect.gen(function* fakeHost() {
   };
 
   /** Resolves once the consumer has handled the event. */
-  const emit = (type: string, data: EventData) =>
+  const emit = (type: string, data: EventData, created = 0) =>
     Effect.gen(function* emitted() {
       const handled = yield* Deferred.make<true>();
-      yield* Queue.offer(queue, { event: { created: 0, data, type }, handled });
+      yield* Queue.offer(queue, { event: { created, data, type }, handled });
       yield* Deferred.await(handled);
     });
 
@@ -449,7 +449,7 @@ test("a successful subagent hook records completion text ahead of conflicting ch
   ));
 
 test("an owner session shutdown is not a custody halt, but a user stop is", () =>
-  withDispatch(({ emit, seal }) =>
+  withDispatch(({ emit, hook, seal }) =>
     Effect.gen(function* stopped() {
       const store = yield* Records;
       const before = yield* store.load(seal);
@@ -463,6 +463,23 @@ test("an owner session shutdown is not a custody halt, but a user stop is", () =
         yield* store.load(seal),
         before,
         "shutdown preserves owner custody"
+      );
+
+      yield* hook("execute.before")(subagentCall("c-1"));
+      yield* emit("session.created", childCreated("ses_child", "probe · c-1"));
+      const running = present((yield* store.load(seal)).children[0]);
+      yield* emit(
+        "session.execution.interrupted",
+        { reason: "user", sessionID: "ses_child" },
+        DateTime.toEpochMillis(running.startedAt)
+      );
+
+      const childStopped = yield* store.load(seal);
+      assert.equal(childStopped.children[0]?.status, "failed");
+      assert.equal(
+        childStopped.halted,
+        before.halted,
+        "child stop does not halt"
       );
 
       yield* emit("session.execution.interrupted", {

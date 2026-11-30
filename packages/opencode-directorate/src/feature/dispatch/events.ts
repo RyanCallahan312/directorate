@@ -115,9 +115,9 @@ const reviewForSession = (
 
 const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   event: SessionEvent,
-  sessionID: SessionId,
-  change: (s: Seal) => Seal | undefined
+  change: (seal: Seal, sessionID: SessionId) => Seal | undefined
 ) {
+  const { sessionID } = event.data;
   const routing = yield* SessionRouting;
 
   const id = yield* reviewForSession(routing, sessionID);
@@ -134,7 +134,8 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
     event,
     id,
     `could not update ${sessionID} in ${id}`,
-    ({ seal }) => Effect.succeed({ out: undefined, seal: change(seal) })
+    ({ seal }) =>
+      Effect.succeed({ out: undefined, seal: change(seal, sessionID) })
   );
 });
 
@@ -150,27 +151,25 @@ const forgetDeletedSession = (sessionID: SessionId) =>
   );
 
 export const applySessionEvent = (event: SessionEvent) => {
-  const { sessionID } = event.data;
-
   const apply = Match.type<typeof SessionEvidenceSchema.Type>().pipe(
     Match.discriminatorsExhaustive("_tag")({
       Cancelled: ({ at, inbox }) =>
-        childEvent(event, sessionID, (seal) =>
+        childEvent(event, (seal, sessionID) =>
           inboxSettled(seal, sessionID, inbox, false, at)
         ),
       ChildCreated: ({ agent, parent, title }) =>
-        claimChild(event, sessionID, parent, agent, title),
-      Deleted: () => forgetDeletedSession(sessionID),
+        claimChild(event, event.data.sessionID, parent, agent, title),
+      Deleted: () => forgetDeletedSession(event.data.sessionID),
       Delivered: ({ at, inbox }) =>
-        childEvent(event, sessionID, (seal) =>
+        childEvent(event, (seal, sessionID) =>
           inboxSettled(seal, sessionID, inbox, true, at)
         ),
       Enqueued: ({ inbox, text }) =>
-        childEvent(event, sessionID, (seal) =>
+        childEvent(event, (seal, sessionID) =>
           enqueued(seal, sessionID, inbox, text)
         ),
       ExecutionEnded: ({ at, status }) =>
-        childEvent(event, sessionID, (seal) =>
+        childEvent(event, (seal, sessionID) =>
           finishedFrom(
             seal,
             sessionID,
@@ -178,7 +177,7 @@ export const applySessionEvent = (event: SessionEvent) => {
           )
         ),
       Idle: ({ at }) =>
-        childEvent(event, sessionID, (seal) =>
+        childEvent(event, (seal, sessionID) =>
           finishedFrom(
             seal,
             sessionID,
@@ -187,7 +186,7 @@ export const applySessionEvent = (event: SessionEvent) => {
         ),
       Ignored: () => Effect.void,
       UserStopped: ({ at }) =>
-        childEvent(event, sessionID, (seal) => {
+        childEvent(event, (seal, sessionID) => {
           const settled = finishedFrom(
             seal,
             sessionID,
