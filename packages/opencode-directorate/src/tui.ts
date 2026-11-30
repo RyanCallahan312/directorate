@@ -46,6 +46,15 @@ export const tuiDialogs = (context: Plugin.Context): Dialogs => {
   };
 };
 
+const configureInTerminal = (context: Plugin.Context) => {
+  const location = context.location ?? context.data.location.default();
+
+  return configureFromHost(
+    tuiDialogs(context),
+    rpcBackend(context.client.rpc(DirectorateRpc), { location })
+  );
+};
+
 // Plugin.define returns its argument; importing only its type keeps this module loadable outside the TUI (tests).
 const plugin: Plugin.Definition = {
   id: "directorate",
@@ -59,15 +68,7 @@ const plugin: Plugin.Definition = {
           group: "The Directorate",
           id: "directorate.configure",
           palette: true,
-          run: () => {
-            const location =
-              context.location ?? context.data.location.default();
-
-            return configureFromHost(
-              tuiDialogs(context),
-              rpcBackend(context.client.rpc(DirectorateRpc), { location })
-            );
-          },
+          run: () => configureInTerminal(context),
           slash: { name: "directorate-configure" },
           title: "Configure The Directorate",
         },

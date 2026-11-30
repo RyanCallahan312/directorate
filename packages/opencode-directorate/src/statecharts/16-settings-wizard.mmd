@@ -4,7 +4,9 @@ stateDiagram-v2
     %% Owns: One wizard session owns the chosen scope, baseline, draft, and menu position. Desktop and terminal supply different dialog adapters to the same flow.
     %% Rule: Only an explicit dirty Save writes to disk, and ordinary Back must not discard unsaved edits without confirmation.
     %% Question: Should replacement by another host dialog behave like Back? If a conflict reload fails, can the wizard preserve the user's unsaved edits?
-    %% Source: const menuAction =
+    %% Source: export class SettingsDraft
+    %% Source: const draftMenuStep =
+    %% Source: const saveDraft =
     %% Source: export const fromHost =
     %% Source: export const configureInGui
     %% Source: directorate.configure
@@ -17,15 +19,15 @@ stateDiagram-v2
     Loading --> Scope: read succeeds
     Loading --> Closed: read fails / show error (on a standby server, naming the server that holds the lease)
     Scope --> Closed: dismiss
-    Scope --> Draft: choose scope / initialize baseline
+    Scope --> Draft: choose scope / bind last read and initialize normalized settings
     Draft --> Draft: edit or clear / stage only
     Draft --> Closed: clean Save or clean dismissal / no write
     Draft --> Discard: dirty dismissal
     Discard --> Draft: keep editing or dismiss confirmation
     Discard --> Closed: discard
-    Draft --> Saving: dirty Save
+    Draft --> Saving: dirty Save / send current draft and previous snapshot for the selected scope
     Saving --> Closed: write succeeds / notify
     Saving --> Draft: ordinary refusal / retain draft and baseline
     Saving --> Reload: changed refusal
-    Reload --> Draft: read succeeds / replace baseline and draft
+    Reload --> Draft: read succeeds / replace baseline and draft, retain scope and focus
     Reload --> Closed: read fails / show error

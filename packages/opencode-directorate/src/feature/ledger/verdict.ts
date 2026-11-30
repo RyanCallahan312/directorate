@@ -9,6 +9,7 @@ import {
   strArr,
 } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
+import type { Seal } from "../../seal/record.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
@@ -19,13 +20,7 @@ import {
   ToolCall,
 } from "../../seal/seal.ts";
 import { Compliance, Liaison } from "../agents/agent.ts";
-import {
-  currentSeverity,
-  decide,
-  unresolved,
-  verdictError,
-  VerdictRefused,
-} from "./decide.ts";
+import { adjudicateVerdict, VerdictRefused } from "./decide.ts";
 import {
   asEntryId,
   isConfirming,
@@ -33,7 +28,7 @@ import {
   Verdict,
   VerdictKindSchema,
 } from "./entry.ts";
-import type { Ledger } from "./entry.ts";
+import type { Entry, Ledger } from "./entry.ts";
 import type { DefineLedgerTool } from "./tools.ts";
 
 /** No entry by that id in the dossier. */
@@ -77,6 +72,39 @@ const VerdictInput = Schema.Struct({
   verdict: VerdictKindSchema,
 });
 
+const confirmationAnchor = Effect.fnUntraced(function* confirmationAnchor(
+  seal: Seal,
+  entry: Entry,
+  input: typeof VerdictInput.Type
+) {
+  // A confirmation pins the entry to the sealed code, re-anchored if the verdict names a new place.
+  const want =
+    input.path || input.line || input.side
+      ? {
+          endLine: input.line ?? entry.anchor.endLine,
+          line: input.line ?? entry.anchor.line,
+          path: input.path ?? entry.anchor.path,
+          side: input.side ?? entry.anchor.side,
+        }
+      : entry.anchor;
+
+  const quote = input.quote ?? entry.quote;
+
+  return isConfirming(input.verdict)
+    ? {
+        anchor: yield* checkQuote(seal, want, quote).pipe(
+          Effect.mapError(
+            (e) =>
+              new VerdictRefused({
+                message: `Cannot confirm: the anchor does not match the sealed code (${e.message}). Re-anchor with path/line/quote, or refute.`,
+              })
+          )
+        ),
+        quote,
+      }
+    : undefined;
+});
+
 const executeLedgerVerdict = function* executeLedgerVerdict(
   input: typeof VerdictInput.Type,
   c: Tool.Context,
@@ -95,50 +123,23 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
         // A malformed id names no entry, so a duplicate of it has no target.
         const of = Option.getOrUndefined(asEntryId(input.of));
 
-        const err = verdictError(
-          entry,
-          by,
-          {
-            evidence: input.evidence,
-            of,
-            severity: input.severity,
-            verdict: input.verdict,
-          },
-          ledger
+        yield* Effect.fromResult(
+          adjudicateVerdict(
+            entry,
+            by,
+            {
+              evidence: input.evidence,
+              of,
+              severity: input.severity,
+              verdict: input.verdict,
+            },
+            ledger
+          )
         );
-
-        if (err) {
-          return yield* new VerdictRefused({ message: err });
-        }
 
         const evidence = yield* checkEvidence(seal, input.evidence);
 
-        // A confirmation pins the entry to the sealed code, re-anchored if the verdict names a new place.
-        const want =
-          input.path || input.line || input.side
-            ? {
-                endLine: input.line ?? entry.anchor.endLine,
-                line: input.line ?? entry.anchor.line,
-                path: input.path ?? entry.anchor.path,
-                side: input.side ?? entry.anchor.side,
-              }
-            : entry.anchor;
-
-        const quote = input.quote ?? entry.quote;
-
-        const anchored = isConfirming(input.verdict)
-          ? {
-              anchor: yield* checkQuote(seal, want, quote).pipe(
-                Effect.mapError(
-                  (e) =>
-                    new VerdictRefused({
-                      message: `Cannot confirm: the anchor does not match the sealed code (${e.message}). Re-anchor with path/line/quote, or refute.`,
-                    })
-                )
-              ),
-              quote,
-            }
-          : undefined;
+        const anchored = yield* confirmationAnchor(seal, entry, input);
 
         const verdict = Verdict.make({
           at: yield* DateTime.now,
@@ -147,13 +148,12 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
           of,
           rationale: input.rationale,
           severity: isConfirming(input.verdict)
-            ? (input.severity ?? currentSeverity(entry))
+            ? (input.severity ?? entry.activeSeverity)
             : undefined,
           verdict: input.verdict,
         });
 
-        const { ledger: next, reopened } = decide(
-          ledger,
+        const { ledger: next, reopened } = ledger.recordDecision(
           entry.decided(verdict, anchored)
         );
 
@@ -161,7 +161,7 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
           ledger: next,
           out: yield* done(
             seal,
-            `${entry.id} → ${input.verdict}.${reopened.length ? ` Reopened its duplicates: ${reopened.join(" ")}.` : ""} ${unresolved(next).length} entries still unresolved.`,
+            `${entry.id} → ${input.verdict}.${reopened.length ? ` Reopened its duplicates: ${reopened.join(" ")}.` : ""} ${next.unresolvedEntries().length} entries still unresolved.`,
             by
           ),
         };

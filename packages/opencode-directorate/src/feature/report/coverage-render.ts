@@ -43,27 +43,8 @@ const byNote = (label: string, rs: readonly Region[]) =>
     return `- ${label}${note ? `: ${note}` : ""} — ${listed.join("; ")}${more ? `; and ${more} more files` : ""}`;
   });
 
-export const outsideContainment = (
-  seal: Seal,
-  ledger: Ledger,
-  cov: ReturnType<typeof coverageSummary>
-) => {
-  const nr: string[] = [];
-
-  for (const [f, rs] of group(cov.unread)) {
-    nr.push(`- \`${f}\` lines ${rs.join(", ")}: not read`);
-  }
-
-  nr.push(
-    ...byNote("skimmed only", cov.skimmed),
-    ...byNote("skipped", cov.skipped)
-  );
-
-  for (const f of seal.files.filter(
-    (file) => file.excluded && file.isChanged
-  )) {
-    nr.push(`- \`${f.path}\`: ${f.excluded}`);
-  }
+const personnelOutsideContainment = (seal: Seal, ledger: Ledger) => {
+  const lines: string[] = [];
 
   // A failed Seat is reported once, as its seat.
   const seatless = missingSeats(seal);
@@ -73,7 +54,7 @@ export const outsideContainment = (
     ...failedDispatches(seal, ledger),
   ]) {
     if (!seatless.some((s) => s.runs.includes(c))) {
-      nr.push(
+      lines.push(
         `- ${dispatchName(c)} did not ${isFailed(c) ? "complete" : "finish"}: ${dispatchQuestion(c)}`
       );
     }
@@ -96,8 +77,35 @@ export const outsideContainment = (
       Match.exhaustive
     );
 
-    nr.push(`- ${SeatAgent.title} ${seatName(s.model)}: ${explanation}`);
+    lines.push(`- ${SeatAgent.title} ${seatName(s.model)}: ${explanation}`);
   }
+
+  return lines;
+};
+
+export const outsideContainment = (
+  seal: Seal,
+  ledger: Ledger,
+  cov: ReturnType<typeof coverageSummary>
+) => {
+  const nr: string[] = [];
+
+  for (const [f, rs] of group(cov.unread)) {
+    nr.push(`- \`${f}\` lines ${rs.join(", ")}: not read`);
+  }
+
+  nr.push(
+    ...byNote("skimmed only", cov.skimmed),
+    ...byNote("skipped", cov.skipped)
+  );
+
+  for (const f of seal.files.filter(
+    (file) => file.excluded && file.isChanged
+  )) {
+    nr.push(`- \`${f.path}\`: ${f.excluded}`);
+  }
+
+  nr.push(...personnelOutsideContainment(seal, ledger));
 
   for (const n of ledger.notes.filter((note) => note.isNotReviewed)) {
     nr.push(`- ${n.isUnanswered ? "Unanswered question" : "Limit"}: ${n.text}`);

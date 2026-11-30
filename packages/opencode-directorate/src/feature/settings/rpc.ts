@@ -13,12 +13,12 @@ import {
 const std = Schema.toStandardSchemaV1;
 
 /** Why the server refused: an unreadable, busy, or changed settings file, or a model or thinking level OpenCode cannot run. */
-const RejectedSchema = Schema.Struct({
+const SettingsRejectionSchema = Schema.Struct({
   /** Absent from servers that predate it. */
   reason: Schema.optionalKey(SettingsFailureSchema),
 });
 
-const rejected = { rejected: std(RejectedSchema) };
+const rejected = { rejected: std(SettingsRejectionSchema) };
 
 /** What the settings method returns. */
 const SettingsViewSchema = Schema.Struct({

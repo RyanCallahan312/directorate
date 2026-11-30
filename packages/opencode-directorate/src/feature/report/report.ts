@@ -2,14 +2,13 @@
 // directorate_report or automatically, and what follows a filing.
 export {
   epilogue,
-  fileUnattended,
   FilingKindSchema,
-  issueDirective,
   LiaisonFiling,
   noticeId,
   NoticeSchema,
-  registerReport,
   UnattendedFiling,
-} from "./filing.ts";
+} from "./epilogue.ts";
 
-export type { FilingKind } from "./filing.ts";
+export type { FilingKind } from "./epilogue.ts";
+
+export { fileUnattended, issueDirective, registerReport } from "./filing.ts";

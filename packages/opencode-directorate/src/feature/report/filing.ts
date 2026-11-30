@@ -1,12 +1,9 @@
 // Filing the Directive: directorate_report through its protocol gates, and automatic reporting for abandoned or expired
 // reviews. Either way the report is rendered and saved once, and the seal is reported from then on.
-import { SessionMessage } from "@opencode/schema/session-message";
-import { Clock, DateTime, Effect, Result, Schema } from "effect";
-import type { Digest } from "effect/crypto";
+import { Clock, DateTime, Duration, Effect, Result, Schema } from "effect";
 
-import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import { actor, optional, sha256, str } from "../../platform/platform.ts";
+import { actor, optional, str } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
@@ -26,15 +23,13 @@ import { Liaison } from "../agents/agent.ts";
 import type { Ledger } from "../ledger/entry.ts";
 import {
   assess,
-  Directive,
   directiveFiled,
   freshnessChecked,
-  isComplete,
   pushedBack,
 } from "./directive.ts";
 import type { Freshness } from "./directive.ts";
 import { heldAfterFreshness, heldBeforeFreshness } from "./gates.ts";
-import { renderReport, ReportSchema } from "./render.ts";
+import { ReportSchema } from "./render.ts";
 
 /** A freshness check's outcome: the target's current ends, or why they could not be told. */
 type CurrentCheck = Result.Result<
@@ -113,23 +108,23 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   const assessed = freshnessChecked(seal, { stale, unverified });
   const { phase } = yield* budget(seal.window);
 
-  const a = assess(assessed, ledger, { stale, unverified }, phase);
+  const directive = assess(
+    assessed,
+    ledger,
+    { stale, unverified },
+    phase
+  ).forFiling(opts.auto, opts.extraReasons ?? []);
 
-  const status = opts.auto && isComplete(a.status) ? "partial" : a.status;
-  const reasons = [...a.reasons, ...(opts.extraReasons ?? [])];
-
-  const md = renderReport({
+  const md = directive.markdown({
     approach: opts.approach,
     ledger,
-    reasons,
     seal: assessed,
-    status,
     synthesis: opts.synthesis,
   });
 
   const reported = directiveFiled(
     assessed,
-    Directive.make({ reasons, status }),
+    directive,
     yield* DateTime.now,
     opts.auto
   );
@@ -142,6 +137,8 @@ interface FilingReview<E> {
   readonly ledger: Effect.Effect<Ledger, E>;
   readonly seal: Seal;
 }
+
+const UNATTENDED_GRACE = Duration.millis(GRACE_MS);
 
 /**
  * Unattended filing, the door transition: the review was abandoned for a new one by `abandonedBy` (who must own it),
@@ -163,7 +160,8 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
     if (
       !abandonedBy &&
       (yield* Clock.currentTimeMillis) <
-        DateTime.toEpochMillis(seal.deadline) + GRACE_MS
+        DateTime.toEpochMillis(seal.deadline) +
+          Duration.toMillis(UNATTENDED_GRACE)
     ) {
       return { out: undefined };
     }
@@ -245,105 +243,6 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     };
   }
 );
-
-/** Filed unattended, for `reason`: abandoned for a new review, or past the deadline and its grace period. */
-export class UnattendedFiling extends Schema.TaggedClass<
-  UnattendedFiling,
-  { readonly brand: unique symbol }
->()("Unattended", { reason: Schema.String }) {}
-
-/** Filed by the Liaison's directorate_report. */
-export class LiaisonFiling extends Schema.TaggedClass<
-  LiaisonFiling,
-  { readonly brand: unique symbol }
->()("Liaison", {}) {}
-
-/** What kind of filing reported a seal, which decides whom the epilogue tells. */
-export const FilingKindSchema = Schema.Union([
-  UnattendedFiling,
-  LiaisonFiling,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type FilingKind = typeof FilingKindSchema.Type;
-
-/** The wire the epilogue reports through: `recovered` tells the caller of a review its actor woke that the Liaison filed it. */
-interface EpilogueWires {
-  readonly recovered: (
-    seal: Seal,
-    md: string
-  ) => Effect.Effect<void, never, Host | Digest.Digest>;
-}
-
-const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/** Which notice a filing sends: the owner's of an unattended filing, or the caller's of a recovered review. */
-export const NoticeSchema = Schema.Literals(["unattended", "recovered"]);
-
-/**
- * The host message id of `notice` for the filed `seal`, the same every time it is derived: an ascending id at the
- * filing's time, its random part a hash of the seal and the notice. The host admits a message id once, so a notice sent
- * again, by a reload that runs the epilogue again, is the one already queued or shown.
- */
-export const noticeId = Effect.fnUntraced(function* noticeId(
-  seal: Seal,
-  notice: typeof NoticeSchema.Type
-) {
-  const at = BigInt(
-    seal.reportedAt ? DateTime.toEpochMillis(seal.reportedAt) : 0
-  );
-
-  const time = (at * 0x10_00n + 1n).toString(16).padStart(12, "0").slice(-12);
-  const digest = yield* sha256(`${seal.id}:${notice}`);
-
-  const random = Array.from({ length: 14 }, (_, index) =>
-    BASE62.charAt(
-      Number.parseInt(digest.slice(index * 2, index * 2 + 2), 16) % 62
-    )
-  ).join("");
-
-  return SessionMessage.ID.make(`msg_${time}${random}`);
-});
-
-/**
- * What follows a filing once the door has saved it, in order: the review's sessions close (running children stop,
- * bindings and the seal marker go), and then the notice its kind calls for: the owner hears of an unattended filing; the
- * caller of a recovered review hears the Liaison filed it. Safe to run twice for one seal: closing again changes nothing,
- * and each notice carries one host message id (`noticeId`), which the host admits once. Never fails: each step's failure
- * is logged and the next step still runs, and nothing here reopens the seal.
- */
-export const epilogue = (wires: EpilogueWires) =>
-  Effect.fn("Directorate.epilogue")(function* afterFiling(
-    seal: Seal,
-    md: string,
-    filing: FilingKind
-  ) {
-    const sessions = yield* Sessions;
-
-    yield* sessions
-      .close(seal)
-      .pipe(recover(`closing the sessions of the filed ${seal.id}`));
-
-    const notice = FilingKindSchema.match(filing, {
-      Liaison: () =>
-        seal.recovery?.ownerSession === seal.ownerSession
-          ? wires.recovered(seal, md)
-          : undefined,
-      Unattended: ({ reason }) =>
-        noticeId(seal, "unattended").pipe(
-          Effect.flatMap((id) =>
-            sessions.notify(
-              seal,
-              `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`,
-              id
-            )
-          )
-        ),
-    });
-
-    if (notice) {
-      yield* notice.pipe(recover(`telling of the filing of ${seal.id}`));
-    }
-  });
 
 /**
  * Directive filing for this plugin instance: directorate_report, and the unattended filer. Both are commands to the

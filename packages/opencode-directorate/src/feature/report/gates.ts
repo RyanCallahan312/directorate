@@ -122,7 +122,7 @@ export const driftGate = (
 ) =>
   fingerprint !== seal.fingerprint &&
   seal.refreshes < 1 &&
-  seal.gates.freshness !== fingerprint &&
+  !seal.gates.heldFingerprint(fingerprint) &&
   !isLocked(phase)
     ? `Protocol hold (Containment Drift): the artifact changed after sealing${unfetched ? ` (${unfetched})` : ""}. Call directorate_refresh to re-contain once, read the new regions, and re-verify reopened entries; then call directorate_report again.`
     : undefined;
@@ -135,7 +135,8 @@ const pushBack = (remembered: Remembered, message: string) => ({
 
 /** The gap gate's push-back, or undefined when it holds nothing new. */
 const once = (seal: Seal, phase: Phase, gate: Hold | undefined) => {
-  const remembered = gate && pushesBack(seal, phase, gate);
+  const remembered =
+    gate && !isLocked(phase) && seal.gates.gapMemoryFor(gate.key, gate.ids);
 
   return gate && remembered ? pushBack(remembered, gate.message) : undefined;
 };

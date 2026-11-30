@@ -42,15 +42,15 @@ export const guiDialogs = (ctx: Context): Dialogs => ({
 
 /** /directorate-configure against the server and location of the session in front, read when it runs. */
 export const configureInGui = (ctx: Context): Promise<void> => {
-  const session = ctx.sessions.current();
+  const invocationSession = ctx.sessions.current();
 
-  const directorate = (session?.server.client ?? ctx.client).rpc(
+  const serverRpc = (invocationSession?.server.client ?? ctx.client).rpc(
     DirectorateRpc
   );
 
   return configureFromHost(
     guiDialogs(ctx),
-    rpcBackend(directorate, { location: session?.location }),
+    rpcBackend(serverRpc, { location: invocationSession?.location }),
     ctx.signal
   );
 };

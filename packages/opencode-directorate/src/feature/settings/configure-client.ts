@@ -2,7 +2,7 @@
 // promises and throws into SettingsError and a failed walk into the alert the user sees.
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 
-import { backend, configure, SettingsError } from "./configure-flow.ts";
+import { backend, configureWizard, SettingsError } from "./configure-flow.ts";
 import type { Backend, Dialogs } from "./configure-flow.ts";
 import { SettingsFailureSchema } from "./file.ts";
 import type { SettingsView, WriteInput, WriteResult } from "./rpc.ts";
@@ -54,7 +54,7 @@ export const configureFromHost = async (
   directorate: Backend,
   signal?: AbortSignal
 ) => {
-  const program = configure(dialogs, directorate).pipe(
+  const program = configureWizard(dialogs, directorate).pipe(
     Effect.catchTag("DirectorateSettingsError", ({ message }) =>
       dialogs.alert({
         description: message,

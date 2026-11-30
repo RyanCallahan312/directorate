@@ -9,6 +9,7 @@ import {
   strArr,
 } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
+import type { Seal } from "../../seal/record.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
@@ -82,6 +83,28 @@ const AddInput = Schema.Struct({
   }),
 });
 
+const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
+  seal: Seal,
+  input: typeof AddInput.Type
+) {
+  if (seal.lensesOff?.includes(input.lens)) {
+    return yield* new EntryRejected({
+      reason: `the ${input.lens} lens is disabled for this review (directorate.json). File it under the lens it also fits, or leave it.`,
+    });
+  }
+
+  const raw = {
+    endLine: input.line,
+    line: input.line,
+    path: input.path,
+    side: input.side ?? "new",
+  };
+
+  return yield* checkQuote(seal, raw, input.quote).pipe(
+    Effect.mapError((e) => new EntryRejected({ reason: e.message }))
+  );
+});
+
 const executeLedgerAdd = function* executeLedgerAdd(
   input: typeof AddInput.Type,
   c: Tool.Context,
@@ -96,22 +119,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
       Effect.gen(function* execute() {
         const { seal } = review;
 
-        if (seal.lensesOff?.includes(input.lens)) {
-          return yield* new EntryRejected({
-            reason: `the ${input.lens} lens is disabled for this review (directorate.json). File it under the lens it also fits, or leave it.`,
-          });
-        }
-
-        const raw = {
-          endLine: input.line,
-          line: input.line,
-          path: input.path,
-          side: input.side ?? "new",
-        };
-
-        const anchor = yield* checkQuote(seal, raw, input.quote).pipe(
-          Effect.mapError((e) => new EntryRejected({ reason: e.message }))
-        );
+        const anchor = yield* candidateAnchor(seal, input);
 
         const evidence = yield* checkEvidence(seal, input.evidence);
         const ledger = yield* review.ledger;
@@ -138,7 +146,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
         });
 
         const moved =
-          anchor.line === raw.line
+          anchor.line === input.line
             ? ""
             : ` Anchor moved to line ${anchor.line}, where the quote is.`;
 

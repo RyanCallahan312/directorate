@@ -8,6 +8,7 @@
     "coverage-render.ts*": "",
     "directive-markdown.ts*": "",
     "findings-render.ts*": "",
-    "filing.ts": ""
+    "filing.ts": "",
+    "epilogue.ts": ""
   }
 }
