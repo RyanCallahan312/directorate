@@ -140,6 +140,19 @@ export const runtimeDependencies = (
     ],
     ["test/contracts.test.ts", fixtures],
     [
+      "test/blackbox/host.test.ts",
+      files.has("test/blackbox/host.test.ts")
+        ? [
+            "package.json",
+            ...Object.entries(
+              decodePackageExports(read("package.json")).exports
+            )
+              .filter(([name]) => name === ".")
+              .map(([, target]) => path.posix.normalize(target)),
+          ]
+        : [],
+    ],
+    [
       "test/controls/harness.test.ts",
       [
         "test/controls/run.ts",

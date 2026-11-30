@@ -31,6 +31,7 @@ const testEnv = {
   NODE_DISABLE_COMPILE_CACHE: undefined,
   NODE_OPTIONS: undefined,
   NODE_TEST_CONTEXT: undefined,
+  ORACLE_ENTRY: undefined,
   SHIP_HANDOFF_REPLAY: undefined,
   SHIP_HANDOFF_RUNS: undefined,
   SHIP_HANDOFF_SEED: undefined,
