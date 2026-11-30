@@ -6,12 +6,26 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
-import { ConfigProvider, Effect, Layer, Result } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Result,
+  Schema,
+  Sink,
+} from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/platform.ts";
+import { ExportFailed, writeArchive } from "../src/records/archive.ts";
 import { exportReview } from "../src/records/export.ts";
 import {
   ActiveSeal,
@@ -104,6 +118,67 @@ test("export frees the review before it collects session traces", async () => {
   assert.match(out.success, /Some review data was unavailable/u);
   // One owner session: a transcript and an event log, each asked of the CLI only after the review was freed.
   assert.deepEqual(events, ["hold", "free", "trace", "trace"]);
+});
+
+test("archive refuses nonregular entries and reports its deadline as an export failure", async () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), "directorate-archive-"));
+  const destination = join(dir, "archive.zip");
+  fs.writeFileSync(join(dir, "regular"), "data");
+  fs.symlinkSync("regular", join(dir, "linked"));
+
+  try {
+    await runPromise(
+      Effect.gen(function* archiveFailures() {
+        const invalid = yield* writeArchive(dir, destination, ["linked"]).pipe(
+          Effect.flip
+        );
+
+        assert.ok(Schema.is(ExportFailed)(invalid));
+        assert.equal(invalid.message, "Not a regular export artifact: linked");
+
+        const files = yield* FileSystem.FileSystem;
+        const drained = yield* Deferred.make<true>();
+
+        const pending = yield* writeArchive(dir, destination, ["regular"]).pipe(
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...files,
+              sink: () =>
+                Sink.drain.pipe(
+                  Sink.mapEffect(() =>
+                    Deferred.succeed(drained, true).pipe(
+                      Effect.andThen(Effect.never)
+                    )
+                  )
+                ),
+            })
+          ),
+          Effect.flip,
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(drained);
+        yield* TestClock.adjust("2 minutes");
+        const timedOut = yield* Fiber.join(pending);
+        assert.ok(Schema.is(ExportFailed)(timedOut));
+        assert.equal(
+          timedOut.message,
+          "Creating the export archive timed out after 2 minutes"
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            NodePath.layer,
+            TestClock.layer()
+          )
+        )
+      )
+    );
+  } finally {
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
 });
 
 test("a review that cannot be held still fails the export with ActiveSeal's words, collecting nothing", async () => {

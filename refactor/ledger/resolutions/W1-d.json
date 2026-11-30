@@ -1,5 +1,14 @@
 [
   {
+    "id": "A1-0098d24f46d579ea",
+    "destination": "regression",
+    "reason": "The actual archive writer rejects a nonregular artifact with its name and produces the typed ExportFailed diagnostic when the archive stalls through its deadline. Following links and returning a raw timeout error both fail independently.",
+    "proof": {
+      "digest": "a89c4b67d87971b36215b07b8307742264980cdcc62ed49bf4912168b36b1fd4",
+      "name": "archive refuses nonregular entries and reports its deadline as an export failure"
+    }
+  },
+  {
     "id": "A1-b924536a8a436e34",
     "destination": "regression",
     "reason": "Actual writes at generation zero and one preserve both exact file paths and payloads, and the current diff selects generation one. Using generation zero's path for both writes fails.",
