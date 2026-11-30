@@ -38,6 +38,10 @@ Loading and admission precede a transition. Its ledger read is lazy, and write a
 | Dispatches | Dispatch owns rebuilding the `children` array for launch and settlement; Review provides the write door. |
 | Ship link | Review stamps the Ship ID it receives from Ship on a seal without an existing link. Only the linked Ship continues that review, even after it is stopped. |
 
+## Containment equivalence
+
+`50c37bbeabd8aef1c1b86fcbf86140adf09dff11` adds `Containment` without switching production. The temporary driver in `test/seal-units.test.ts` compares the old partial rebuild and the complete group for repinning, captured artifacts, and coverage regions. It uses 10,000 cases with seed `w1-e/containment-v1` and checks record field equality, own-key order, and exact `SealJson` bytes. The production switch reruns the same driver before retirement; the denied-call fixture remains unchanged until the signature is narrowed.
+
 ## Baseline capture retry evidence
 
 The fixed `test/seal-fixes.test.ts` capture retry schedules ran against `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) in a scratch archive with the lane's installed runtime. The driver used `settled`, the old name. Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'capture retries' test/seal-fixes.test.ts`.
