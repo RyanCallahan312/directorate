@@ -123,8 +123,9 @@ test("the CLI round-trips scoped and move-stable proofs with one baseline blob b
   const first = `${sourceRoot}/witness-first.ts`;
   const second = `${sourceRoot}/witness-second.ts`;
 
-  const source =
-    "export const newLedgerWitness = { grace: Duration.seconds(499).pipe(cap) };\n";
+  const source = `import { Duration as D } from "effect";
+export const newLedgerWitness = { grace: D.seconds(499).pipe(D.times(2)) };
+`;
 
   const blackbox = `${testRoot}/blackbox/scenarios`;
   const nested = `${blackbox}/witness.test.ts`;
@@ -532,6 +533,7 @@ runner.describe("retry", () => {
     `${testRoot}/controls/evidence.test.ts`,
     `${testRoot}/ci/evidence.test.ts`,
     "tools/oxlint/directorate/rules/evidence.test.ts",
+    "tools/refactor/fixtures/subdir/example.test.ts",
   ]) {
     assert.deepEqual(
       witnessesIn({ path: file, text }).map(({ name }) => name),
@@ -581,26 +583,136 @@ runner.describe("retry", () => {
   }
 });
 
-test("named Duration bindings and properties follow pipe chains, not incidental Duration arguments", () => {
-  const text = `const pause = Duration.seconds(1).pipe(extend).pipe(cap);
+test("Duration witnesses resolve aliases and both kinds of pipeline to Duration-returning imports", () => {
+  const text = `import { Duration as D, Function as F, pipe } from "effect";
+import * as Dur from "effect/Duration";
+import * as Fn from "effect/Function";
+import { seconds, minutes as mins, abs as f } from "effect/Duration";
+import { pipe as flow } from "effect/Function";
+
+const pause = D.seconds(1).pipe(D.abs).pipe(D.times(2));
+const named = seconds(2);
+const aliased = mins(4);
+const free = pipe(D.seconds(30), f);
+const barrel = F.pipe(Dur.seconds(2), Dur.abs);
+const subpath = Fn.pipe(Dur.seconds(2), Dur.abs);
+const chained = flow(D.seconds(30).pipe(D.abs), D.negate, Dur.max(D.zero));
+const zero = Dur.zero;
+const direct = D.times(D.seconds(1), 2);
 const timing = {
-  grace: Duration.seconds(30),
-  wait: Duration.seconds(2).pipe(cap),
-  unrelated: config(Duration.seconds(3)),
-};`;
+  grace: Dur.seconds(30),
+  wait: D.seconds(2).pipe(D.max(D.seconds(30))),
+};
+class Deadlines { idle = Dur.seconds(30); }
+`;
 
   assert.deepEqual(
     witnessesIn({ path, text })
       .filter(({ kind }) => kind === "duration")
       .map(({ name }) => name),
-    ["pause", "grace", "wait"]
+    [
+      "pause",
+      "named",
+      "aliased",
+      "free",
+      "barrel",
+      "subpath",
+      "chained",
+      "zero",
+      "direct",
+      "grace",
+      "wait",
+      "idle",
+    ]
   );
+});
+
+test("Duration witnesses reject shadowed bindings, non-Duration exports and unknown pipeline steps", () => {
+  const text = `import { Duration as D, pipe } from "effect";
+import { seconds, abs as f } from "effect/Duration";
+import { Duration } from "./unrelated.ts";
+import type * as Fake from "effect/Duration";
+
+const fake = Duration.seconds(30);
+const typeOnly = Fake.seconds(30);
+const unrelated = config(D.seconds(3));
+const number = D.toMillis(D.seconds(1));
+const label = D.format(D.seconds(1));
+const boolean = D.isDuration(D.seconds(1));
+const maybe = D.fromInput("10 seconds");
+const curried = D.times(2);
+const wrongCallable = pipeline(D.seconds(3), f);
+const wrongStep = D.seconds(3).pipe(() => "bad");
+const wrongFreeStep = pipe(D.seconds(3), D.toMillis);
+const wrongCurried = D.seconds(3).pipe(D.times);
+const asserted = pipe(D.seconds(3), unknownTransform) as D.Duration;
+function shadow(D, pipe, seconds, f) {
+  const aliased = D.seconds(1);
+  const named = seconds(2);
+  const fakePipe = pipe(seconds(2), f);
+}
+function shadowPipe(pipe) {
+  const fakePipe = pipe(D.seconds(3), f);
+}
+function shadowTransform(f) {
+  const fakeStep = pipe(D.seconds(3), f);
+}
+function localDuration() {
+  const Duration = { seconds: (n) => n };
+  const fake = Duration.seconds(30);
+}
+`;
+
+  assert.ok(witnessesIn({ path, text }).every(({ kind }) => kind === "code"));
+});
+
+test("control witnesses require the package helper, not a shadow or misleading ID", () => {
+  const catalog = `${testRoot}/controls/catalog/example.ts`;
+
+  const text = `import { control as defineControl } from "../control.ts";
+import * as controls from "../control.ts";
+import { control as wrong } from "./control.ts";
+import type { control as typeOnly } from "../control.ts";
+
+const named = defineControl({
+  id: "REAL",
+  rule: "Retry once.",
+  mutation: "Retry twice.",
+  edits: [{ file: "src/retry.ts", find: "once", replace: "twice" }],
+  guards: [{ file: "test/retry.test.ts", title: "it retries once" }],
+});
+const namespaced = controls.control({
+  id: "NAMESPACE",
+  rule: "Retry once.",
+  mutation: "Retry twice.",
+  edits: [{ file: "src/retry.ts", find: "once", replace: "twice" }],
+  guards: [{ file: "test/retry.test.ts", title: "it retries once" }],
+});
+const control = (x) => x;
+control({ id: "FAKE" });
+wrong({ id: "WRONG_MODULE" });
+typeOnly({ id: "TYPE_ONLY" });
+defineControl({ id: "OVERRIDDEN", id: "DUPLICATE" });
+defineControl({ id: "SPREAD", ...named });
+defineControl({ id: "COMPUTED", ["id"]: "ACTUAL" });
+function shadow(defineControl) {
+  defineControl({ id: "SHADOWED" });
+}
+`;
+
+  assert.deepEqual(
+    witnessesIn({ path: catalog, text }).map(({ name }) => name),
+    ["REAL", "NAMESPACE"]
+  );
+  assert.deepEqual(witnessesIn({ path: catalog, text }, new Set(["FAKE"])), []);
 });
 
 test("path provenance disambiguates a collision without making baseline evidence new", () => {
   const baseline = baselineRows(extractComments(path, baselineSource));
   const { id } = one(baseline);
-  const text = "const limits = { grace: Duration.seconds(1) };";
+
+  const text = `import { Duration } from "effect";
+const limits = { grace: Duration.seconds(1) };`;
 
   const copies = [path, moved].map((file) =>
     one(
@@ -693,7 +805,8 @@ test("a code witness excludes comments and whitespace; protocol and regression u
   const control = one(
     witnessesIn({
       path: `${testRoot}/controls/retry.ts`,
-      text: `control({ id: "retry-owner", rule: "Someone else holds the lock." });`,
+      text: `import { control } from "./control.ts";
+control({ id: "retry-owner", rule: "Someone else holds the lock." });`,
     })
   );
 

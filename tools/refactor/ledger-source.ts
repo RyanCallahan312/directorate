@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import pathUtil from "node:path";
 
 interface Position {
   line: number;
@@ -79,7 +80,7 @@ interface NodePath {
 
 const traverse: (
   ast: Parsed,
-  visitors: { CallExpression: (path: NodePath) => void }
+  visitors: Record<string, (path: NodePath) => void>
 ) => void = magicast("@babel/traverse").default;
 
 export interface CommentBlock {
@@ -547,9 +548,187 @@ const testRegistration = (
   }
 };
 
-const durationValue = (node: Node | undefined): boolean => {
+type Scope = NodePath["scope"];
+
+interface ValueImport {
+  source: string;
+  members: string[];
+}
+
+const namedValueImport = (
+  node: Node,
+  scope: Scope
+): ValueImport | undefined => {
+  const binding = node.name ? scope.getBinding(node.name) : undefined;
+  const specifier = binding?.path.node;
+  const declaration = binding?.path.parentPath?.node;
+
+  if (
+    !binding?.constant ||
+    !specifier ||
+    declaration?.type !== "ImportDeclaration" ||
+    declaration.source?.type !== "StringLiteral" ||
+    declaration.importKind === "type" ||
+    specifier.importKind === "type"
+  ) {
+    return;
+  }
+
+  const source = String(declaration.source.value);
+
+  if (specifier.type === "ImportNamespaceSpecifier") {
+    return { members: [], source };
+  }
+
+  if (specifier.type === "ImportSpecifier") {
+    const name = named(specifier.imported);
+
+    if (name) {
+      return { members: [name], source };
+    }
+  }
+};
+
+const valueImport = (
+  node: Node | undefined,
+  scope: Scope
+): ValueImport | undefined => {
+  if (node?.type === "Identifier") {
+    return namedValueImport(node, scope);
+  }
+
+  if (
+    node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.property?.name
+  ) {
+    const base = valueImport(node.object, scope);
+
+    if (base) {
+      return {
+        members: [...base.members, node.property.name],
+        source: base.source,
+      };
+    }
+  }
+};
+
+const durationExport = (node: Node | undefined, scope: Scope) => {
+  const imported = valueImport(node, scope);
+
+  if (imported?.source === "effect/Duration" && imported.members.length === 1) {
+    return imported.members[0];
+  }
+
+  if (
+    imported?.source === "effect" &&
+    imported.members.length === 2 &&
+    imported.members[0] === "Duration"
+  ) {
+    return imported.members[1];
+  }
+};
+
+// shortcut: recognize Duration-returning Effect exports; use type analysis if custom transforms need proofs.
+const durationConstants = new Set(["zero", "infinity", "negativeInfinity"]);
+
+const durationConstructors = new Set([
+  "nanos",
+  "micros",
+  "millis",
+  "seconds",
+  "minutes",
+  "hours",
+  "days",
+  "weeks",
+  "fromInputUnsafe",
+]);
+
+const unaryDuration = new Set(["abs", "negate"]);
+
+const dualDuration = new Set([
+  "min",
+  "max",
+  "clamp",
+  "divideUnsafe",
+  "times",
+  "subtract",
+  "sum",
+]);
+
+const isDurationTransform = (node: Node, scope: Scope) => {
+  if (node.type === "CallExpression") {
+    const name = durationExport(node.callee, scope);
+    const [arg] = node.arguments ?? [];
+
+    return (
+      name &&
+      dualDuration.has(name) &&
+      node.arguments?.length === 1 &&
+      arg?.type !== "SpreadElement"
+    );
+  }
+
+  const name = durationExport(node, scope);
+
+  return name && unaryDuration.has(name);
+};
+
+const pipeInput = (callee: Node | undefined, args: Node[], scope: Scope) => {
+  const imported = valueImport(callee, scope);
+  const name = imported?.members.join(".");
+
+  if (
+    (imported?.source === "effect/Function" && name === "pipe") ||
+    (imported?.source === "effect" &&
+      (name === "pipe" || name === "Function.pipe"))
+  ) {
+    return args;
+  }
+
+  if (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property?.name === "pipe" &&
+    callee.object
+  ) {
+    return [callee.object, ...args];
+  }
+};
+
+const durationCall = (node: Node, scope: Scope) => {
+  const args = node.arguments ?? [];
+
+  if (args.some((arg) => arg.type === "SpreadElement")) {
+    return false;
+  }
+
+  const name = durationExport(node.callee, scope);
+
+  if (name) {
+    return (
+      ((durationConstructors.has(name) || unaryDuration.has(name)) &&
+        args.length === 1) ||
+      (dualDuration.has(name) && args.length === 2)
+    );
+  }
+
+  const [input, ...steps] = pipeInput(node.callee, args, scope) ?? [];
+
+  return input && steps.every((step) => isDurationTransform(step, scope))
+    ? input
+    : false;
+};
+
+const durationValue = (node: Node | undefined, scope: Scope): boolean => {
   if (!node) {
     return false;
+  }
+
+  if (node.type === "CallExpression") {
+    const proof = durationCall(node, scope);
+
+    return proof === true || (proof !== false && durationValue(proof, scope));
   }
 
   if (
@@ -557,37 +736,51 @@ const durationValue = (node: Node | undefined): boolean => {
       node.type
     )
   ) {
-    return durationValue(node.expression);
+    return durationValue(node.expression, scope);
   }
 
-  const { callee } = node;
+  const name = durationExport(node, scope);
 
-  return (
-    node.type === "CallExpression" &&
-    (Boolean(member(callee, "Duration")) ||
-      (callee?.type === "MemberExpression" &&
-        !callee.computed &&
-        callee.property?.name === "pipe" &&
-        durationValue(callee.object)))
-  );
+  return Boolean(name && durationConstants.has(name));
 };
 
-const controlName = (node: Node) => {
+const controlName = ({ node, scope }: NodePath, path: string) => {
   const [config] = node.arguments ?? [];
 
   if (
-    node.type === "CallExpression" &&
-    node.callee?.type === "Identifier" &&
-    node.callee.name === "control" &&
-    config?.type === "ObjectExpression"
+    node.arguments?.length !== 1 ||
+    config?.type !== "ObjectExpression" ||
+    config.properties?.some(
+      (property) => property.computed || property.type === "SpreadElement"
+    )
   ) {
-    const id = config.properties?.find(
-      (property) => !property.computed && named(property.key) === "id"
-    );
+    return;
+  }
 
-    if (id?.value?.type === "StringLiteral") {
-      return named(id.value);
-    }
+  const imported = valueImport(node.callee, scope);
+
+  if (
+    !imported ||
+    imported.members.join(".") !== "control" ||
+    !/^\.{1,2}\//u.test(imported.source) ||
+    pathUtil.posix.join(pathUtil.posix.dirname(path), imported.source) !==
+      "packages/opencode-directorate/test/controls/control.ts"
+  ) {
+    return;
+  }
+
+  const ids = config.properties?.filter(
+    (property) => named(property.key) === "id"
+  );
+
+  const [id] = ids ?? [];
+
+  if (
+    ids?.length === 1 &&
+    id?.type === "ObjectProperty" &&
+    id.value?.type === "StringLiteral"
+  ) {
+    return named(id.value);
   }
 };
 
@@ -618,6 +811,67 @@ const witnessDigest = (
   }
 
   return digest(JSON.stringify(parts));
+};
+
+const durationCandidates = (
+  parsed: Parsed,
+  declarations: ReadonlyMap<Node, string>
+) => {
+  const candidates = new Map<Node, Node>();
+
+  if (
+    !Array.isArray(parsed.program.body) ||
+    !parsed.program.body.some(
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        ["effect", "effect/Duration"].includes(String(node.source?.value))
+    )
+  ) {
+    return candidates;
+  }
+
+  for (const node of declarations.keys()) {
+    // SAFETY: Babel object and class property values are expression nodes.
+    const value =
+      node.type === "ObjectProperty" || node.type === "ClassProperty"
+        ? (node.value as Node | undefined)
+        : node.init;
+
+    if (
+      value &&
+      /^(?:CallExpression|Identifier|MemberExpression|TS(?:AsExpression|SatisfiesExpression|NonNullExpression))$/u.test(
+        value.type
+      )
+    ) {
+      candidates.set(node, value);
+    }
+  }
+
+  return candidates;
+};
+
+const durationDeclarations = (
+  parsed: Parsed,
+  declarations: ReadonlyMap<Node, string>
+) => {
+  const candidates = durationCandidates(parsed, declarations);
+  const durations = new Set<Node>();
+
+  if (candidates.size > 0) {
+    const visit = ({ node, scope }: NodePath) => {
+      if (durationValue(candidates.get(node), scope)) {
+        durations.add(node);
+      }
+    };
+
+    traverse(parsed, {
+      ClassProperty: visit,
+      ObjectProperty: visit,
+      VariableDeclarator: visit,
+    });
+  }
+
+  return durations;
 };
 
 export const codeWitnesses = (
@@ -656,7 +910,17 @@ export const codeWitnesses = (
       name,
     });
 
-  if (mode === "test") {
+  if (mode === "control") {
+    traverse(parsed, {
+      CallExpression: (call) => {
+        const name = controlName(call, path);
+
+        if (name && (!names || names.has(name))) {
+          add(call.node, name, "control");
+        }
+      },
+    });
+  } else if (mode === "test") {
     const registrations = new Map<Node, Registration>();
 
     traverse(parsed, {
@@ -676,21 +940,20 @@ export const codeWitnesses = (
       },
     });
   } else {
+    const declarations = new Map<Node, string>();
+
     for (const node of nodes(parsed.program)) {
-      const name = mode === "control" ? controlName(node) : codeName(node);
+      const name = codeName(node);
 
       if (name && (!names || names.has(name))) {
-        // SAFETY: Babel object and class property values are expression nodes.
-        const value =
-          node.type === "ObjectProperty" || node.type === "ClassProperty"
-            ? (node.value as Node | undefined)
-            : node.init;
-
-        const kind =
-          mode === "code" && durationValue(value) ? "duration" : mode;
-
-        add(node, name, kind);
+        declarations.set(node, name);
       }
+    }
+
+    const durations = durationDeclarations(parsed, declarations);
+
+    for (const [node, name] of declarations) {
+      add(node, name, durations.has(node) ? "duration" : "code");
     }
   }
 

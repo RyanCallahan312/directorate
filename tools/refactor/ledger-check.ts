@@ -151,9 +151,7 @@ export const witnessMode = (path: string) => {
     }
   }
 
-  if (
-    /^tools\/(?:refactor\/[^/]+|oxlint\/directorate\/.+)\.test\.ts$/u.test(path)
-  ) {
+  if (/^tools\/(?:refactor|oxlint\/directorate)\/.+\.test\.ts$/u.test(path)) {
     return "test";
   }
 };
