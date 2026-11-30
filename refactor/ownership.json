@@ -1858,6 +1858,7 @@
           "test/blackbox/runtime.ts",
           "test/blackbox/script.ts",
           "test/blackbox/ship-turns.ts",
+          "test/blackbox/ship-witnesses.ts",
           "test/blackbox/trace.ts",
           "test/blackbox/world.ts",
           "test/wire/revision.ts"
@@ -5992,7 +5993,8 @@
         "sources": [
           "test/blackbox/callbacks.ts",
           "test/blackbox/driver.ts",
-          "test/blackbox/host.ts"
+          "test/blackbox/host.ts",
+          "test/blackbox/ship-witnesses.ts"
         ],
         "usedBy": [
           "test/blackbox/file-order.test.ts",
@@ -6885,6 +6887,7 @@
     "test/blackbox/script.ts": "orchestrator",
     "test/blackbox/ship-issuance.fixture.ts": "orchestrator",
     "test/blackbox/ship-turns.ts": "orchestrator",
+    "test/blackbox/ship-witnesses.ts": "orchestrator",
     "test/blackbox/trace.ts": "orchestrator",
     "test/blackbox/world.test.ts": "orchestrator",
     "test/blackbox/world.ts": "orchestrator",
