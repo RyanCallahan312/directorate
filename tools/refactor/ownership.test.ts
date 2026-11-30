@@ -12,6 +12,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
+import { ownershipCitations } from "./ownership-citations.ts";
 import { rootInputs } from "./ownership-dependencies.ts";
 import { chartOwner, fileOwner } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
@@ -180,7 +181,10 @@ test("split machine specs belong to their lanes while the matrix and conformance
     [conformance, 'import "./machines/fixtures.ts";'],
     [fixtures, specs.map(([name]) => `import "./${name}.ts";`).join("\n")],
     [rules, ""],
-    [chart, '%% Source: "const pumpMachine ="\n%% Tests: "matrix witness"\n'],
+    [
+      chart,
+      '%% Source: const pumpMachine =\n%% Tests: test("matrix witness"\n',
+    ],
   ]);
 
   for (const [name, source] of specs) {
@@ -489,38 +493,97 @@ test("the Git index drives path additions, and the check rejects drift without a
   assert.throws(generate, /src\/unknown\.ts: expected one owner, found none/u);
 });
 
-test("anchor-only citations reject global ambiguity including test controls, and controls keep their guard files", () => {
+test("anchor resolution uses the inventory of its own build, even with the same reader", () => {
+  const chart = "src/statecharts/example.mmd";
+  const source = "src/seal/target.ts";
+  const duplicate = "src/seal/record.ts";
+
+  const contents = new Map([
+    [chart, "%% Source: const cited =\n"],
+    [source, "export const cited = 1;\n"],
+    [duplicate, "export const cited = 2;\n"],
+  ]);
+
+  const readFixture = (file: string) => contents.get(file) ?? "";
+
+  const first = ownershipCitations(new Set([chart, source]), readFixture);
+
+  assert.deepEqual(first("Source", chart), [
+    { anchor: "const cited =", file: source },
+  ]);
+
+  const second = ownershipCitations(
+    new Set([chart, source, duplicate]),
+    readFixture
+  );
+
+  assert.throws(
+    () => second("Source", chart),
+    /must name exactly one line.*src\/seal\/record\.ts:1.*src\/seal\/target\.ts:1/u
+  );
+});
+
+test("ownership reads current source for every build, retaining all repeated citations", () => {
   const chart = "src/statecharts/example.mmd";
   const src = "src/seal/target.ts";
-  const duplicate = "src/seal/record.ts";
+  const second = "src/seal/diff.ts";
   const guard = "test/seal-units.test.ts";
+  const anotherGuard = "test/seal-fixes.test.ts";
 
   const files = new Map([
-    [chart, '%% Source: "const uniqueAnchor ="\n%% Tests: "an exact title"\n'],
+    [
+      chart,
+      '%% Source: const uniqueAnchor =\n%% Source: const secondAnchor =\n%% Tests: test("an exact title"\n%% Tests: test("a second title"\n',
+    ],
     [src, "export const uniqueAnchor = 1;\n"],
+    [second, "export const secondAnchor = 2;\n"],
+    [guard, 'test("an exact title", () => {});\n'],
+    [anotherGuard, 'test("a second title", () => {});\n'],
+  ]);
+
+  const readFixture = (file: string) => files.get(file) ?? "";
+  const inventory = [...files.keys()].toSorted();
+
+  const generate = () => buildOwnership(inventory, readFixture, []);
+
+  const resolved = generate();
+
+  assert.equal(resolved.owners[chart], "W1-e");
+  assert.deepEqual(resolved.chartTests[chart], [anotherGuard, guard]);
+  assert.deepEqual(resolved.dependents.charts, [
+    { sources: [second, src, anotherGuard, guard], usedBy: [chart] },
+  ]);
+  files.set(second, "export const uniqueAnchor = 2;\n");
+  assert.throws(
+    generate,
+    /must name exactly one line.*src\/seal\/diff\.ts:1.*src\/seal\/target\.ts:1/u
+  );
+});
+
+test("anchor-only citations reject global ambiguity including test controls", () => {
+  const chart = "src/statecharts/example.mmd";
+  const source = "src/seal/target.ts";
+  const guard = "test/seal-units.test.ts";
+  const catalog = "test/controls/catalog/station.ts";
+
+  const files = new Map([
+    [chart, '%% Source: const cited =\n%% Tests: "an exact title"\n'],
+    [source, "export const cited = 1;\n"],
     [guard, 'test("an exact title", () => {});\n'],
   ]);
 
   const generate = () =>
-    buildOwnership(
-      [...files.keys()].toSorted(),
-      (file) => files.get(file) ?? "",
-      []
-    );
+    buildOwnership([...files.keys()], (file) => files.get(file) ?? "", []);
 
-  assert.equal(generate().owners[chart], "W1-e");
-  files.set(duplicate, "export const uniqueAnchor = 2;\n");
+  assert.deepEqual(generate().chartTests[chart], [guard]);
+  files.set(catalog, 'const another = "an exact title";\n');
   assert.throws(
     generate,
-    /must name exactly one line.*src\/seal\/record\.ts:1.*src\/seal\/target\.ts:1/u
+    /must name exactly one line.*test\/controls\/catalog\/station\.ts:1.*test\/seal-units\.test\.ts:1/u
   );
-  files.delete(duplicate);
-  files.set("test/controls/catalog.ts", 'const duplicate = "an exact title";');
-  assert.throws(
-    generate,
-    /must name exactly one line.*test\/controls\/catalog\.ts:1.*test\/seal-units\.test\.ts:1/u
-  );
+});
 
+test("a control cannot lose its named guard file", () => {
   const d1 = controls.find(({ id }) => id === "D1");
 
   assert.ok(d1);

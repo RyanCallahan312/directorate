@@ -4,8 +4,17 @@ stateDiagram-v2
     %% Owns: Context is Schema data: the root, the token this process holds it with, why it could not be placed (`failure`), the live holder that refused it (`refusal`), and whether its last user released it while placing was still in flight (`release`). Its registered logics place, beat, and vacate the file; its desk tells the holding's listeners of a loss. Module copies reach it only through plain data and thunks on `globalThis` (`retain`, `release`, `released`, `ready`, `onLost`, `token`). Who still uses it (`count`) and whether its last user let it go (`letGo`) sit beside it, not in its context: `retain` decides synchronously in whichever copy calls it, while the machine hears RELEASE only later, through its mailbox; the copy that placed it runs it.
     %% Rule: Place the lease whole (a hard link of a fully written file) or not at all; while held, each heartbeat either finds the lease still this holding's (and holds on) or finds it gone or another's (`lost`, and every listener hears it: the Station deposes). Vacate the file only on the process's last release, after that user's activation drained, and only while it is still ours: the last release marks the holding let go in the same synchronous step, so no copy retains it after (a copy that found it just before waits for `released` and places a fresh holding). A release asked while placing waits for placing to end. A refused, failed, lost, or released holding is final: the next user starts a new one.
     %% Question: A holding whose placing copy is unloaded keeps running in that copy's code while another copy holds the lease. Can a module copy's code be collected while its holding still runs?
-    %% Source: records/lease.ts#L134-L159@"const leaseDesk = (" records/lease.ts#L193-L283@"export const holdingMachine = setupEffect" records/lease.ts#L287-L390@"const holdingOf = (" records/lease.ts#L616-L705@"const deskOf = (listeners" records/lease.ts#L707-L740@"const take = Effect.fnUntraced"
-    %% Tests: records-lease.test.ts#L190-L217@"activations in one process share the lease" records-lease.test.ts#L318-L368@"a live holder's heartbeat keeps it" records-lease.test.ts#L412-L456@"a holder learns at its next heartbeat" records-lease.test.ts#L584-L645@"a holding placed by one module copy outlives" records-lease.test.ts#L670-L739@"a module copy that found the shared holding" machines-matrix.test.ts#L156-L162@"every event the ${name} machine can be sent"
+    %% Source: const leaseDesk = (
+    %% Source: export const holdingMachine = setupEffect
+    %% Source: const holdingOf = (
+    %% Source: const deskOf = (listeners
+    %% Source: const take = Effect.fnUntraced
+    %% Tests: activations in one process share the lease
+    %% Tests: test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
+    %% Tests: a holder learns at its next heartbeat
+    %% Tests: test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+    %% Tests: test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+    %% Tests: test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
     [*] --> placing
     placing --> holding: placed
     placing --> releasing: placed, but its last user already released it
