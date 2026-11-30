@@ -115,6 +115,65 @@ test("a complete trace needs both a clean exit and empty stderr", async () => {
   );
 });
 
+test(
+  "an exited left child keeps its exact rows while the right predecessor waits",
+  { timeout: 5000 },
+  async () => {
+    const controller = new AbortController();
+
+    const left = childBatch("", controller.signal);
+
+    const right = startBatch({
+      args: [
+        "--input-type=module",
+        "--eval",
+        `import { once } from "node:events";
+       for await (const _chunk of process.stdin) {}
+       const keepAlive = setInterval(() => {}, 1000);
+       const release = once(process, "SIGUSR2");
+       const emit = (row) => console.log(JSON.stringify(row));
+       emit({op:"hello",pid:process.pid,version:1});
+       emit({op:"result",seq:0,scriptHash:${JSON.stringify(hash)},trace:"ready"});
+       await release;
+       clearInterval(keepAlive);
+       emit({op:"result",seq:1,scriptHash:${JSON.stringify(hash)},trace:"predecessor"});
+       emit({op:"done",count:2});`,
+      ],
+      cwd: import.meta.dirname,
+      env: { ...process.env, NODE_OPTIONS: undefined },
+      hashes: [hash, hash],
+      input: ["request\n"],
+      signal: controller.signal,
+    });
+
+    try {
+      const ready = await right.rows.next();
+
+      assert.equal(ready.value?.trace, "ready");
+      const predecessor = right.rows.next();
+
+      assert.equal(await left.closed, undefined);
+      assert.ok(right.pid);
+      process.kill(right.pid, "SIGUSR2");
+      const completed = await predecessor;
+
+      assert.equal(completed.value?.trace, "predecessor");
+      const footer = await right.rows.next();
+
+      assert.equal(footer.done, true);
+      const rows = await Array.fromAsync(left.rows);
+
+      assert.deepEqual(
+        rows.map(({ raw }) => raw),
+        [result]
+      );
+    } finally {
+      controller.abort();
+      await Promise.all([left.closed, right.closed]);
+    }
+  }
+);
+
 test("abort reaps a running child and discards all provisional rows", async () => {
   const controller = new AbortController();
 
