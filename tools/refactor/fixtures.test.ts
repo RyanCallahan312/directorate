@@ -34,3 +34,21 @@ test("the live catalog retains every control caught at sem-base", () => {
     []
   );
 });
+
+test("wave exams use the questions, keys, and baseline evidence frozen before the pilot", () => {
+  const frozen = "d0f609893fbcdcc2f8e4bc697af5cda5f2e31d85";
+
+  assert.equal(
+    git(
+      "diff",
+      "--name-status",
+      frozen,
+      "--",
+      "refactor/exam/scores.json",
+      ":(glob)refactor/exam/*/questions.md",
+      ":(glob)refactor/exam/*/key.md",
+      ":(glob)refactor/exam/*/baseline-*.md"
+    ),
+    ""
+  );
+});
