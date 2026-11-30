@@ -37,6 +37,17 @@ test("requires an exact child handshake, current results in order, and a matchin
   assert.throws(() => batch.receive(done), /footer/u);
 });
 
+test("the protocol preserves signed zero in an observation", () => {
+  const batch = receiveBatch(42, [hash]);
+
+  batch.receive(hello);
+  assert.ok(
+    Object.is(batch.receive(result.replace('["raw"]', "-0"))?.trace, -0)
+  );
+  batch.receive(done);
+  batch.finish();
+});
+
 test("does not accept duplicate, stale, out-of-order, truncated, or diagnostic rows", () => {
   const batch = receiveBatch(42, [hash]);
 

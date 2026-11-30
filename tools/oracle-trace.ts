@@ -199,9 +199,15 @@ export const validateCompletion = (script: Script, trace: RawTrace) => {
   }
 
   const filing = script.steps.find((step) => step.op === "seedStored");
+  const at = filing === undefined ? undefined : "2026-01-01T00:00:00.000Z";
 
-  if (filing?.seal !== trace.filingReplay?.seal) {
-    throw new Error("Filing replay witness does not match the seeded raw seal");
+  if (
+    filing?.seal !== trace.filingReplay?.seal ||
+    at !== trace.filingReplay?.at
+  ) {
+    throw new Error(
+      "Filing replay witness does not match the seeded raw seal and time"
+    );
   }
 
   validateOutcomes(script, evidence);

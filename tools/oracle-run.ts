@@ -14,7 +14,10 @@ import type {
   RunRequest,
   Script,
 } from "../packages/opencode-directorate/test/blackbox/script.ts";
-import type { RawTrace } from "../packages/opencode-directorate/test/blackbox/trace.ts";
+import type {
+  RawEvent,
+  RawTrace,
+} from "../packages/opencode-directorate/test/blackbox/trace.ts";
 import { startBatch } from "./oracle-process.ts";
 import { decodeRawTrace, validateCompletion } from "./oracle-trace.ts";
 
@@ -27,6 +30,10 @@ interface Side {
 export interface Difference {
   readonly request: RunRequest;
   readonly difference: TraceDifference;
+  readonly filing?: {
+    readonly base: readonly NonNullable<RawEvent["filing"]>[];
+    readonly candidate: readonly NonNullable<RawEvent["filing"]>[];
+  };
 }
 
 const blackbox = "test/blackbox";
@@ -151,6 +158,22 @@ const verifyRoots = (trace: RawTrace, home: string, seen: Set<string>) => {
   }
 };
 
+const filings = (trace: RawTrace) =>
+  trace.events.flatMap(({ filing }) => (filing === undefined ? [] : [filing]));
+
+const firstDifference = (
+  request: RunRequest,
+  difference: TraceDifference,
+  base: RawTrace,
+  candidate: RawTrace
+): Difference => ({
+  difference,
+  ...(base.filingReplay && {
+    filing: { base: filings(base), candidate: filings(candidate) },
+  }),
+  request,
+});
+
 /** Differences stay provisional until both independent batches finish cleanly. */
 export const runPair = async (
   base: Side,
@@ -240,7 +263,7 @@ export const runPair = async (
           );
         }
 
-        difference ??= { difference: found, request };
+        difference ??= firstDifference(request, found, old, next);
       }
 
       count += 1;
