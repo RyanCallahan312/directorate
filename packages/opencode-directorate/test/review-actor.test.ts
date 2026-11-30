@@ -43,7 +43,7 @@ import { Records } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, RecoveryWake, Sessions } from "../src/seal/seal.ts";
+import { BackgroundWrite, RecoveryWake, ReviewDoor } from "../src/seal/seal.ts";
 import {
   armedBureauLayer,
   bureauLayer,
@@ -141,8 +141,8 @@ const freshId = () =>
 
 /** A write that changes the seal's description. */
 const describe = (sealId: SealId, description: string) =>
-  Sessions.use((sessions) =>
-    sessions.mutate(sealId, BackgroundWrite.make({}), (review) =>
+  ReviewDoor.use((door) =>
+    door.mutate(sealId, BackgroundWrite.make({}), (review) =>
       Effect.succeed({
         out: undefined,
         seal: Seal.make({ ...review.seal, description }),
@@ -423,8 +423,8 @@ test("a recovery-wake write runs to its end when the actor's scope closes under 
       const entered = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
 
-      const writing = yield* Sessions.use((sessions) =>
-        sessions.mutate(seal.id, RecoveryWake.make({}), (review) =>
+      const writing = yield* ReviewDoor.use((door) =>
+        door.mutate(seal.id, RecoveryWake.make({}), (review) =>
           Effect.gen(function* intendThenWake() {
             yield* review.checkpoint(
               Seal.make({ ...review.seal, description: "intent" })
@@ -460,11 +460,11 @@ test("a write cancelled before its commit commits nothing, and the review's next
   run(
     Effect.gen(function* cancelled() {
       const store = yield* Records;
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
       const seal = yield* storeSeal(60);
       const entered = yield* Deferred.make<true>();
 
-      const slow = yield* sessions
+      const slow = yield* door
         .mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Deferred.succeed(entered, true).pipe(
             Effect.andThen(Effect.never),

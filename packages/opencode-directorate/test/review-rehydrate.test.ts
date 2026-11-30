@@ -12,7 +12,7 @@ import { TestClock } from "effect/testing";
 import { Ledger } from "../src/feature/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { openReview, Sessions } from "../src/seal/seal.ts";
+import { openReview, ReviewObservation } from "../src/seal/seal.ts";
 import {
   finish,
   loadPlugin,
@@ -168,8 +168,8 @@ test("a review brought up only to serve an observer asks nothing of the host as 
         host,
         next
           .provide(
-            Sessions.use((sessions) =>
-              sessions.observe(SEAL).pipe(Stream.take(1), Stream.runCollect)
+            ReviewObservation.use((observation) =>
+              observation.observe(SEAL).pipe(Stream.take(1), Stream.runCollect)
             )
           )
           .pipe(Effect.tap(() => Effect.promise(() => delay(50))))

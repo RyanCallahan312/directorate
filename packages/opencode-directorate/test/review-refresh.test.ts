@@ -13,7 +13,7 @@ import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
-import { Sessions } from "../src/seal/sessions.ts";
+import { ReviewDoor } from "../src/seal/sessions.ts";
 import {
   grepSealed,
   history,
@@ -567,8 +567,8 @@ test("cancelling a refresh stops it before its commit: the review stays on its g
 
   /** The refresh through the door: its capture's first attempt waits on `hold`. */
   const refresh = (hold: Effect.Effect<void>) =>
-    Sessions.use((sessions) =>
-      sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+    ReviewDoor.use((door) =>
+      door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
         Effect.gen(function* refreshing() {
           const r = yield* refreshSeal(
             review.seal,

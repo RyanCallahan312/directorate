@@ -29,7 +29,14 @@ The original diagnostic gated the second history read (before the write) and thi
 
 ## Admission replay
 
-Copied the permanent leaf unchanged into a private `git archive sem-base` checkout (`e6e803f37e77c69426cb72983c4c773f323b34c8`) and installed the baseline lockfile with `bun install --frozen-lockfile`. Ran:
+Copied the permanent leaf unchanged into a private `git archive sem-base` checkout (`e6e803f37e77c69426cb72983c4c773f323b34c8`) and installed the baseline lockfile with `bun install --frozen-lockfile`. For an exact replay, use the immutable leaf from `2d6ea67ccad7a64da6d270173cb9827a1156f432`, before the switch to `ReviewDoor`:
+
+```sh
+git show 2d6ea67ccad7a64da6d270173cb9827a1156f432:packages/opencode-directorate/test/review-reconcile-key.test.ts \
+  > "$baseline/packages/opencode-directorate/test/review-reconcile-key.test.ts"
+```
+
+Ran from the baseline checkout:
 
 ```sh
 node --test packages/opencode-directorate/test/review-reconcile-key.test.ts

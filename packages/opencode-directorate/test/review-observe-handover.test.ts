@@ -1,4 +1,4 @@
-// Across a handover between activations, directorate_wait follows Sessions.observe without retaking the writer.
+// Across a handover between activations, directorate_wait follows ReviewObservation.observe without retaking the writer.
 // The Liaison wakes only when the run it waits for ends, the phase moves, or the seal is reported.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -33,7 +33,12 @@ import {
 import { Records } from "../src/records/records.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  ReviewObservation,
+  ReviewReconciliation,
+} from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -141,8 +146,8 @@ test("a waiter spanning a handover between two activations wakes only once its r
       const woke = yield* Ref.make(false);
       const attached = yield* Ref.make(false);
 
-      const waiter = yield* Sessions.use((sessions) =>
-        sessions.observe(id).pipe(
+      const waiter = yield* ReviewObservation.use((observation) =>
+        observation.observe(id).pipe(
           Stream.tap(() => Ref.set(attached, true)),
           Stream.takeUntil(
             (seen) =>
@@ -171,8 +176,8 @@ test("a waiter spanning a handover between two activations wakes only once its r
       );
 
       // Another activation takes the writer over with a write that changes nothing the waiter waits for.
-      yield* Sessions.use((sessions) =>
-        sessions.mutate(id, BackgroundWrite.make({}), () =>
+      yield* ReviewDoor.use((door) =>
+        door.mutate(id, BackgroundWrite.make({}), () =>
           Effect.succeed({ out: undefined })
         )
       ).pipe(Effect.provide(there));
@@ -183,8 +188,8 @@ test("a waiter spanning a handover between two activations wakes only once its r
       assert.equal(yield* Ref.get(woke), false, "a handover is no change");
 
       // The other activation settles the run: the waiter wakes with it.
-      yield* Sessions.use((sessions) =>
-        sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+      yield* ReviewDoor.use((door) =>
+        door.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
           Effect.succeed({
             out: undefined,
             seal: finished(
@@ -268,8 +273,8 @@ test("an observer in one activation wakes on a commit another activation's write
 
       const attached = yield* Ref.make(false);
 
-      const waiter = yield* Sessions.use((sessions) =>
-        sessions.observe(id).pipe(
+      const waiter = yield* ReviewObservation.use((observation) =>
+        observation.observe(id).pipe(
           Stream.tap(() => Ref.set(attached, true)),
           Stream.takeUntil((seen) => runEnded(seen.seal)),
           Stream.runLast
@@ -279,8 +284,8 @@ test("an observer in one activation wakes on a commit another activation's write
       assert.ok(yield* eventually(Ref.get(attached)), "the waiter sees it");
 
       // The holder settles the run; no clock moves, so only its announcement can wake the waiter.
-      yield* Sessions.use((sessions) =>
-        sessions.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+      yield* ReviewDoor.use((door) =>
+        door.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
           Effect.succeed({
             out: undefined,
             seal: finished(
@@ -357,9 +362,9 @@ test("after a handover, the activation that gave the review up never reaches the
       assert.equal((yield* claims.holderOf(key))?.epoch, thereEpoch);
 
       // A reconcile asked here brings a fresh actor up here, which serves the line again.
-      yield* ReviewBureau.use((b) => b.reconcile(id)).pipe(
-        Effect.provide(here)
-      );
+      yield* ReviewReconciliation.use((reconciliation) =>
+        reconciliation.reconcile(id)
+      ).pipe(Effect.provide(here));
       assert.ok(
         yield* eventually(
           line.pipe(Effect.provide(here), Effect.map(Option.isSome))

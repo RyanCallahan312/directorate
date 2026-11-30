@@ -13,7 +13,12 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions, ToolCall } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  SessionRouting,
+  ToolCall,
+} from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import {
@@ -150,8 +155,8 @@ test("lockless reads answer at once while the review's actor is busy in a long c
       const release = yield* Deferred.make<true>();
 
       // A command holds the review's actor in `transacting` until released.
-      const writing = yield* Sessions.use((sessions) =>
-        sessions.mutate(seal, BackgroundWrite.make({}), () =>
+      const writing = yield* ReviewDoor.use((door) =>
+        door.mutate(seal, BackgroundWrite.make({}), () =>
           Deferred.succeed(entered, true).pipe(
             Effect.andThen(orTestEnd(Deferred.await(release))),
             Effect.as({ out: undefined })
@@ -164,10 +169,10 @@ test("lockless reads answer at once while the review's actor is busy in a long c
       // What the reading tools, directorate_wait, permissions, and the session prefix read, while it is held.
       const answered = yield* Effect.all(
         [
-          Sessions.use((s) => s.sealFor(lead, seal)),
-          Sessions.use((s) => s.active(lead)),
-          Sessions.use((s) =>
-            s.read(
+          ReviewDoor.use((door) => door.sealFor(lead, seal)),
+          SessionRouting.use((routing) => routing.active(lead)),
+          ReviewDoor.use((door) =>
+            door.read(
               seal,
               ToolCall.make({
                 actor: Actor.make({

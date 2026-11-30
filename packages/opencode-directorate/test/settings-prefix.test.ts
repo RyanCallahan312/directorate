@@ -30,7 +30,11 @@ import { Host, Mailroom } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  SessionRouting,
+} from "../src/seal/seal.ts";
 import {
   bureauLayer,
   ReviewBureau,
@@ -68,7 +72,7 @@ const prefixed = <A, E>(
   body: (env: {
     readonly push: () => Effect.Effect<string[]>;
     readonly seal: Seal;
-  }) => Effect.Effect<A, E, Sessions | ReviewBureau | Records | Mailroom>
+  }) => Effect.Effect<A, E, ReviewDoor | ReviewBureau | Records | Mailroom>
 ) => {
   const hooks = new Map<string, Hook>();
 
@@ -154,7 +158,7 @@ const prefixed = <A, E>(
       });
 
       yield* records.create(id, records.saveBoth(seal, emptyLedger));
-      yield* Sessions.use((sessions) => sessions.bind(LEAD, id));
+      yield* SessionRouting.use((routing) => routing.hintSession(LEAD, id));
       yield* ReviewBureau.use((bureau) => bureau.adopt(id));
 
       const hook = hooks.get("context");
@@ -259,12 +263,12 @@ test("the line is served while the review is busy with a command", async () => {
 
   await prefixed(reads, ({ push, seal }) =>
     Effect.gen(function* busy() {
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
       const entered = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
 
       // A command holds the review's `work` busy, as a wake does while the host admits it.
-      const command = yield* sessions
+      const command = yield* door
         .mutate(seal.id, BackgroundWrite.make({}), () =>
           Deferred.succeed(entered, true).pipe(
             Effect.andThen(Deferred.await(release)),
@@ -305,13 +309,13 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
 
   await prefixed(reads, ({ push, seal }) =>
     Effect.gen(function* filed() {
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
       const bureau = yield* ReviewBureau;
 
       const waiting = yield* Effect.forkChild(push());
       yield* Deferred.await(started);
 
-      yield* sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+      yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
         Effect.succeed({
           out: undefined,
           report: "# Directive",
