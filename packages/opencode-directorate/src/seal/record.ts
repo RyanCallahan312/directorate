@@ -52,7 +52,6 @@ const Captured = Schema.Struct({
   sigs: opt(Schema.Record(Schema.String, Schema.String)),
 });
 
-/** The Containment field group of seal.json: the pins, what capture wrote, and how often it was re-contained. */
 class Containment extends Schema.Class<
   Containment,
   { readonly brand: unique symbol }
@@ -148,8 +147,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
     return Containment.make(this);
   }
 
-  /** Containment and coverage marks (carried in regions): seal/'s capture, re-pin, and coverage transitions. */
-  withContainment(containment: Partial<Containment>) {
+  withContainment(containment: Containment) {
     return new Seal({ ...this, ...containment });
   }
 

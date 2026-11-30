@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-592c0aaa2a3ffe68",
+    "destination": "branch",
+    "reason": "The Containment class includes Pins, Captured, and the generation and refresh counters; its repin transition increments both counters.",
+    "proof": {
+      "digest": "08a9b972cb48a47a6ff75c9481c86c798e64947bf1970cb857d5cc9722a9748b",
+      "name": "Containment"
+    }
+  },
+  {
+    "id": "A1-44961f2b9899061d",
+    "destination": "property",
+    "reason": "The G4 fixture submits a valid Containment from a forbidden path and checks its denial, while admitting the actual withContainment call in coverage. The typed group contains regions for capture and repin as well as coverage.",
+    "proof": {
+      "digest": "1de9b2424186f8bb141e59aa984c611a12b51e9c8e3b96c4b4d82a8a84e92728",
+      "name": "G4 follows a relocated Seal and counts each raw writer acquisition once"
+    }
+  },
+  {
     "id": "A1-8197332c7dac2673",
     "destination": "property",
     "reason": "The fixed drift schedule checks two retries and the exact final reason from a distinct third attempt. The adjacent terminal-error witness checks that a non-drift failure is not retried or relabelled. Both schedules and their caught sem-base mutations are recorded under Baseline capture retry evidence in refactor/docs/seal-sessions.md.",
