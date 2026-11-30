@@ -2,17 +2,20 @@ import {
   isArrayBindingPattern,
   isArrayLiteralExpression,
   isBinaryExpression,
+  isBindingElement,
   isCallExpression,
   isElementAccessExpression,
   isIdentifier,
+  isMethodSignatureDeclaration,
   isObjectBindingPattern,
   isObjectLiteralExpression,
   isParameterDeclaration,
   isPropertyAccessExpression,
+  isSpreadAssignment,
   isVariableDeclaration,
   SyntaxKind,
 } from "typescript/unstable/ast";
-import type { Node } from "typescript/unstable/ast";
+import type { CallExpression, Node } from "typescript/unstable/ast";
 import { SignatureKind } from "typescript/unstable/sync";
 import type { Checker, Project, Type } from "typescript/unstable/sync";
 
@@ -23,7 +26,15 @@ const snapshotDeclaration =
   /\/xstate\/dist\/declarations\/src\/state\.d\.ts$/iu;
 
 const genericSnapshot = /\/xstate\/dist\/declarations\/src\/types\.d\.ts$/iu;
-const legacyLiveness = /\/platform\/(?:mailroom|station)\.ts$/u;
+
+const machineDeclaration =
+  /\/xstate\/dist\/declarations\/src\/StateMachine\.d\.ts$/iu;
+
+const machineFactory =
+  /\/xstate\/dist\/declarations\/src\/createMachine\.d\.ts$/iu;
+
+const machineSetup = /\/xstate\/dist\/declarations\/src\/setup\.d\.ts$/iu;
+const schemaParser = /\/effect\/dist\/SchemaParser\.d\.ts$/iu;
 
 const legacyDirectories = new Map([
   ["activationMachine", "platform/activation/machine/"],
@@ -38,7 +49,11 @@ const legacyDirectories = new Map([
 ]);
 
 const inspected = (node: Node): Node | undefined => {
-  if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) {
+  if (
+    isPropertyAccessExpression(node) ||
+    isElementAccessExpression(node) ||
+    isSpreadAssignment(node)
+  ) {
     return node.expression;
   }
 
@@ -46,14 +61,15 @@ const inspected = (node: Node): Node | undefined => {
     isVariableDeclaration(node) &&
     (isObjectBindingPattern(node.name) || isArrayBindingPattern(node.name))
   ) {
-    return node.initializer;
+    return node.initializer ?? node.name;
   }
 
   if (
-    isParameterDeclaration(node) &&
+    (isParameterDeclaration(node) || isBindingElement(node)) &&
+    node.name &&
     (isObjectBindingPattern(node.name) || isArrayBindingPattern(node.name))
   ) {
-    return node.type ?? node.name;
+    return node.name;
   }
 
   if (
@@ -103,10 +119,6 @@ const configOf = (checker: Checker, type: Type) =>
   type.isTypeReference() ? checker.getTypeArguments(type)[7]?.id : undefined;
 
 const snapshotParts = (checker: Checker, type: Type): readonly Type[] => {
-  if (xstateSnapshot(type)) {
-    return [type];
-  }
-
   if (
     type.isTypeParameter() ||
     type.isConditionalType() ||
@@ -134,67 +146,93 @@ const snapshotParts = (checker: Checker, type: Type): readonly Type[] => {
     return snapshotAlias(type) ? [type] : [];
   }
 
-  return parts(checker, apparent).filter(xstateSnapshot);
+  const members = parts(checker, apparent).filter(xstateSnapshot);
+
+  // AnyMachineSnapshot is mapped over the four snapshot variants. Its machine
+  // property still comes from XState, but it has no concrete owning config.
+  return members.length > 0 ? members : [apparent];
+};
+
+const createsMachine = (checker: Checker, call: CallExpression) => {
+  const signature = checker.getResolvedSignature(call)?.declaration;
+
+  if (!signature) {
+    return false;
+  }
+
+  if (machineFactory.test(signature.path)) {
+    return true;
+  }
+
+  const method = machineSetup.test(signature.path)
+    ? signature.resolve()
+    : undefined;
+
+  return (
+    method &&
+    isMethodSignatureDeclaration(method) &&
+    isIdentifier(method.name) &&
+    method.name.text === "createMachine"
+  );
+};
+
+const machineDirectory = (root: string, node: CallExpression) => {
+  const { file } = locationOf(root, node);
+  const end = file.lastIndexOf("/machine/");
+
+  if (end !== -1) {
+    return file.slice(0, end + "/machine/".length);
+  }
+
+  const { parent } = node;
+
+  return parent && isVariableDeclaration(parent) && isIdentifier(parent.name)
+    ? legacyDirectories.get(parent.name.text)
+    : undefined;
+};
+
+const initialSnapshot = (checker: Checker, type: Type) => {
+  const getter = checker.getPropertyOfType(type, "getInitialSnapshot");
+  const method = getter && checker.getTypeOfSymbol(getter);
+
+  const signature =
+    method && checker.getSignaturesOfType(method, SignatureKind.Call)[0];
+
+  return signature && checker.getReturnTypeOfSignature(signature);
 };
 
 const machineDirectories = (
   checker: Checker,
   root: string,
-  files: readonly SemanticFile[]
+  calls: readonly CallExpression[]
 ) => {
-  const declarations = files.flatMap(({ nodes }) =>
-    nodes.flatMap((node) =>
-      isVariableDeclaration(node) &&
-      isIdentifier(node.name) &&
-      node.initializer &&
-      isCallExpression(node.initializer) &&
-      isPropertyAccessExpression(node.initializer.expression) &&
-      node.initializer.expression.name.text === "createMachine"
-        ? [node]
-        : []
-    )
-  );
-
-  const types = checker.getTypeAtLocation(
-    declarations.map((node) => node.name)
-  );
-
+  const types = checker.getTypeAtLocation(calls);
   const owners = new Map<number, Set<string>>();
 
-  for (const [i, node] of declarations.entries()) {
+  for (const [i, node] of calls.entries()) {
     const type = types[i];
 
-    if (!type) {
+    if (
+      !type ||
+      !(
+        type.isIntersectionType() ||
+        declarationIn(type.getSymbol(), machineDeclaration)
+      ) ||
+      !createsMachine(checker, node)
+    ) {
       continue;
     }
 
-    const getter = checker.getPropertyOfType(type, "getInitialSnapshot");
-    const getterType = getter && checker.getTypeOfSymbol(getter);
+    const owner = machineDirectory(root, node);
+    const snapshot = owner && initialSnapshot(checker, type);
 
-    const signature =
-      getterType &&
-      checker.getSignaturesOfType(getterType, SignatureKind.Call)[0];
-
-    const snapshot = signature && checker.getReturnTypeOfSignature(signature);
-
-    if (!snapshot || snapshotParts(checker, snapshot).length === 0) {
+    if (!owner || !snapshot) {
       continue;
     }
 
-    const { file } = locationOf(root, node);
-    const end = file.lastIndexOf("/machine/");
-
-    const owner =
-      end === -1
-        ? isIdentifier(node.name) && legacyDirectories.get(node.name.text)
-        : file.slice(0, end + "/machine/".length);
-
-    if (!owner) {
-      continue;
-    }
-
-    for (const member of parts(checker, snapshot)) {
-      const config = configOf(checker, member);
+    // .provide preserves the snapshot config but cannot register a new owner.
+    for (const variant of snapshotParts(checker, snapshot)) {
+      const config = configOf(checker, variant);
 
       if (config !== undefined) {
         const directories = owners.get(config) ?? new Set<string>();
@@ -207,42 +245,42 @@ const machineDirectories = (
   return owners;
 };
 
+const checksSchema = (checker: Checker, node: Node) => {
+  if (!isCallExpression(node)) {
+    return false;
+  }
+
+  const signature = checker.getResolvedSignature(node);
+
+  return (
+    signature?.declaration &&
+    schemaParser.test(signature.declaration.path) &&
+    checker.getTypePredicateOfSignature(signature)?.parameterIndex === 0
+  );
+};
+
 export const snapshotReads = (
   project: Project,
   root: string,
   files: readonly SemanticFile[]
 ) => {
   const { checker } = project;
-  const owners = machineDirectories(checker, root, files);
+  const calls = files.flatMap(({ nodes }) => nodes.filter(isCallExpression));
+  const owners = machineDirectories(checker, root, calls);
 
   const sites = files.flatMap(({ nodes }) =>
     nodes.flatMap((node) => {
       const receiver = inspected(node);
 
-      return receiver ? [{ node, receiver }] : [];
+      if (receiver) {
+        return [{ call: false, node, receiver }];
+      }
+
+      const input = isCallExpression(node) ? node.arguments[0] : undefined;
+
+      return input ? [{ call: true, node, receiver: input }] : [];
     })
   );
-
-  const liveness = files.flatMap(({ nodes }) =>
-    nodes.flatMap((node) =>
-      isCallExpression(node) &&
-      isIdentifier(node.expression) &&
-      node.expression.text === "isActive" &&
-      node.arguments[0]
-        ? [{ node, receiver: node.arguments[0] }]
-        : []
-    )
-  );
-
-  const symbols = checker.getSymbolAtLocation(
-    liveness.map(({ node }) => node.expression)
-  );
-
-  for (const [i, site] of liveness.entries()) {
-    if (declarationIn(symbols[i], legacyLiveness)) {
-      sites.push(site);
-    }
-  }
 
   const types = checker.getTypeAtLocation(
     sites.map(({ receiver }) => receiver)
@@ -250,7 +288,7 @@ export const snapshotReads = (
 
   const known = new Map<number, readonly (readonly string[])[]>();
 
-  return sites.flatMap(({ node }, i) => {
+  return sites.flatMap(({ call, node }, i) => {
     const type = types[i];
 
     if (!type) {
@@ -265,7 +303,10 @@ export const snapshotReads = (
 
     known.set(type.id, ownerDirectories);
 
-    if (ownerDirectories.length === 0) {
+    if (
+      ownerDirectories.length === 0 ||
+      (call && !checksSchema(checker, node))
+    ) {
       return [];
     }
 
