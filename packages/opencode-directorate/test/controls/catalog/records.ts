@@ -26,7 +26,7 @@ export const records = [
     edits: [
       {
         file: "src/records/lease/holding.ts",
-        find: "      if (letGo || !holdingAcceptsUsers(actor.getSnapshot())) {",
+        find: "      if (retainsFenced || !holdingAcceptsUsers(actor.getSnapshot())) {",
         replace: "      if (!holdingAcceptsUsers(actor.getSnapshot())) {",
       },
     ],

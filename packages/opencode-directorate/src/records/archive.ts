@@ -32,11 +32,11 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
-    const entry = (
+    const archiveRegularFileOrDirectory = (
       name: string
     ): Stream.Stream<ArchiveEntry, PlatformError | ExportFailed> =>
       Stream.unwrap(
-        Effect.gen(function* readEntry() {
+        Effect.gen(function* readArchiveEntryWithoutFollowingLinks() {
           const source = paths.join(root, name);
           const info = yield* fs.lstat(source);
           const mtime = Option.getOrUndefined(info.mtime);
@@ -47,7 +47,9 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
             return Stream.make(Zip.directory(name, { mtime })).pipe(
               Stream.concat(
                 Stream.fromIterable(children.toSorted()).pipe(
-                  Stream.flatMap((child) => entry(`${name}/${child}`))
+                  Stream.flatMap((child) =>
+                    archiveRegularFileOrDirectory(`${name}/${child}`)
+                  )
                 )
               )
             );
@@ -69,7 +71,7 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
       );
 
     return yield* Stream.fromIterable(entries).pipe(
-      Stream.flatMap(entry),
+      Stream.flatMap(archiveRegularFileOrDirectory),
       Stream.pipeThroughChannel(
         Zip.encode<PlatformError | ExportFailed, unknown, ArchiveEntry>()
       ),

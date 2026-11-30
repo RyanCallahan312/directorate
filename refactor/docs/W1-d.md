@@ -272,3 +272,17 @@ The approved H3 correction changes only its mutation: the deliberately forbidden
 The W1-d promises in `refactor/budget.json` are now zero for every G/L gate. No other owner's promise changed. The independent Records grade, 70/77, applies only to `8bdcbf9` (grade retained at `b793122d`), not the final candidate.
 
 The `sem/w1-d-evidence` local branch retains the matched witness logs, exact wire and reload reports, and reconstruction patch, indexed by candidate SHA and SHA-256. `sem/w1-d` itself remains at the exact repair-02 checkpoint.
+
+## Disposition of the seven cold-read omissions
+
+The Records packet graded 70/77 at `8bdcbf9` is byte-identical to the Records source in `2cf535a`. This follow-up preserves behavior and makes five details easier to find:
+
+- **§4.5:** `lease/holding.ts` sets `retainsFenced` and forgets the registry entry synchronously before `sendAndAwait(RELEASE)`; the native retain thunk checks that fence first. Q5 now targets the renamed condition, with the same mutation and guard.
+- **§7.3:** `version.ts` uses `stampOrNullIfMissing`; only `PlatformError/NotFound` becomes a null stamp. An existing file with unavailable mtime still has a stamp, and other stat failures propagate.
+- **§7.9:** `retention.ts` names the absent `ActiveSeal` result `unclaimed` (`false`). An installed service still supplies the actual claim check.
+- **§7.10:** `hasMtimeStrictlyBefore` uses `<`, and every checked write must be missing or satisfy it before removal. Unknown or equal mtime is not old. The directory, claim, write-evidence and removal order is unchanged.
+- **§9.7:** `archive.ts` walks entries without following links: it uses `lstat`, recurses into directories, streams regular files, and fails any remaining entry type. This is the ZIP writer's check, independent of `export-copy.ts`. The existing direct archive test reaches the writer without invoking the copier.
+
+Two omissions do not require a source change. In `lease/registry.ts:3–10`, `LeaseHolding` declares the full native surface (`onLost`, `ready`, `release`, `released`, `retain`, `token`); the registry uses that interface rather than an actor. Question 4 asks what a second copy finds and how retention, release, and loss work; it does not explicitly ask the reader to enumerate every member (§4.2). In `export.ts:48–51,66,75`, `makeTempDirectoryScoped` is enclosed in `Effect.scoped`, and `publishFinishedArchive` is called within that scope. Question 9 asks when the final ZIP becomes visible, not which scope owns the staging directory (§9.8). These are omissions against the frozen key, but the prompt is less specific than the scoring requirements. The handle, registry wire and staging source are unchanged.
+
+The pre-revision SHA `2cf535aebc083de1510c755364d28da6814707cc` passed locked `check`, CI (95/95 controls; unmutated baseline green), all seven stress passes, and `sem-base` wire/reload. Ordinary package runs exercised `v0.2.0` wire and both reload orders. Those results do not certify the revised SHA; its runs are recorded separately in the local evidence ref.

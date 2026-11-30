@@ -7,7 +7,7 @@ import { ActiveSeal } from "./active-seal.ts";
 
 const reviewRetentionAge = Duration.days(31);
 
-const hasOldMtime = (
+const hasMtimeStrictlyBefore = (
   fs: FileSystem.FileSystem,
   path: string,
   cutoff: DateTime.Utc
@@ -32,10 +32,12 @@ export const retentionOf = (
     const fs = yield* FileSystem.FileSystem;
 
     const oldDirectory = (id: SealId, cutoff: DateTime.Utc) =>
-      hasOldMtime(fs, file(id), cutoff).pipe(Effect.orElseSucceed(() => false));
+      hasMtimeStrictlyBefore(fs, file(id), cutoff).pipe(
+        Effect.orElseSucceed(() => false)
+      );
 
-    const oldOrMissingWrite = (path: string, cutoff: DateTime.Utc) =>
-      hasOldMtime(fs, path, cutoff).pipe(
+    const missingOrBeforeCutoff = (path: string, cutoff: DateTime.Utc) =>
+      hasMtimeStrictlyBefore(fs, path, cutoff).pipe(
         Effect.catchReason("PlatformError", "NotFound", () =>
           Effect.succeed(true)
         )
@@ -43,13 +45,13 @@ export const retentionOf = (
 
     const removeIfWritesAreOld = Effect.fnUntraced(
       function* removeIfWritesAreOld(id: SealId, cutoff: DateTime.Utc) {
-        const old = yield* Effect.forEach(
+        const missingOrStrictlyBefore = yield* Effect.forEach(
           writeFiles,
-          (name) => oldOrMissingWrite(file(id, name), cutoff),
+          (name) => missingOrBeforeCutoff(file(id, name), cutoff),
           { concurrency: IO_CONCURRENCY }
         );
 
-        if (old.every(Boolean)) {
+        if (missingOrStrictlyBefore.every(Boolean)) {
           yield* fs.remove(file(id), { force: true, recursive: true });
         }
       }
@@ -57,12 +59,7 @@ export const retentionOf = (
 
     const gc = Effect.fn("Records.gc")(function* gc() {
       const active = yield* Effect.serviceOption(ActiveSeal);
-
-      const hasObservedWriter = (id: SealId) =>
-        Option.match(active, {
-          onNone: () => Effect.succeed(false),
-          onSome: (seals) => seals.claimed(id),
-        });
+      const unclaimed = Effect.succeed(false);
 
       const cutoff = DateTime.subtractDuration(
         yield* DateTime.now,
@@ -77,7 +74,12 @@ export const retentionOf = (
           }
 
           yield* Effect.gen(function* evict() {
-            if (yield* hasObservedWriter(id)) {
+            const claimed = yield* Option.match(active, {
+              onNone: () => unclaimed,
+              onSome: (seals) => seals.claimed(id),
+            });
+
+            if (claimed) {
               return yield* Effect.logDebug(
                 `[directorate] seal ${id} has a live writer; keeping it`
               );

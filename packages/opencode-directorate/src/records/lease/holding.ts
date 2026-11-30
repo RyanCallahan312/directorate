@@ -29,7 +29,7 @@ const holdingUsers = (
   token: string
 ): LeaseHolding => {
   let count = 0;
-  let letGo = false;
+  let retainsFenced = false;
 
   const ready = waitFor(actor, placementSettled).pipe(
     Effect.map(leaseWasPlaced),
@@ -46,7 +46,7 @@ const holdingUsers = (
         return Promise.resolve();
       }
 
-      letGo = true;
+      retainsFenced = true;
       forget();
 
       return run(
@@ -63,7 +63,7 @@ const holdingUsers = (
     },
     released: () => run(waitFor(actor, holdingStopped).pipe(Effect.ignore)),
     retain: () => {
-      if (letGo || !holdingAcceptsUsers(actor.getSnapshot())) {
+      if (retainsFenced || !holdingAcceptsUsers(actor.getSnapshot())) {
         return false;
       }
 

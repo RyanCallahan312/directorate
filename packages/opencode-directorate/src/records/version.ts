@@ -40,7 +40,7 @@ export const versionOf = (
   fs: FileSystem.FileSystem,
   file: (id: SealId, name: string) => string
 ) => {
-  const stamp = (path: string) =>
+  const stampOrNullIfMissing = (path: string) =>
     fs.stat(path).pipe(
       Effect.map(FileStamp.observed),
       Effect.catchReason("PlatformError", "NotFound", () =>
@@ -51,9 +51,9 @@ export const versionOf = (
   return Effect.fn("Records.version")(function* version(id: SealId) {
     const [seal, commit, ledger] = yield* Effect.all(
       [
-        stamp(file(id, "seal.json")),
-        stamp(file(id, "commit.json")),
-        stamp(file(id, "ledger.json")),
+        stampOrNullIfMissing(file(id, "seal.json")),
+        stampOrNullIfMissing(file(id, "commit.json")),
+        stampOrNullIfMissing(file(id, "ledger.json")),
       ],
       { concurrency: 3 }
     );
