@@ -11,6 +11,7 @@
     "lease.ts": "single-server lease (default root + StateRoot) and its holding machine",
     "active-seal.ts": "the ActiveSeal port (the Review bureau provides it)",
     "export.ts": "",
+    "export-copy.ts": "copying committed artifacts while the review is quiesced",
     "export-list.ts": "project and worktree selection with cursor pagination",
     "export-tools.ts": "",
     "archive.ts": ""

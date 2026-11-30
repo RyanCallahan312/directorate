@@ -56,3 +56,19 @@ Both new cases in `records-fixes.test.ts` passed on `sem-base` and failed on exa
 | `copying a saved snapshot rejects symlinks instead of following them` | Use `fs.stat` instead of `fs.lstat` in `copyArtifact`. | `copying a symlink must fail`. |
 
 The quiescence fixture deliberately runs without the real provider's journal settle so the test checks the copy's own allowlist. Reproduce with `node --test --test-name-pattern='excludes journal|rejects symlinks' packages/opencode-directorate/test/records-fixes.test.ts`.
+
+## Record file replacement
+
+An individual record replacement is a write to a payload in a scoped temporary sibling, followed by one same-filesystem rename. Callers choose the scratch prefix and file mode. A reader can observe old or new text, but not a partially written payload. The replacement scope owns scratch cleanup. Settings uses the same replacer without a records-layer dependency. The file replacement guard checks canonical, private, complete outputs and cleanup.
+
+## Store version and open
+
+`StoreVersion` is equality over three independent stat observations: `commit.json`, `ledger.json`, and `seal.json`. A stamp includes inode, modification time, and size, without reading the file. It is null when the file is missing, but an existing file can have an unreported inode or mtime. Unexpected stat failures propagate. Whole-file replacements make changed observations visible to a writer even if the new text has the same size; this is not an ordered revision or a proof of unchanged contents.
+
+`open` samples before and after reading the seal and optional ledger. It retries unequal observations up to three attempts total and returns the last read with its after-version if none agree. `load` and `open` keep the embedded seal identity; neither rewrites it or rejects it merely because it differs from the directory key.
+
+## Export copy and archive publication
+
+The body given to `ActiveSeal.quiesced` loads the saved seal and copies committed artifacts: the canonical seal, ledger and report, plus existing generations at or below the saved generation. Do not invent missing artifacts or include recovery markers and later captures. A failed quiesced copy prevents any CLI or ZIP work. Once the copy returns, the writer is free; the two slow steps run outside quiescence. Don’t treat `owner` reader markers as session IDs: current and former owners are collected separately, then combined and deduplicated with child sessions and non-owner reader IDs.
+
+Both stages reject links and special files; regular files and directories remain distinct ZIP entries. An invalid artifact fails with its path; a ZIP encoding error or expiration fails with the existing archive diagnostic. The complete ZIP is linked from scoped staging only after the manifest and sink finish. The CLI and ZIP have separate deadlines. The §4.2 archive driver compares raw binary bytes and directory entries, rejects duplicates, and opens the central directory as well as streaming the entries.

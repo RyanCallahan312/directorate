@@ -52,5 +52,113 @@
       "digest": "32d0e3d8714eab91e8a6e6f4b1a8930900ffd0d4efe34a8b94917dab6b3f94fe",
       "name": "retention keeps write evidence with an unreported mtime or at the exact cutoff"
     }
+  },
+  {
+    "id": "A1-0098d24f46d579ea",
+    "destination": "protocol",
+    "reason": "Invalid artifacts are rejected by path; the distinct ZIP encoder and deadline diagnostics remain in the archive stage.",
+    "proof": {
+      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
+      "name": "Export copy and archive publication"
+    }
+  },
+  {
+    "id": "A1-d8084e07c77ea769",
+    "destination": "regression",
+    "reason": "Copy does not follow symlinks. The witness fails when lstat is replaced by stat and checks that no dereferenced payload is staged.",
+    "proof": {
+      "digest": "94a68682217813f4793635709cecce3559c05444a11de10441be71eaff567be8",
+      "name": "copying a saved snapshot rejects symlinks instead of following them"
+    }
+  },
+  {
+    "id": "A1-3b90e1eb021704db",
+    "destination": "protocol",
+    "reason": "Quiescence covers the saved-state read and copy only; it releases before the CLI or ZIP sink can run.",
+    "proof": {
+      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
+      "name": "Export copy and archive publication"
+    }
+  },
+  {
+    "id": "A1-56e7ffcc15d7ff8b",
+    "destination": "branch",
+    "reason": "committedArtifact selects existing generation names only up to the saved generation, excluding a later failed or interrupted capture.",
+    "proof": {
+      "digest": "8e42218e023a261f2cd56468a139af47d7f5ff1065f947177163e13197a7dacc",
+      "name": "committedArtifact"
+    }
+  },
+  {
+    "id": "A1-70c7446521e8d127",
+    "destination": "protocol",
+    "reason": "The owner receipt is not a session ID. List current and former owners separately from non-owner reader receipts.",
+    "proof": {
+      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
+      "name": "Export copy and archive publication"
+    }
+  },
+  {
+    "id": "A1-5d6c6c9c8b73a09c",
+    "destination": "value",
+    "reason": "The stat-only FileStamp declares inode, branded mtime and size, independently of record decoding.",
+    "proof": {
+      "digest": "a84464947f6e04ab6b8eeb483aa2927588f29ad5a1cb6c74f0b9aacc2775df46",
+      "name": "FileStamp"
+    }
+  },
+  {
+    "id": "A1-40ee3551dc0ad3da",
+    "destination": "protocol",
+    "reason": "All three file observations participate in equality. The text no longer overclaims that a stat identifies bytes or establishes a total order.",
+    "proof": {
+      "digest": "fe969c099473f148a1600ebd960cb6de8aba69b2603fdda433dc56ac9763a853",
+      "name": "Store version and open"
+    }
+  },
+  {
+    "id": "A1-7586bbbea9dc83fb",
+    "destination": "protocol",
+    "reason": "Comparing versions detects changed observations for a reread; it is an equality predicate, not an ordering or chronology.",
+    "proof": {
+      "digest": "fe969c099473f148a1600ebd960cb6de8aba69b2603fdda433dc56ac9763a853",
+      "name": "Store version and open"
+    }
+  },
+  {
+    "id": "A1-9936279e21d59b7f",
+    "destination": "property",
+    "reason": "A missing path has a null stamp; the witness distinguishes this from an existing stamp with a null mtime.",
+    "proof": {
+      "digest": "1000291d4a779efdae50c7b8c690df198cf862b1ef767f1461dceffe69eed6f6",
+      "name": "version distinguishes a missing file, unreported mtime and other stat failures"
+    }
+  },
+  {
+    "id": "A1-e032d46a24326669",
+    "destination": "property",
+    "reason": "The dedicated stat probe confirms non-missing filesystem errors propagate instead of looking like absent files or unchanged records.",
+    "proof": {
+      "digest": "1000291d4a779efdae50c7b8c690df198cf862b1ef767f1461dceffe69eed6f6",
+      "name": "version distinguishes a missing file, unreported mtime and other stat failures"
+    }
+  },
+  {
+    "id": "A1-b63678d94116ef1a",
+    "destination": "protocol",
+    "reason": "The caller still supplies its temporary sibling prefix and write mode; the replacement owns their one use and scratch lifetime.",
+    "proof": {
+      "digest": "9c773bc68606655166363c5593ed30ef896e49c5615bc9a1a126bb65b20051b5",
+      "name": "Record file replacement"
+    }
+  },
+  {
+    "id": "A1-4ebadbacb9802c29",
+    "destination": "protocol",
+    "reason": "The whole payload is written in a same-filesystem scoped temporary sibling and renamed once; the old or new text is visible, never a partial copy.",
+    "proof": {
+      "digest": "9c773bc68606655166363c5593ed30ef896e49c5615bc9a1a126bb65b20051b5",
+      "name": "Record file replacement"
+    }
   }
 ]

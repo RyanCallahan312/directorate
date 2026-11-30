@@ -1,27 +1,12 @@
-import {
-  DateTime,
-  Effect,
-  FileSystem,
-  Path,
-  Predicate,
-  Result,
-  Schema,
-} from "effect";
+import { DateTime, Effect, FileSystem, Path, Result, Schema } from "effect";
 
-import { Host, command, isDirectory, isFile } from "../platform/platform.ts";
+import { Host, command } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
-import { isOwnerMark } from "../seal/region.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ActiveSeal } from "./active-seal.ts";
-import { ExportFailed, writeArchive } from "./archive.ts";
-import {
-  diffName,
-  generationOf,
-  isRecordFile,
-  Records,
-  sealIdOf,
-  snapshotName,
-} from "./repository.ts";
+import { publishFinishedArchive } from "./archive.ts";
+import { copyReview } from "./export-copy.ts";
+import { Records, sealIdOf } from "./repository.ts";
+
+export { copyReview } from "./export-copy.ts";
 
 export { listExportReviews, PAGE_SIZE } from "./export-list.ts";
 
@@ -59,113 +44,6 @@ const transcriptId = Schema.decodeUnknownOption(
       messages: Schema.Array(Schema.Unknown),
     })
   )
-);
-
-/** Copy only regular artifacts, never follow links or put special files in an archive. */
-const copyArtifact: (
-  source: string,
-  dest: string
-) => Effect.Effect<void, Error, FileSystem.FileSystem | Path.Path> =
-  Effect.fnUntraced(function* copyEntry(source, dest) {
-    const fs = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
-    const { type } = yield* fs.lstat(source);
-
-    if (isFile(type)) {
-      return yield* fs.copyFile(source, dest);
-    }
-
-    if (!isDirectory(type)) {
-      return yield* new ExportFailed({
-        message: `Not a regular export artifact: ${source}`,
-      });
-    }
-
-    yield* fs.makeDirectory(dest);
-    const names = yield* fs.readDirectory(source);
-    yield* Effect.forEach(
-      names,
-      (name) => copyArtifact(paths.join(source, name), paths.join(dest, name)),
-      { discard: true }
-    );
-  });
-
-export const copyReview = Effect.fn("Directorate.copyReview")(
-  function* copyReview(id: SealId, staging: string) {
-    const store = yield* Records;
-    const sessions = yield* ActiveSeal;
-    const fs = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
-
-    const source = paths.join(store.root, id);
-
-    if (!isDirectory((yield* fs.lstat(source)).type)) {
-      return yield* new ExportFailed({
-        message: `Not a seal directory: ${source}`,
-      });
-    }
-
-    const artifacts = paths.join(staging, "seal");
-    yield* fs.makeDirectory(artifacts);
-
-    // Copy the review while it stands still, then free it: OpenCode calls and compression come after.
-    const { seal, files } = yield* sessions.quiesced(
-      id,
-      Effect.gen(function* snapshot() {
-        const saved = yield* store.load(id);
-
-        // Only committed generations: a refresh that failed or was cancelled leaves the next generation's files behind.
-        const names = (yield* fs.readDirectory(source))
-          .filter((name) => {
-            const gen = generationOf(name);
-
-            return gen === undefined ? isRecordFile(name) : gen <= saved.gen;
-          })
-          .toSorted();
-
-        yield* Effect.forEach(
-          names,
-          (name) =>
-            copyArtifact(paths.join(source, name), paths.join(artifacts, name)),
-          { discard: true }
-        );
-
-        return { files: names, seal: saved };
-      })
-    );
-
-    const missingArtifacts = [
-      "ledger.json",
-      diffName(seal.gen),
-      ...(seal.pinsCommit ? [] : [snapshotName(seal.gen)]),
-      ...(seal.reportedAt ? ["report.md"] : []),
-    ].filter((name) => !files.includes(name));
-
-    return {
-      artifacts: files.map((name) => `seal/${name}`),
-      missingArtifacts,
-      reported: Boolean(seal.reportedAt),
-      runsWithoutSession: seal.children
-        .filter((child) => !child.session)
-        .map((child) => child.call),
-      seal: id,
-      sessionIds: [
-        ...new Set(
-          [
-            seal.ownerSession,
-            ...(seal.previousOwnerSessions ?? []),
-            ...seal.children.map((child) => child.session),
-            // Owners' reads are recorded as "owner" (seal/tools.ts); the owner sessions are already listed above.
-            ...seal.regions.flatMap((region) =>
-              region.readBy.flatMap((reader) =>
-                isOwnerMark(reader) ? [] : [reader]
-              )
-            ),
-          ].filter(Predicate.isNotUndefined)
-        ),
-      ],
-    };
-  }
 );
 
 export const exportReview = Effect.fn("Directorate.exportReview")(
@@ -260,15 +138,7 @@ export const exportReview = Effect.fn("Directorate.exportReview")(
 
     yield* fs.writeFileString(paths.join(staging, "manifest.json"), manifest);
 
-    const temp = paths.join(staging, "archive.zip");
-    yield* writeArchive(staging, temp, ["manifest.json", "seal", "sessions"]);
-
-    const archive = paths.join(
-      output,
-      `${id}-${paths.basename(staging).slice(".export-".length)}.zip`
-    );
-
-    yield* fs.link(temp, archive);
+    const archive = yield* publishFinishedArchive(id, output, staging);
 
     const incomplete =
       sessionExports.some((entry) => entry.error) ||
