@@ -399,23 +399,28 @@ export const runScript = async (
   try {
     const plugin = await loadPlugin(entry);
 
-    const filingReplay = await withRuntime(
+    const { filingReplay, measure } = await withRuntime(
       roots,
       setup(roots),
       trace,
       async (runtime) => {
         const host = driver(plugin, roots, runtime, trace, signal);
+        let filing: Filing | undefined;
 
         try {
-          return await program(host, trace, signal)(script);
+          filing = await program(host, trace, signal)(script);
         } finally {
           host.releaseAll();
           const closing = AbortSignal.timeout(5000);
           await host.close(trace.step(), closing);
           await checkpoint(false, closing);
         }
+
+        return { filingReplay: filing, measure: host.measure };
       }
     );
+
+    measure();
 
     const result = {
       deadLetters: deadLetters() - before,
