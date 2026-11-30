@@ -2,6 +2,20 @@
 
 Rows live with their source audit. Each names preconditions, allowed outcomes, baseline code, and either an existing guarding control or a proposed mutant. A proposed property is **not admitted** until the same check has been run against the untouched baseline and its rule-breaking mutant. The prior suite's mutation score is not that evidence.
 
+### Recording an admission
+
+Record the following with each suite so another reviewer can reproduce its result:
+
+| Row | Positive run | Negative run |
+| --- | --- | --- |
+| Property ID, checked file and test title | Exact command, tested revision, seed or fixed schedule, and number of completed cases | The same check and inputs, the control ID or exact single-site edit, and the assertion or observable that failed |
+
+For a preservation check, use the new **test driver** with `sem-base` production code on the positive run. On the negative run, change only the specified baseline behavior. A timeout, type/load error, mutation that did not apply exactly once, or exhausted generator does not demonstrate sensitivity. A shrink is reproducible evidence when the original seed and replay token are retained. If a probe contradicts the property, record the baseline's behavior in [observable.md](observable.md) and revisit the property. The [scratch probes](audit/preservation-probes.md) are leads, not admissions.
+
+For a structural check, use a valid and an invalid candidate fixture. If the check uses resolved types, first establish that the fixture compiles; for a compile-time control, record the expected diagnostic code and location and the compiling positive twin. Record oracle survivors alongside their actual guarding test in `refactor/oracle-sensitivity.md`.
+
+### Baseline rows
+
 | Ownership unit | Draft rows | Evidence |
 | --- | --- | --- |
 | W1-a · Mailroom | W1a-P01–P09: FIFO, cancellation, admission, deadline, claim, teardown, posted work, process lock, and hook budget | [Mailroom property rows](audit/W1-a.md#baseline-property-rows) |
