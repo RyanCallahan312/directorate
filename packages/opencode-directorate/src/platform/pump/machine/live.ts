@@ -1,4 +1,5 @@
 import {
+  Settlement,
   EntrySchema,
   isAdmitted,
   isBusy,
@@ -12,10 +13,38 @@ import {
   Queued,
 } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
-import { queues, servingOf, withoutQueued } from "./queue.ts";
+import { queues, withoutQueued } from "./queue.ts";
 
 /** How often a command is offered to an actor that is busy each time it arrives. */
 const OFFER_ATTEMPTS = 3;
+
+const whileServing = (setup: PumpSetup) =>
+  setup.createStateConfig("live.serving.fresh", {
+    on: {
+      CANCEL: ({ actions, context, event, input, self }, enq) => {
+        if (input.id === event.id) {
+          return {
+            context: {
+              ...context,
+              cancelled: true,
+            },
+          };
+        }
+
+        if (!queues(context, event.id)) {
+          return;
+        }
+
+        enq(actions.settle, {
+          ids: [event.id],
+          outcome: Settlement.Cancelled,
+          self,
+        });
+
+        return { context: withoutQueued(context, event.id) };
+      },
+    },
+  }).on;
 
 // An observer only waits for the actor to run: it is served at once, ahead of any command.
 export const live = (setup: PumpSetup) =>
@@ -25,7 +54,11 @@ export const live = (setup: PumpSetup) =>
         isQueued(entry) && isWatch(entry.kind) ? [entry.id] : []
       );
 
-      enq(actions.settle, { ids: watchers, outcome: "delivered", self });
+      enq(actions.settle, {
+        ids: watchers,
+        outcome: Settlement.Delivered,
+        self,
+      });
 
       return {
         context: {
@@ -42,7 +75,7 @@ export const live = (setup: PumpSetup) =>
         if (isWatch(event.kind)) {
           enq(actions.settle, {
             ids: [event.id],
-            outcome: "delivered",
+            outcome: Settlement.Delivered,
             self,
           });
 
@@ -77,14 +110,15 @@ export const live = (setup: PumpSetup) =>
 
           return EntrySchema.match(head, {
             Close: (close) => ({
-              context: { ...context, flush: close.flush, queue: rest },
+              context: { ...context, queue: rest },
+              input: { flush: close.flush },
               target: "#pump.yielding" as const,
             }),
             Queued: (queued) => {
               if (isWatch(queued.kind)) {
                 enq(actions.settle, {
                   ids: [queued.id],
-                  outcome: "delivered",
+                  outcome: Settlement.Delivered,
                   self,
                 });
 
@@ -94,16 +128,19 @@ export const live = (setup: PumpSetup) =>
               return {
                 context: {
                   ...context,
+                  cancelled: false,
+                  offers: 0,
                   queue: rest,
-                  serving: { cancelled: false, id: queued.id, offers: 0 },
                 },
+                input: { id: queued.id },
                 target: isTell(queued.kind)
                   ? ("serving.offering" as const)
                   : ("serving.fresh" as const),
               };
             },
             StepDown: () => ({
-              context: { ...context, flush: true, queue: rest },
+              context: { ...context, queue: rest },
+              input: { flush: true },
               target: "#pump.yielding" as const,
             }),
           });
@@ -111,74 +148,49 @@ export const live = (setup: PumpSetup) =>
       },
       serving: {
         initial: "fresh",
-        // A caller that gives up on the entry in hand only marks it: the step running finishes first.
-        on: {
-          CANCEL: ({ actions, context, event, self }, enq) => {
-            if (servingOf(context).id === event.id) {
-              return {
-                context: {
-                  ...context,
-                  serving: { ...servingOf(context), cancelled: true },
-                },
-              };
-            }
-
-            if (!queues(context, event.id)) {
-              return;
-            }
-
-            enq(actions.settle, {
-              ids: [event.id],
-              outcome: "cancelled",
-              self,
-            });
-
-            return { context: withoutQueued(context, event.id) };
-          },
-        },
         states: {
           // Admitted: the answer is raced against the actor stopping. A caller that gives up gets no answer: the
           // actor hears its family's cancel, and its commit in flight still finishes before the next command.
           answering: {
             invoke: {
-              input: ({ context }) => ({ id: servingOf(context).id }),
-              onDone: ({ actions, context, event, self }, enq) => {
-                const { id } = servingOf(context);
+              input: ({ input }) => input,
+              onDone: ({ actions, event, self }, enq) => {
+                const { answered, id } = event.output;
 
-                if (event.output) {
+                if (answered) {
                   enq(actions.settle, {
                     ids: [id],
-                    outcome: "answered",
+                    outcome: Settlement.Answered,
                     self,
                   });
 
-                  return { target: "settling" };
+                  return { input: { id }, target: "settling" };
                 }
 
                 enq(actions.settle, {
                   ids: [id],
-                  outcome: "writerStopped",
+                  outcome: Settlement.WriterStopped,
                   self,
                 });
 
                 return {
-                  context: { ...context, serving: undefined },
                   target: "#pump.stopping",
                 };
               },
               src: "answer",
             },
             on: {
-              CANCEL: ({ actions, context, event, self }, enq) => {
-                if (servingOf(context).id === event.id) {
-                  enq(actions.cancel, { id: event.id, self });
+              CANCEL: ({ actions, context, event, input, self }, enq) => {
+                if (input.id === event.id) {
+                  const { id } = input;
+                  enq(actions.cancel, { id, self });
                   enq(actions.settle, {
                     ids: [event.id],
-                    outcome: "cancelled",
+                    outcome: Settlement.Cancelled,
                     self,
                   });
 
-                  return { target: "settling" };
+                  return { input: { id }, target: "settling" };
                 }
 
                 if (!queues(context, event.id)) {
@@ -187,7 +199,7 @@ export const live = (setup: PumpSetup) =>
 
                 enq(actions.settle, {
                   ids: [event.id],
-                  outcome: "cancelled",
+                  outcome: Settlement.Cancelled,
                   self,
                 });
 
@@ -198,136 +210,141 @@ export const live = (setup: PumpSetup) =>
           // Adopts an out-of-band change to the stored record before the command runs.
           fresh: {
             invoke: {
-              input: ({ context }) => ({ id: servingOf(context).id }),
+              input: ({ input }) => input,
               onDone: ({ actions, context, event, self }, enq) => {
-                const serving = servingOf(context);
+                const { id, outcome } = event.output;
 
-                if (isFresh(event.output) && !serving.cancelled) {
-                  return { target: "offering" };
+                if (isFresh(outcome) && !context.cancelled) {
+                  return { input: { id }, target: "offering" };
                 }
 
-                if (isStoppedFresh(event.output)) {
+                if (isStoppedFresh(outcome)) {
                   enq(actions.settle, {
-                    ids: [serving.id],
-                    outcome: "rehydrate",
+                    ids: [id],
+                    outcome: Settlement.Rehydrate,
                     self,
                   });
 
                   return {
-                    context: { ...context, serving: undefined },
                     target: "#pump.stopping",
                   };
                 }
 
                 enq(actions.settle, {
-                  ids: [serving.id],
-                  outcome: serving.cancelled ? "cancelled" : "notAdmitted",
+                  ids: [id],
+                  outcome: context.cancelled
+                    ? Settlement.Cancelled
+                    : Settlement.NotAdmitted,
                   self,
                 });
 
                 return {
-                  context: { ...context, serving: undefined },
                   target: "#pump.live.idle",
                 };
               },
               src: "fresh",
             },
+            on: whileServing(setup),
           },
           // Offers the entry once: an admitted command is answered next, a busy actor is waited for and offered it
           // again (three offers at most), and a stopped one is hydrated again for it, once.
           offering: {
             invoke: {
-              input: ({ context }) => ({ id: servingOf(context).id }),
+              input: ({ input }) => input,
               onDone: ({ actions, context, event, self }, enq) => {
-                const serving = servingOf(context);
+                const { id, outcome } = event.output;
 
-                if (isAdmitted(event.output)) {
-                  if (!serving.cancelled) {
-                    return { target: "answering" };
+                if (isAdmitted(outcome)) {
+                  if (!context.cancelled) {
+                    return { input: { id }, target: "answering" };
                   }
 
-                  enq(actions.cancel, { id: serving.id, self });
+                  enq(actions.cancel, { id, self });
                   enq(actions.settle, {
-                    ids: [serving.id],
-                    outcome: "cancelled",
+                    ids: [id],
+                    outcome: Settlement.Cancelled,
                     self,
                   });
 
-                  return { target: "settling" };
+                  return { input: { id }, target: "settling" };
                 }
 
-                if (isStoppedOffer(event.output)) {
+                if (isStoppedOffer(outcome)) {
                   enq(actions.settle, {
-                    ids: [serving.id],
-                    outcome: "rehydrate",
+                    ids: [id],
+                    outcome: Settlement.Rehydrate,
                     self,
                   });
 
                   return {
-                    context: { ...context, serving: undefined },
                     target: "#pump.stopping",
                   };
                 }
 
                 if (
-                  isBusy(event.output) &&
-                  !serving.cancelled &&
-                  serving.offers + 1 < OFFER_ATTEMPTS
+                  isBusy(outcome) &&
+                  !context.cancelled &&
+                  context.offers + 1 < OFFER_ATTEMPTS
                 ) {
                   return {
                     context: {
                       ...context,
-                      serving: { ...serving, offers: serving.offers + 1 },
+                      offers: context.offers + 1,
                     },
+                    input: { id },
                     target: "waiting",
                   };
                 }
 
-                const refused = serving.cancelled ? "cancelled" : "notAdmitted";
+                const refused = context.cancelled
+                  ? Settlement.Cancelled
+                  : Settlement.NotAdmitted;
 
                 enq(actions.settle, {
-                  ids: [serving.id],
-                  outcome: isTold(event.output) ? "delivered" : refused,
+                  ids: [id],
+                  outcome: isTold(outcome) ? Settlement.Delivered : refused,
                   self,
                 });
 
                 return {
-                  context: { ...context, serving: undefined },
                   target: "#pump.live.idle",
                 };
               },
               src: "offer",
             },
+            on: whileServing(setup),
           },
           // The answer is in: the key's next command waits until the actor is idle again (30 seconds at most).
           settling: {
             invoke: {
-              input: () => ({ capped: true }),
-              onDone: ({ context }) => ({
-                context: { ...context, serving: undefined },
+              input: ({ input }) => ({ ...input, capped: true }),
+              onDone: () => ({
                 target: "#pump.live.idle",
               }),
               src: "idle",
             },
+            on: whileServing(setup),
           },
           // The actor was busy: it is offered the command again once it is idle; a caller that gave up ends the wait.
           waiting: {
             invoke: {
-              input: () => ({ capped: false }),
-              onDone: { target: "offering" },
+              input: ({ input }) => ({ ...input, capped: false }),
+              onDone: ({ event }) => ({
+                input: event.output,
+                target: "offering",
+              }),
               src: "idle",
             },
             on: {
-              CANCEL: ({ actions, context, event, self }, enq) => {
-                if (servingOf(context).id === event.id) {
+              CANCEL: ({ actions, context, event, input, self }, enq) => {
+                if (input.id === event.id) {
                   enq(actions.settle, {
                     ids: [event.id],
-                    outcome: "cancelled",
+                    outcome: Settlement.Cancelled,
                     self,
                   });
 
                   return {
-                    context: { ...context, serving: undefined },
                     target: "#pump.live.idle",
                   };
                 }
@@ -338,7 +355,7 @@ export const live = (setup: PumpSetup) =>
 
                 enq(actions.settle, {
                   ids: [event.id],
-                  outcome: "cancelled",
+                  outcome: Settlement.Cancelled,
                   self,
                 });
 

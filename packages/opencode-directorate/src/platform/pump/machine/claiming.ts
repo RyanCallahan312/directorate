@@ -1,4 +1,4 @@
-import { isGrantedAttempt, isHeld } from "../protocol.ts";
+import { Settlement, isGrantedAttempt, isHeld } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
 import { queuedIds, queues, withoutQueued } from "./queue.ts";
 
@@ -15,7 +15,11 @@ export const claiming = (setup: PumpSetup) =>
           return;
         }
 
-        enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
+        enq(actions.settle, {
+          ids: [event.id],
+          outcome: Settlement.Cancelled,
+          self,
+        });
 
         const rest = withoutQueued(context, event.id);
 
@@ -43,7 +47,7 @@ export const claiming = (setup: PumpSetup) =>
 
             enq(actions.settle, {
               ids: queuedIds(context.queue),
-              outcome: "failed",
+              outcome: Settlement.Failed,
               self,
             });
 

@@ -7,6 +7,14 @@ import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
 import { pumpMachine } from "../../src/platform/pump/machine/machine.ts";
+import {
+  ClaimAttempt,
+  IdleInputSchema,
+  Freshness,
+  OfferOutcome,
+  SettledSchema,
+} from "../../src/platform/pump/protocol.ts";
+import type { AttemptSchema } from "../../src/platform/pump/protocol.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { pumpAsk } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
@@ -52,7 +60,19 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             Effect.sync(() => {
               for (const id of ids) {
                 assert.equal(result.has(id), false);
-                result.set(id, outcome);
+                result.set(
+                  id,
+                  SettledSchema.match(outcome, {
+                    Answered: () => "answered",
+                    Cancelled: () => "cancelled",
+                    Delivered: () => "delivered",
+                    Failed: () => "failed",
+                    NotAdmitted: () => "notAdmitted",
+                    Rehydrate: () => "rehydrate",
+                    Requeue: () => "requeue",
+                    WriterStopped: () => "writerStopped",
+                  })
+                );
               }
             }),
         },
@@ -61,18 +81,24 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             effect: ({ input }) => {
               assert.equal(input.id, ask);
 
-              return Deferred.await(answered).pipe(Effect.as(true));
+              return Deferred.await(answered).pipe(
+                Effect.as({ answered: true, id: input.id })
+              );
             },
             schemas: { input: request },
           }),
           attempt: createEffectLogic({
-            effect: Effect.suspend(() => {
-              attempts += 1;
+            effect: Effect.suspend(
+              (): Effect.Effect<typeof AttemptSchema.Type> => {
+                attempts += 1;
 
-              return attempts === 1
-                ? Deferred.await(start).pipe(Effect.as("held" as const))
-                : Effect.succeed("granted" as const);
-            }),
+                return attempts === 1
+                  ? Deferred.await(start).pipe(
+                      Effect.as(ClaimAttempt.AlreadyHeld)
+                    )
+                  : Effect.succeed(ClaimAttempt.ClaimTaken);
+              }
+            ),
             schemas: { input: holder },
           }),
           flush: createEffectLogic({
@@ -84,7 +110,9 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             effect: ({ input }) => {
               assert.equal(input.id, ask);
 
-              return Deferred.await(fresh).pipe(Effect.as("ok" as const));
+              return Deferred.await(fresh).pipe(
+                Effect.as({ id: input.id, outcome: Freshness.Current })
+              );
             },
             schemas: { input: request },
           }),
@@ -93,17 +121,27 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             schemas: { input: holder },
           }),
           idle: createEffectLogic({
-            effect: ({ input }) => Deferred.await(input.capped ? idle : ready),
-            schemas: { input: types<{ capped: boolean }>() },
+            effect: ({ input }) => {
+              assert.equal(input.id, ask);
+
+              return Deferred.await(input.capped ? idle : ready).pipe(
+                Effect.as({ id: input.id })
+              );
+            },
+            schemas: { input: IdleInputSchema },
           }),
           offer: createEffectLogic({
             effect: ({ input }) => {
               assert.equal(input.id, ask);
               offers += 1;
 
-              return Effect.succeed(
-                offers === 1 ? ("busy" as const) : ("admitted" as const)
-              );
+              return Effect.succeed({
+                id: input.id,
+                outcome:
+                  offers === 1
+                    ? OfferOutcome.WriterBusy
+                    : OfferOutcome.Admitted,
+              });
             },
             schemas: { input: request },
           }),

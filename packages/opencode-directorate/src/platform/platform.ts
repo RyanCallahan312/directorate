@@ -86,6 +86,7 @@ export {
   AskTimedOut,
   ClaimContested,
   CLOSE_DEADLINE,
+  KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   NotAdmitted,

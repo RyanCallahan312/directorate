@@ -1,3 +1,4 @@
+import { Settlement } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
 import { queuedIds } from "./queue.ts";
 
@@ -8,7 +9,7 @@ export const yielding = (setup: PumpSetup) =>
     entry: ({ actions, context, self }, enq) => {
       enq(actions.settle, {
         ids: queuedIds(context.queue),
-        outcome: "requeue",
+        outcome: Settlement.Requeue,
         self,
       });
 
@@ -16,7 +17,7 @@ export const yielding = (setup: PumpSetup) =>
     },
     id: "pump.yielding",
     invoke: {
-      input: ({ context }) => ({ flush: context.flush }),
+      input: ({ input }) => input,
       onDone: { target: "stopping" },
       onError: { target: "stopping" },
       src: "flush",
@@ -26,7 +27,11 @@ export const yielding = (setup: PumpSetup) =>
       CLOSE: {},
       END: {},
       ENVELOPE: ({ actions, event, self }, enq) => {
-        enq(actions.settle, { ids: [event.id], outcome: "requeue", self });
+        enq(actions.settle, {
+          ids: [event.id],
+          outcome: Settlement.Requeue,
+          self,
+        });
       },
       STEP_DOWN: {},
     },

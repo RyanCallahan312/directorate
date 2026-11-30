@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Allow at most one active body per key per `keyedLock` instance, or per family process-wide for a `processLock`, and evict the map entry only when the last caller deregisters.
     %% Question: Does any remaining `keyedLock` caller need exclusion across activations that Claims or the review's one live writer does not already give it?
     %% Source: const localLock = Effect.sync
-    %% Source: const pumpFor = (key
+    %% Source: const pumpFor =
     %% Source: const locks = yield* processLock
     %% Source: const guarded = <A, E>
     %% Source: const saving = yield* processLock

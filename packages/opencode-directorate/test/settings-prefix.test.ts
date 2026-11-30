@@ -26,7 +26,9 @@ import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { settingsUnavailable } from "../src/feature/settings/store.ts";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Host, Mailroom } from "../src/platform/platform.ts";
+import { MailroomTelemetry } from "../src/platform/mailroom.ts";
+import type { Mailroom } from "../src/platform/platform.ts";
+import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -68,7 +70,11 @@ const prefixed = <A, E>(
   body: (env: {
     readonly push: () => Effect.Effect<string[]>;
     readonly seal: Seal;
-  }) => Effect.Effect<A, E, Sessions | ReviewBureau | Records | Mailroom>
+  }) => Effect.Effect<
+    A,
+    E,
+    Sessions | ReviewBureau | Records | Mailroom | MailroomTelemetry
+  >
 ) => {
   const hooks = new Map<string, Hook>();
 
@@ -179,7 +185,11 @@ const prefixed = <A, E>(
         });
 
       const out = yield* body({ push, seal });
-      assert.equal(yield* (yield* Mailroom).deadLetters, 0, "no dead letters");
+      assert.equal(
+        yield* (yield* MailroomTelemetry).deadLetters,
+        0,
+        "no dead letters"
+      );
 
       return out;
     }).pipe(Effect.provide(layer), Effect.scoped)

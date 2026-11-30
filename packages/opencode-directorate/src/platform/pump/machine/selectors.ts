@@ -4,19 +4,39 @@ import type { PumpActor } from "./machine.ts";
 
 type PumpSnapshot = ReturnType<PumpActor["getSnapshot"]>;
 
-export const isPumpActive = Schema.is(
-  Schema.Struct({ status: Schema.Literal("active") })
-);
+const isActive = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
+
+export const isPumpActive = (pump: PumpActor) => isActive(pump.getSnapshot());
 
 /** Whether a Pump still takes entries: it is claiming, hydrating, or live. */
-export const acceptsEntries = (snapshot: PumpSnapshot) =>
-  isPumpActive(snapshot) &&
-  (snapshot.matches("claiming") ||
-    snapshot.matches("hydrating") ||
-    snapshot.matches("live"));
+export const acceptsEntries = (pump: PumpActor) => {
+  const snapshot = pump.getSnapshot();
 
-export const isPumpLive = (snapshot: PumpSnapshot) =>
-  isPumpActive(snapshot) && snapshot.matches("live");
+  return (
+    isActive(snapshot) &&
+    (snapshot.matches("claiming") ||
+      snapshot.matches("hydrating") ||
+      snapshot.matches("live"))
+  );
+};
 
-export const isPumpIdleWithEmptyQueue = (snapshot: PumpSnapshot) =>
+export const isPumpLive = (pump: PumpActor) => {
+  const snapshot = pump.getSnapshot();
+
+  return isActive(snapshot) && snapshot.matches("live");
+};
+
+const isIdleWithEmptyQueue = (snapshot: PumpSnapshot) =>
   snapshot.matches("live.idle") && snapshot.context.queue.length === 0;
+
+export const isPumpQuiet = (
+  pump: PumpActor,
+  isAggregateQuiet: () => boolean
+) => {
+  const snapshot = pump.getSnapshot();
+
+  return (
+    !isActive(snapshot) ||
+    (isIdleWithEmptyQueue(snapshot) && isAggregateQuiet())
+  );
+};

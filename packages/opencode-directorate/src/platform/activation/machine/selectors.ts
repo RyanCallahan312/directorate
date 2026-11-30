@@ -7,9 +7,12 @@ export type ActivationSnapshot = ReturnType<
   EffectActor<typeof activationMachine>["getSnapshot"]
 >;
 
-export const isActivationActive = Schema.is(
+const hasActiveStatus = Schema.is(
   Schema.Struct({ status: Schema.Literal("active") })
 );
+
+export const isActivationActive = (snapshot: ActivationSnapshot) =>
+  hasActiveStatus(snapshot);
 
 export const isActivationOpen = (snapshot: ActivationSnapshot) =>
   snapshot.matches("open");

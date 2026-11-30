@@ -1,3 +1,6 @@
+import { waitFor } from "@xstate/effect";
+import type { EffectActor } from "@xstate/effect";
+import { Effect, Schema } from "effect";
 import type { SnapshotFrom } from "xstate";
 
 import { isHookJob, JobSchema } from "../logic.ts";
@@ -43,4 +46,30 @@ export const handover = (snapshot: ShipSnapshot) => {
   } satisfies Handover;
 
   return { owesReconcile: job !== undefined && !unstarted, payload };
+};
+
+const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
+const quiet = (snapshot: SnapshotFrom<typeof shipMachine>) => !isBusy(snapshot);
+
+const accepted = (snapshot: SnapshotFrom<typeof shipMachine>) =>
+  acceptedRequest(snapshot);
+
+export const writerReaders = {
+  acceptedNow: (actor: EffectActor<typeof shipMachine>) =>
+    accepted(actor.getSnapshot()),
+  idle: (actor: EffectActor<typeof shipMachine>) =>
+    waitFor(actor, quiet).pipe(
+      Effect.catchTag("ActorStoppedError", () => Effect.void),
+      Effect.asVoid
+    ),
+  quiet: (actor: EffectActor<typeof shipMachine>) => quiet(actor.getSnapshot()),
+  receipt: <E>(received: Effect.Effect<SnapshotFrom<typeof shipMachine>, E>) =>
+    received.pipe(
+      Effect.map((snapshot) => ({
+        accepted: accepted(snapshot),
+        busy: !quiet(snapshot),
+      }))
+    ),
+  running: (actor: EffectActor<typeof shipMachine>) =>
+    active(actor.getSnapshot()),
 };

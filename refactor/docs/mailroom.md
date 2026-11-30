@@ -1,5 +1,21 @@
 # Mailroom ownership and protocol
 
+## Pumpable families
+
+A keyed family fronts one live writer per claim key. Its Pump is itself a scoped Effect actor, not the writer's parent in the XState tree. The writer marks states that cannot admit a command as busy. An admitted event must carry its request ID and the writer must record that same ID. Transition receipt acknowledges delivery, not admission or an answer. A family cancellation trips cooperative cancellation in an admitted writer; it cannot leave a committing state early.
+
+For an ask the Pump refreshes authoritative evidence, offers the request, and waits for the channel reply or writer stop. Offer retries use their own budget, and only a proved pre-admission stop can rehydrate. The writer's optional freshness probe supplies an event to adopt evidence from disk, and its optional yield event asks it to flush queued work before a flush stop. Explicit eviction does not flush. If the writer ends by itself, the Pump ends at its next idle point.
+
+## Serving a request
+
+Only an entered serving leaf carries the request ID. The next leaf gets the same ID from the invocation result or the current cancellation event; there is no fallback request. The Pump counts offers and remembers cancellation until a new request is selected. During freshness or delivery a cancellation marks the current entry without interrupting that step; after admission the Pump sends cooperative cancellation and waits for the writer's commit to leave its busy state before serving the next command.
+
+## Reading a writer
+
+The machine that owns the writer interprets its receipt snapshot as admission and busyness. The Pump uses that receipt, not a later snapshot, unless the writer stops before delivering the receipt; only then does it consult the last admitted ID. Waiting for idle ends when the writer stops. `peekWith` selects from a locally served writer without hydrating, claiming, joining an outstanding command, or giving its snapshot to the caller.
+
+An idle Pump with an empty queue and no live writer is quiescent. An errored writer may have become invisible to that probe before its claim release; release is witnessed by the bulletin, not by quiescence.
+
 ## Activation scopes and captures
 
 | Capture | Where it lives | Who releases it |

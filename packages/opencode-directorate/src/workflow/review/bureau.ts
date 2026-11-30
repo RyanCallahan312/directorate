@@ -99,6 +99,12 @@ import type {
   OutcomeSchema,
   RefreshRequest,
 } from "./logic.ts";
+import {
+  committedSeal as selectCommittedSeal,
+  heldVersion,
+  writerPresent,
+  writerReaders,
+} from "./machine/selectors.ts";
 import { ObserverDesk, observerDeskOf } from "./observer/definition.ts";
 import { observerMachine } from "./observer/machine/machine.ts";
 import { budget, PhaseSchema } from "./window.ts";
@@ -514,8 +520,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
   const office = yield* mailroom
     .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: (snapshot) => snapshot.hasTag("busy"),
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: reviewClaim,
       hydrate: (id: SealId) =>
@@ -571,8 +576,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           return actor;
         }),
       // An out-of-band change to the stored seal (a repair, another process) is adopted before the next command.
-      stale: (id, snapshot) => {
-        const held = snapshot.context.version;
+      stale: (id, actor) => {
+        const held = heldVersion(actor);
 
         return held === undefined
           ? Effect.succeedNone
@@ -923,10 +928,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   /** The committed seal: the live actor's when this activation holds the review, the stored one otherwise. */
   const committed = (sealId: SealId) =>
     Effect.gen(function* committedSeal() {
-      const held = (yield* office.peek(sealId)).pipe(
-        Option.flatMap((snapshot) =>
-          Option.fromNullishOr(snapshot.context.seal)
-        )
+      const held = (yield* office.peekWith(sealId, selectCommittedSeal)).pipe(
+        Option.flatMap(Option.fromNullishOr)
       );
 
       return Option.isSome(held) ? held.value : yield* store.load(sealId);
@@ -1407,7 +1410,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const claimed = (sealId: SealId) =>
     Effect.all([
       claims.holderOf(reviewClaim(sealId)),
-      office.peek(sealId),
+      office.peekWith(sealId, writerPresent),
       base.boundSeals,
     ]).pipe(
       Effect.map(
@@ -1486,10 +1489,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const live =
         hint === undefined
           ? Option.none()
-          : (yield* office.peek(hint)).pipe(
-              Option.flatMap((snapshot) =>
-                Option.fromNullishOr(snapshot.context.seal)
-              )
+          : (yield* office.peekWith(hint, selectCommittedSeal)).pipe(
+              Option.flatMap(Option.fromNullishOr)
             );
 
       if (

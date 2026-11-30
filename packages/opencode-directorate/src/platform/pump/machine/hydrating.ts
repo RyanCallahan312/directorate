@@ -1,3 +1,4 @@
+import { Settlement } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
 import { queuedIds } from "./queue.ts";
 
@@ -16,7 +17,7 @@ export const hydrating = (setup: PumpSetup) =>
 
         enq(actions.settle, {
           ids: queuedIds(context.queue),
-          outcome: "failed",
+          outcome: Settlement.Failed,
           self,
         });
 
@@ -25,7 +26,7 @@ export const hydrating = (setup: PumpSetup) =>
       onError: ({ actions, context, self }, enq) => {
         enq(actions.settle, {
           ids: queuedIds(context.queue),
-          outcome: "failed",
+          outcome: Settlement.Failed,
           self,
         });
 

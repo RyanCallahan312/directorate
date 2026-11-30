@@ -36,6 +36,7 @@ import {
 import type { HostEvent } from "../src/platform/station.ts";
 import { Gate } from "../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { readersFor } from "./machine-protocol/family-readers.ts";
 
 afterEach(verifyLogs);
 
@@ -429,8 +430,10 @@ const still = setupEffect({
 const officeOf = (mailroom: Mailroom["Service"], landed: Effect.Effect<void>) =>
   mailroom
     .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: () => false,
+      ...readersFor<typeof still>(
+        (snapshot) => snapshot.context.accepted,
+        () => false
+      ),
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: (key: string) => claimKey("ship", key),
       hydrate: () =>

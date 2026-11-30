@@ -250,5 +250,429 @@
       "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
       "name": "Activation scopes and captures"
     }
+  },
+  {
+    "id": "A1-b3ac1e6829c464eb",
+    "destination": "protocol",
+    "reason": "The former overview mixed routing, delivery, and ownership. The pumpable-family protocol now names the actor-side obligations and exact routing/commit distinction; the following sections describe the nested scopes and ownership. Its former immediate-return and flushing promises are corrected against the actual reply epilogue and explicit no-flush eviction.",
+    "proof": {
+      "digest": "961dc4225ee4a4a1af852d0f74eca6c80d97ffbe0cc5b748e9c336fe0d6851c5",
+      "name": "Pumpable families"
+    }
+  },
+  {
+    "id": "A1-917931566e3ed0fd",
+    "destination": "protocol",
+    "reason": "The activation ID namespaces the epoch's claims and the fence; a request or holder counter is not itself the fence.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-1b340b4aa81f77fc",
+    "destination": "protocol",
+    "reason": "The root is independent of the Layer; Pumps remain alive while the drain joins them, rather than stopping on the closing caller's scope.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-17723cc8ddda20a5",
+    "destination": "protocol",
+    "reason": "afterDrain is the distinct lease-owning scope and closes only in the finisher after writer shutdown and root cleanup.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-4f8bf8629311d6b7",
+    "destination": "protocol",
+    "reason": "The activation machine's lifetime is not the closer's wait; the background finisher ensures the lifetime closes even past the cap.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-5d4ba34cbcd801f7",
+    "destination": "protocol",
+    "reason": "Family drains register separately from probes and ingress closers. The activation actor invokes those drains upon stand-down or fencing.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-11bc592e4d37e36d",
+    "destination": "protocol",
+    "reason": "The synchronous quiet registry includes families and additional watched sources. It does not join posted or detached fibers.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-0f1959e6a2c3b270",
+    "destination": "protocol",
+    "reason": "In-flight counts include every queued and resubmitted attempt on the same caller registration; cleanup happens on every Exit.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-8ab33446d2cdb4e3",
+    "destination": "protocol",
+    "reason": "Ingress closers have their own registry and take effect before the fence, preventing producers such as the tap from opening more work.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-7bccceff6ed5ccf6",
+    "destination": "protocol",
+    "reason": "The activation tracks posted fibers including their callbacks and separately caps the post-drain join before root closure. Callback entry and completion are not the same.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-e42a94f8445aee0b",
+    "destination": "protocol",
+    "reason": "After the activation actor ends there is no new lifecycle receipt; the wait/command distinctions are written beside the terminal fence.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-e172ccca6c398273",
+    "destination": "protocol",
+    "reason": "The process fence stops admission before the actor acknowledges FENCE, and every non-open state refuses independently of the claim's fence.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-552e2951fd646a80",
+    "destination": "protocol",
+    "reason": "The counted scope is one complete submission and decrements on all exits rather than waiting for the caller's later epilogue.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-3430bf431580ef98",
+    "destination": "protocol",
+    "reason": "One family capture stores its caller's hydration services; a keyed permit protects registration of one local Pump per key, and hydrate runs only under the claim.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-e1479202b995ace8",
+    "destination": "protocol",
+    "reason": "The handle's scopes, failure, aggregate, claim, and stopped signal have different lifetimes; the envelope body table is per Pump. Normal stop signals only after closure and release.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-890ef96bb15635f4",
+    "destination": "protocol",
+    "reason": "Normal stop closes the resource, releases, then announces. That order gives observers an invalidation after the claim is already free, not a stored snapshot.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-72e88318253c52c1",
+    "destination": "protocol",
+    "reason": "The per-post latch records entering the callback, preventing an interrupted callback from being invoked a second time.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-4f494fd71c760dd4",
+    "destination": "protocol",
+    "reason": "Root interruption before callback entry supplies the interruption to the owner rather than silently discarding that command's outcome.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-bdede509afc7e0dd",
+    "destination": "protocol",
+    "reason": "The fence refuses new claims and commands, but drains instead of tearing down a writer mid-command.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-2261963e44e99d13",
+    "destination": "protocol",
+    "reason": "Lifecycle commands acknowledge transitions separately from readiness/completion waits. A stopped actor ends the wait; it does not imply reopened admission.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-914c14ed66500193",
+    "destination": "protocol",
+    "reason": "The fenced drained state marks completion of every family's Pump drain, not the closer having returned.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-d88717b2c7d47326",
+    "destination": "protocol",
+    "reason": "Close joins producers before fencing and waits on the background finisher under one cap. The finisher alone closes the writer root and preserves the lease/claim when the closer returns.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-30d501d5a092869b",
+    "destination": "protocol",
+    "reason": "The finisher waits for callback completion under its own cap. A callback entering before that cap can still be interrupted, without being repeated; an unheard operation gets an interrupted Exit.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-6a64fc82d2e02961",
+    "destination": "protocol",
+    "reason": "Epoch-wide leftover authority is released only after all Pumps and the root have closed, not on caller timeout.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-f2f7212b1cca0c9e",
+    "destination": "protocol",
+    "reason": "The separate afterDrain scope owns the lease and closes on the background writer timeline, not the closer's cap.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-c8e7edcaee8d981e",
+    "destination": "protocol",
+    "reason": "Sources of new work register ingress closers that run before fencing or draining any Pump.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-d5af4d2ea7babf66",
+    "destination": "protocol",
+    "reason": "A per-kind answer channel also determines the caller's tool-default deadline, including acquisition and queueing before a receipt.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-bc2b309528439707",
+    "destination": "protocol",
+    "reason": "An actor rejection increments the activation's own telemetry and the process's cumulative counter; this is distinct from a command's typed refusal.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-b39a76a2584e8c5d",
+    "destination": "protocol",
+    "reason": "Detached work belongs to the activation root, not a caller; root closure follows drain. Unlike a post, detaching does not register a callback completion join.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-5f79bfac2f66d64f",
+    "destination": "protocol",
+    "reason": "Drained is the terminal completion of the already-fenced activation's family drain, not a permit to submit again.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-20bf50e09a4f8664",
+    "destination": "protocol",
+    "reason": "The Claims fence is installed before the FENCE receipt, so a racing submission cannot claim first after the cut.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-ab8a2843d32b5ec1",
+    "destination": "protocol",
+    "reason": "Opening waits for open or terminal fencing, and returns true only if the activation is still active and open; a queued resume alone does not admit.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-2407f75a32462ef8",
+    "destination": "protocol",
+    "reason": "Resume can change only the requested continuation while a stand-down drain is active; after reopening the next writer is started on demand.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-cc9a629dd7c6cf15",
+    "destination": "protocol",
+    "reason": "Quiescence combines zero in-flight submissions, no busy activation, and every registered quiet probe. It does not wait on a callback.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-e7c89da2ee942911",
+    "destination": "protocol",
+    "reason": "Suspend immediately refuses new work, and its wait joins the drain; the active commit/flush and claim release remain the writer's.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-5d623f5549cd9c44",
+    "destination": "protocol",
+    "reason": "Taking requires an unfenced activation whose actor is open; standing-down and suspended states do not take commands even without a Claims fence.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-14a142fa1e2e4840",
+    "destination": "protocol",
+    "reason": "Registering an additional probe contributes to the same synchronous quiet decision, without adding a completion join.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-b0531575a42f9f37",
+    "destination": "protocol",
+    "reason": "One Mailroom Layer owns the runtime; closing that scope schedules fenced writer shutdown and epoch-scoped cleanup.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-103b147bad160a70",
+    "destination": "mode",
+    "reason": "Aggregate liveness at the generic family boundary is a named snapshot selector; it tests active status only, never conflating it with an idle or presently serving Pump.",
+    "proof": {
+      "digest": "ba88eb856768db003154a02236135f99430076f3c88124863589e360887618b8",
+      "name": "active",
+      "path": "packages/opencode-directorate/src/workflow/review/machine/selectors.ts"
+    }
+  },
+  {
+    "id": "A1-289383c0a93aa2b4",
+    "destination": "protocol",
+    "reason": "Serving leaf state input carries identity; offer count and cancellation remain mutable.",
+    "proof": {
+      "digest": "f83f589388edd3e59d603d48cd2ee4dee1e5fc5eca21300d38ac9f882337a556",
+      "name": "Serving a request"
+    }
+  },
+  {
+    "id": "A1-ef970801f60b64e9",
+    "destination": "protocol",
+    "reason": "Serving input makes the synthetic fallback ID unnecessary.",
+    "proof": {
+      "digest": "f83f589388edd3e59d603d48cd2ee4dee1e5fc5eca21300d38ac9f882337a556",
+      "name": "Serving a request"
+    }
+  },
+  {
+    "id": "A1-144a6ad3652c75dd",
+    "destination": "protocol",
+    "reason": "Every invoked serving step now has the real ID, with no root-context lookup.",
+    "proof": {
+      "digest": "f83f589388edd3e59d603d48cd2ee4dee1e5fc5eca21300d38ac9f882337a556",
+      "name": "Serving a request"
+    }
+  },
+  {
+    "id": "A1-c7695b3e3d314970",
+    "destination": "protocol",
+    "reason": "Freshness and offering finish their current step before reacting to cancellation.",
+    "proof": {
+      "digest": "f83f589388edd3e59d603d48cd2ee4dee1e5fc5eca21300d38ac9f882337a556",
+      "name": "Serving a request"
+    }
+  },
+  {
+    "id": "A1-a6067b675ec78a42",
+    "destination": "protocol",
+    "reason": "The owner selects busyness from the actual receipt, separately from admission.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-8bbe2f86e1fb6b79",
+    "destination": "protocol",
+    "reason": "The owner selects the admitted identity from the actual receipt or, after a stop, its last snapshot.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-63e406d7deb60c81",
+    "destination": "protocol",
+    "reason": "The owning writer adapter ends the idle wait on the stopped outcome.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-9c2d179f756d550f",
+    "destination": "protocol",
+    "reason": "The local projection preserves liveness and never exposes the raw snapshot or hydrates.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
   }
 ]

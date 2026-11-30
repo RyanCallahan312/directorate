@@ -1,10 +1,6 @@
-import { RequestIdSchema } from "../../reply-channel.ts";
 import type { RequestId } from "../../reply-channel.ts";
 import { isQueued } from "../protocol.ts";
-import type { Entry, PumpContext, Serving } from "../protocol.ts";
-
-/** A request id nothing carries, named where the machine has no command in hand, which its states rule out. */
-const NONE = RequestIdSchema.make("none");
+import type { Entry, PumpContext } from "../protocol.ts";
 
 /** The queued entries' ids. */
 export const queuedIds = (queue: readonly Entry[]) =>
@@ -19,7 +15,3 @@ export const withoutQueued = (context: PumpContext, id: RequestId) => ({
   ...context,
   queue: context.queue.filter((entry) => !isQueued(entry) || entry.id !== id),
 });
-
-/** The command in hand. */
-export const servingOf = (context: PumpContext): Serving =>
-  context.serving ?? { cancelled: false, id: NONE, offers: 0 };

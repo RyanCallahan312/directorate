@@ -5,5 +5,8 @@ import { PumpDesk } from "../desk.ts";
 
 export const flushLogic = createEffectLogic({
   effect: ({ input }) => PumpDesk.use((desk) => desk.flush(input.flush)),
-  schemas: { input: Schema.Struct({ flush: Schema.Boolean }) },
+  schemas: {
+    input: Schema.Struct({ flush: Schema.Boolean }),
+    output: Schema.Void,
+  },
 });

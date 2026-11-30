@@ -83,8 +83,17 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     }
   );
 
-  const fixtureReads = result.snapshots.filter(({ file }) =>
-    Object.hasOwn(snapshotProbes, file)
+  const fixtureReads = result.snapshots.filter(
+    ({ file, line }) =>
+      Object.hasOwn(snapshotProbes, file) &&
+      (file !== "workflow/review/machine/selectors.ts" || line <= 3)
+  );
+
+  assert.ok(
+    result.snapshots
+      .filter(({ file }) => file === "workflow/review/machine/selectors.ts")
+      .every(({ allowed }) => allowed),
+    "the fixture preserves the owning selector module"
   );
 
   assert.deepEqual(

@@ -15,12 +15,14 @@ import { offerLogic } from "../effect/offer.ts";
 import { stopLogic } from "../effect/stop.ts";
 import { waitLogic } from "../effect/wait.ts";
 import {
+  Settlement,
   Close,
   IdSchema,
   KindSchema,
   PumpContextSchema,
+  PumpStates,
   Queued,
-  SettledSchema,
+  SettleSchema,
   StepDown,
 } from "../protocol.ts";
 import { claiming } from "./claiming.ts";
@@ -29,36 +31,6 @@ import { live } from "./live.ts";
 import { queues, withoutQueued } from "./queue.ts";
 import { stopping } from "./stopping.ts";
 import { yielding } from "./yielding.ts";
-
-/** The settle action's params: `ids` end as `outcome`. */
-const SettleSchema = Schema.Struct({
-  ids: Schema.Array(RequestIdSchema),
-  outcome: SettledSchema,
-});
-
-const PumpStates = {
-  claiming: { states: { asking: {}, waiting: {} } },
-  hydrating: { id: "pump.hydrating", schemas: {} },
-  live: {
-    id: "pump.live",
-    schemas: {},
-    states: {
-      idle: { id: "pump.live.idle", schemas: {} },
-      serving: {
-        states: {
-          answering: {},
-          fresh: {},
-          offering: {},
-          settling: {},
-          waiting: {},
-        },
-      },
-    },
-  },
-  stopped: {},
-  stopping: { id: "pump.stopping", schemas: {} },
-  yielding: { id: "pump.yielding", schemas: {} },
-} as const;
 
 const setup = setupEffect({
   actions: {
@@ -99,12 +71,12 @@ export type PumpSetup = typeof setup;
 
 export const pumpMachine = setup.createMachine({
   context: ({ input }) => ({
+    cancelled: false,
     claim: input.claim,
     ended: false,
-    flush: true,
     holder: input.holder,
+    offers: 0,
     queue: [],
-    serving: undefined,
     tries: 0,
   }),
   id: "pump",
@@ -117,7 +89,11 @@ export const pumpMachine = setup.createMachine({
         return;
       }
 
-      enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
+      enq(actions.settle, {
+        ids: [event.id],
+        outcome: Settlement.Cancelled,
+        self,
+      });
 
       return { context: withoutQueued(context, event.id) };
     },
