@@ -279,8 +279,8 @@ ${member}
 ${origin}
 }`,
     [logic]: `${source(logic)}
-const probeMutate = (id: SealId) => Sessions.use((sessions) =>
-  sessions.mutate(id, RecoveryWake.make({}), () => Effect.succeed({ out: undefined }))
+const probeMutate = (id: SealId) => ReviewDoor.use((door) =>
+  door.mutate(id, RecoveryWake.make({}), () => Effect.succeed({ out: undefined }))
 ).pipe(Effect.asVoid);
 const ProbeInput = Schema.Struct({ id: SealIdSchema, other: SealIdSchema });
 export const probeOfficeOnly = (id: SealId) => probeMutate(id);

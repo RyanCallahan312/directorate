@@ -58,7 +58,8 @@ export const probe = (ship: Ship, seal: Seal) => Fx.gen(function* () { // summar
 import { hookWrite } from "${importedFrom(observer, "feature/dispatch/events.ts")}";
 import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
-import { Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
+import { BackgroundWrite } from "${importedFrom(observer, "seal/door.ts")}";
+import { LaunchOrigins, ReviewDoor, ReviewReconciliation, Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
 const unwrap = <A, E, R>({ settled }: { settled: Fx.Effect<A, E, R> }) => settled;
 class Refused extends Data.TaggedError("CompletionProbeRefused")<{}> {}
 declare const ready: boolean;
@@ -84,6 +85,14 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   const ordinary = { takeOrigin: (_call: CallId) => Fx.void };
   yield* ordinary.takeOrigin(call);
   yield* sessions.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
+  const origins = yield* LaunchOrigins;
+  yield* origins.takeOrigin(call); // narrow launch port: wait
+  const recovery = yield* ReviewReconciliation;
+  yield* recovery.reconcile(id); // notify
+  const door = yield* ReviewDoor;
+  const posted = yield* door.post(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true }), () => Fx.void); // notify
+  yield* posted.settled; // narrow posted completion: wait
+  yield* door.mutate(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true })); // narrow door: wait
 });`,
 };
 

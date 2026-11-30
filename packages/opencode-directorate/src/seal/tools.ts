@@ -22,7 +22,7 @@ import {
 import { ToolCall } from "./door.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
-import { done, Sessions } from "./sessions.ts";
+import { Sessions, withBudgetFooter } from "./sessions.ts";
 import {
   grepSealed,
   history,
@@ -73,7 +73,7 @@ export const readTools = (
 
             if (!picked.length) {
               return {
-                out: yield* done(
+                out: yield* withBudgetFooter(
                   seal,
                   input.regions?.length || input.file
                     ? "No matching regions."
@@ -130,7 +130,11 @@ export const readTools = (
               .join("\n");
 
             return {
-              out: yield* done(read, `${head}\n${text}\n\n${tail}`, a),
+              out: yield* withBudgetFooter(
+                read,
+                `${head}\n${text}\n\n${tail}`,
+                a
+              ),
               seal: read === seal ? undefined : read,
             };
           })
@@ -154,7 +158,7 @@ export const readTools = (
         yield* sealIdOf(input.seal, "lookup")
       );
 
-      return yield* done(
+      return yield* withBudgetFooter(
         seal,
         yield* readLines(
           seal,
@@ -186,7 +190,11 @@ export const readTools = (
         yield* sealIdOf(input.seal, "lookup")
       );
 
-      return yield* done(seal, yield* listFiles(seal, input.dir), actor(c));
+      return yield* withBudgetFooter(
+        seal,
+        yield* listFiles(seal, input.dir),
+        actor(c)
+      );
     },
     input: Schema.Struct({ dir: optional(RepoScope), seal: str }),
     name: "directorate_ls",
@@ -201,7 +209,7 @@ export const readTools = (
         yield* sealIdOf(input.seal, "lookup")
       );
 
-      return yield* done(
+      return yield* withBudgetFooter(
         seal,
         yield* grepSealed(seal, input.pattern, {
           fixed: input.fixed,
@@ -230,7 +238,11 @@ export const readTools = (
         yield* sealIdOf(input.seal, "lookup")
       );
 
-      return yield* done(seal, yield* history(seal, input), actor(c));
+      return yield* withBudgetFooter(
+        seal,
+        yield* history(seal, input),
+        actor(c)
+      );
     },
     files: (input) => [input.path],
     input: Schema.Struct({
@@ -278,7 +290,7 @@ export const readTools = (
             const cov = coverageSummary(next);
 
             return {
-              out: yield* done(
+              out: yield* withBudgetFooter(
                 next,
                 `Recorded ${input.disposition} for ${input.regions.length} regions.${coerced.length ? ` ${coerced.join(" ")} recorded as skimmed: nobody read them through directorate_diff.` : ""} Read ${cov.read}/${cov.total}.`
               ),
