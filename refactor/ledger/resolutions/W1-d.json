@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-b924536a8a436e34",
+    "destination": "regression",
+    "reason": "Actual writes at generation zero and one preserve both exact file paths and payloads, and the current diff selects generation one. Using generation zero's path for both writes fails.",
+    "proof": {
+      "digest": "e6101169a54d4360cddf739806555f579d6dbf031d49924f65e33b564a1cbfc3",
+      "name": "writing the current generation diff leaves the earlier capture at its original path"
+    }
+  },
+  {
+    "id": "A1-20130009426b3af2",
+    "destination": "property",
+    "reason": "The actual holder scan returns none with no foreign holder, finds a holder at either configured root, and returns the first live foreign one when both exist. Reversing the scan or omitting the custom root fails.",
+    "proof": {
+      "digest": "c39ead1367a353a1216711f14f9d2b27479281a624738c966814a273b419f2da",
+      "name": "holder returns the first live foreign lease across covered roots and ignores this process's leftover"
+    }
+  },
+  {
     "id": "A1-4813479281189c38",
     "destination": "regression",
     "reason": "The live holder keeps scheduling after both read and write failures without refreshing its mtime. A contender takes over only after the stale boundary; once the old holder can read the new token it reports loss. Treating a refresh fault as immediate loss fails.",

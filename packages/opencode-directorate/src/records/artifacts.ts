@@ -65,7 +65,6 @@ export const captureArtifactsOf = ({ file }: RecordFiles) => {
   const snapDir = (seal: Pick<Seal, "id" | "gen">) =>
     file(seal.id, snapshotName(seal.gen));
 
-  /** The diff of the seal's current generation; earlier generations stay beside it. */
   const diffFile = (seal: Pick<Seal, "id" | "gen">) =>
     file(seal.id, diffName(seal.gen));
 

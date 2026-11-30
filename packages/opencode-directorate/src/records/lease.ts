@@ -152,7 +152,6 @@ const make = Effect.gen(function* make() {
     return new LeaseGranted({ token: tokens.join(" ") });
   });
 
-  /** The live holder in another process, if one holds any covered root. */
   const holder = Effect.gen(function* holder() {
     for (const root of roots) {
       const live = yield* files.holderAt(root);

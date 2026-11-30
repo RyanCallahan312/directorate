@@ -212,3 +212,7 @@ The contention witness intercepts each actual link, confirms that the previous o
 ## Heartbeat fault through takeover
 
 A live actor sees a read failure and then repeated write failures without refreshing its mtime or notifying loss. Each beat still arms the next timer. At the stale boundary a contender still observes the old live holder; one millisecond later it takes over. Once reads resume, the old actor reports loss at its next beat and cannot vacate the replacement. The baseline passed the same test; treating failures as loss instead of arming the next heartbeat was caught. See `w1d-closure-heartbeat-fault-admission.log`.
+
+The real `holder` scan checks both roots, prefers the default when both have live foreign holders, and ignores this process's own leftover. The baseline passes; reversing the loop returns the wrong PID and restricting the loop to the default root hides the sole live holder at the override. See `w1d-closure-holder-admission.log`.
+
+The capture witness performs both actual diff writes and reads and verifies the retained bytes at the two canonical generation paths. On `sem-base` the witness passes, but forcing both writes through the generation-zero path fails at the current-path assertion. See `w1d-closure-capture-diff-admission.log`.

@@ -881,6 +881,27 @@ test("canonical record names are disjoint from the first and numbered capture ge
   }
 });
 
+test("writing the current generation diff leaves the earlier capture at its original path", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const original = sealed(state);
+  const current = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
+
+  await run(
+    Effect.gen(function* captureDiffs() {
+      const artifacts = yield* CaptureArtifacts;
+      yield* artifacts.writeDiff(original, "first");
+      yield* artifacts.writeDiff(current, "current");
+      assert.equal(artifacts.diffFile(current), join(review, "diff.g1.patch"));
+      assert.equal(yield* artifacts.readDiff(current), "current");
+      assert.equal(yield* artifacts.readDiff(original), "first");
+    })
+  );
+
+  assert.equal(readFileSync(join(review, "diff.patch"), "utf-8"), "first");
+  assert.equal(readFileSync(join(review, "diff.g1.patch"), "utf-8"), "current");
+});
+
 test("export reads numbered generations by the names the repository writes", async () => {
   const { run, state } = fresh();
   const seal = bareSeal({ gen: 1, id: ID, postImage: "worktree" });

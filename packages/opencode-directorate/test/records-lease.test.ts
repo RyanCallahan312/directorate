@@ -926,6 +926,39 @@ test("a holder learns at its next heartbeat that its lease was taken or removed"
   }
 });
 
+test("holder returns the first live foreign lease across covered roots and ignores this process's leftover", async () => {
+  const { cleanup, dir, state } = fresh();
+  const xdg = join(dir, "xdg");
+  const defaultRoot = join(xdg, "opencode-directorate");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* inspectRoots() {
+        const lease = yield* leaseFor(
+          { DIRECTORATE_STATE_DIR: state, XDG_STATE_HOME: xdg },
+          fakeProcess(1001)
+        );
+
+        assert.ok(Option.isNone(yield* lease.holder));
+        plant(state, { host: "custom.example", pid: 3002 }, 0);
+        assert.equal(Option.getOrUndefined(yield* lease.holder)?.pid, 3002);
+
+        plant(defaultRoot, { host: "default.example", pid: 3001 }, 0);
+        const first = Option.getOrUndefined(yield* lease.holder);
+        assert.equal(first?.pid, 3001);
+        assert.equal(first.host, "default.example");
+
+        plant(defaultRoot, { pid: 1001 }, 0);
+        assert.equal(Option.getOrUndefined(yield* lease.holder)?.pid, 3002);
+        rmSync(join(state, LEASE_FILE));
+        assert.ok(Option.isNone(yield* lease.holder));
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("a custom state root also takes the default root's lease, and a refusal keeps neither", async () => {
   const { cleanup, dir, state } = fresh();
   const xdg = join(dir, "xdg");
