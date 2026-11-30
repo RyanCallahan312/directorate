@@ -24,8 +24,10 @@ const defaultBranchForAuto = (repo: string) =>
 const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
   const git = yield* GitHistory;
   const head = yield* git.head(repo);
+
   const dirty =
     (yield* (yield* GitListing).changedNames(repo, head)).length > 0;
+
   const commands = yield* GitCommands;
   const hasFirstCommit = yield* commands.hasCommit(repo, head);
 
