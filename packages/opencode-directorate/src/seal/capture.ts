@@ -54,8 +54,7 @@ class CaptureFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("CaptureFailed", { message: Schema.String }) {}
 
-/** Retries a capture twice when files change mid-capture, then fails with `message` and the last attempt's reason. */
-export const settled =
+export const retryCaptureOnDrift =
   (message: string) =>
   <A, E, R>(self: Effect.Effect<A, E | CaptureDrift, R>) =>
     self.pipe(
@@ -71,6 +70,8 @@ export const settled =
         )
       )
     );
+
+export { retryCaptureOnDrift as settled };
 
 const rewriteDiffHeader = (line: string, from: string, to: string): string => {
   if (line.startsWith("--- ")) {

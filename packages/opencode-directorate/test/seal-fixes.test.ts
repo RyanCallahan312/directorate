@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { after, afterEach, test } from "node:test";
 
-import { ConfigProvider, Effect, Layer, Ref, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Ref, Result, Schema } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { CaptureDrift, settled } from "../src/seal/capture.ts";
+import { CaptureDrift, retryCaptureOnDrift } from "../src/seal/capture.ts";
 import {
   checkEvidence,
   checkQuote,
@@ -169,20 +169,42 @@ test("reads, anchors, and evidence count a newline-terminated file's lines exact
 test("capture retries: the final failure carries the last attempt's reason", async () => {
   const attempts = Ref.makeUnsafe(0);
 
-  const drifting = Ref.update(attempts, (n) => n + 1).pipe(
-    Effect.andThen(
-      Effect.fail(
-        new CaptureDrift({ reason: "git listed 2 sections but wrote 1" })
-      )
+  const drifting = Ref.updateAndGet(attempts, (n) => n + 1).pipe(
+    Effect.flatMap((n) =>
+      Effect.fail(new CaptureDrift({ reason: `attempt ${n} moved` }))
     ),
-    settled("Files kept changing while sealing.")
+    retryCaptureOnDrift("Files kept changing while sealing.")
   );
 
   await assert.rejects(
     runPromise(drifting),
-    /^.*Files kept changing while sealing\. Last attempt: git listed 2 sections but wrote 1\.$/u
+    /^.*Files kept changing while sealing\. Last attempt: attempt 3 moved\.$/u
   );
   assert.equal(Ref.getUnsafe(attempts), 3);
+});
+
+test("capture retries stop on the first non-drift failure and preserve that exact error", async () => {
+  const attempts = Ref.makeUnsafe(0);
+  const stopped = new Error("git could not read the commit");
+
+  const capturing = Effect.gen(function* capturing() {
+    const attempt = yield* Ref.updateAndGet(attempts, (n) => n + 1);
+
+    if (attempt === 1) {
+      return yield* new CaptureDrift({ reason: "worktree moved" });
+    }
+
+    return yield* Effect.fail(stopped);
+  }).pipe(
+    retryCaptureOnDrift("Files kept changing while sealing."),
+    Effect.result
+  );
+
+  const result = await runPromise(capturing);
+
+  assert.ok(Result.isFailure(result));
+  assert.strictEqual(result.failure, stopped);
+  assert.equal(Ref.getUnsafe(attempts), 2);
 });
 
 /** A permission failure, told as an unreadable file: not "not found", and not relabelled as a rejected anchor or evidence. */
