@@ -6,7 +6,7 @@ export type TraceValue =
   | readonly TraceValue[]
   | { readonly [key: string]: TraceValue };
 
-export type FreshId = {
+export interface FreshId {
   readonly kind:
     | "pid"
     | "lease-token"
@@ -18,14 +18,14 @@ export type FreshId = {
   // Stable logical creation site and occurrence, not an observed interleaving or a raw ID.
   readonly origin: string;
   readonly value: string | number;
-};
+}
 
-export type Filing = {
+export interface Filing {
   readonly seal: string;
   readonly at: string | number;
-};
+}
 
-export type RawEvent = {
+export interface RawEvent {
   readonly order: number;
   readonly step: number;
   // Reserved kinds: "barrier" (quiescent), "reply" (one caller outcome).
@@ -42,13 +42,13 @@ export type RawEvent = {
     readonly phase: "attempt" | "admitted";
     readonly id: string;
   };
-};
+}
 
-export type RawTrace = {
+export interface RawTrace {
   readonly events: readonly RawEvent[];
   readonly freshIds: readonly FreshId[];
   readonly deadLetters: number;
   readonly roots: Readonly<Partial<Record<"STATE" | "REPO" | "HOME", string>>>;
   // Script-selected witness, not inferred from a successful replay.
   readonly filingReplay?: Filing;
-};
+}
