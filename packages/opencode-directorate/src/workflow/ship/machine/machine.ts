@@ -126,8 +126,16 @@ const setup = setupEffect({
       RECONCILE: Schema.Struct({}),
       RENDER_PLAN: RenderRequestSchema,
       SEALED: Schema.Struct({ ...TriggerFields.sealed, ...Requested }),
-      SETTLED: Schema.Struct({ ...TriggerFields.settled, ...Requested }),
-      TERMINAL: Schema.Struct({ ...TriggerFields.terminal, ...Requested }),
+      SETTLED: Schema.Struct({
+        ...TriggerFields.settled,
+        ...Requested,
+        at: Schema.toEncoded(EpochMillis),
+      }),
+      TERMINAL: Schema.Struct({
+        ...TriggerFields.terminal,
+        ...Requested,
+        at: Schema.toEncoded(EpochMillis),
+      }),
       YIELD: Schema.Struct({}),
       cancel: Schema.Struct(Requested),
     },
@@ -262,7 +270,7 @@ export const shipMachine = setup.createMachine({
             "hook",
             "could not handle ship inbox delivery",
             SettledTrigger.make({
-              at: event.at,
+              at: EpochMillis.make(event.at),
               delivered: event.delivered,
               id: event.id,
             })
@@ -273,7 +281,10 @@ export const shipMachine = setup.createMachine({
             event.requestId,
             "hook",
             "could not settle ship session execution",
-            TerminalTrigger.make({ at: event.at, reason: event.reason })
+            TerminalTrigger.make({
+              at: EpochMillis.make(event.at),
+              reason: event.reason,
+            })
           ),
         /**
          * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes and the ship stops at
