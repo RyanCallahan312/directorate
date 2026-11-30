@@ -34,7 +34,7 @@ import { coverageSummary } from "../src/seal/coverage.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/sessions.ts";
+import { SessionMarkers } from "../src/seal/sessions.ts";
 import { history } from "../src/seal/views.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { budget, Window } from "../src/workflow/review/window.ts";
@@ -756,7 +756,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const stopping = Deferred.makeUnsafe<true>();
   const release = Deferred.makeUnsafe<true>();
 
-  // SAFETY: Sessions' record and close touch only instruction entries and interrupts.
+  // SAFETY: SessionMarkers' reads and close touch only instruction entries and interrupts.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
     session: {
       instructions: {
@@ -809,10 +809,10 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
   const [kept, cleared] = await run(
     Effect.gen(function* closeRace() {
-      const sessions = yield* Sessions;
+      const sessionMarkers = yield* SessionMarkers;
       const { markers } = yield* ReviewBureau;
       yield* markers.put(LEAD, reported);
-      const closing = yield* Effect.forkChild(sessions.close(reported));
+      const closing = yield* Effect.forkChild(sessionMarkers.close(reported));
       yield* Deferred.await(stopping);
       yield* markers.put(LEAD, next);
       yield* Deferred.succeed(release, true);
@@ -821,7 +821,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
       // Without a newer review, closing clears the record it names.
       yield* markers.put(LEAD, reported);
-      yield* sessions.close(reported);
+      yield* sessionMarkers.close(reported);
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
     }).pipe(

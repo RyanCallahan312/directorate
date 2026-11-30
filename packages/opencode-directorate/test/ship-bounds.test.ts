@@ -47,7 +47,7 @@ import { Records } from "../src/records/records.ts";
 import type { Revision, Writer } from "../src/seal/door.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { ReviewDoor } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { parseShipCommand } from "../src/workflow/ship/command.ts";
@@ -166,9 +166,9 @@ const doorReview = (
   const permit = Semaphore.makeUnsafe(1);
   let services: Services | undefined;
 
-  const sessions = Sessions.of({
+  const reviewDoor = ReviewDoor.of({
     // SAFETY: the Ship desk uses only the door's `mutate`, through the review's ship stamp.
-    ...(Object.create(null) as Sessions["Service"]),
+    ...(Object.create(null) as ReviewDoor["Service"]),
     mutate: <T extends Revision<unknown>, E, R>(
       seal: SealId,
       _writer: Writer,
@@ -210,20 +210,20 @@ const doorReview = (
 
   return {
     asked,
+    door: reviewDoor,
     /** Hands the door the desk's services, once they are built. */
     over: (built: Services) => {
       services = built;
     },
-    sessions,
   };
 };
 
 type Services = Context.Context<ShipDesk | Records>;
 
-/** Runs `body` with a Ship desk over `host` and `sessions`, on the test clock, its seal stored as `seal.json`. */
+/** Runs `body` with a Ship desk over `host` and the Review door, on the test clock, with a stored seal. */
 const withDesk = (
   host: Plugin.Context,
-  sessions: Sessions["Service"],
+  door: ReviewDoor["Service"],
   body: (services: Services) => Effect.Effect<void, unknown>
 ) =>
   runPromise(
@@ -235,7 +235,7 @@ const withDesk = (
 
       const services = yield* Layer.build(
         ShipDesk.layer.pipe(
-          Layer.provideMerge(Layer.succeed(Sessions, sessions)),
+          Layer.provideMerge(Layer.succeed(ReviewDoor, door)),
           Layer.provideMerge(Layer.succeed(Host, host)),
           Layer.provideMerge(platformLayer),
           Layer.provide(stateConfig)
@@ -283,7 +283,7 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
 
   const review = doorReview(() => Effect.void);
 
-  return withDesk(fake.host, review.sessions, (services) =>
+  return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* numbered() {
       review.over(services);
       const desk = yield* ShipDesk;
@@ -356,7 +356,7 @@ test("Ship deletion cannot remove a record while the render holds its write perm
   const fake = fakeHost();
   const review = doorReview(() => Effect.void);
 
-  return withDesk(fake.host, review.sessions, (services) =>
+  return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* renderBeforeDrop() {
       const desk = yield* ShipDesk;
 
@@ -454,7 +454,7 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
         Effect.die("the interrupted attach must not stamp")
       );
 
-      return withDesk(fake.host, review.sessions, (services) =>
+      return withDesk(fake.host, review.door, (services) =>
         Effect.gen(function* deleteBehindWrite() {
           yield* TestClock.setTime(20_000);
           const desk = yield* ShipDesk;
@@ -589,7 +589,7 @@ test(
     const fake = fakeHost();
     const review = doorReview(() => Effect.void);
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* abortHeldCommand() {
         const desk = yield* ShipDesk;
         const entered = yield* Deferred.make<true>();
@@ -754,7 +754,7 @@ test(
         : Effect.void
     );
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* wedgedReview() {
         review.over(services);
         const { scope } = yield* sealedKickoff(services, fake.values);
@@ -815,7 +815,7 @@ test(
         : Effect.void
     );
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* otherShip() {
         review.over(services);
         const { scope } = yield* sealedKickoff(services, fake.values);
@@ -862,7 +862,7 @@ test(
       () => Deferred.succeed(stamped, true).pipe(Effect.andThen(Effect.never))
     );
 
-    return withDesk(fake.host, review.sessions, (built) =>
+    return withDesk(fake.host, review.door, (built) =>
       Effect.gen(function* lateAnswer() {
         review.over(built);
         const { actor, scope } = yield* sealedKickoff(built, fake.values);
@@ -906,7 +906,7 @@ test(
           : Effect.void
     );
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* lateStamp() {
         review.over(services);
         const { actor, scope } = yield* sealedKickoff(services, fake.values);
@@ -954,7 +954,7 @@ test(
         : Deferred.await(answer)
     );
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* undecided() {
         review.over(services);
         const { scope } = yield* sealedKickoff(services, fake.values);
@@ -999,7 +999,7 @@ test(
     const fake = fakeHost();
     const review = doorReview(() => Effect.void);
 
-    return withDesk(fake.host, review.sessions, (services) =>
+    return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* wedgedStorage() {
         review.over(services);
         const permits = yield* processLock("ship");
@@ -1060,7 +1060,7 @@ test("an automatic admission OpenCode never answers fails typed at its 20-second
   const fake = fakeHost();
   const review = doorReview(() => Effect.void);
 
-  return withDesk(fake.host, review.sessions, (services) =>
+  return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* capped() {
       const desk = yield* ShipDesk.pipe(Effect.provideContext(services));
       const admitting = yield* Effect.forkChild(desk.capped(Effect.never));

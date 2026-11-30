@@ -28,7 +28,7 @@ import {
 import { Records } from "../../src/records/records.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../../src/seal/seal.ts";
+import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { ReviewBureau, bureauLayer } from "../../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo } from "../harness.ts";
@@ -170,19 +170,16 @@ for (const [index, cut] of cuts.entries()) {
 
         const services = yield* bureau(bureauContext);
         const review = Context.get(services, ReviewBureau);
-        const sessions = Context.get(services, Sessions);
+        const door = Context.get(services, ReviewDoor);
         yield* raw.create(initial.id, raw.saveBoth(initial, emptyLedger));
         yield* review.adopt(initial.id);
         const owner = yield* trace.until((event) => event.kind === "hydrate");
 
-        const write = sessions.mutate(
-          initial.id,
-          BackgroundWrite.make({}),
-          () =>
-            (cut === "stop before" || cut === "cancel before"
-              ? gate.wait
-              : Effect.void
-            ).pipe(Effect.as({ ledger, out: "published", seal: next }))
+        const write = door.mutate(initial.id, BackgroundWrite.make({}), () =>
+          (cut === "stop before" || cut === "cancel before"
+            ? gate.wait
+            : Effect.void
+          ).pipe(Effect.as({ ledger, out: "published", seal: next }))
         );
 
         if (cut === "replacement failure") {
@@ -423,7 +420,7 @@ for (const [index, cut] of cuts.entries()) {
               next.description
             );
 
-            const seen = yield* sessions.mutate(
+            const seen = yield* door.mutate(
               initial.id,
               BackgroundWrite.make({}),
               () =>

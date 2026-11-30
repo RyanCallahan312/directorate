@@ -28,7 +28,7 @@ import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { SessionMarkers } from "../src/seal/seal.ts";
 import { bindings } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
@@ -224,8 +224,8 @@ test("an old review's epilogue in one activation cannot erase the newer review's
       const release = yield* Deferred.make<true>();
       holdList(entered, release);
 
-      const closing = yield* Sessions.use((sessions) =>
-        sessions.close(old)
+      const closing = yield* SessionMarkers.use((markers) =>
+        markers.close(old)
       ).pipe(Effect.provide(first.services), Effect.forkChild);
 
       yield* Deferred.await(entered);
@@ -317,8 +317,8 @@ test("a marker clear asked while the session's Binding is changing its review is
       yield* Deferred.await(filing);
 
       // Mid-change (retiring the prior review), a review of the session's closes and asks its marker cleared.
-      yield* Sessions.use((sessions) =>
-        sessions.close(Seal.make({ ...next, reportedAt: T0 }))
+      yield* SessionMarkers.use((markers) =>
+        markers.close(Seal.make({ ...next, reportedAt: T0 }))
       ).pipe(Effect.provide(services));
       yield* Effect.promise(() => delay(50));
       assert.ok(marker(lead)?.includes(prior.id), "not applied mid-change");
@@ -340,7 +340,7 @@ test("a session's Binding coming up with no change pending rebuilds the session'
       const shared = sharedHost();
       const { services } = yield* activation(shared.host);
       const claims = yield* Claims.pipe(Effect.provide(services));
-      const sessions = yield* Sessions.pipe(Effect.provide(services));
+      const markers = yield* SessionMarkers.pipe(Effect.provide(services));
       const stale = SessionIdSchema.make("ses_rehint-stale");
       const live = SessionIdSchema.make("ses_rehint-live");
 
@@ -359,7 +359,7 @@ test("a session's Binding coming up with no change pending rebuilds the session'
 
       // Each session's Binding comes up to clear another review's marker: it has no change pending.
       for (const seal of told) {
-        yield* sessions.close(seal);
+        yield* markers.close(seal);
       }
 
       assert.ok(

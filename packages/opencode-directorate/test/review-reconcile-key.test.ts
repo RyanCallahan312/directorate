@@ -24,7 +24,7 @@ import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import { BackgroundWrite, ReviewDoor } from "../src/seal/seal.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import {
   finish,
@@ -152,7 +152,7 @@ const reconcile = (mismatch: boolean) =>
     yield* Effect.gen(function* schedule() {
       const store = yield* Records;
       const bureau = yield* ReviewBureau;
-      const sessions = yield* Sessions;
+      const sessions = yield* ReviewDoor;
 
       assert.equal(encodeSeal(yield* store.load(A)), original[0]);
       assert.equal(encodeSeal((yield* store.open(A)).seal), original[0]);

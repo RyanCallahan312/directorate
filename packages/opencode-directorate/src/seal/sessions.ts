@@ -584,6 +584,7 @@ interface LiveSessions {
       exit: Exit.Exit<T["out"] | undefined, DoorError | E>
     ) => Effect.Effect<void>
   ) => Effect.Effect<{
+    readonly afterHandled: Effect.Effect<T["out"] | undefined, DoorError | E>;
     readonly settled: Effect.Effect<T["out"] | undefined, DoorError | E>;
   }>;
 }
