@@ -14,6 +14,8 @@ const wrappers = new Set([
   "optionalKey",
 ]);
 
+const schemaRefinements = new Set(["annotate", "annotateKey", "check"]);
+
 const rawNumber = (
   source: SourceCode,
   type: ESTree.TSType,
@@ -187,6 +189,27 @@ const effectPath = (
   }
 };
 
+const schemaWrapper = (source: SourceCode, node: ESTree.Node) =>
+  wrappers.has(
+    effectPath(source, node)?.replace(/^effect\/Schema\//u, "") ?? ""
+  );
+
+const schemaReceiver = (source: SourceCode, call: ESTree.CallExpression) => {
+  if (call.callee.type !== "MemberExpression") {
+    return;
+  }
+
+  const method = memberName(call.callee) ?? "";
+
+  if (
+    schemaRefinements.has(method) ||
+    (method === "pipe" &&
+      call.arguments.every((argument) => schemaWrapper(source, argument)))
+  ) {
+    return call.callee.object;
+  }
+};
+
 const finiteSchema = (
   source: SourceCode,
   value: ESTree.Node,
@@ -216,21 +239,71 @@ const finiteSchema = (
 
   const [argument] = node.arguments;
 
-  const wrapper = effectPath(source, node.callee)?.replace(
-    /^effect\/Schema\//u,
-    ""
-  );
+  const receiver = schemaReceiver(source, node);
+
+  if (receiver && finiteSchema(source, receiver, seen)) {
+    return true;
+  }
 
   return (
-    wrappers.has(wrapper ?? "") &&
+    schemaWrapper(source, node.callee) &&
     argument !== undefined &&
     argument.type !== "SpreadElement" &&
     finiteSchema(source, argument, seen)
   );
 };
 
+const propertyType = (type: ESTree.TSType | undefined, name: string) => {
+  if (type?.type !== "TSTypeLiteral") {
+    return;
+  }
+
+  const explicit = type.members.find(
+    (member): member is ESTree.TSPropertySignature =>
+      member.type === "TSPropertySignature" && nameOf(member.key) === name
+  );
+
+  return explicit?.typeAnnotation?.typeAnnotation;
+};
+
 export const noRawTimeRule = defineRule({
   createOnce(context) {
+    const checkBinding = (
+      input: ESTree.BindingPattern,
+      type?: ESTree.TSType,
+      key?: string
+    ) => {
+      const binding = input.type === "AssignmentPattern" ? input.left : input;
+      const annotation = binding.typeAnnotation?.typeAnnotation ?? type;
+      const source = context.sourceCode;
+
+      if (binding.type === "ObjectPattern") {
+        for (const field of binding.properties) {
+          if (
+            field.type !== "Property" ||
+            (field.computed && field.key.type !== "Literal")
+          ) {
+            continue;
+          }
+
+          const name = nameOf(field.key) ?? "";
+
+          checkBinding(field.value, propertyType(annotation, name), name);
+        }
+      }
+
+      if (
+        binding.type === "Identifier" &&
+        (timeName.test(binding.name) || timeName.test(key ?? "")) &&
+        (annotation
+          ? rawNumber(source, annotation)
+          : input.type === "AssignmentPattern" &&
+            numericDefault(source, input.right))
+      ) {
+        context.report({ messageId: "rawTime", node: binding });
+      }
+    };
+
     const checkParameters = (node: ESTree.Node) => {
       if (!("params" in node)) {
         return;
@@ -240,20 +313,12 @@ export const noRawTimeRule = defineRule({
         const input =
           param.type === "TSParameterProperty" ? param.parameter : param;
 
-        const binding = input.type === "AssignmentPattern" ? input.left : input;
-
         if (
-          binding.type === "Identifier" &&
-          timeName.test(binding.name) &&
-          (binding.typeAnnotation
-            ? rawNumber(
-                context.sourceCode,
-                binding.typeAnnotation.typeAnnotation
-              )
-            : input.type === "AssignmentPattern" &&
-              numericDefault(context.sourceCode, input.right))
+          input.type === "Identifier" ||
+          input.type === "ObjectPattern" ||
+          input.type === "AssignmentPattern"
         ) {
-          context.report({ messageId: "rawTime", node: binding });
+          checkBinding(input);
         }
       }
     };
