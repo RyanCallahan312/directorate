@@ -4,7 +4,12 @@ import { test } from "node:test";
 
 import { Arbitrary, Effect } from "effect";
 
-import { ciScripts, filingReplayScript, generateCorpus } from "./corpus.ts";
+import {
+  ciScripts,
+  competingReloadScripts,
+  filingReplayScript,
+  generateCorpus,
+} from "./corpus.ts";
 import { MAX_AFTER, scenarios } from "./dispatch-scenarios.ts";
 import type { RunRequest, Script } from "./script.ts";
 import { decodeRunRequest, hashScript } from "./script.ts";
@@ -113,7 +118,12 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
   const dispatchEndings = new Set<string>();
   const shipSchedules = new Set<string>();
 
-  for (const { steps } of generateCorpus(seed, 2000)) {
+  const scripts = generateCorpus(seed, 2000);
+  assert.ok(competingReloadScripts.every((script) => scripts.includes(script)));
+
+  for (const { steps } of scripts.filter(
+    (script) => !competingReloadScripts.includes(script)
+  )) {
     const launchAt = steps.findIndex(
       (s) => s.op === "hook" && s.name === "tool.execute.before"
     );
@@ -173,6 +183,13 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
     assert.equal(settled?.op, "inboxSettle");
     assert.equal(settled.session, created.session);
     assert.equal(settled.message, enqueued.message);
+
+    assert.ok(
+      ordinary.every(
+        ({ op }, index) =>
+          op !== "reload" || ordinary[index + 1]?.op === "barrier"
+      )
+    );
 
     if (settled.action === "cancel") {
       const [replacement, delivery] = ordinary;

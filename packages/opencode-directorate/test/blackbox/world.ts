@@ -124,9 +124,10 @@ const register = <A>(transform: (editor: A) => void, editor: A) =>
     return { dispose: Effect.void };
   });
 
-export const gate = () => ({
+export const gate = (skip: number) => ({
   entered: Promise.withResolvers<true>(),
   release: Promise.withResolvers<true>(),
+  skip,
 });
 
 export type Gate = ReturnType<typeof gate>;
@@ -163,6 +164,12 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       const first = gates.get(point);
 
       if (!first) {
+        return Effect.void;
+      }
+
+      if (first.skip > 0) {
+        first.skip -= 1;
+
         return Effect.void;
       }
 
@@ -451,9 +458,14 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       options: {},
       permission: {
         assert: (input: Parameters<Context["permission"]["assert"]>[0]) =>
-          Effect.sync(() => {
-            trace.observe("permission.assert", input.sessionID, input);
-          }),
+          hold(`permissionAssert:${input.sessionID}`).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                trace.observe("permission.assert", input.sessionID, input);
+              })
+            ),
+            Effect.andThen(hold(`permissionAsserted:${input.sessionID}`))
+          ),
         hook: hook("permission"),
       },
       rpc: {
