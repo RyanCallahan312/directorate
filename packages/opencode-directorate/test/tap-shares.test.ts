@@ -58,7 +58,13 @@ import type { HostEvent } from "../src/platform/station.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import {
+  LaunchOrigins,
+  ReviewDoor,
+  ReviewReconciliation,
+  SessionRouting,
+  Sessions,
+} from "../src/seal/seal.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import {
   harness,
@@ -280,39 +286,51 @@ const childSucceeded =
     type: "session.execution.succeeded",
   });
 
+const childRouting = {
+  active: () => Effect.undefined,
+  hintedSeal: (session) => Effect.succeed(session === CHILD ? SEAL : undefined),
+} satisfies Pick<SessionRouting["Service"], "active" | "hintedSeal">;
+
 /**
  * Sessions over one review, `SEAL`, to which the child is bound: its door fails as `door` says, and the reviews marked
  * to reconcile are recorded.
  */
-const sessionsOver = (door: Effect.Effect<never, MailroomError>) => {
+const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
   const reconciled: SealId[] = [];
 
-  const sessions = Sessions.of({
-    // SAFETY: the review's share of a child's ending reaches only the session's binding, its door, and reconcile.
-    ...(Object.create(null) as Sessions["Service"]),
-    active: () => Effect.undefined,
-    boundTo: (session) => Effect.succeed(session === CHILD ? SEAL : undefined),
-    mutate: () => door,
-    // As the activation owns a posted write: it runs on a fiber no caller owns, and `then` hears how it ended first.
-    post: (_seal, _writer, _transition, then) =>
-      Effect.gen(function* posted() {
-        const outcome = yield* Deferred.make<never, MailroomError>();
+  const reconcile = (seal: SealId) =>
+    Effect.sync(() => {
+      reconciled.push(seal);
+    });
 
-        yield* door.pipe(
-          Effect.exit,
-          Effect.flatMap((exit) =>
-            then(exit).pipe(Effect.ensuring(Deferred.done(outcome, exit)))
-          ),
-          Effect.forkDetach
-        );
+  // The activation owns the write; its completion includes `then`, even if the tap stops waiting.
+  const post: ReviewDoor["Service"]["post"] = (_seal, _writer, _body, then) =>
+    Effect.gen(function* posted() {
+      const outcome = yield* Deferred.make<undefined, MailroomError>();
 
-        return { settled: Deferred.await(outcome) };
-      }),
-    reconcile: (seal) =>
-      Effect.sync(() => {
-        reconciled.push(seal);
-      }),
-  });
+      yield* door.pipe(
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          then(exit).pipe(Effect.ensuring(Deferred.done(outcome, exit)))
+        ),
+        Effect.forkDetach
+      );
+
+      return { settled: Deferred.await(outcome) };
+    });
+
+  const sessions = Layer.mergeAll(
+    Layer.mock(Sessions, {
+      active: childRouting.active,
+      boundTo: childRouting.hintedSeal,
+      post,
+      reconcile,
+    }),
+    Layer.mock(ReviewDoor, { post }),
+    Layer.succeed(ReviewReconciliation, { reconcile }),
+    Layer.mock(SessionRouting, childRouting),
+    Layer.mock(LaunchOrigins, {})
+  );
 
   return { reconciled, sessions };
 };
@@ -327,12 +345,12 @@ const owedAt = (location: string) =>
   );
 
 /** Runs the review's share with `sessions`, as Location TAPPED's tap; the other services it names are not reached. */
-const share = (sessions: Sessions["Service"]) =>
+const share = (sessions: ReturnType<typeof sessionsOver>["sessions"]) =>
   applySessionEvent(childSucceeded).pipe(
     Effect.provideService(TappedAt, Option.some(TAPPED)),
     Effect.provide(
       Layer.mergeAll(
-        Layer.succeed(Sessions, sessions),
+        sessions,
         // SAFETY: a child's ending reaches neither the host nor the records directly.
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
@@ -378,7 +396,7 @@ for (const failure of failures) {
         );
 
         const touched = yield* sealsTouched(childSucceeded).pipe(
-          Effect.provideService(Sessions, sessions)
+          Effect.provide(sessions)
         );
 
         assert.deepEqual(
@@ -554,7 +572,7 @@ test("a review write the tap stopped waiting for that never reached its review o
       let posts = 0;
 
       /** The review's door: the first write is cut off 15 seconds in (its activation closed first); the next commits. */
-      const door = (): Effect.Effect<undefined, MailroomError> =>
+      const { sessions } = sessionsOver(
         Effect.suspend(() => {
           posts += 1;
 
@@ -563,34 +581,11 @@ test("a review write the tap stopped waiting for that never reached its review o
                 Effect.andThen(Effect.fail(new MailroomClosed({ key })))
               )
             : Effect.undefined;
-        });
-
-      const sessions = Sessions.of({
-        // SAFETY: the review's share of a child's ending reaches only the session's binding, its door, and reconcile.
-        ...(Object.create(null) as Sessions["Service"]),
-        active: () => Effect.undefined,
-        boundTo: (session) =>
-          Effect.succeed(session === CHILD ? SEAL : undefined),
-        mutate: () => door(),
-        post: (_seal, _writer, _transition, then) =>
-          Effect.gen(function* posted() {
-            const outcome = yield* Deferred.make<undefined, MailroomError>();
-
-            yield* door().pipe(
-              Effect.exit,
-              Effect.flatMap((exit) =>
-                then(exit).pipe(Effect.ensuring(Deferred.done(outcome, exit)))
-              ),
-              Effect.forkDetach
-            );
-
-            return { settled: Deferred.await(outcome) };
-          }),
-        reconcile: () => Effect.void,
-      });
+        })
+      );
 
       const services = Layer.mergeAll(
-        Layer.succeed(Sessions, sessions),
+        sessions,
         // SAFETY: a child's ending reaches neither the host nor the records directly.
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
