@@ -1,5 +1,11 @@
 import type { Filing, FreshId, RawEvent, TraceValue } from "./trace.ts";
 
+declare global {
+  interface JSON {
+    readonly rawJSON: (text: string) => { readonly rawJSON: string };
+  }
+}
+
 export interface Roots {
   readonly home: string;
   readonly repo: string;
@@ -12,15 +18,21 @@ export type Causal = NonNullable<RawEvent["causal"]>[number];
 export type FilingNotice = NonNullable<RawEvent["filing"]>;
 
 const wire = <A>(data: A): TraceValue => {
-  const encoded = JSON.stringify(data, (_, value) =>
-    value instanceof Error
-      ? {
-          message: value.message,
-          name: value.name,
-          ...Object.fromEntries(Object.entries(value)),
-        }
-      : value
-  );
+  const encoded = JSON.stringify(data, (_, value) => {
+    if (Object.is(value, -0)) {
+      return JSON.rawJSON("-0");
+    }
+
+    if (value instanceof Error) {
+      return {
+        message: value.message,
+        name: value.name,
+        ...Object.fromEntries(Object.entries(value)),
+      };
+    }
+
+    return value;
+  });
 
   return encoded === undefined ? null : JSON.parse(encoded);
 };
