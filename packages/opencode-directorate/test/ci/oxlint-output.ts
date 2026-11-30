@@ -10,7 +10,11 @@ export const decodeOxlintOutput = Schema.decodeUnknownSync(
         filename: Schema.String,
         labels: Schema.NonEmptyArray(
           Schema.Struct({
-            span: Schema.Struct({ column: Position, line: Position }),
+            span: Schema.Struct({
+              column: Position,
+              line: Position,
+              offset: Schema.Natural,
+            }),
           })
         ),
         message: Schema.String,

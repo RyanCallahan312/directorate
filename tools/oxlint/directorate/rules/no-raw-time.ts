@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
 import { bindingOf, memberName, nameOf, unwrap } from "./syntax.ts";
-
-const timeName = /^(?:now|until|deadline)$|(?:At|Ms)$/u;
+import { rawTimeMessage, timeName } from "./time-name.ts";
 
 const wrappers = new Set([
   "NullOr",
@@ -362,8 +361,7 @@ export const noRawTimeRule = defineRule({
     messages: {
       constant:
         "Name the time value and use Duration instead of a _MS constant.",
-      rawTime:
-        "Use DateTime.Utc or Duration in memory and an encoding codec at the wire boundary.",
+      rawTime: rawTimeMessage,
     },
     type: "problem",
   },
