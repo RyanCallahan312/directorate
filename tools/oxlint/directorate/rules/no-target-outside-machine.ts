@@ -1,7 +1,13 @@
+import { existsSync, realpathSync } from "node:fs";
+
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
+import {
+  matchingStateConfigSites,
+  standaloneStateConfigSites,
+} from "./state-config-symbol.ts";
 import {
   bindingOf,
   carriesValue,
@@ -91,7 +97,13 @@ const xstatePath = (
   }
 };
 
-const configArgument = (source: SourceCode, call: ESTree.CallExpression) => {
+type ConfigArgument = (call: ESTree.CallExpression) => ESTree.Node | undefined;
+
+const configArgument = (
+  source: SourceCode,
+  stateConfig: (member: ESTree.MemberExpression) => boolean,
+  call: ESTree.CallExpression
+) => {
   const factory = xstatePath(source, call.callee);
   const [first, region] = call.arguments;
 
@@ -101,16 +113,19 @@ const configArgument = (source: SourceCode, call: ESTree.CallExpression) => {
 
   if (
     factory === "xstate/createStateConfig" ||
-    factory === "setup/createStateConfig"
+    factory === "setup/createStateConfig" ||
+    (call.callee.type === "MemberExpression" &&
+      memberName(call.callee) === "createStateConfig" &&
+      stateConfig(call.callee))
   ) {
     return region ?? first;
   }
 };
 
-const inMachineLiteral = (source: SourceCode, node: ESTree.Node) => {
+const inMachineLiteral = (configAt: ConfigArgument, node: ESTree.Node) => {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
     if (ancestor.type === "CallExpression") {
-      const config = configArgument(source, ancestor);
+      const config = configAt(ancestor);
 
       if (
         config &&
@@ -286,7 +301,11 @@ const returnedValue = (node: ESTree.Node, parent: ESTree.Node) =>
   (parent.type === "ArrowFunctionExpression" && parent.body === node);
 
 // shortcut: follow same-file const reads and direct returns/calls; expand only when another routing form needs it.
-const routePosition = (source: SourceCode, object: ESTree.ObjectExpression) => {
+const routePosition = (
+  source: SourceCode,
+  configAt: ConfigArgument,
+  object: ESTree.ObjectExpression
+) => {
   const seen = new Set<string>();
 
   const usedAs = (node: ESTree.Node, slot: Slot): boolean => {
@@ -315,7 +334,7 @@ const routePosition = (source: SourceCode, object: ESTree.ObjectExpression) => {
 
     if (parent.type === "CallExpression") {
       return (
-        (slot === "state" && configArgument(source, parent) === node) ||
+        (slot === "state" && configAt(parent) === node) ||
         (slot === "callback" &&
           parent.callee === node &&
           usedAs(parent, "route"))
@@ -355,6 +374,35 @@ const routePosition = (source: SourceCode, object: ESTree.ObjectExpression) => {
 
 export const noTargetOutsideMachineRule = defineRule({
   createOnce(context) {
+    let sites: Set<number> | undefined;
+
+    const configAt: ConfigArgument = (call) =>
+      configArgument(
+        context.sourceCode,
+        (member) => {
+          if (!sites) {
+            // The ratchet supplies sites from its existing TS7 snapshot.
+            const shared = context.settings.directorateStateConfigSites;
+            const { filename, sourceCode } = context;
+
+            const positions =
+              shared && Predicate.isObject(shared) && !Array.isArray(shared)
+                ? matchingStateConfigSites(
+                    existsSync(filename)
+                      ? shared[realpathSync(filename)]
+                      : undefined,
+                    sourceCode.text
+                  )
+                : standaloneStateConfigSites(filename, sourceCode.text);
+
+            sites = new Set(positions);
+          }
+
+          return sites.has(member.property.range[0]);
+        },
+        call
+      );
+
     return {
       Property(node) {
         const { parent } = node;
@@ -366,7 +414,7 @@ export const noTargetOutsideMachineRule = defineRule({
           node.kind !== "init" ||
           (node.computed && node.key.type !== "Literal") ||
           nameOf(node.key) !== "target" ||
-          inMachineLiteral(source, node)
+          inMachineLiteral(configAt, node)
         ) {
           return;
         }
@@ -382,10 +430,13 @@ export const noTargetOutsideMachineRule = defineRule({
           (!domainTarget(node.value) &&
             (hasTransitionFields ||
               explicitRoute(source, node.value) ||
-              routePosition(source, parent)))
+              routePosition(source, configAt, parent)))
         ) {
           context.report({ messageId: "target", node: node.key });
         }
+      },
+      before() {
+        sites = undefined;
       },
     };
   },

@@ -5485,7 +5485,6 @@
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
           "test/chaos.test.ts",
-          "test/ci/atlas-citations.ts",
           "test/claims.test.ts",
           "test/dispatch-fixes.test.ts",
           "test/dispatch-hook-deadline.test.ts",
@@ -5597,6 +5596,17 @@
           "test/controls/run.ts"
         ],
         "usedBy": ["test/controls/harness.test.ts"]
+      },
+      {
+        "sources": ["test/ci/atlas-citations.ts"],
+        "usedBy": [
+          "test/arbitraries.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/statecharts-citations.test.ts"
+        ]
       },
       {
         "sources": ["test/ci/dispatch.ts"],

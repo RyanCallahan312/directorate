@@ -68,8 +68,10 @@ const assertVariantCoverage = (project: Project) => {
 };
 
 test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
+  const snapshotProbes = snapshotFixtures();
+
   const result = withFixtures(
-    { ...sealFixtures(), ...snapshotFixtures(), [binding]: markerSeed() },
+    { ...sealFixtures(), ...snapshotProbes, [binding]: markerSeed() },
     (project) => {
       const files = semanticFiles(project, sourceRoot);
 
@@ -81,10 +83,8 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     }
   );
 
-  const fixtureReads = result.snapshots.filter(
-    ({ file }) =>
-      file.endsWith("/snapshot-probe.ts") ||
-      file.endsWith("/machine/selectors.ts")
+  const fixtureReads = result.snapshots.filter(({ file }) =>
+    Object.hasOwn(snapshotProbes, file)
   );
 
   assert.deepEqual(
@@ -106,6 +106,13 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     fixtureReads.find(({ file }) => file.includes("/observer/"))
       ?.snapshotOwners,
     ["workflow/review/machine/"]
+  );
+  assert.deepEqual(
+    fixtureReads.find(
+      ({ file, line }) =>
+        file === "workflow/ship/snapshot-probe.ts" && line === 8
+    )?.snapshotOwners,
+    ["workflow/ship/machine/"]
   );
 
   const foreign = result.sealWrites.filter(

@@ -13,6 +13,11 @@ import { fileURLToPath } from "node:url";
 import { API } from "typescript/unstable/sync";
 
 import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
+import {
+  matchingStateConfigSites,
+  standaloneStateConfigSites,
+  stateConfigSites,
+} from "../oxlint/directorate/rules/state-config-symbol.ts";
 import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { observeLintGates } from "./lint-gates.ts";
 
@@ -165,8 +170,35 @@ test("observes actual lint findings and clean files without changing the budget"
     ].join("\n")
   );
 
+  const regionFixtures = {
+    "typed-fake.ts": `import type { ShipSetup as RealSetup } from "./typed-kit.js";
+const local = <const T>(_path: string, config: T) => config;
+const localSetup = { createStateConfig: local };
+export type ShipSetup = typeof localSetup;
+export const sameAlias = (setup: ShipSetup) => setup.createStateConfig("live.progress", { always: { target: "#ship.loading" } });
+interface Lookalike { createStateConfig: RealSetup["createStateConfig"] }
+export const sameSignature = (setup: Lookalike) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: { target: "loading", reenter: true } }, loading: {} } });
+`,
+    "typed-kit.ts": `import { setupEffect } from "@xstate/effect";
+const setup = setupEffect({ states: { live: { states: { progress: { states: { restore: {}, loading: {} } } } } } });
+export type ShipSetup = typeof setup;
+`,
+    "typed-pilot.ts": `import type { ShipSetup } from "./typed-kit.js";
+export const prefix = "🐴"; export const progressRegion = (setup: ShipSetup) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: { target: "loading", reenter: true } }, loading: {} } });
+const outside = () => ({ target: "loading" } as const);
+export const outsideRegion = (setup: ShipSetup) => setup.createStateConfig("live.progress", { initial: "restore", states: { restore: { always: outside }, loading: {} } });
+`,
+  };
+
+  for (const [file, text] of Object.entries(regionFixtures)) {
+    writeFileSync(path.join(src, file), text);
+  }
+
   const syntax = observeLintGates(project);
   const compiler = new API({ cwd: project });
+  const region = path.join(src, "typed-pilot.ts");
+  const realRegion = regionFixtures["typed-pilot.ts"];
+  const unsavedRegion = realRegion.replace("typed-kit.js", "typed-fak.js");
 
   try {
     using snapshot = compiler.updateSnapshot({ openProjects: [config] });
@@ -175,6 +207,39 @@ test("observes actual lint findings and clean files without changing the budget"
 
     assert.ok(tsProject);
     const { program } = tsProject;
+
+    for (const file of Object.keys(regionFixtures)) {
+      const absolute = path.join(src, file);
+
+      assert.deepEqual(program.getSyntacticDiagnostics(absolute), [], file);
+      assert.deepEqual(program.getSemanticDiagnostics(absolute), [], file);
+    }
+
+    const [proven] = Object.values(stateConfigSites(tsProject, [region]));
+
+    assert.ok(proven);
+    assert.equal(matchingStateConfigSites(proven, realRegion)?.length, 2);
+    assert.equal(matchingStateConfigSites(proven, unsavedRegion), undefined);
+    assert.equal(
+      matchingStateConfigSites({ ...proven, sites: [0, -1] }, realRegion),
+      undefined
+    );
+
+    assert.deepEqual(observeLintGates(project, tsProject), syntax);
+    assert.deepEqual(
+      syntax
+        .filter(({ file }) =>
+          ["src/typed-fake.ts", "src/typed-pilot.ts"].includes(file)
+        )
+        .flatMap(({ file, findings }) =>
+          findings.map(({ gate, line }) => [file, gate, line])
+        ),
+      [
+        ["src/typed-fake.ts", "G2", 5],
+        ["src/typed-fake.ts", "G2", 7],
+        ["src/typed-pilot.ts", "G2", 3],
+      ]
+    );
 
     assert.ok(program.getSourceFile(routes));
     assert.deepEqual(program.getSyntacticDiagnostics(routes), []);
@@ -203,6 +268,17 @@ test("observes actual lint findings and clean files without changing the budget"
   } finally {
     compiler.close();
   }
+
+  assert.equal(unsavedRegion.length, realRegion.length);
+  assert.notEqual(unsavedRegion, realRegion);
+  assert.equal(standaloneStateConfigSites(src, realRegion), undefined);
+  assert.equal(standaloneStateConfigSites(region, realRegion)?.length, 2);
+  assert.equal(standaloneStateConfigSites(region, unsavedRegion), undefined);
+  writeFileSync(
+    path.join(src, "typed-kit.ts"),
+    "const setup = { createStateConfig: <const T>(_path: string, config: T) => config }; export type ShipSetup = typeof setup;"
+  );
+  assert.equal(standaloneStateConfigSites(region, realRegion), undefined);
 
   writeFileSync(
     path.join(src, "suppressed.ts"),
