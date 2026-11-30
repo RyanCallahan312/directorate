@@ -5,6 +5,7 @@ export {
   changedBetween,
   changesSinceSeal,
   repinned,
+  retryCaptureOnDrift,
   settled,
 } from "./capture.ts";
 
@@ -34,12 +35,18 @@ export {
 
 export {
   done,
+  LaunchOrigins,
   LaunchSchema,
   ObservedSchema,
   openReview,
+  ReviewDoor,
+  ReviewObservation,
+  SessionMarkers,
+  SessionRouting,
   Sessions,
   sessionsBase,
   takesPart,
+  withBudgetFooter,
 } from "./sessions.ts";
 
 export type { DoorReview, DoorStepError } from "./sessions.ts";
