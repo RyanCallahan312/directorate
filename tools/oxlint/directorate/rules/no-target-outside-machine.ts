@@ -1,10 +1,13 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
-import { standaloneStateConfigSites } from "./state-config-symbol.ts";
+import {
+  matchingStateConfigSites,
+  standaloneStateConfigSites,
+} from "./state-config-symbol.ts";
 import {
   bindingOf,
   carriesValue,
@@ -380,17 +383,19 @@ export const noTargetOutsideMachineRule = defineRule({
           if (!sites) {
             // The ratchet supplies sites from its existing TS7 snapshot.
             const shared = context.settings.directorateStateConfigSites;
+            const { filename, sourceCode } = context;
 
             const positions =
               shared && Predicate.isObject(shared) && !Array.isArray(shared)
-                ? shared[realpathSync(context.filename)]
-                : standaloneStateConfigSites(context.filename);
+                ? matchingStateConfigSites(
+                    existsSync(filename)
+                      ? shared[realpathSync(filename)]
+                      : undefined,
+                    sourceCode.text
+                  )
+                : standaloneStateConfigSites(filename, sourceCode.text);
 
-            sites = new Set(
-              Array.isArray(positions)
-                ? positions.filter(Predicate.isNumber)
-                : []
-            );
+            sites = new Set(positions);
           }
 
           return sites.has(member.property.range[0]);

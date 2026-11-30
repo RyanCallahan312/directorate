@@ -13,6 +13,11 @@ import { fileURLToPath } from "node:url";
 import { API } from "typescript/unstable/sync";
 
 import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
+import {
+  matchingStateConfigSites,
+  standaloneStateConfigSites,
+  stateConfigSites,
+} from "../oxlint/directorate/rules/state-config-symbol.ts";
 import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { observeLintGates } from "./lint-gates.ts";
 
@@ -191,6 +196,9 @@ export const outsideRegion = (setup: ShipSetup) => setup.createStateConfig("live
 
   const syntax = observeLintGates(project);
   const compiler = new API({ cwd: project });
+  const region = path.join(src, "typed-pilot.ts");
+  const realRegion = regionFixtures["typed-pilot.ts"];
+  const unsavedRegion = realRegion.replace("typed-kit.js", "typed-fak.js");
 
   try {
     using snapshot = compiler.updateSnapshot({ openProjects: [config] });
@@ -206,6 +214,16 @@ export const outsideRegion = (setup: ShipSetup) => setup.createStateConfig("live
       assert.deepEqual(program.getSyntacticDiagnostics(absolute), [], file);
       assert.deepEqual(program.getSemanticDiagnostics(absolute), [], file);
     }
+
+    const [proven] = Object.values(stateConfigSites(tsProject, [region]));
+
+    assert.ok(proven);
+    assert.equal(matchingStateConfigSites(proven, realRegion)?.length, 2);
+    assert.equal(matchingStateConfigSites(proven, unsavedRegion), undefined);
+    assert.equal(
+      matchingStateConfigSites({ ...proven, sites: [0, -1] }, realRegion),
+      undefined
+    );
 
     assert.deepEqual(observeLintGates(project, tsProject), syntax);
     assert.deepEqual(
@@ -250,6 +268,17 @@ export const outsideRegion = (setup: ShipSetup) => setup.createStateConfig("live
   } finally {
     compiler.close();
   }
+
+  assert.equal(unsavedRegion.length, realRegion.length);
+  assert.notEqual(unsavedRegion, realRegion);
+  assert.equal(standaloneStateConfigSites(src, realRegion), undefined);
+  assert.equal(standaloneStateConfigSites(region, realRegion)?.length, 2);
+  assert.equal(standaloneStateConfigSites(region, unsavedRegion), undefined);
+  writeFileSync(
+    path.join(src, "typed-kit.ts"),
+    "const setup = { createStateConfig: <const T>(_path: string, config: T) => config }; export type ShipSetup = typeof setup;"
+  );
+  assert.equal(standaloneStateConfigSites(region, realRegion), undefined);
 
   writeFileSync(
     path.join(src, "suppressed.ts"),
