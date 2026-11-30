@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-52fbaf8aac1976f4",
+    "destination": "regression",
+    "reason": "A nonlast release does not vacate. The last synchronously fences and forgets the holding, then waits for the blocked vacate and leaves no file. Removing either fence operation fails. The separate lost-holding test checks close without vacating a replacement.",
+    "proof": {
+      "digest": "bae62d0e94d277996747e9b9b216458954b0542644ed83ca2020124182f4f5bd",
+      "name": "last release fences the native holding before vacate and waits for the file to be removed"
+    }
+  },
+  {
+    "id": "A1-68fd07ab19fc5bd2",
+    "destination": "regression",
+    "reason": "Real scoped acquisitions share the holding and vacate only on the last close. Independent live-holder refusal and covered-root tests verify immediate refusal with the actual incumbent, and removal of an earlier acquired root when a later root refuses; omitting that cleanup is caught.",
+    "proof": {
+      "digest": "bae62d0e94d277996747e9b9b216458954b0542644ed83ca2020124182f4f5bd",
+      "name": "last release fences the native holding before vacate and waits for the file to be removed"
+    }
+  },
+  {
     "id": "A1-7fbc6f69ab97a63f",
     "destination": "regression",
     "reason": "The native ready thunk stays pending while the link is blocked, returns true after placement and false after the holding terminates. Reporting ready unconditionally fails.",

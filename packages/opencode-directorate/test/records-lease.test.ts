@@ -1277,6 +1277,93 @@ test("pending placement shares one native holding and readiness waits for the ac
   }
 });
 
+test("last release fences the native holding before vacate and waits for the file to be removed", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await runPromise(
+      Effect.gen(function* lastRelease() {
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+        let moves = 0;
+
+        const files = FileSystem.FileSystem.of({
+          ...real,
+          rename: (from, to) =>
+            from === file
+              ? Effect.sync(() => {
+                  moves += 1;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(entered, true)),
+                  Effect.andThen(Deferred.await(proceed)),
+                  Effect.andThen(real.rename(from, to))
+                )
+              : real.rename(from, to),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, files),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(pid),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const first = yield* acquireScopedIn(lease);
+        const last = yield* acquireScopedIn(lease);
+        assert.ok(isGranted(first.outcome) && isGranted(last.outcome));
+        const holding = holdingAt(state, pid);
+        const retain = Option.getOrThrow(registered(state, pid));
+
+        yield* first.release;
+        assert.ok(holding);
+        assert.equal(holdingAt(state, pid), holding);
+        assert.equal(moves, 0);
+        assert.ok(existsSync(file));
+
+        const done = yield* last.release.pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+
+        const afterFence = holdingAt(state, pid);
+        const accepted = retain();
+
+        yield* Deferred.await(entered);
+        const pending = done.pollUnsafe();
+        const stillThere = existsSync(file);
+        yield* Deferred.succeed(proceed, true);
+        yield* Fiber.join(done);
+        assert.equal(
+          afterFence,
+          undefined,
+          "the last release forgets synchronously"
+        );
+        assert.equal(accepted, false, "last release fences further retain");
+        assert.equal(
+          pending,
+          undefined,
+          "release waits for the blocked vacate"
+        );
+        assert.equal(stillThere, true);
+        assert.equal(moves, 1);
+        assert.equal(existsSync(file), false);
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("lease acquisition installs the native registry lazily and reuses its existing object", async () => {
   const { cleanup, dir, state } = fresh();
   const slot = Symbol.for("@rc312/opencode-directorate/lease@1");

@@ -125,10 +125,6 @@ const make = Effect.gen(function* make() {
   const files = yield* openLeaseFile;
   const take = rootAcquisition(pid, files);
 
-  /**
-   * Takes the lease for the scope without waiting: Granted, or HeldElsewhere naming the live holder. Activations in one
-   * process share it; the last scope to close releases it. A refusal keeps no root.
-   */
   const acquire = Effect.gen(function* acquire() {
     const scope = yield* Scope.fork(yield* Effect.scope);
     const tokens: string[] = [];

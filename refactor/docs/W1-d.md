@@ -234,3 +234,7 @@ The test deliberately corrupts freshly constructed in-memory seal and ledger val
 ## Pending placement and readiness
 
 The fixture blocks the actual hard link and starts a second acquisition on the same root before unblocking it. The pending entry is visible to both, but its native `ready()` has not returned; after the link, both acquisitions share one token and one link. Releasing just the first leaves the file visible; the last vacates it, and `ready()` on the terminated holding is false. The test passes on `sem-base`; withholding the pending entry and reporting ready unconditionally are caught separately. See `w1d-closure-pending-admission.log`.
+
+## Last release and refusal cleanup
+
+The last-release witness holds the real rename. A nonlast close does not start vacate. The last close synchronously forgets the entry and refuses a retain, then waits while the file still exists, and finally removes it exactly once. Omitting either synchronous step fails independently on `sem-base`. The existing covered-root refusal test also passes on `sem-base` and catches omitting the scope close when a later root refuses. See `w1d-closure-release-order-admission.log` and `w1d-closure-root-refusal-admission.log`.

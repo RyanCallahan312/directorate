@@ -39,7 +39,6 @@ const holdingUsers = (
   return {
     onLost,
     ready: () => run(ready),
-    /** Drops one user; the last one lets the holding go (at once), vacates the lease unless it was lost, and closes. */
     release: () => {
       count -= 1;
 
