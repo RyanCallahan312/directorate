@@ -412,7 +412,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           Stream.fromEffectRepeat(
             Effect.gen(function* nextEvent() {
               pull.resolve(true);
-              acknowledge?.();
+              const previous = acknowledge;
+              acknowledge = undefined;
+              previous?.();
               const next = yield* Queue.take(queue);
               yield* hold("event");
               acknowledge = next.ack;
