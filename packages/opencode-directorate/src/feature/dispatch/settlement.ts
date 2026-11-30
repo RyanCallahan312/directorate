@@ -60,31 +60,17 @@ export const claimed = (
   agent: string,
   title: string | undefined
 ) => {
-  let firstMatch: readonly [index: number, run: Dispatch] | undefined;
-
-  for (const [index, run] of seal.children.entries()) {
-    if (run.session === session) {
-      return;
-    }
-
-    if (!firstMatch) {
-      const linked = stepRun(run, {
-        agent,
-        linked: false,
-        session,
-        title,
-        type: "claim",
-      });
-
-      if (linked && linked !== run) {
-        firstMatch = [index, linked];
-      }
-    }
+  if (seal.children.some((run) => run.session === session)) {
+    return;
   }
 
-  return firstMatch
-    ? seal.withDispatches(seal.children.with(...firstMatch))
-    : undefined;
+  for (const [index, run] of seal.children.entries()) {
+    const linked = stepRun(run, { agent, session, title, type: "claim" });
+
+    if (linked && linked !== run) {
+      return seal.withDispatches(seal.children.with(index, linked));
+    }
+  }
 };
 
 export const enqueued = (

@@ -19,7 +19,6 @@ import { dispatchableNamed } from "../agents/agent.ts";
 import { tapWrite } from "./post.ts";
 import { EndEvidenceCases } from "./protocol.ts";
 import { sessionEvidence } from "./session-evidence.ts";
-import type { SessionEvidenceSchema } from "./session-evidence.ts";
 import { claimed, enqueued, finishedFrom, inboxSettled } from "./settlement.ts";
 
 export const SessionEventTypeSchema = Schema.Literals([
@@ -152,7 +151,7 @@ const forgetDeletedSession = (sessionID: SessionId) =>
 export const applySessionEvent = (event: SessionEvent) => {
   const { sessionID } = event.data;
 
-  const apply = Match.type<typeof SessionEvidenceSchema.Type>().pipe(
+  const apply = Match.type<ReturnType<typeof sessionEvidence>>().pipe(
     Match.discriminatorsExhaustive("_tag")({
       Cancelled: ({ at, inbox }) =>
         childEvent(event, sessionID, (seal) =>

@@ -83,9 +83,9 @@
   {
     "id": "A1-208b4fa7ea805adb",
     "destination": "discard",
-    "reason": "SightingSchema already declares busy, idle, last message ID, and ended. The historical reason not to rely on time alone is covered by P3a.",
+    "reason": "The sighting names busy, idle, the opaque last-message comparison key, and ended; P3a guards that the key cannot be omitted from the equality comparison.",
     "proof": {
-      "digest": "62fa516971b745ce46dfc94fbc9b40dd1ebce6dda5188c83d41ddc6418868e3f",
+      "digest": "821f0b712839b97491d6e6902ad5ef85d2b52adc199b51a03d966cbda3a5efc2",
       "name": "SightingSchema"
     }
   },
@@ -227,10 +227,10 @@
   {
     "id": "A1-0d68d89b93cb8232",
     "destination": "branch",
-    "reason": "Creation matches the full launch title and agent, and a previously held session inhibits a second claim.",
+    "reason": "The claim prechecks ownership across the whole seal before attempting the first exact launch transition. The machine guard separately tests agent and full title.",
     "proof": {
-      "digest": "82e3f301cd531d4aa291bf8b6d170279d0247637c2ddd5810f9ed5abbf0059d6",
-      "name": "matchesClaim"
+      "digest": "7575018c3149aea91c524a360759671bbe6f1728a9880ea7f545d8463cff88ca",
+      "name": "claimed"
     }
   },
   {
@@ -319,7 +319,7 @@
     "destination": "branch",
     "reason": "Claiming requires the exact generated title with call suffix, not just human-readable description.",
     "proof": {
-      "digest": "82e3f301cd531d4aa291bf8b6d170279d0247637c2ddd5810f9ed5abbf0059d6",
+      "digest": "69e1b74e629f1a81c55d05b8defbb0761495897a8614eec443c5bbae88693de5",
       "name": "matchesClaim"
     }
   },
@@ -364,7 +364,7 @@
     "destination": "branch",
     "reason": "A new child links only to the first exact candidate if this seal does not already hold that session.",
     "proof": {
-      "digest": "dcd93ee5b9bf549be7eb078e2a44df9c6a75834415d9692f7243281f08176334",
+      "digest": "7575018c3149aea91c524a360759671bbe6f1728a9880ea7f545d8463cff88ca",
       "name": "claimed"
     }
   },
@@ -373,7 +373,7 @@
     "destination": "property",
     "reason": "The second exact launch stays unlinked and an owner later in seal order blocks even the first match. The baseline mutants independently remove each veto.",
     "proof": {
-      "digest": "6454468bab1e79c7102a2c36a84972ed1822180a1994f305c531b9dd176bb7cd",
+      "digest": "f2a4b00db2e6218f358c6ca1650c9150a3f47dcd9c2f461a5987a6d01e6366f4",
       "name": "a child claims the first exact duplicate only when no run already owns its session"
     }
   },
@@ -1081,11 +1081,11 @@
   },
   {
     "id": "A1-2d2950b2efba7706",
-    "destination": "regression",
-    "reason": "Read history before record so a later turn's appended message remains available to disprove a same-millisecond snapshot.",
+    "destination": "branch",
+    "reason": "observeEnding reads history before routing.info and checks live activity afterward. P3a guards message identity, not the order of these reads.",
     "proof": {
-      "digest": "f1fb1c398e8ee2c6a67c4266e02d2e418ae661c9bd97700ab7c51d49cbd5e698",
-      "name": "P3a"
+      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
+      "name": "observeEnding"
     }
   },
   {
@@ -1118,9 +1118,9 @@
   {
     "id": "A1-01e1a5f13d395d9d",
     "destination": "branch",
-    "reason": "End evidence settles eligible child runs; user stop also halts only the owner.",
+    "reason": "Idle, execution end, and user stop have distinct evidence tags; the projection preserves the supplied fields and host date conversion without decoding the event again.",
     "proof": {
-      "digest": "31e0ce05578367c40b636a89ff030703c84274ff5c2fcaef073eb27c36843ca8",
+      "digest": "14bc06421c2b846836651ae70691b2e6d8cbe9da4423059c4ccde1f5e2e58b21",
       "name": "SessionEvidenceSchema"
     }
   },
@@ -1138,7 +1138,7 @@
     "destination": "discard",
     "reason": "Redundant with applySessionEvent: Each forwarded host event is classified once into one Review share operation or an explicit no-op.",
     "proof": {
-      "digest": "bc59560b7487055ae69678d0eef19c0f4e2ff500a8382d1798b8ccb7328c9b3f",
+      "digest": "f669448926e0f01d3ad7207d76406eaa5bd19927b3cf57478fc6fc71784cee18",
       "name": "applySessionEvent"
     }
   },
@@ -1210,7 +1210,7 @@
     "destination": "protocol",
     "reason": "This is the host hook to Review door and Pump ownership agreement: registration is not completion after the callback, timeout leaves accepted FIFO work in place, and failure is logged and marks recovery. A1 guards the caller bound; the posted completion is afterHandled.",
     "proof": {
-      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
       "name": "Posted writes and failure reporting"
     }
   },
@@ -1246,7 +1246,7 @@
     "destination": "protocol",
     "reason": "The tap deadline releases only the waiter, leaves the queued writer under activation ownership, and arbitrates late errors and missed-event replay.",
     "proof": {
-      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
       "name": "Posted writes and failure reporting"
     }
   },
@@ -1255,7 +1255,7 @@
     "destination": "protocol",
     "reason": "The Review key's debt and replay of the original Location event are distinct; the next writer should reconcile even if there is never a tap there again.",
     "proof": {
-      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
       "name": "Posted writes and failure reporting"
     }
   },
@@ -1372,7 +1372,7 @@
     "destination": "protocol",
     "reason": "Applying a share is committed work or activation-owned recoverable work, with failed delivery marking exact keys; Station preserves the event order.",
     "proof": {
-      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
       "name": "Posted writes and failure reporting"
     }
   },

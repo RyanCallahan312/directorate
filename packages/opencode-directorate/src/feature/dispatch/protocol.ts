@@ -15,7 +15,7 @@ const SightingSchema = Schema.Struct({
   busy: Schema.optional(Schema.DateTimeUtc),
   ended: Schema.Boolean,
   idle: Schema.optional(Schema.DateTimeUtc),
-  last: Schema.optional(MessageIdSchema),
+  last: Schema.optional(Schema.String),
 });
 
 const RereadSchema = Schema.Struct({
@@ -62,7 +62,6 @@ export const SettlementEventSchemas = {
   })),
   claim: Schema.Struct({
     agent: Schema.String,
-    linked: Schema.Boolean,
     session: SessionIdSchema,
     title: Schema.optional(Schema.String),
   }),

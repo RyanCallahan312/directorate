@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import * as SessionEvent from "@opencode/schema/session-event";
+import { Schema } from "effect";
+
+import { harness, repo } from "./harness.ts";
+import { verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+test("the Station tap leaves ignored creation and unrouted inbox payloads to their original validation boundaries", async () => {
+  const h = await harness(repo());
+  const sessionID = h.S("unbound");
+  const parentID = h.S("parent");
+
+  const outside = { agent: "build", parentID, sessionID, title: 123 };
+  const inbox = { inboxID: "inb_outside", sessionID };
+
+  assert.throws(() =>
+    Schema.decodeUnknownSync(SessionEvent.Created.data.fields.title)(
+      outside.title
+    )
+  );
+  assert.throws(() =>
+    Schema.decodeSync(SessionEvent.Created.data.fields.parentID)(
+      "not-a-session"
+    )
+  );
+  assert.throws(() =>
+    Schema.decodeSync(SessionEvent.InboxDelivered.data)(inbox)
+  );
+
+  await h.bus.emit({ data: outside, type: "session.created" });
+  await h.bus.emit({
+    data: { ...outside, parentID: "not-a-session", title: "ignored" },
+    type: "session.created",
+  });
+  await h.bus.emit({ data: inbox, type: "session.inbox.delivered" });
+  await h.bus.emit({ data: inbox, type: "session.inbox.cancelled" });
+  await h.bus.emit({
+    data: {
+      ...inbox,
+      item: {
+        payload: { text: "continue\n\n[Directorate follow-up: call]" },
+        type: "user",
+      },
+    },
+    type: "session.inbox.enqueued",
+  });
+});

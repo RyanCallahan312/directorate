@@ -4,7 +4,7 @@ The review door registers a write on the activation's Pump. It owns it until com
 
 `awaitPostedWrite` gets only the remaining time on the hook's one 10 s deadline. A non-interruption hook failure logs the existing diagnostic and notifies the Review to reconcile; an interruption-only hook failure does not owe a Station replay. The tap wait uses its own relative ten seconds and keeps a call-local race result. If the failure callback wins, the tap returns `TapWriteFailed` and the Station marks the affected review. If the deadline wins, the callback logs the later failure and marks the Review itself. If the timer fires after the callback already won, the tap waits for the receipt and still owns reporting that failure.
 
-A tap write that might not have reached its writer owes two things: the Review key must reconcile from records, and, when it has the original tap's Location and timestamp, that Location owes replay of the original host event. The queue/claim refusal causes and interruption-only exit are evidence for this rule. Neither debt depends on which caller reports a non-interruption failure, and neither is evidence that state changed.
+A tap write that might not have reached its writer owes two things: the Review key must reconcile from records, and, when `TappedAt` identifies the original tap's Location, that Location owes replay of the original host event. `oweEvent` samples the clock when it records the debt. The queue/claim refusal causes and interruption-only exit are evidence for this rule. Neither debt depends on which caller reports a non-interruption failure, and neither is evidence that state changed.
 
 ## Dispatch host-event decisions
 

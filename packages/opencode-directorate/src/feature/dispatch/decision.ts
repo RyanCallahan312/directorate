@@ -96,10 +96,7 @@ export const matchesClaim = (
   run: Dispatch,
   event: typeof SettlementEventSchemas.claim.Type
 ) =>
-  !event.linked &&
-  !run.session &&
-  run.agent === event.agent &&
-  launchTitle(run) === event.title;
+  !run.session && run.agent === event.agent && launchTitle(run) === event.title;
 
 export const matchesEnqueue = (
   run: Dispatch,

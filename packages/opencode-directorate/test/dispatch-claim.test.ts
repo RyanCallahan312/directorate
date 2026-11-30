@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
 import { Dispatch, launchTitle } from "../src/feature/dispatch/lifecycle.ts";
 import { claimed } from "../src/feature/dispatch/settlement.ts";
@@ -42,5 +42,35 @@ test("a child claims the first exact duplicate only when no run already owns its
     claim([first, duplicate, owner]),
     undefined,
     "a later owner prevents even the first exact match"
+  );
+
+  const decode = Schema.decodeUnknownSync(Dispatch);
+  const stored = Schema.encodeSync(Dispatch)(first);
+  assert.throws(() => decode({ ...stored, endedAt: null }), /endedAt/u);
+
+  const uncheckedSession = SessionIdSchema.make("unchecked", {
+    disableChecks: true,
+  });
+
+  const uncheckedOwner = Dispatch.make(
+    { ...owner, session: uncheckedSession },
+    { disableChecks: true }
+  );
+
+  const held = bareSeal({ children: [first, uncheckedOwner] });
+  const unlinked = bareSeal({ children: [first, duplicate] });
+
+  assert.doesNotThrow(
+    () =>
+      assert.equal(
+        claimed(held, uncheckedSession, first.agent, launchTitle(first)),
+        undefined
+      ),
+    "the held session shields an unchecked earlier candidate from transition validation"
+  );
+  assert.throws(
+    () => claimed(unlinked, uncheckedSession, first.agent, launchTitle(first)),
+    /Schema validation failed/u,
+    "a new link still validates the session it would persist"
   );
 });
