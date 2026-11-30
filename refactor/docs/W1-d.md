@@ -226,3 +226,7 @@ The CLI witness records the actual executable and arguments at the spawner befor
 The old holding detects loss at a real heartbeat. The same PID then acquires a fresh holding at the same root, while the old activation still owns its release. Releasing that old activation leaves the replacement's exact registry object and lease in place. The baseline passes; deleting the registry entry by PID/root without checking the holding's identity removes the replacement and fails. See `w1d-closure-forget-admission.log`.
 
 The native slot witness saves and restores the test process descriptor. It starts without a slot, checks that layer construction does not install it, then acquires two roots and verifies the installed flags, six entry keys and stable object identity through both releases. The baseline passes, while nonenumerable installation and replacing the existing registry each fail their corresponding assertion. See `w1d-closure-registry-admission.log`. The prior mixed-revision comparison still covers the native Promise shapes and both import orders.
+
+## Write-side validation
+
+The test deliberately corrupts freshly constructed in-memory seal and ledger values. Each single-file and pair write defects before replacing either canonical document or committing a journal. The baseline passes; replacing either actual encoder with unchecked JSON serialization independently fails at the defect assertion. See `w1d-closure-encoding-admission.log`.

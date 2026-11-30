@@ -18,7 +18,6 @@ const PendingCommit = Schema.fromJsonString(PairText);
 const decodePending = Schema.decodeEffect(PendingCommit);
 const encodePending = Schema.encodeEffect(PendingCommit);
 
-// Encoding validates too: a malformed in-memory seal or ledger is a bug, never a file on disk.
 export const encodeSeal = (seal: Seal) =>
   Schema.encodeEffect(SealJson)(seal).pipe(Effect.orDie);
 

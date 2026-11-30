@@ -1,5 +1,14 @@
 [
   {
+    "id": "A1-4d3701f31ae8f6c9",
+    "destination": "regression",
+    "reason": "Both malformed values defect on single-file and pair writes; the canonical files stay unchanged and no journal is committed. Replacing either schema encoder with unchecked JSON serialization independently fails.",
+    "proof": {
+      "digest": "6b2f7119c1483b281b929a3d00e0aebdbe79a3a40c9511b5e80a5559b74a35eb",
+      "name": "invalid in-memory seals and ledgers defect before any stored document is replaced"
+    }
+  },
+  {
     "id": "A1-b6d91e00bcf6d0b6",
     "destination": "regression",
     "reason": "Constructing the services does not fill the slot. The actual acquire path installs the native registry with the expected descriptor and six holding keys; installing it nonenumerably fails. Source ownership is in the lease registry module.",

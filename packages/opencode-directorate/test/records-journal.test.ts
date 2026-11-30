@@ -8,9 +8,11 @@ import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,
+  Cause,
   DateTime,
   Effect,
   Equal,
+  Exit,
   FileSystem,
   Layer,
   Option,
@@ -18,7 +20,7 @@ import {
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { LedgerJson } from "../src/feature/ledger/entry.ts";
+import { Ledger, LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import {
@@ -155,6 +157,41 @@ test("a create that fails before committing anything removes the directory", asy
   );
 
   assert.equal(existsSync(review), false);
+});
+
+test("invalid in-memory seals and ledgers defect before any stored document is replaced", async () => {
+  const { review, run } = fresh();
+  const seal = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
+  const badLedger = Ledger.make({ entries: [], notes: [] });
+
+  await run(
+    Effect.gen(function* encoding() {
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      const sealPath = join(review, "seal.json");
+      const ledgerPath = join(review, "ledger.json");
+      const beforeSeal = readFileSync(sealPath, "utf-8");
+      const beforeLedger = readFileSync(ledgerPath, "utf-8");
+      Object.defineProperty(seal, "gen", { value: "not a number" });
+      Object.defineProperty(badLedger, "entries", { value: "not a list" });
+
+      for (const write of [
+        store.save(seal),
+        store.saveBoth(seal, emptyLedger),
+        store.saveLedger(ID, badLedger),
+        store.saveBoth(g0, badLedger),
+      ]) {
+        const exit = yield* Effect.exit(write);
+        assert.ok(
+          Exit.isFailure(exit) && Cause.hasDies(exit.cause),
+          "invalid encoding must defect"
+        );
+        assert.equal(existsSync(join(review, "commit.json")), false);
+        assert.equal(readFileSync(sealPath, "utf-8"), beforeSeal);
+        assert.equal(readFileSync(ledgerPath, "utf-8"), beforeLedger);
+      }
+    })
+  );
 });
 
 test("the journal rename commits both texts, and replay retires it only after both canonical replacements", async () => {
