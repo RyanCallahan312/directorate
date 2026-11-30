@@ -16,7 +16,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { FLUSH_DEADLINE, HOOK_DEADLINE } from "../src/platform/mailroom.ts";
+import { HOOK_DEADLINE } from "../src/platform/hook-deadline.ts";
+import { FLUSH_DEADLINE } from "../src/platform/mailroom.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import { nothingLive } from "./globals.ts";
 import { harness, present, repo, settled, storage } from "./harness.ts";

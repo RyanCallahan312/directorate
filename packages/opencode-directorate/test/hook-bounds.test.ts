@@ -26,8 +26,9 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { HOOK_DEADLINE } from "../src/platform/hook-deadline.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Claims, HOOK_DEADLINE } from "../src/platform/platform.ts";
+import { Claims } from "../src/platform/platform.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {

@@ -16,8 +16,8 @@ import {
 
 import { Actor, Agent, agentNamed } from "../feature/agents/agent.ts";
 import { recover } from "./error.ts";
+import { asHook } from "./hook-deadline.ts";
 import { Host } from "./host.ts";
-import { asHook } from "./mailroom.ts";
 
 /** A tool, hook, or locked-section body: a generator over Effects that may use the services R. */
 type Body<Args extends unknown[], A, R> = (

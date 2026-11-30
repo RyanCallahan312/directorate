@@ -72,94 +72,43 @@ import {
 } from "./claims.ts";
 import type { ClaimKey } from "./claims.ts";
 import { keyedLock } from "./keyed-lock.ts";
+import {
+  Close,
+  EntrySchema,
+  isAdmitted,
+  isBusy,
+  isFresh,
+  isGrantedAttempt,
+  isHeld,
+  isQueued,
+  isResubmit,
+  isResubmitted,
+  isStoppedFresh,
+  isStoppedOffer,
+  isTell,
+  isTold,
+  isWatch,
+  KindSchema,
+  PumpContextSchema,
+  Queued,
+  Resubmit,
+  SettledSchema,
+  StepDown,
+} from "./pump/protocol.ts";
+import type {
+  AttemptSchema,
+  Entry,
+  FreshSchema,
+  OfferSchema,
+  PumpContext,
+  Serving,
+  Settled,
+} from "./pump/protocol.ts";
 import { channelOf, RequestIdSchema } from "./reply-channel.ts";
 import type { Channel, RequestId } from "./reply-channel.ts";
 
 /** How long a tool's command may take, queueing included. */
 export const TOOL_DEADLINE = Duration.seconds(120);
-
-/** How long a hook's command may take, queueing included; and how long a whole hook may take, everything it waits on. */
-export const HOOK_DEADLINE = Duration.seconds(10);
-
-/**
- * When the hook running on this fiber must have answered, in epoch milliseconds: HOOK_DEADLINE after it began. None
- * outside a hook.
- */
-const HookDeadline = Context.Reference<Option.Option<number>>(
-  "directorate/HookDeadline",
-  { defaultValue: () => Option.none() }
-);
-
-/** A wait on a hook path that its hook's deadline cut short: the hook goes on with its safe outcome instead. */
-export class HookDeadlinePassed extends Schema.TaggedError<
-  HookDeadlinePassed,
-  { readonly brand: unique symbol }
->()("HookDeadlinePassed", { waited: Schema.String }) {
-  override get message() {
-    return `${this.waited} did not answer within the hook's ${Duration.format(HOOK_DEADLINE)}`;
-  }
-}
-
-/**
- * Runs `effect` as a hook: everything it waits on through `beforeHookDeadline` shares one deadline, HOOK_DEADLINE from
- * now, or the deadline of the hook it already runs in.
- */
-export const asHook = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* hook() {
-    if (Option.isSome(yield* HookDeadline)) {
-      return yield* effect;
-    }
-
-    const now = yield* Clock.currentTimeMillis;
-
-    return yield* effect.pipe(
-      Effect.provideService(
-        HookDeadline,
-        Option.some(now + Duration.toMillis(HOOK_DEADLINE))
-      )
-    );
-  });
-
-/**
- * A wait on a hook path, `waited` naming it: `effect`, or HookDeadlinePassed once the running hook's deadline passes
- * first (HOOK_DEADLINE from now outside a hook). A wait that starts with no time left fails at once, without running.
- */
-export const beforeHookDeadline =
-  (waited: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.gen(function* bounded() {
-      const deadline = yield* HookDeadline;
-      const now = yield* Clock.currentTimeMillis;
-
-      const left = Option.match(deadline, {
-        onNone: () => Duration.toMillis(HOOK_DEADLINE),
-        onSome: (at) => Math.max(0, at - now),
-      });
-
-      const done =
-        left > 0
-          ? yield* effect.pipe(Effect.timeoutOption(Duration.millis(left)))
-          : Option.none<A>();
-
-      return Option.isSome(done)
-        ? done.value
-        : yield* new HookDeadlinePassed({ waited });
-    });
-
-/**
- * A hook's safe side when the deadline cut a wait short: the cut is logged as a warning saying what the hook does
- * instead (`instead`), and the hook goes on with `outcome`.
- */
-export const pastHookDeadline =
-  <B>(outcome: B, instead: string) =>
-  <A, E, R>(self: Effect.Effect<A, E | HookDeadlinePassed, R>) =>
-    self.pipe(
-      Effect.catchIf(Schema.is(HookDeadlinePassed), (cut) =>
-        Effect.logWarning(`[directorate] ${cut.message}: ${instead}`).pipe(
-          Effect.as(outcome)
-        )
-      )
-    );
 
 /**
  * How long closing an activation waits for its commands in flight to drain and its actors to stop. It caps the closer's
@@ -289,127 +238,6 @@ export const inspection = () => {
 };
 
 // ---------- the Pump machine ----------
-
-/** What a queued entry asks of the actor: a command awaiting its answer, an event told, or only that it runs. */
-const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
-
-const isTell = Schema.is(KindSchema.pick(["tell"]));
-
-const isWatch = Schema.is(KindSchema.pick(["watch"]));
-
-/** A command, a told event, or an observer, queued on a Pump; a command's body waits on the Pump's desk. */
-class Queued extends Schema.TaggedClass<
-  Queued,
-  { readonly brand: unique symbol }
->()("Queued", { id: RequestIdSchema, kind: KindSchema }) {}
-
-/** A handover another activation asked for: the Pump stops after what is queued ahead of it. */
-class StepDown extends Schema.TaggedClass<
-  StepDown,
-  { readonly brand: unique symbol }
->()("StepDown", {}) {}
-
-/** An eviction, or the activation draining or standing down: the Pump stops after what is queued ahead of it. */
-class Close extends Schema.TaggedClass<
-  Close,
-  { readonly brand: unique symbol }
->()("Close", { flush: Schema.Boolean }) {}
-
-const EntrySchema = Schema.Union([Queued, StepDown, Close]).pipe(
-  Schema.toTaggedUnion("_tag")
-);
-
-type Entry = typeof EntrySchema.Type;
-
-const isQueued = EntrySchema.isAnyOf(["Queued"]);
-
-/** The command in hand: how often it was offered, and whether its caller gave up on it. */
-const ServingSchema = Schema.Struct({
-  cancelled: Schema.Boolean,
-  id: RequestIdSchema,
-  offers: Schema.Finite,
-});
-
-type Serving = typeof ServingSchema.Type;
-
-/** How a queued entry ends for its caller. */
-const SettledSchema = Schema.Literals([
-  "answered",
-  "delivered",
-  "requeue",
-  "rehydrate",
-  "notAdmitted",
-  "writerStopped",
-  "failed",
-  "cancelled",
-]);
-
-type Settled = typeof SettledSchema.Type;
-
-/**
- * The entry did not run and is submitted again: on a fresh Pump when the one it queued on stopped before it ran
- * (`requeue`), or on a freshly hydrated actor when the actor stopped before it admitted it (`rehydrate`, once).
- */
-const ResubmittedSchema = SettledSchema.pick(["requeue", "rehydrate"]);
-
-const isResubmitted = Schema.is(ResubmittedSchema);
-
-/** One attempt of `submit` ended without running its entry; `submit` retries it within that reason's budget. */
-class Resubmit extends Schema.TaggedError<
-  Resubmit,
-  { readonly brand: unique symbol }
->()("Resubmit", { key: Schema.String, reason: ResubmittedSchema }) {}
-
-const isResubmit = Schema.is(Resubmit);
-
-/** What a freshness check found: nothing to adopt or adopted, the actor stopped, or the change refused. */
-const FreshSchema = Schema.Literals(["ok", "stopped", "rejected"]);
-
-const isFresh = Schema.is(FreshSchema.pick(["ok"]));
-
-const isStoppedFresh = Schema.is(FreshSchema.pick(["stopped"]));
-
-/** What offering a command found. */
-const OfferSchema = Schema.Literals([
-  "admitted",
-  "told",
-  "busy",
-  "ignored",
-  "stopped",
-  "rejected",
-]);
-
-const isAdmitted = Schema.is(OfferSchema.pick(["admitted"]));
-
-const isTold = Schema.is(OfferSchema.pick(["told"]));
-
-const isBusy = Schema.is(OfferSchema.pick(["busy"]));
-
-const isStoppedOffer = Schema.is(OfferSchema.pick(["stopped"]));
-
-/** What one claim attempt found: the claim, another holder, or a refusal (fenced, or standing down). */
-const AttemptSchema = Schema.Literals(["granted", "held", "refused"]);
-
-const isGrantedAttempt = Schema.is(AttemptSchema.pick(["granted"]));
-
-const isHeld = Schema.is(AttemptSchema.pick(["held"]));
-
-/**
- * A Pump: its key's claim and the token it holds it with, the claim attempts so far, the FIFO of what waits (entries by
- * request id, a handover, a close), the command in hand, whether the actor it fronts has ended, and whether stopping it
- * tells it first.
- */
-const PumpContextSchema = Schema.Struct({
-  claim: ClaimKeySchema,
-  ended: Schema.Boolean,
-  flush: Schema.Boolean,
-  holder: Schema.String,
-  queue: Schema.Array(EntrySchema),
-  serving: Schema.UndefinedOr(ServingSchema),
-  tries: Schema.Finite,
-});
-
-type PumpContext = typeof PumpContextSchema.Type;
 
 /**
  * What a Pump's effects reach outside its context: the claim, the actor it fronts and that actor's Scope, the queued

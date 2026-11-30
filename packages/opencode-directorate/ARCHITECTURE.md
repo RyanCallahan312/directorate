@@ -42,7 +42,10 @@ src/
 │   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
 │   ├── claims.ts                the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, each activation's fence, bounded session and launch hints, what a stopped writer left owed, and the change bulletin
 │   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
-│   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened; a hook's one deadline (asHook, beforeHookDeadline)
+│   ├── hook-deadline.ts         a hook's one deadline (asHook, beforeHookDeadline)
+│   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened
+│   ├── pump/
+│   │   └── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
 │   ├── station.ts               Station: the activation's lease, boot scan, and backpressured event tap with bounded shares and the events owed again; the Gate tools, commands, and hooks pass
 │   ├── heard.ts                 process-wide ring of heard host event ids
 │   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap

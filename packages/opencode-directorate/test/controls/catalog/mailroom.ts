@@ -215,7 +215,7 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
+        file: "src/platform/hook-deadline.ts",
         find: "export const HOOK_DEADLINE = Duration.seconds(10);",
         replace: "export const HOOK_DEADLINE = Duration.seconds(20);",
       },

@@ -1194,7 +1194,7 @@
       "owner": "W1-a"
     },
     "W5": {
-      "edits": ["src/platform/mailroom.ts"],
+      "edits": ["src/platform/hook-deadline.ts"],
       "guards": [
         {
           "file": "test/tap-shares.test.ts",
@@ -1375,6 +1375,10 @@
           "src/statecharts/33-pump.mmd",
           "src/statecharts/34-activation.mmd"
         ]
+      },
+      {
+        "sources": ["src/platform/pump/protocol.ts"],
+        "usedBy": ["src/statecharts/33-pump.mmd"]
       },
       {
         "sources": ["src/platform/reply-channel.ts"],
@@ -1902,6 +1906,7 @@
           "src/platform/git.ts",
           "src/platform/hash.ts",
           "src/platform/heard.ts",
+          "src/platform/hook-deadline.ts",
           "src/platform/host-id.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
@@ -1910,6 +1915,7 @@
           "src/platform/owed-events.ts",
           "src/platform/platform.ts",
           "src/platform/process-identity.ts",
+          "src/platform/pump/protocol.ts",
           "src/platform/reply-channel.ts",
           "src/platform/station.ts",
           "src/platform/station/taps.ts",
@@ -2736,6 +2742,7 @@
         "sources": [
           "src/platform/error.ts",
           "src/platform/heard.ts",
+          "src/platform/hook-deadline.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
           "src/platform/owed-events.ts",
@@ -2931,6 +2938,7 @@
         "sources": [
           "src/platform/keyed-lock.ts",
           "src/platform/mailroom.ts",
+          "src/platform/pump/protocol.ts",
           "src/platform/reply-channel.ts"
         ],
         "usedBy": [
@@ -5114,6 +5122,7 @@
         "sources": [
           "src/platform/error.ts",
           "src/platform/heard.ts",
+          "src/platform/hook-deadline.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
           "src/platform/owed-events.ts",
@@ -5438,6 +5447,7 @@
       {
         "sources": [
           "src/platform/mailroom.ts",
+          "src/platform/pump/protocol.ts",
           "src/platform/reply-channel.ts"
         ],
         "usedBy": [
@@ -7525,6 +7535,7 @@
     "src/platform/git.ts": "W1-c",
     "src/platform/hash.ts": "W1-c",
     "src/platform/heard.ts": "W1-b",
+    "src/platform/hook-deadline.ts": "W1-a",
     "src/platform/host-id.ts": "W1-c",
     "src/platform/host-record.ts": "W1-c",
     "src/platform/host.ts": "W1-c",
@@ -7533,6 +7544,7 @@
     "src/platform/owed-events.ts": "W1-b",
     "src/platform/platform.ts": "orchestrator",
     "src/platform/process-identity.ts": "W1-c",
+    "src/platform/pump/protocol.ts": "W1-a",
     "src/platform/reply-channel.ts": "W1-a",
     "src/platform/station.ts": "W1-b",
     "src/platform/station/taps.ts": "W1-b",

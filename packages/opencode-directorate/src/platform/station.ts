@@ -49,11 +49,11 @@ import { ActivationIdSchema } from "./activation-id.ts";
 import type { ActivationId } from "./activation-id.ts";
 import { Claims } from "./claims.ts";
 import { firstHearing } from "./heard.ts";
+import { beforeHookDeadline } from "./hook-deadline.ts";
 import { SessionIdSchema } from "./host-id.ts";
 import { locationKey } from "./host-record.ts";
 import { Host } from "./host.ts";
 import {
-  beforeHookDeadline,
   CLOSE_DEADLINE,
   Mailroom,
   MailroomClosed,
