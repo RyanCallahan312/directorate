@@ -4,7 +4,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/settlement.ts",
+        file: "src/feature/dispatch/decision.ts",
         find: "    seen.read.last === seen.again.last &&\n",
         replace: "",
       },

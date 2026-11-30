@@ -7,6 +7,10 @@
     "events.ts": "",
     "launch.ts": "",
     "settlement.ts": "",
+    "decision.ts": "",
+    "protocol.ts": "",
+    "machine/machine.ts": "",
+    "machine/selectors.ts": "",
     "wait.ts": "",
     "wait-summary.ts": ""
   }

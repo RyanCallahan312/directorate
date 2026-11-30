@@ -10,17 +10,18 @@ The root linter, CI, and the oracle import `AgentIdSchema` from `feature/agents/
 
 ## Baseline observations
 
-`sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) passed both focused tests below with the lane tests overlaid and no source diff.
+`sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) passed the three focused tests below with the lane tests overlaid and no source diff.
 
 | Observation | Witness | One-sided baseline mutation and observed failure |
 | --- | --- | --- |
 | A withdrawal alone does not wake `directorate_wait`. | `directorate_wait observes a withdrawn launch without treating it as a finish` | Add disappearance of a watched call to the wake predicate. The returned body omits `The budget moved to drain` and says the phase is `normal`. |
 | Completion text beats conflicting failure metadata for a completed hook. | `a successful subagent hook records completion text ahead of conflicting child failure metadata` | Gate the completion branch on `!reportsFailed(reported)`. The `completion text wins` assertion receives `failed` instead of `completed`. |
+| A shutdown interruption leaves custody unchanged; a user stop of the owner halts it. | `an owner session shutdown is not a custody halt, but a user stop is` | Replace `Effect.void` in the `isShutdown` branch with `ended(event, "failed", "execution", true)`. The `shutdown preserves owner custody` assertion sees a newly set `halted: true` instead of the unchanged seal. |
 
 Reproduce with a `git archive sem-base` copy, linked frozen workspace `node_modules`, and the two lane test files overlaid, from the package:
 
 ```sh
-node --test --test-name-pattern='conflicting child failure|withdrawn launch' \
+node --test --test-name-pattern='conflicting child failure|withdrawn launch|owner session shutdown' \
   test/dispatch-fixes.test.ts test/dispatch-wait.test.ts
 ```
 

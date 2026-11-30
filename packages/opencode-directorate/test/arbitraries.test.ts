@@ -263,7 +263,7 @@ const rootCounts = new Map(
 
 test("every real machine and registered logic schema decodes 1,000 generated values", async (t) => {
   const settlement = await inspectPrivate(
-    new URL("../src/feature/dispatch/settlement.ts", import.meta.url),
+    new URL("../src/feature/dispatch/machine/machine.ts", import.meta.url),
     "settlement",
     Schema.is(Schema.instanceOf(StateMachine))
   );

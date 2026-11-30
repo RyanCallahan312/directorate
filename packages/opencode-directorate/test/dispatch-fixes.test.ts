@@ -195,9 +195,11 @@ const childCreated = (session: string, title: string) => ({
 
 type ChildCreated = ReturnType<typeof childCreated>;
 
+type EventData = ChildCreated | { reason: string; sessionID: string };
+
 interface BusEvent {
   created: number;
-  data: ChildCreated;
+  data: EventData;
   type: string;
 }
 
@@ -263,7 +265,7 @@ const fakeHost = Effect.gen(function* fakeHost() {
   };
 
   /** Resolves once the consumer has handled the event. */
-  const emit = (type: string, data: ChildCreated) =>
+  const emit = (type: string, data: EventData) =>
     Effect.gen(function* emitted() {
       const handled = yield* Deferred.make<true>();
       yield* Queue.offer(queue, { event: { created: 0, data, type }, handled });
@@ -443,6 +445,32 @@ test("a successful subagent hook records completion text ahead of conflicting ch
       const child = present((yield* store.load(seal)).children[0]);
       assert.equal(child.session, "ses_conflict");
       assert.equal(child.status, "completed", "completion text wins");
+    })
+  ));
+
+test("an owner session shutdown is not a custody halt, but a user stop is", () =>
+  withDispatch(({ emit, seal }) =>
+    Effect.gen(function* stopped() {
+      const store = yield* Records;
+      const before = yield* store.load(seal);
+
+      yield* emit("session.execution.interrupted", {
+        reason: "shutdown",
+        sessionID: LEAD,
+      });
+
+      assert.deepEqual(
+        yield* store.load(seal),
+        before,
+        "shutdown preserves owner custody"
+      );
+
+      yield* emit("session.execution.interrupted", {
+        reason: "user",
+        sessionID: LEAD,
+      });
+
+      assert.equal((yield* store.load(seal)).halted, true, "user stop halts");
     })
   ));
 
