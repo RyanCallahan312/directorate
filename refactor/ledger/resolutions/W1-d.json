@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-9f2087d84e2f6433",
+    "destination": "regression",
+    "reason": "Actual placement is refused for a live local or remote holder, preserving its PID and unchanged file; the host is present only for the remote holder. Removing the foreign host fails.",
+    "proof": {
+      "digest": "d12c0d1377846cc92edffc1d394079a4f0153d393f99f3fa7118682176c8d674",
+      "name": "refused placement preserves the holder and supplies a host-qualified standby error only for a foreign host"
+    }
+  },
+  {
+    "id": "A1-81d27635e4512e84",
+    "destination": "regression",
+    "reason": "The result supplies the typed ServerElsewhere error with the exact standby diagnostic in both cases. Dropping the remote hostname from the error fails.",
+    "proof": {
+      "digest": "d12c0d1377846cc92edffc1d394079a4f0153d393f99f3fa7118682176c8d674",
+      "name": "refused placement preserves the holder and supplies a host-qualified standby error only for a foreign host"
+    }
+  },
+  {
+    "id": "A1-564c32edb2aceb3c",
+    "destination": "regression",
+    "reason": "The public refusal retains the actual live incumbent as its evidence rather than returning a grant or vacating the file. Converting this refused placement into a grant fails.",
+    "proof": {
+      "digest": "d12c0d1377846cc92edffc1d394079a4f0153d393f99f3fa7118682176c8d674",
+      "name": "refused placement preserves the holder and supplies a host-qualified standby error only for a foreign host"
+    }
+  },
+  {
     "id": "A1-b63678d94116ef1a",
     "destination": "regression",
     "reason": "At the actual rename, the payload has the requested private mode and is inside a sibling directory with the requested prefix. Ignoring either option independently fails.",

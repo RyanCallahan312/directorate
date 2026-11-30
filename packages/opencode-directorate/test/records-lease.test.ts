@@ -42,6 +42,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { ServerElsewhere } from "../src/platform/platform.ts";
 import {
   nodeProcessIdentity,
   ProcessIdentity,
@@ -434,6 +435,54 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
         assert.equal(holderPid(state), 2002);
         yield* reclaimed.release;
       }).pipe(Effect.scoped)
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("refused placement preserves the holder and supplies a host-qualified standby error only for a foreign host", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* refusal() {
+        const contender = yield* server(state, 2002);
+        alive.add(3005);
+
+        for (const host of [undefined, "elsewhere.example"]) {
+          plant(
+            state,
+            host === undefined ? { pid: 3005 } : { host, pid: 3005 },
+            0
+          );
+          const before = readFileSync(file, "utf-8");
+          const result = yield* acquireIn(contender);
+          assert.ok(
+            isHeldElsewhere(result.outcome),
+            "placement must be refused"
+          );
+          assert.equal(result.outcome.pid, 3005);
+          assert.equal(
+            Object.hasOwn(result.outcome, "host"),
+            host !== undefined
+          );
+          assert.equal(result.outcome.host, host);
+          const standby = result.outcome.error;
+          assert.ok(Schema.is(ServerElsewhere)(standby));
+          assert.equal(standby.pid, 3005);
+          assert.equal(Object.hasOwn(standby, "host"), host !== undefined);
+          assert.equal(standby.host, host);
+          const where = host === undefined ? "" : ` on ${host}`;
+          assert.equal(
+            standby.message,
+            `The Directorate is already running in OpenCode server process 3005${where}; this server stays on standby and takes over once that process exits. Use the Directorate in that server, or stop it.`
+          );
+          yield* result.release;
+          assert.equal(readFileSync(file, "utf-8"), before);
+        }
+      })
     );
   } finally {
     cleanup();

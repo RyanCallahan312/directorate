@@ -202,3 +202,7 @@ The real copy test stores a current owner, former owners, a linked child, an unl
 ## Replacement and lookup witnesses
 
 The replacement probe pauses at the actual rename to read both complete payloads, verify the sibling directory and requested mode, then inject a refusal and retry. Both exits clean scratch, and only success installs the new bytes. It passed on `sem-base`; independent mutations for the prefix, mode, and write-before-rename order each failed. The two existing lookup tests separately caught a missing damage warning and routing absence through the warning path. See `w1d-closure-replace-admission.log` and `w1d-closure-find-admission.log`.
+
+## Placement refusal
+
+The real contender tries a fresh live local lease and then a fresh remote lease. Both produce a refusal with the incumbent PID and leave its canonical bytes unchanged on release. Only the remote result and its typed standby error carry the host, and both messages are checked exactly. On `sem-base`, dropping the host from either boundary or mapping refusal to a grant fails independently. See `w1d-closure-refusal-admission.log`.

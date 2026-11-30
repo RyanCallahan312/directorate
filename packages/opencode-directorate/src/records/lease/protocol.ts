@@ -9,8 +9,6 @@ export class LeaseGranted extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Granted", { token: Schema.String }) {}
 
-/** A live holder in another process (`host` when it is another machine sharing the root): the lease was refused. */
-/** The live holder that refused it. */
 export class HeldElsewhere extends Schema.TaggedClass<
   HeldElsewhere,
   { readonly brand: unique symbol }
@@ -18,7 +16,6 @@ export class HeldElsewhere extends Schema.TaggedClass<
   host: Schema.optionalKey(Schema.String),
   pid: Schema.Finite,
 }) {
-  /** The error tools and commands return while this server is on standby. */
   get error() {
     return this.host === undefined
       ? new ServerElsewhere({ pid: this.pid })
