@@ -53,17 +53,21 @@ class ToolDeclaration extends Schema.Class<
   name: Schema.String,
 }) {}
 
-const makeCatalog = Effect.gen(function* makeCatalog() {
-  const declared = yield* Ref.make(HashMap.empty<string, ToolDeclaration>());
+const makeActivationCatalog = Effect.gen(function* makeActivationCatalog() {
+  const declarationsByName = yield* Ref.make(
+    HashMap.empty<string, ToolDeclaration>()
+  );
 
   const declaration = (tool: string) =>
-    Ref.get(declared).pipe(
+    Ref.get(declarationsByName).pipe(
       Effect.map((m) => Option.getOrUndefined(HashMap.get(m, tool)))
     );
 
   return {
-    declare: (declarations: HashMap.HashMap<string, ToolDeclaration>) =>
-      Ref.update(declared, (m) => HashMap.union(m, declarations)),
+    declare: (replacementByName: HashMap.HashMap<string, ToolDeclaration>) =>
+      Ref.update(declarationsByName, (m) =>
+        HashMap.union(m, replacementByName)
+      ),
     harness: (tool: string) =>
       declaration(tool).pipe(
         Effect.map(
@@ -83,9 +87,9 @@ const makeCatalog = Effect.gen(function* makeCatalog() {
 
 export class ToolCatalog extends Context.Service<
   ToolCatalog,
-  Effect.Success<typeof makeCatalog>
+  Effect.Success<typeof makeActivationCatalog>
 >()("directorate/ToolCatalog") {
-  static readonly layer = Layer.effect(ToolCatalog, makeCatalog);
+  static readonly layer = Layer.effect(ToolCatalog, makeActivationCatalog);
 }
 
 export const ActivationAdmission = Context.Reference<{
@@ -169,7 +173,7 @@ const registerTools = <R>(install: ReturnType<typeof installTool<R>>) =>
   ) {
     const catalog = yield* ToolCatalog;
     let declarations = HashMap.empty<string, ToolDeclaration>();
-    const additions: ((editor: Editor) => void)[] = [];
+    const addFreshDefinitionsInOrder: ((editor: Editor) => void)[] = [];
 
     register((spec) => {
       const { harness = true, lockdown = [], name } = spec;
@@ -179,12 +183,12 @@ const registerTools = <R>(install: ReturnType<typeof installTool<R>>) =>
         name,
         ToolDeclaration.make({ harness, lockdown, name })
       );
-      additions.push(install(spec));
+      addFreshDefinitionsInOrder.push(install(spec));
     });
     yield* catalog.declare(declarations);
 
     return (editor: Editor) => {
-      for (const add of additions) {
+      for (const add of addFreshDefinitionsInOrder) {
         add(editor);
       }
     };

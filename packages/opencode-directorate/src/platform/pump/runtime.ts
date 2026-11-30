@@ -144,9 +144,12 @@ const flushWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
         return Effect.void;
       }
 
-      return sendAndAwait(actor, yielding()).pipe(
+      const sendYieldingAndAwaitActorEnd = sendAndAwait(actor, yielding()).pipe(
         Effect.ignore,
-        Effect.andThen(snapshots(actor).pipe(Stream.runDrain)),
+        Effect.andThen(snapshots(actor).pipe(Stream.runDrain))
+      );
+
+      return sendYieldingAndAwaitActorEnd.pipe(
         Effect.timeoutOption(FLUSH_DEADLINE),
         Effect.asVoid
       );
