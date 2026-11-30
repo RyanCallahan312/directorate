@@ -13,27 +13,48 @@ export interface Guard {
   readonly title: string;
 }
 
-export interface Control {
+export interface CompileGuard {
+  /** Package-relative `.ts.txt` twins under `test/controls/fixtures/`. */
+  readonly positive: string;
+  readonly negative: string;
+  /** The only allowed diagnostic, at this one-based line in the negative twin. */
+  readonly code: number;
+  readonly line: number;
+}
+
+interface Rule {
   /** Short id, as `--only` takes it: P1, D3, L2, A5, … */
   readonly id: string;
   /** The safety rule the mutation breaks. */
   readonly rule: string;
   /** One line: what the mutation does to the code. */
   readonly mutation: string;
-  readonly edits: readonly Edit[];
-  /** Every one of these must fail under the mutation (and pass without it). */
-  readonly guards: readonly Guard[];
   /** How long the guarded run may take, mutation applied (default 90 s). */
   readonly timeoutMs?: number;
   /** Extra environment for the guarded run, such as a property suite's seed. */
   readonly env?: Readonly<Record<string, string>>;
   /**
-   * Set when no existing test catches the mutation: why not. The control still runs and is reported, but does not fail
-   * the run unless CI is strict, the harness fails, or the mutation no longer applies.
+   * Set when the pinned guards do not catch the mutation: why not. The control still runs and is reported, but an
+   * uncaught mutation does not fail the run unless CI is strict. Invalid pins and harness failures always fail.
    */
   readonly knownGap?: string;
   /** Why a caught control is kept, when the defect it re-introduces is not reachable by an ordinary path. */
   readonly note?: string;
 }
+
+export type Control = Rule &
+  (
+    | {
+        readonly edits: readonly Edit[];
+        /** Every one must fail under the mutation and pass without it. */
+        readonly guards: readonly Guard[];
+        readonly compile?: never;
+      }
+    | {
+        readonly edits: readonly [];
+        readonly guards: readonly [];
+        readonly compile: CompileGuard;
+      }
+  );
 
 export const control = (c: Control) => c;

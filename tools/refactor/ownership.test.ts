@@ -343,8 +343,6 @@ test("computed reloads follow the imported module, including when a control depe
   const guard = "test/review-bulletin.test.ts";
   const producer = "src/platform/station/claims.ts";
   const target = "src/platform/host-id.ts";
-  const d1 = controls.find(({ id }) => id === "D1");
-  assert.ok(d1);
 
   const files = new Map([
     [
@@ -360,9 +358,9 @@ test("computed reloads follow the imported module, including when a control depe
     (file) => files.get(file) ?? "",
     [
       {
-        ...d1,
         edits: [{ file: target, find: "old", replace: "new" }],
         guards: [{ file: guard, title: "bulletin reload" }],
+        id: "D1",
       },
     ]
   );

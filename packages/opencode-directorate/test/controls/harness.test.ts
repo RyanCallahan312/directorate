@@ -43,8 +43,10 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
   writeFileSync(path.join(pkg, "package.json"), '{"type":"module"}\n');
   writeFileSync(path.join(pkg, "mode.ts"), 'export const mode = "clean";\n');
   writeFileSync(path.join(folder, "RESULTS.md"), "unchanged\n");
+  const catalogFile = path.join(folder, "catalog.ts");
+
   writeFileSync(
-    path.join(folder, "catalog.ts"),
+    catalogFile,
     `
     const control = (id, mode, guards, flags) => ({
       id, rule: id, mutation: mode, guards, ...flags,
@@ -214,6 +216,82 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
   assert.match(survey.stdout, /A1 test\/b\.test\.ts: 1\/1 fail/u);
   assert.equal(run("--ci", "--only", "A1").status, 2);
 
+  await t.test(
+    "duplicate IDs are rejected even outside the selection",
+    (caseTest) => {
+      const catalog = readFileSync(catalogFile, "utf-8");
+      caseTest.after(() => writeFileSync(catalogFile, catalog));
+
+      writeFileSync(catalogFile, `${catalog}\ncontrols.push(controls[1]);\n`);
+
+      for (const args of [
+        ["--applies", "--only", "A1"],
+        ["--ci"],
+        ["--only", "A1"],
+        ["--only", "A1", "--survey", "test/a.test.ts"],
+      ]) {
+        const duplicate = run(...args);
+        assert.equal(duplicate.status, 2, duplicate.stderr);
+        assert.equal(duplicate.stderr, "duplicate control id: A2\n");
+        assert.equal(duplicate.stdout, "");
+      }
+    }
+  );
+
+  await t.test("absent runtime guards cannot catch a control", (caseTest) => {
+    const catalog = readFileSync(catalogFile, "utf-8");
+    caseTest.after(() => writeFileSync(catalogFile, catalog));
+
+    const clean = run("--only", "A1");
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stderr, /1 controls, 0 failing, baseline green/u);
+
+    writeFileSync(
+      catalogFile,
+      `${catalog}
+      controls.splice(1, controls.length - 1,
+        control("A15", "failure", [], { knownGap: "cannot waive missing pins" }),
+        control("A16", "failure", [{ ...guard, file: "test/nonexistent.test.ts" }]),
+        control("A17", "failure", [{ ...guard, title: "unregistered title" }]),
+        control("A18", "failure", [{ ...guard, title: "" }])
+      );
+      `
+    );
+
+    const applies = run("--applies");
+    assert.equal(applies.status, 1, applies.stderr);
+    assert.match(applies.stdout, /5 controls checked, 3 failing/u);
+    assert.match(applies.stderr, /no guarding test is named: A15/u);
+    assert.match(applies.stderr, /missing guard file: A16/u);
+    assert.match(applies.stderr, /missing guard title: A18/u);
+
+    for (const args of [["--ci"], ["--only", "A1,A15,A16,A17,A18"]]) {
+      const absent = run(...args);
+      assert.equal(absent.status, 1, absent.stderr);
+      assert.match(absent.stdout, /A1 \| .*\*\*caught\*\*/u);
+      assert.match(
+        absent.stdout,
+        /A15 \| .*\*\*harness failure\*\* \| no guarding test is named/u
+      );
+      assert.match(
+        absent.stdout,
+        /A16 \| .*\*\*harness failure\*\* \| missing guard file/u
+      );
+      assert.match(
+        absent.stdout,
+        /A17 \| .*\*\*harness failure\*\* \| .*"unregistered title" missing/u
+      );
+      assert.match(
+        absent.stdout,
+        /A18 \| .*\*\*harness failure\*\* \| missing guard title/u
+      );
+    }
+
+    const discover = run("--only", "A15", "--survey", "test/a.test.ts");
+    assert.equal(discover.status, 0, discover.stderr);
+    assert.match(discover.stdout, /A15 test\/a\.test\.ts: 1\/1 fail/u);
+  });
+
   writeFileSync(
     path.join(pkg, "test", "a.test.ts"),
     guardFile.replace(
@@ -339,4 +417,138 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
 
   await checkSignal("SIGINT", 130);
   await checkSignal("SIGTERM", 143);
+
+  await t.test(
+    "applies checks exact pins without creating scratch or launching guards",
+    () => {
+      const file = path.join(pkg, "mode.ts");
+      const before = readFileSync(file, "utf-8");
+      const scratch = path.join(root, "not-created");
+
+      const applies = () =>
+        spawnSync(
+          process.execPath,
+          ["test/controls/run.ts", "--applies", "--only", "A1"],
+          {
+            cwd: pkg,
+            encoding: "utf-8",
+            env: { ...process.env, TMPDIR: scratch },
+            timeout: 30_000,
+          }
+        );
+
+      const clean = applies();
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.equal(clean.stdout, "1 controls checked, 0 failing\n");
+      assert.equal(readFileSync(file, "utf-8"), before);
+
+      writeFileSync(file, before.repeat(2));
+      const ambiguous = applies();
+      assert.equal(ambiguous.status, 1);
+      assert.match(ambiguous.stderr, /matched 2 times, expected once/u);
+
+      writeFileSync(file, "");
+      const missing = applies();
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /matched 0 times, expected once/u);
+    }
+  );
+
+  await t.test(
+    "compile controls require a clean twin and exactly the pinned diagnostic",
+    () => {
+      copyFileSync(
+        new URL("../../../../tsconfig.base.json", import.meta.url),
+        path.join(root, "tsconfig.base.json")
+      );
+      writeFileSync(
+        path.join(pkg, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            composite: false,
+            incremental: false,
+            rootDir: ".",
+            types: [],
+          },
+          extends: "../../tsconfig.base.json",
+        })
+      );
+
+      const fixtures = "test/controls/fixtures";
+
+      mkdirSync(path.join(pkg, fixtures));
+      const positive = `${fixtures}/positive.ts.txt`;
+      const negative = `${fixtures}/negative.ts.txt`;
+      const checked = "export const count: number = 30;\n";
+      const rejected = `export const checks = (value: { count?: number }) => value.count.toFixed();\n`;
+
+      for (const [file, source] of [
+        [positive, checked],
+        [negative, rejected],
+      ] as const) {
+        writeFileSync(path.join(pkg, file), source);
+      }
+
+      writeFileSync(
+        path.join(folder, "catalog.ts"),
+        `
+      const control = (id, compile) => ({
+        id, rule: id, mutation: id, edits: [], guards: [],
+        compile: { code: 18048, line: 1, positive: ${JSON.stringify(positive)}, negative: ${JSON.stringify(negative)}, ...compile }
+      });
+      export const controls = [
+        control("A1", {}),
+        control("A2", { code: 2322 }),
+        control("A3", { line: 2, negative: ${JSON.stringify(`${fixtures}/wrong-line.ts.txt`)} }),
+        control("A4", { negative: ${JSON.stringify(`${fixtures}/extra-error.ts.txt`)} }),
+        control("A5", { positive: ${JSON.stringify(negative)}, negative: ${JSON.stringify(positive)} }),
+        control("A6", { negative: ${JSON.stringify(`${fixtures}/no-error.ts.txt`)} })
+      ];
+      `
+      );
+      writeFileSync(
+        path.join(pkg, fixtures, "wrong-line.ts.txt"),
+        `${rejected}\n${checked}`
+      );
+      writeFileSync(
+        path.join(pkg, fixtures, "extra-error.ts.txt"),
+        `${rejected}${checked.replace("30", "false")}`
+      );
+      writeFileSync(path.join(pkg, fixtures, "no-error.ts.txt"), checked);
+
+      assert.equal(run("--applies").status, 0);
+
+      const compiled = run("--ci");
+      assert.equal(compiled.status, 1, compiled.stderr);
+      assert.match(compiled.stderr, /6 controls, 5 failing, baseline red/u);
+      assert.match(
+        compiled.stdout,
+        /A1 \| .* \*\*caught\*\* \| TS18048 at .*negative\.ts:1/u
+      );
+      assert.match(
+        compiled.stdout,
+        /A2 \| .* \*\*harness failure\*\* \| expected only TS2322/u
+      );
+      assert.match(
+        compiled.stdout,
+        /A3 \| .* \*\*harness failure\*\* \| expected only TS18048 at .*wrong-line\.ts:2/u
+      );
+      assert.match(
+        compiled.stdout,
+        /A4 \| .* \*\*harness failure\*\* \| expected only TS18048.*error TS2322/u
+      );
+      assert.match(
+        compiled.stdout,
+        /A5 \| .* \*\*harness failure\*\* \| positive twin did not compile cleanly/u
+      );
+      assert.match(
+        compiled.stdout,
+        /A6 \| .* \*\*NOT CAUGHT\*\* \| negative twin compiled/u
+      );
+      assert.equal(
+        readFileSync(path.join(folder, "RESULTS.md"), "utf-8"),
+        "unchanged\n"
+      );
+    }
+  );
 });

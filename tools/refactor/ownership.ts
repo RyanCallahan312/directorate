@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 
 import { scanModule } from "../../packages/opencode-directorate/test/architecture-graph.ts";
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
-import type { Control } from "../../packages/opencode-directorate/test/controls/control.ts";
+import type {
+  CompileGuard,
+  Control,
+} from "../../packages/opencode-directorate/test/controls/control.ts";
 import {
   isModule,
   ownershipCitations,
@@ -118,18 +121,11 @@ const runtimeReads = (
   ]);
 };
 
-interface CompilePin {
-  readonly code: number;
-  readonly line: number;
-  readonly negative: string;
-  readonly positive: string;
-}
-
 type OwnershipControl = Pick<Control, "id"> &
   (
     | (Pick<Control, "edits" | "guards"> & { readonly compile?: never })
     | {
-        readonly compile: CompilePin;
+        readonly compile: CompileGuard;
         readonly edits?: readonly [];
         readonly guards?: readonly [];
       }
@@ -137,7 +133,7 @@ type OwnershipControl = Pick<Control, "id"> &
 
 const compileDependencies = (
   id: string,
-  pin: CompilePin,
+  pin: CompileGuard,
   files: ReadonlySet<string>,
   graph: ReadonlyMap<string, readonly string[]>,
   owners: ReadonlyMap<string, Owner>
@@ -205,7 +201,7 @@ const controlRows = (
   const rows = new Map<
     string,
     {
-      compile?: CompilePin;
+      compile?: CompileGuard;
       owner: Owner;
       edits: readonly string[];
       guards: Control["guards"];

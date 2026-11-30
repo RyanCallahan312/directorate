@@ -1,0 +1,171 @@
+import { control } from "../control.ts";
+
+export const dispatchAgents = [
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/settlement.ts",
+        find: "    seen.read.last === seen.again.last &&\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/dispatch-stands.test.ts",
+        title:
+          "a recovery read whose history moved on within the same millisecond leaves the run running, though the times match",
+      },
+    ],
+    id: "P3a",
+    mutation:
+      "`stands` no longer requires the history's last message to be the one the recovery read saw",
+    rule: "a recovery read settles a run only while it is still the session's latest word (plan §7 control 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/events.ts",
+        find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
+        replace:
+          '    Effect.timeoutOption("11 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
+      },
+    ],
+    guards: [
+      {
+        file: "test/dispatch-hook-deadline.test.ts",
+        title:
+          "a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded",
+      },
+    ],
+    id: "A1",
+    mutation:
+      "a hook waits for its review write 11 seconds, a second past its deadline",
+    rule: "a host hook waits at most 10 s for a review write (audit N1)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/events.ts",
+        find: "              : (undelivered(cause) ? owe : Effect.void).pipe(",
+        replace: "              : Effect.void.pipe(",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one",
+      },
+    ],
+    id: "F3b",
+    mutation:
+      "a tap write that never reached its review (the activation closed first) is only logged: its event is not owed, so no tap applies it again",
+    rule: "a share is done only once its event is committed, or on its way and recoverable: an undelivered review write owes its event to its Location's next tap (final audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: /^ {6}beforeHookDeadline\(`the record of \$\{sessionID\}`\),\n/mu,
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name",
+      },
+    ],
+    id: "H2c",
+    mutation:
+      "permission.evaluate reads the session's record (for a request that names no agent) with no bound",
+    rule: "permission.evaluate answers within 10 seconds, and fails closed (refuses) a caller whose record the host did not hand over in time (plan R6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/events.ts",
+        find: "            Cause.hasInterruptsOnly(cause)\n              ? owe\n",
+        replace:
+          "            Cause.hasInterruptsOnly(cause)\n              ? Effect.void\n",
+      },
+    ],
+    guards: [
+      {
+        file: "test/tap-shares.test.ts",
+        title:
+          "a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation",
+      },
+    ],
+    id: "Q6b",
+    mutation: "a tap write interrupted before it was answered owes nothing",
+    rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/dispatch/launch.ts",
+        find: / {12}beforeHookDeadline\(`the seal \$\{id\}`\),\n/u,
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch",
+      },
+    ],
+    id: "Q3c",
+    mutation:
+      "a resumed child's tool call reads its review's seal from the local disk with no bound",
+    rule: "no Directorate hook waits more than 10 seconds, on the local disk either: the subagent hooks read a seal within the deadline (acceptance audit defect 3)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: '        if (directorate) {\n          event.effect = "deny";',
+        replace: '        if (false) {\n          event.effect = "deny";',
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a Directorate dispatch for a locked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
+      },
+    ],
+    id: "Q4",
+    mutation:
+      "a Directorate dispatch whose review cannot be confirmed within the hook's deadline is left to the host's rules (allowed)",
+    rule: "budget enforcement fails closed: a Directorate dispatch whose review the hook cannot confirm in time is refused, retryably (acceptance audit defect 4)",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/feature/agents/access.ts",
+        find: "        child !== undefined || agentNamed(caller) !== undefined;",
+        replace:
+          "        child !== undefined || agentNamed(event.agent) !== undefined;",
+      },
+    ],
+    guards: [
+      {
+        file: "test/hook-bounds.test.ts",
+        title:
+          "a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out",
+      },
+    ],
+    id: "W3",
+    mutation:
+      "the fail-closed dispatch rule judges the caller by the request's agent alone, not the session's agent a request that names none resolves to",
+    rule: "any subagent a Directorate agent launches, named or resolved from its session, is refused when its review cannot be confirmed in time (acceptance audit 2, defect 3)",
+  }),
+];
