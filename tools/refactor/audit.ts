@@ -1308,9 +1308,22 @@ export const auditProject = (
   paths: readonly string[]
 ) => {
   const api = new API({ cwd: root });
+  let opened = false;
 
   try {
+    using _projectRef = {
+      [Symbol.dispose]() {
+        if (opened) {
+          // Let the server acknowledge project teardown before handing off EOF.
+          api.updateSnapshot({ closeProjects: [config] }).dispose();
+        }
+      },
+    };
+
     using snapshot = api.updateSnapshot({ openProjects: [config] });
+
+    opened = true;
+
     const project: Project | undefined = snapshot.getProject(config);
 
     if (!project) {

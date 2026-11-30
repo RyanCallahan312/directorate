@@ -1,8 +1,50 @@
 diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
-index 7b9cf99d6b052ca506d3b6c11f97911416c7949f..22d1c245d6f048eb61fedd3d026bf89849682e2a 100644
+index 7b9cf99d6b052ca506d3b6c11f97911416c7949f..27825e0698f76070de761fc5c093097594ae4e06 100644
 --- a/dist/api/syncChannel.js
 +++ b/dist/api/syncChannel.js
-@@ -152,6 +152,8 @@ export class SyncRpcChannel {
+@@ -27,6 +27,41 @@ const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+ // Shared empty buffer – avoids allocating Buffer.alloc(0) on every
+ // zero-length bin field.
+ const EMPTY_BUF = Buffer.alloc(0);
++const closeTimeoutMs = 5000;
++function forceClose(child) {
++    try {
++        child.kill("SIGKILL");
++    }
++    finally {
++        child.stdout?.destroy();
++        child.stdin?.destroy();
++    }
++}
++function watchExit(child) {
++    const hasExited = () => child.exitCode !== null || child.signalCode !== null;
++    if (hasExited()) {
++        return;
++    }
++    let forced = false;
++    const watchdog = setTimeout(() => {
++        // Let libuv deliver a pending process exit before deciding to kill.
++        setImmediate(() => {
++            if (!hasExited()) {
++                forced = child.kill("SIGKILL");
++            }
++        }).unref();
++    }, closeTimeoutMs).unref();
++    child.once("exit", (_code, signal) => {
++        clearTimeout(watchdog);
++        // A successful kill() can race a natural exit that libuv has not reaped.
++        if (forced && signal === "SIGKILL") {
++            process.exitCode ||= 1;
++            process.stderr.write(`SyncRpcChannel: native TypeScript process ${child.pid} did not exit within ${closeTimeoutMs} ms after EOF; forcing shutdown\n`);
++            child.stdout?.destroy();
++            child.stdin?.destroy();
++        }
++    });
++}
+ // ── Global cleanup tracking ─────────────────────────────────────────
+ // Track all live child processes so they can be killed on process exit.
+ // This mimics the auto-cleanup behavior of the native libsyncrpc module,
+@@ -152,6 +187,8 @@ export class SyncRpcChannel {
          }
          // Track for auto-cleanup on process exit.
          liveChildren.add(this.child);
@@ -11,19 +53,37 @@ index 7b9cf99d6b052ca506d3b6c11f97911416c7949f..22d1c245d6f048eb61fedd3d026bf898
          this.child.unref();
      }
      // ── Public API ──────────────────────────────────────────────────
-@@ -176,25 +178,33 @@ export class SyncRpcChannel {
+@@ -176,24 +213,54 @@ export class SyncRpcChannel {
      registerCallback(name, callback) {
          this.callbacks.set(name, callback);
      }
 -    /** Kill the child process and release resources. */
 +    /** Close the input and let the child finish on EOF. */
      close() {
--        try {
++        if (this.readFd < 0) {
++            return;
++        }
++        this.readFd = -1;
++        this.writeFd = -1;
++        this.callbacks.clear();
++        this.methodBufCache.clear();
++        this._msgName = EMPTY_BUF;
++        this._msgPayload = EMPTY_BUF;
++        const child = this.child;
++        const pipeFd = this.pipeFd;
++        this.pipeFd = undefined;
++        // Keep the event loop alive until Node reaps the child, even on error.
++        child.ref();
+         try {
 -            liveChildren.delete(this.child);
 -            if (this.pipeFd !== undefined) {
 -                closeSync(this.pipeFd);
 -                this.pipeFd = undefined;
--            }
++            if (pipeFd !== undefined) {
++                // On Windows the peer sees EOF when the client closes the named pipe.
++                closeSync(pipeFd);
++                watchExit(child);
+             }
 -            // Destroy the stdio streams so that their pipe handles are closed
 -            // and no longer prevent the event loop from draining.
 -            this.child.stdout?.destroy();
@@ -31,33 +91,34 @@ index 7b9cf99d6b052ca506d3b6c11f97911416c7949f..22d1c245d6f048eb61fedd3d026bf898
 -            this.child.kill();
 -            this.readFd = -1;
 -            this.writeFd = -1;
-+        if (this.readFd < 0) {
-+            return;
++            else {
++                // Stop synchronous reads and drain stdout while stdin delivers EOF.
++                // SIGTERM here races the server's EOF handling and can log "context canceled".
++                const stdout = child.stdout;
++                stdout?._handle?.setBlocking?.(false);
++                stdout?.ref();
++                stdout?.resume();
++                const stdin = child.stdin;
++                if (stdin && !stdin.closed) {
++                    // destroy() queues the pipe close; EOF is not handed off yet.
++                    stdin.once("close", () => watchExit(child));
++                    stdin.destroy();
++                }
++                else {
++                    watchExit(child);
++                }
++            }
          }
 -        catch {
 -            // swallow – process may already be dead
-+        this.readFd = -1;
-+        this.writeFd = -1;
-+        this.callbacks.clear();
-+        this.methodBufCache.clear();
-+        this._msgName = EMPTY_BUF;
-+        this._msgPayload = EMPTY_BUF;
-+        if (this.pipeFd !== undefined) {
-+            // On Windows the peer sees EOF when the client closes the named pipe.
-+            closeSync(this.pipeFd);
-+            this.pipeFd = undefined;
-+        }
-+        else {
-+            // Stop synchronous reads and drain stdout while stdin delivers EOF.
-+            // SIGTERM here races the server's EOF handling and can log "context canceled".
-+            const stdout = this.child.stdout;
-+            stdout?._handle?.setBlocking?.(false);
-+            stdout?.ref();
-+            stdout?.resume();
-+            this.child.stdin?.destroy();
++        catch (error) {
++            try {
++                forceClose(child);
++            }
++            catch (cleanupError) {
++                throw new AggregateError([error, cleanupError], "SyncRpcChannel: failed to close transport and terminate child");
++            }
++            throw error;
          }
-+        // Keep the event loop alive long enough for Node to reap the child.
-+        this.child.ref();
      }
      // ── Core request loop ───────────────────────────────────────────
-     ensureOpen() {

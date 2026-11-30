@@ -2889,6 +2889,13 @@
         ]
       },
       {
+        "sources": ["patches/typescript@7.0.2.patch"],
+        "usedBy": [
+          "test/native-compiler-close-failures.test.ts",
+          "test/native-compiler-lifecycle.test.ts"
+        ]
+      },
+      {
         "sources": [
           "skills/directorate-lenses/references/architecture.md",
           "skills/directorate-lenses/references/correctness.md",
@@ -5382,6 +5389,10 @@
         "usedBy": ["test/ci/run.test.ts"]
       },
       {
+        "sources": ["test/compiler-lifecycle-fixtures/close.mjs"],
+        "usedBy": ["test/native-compiler-close-failures.test.ts"]
+      },
+      {
         "sources": ["test/dispatch-property-support.ts"],
         "usedBy": [
           "test/dispatch-fixes.test.ts",
@@ -5786,6 +5797,7 @@
           "test/architecture-semantic-snapshots.test.ts",
           "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
+          "test/native-compiler-close-failures.test.ts",
           "test/statecharts-conformance.test.ts"
         ]
       }
@@ -5978,6 +5990,7 @@
     "test/ci/run.test.ts": "orchestrator",
     "test/ci/run.ts": "orchestrator",
     "test/claims.test.ts": "W1-b",
+    "test/compiler-lifecycle-fixtures/close.mjs": "orchestrator",
     "test/contracts.test.ts": "orchestrator",
     "test/controls/RESULTS.md": "orchestrator",
     "test/controls/catalog.ts": "orchestrator",
@@ -6035,6 +6048,7 @@
     "test/machines/station.ts": "W1-b",
     "test/mailroom-schedules.property.test.ts": "W1-a",
     "test/mailroom.test.ts": "W1-a",
+    "test/native-compiler-close-failures.test.ts": "orchestrator",
     "test/native-compiler-lifecycle.test.ts": "orchestrator",
     "test/owed-events.test.ts": "W1-b",
     "test/platform-git.test.ts": "W1-c",
