@@ -50,7 +50,7 @@ export const reviewBinding = [
     edits: [
       {
         file: "src/workflow/review/binding.ts",
-        find: "    if (intent.location !== undefined) {\n      return intent.location === locationKey(host.location);\n    }",
+        find: "    if (intent.location !== undefined) {\n      return intent.location === hostLocationKey(host.location);\n    }",
         replace:
           "    if (intent.location !== undefined) {\n      return true;\n    }",
       },

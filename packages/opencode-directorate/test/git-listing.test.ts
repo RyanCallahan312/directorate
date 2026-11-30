@@ -10,7 +10,7 @@ import {
 } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import { Git } from "../src/platform/git.ts";
+import { GitHistory, gitLayer, GitListing } from "../src/platform/git.ts";
 import { verifyLogs } from "./logs.ts";
 import { repo, run, write } from "./review-support.ts";
 
@@ -65,11 +65,14 @@ test("combined listing retries with independent legacy caps only on stdout overf
         };
 
         const changes = yield* Effect.gen(function* changes() {
-          const git = yield* Git;
+          const listing = yield* GitListing;
+          const history = yield* GitHistory;
 
-          return yield* git.changes(dir, yield* git.head(dir), ["[dir]"]);
+          return yield* listing.changes(dir, yield* history.head(dir), [
+            "[dir]",
+          ]);
         }).pipe(
-          Effect.provide(Layer.fresh(Git.layer)),
+          Effect.provide(Layer.fresh(gitLayer)),
           Effect.provideService(ChildProcessSpawner, spawner),
           Effect.result
         );
@@ -143,10 +146,10 @@ test("split listing spends the remainder of the original deadline", async () => 
         },
       };
 
-      const fiber = yield* Git.use((git) =>
+      const fiber = yield* GitListing.use((git) =>
         git.changes("/repo", "base", ["[literal]"])
       ).pipe(
-        Effect.provide(Layer.fresh(Git.layer)),
+        Effect.provide(Layer.fresh(gitLayer)),
         Effect.provideService(ChildProcessSpawner, spawner),
         Effect.flip,
         Effect.forkChild

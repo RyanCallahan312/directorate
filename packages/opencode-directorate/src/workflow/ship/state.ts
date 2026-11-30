@@ -8,7 +8,7 @@ import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
   Count,
   EpochMillis,
-  invalid,
+  failInvalidSchemaValue,
   sortedFields,
 } from "../../platform/stored.ts";
 import { asSealId, SealIdSchema } from "../../seal/seal-id.ts";
@@ -107,7 +107,7 @@ export const StepFromStored = Schema.String.pipe(
 
       return step
         ? Effect.succeed(step)
-        : invalid(text, options, "not a ship step");
+        : failInvalidSchemaValue(text, options, "not a ship step");
     }),
     encode: SchemaGetter.transform(textOf),
   })

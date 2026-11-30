@@ -3,13 +3,17 @@ import { Effect, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
 import {
-  actor,
+  actorFromToolContext,
   optional,
   positiveInt,
   str,
   strArr,
 } from "../platform/platform.ts";
-import type { DefineTool, Git } from "../platform/platform.ts";
+import type {
+  DefineTool,
+  GitCommands,
+  GitHistory,
+} from "../platform/platform.ts";
 import { sealIdOf } from "../records/records.ts";
 import type { Records } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
@@ -34,13 +38,20 @@ import {
 } from "./views.ts";
 
 export const readTools = (
-  tool: DefineTool<Sessions | Records | Git | FileSystem.FileSystem | Path.Path>
+  tool: DefineTool<
+    | Sessions
+    | Records
+    | GitCommands
+    | GitHistory
+    | FileSystem.FileSystem
+    | Path.Path
+  >
 ) => {
   tool({
     description:
       "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
     *execute(input, c, name) {
-      const a = actor(c);
+      const a = actorFromToolContext(c);
 
       // A step that began before lockdown must not record reads after it; a reported seal stays readable.
       return yield* (yield* Sessions).mutate(
@@ -167,7 +178,7 @@ export const readTools = (
           input.start,
           input.end
         ),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     files: (input) => [input.path],
@@ -193,7 +204,7 @@ export const readTools = (
       return yield* withBudgetFooter(
         seal,
         yield* listFiles(seal, input.dir),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({ dir: optional(RepoScope), seal: str }),
@@ -216,7 +227,7 @@ export const readTools = (
           ignoreCase: input.ignore_case,
           paths: input.paths,
         }),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({
@@ -241,7 +252,7 @@ export const readTools = (
       return yield* withBudgetFooter(
         seal,
         yield* history(seal, input),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     files: (input) => [input.path],
@@ -264,7 +275,7 @@ export const readTools = (
       return yield* (yield* Sessions).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
-          actor: actor(c),
+          actor: actorFromToolContext(c),
           callers: "owner",
           tool: name,
         }),

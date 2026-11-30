@@ -4,7 +4,8 @@ import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
 
 import { inScope, isSecret, scopeOf } from "../exclusions.ts";
 import {
-  Git,
+  GitCommands,
+  GitHistory,
   IO_CONCURRENCY,
   isDeletedSignature,
   isDirectory,
@@ -419,7 +420,7 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
       ...scope,
     ];
 
-    const out = yield* (yield* Git).run(seal.repo, args, [0, 1]);
+    const out = yield* (yield* GitCommands).run(seal.repo, args, [0, 1]);
     const copied = fromSecrets(seal);
 
     const rows = out
@@ -511,7 +512,7 @@ export const listFiles = Effect.fn("Directorate.listFiles")(function* listFiles(
   seal: Seal,
   dir?: string
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const scope = scopeOf(dir ? [dir] : undefined) ?? [];
 
   const tree = (rev: string) =>
@@ -571,7 +572,11 @@ const REV = /^(?!-)[0-9A-Za-z._/~^@{}-]+$/u;
 
 /** A history command git refuses (a bad range, a path it does not know) is a bad request, told in git's own words. */
 const gitRefused = <A, R>(
-  self: Effect.Effect<A, Effect.Error<ReturnType<Git["Service"]["run"]>>, R>
+  self: Effect.Effect<
+    A,
+    Effect.Error<ReturnType<GitCommands["Service"]["run"]>>,
+    R
+  >
 ) =>
   self.pipe(
     Effect.catchTag("GitFailed", (e) =>
@@ -589,7 +594,7 @@ const historyShow = Effect.fnUntraced(function* historyShow(
     return yield* new InvalidRead({ message: "show needs rev" });
   }
 
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   if (path) {
     const isFile = (commit: string) =>
@@ -649,7 +654,7 @@ export const history = Effect.fn("Directorate.history")(function* history(
   seal: Seal,
   input: typeof HistoryRequestSchema.Type
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const { path } = input;
 
   if (path && isSecret(path)) {
@@ -676,7 +681,9 @@ export const history = Effect.fn("Directorate.history")(function* history(
     ? seal.headSha
     : undefined;
 
-  const rev = input.rev ? yield* git.revParse(seal.repo, input.rev) : head;
+  const rev = input.rev
+    ? yield* (yield* GitHistory).revParse(seal.repo, input.rev)
+    : head;
 
   if (!rev) {
     return "(no committed history)";

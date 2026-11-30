@@ -202,7 +202,7 @@
     "destination": "property",
     "reason": "The same numeric exit and raw stdout are treated as success only when the caller accepts that code.",
     "proof": {
-      "digest": "2f976924231b7d105782c2ed0242d84e31aed46c5271fc7a86eec58d6870dafe",
+      "digest": "44dba2858441ae0116f7618df15c8bbc1d66d326301bf965ba019631cda852c1",
       "name": "git accepts exit 128 by operation without discarding allowed stdout"
     }
   },
@@ -220,7 +220,7 @@
     "destination": "property",
     "reason": "Blob absence intentionally includes all numeric exits 128, even those whose diagnostics do not describe absence.",
     "proof": {
-      "digest": "2f976924231b7d105782c2ed0242d84e31aed46c5271fc7a86eec58d6870dafe",
+      "digest": "44dba2858441ae0116f7618df15c8bbc1d66d326301bf965ba019631cda852c1",
       "name": "git accepts exit 128 by operation without discarding allowed stdout"
     }
   },
@@ -301,7 +301,7 @@
     "destination": "property",
     "reason": "The fallback starts at 119 seconds but the original listing still expires at 120 seconds.",
     "proof": {
-      "digest": "83e13ef84a5caf743d45bf7f01902c19f63589795d8fdf88a3bf8cb16f663ea0",
+      "digest": "0974dfd7d031f7384fa0ba2b29950055dd7bbd3bf0d72d69e65434f0ac063142",
       "name": "split listing spends the remainder of the original deadline"
     }
   },

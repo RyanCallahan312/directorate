@@ -30,9 +30,9 @@ export const settings = [
       },
       {
         file: "src/feature/settings/store.ts",
-        find: 'import { Git, processLock } from "../../platform/platform.ts";',
+        find: 'import { GitCommands, processLock } from "../../platform/platform.ts";',
         replace:
-          'import { Git, keyedLock, processLock } from "../../platform/platform.ts";',
+          'import { GitCommands, keyedLock, processLock } from "../../platform/platform.ts";',
       },
     ],
     guards: [

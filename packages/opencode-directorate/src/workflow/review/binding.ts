@@ -35,7 +35,7 @@ import {
   bindingClaim,
   Claims,
   Host,
-  locationKey,
+  hostLocationKey,
   Mailroom,
   optional,
   ProcessIdentity,
@@ -396,7 +396,7 @@ const reserveLogic = createEffectLogic({
             BindingIntent.make({
               kind: plan.resume ? "takeover" : "replace",
               link: linkOf(plan.earlier !== undefined, shipID),
-              location: locationKey((yield* Host).location),
+              location: hostLocationKey((yield* Host).location),
               priorOwner: plan.prior?.ownerSession,
               priorSeal: plan.prior?.id,
               proposed,
@@ -822,7 +822,8 @@ const finishLogic = createEffectLogic({
               ...kept,
               kind: kept?.kind ?? "repair",
               link: "none",
-              location: kept?.location ?? locationKey((yield* Host).location),
+              location:
+                kept?.location ?? hostLocationKey((yield* Host).location),
               proposed: opened.seal.id,
               session: input.session,
               version: 1,
@@ -1427,7 +1428,7 @@ export const bindings = Effect.fnUntraced(function* bindings(
     intent: BindingIntent
   ) {
     if (intent.location !== undefined) {
-      return intent.location === locationKey(host.location);
+      return intent.location === hostLocationKey(host.location);
     }
 
     const mine = yield* bureau.mine;

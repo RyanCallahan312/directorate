@@ -15,7 +15,7 @@ import {
   isTypechange,
   sha256,
 } from "../platform/platform.ts";
-import { Count, invalid } from "../platform/stored.ts";
+import { Count, failInvalidSchemaValue } from "../platform/stored.ts";
 import { FileEntry, FileStatusSchema, Region } from "./region.ts";
 
 const REGION_MAX_PATCH_LINES = 400;
@@ -58,7 +58,7 @@ export const RawDiff = Schema.String.pipe(
             const oldPath = renamed ? fields[i + 1] : undefined;
 
             if (!path || (renamed && !oldPath)) {
-              return invalid(
+              return failInvalidSchemaValue(
                 field,
                 options,
                 "git raw diff record is missing a path"
@@ -86,7 +86,7 @@ export const RawDiff = Schema.String.pipe(
           const expected = records.reduce((n, r) => n + sectionsOf(r.code), 0);
 
           if (sections.length !== expected) {
-            return invalid(
+            return failInvalidSchemaValue(
               out.slice(0, 200),
               options,
               `git listed ${expected} patch sections but wrote ${sections.length}`

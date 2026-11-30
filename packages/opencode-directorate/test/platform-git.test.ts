@@ -11,7 +11,12 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
 import { command } from "../src/platform/command.ts";
-import { Git, nodeLayer } from "../src/platform/platform.ts";
+import {
+  GitCommands,
+  GitHub,
+  gitLayer,
+  nodeLayer,
+} from "../src/platform/platform.ts";
 import { commandFixture } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -19,15 +24,19 @@ afterEach(verifyLogs);
 
 const { join } = nodePath;
 
-const run = <A, E>(effect: Effect.Effect<A, E, Git>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, GitCommands>) =>
   runPromise(
-    effect.pipe(Effect.provide(Git.layer.pipe(Layer.provide(nodeLayer))))
+    effect.pipe(
+      Effect.provide(GitCommands.layer.pipe(Layer.provide(nodeLayer)))
+    )
   );
 
 test("rootOption is none outside a repository", async () => {
   const dir = mkdtempSync(join(tmpdir(), "directorate-norepo-"));
 
-  assert.ok(Option.isNone(await run(Git.use((git) => git.rootOption(dir)))));
+  assert.ok(
+    Option.isNone(await run(GitCommands.use((git) => git.rootOption(dir))))
+  );
 });
 
 test("rootOption is the work tree's top from inside it", async () => {
@@ -36,7 +45,7 @@ test("rootOption is the work tree's top from inside it", async () => {
   const sub = join(dir, "sub");
   mkdirSync(sub);
 
-  const root = await run(Git.use((git) => git.rootOption(sub)));
+  const root = await run(GitCommands.use((git) => git.rootOption(sub)));
   assert.deepEqual(root.pipe(Option.map(nodePath.normalize)), Option.some(dir));
 });
 
@@ -44,14 +53,14 @@ test("rootOption fails for anything but a missing repository", async () => {
   const missing = join(tmpdir(), "directorate-missing-dir", "nowhere");
 
   const error = await run(
-    Git.use((git) => git.rootOption(missing)).pipe(Effect.flip)
+    GitCommands.use((git) => git.rootOption(missing)).pipe(Effect.flip)
   );
 
   assert.equal(error._tag, "GitFailed");
 });
 
 test("git accepts exit 128 by operation without discarding allowed stdout", async () => {
-  const gitLayer = Git.layer.pipe(
+  const fakeGit = gitLayer.pipe(
     Layer.provide(
       commandFixture(
         "git",
@@ -62,7 +71,7 @@ test("git accepts exit 128 by operation without discarding allowed stdout", asyn
 
   await runPromise(
     Effect.gen(function* classifications() {
-      const git = yield* Git;
+      const git = yield* GitCommands;
       const bytes = yield* git.blob("/repo", "1234567890abcdef", "a");
       const rootFailure = yield* git.rootOption("/repo").pipe(Effect.flip);
       const accepted = yield* git.run("/repo", ["hash-object"], [0, 128]);
@@ -75,20 +84,20 @@ test("git accepts exit 128 by operation without discarding allowed stdout", asyn
       assert.equal(rootFailure.message, "git rev-parse failed: bad object");
       assert.equal(accepted, "retained\n");
       assert.equal(refused.message, "git hash-object failed: bad object");
-    }).pipe(Effect.provide(gitLayer))
+    }).pipe(Effect.provide(fakeGit))
   );
 });
 
 test("GitHub CLI preserves exact malformed metadata diagnostic", async () => {
-  const gitLayer = Git.layer.pipe(
+  const fakeGit = gitLayer.pipe(
     Layer.provide(
       commandFixture("gh", "process.stdout.write('{\"number\":1}');")
     )
   );
 
   const refused = await runPromise(
-    Git.use((git) => git.pr(process.cwd(), "1")).pipe(
-      Effect.provide(gitLayer),
+    GitHub.use((git) => git.pr(process.cwd(), "1")).pipe(
+      Effect.provide(fakeGit),
       Effect.flip
     )
   );

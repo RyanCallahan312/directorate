@@ -2,7 +2,7 @@
 // by abandoning, each taken on by the session's Binding) and directorate_refresh, and what each tells the Liaison.
 import { Effect, Schema } from "effect";
 
-import { actor, str } from "../../platform/platform.ts";
+import { actorFromToolContext, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
 import { ToolCall } from "../../seal/seal.ts";
@@ -63,7 +63,9 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
           });
         }
 
-        return { content: yield* binding.start(actor(c), input) };
+        return {
+          content: yield* binding.start(actorFromToolContext(c), input),
+        };
       },
       input: SealInputSchema,
       name: "directorate_seal",
@@ -77,7 +79,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
         return yield* bureau.refresh(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
-            actor: actor(c),
+            actor: actorFromToolContext(c),
             callers: "owner",
             tool: name,
           })

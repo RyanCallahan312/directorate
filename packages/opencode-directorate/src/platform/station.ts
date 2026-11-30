@@ -51,7 +51,8 @@ import { Claims } from "./claims.ts";
 import { firstHearing } from "./heard.ts";
 import { beforeHookDeadline } from "./hook-deadline.ts";
 import { SessionIdSchema } from "./host-id.ts";
-import { locationKey } from "./host-record.ts";
+import { hostLocationKey, HostLocationKeySchema } from "./host-record.ts";
+import type { HostLocationKey } from "./host-record.ts";
 import { Host } from "./host.ts";
 import {
   CLOSE_DEADLINE,
@@ -61,7 +62,7 @@ import {
 } from "./mailroom.ts";
 import { oweAgain, takeOwed } from "./owed-events.ts";
 import { superseded, tapping, untapping } from "./station/taps.ts";
-import { Gate } from "./tool.ts";
+import { ActivationAdmission } from "./tool.ts";
 
 /** How often a server on standby checks the lease again, and a failed boot scan runs again. */
 export const STANDBY_RECHECK = "15 seconds";
@@ -275,7 +276,7 @@ const recoverReconciliation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const deskOf = (
   outlasting: Scope.Scope,
   station: Scope.Scope,
-  location: string,
+  location: HostLocationKey,
   activation: ActivationId
 ) => {
   let leaseScope = Option.none<Scope.Closeable>();
@@ -417,7 +418,7 @@ const deskOf = (
         if (Option.isSome(shutdown)) {
           const named = shutdown.value.location;
 
-          return named === undefined || locationKey(named) === location;
+          return named === undefined || hostLocationKey(named) === location;
         }
 
         if (superseded(location, activation)) {
@@ -1071,7 +1072,7 @@ const refusal = (snapshot: StationSnapshot) => {
 };
 
 /** The Station of the Location `location`, over this activation's Mailroom. */
-const makeAt = (location: string) =>
+const makeAt = (location: HostLocationKey) =>
   Effect.gen(function* make() {
     const mailroom = yield* Mailroom;
     const root = yield* Effect.scope;
@@ -1155,7 +1156,7 @@ const makeAt = (location: string) =>
   });
 
 const make = Effect.flatMap(Effect.service(Host), (host) =>
-  makeAt(locationKey(host.location))
+  makeAt(hostLocationKey(host.location))
 );
 
 /** This activation's Station, started by the composition root once the slices have registered. */
@@ -1166,7 +1167,7 @@ export class Station extends Context.Service<
   /** The Station built by `station`, and the Gate every tool, command, and hook passes through, driven by it. */
   static readonly gated = <E, R>(station: Layer.Layer<Station, E, R>) =>
     Layer.effect(
-      Gate,
+      ActivationAdmission,
       Effect.map(Effect.service(Station), (built) => ({
         admit: () => built.admit,
         serving: () => built.serving,
@@ -1178,5 +1179,7 @@ export class Station extends Context.Service<
 
   /** A Station for the Location keyed `location`, without a Host: for a test that drives its duties itself. */
   static readonly layerAt = (location: string) =>
-    Station.gated(Layer.effect(Station, makeAt(location)));
+    Station.gated(
+      Layer.effect(Station, makeAt(HostLocationKeySchema.make(location)))
+    );
 }

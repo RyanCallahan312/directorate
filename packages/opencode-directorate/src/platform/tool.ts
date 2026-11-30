@@ -198,8 +198,8 @@ const wrapHostCommand =
       admit().pipe(Effect.andThen(definition.execute(invocation))),
   });
 
-export const makeHostAdapter = <R>() =>
-  Effect.gen(function* bindHostAdapter() {
+export const bindHostAdapter = <R>() =>
+  Effect.gen(function* bindingHostAdapter() {
     const services = yield* Effect.context<R | Host>();
     const host = yield* Host;
     const admission = yield* ActivationAdmission;
@@ -212,4 +212,4 @@ export const makeHostAdapter = <R>() =>
     };
   });
 
-export { makeHostAdapter as adapter };
+export { bindHostAdapter as adapter };

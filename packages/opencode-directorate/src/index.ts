@@ -25,9 +25,9 @@ import {
 import { ignore } from "./platform/error.ts";
 import { SessionIdSchema } from "./platform/host-id.ts";
 import {
-  adapter,
+  bindHostAdapter,
   Claims,
-  Git,
+  gitLayer,
   Host,
   isShipShare,
   Leased,
@@ -81,7 +81,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const sessions = yield* Sessions;
   const recovery = yield* ReviewReconciliation;
   const services = yield* Effect.context<Services>();
-  const { command, tools } = yield* adapter<Services>();
+  const { command, tools } = yield* bindHostAdapter<Services>();
 
   yield* registerBundled();
   yield* configureRpc();
@@ -199,7 +199,7 @@ export const platformLayer = Layer.mergeAll(
   ToolCatalog.layer,
   Mailroom.layer.pipe(Layer.provideMerge(Claims.layer))
 ).pipe(
-  Layer.provideMerge(Layer.merge(Git.layer, StateRoot.layer)),
+  Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)
 );
 

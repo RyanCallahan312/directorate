@@ -31,11 +31,16 @@ export type {
   YieldThunk,
 } from "./claims.ts";
 
-export { command } from "./command.ts";
+export { command, runChildCommand } from "./command.ts";
+
+export { GitCommands } from "./git-command.ts";
 
 export {
   ChangeCodeSchema,
-  Git,
+  gitLayer,
+  GitHistory,
+  GitHub,
+  GitListing,
   isDeletion,
   isRename,
   isRenameOrCopy,
@@ -52,22 +57,37 @@ export { Host } from "./host.ts";
 export {
   activity,
   createdAt,
+  HostActivitySchema,
+  hostIdleMessages,
+  hostLocationKey,
+  HostLocationKeySchema,
+  hostMessageCreatedAt,
+  hostSessionIdleAt,
   idleAt,
-  isFailed,
+  isHostOutcomeFailed,
+  isHostOutcomeInterrupted,
+  isHostOutcomeSucceeded,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
   isIdle,
   isInterrupted,
   isOrphaned,
-  isRunning,
   isShutdown,
   isSucceeded,
   isSynthetic,
   isUserInput,
   isUserStop,
   locationKey,
+  readHostSessionActivity,
   turns,
 } from "./host-record.ts";
 
-export type { Activity } from "./host-record.ts";
+export type {
+  Activity,
+  HostLocationKey,
+  HostSessionActivity,
+} from "./host-record.ts";
 
 export {
   asHook,
@@ -115,10 +135,13 @@ export {
 export type { HostEvent } from "./station.ts";
 
 export {
+  ActivationAdmission,
   actor,
+  actorFromToolContext,
   adapter,
   Gate,
   isSubagentTool,
+  bindHostAdapter,
   optional,
   positiveInt,
   str,

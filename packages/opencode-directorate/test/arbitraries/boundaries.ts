@@ -130,7 +130,7 @@ const storageFamily = (project: Project, call: CallExpression) => {
 const classified = [
   "json:feature/ledger/entry.ts#LedgerJson",
   "json:feature/settings/file.ts#SettingsJson",
-  "json:platform/git.ts#decodePr",
+  "json:platform/github.ts#decodePr",
   "json:records/export.ts#ExportManifest",
   "json:records/export.ts#transcriptId",
   "json:records/lease.ts#StoredLease",

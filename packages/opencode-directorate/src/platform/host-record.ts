@@ -24,7 +24,7 @@ const ActivityStateSchema = Schema.Literals(["idle", "running", "orphaned"]);
 
 const [IdleState, RunningState, OrphanedState] = ActivityStateSchema.members;
 
-const HostActivitySchema = Schema.TaggedUnion({
+export const HostActivitySchema = Schema.TaggedUnion({
   HostIdle: { end: Schema.DateTimeUtc },
   HostOrphaned: {},
   HostRunning: {},
@@ -138,8 +138,6 @@ export const hostSessionIdleAt = ({
 
 export const isIdle = Schema.is(ActivityStateSchema.pick(["idle"]));
 
-export const isRunning = Schema.is(ActivityStateSchema.pick(["running"]));
-
 export const isOrphaned = Schema.is(ActivityStateSchema.pick(["orphaned"]));
 
 export const idleAt = Match.type<Activity>().pipe(
@@ -152,8 +150,6 @@ export const isHostOutcomeSucceeded = Schema.is(Schema.Literal("succeeded"));
 export const isSucceeded = isHostOutcomeSucceeded;
 
 export const isHostOutcomeFailed = Schema.is(Schema.Literal("failed"));
-
-export const isFailed = isHostOutcomeFailed;
 
 export const isHostOutcomeInterrupted = Schema.is(
   Schema.Literal("interrupted")

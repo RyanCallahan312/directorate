@@ -5,7 +5,13 @@
 import { Effect, Match, Predicate, Schema } from "effect";
 
 import { ignore } from "../../platform/error.ts";
-import { actor, Gate, Host, optional, str } from "../../platform/platform.ts";
+import {
+  actorFromToolContext,
+  ActivationAdmission,
+  Host,
+  optional,
+  str,
+} from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { Sessions } from "../../seal/seal.ts";
 import {
@@ -144,7 +150,7 @@ export const configureTool = (
     description:
       "Show or write Directorate settings (directorate.json): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.json; project: <repo>/.opencode/directorate.json) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
     *execute(input, c) {
-      if (actor(c).role) {
+      if (actorFromToolContext(c).role) {
         return yield* new SettingsRejected({
           message:
             "Directorate review agents cannot modify Directorate settings.",
@@ -255,7 +261,7 @@ export const configureTool = (
 export const configureRpc = Effect.fn("Directorate.configureRpc")(
   function* configureRpc() {
     const host = yield* Host;
-    const gate = yield* Gate;
+    const gate = yield* ActivationAdmission;
     const services = yield* Effect.context<Host | SettingsStore>();
     const { directory } = host.location;
 
