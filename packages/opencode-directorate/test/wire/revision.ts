@@ -73,7 +73,13 @@ const command = (
       closed.reject(launchError);
     } else if (signal?.aborted) {
       closed.reject(signal.reason);
-    } else if (code === 0) {
+    } else if (
+      code === 0 &&
+      (executable !== "bun" ||
+        !/^\s*(?:error|warn(?:ing)?|hint|notice)\b/imu.test(
+          `${errors}\n${output}`
+        ))
+    ) {
       closed.resolve(output);
     } else {
       closed.reject(

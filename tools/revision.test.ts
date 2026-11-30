@@ -19,11 +19,12 @@ const candidatePackageRoot = path.join(
 
 const base = { ref: "refs/tags/sem-base", repoRoot } as const;
 
+const release = { ref: "refs/tags/v0.2.0", repoRoot } as const;
+
 const overlap = {
+  ...release,
   candidatePackageRoot,
   mode: "overlap",
-  ref: "refs/tags/v0.2.0",
-  repoRoot,
 } as const;
 
 const git = (cwd: string, ...args: string[]) =>
@@ -37,11 +38,11 @@ const worktrees = (cwd: string) => git(cwd, "worktree", "list", "--porcelain");
 
 test("installed revision is detached, frozen, independently resolved, and removed", async () => {
   const entry = await withRevision(
-    { ...base, mode: "installed" },
+    { ...release, mode: "installed" },
     async (historical) => {
       assert.equal(
         historical.commit,
-        git(repoRoot, "rev-parse", `${base.ref}^{commit}`)
+        git(repoRoot, "rev-parse", `${release.ref}^{commit}`)
       );
 
       const checkout = path.resolve(historical.packageRoot, "../..");
