@@ -1,30 +1,14 @@
-// Directorate sessions: which seal each OpenCode session works on, the host operations on those sessions, and the door
-// every write to a review (its seal and its ledger) goes through.
-//
-// `Sessions` is a port. The live Review bureau (workflow/review/bureau.ts) provides it, one Review actor per seal, over
-// `sessionsBase`: the session bindings and markers, and the door's steps (load, admit, transition, commit).
-// `test/sessions-port.ts` checks the port's contract.
 import type { SessionMessage } from "@opencode/schema/session-message";
-import { Context, Effect, Option, Predicate, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 import type { Exit, Stream } from "effect";
 
-import {
-  budgetLine,
-  dispatchableNamed,
-  Liaison,
-} from "../feature/agents/agent.ts";
+import { budgetLine, Liaison } from "../feature/agents/agent.ts";
 import type { Actor } from "../feature/agents/agent.ts";
-import { outstandingDispatches } from "../feature/dispatch/lifecycle.ts";
 import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
 import { SessionIdSchema } from "../platform/host-id.ts";
 import type { CallId, SessionId } from "../platform/host-id.ts";
-import {
-  beforeHookDeadline,
-  Claims,
-  Host,
-  ToolCatalog,
-} from "../platform/platform.ts";
+import { Claims, Host, ToolCatalog } from "../platform/platform.ts";
 import type {
   HookDeadlinePassed,
   MailroomError,
@@ -48,10 +32,12 @@ import type {
   Writer,
 } from "./door.ts";
 import { Seal } from "./record.ts";
-import { SealIdSchema, sealIdIn } from "./seal-id.ts";
+import { SealIdSchema } from "./seal-id.ts";
 import type { SealId } from "./seal-id.ts";
+import { sessionMarkers } from "./session-markers.ts";
+import { sessionRouting } from "./session-routing.ts";
 
-const SEAL_ENTRY = "directorate-seal";
+export { takesPart } from "./session-routing.ts";
 
 /** The seal and Liaison session a subagent call was launched for. */
 export const LaunchSchema = Schema.Struct({
@@ -62,218 +48,19 @@ export const LaunchSchema = Schema.Struct({
 /** What `observe` sees: a committed seal, and its budget phase when it was seen. */
 export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
 
-/** Whether `sessionID` takes part in review `s`: its Liaison, or a session it dispatched. */
-export const takesPart = (s: Seal, sessionID: SessionId) =>
-  s.ownerSession === sessionID ||
-  s.children.some((ch) => ch.session === sessionID);
-
-/**
- * What the door shares with the session bindings: which seal each session works on, the host's records of its sessions,
- * the session's `directorate-seal` entry, and the door's own steps (load, admit, transition, then commit), which the live
- * Review actor runs.
- */
 export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
   const store = yield* Records;
   const catalog = yield* ToolCatalog;
-  /**
-   * The process-wide session hints, every activation's fast path from a session to its review: session -> seal id, for
-   * the Liaison (its Binding hints it as it marks the session) and the Auditors/Seats/Compliance it dispatched, and a
-   * child's parent (the Station hints it on `session.created`). Hints only: the persisted seal and the Liaison's
-   * `directorate-seal` instruction entry are the authority, read when a hint does not hold.
-   */
   const claims = yield* Claims;
-
-  const boundTo = (sessionID: SessionId) => claims.sealHint(sessionID);
-
-  const bind = (sessionID: SessionId, sealId: SealId) =>
-    claims.hintSeal(sessionID, sealId);
-
-  const interrupt = (sessionID: SessionId) =>
-    host.session
-      .interrupt({ resume: false, sessionID })
-      .pipe(ignore(`could not interrupt ${sessionID}`));
-
-  const info = Effect.fnUntraced(function* info(sessionID: SessionId) {
-    return Option.getOrUndefined(
-      yield* host.session.get({ sessionID }).pipe(Effect.option)
-    );
-  });
-
-  /** The seal id in a session's `directorate-seal` instruction entry (written by `record`), if any. */
-  const recordedSeal = Effect.fnUntraced(function* recordedSeal(
-    sessionID: SessionId
-  ) {
-    const entries = yield* host.session.instructions.entry
-      .list({ sessionID })
-      .pipe(Effect.orElseSucceed(() => []));
-
-    const value = entries.find((e) => e.key === SEAL_ENTRY)?.value;
-
-    return Predicate.isString(value) ? sealIdIn(value) : undefined;
-  });
-
-  /**
-   * The lookup `active` and `hinted` share: the session's hint, then the host's records. `read` runs each read that may
-   * wait, the host's and the local disk's (a seal loaded from the store); `takenOver`, when given, finds the review of a
-   * dispatched session whose Liaison was taken over and that no hint names.
-   */
-  const lookup = <E, F>(
-    sessionID: SessionId,
-    read: <A, X>(
-      waited: string,
-      wait: Effect.Effect<A, X>
-    ) => Effect.Effect<A, X | E>,
-    takenOver?: Effect.Effect<Seal | undefined, F>
-  ) =>
-    Effect.gen(function* lookingUp() {
-      const cached = yield* boundTo(sessionID);
-
-      const loadActive = (id: SealId | undefined) =>
-        id
-          ? read(`the seal ${id}`, store.find(id)).pipe(
-              Effect.map((s) =>
-                s && !s.reportedAt && takesPart(s, sessionID) ? s : undefined
-              )
-            )
-          : Effect.undefined;
-
-      const bound = yield* loadActive(cached);
-
-      if (bound) {
-        return bound;
-      }
-
-      // A hint that no longer holds goes, unless the session was hinted to another review while the seal loaded.
-      if (cached) {
-        yield* claims.dropSealHint(sessionID, cached);
-      }
-
-      // The marker is the durable record, read from the host when the hint does not hold.
-      let seal = yield* loadActive(
-        yield* read(`the marker of ${sessionID}`, recordedSeal(sessionID))
-      );
-
-      if (!seal) {
-        const parentID =
-          (yield* claims.parentHint(sessionID)) ??
-          (yield* read(`the record of ${sessionID}`, info(sessionID)))
-            ?.parentID;
-
-        if (parentID) {
-          seal =
-            (yield* loadActive(yield* claims.sealHint(parentID))) ??
-            (yield* loadActive(
-              yield* read(`the marker of ${parentID}`, recordedSeal(parentID))
-            ));
-
-          // After takeover the host's parent link is unchanged, but the former Liaison no longer records this seal.
-          if (
-            !seal &&
-            takenOver &&
-            dispatchableNamed(
-              (yield* read(`the record of ${sessionID}`, info(sessionID)))
-                ?.agent
-            )
-          ) {
-            seal = yield* takenOver;
-          }
-        }
-      }
-
-      if (seal) {
-        yield* bind(sessionID, seal.id);
-      }
-
-      return seal;
-    });
-
-  /**
-   * The unreported seal this session belongs to, recovered from persisted records after reload: for a tool or the tap,
-   * which may wait on the host and scan the store for a dispatched session a takeover left with no hint.
-   */
-  const active = Effect.fn("Sessions.active")(function* active(
-    sessionID: SessionId
-  ) {
-    return yield* lookup<never, Effect.Error<ReturnType<typeof store.list>>>(
-      sessionID,
-      (_, wait) => wait,
-      store
-        .list()
-        .pipe(
-          Effect.map((seals) =>
-            seals.find(
-              (s) =>
-                !s.reportedAt &&
-                s.children.some((ch) => ch.session === sessionID)
-            )
-          )
-        )
-    );
-  });
-
-  /**
-   * `active` for a hook: the same lookup, each read that may wait (the host's, and a seal loaded from the local disk)
-   * within the hook's deadline (HookDeadlinePassed when one did not answer in time), and never a scan of the store. A
-   * dispatched session a takeover left with no hint is found by its own hint: set as it was linked, returned, or called a
-   * tool, and rebuilt by boot adoption for every open home review.
-   */
-  const hinted = Effect.fn("Sessions.hinted")(function* hinted(
-    sessionID: SessionId
-  ) {
-    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>
-      wait.pipe(beforeHookDeadline(waited))
-    );
-  });
-
-  /** The seal, with a participating session bound to it. */
-  /** Binds `sessionID` to `seal` if it takes part in the open review; the seal is handed back. */
-  const attend = Effect.fnUntraced(function* attend(
-    sessionID: SessionId,
-    seal: Seal
-  ) {
-    if (takesPart(seal, sessionID) && !seal.reportedAt) {
-      yield* bind(sessionID, seal.id);
-    }
-
-    return seal;
-  });
+  const markers = sessionMarkers(host);
+  const routing = sessionRouting(host, claims, store, markers.recordedSeal);
 
   const sealFor = Effect.fn("Sessions.sealFor")(function* sealFor(
     sessionID: SessionId,
     sealId: SealId
   ) {
-    return yield* attend(sessionID, yield* store.load(sealId));
-  });
-
-  /**
-   * Records the Liaison's review on its session's `directorate-seal` entry: the model reads it, and `active` finds the
-   * seal by it after a reload. Only the session's Binding writes the entry (see `removeMarkerIf`), and it decides what a
-   * failed write leaves to repair.
-   */
-  const putMarker = (sessionID: SessionId, seal: Seal) =>
-    host.session.instructions.entry.put({
-      key: SEAL_ENTRY,
-      sessionID,
-      value: `Active Directorate containment seal ${seal.id} (${seal.mode}): ${seal.description}. Pass this seal id to every directorate_* tool and assignment.`,
-    });
-
-  /**
-   * Removes a session's entry if it still records `sealId`: a review recorded since then keeps its entry. The host
-   * cannot compare and remove at once, so the session's writes of its entry must take turns: only the session's Binding
-   * actor, one per session in the process, writes it.
-   */
-  const removeMarkerIf = Effect.fnUntraced(function* removeMarkerIf(
-    sessionID: SessionId,
-    sealId: SealId
-  ) {
-    if ((yield* recordedSeal(sessionID)) !== sealId) {
-      return;
-    }
-
-    yield* host.session.instructions.entry
-      .remove({ key: SEAL_ENTRY, sessionID })
-      .pipe(ignore("could not clear seal instructions"));
+    return yield* routing.attend(sessionID, yield* store.load(sealId));
   });
 
   // ---------- the door's steps ----------
@@ -374,62 +161,12 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
         )
       : Effect.succeed({ seal: staged.seal, version: undefined });
 
-  /**
-   * What `close` does here: running children stop, and every hint naming the seal goes, process-wide (its marker is the
-   * Binding's).
-   */
-  const release = Effect.fnUntraced(function* release(seal: Seal) {
-    yield* Effect.forEach(
-      outstandingDispatches(seal).flatMap((ch) =>
-        ch.session ? [ch.session] : []
-      ),
-      interrupt,
-      { concurrency: "unbounded", discard: true }
-    );
-
-    for (const [session, hintedTo] of yield* claims.sealHints) {
-      if (hintedTo === seal.id) {
-        yield* claims.dropSealHint(session, seal.id);
-      }
-    }
-  });
-
   return {
-    active,
+    ...markers,
+    ...routing,
     admitted,
-    /** The session's agent, as the host falls back to when a permission request names none. */
-    agent: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.agent)),
-    attend,
-    bind,
-    /** Seal ids some session of the process is hinted to. */
-    boundSeals: claims.sealHints.pipe(
-      Effect.map((hints) => new Set(hints.values()))
-    ),
-    boundTo,
     commit,
-    directory: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
-    hinted,
-    /** The host's record of a session, or none if it is gone or was never one. */
-    info,
-    interrupt,
     loaded,
-    /** A resumed seal's new owner session is hinted to it, and the previous owner no longer is. */
-    moveBinding: Effect.fnUntraced(function* moveBinding(
-      seal: Seal,
-      previousOwner: SessionId | undefined
-    ) {
-      if (!seal.ownerSession) {
-        return;
-      }
-
-      if (previousOwner) {
-        yield* claims.dropSealHint(previousOwner, seal.id);
-      }
-
-      yield* claims.hintSeal(seal.ownerSession, seal.id);
-    }),
     /**
      * Tells the seal's owner session something without starting a turn. With `id`, the host admits it once: a notice
      * sent again under the same id is the one already queued or shown.
@@ -445,10 +182,6 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
             .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
         : Effect.void,
     persist,
-    putMarker,
-    recordedSeal,
-    release,
-    removeMarkerIf,
     sealFor,
     stage,
     store,
@@ -467,7 +200,9 @@ export type DoorStepError =
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["persist"]>>;
 
 type Base = Effect.Success<typeof sessionsBase>;
+
 type Store = Records["Service"];
+
 type HostSession = Effect.Success<
   ReturnType<Host["Service"]["session"]["get"]>
 >;
@@ -498,7 +233,7 @@ type FilingReadError =
   | Effect.Error<ReturnType<Store["loadLedger"]>>
   | Effect.Error<ReturnType<Store["readReport"]>>;
 
-interface ReviewDoorService {
+interface ReviewDoorService extends Record<"mutate", Mutate> {
   /**
    * Files the review without its Liaison, as its actor's `filing` state: abandoned for a new review by `abandonedBy`
    * (who must own it), or past its deadline and grace period (checked again there). A reported seal is left alone.
@@ -508,7 +243,6 @@ interface ReviewDoorService {
     reason: string,
     abandonedBy?: SessionId
   ) => Effect.Effect<void, DoorError | AbandonRefused | FilingReadError>;
-  mutate: Mutate;
   /**
    * directorate_report, as the review's actor's `filing` state: the protocol gates, the freshness check, and the
    * Directive filed with `prose`; the report's markdown. A gate that holds remembers its gaps and fails with
@@ -615,7 +349,10 @@ interface SessionMarkersService {
   removeMarkerIf: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
 }
 
-interface SessionRoutingService {
+interface SessionRoutingService extends Record<
+  "hintedSeals",
+  Effect.Effect<Set<SealId>>
+> {
   active: (
     sessionID: SessionId
   ) => Effect.Effect<
@@ -626,7 +363,9 @@ interface SessionRoutingService {
   agent: (
     sessionID: SessionId
   ) => Effect.Effect<HostSession["agent"] | undefined>;
-  directory: (sessionID: SessionId) => Effect.Effect<string | undefined>;
+  directory: (
+    sessionID: SessionId
+  ) => Effect.Effect<HostSession["location"]["directory"] | undefined>;
   hinted: (
     sessionID: SessionId
   ) => Effect.Effect<
@@ -635,7 +374,6 @@ interface SessionRoutingService {
   >;
   hintSession: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
   hintedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
-  hintedSeals: Effect.Effect<Set<SealId>>;
   info: (sessionID: SessionId) => Effect.Effect<HostSession | undefined>;
   interrupt: (sessionID: SessionId) => Effect.Effect<void>;
   notify: (
