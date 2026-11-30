@@ -29,6 +29,13 @@ type Node = Span & {
   property?: Node;
   properties?: (Node & { value?: Node })[];
   arguments?: Node[];
+  body?: Node | Node[];
+  params?: Node[];
+  expression?: Node;
+  source?: Node;
+  imported?: Node;
+  importKind?: string;
+  generator?: boolean;
   typeAnnotation?: Node;
   declarations?: Node[];
 };
@@ -39,7 +46,7 @@ interface Parsed {
   tokens: Token[];
 }
 
-// shortcut: use Ultracite's locked Babel parser, declare it directly if this tool outlives the refactor.
+// shortcut: use Ultracite's locked Babel tools, declare them directly if this tool outlives the refactor.
 const ultracite = createRequire(import.meta.resolve("ultracite/oxfmt"));
 const magicast = createRequire(ultracite.resolve("magicast"));
 
@@ -59,6 +66,21 @@ const {
   VISITOR_KEYS,
 }: { VISITOR_KEYS: Record<string, readonly (keyof Node)[]> } =
   magicast("@babel/types");
+
+interface NodePath {
+  node: Node;
+  parentPath: NodePath | null;
+  scope: {
+    getBinding: (
+      name: string
+    ) => { constant: boolean; identifier: Node; path: NodePath } | undefined;
+  };
+}
+
+const traverse: (
+  ast: Parsed,
+  visitors: { CallExpression: (path: NodePath) => void }
+) => void = magicast("@babel/traverse").default;
 
 export interface CommentBlock {
   path: string;
@@ -296,24 +318,258 @@ const member = (node: Node | undefined, owner: string) => {
   }
 };
 
-const testName = (node: Node) => {
-  if (node.type !== "CallExpression") {
+type Callback = Node & { body: Node };
+
+interface Registration {
+  title: string;
+  suite: boolean;
+  callback: Callback;
+}
+
+const isCallback = (node: Node | undefined): node is Callback =>
+  node?.type === "ArrowFunctionExpression" ||
+  (node?.type === "FunctionExpression" && !node.generator);
+
+const activeOptions = (options: Node) =>
+  options.type === "ObjectExpression" &&
+  options.properties?.every((property) => {
+    const key = named(property.key);
+
+    return (
+      !property.computed &&
+      key !== undefined &&
+      (!["skip", "todo", "only"].includes(key) ||
+        (property.value?.type === "BooleanLiteral" && !property.value.value))
+    );
+  });
+
+const registrationCallback = (node: Node) => {
+  const [, second, third, ...rest] = node.arguments ?? [];
+  const callback = third ?? second;
+
+  if (
+    !second ||
+    !isCallback(callback) ||
+    rest.length > 0 ||
+    (third && !activeOptions(second))
+  ) {
     return;
   }
 
-  const { callee } = node;
-  const [title, body] = node.arguments ?? [];
+  const statements = callback.body.body;
+  const context = callback.params?.[0];
+
+  if (Array.isArray(statements) && statements.length === 0) {
+    return;
+  }
 
   if (
-    title?.type === "StringLiteral" &&
-    body &&
-    ((callee?.type === "Identifier" &&
-      ["it", "test"].includes(callee.name ?? "")) ||
-      ["effect", "scoped", "prop"].includes(member(callee, "it") ?? "") ||
-      ["effect", "scoped", "prop"].includes(member(callee, "test") ?? ""))
+    context?.type === "Identifier" &&
+    context.name &&
+    (Array.isArray(statements) ? statements : [callback.body]).some(
+      (statement) => {
+        const expression = statement.expression ?? statement;
+        const command = member(expression.callee, context.name ?? "");
+
+        return (
+          expression.type === "CallExpression" &&
+          (command === "skip" || command === "todo")
+        );
+      }
+    )
   ) {
-    return named(title);
+    return;
   }
+
+  return callback;
+};
+
+const importedRunner = (
+  specifier: NodePath,
+  method: string | undefined,
+  direct: boolean
+) => {
+  const imported = specifier.node;
+  const declaration = specifier.parentPath?.node;
+
+  if (
+    declaration?.type !== "ImportDeclaration" ||
+    declaration.source?.value !== "node:test" ||
+    declaration.importKind === "type" ||
+    imported.importKind === "type"
+  ) {
+    return;
+  }
+
+  if (imported.type === "ImportNamespaceSpecifier") {
+    return method;
+  }
+
+  if (imported.type === "ImportDefaultSpecifier") {
+    return direct ? "test" : method;
+  }
+
+  if (imported.type === "ImportSpecifier") {
+    const name = named(imported.imported);
+
+    if (direct) {
+      return name;
+    }
+
+    return name === "test" ? method : undefined;
+  }
+};
+
+const hasReachableStatement = (block: Node, statement: Node) => {
+  const statements = block.body;
+
+  if (!Array.isArray(statements)) {
+    return false;
+  }
+
+  const index = statements.indexOf(statement);
+
+  return (
+    index !== -1 &&
+    !statements
+      .slice(0, index)
+      .some(
+        (node) =>
+          node.type === "ReturnStatement" || node.type === "ThrowStatement"
+      )
+  );
+};
+
+// Only follow direct registration statements and inline callbacks of runnable registrations.
+const registrationContainer = (
+  call: NodePath,
+  registrations: ReadonlyMap<Node, Registration>
+) => {
+  let child = call;
+  let parent = call.parentPath;
+  let joined = false;
+
+  if (parent?.node.type === "AwaitExpression") {
+    joined = true;
+    child = parent;
+    parent = parent.parentPath;
+  }
+
+  if (
+    parent?.node.type === "ReturnStatement" ||
+    parent?.node.type === "ExpressionStatement"
+  ) {
+    joined ||= parent.node.type === "ReturnStatement";
+    child = parent;
+    parent = parent.parentPath;
+  }
+
+  if (
+    parent?.node.type === "Program" ||
+    parent?.node.type === "BlockStatement"
+  ) {
+    if (!hasReachableStatement(parent.node, child.node)) {
+      return;
+    }
+
+    if (parent.node.type === "Program") {
+      return { joined, parent: null };
+    }
+
+    child = parent;
+    parent = parent.parentPath;
+  } else {
+    joined = true;
+  }
+
+  if (parent?.node.body === child.node && parent.parentPath) {
+    const registration = registrations.get(parent.parentPath.node);
+
+    if (registration?.callback === parent.node) {
+      return { joined, parent: registration };
+    }
+  }
+};
+
+const resolveRunner = (
+  path: NodePath,
+  container: NonNullable<ReturnType<typeof registrationContainer>>
+) => {
+  const { callee } = path.node;
+  const owner = callee?.type === "MemberExpression" ? callee.object : callee;
+  const binding = owner?.name ? path.scope.getBinding(owner.name) : undefined;
+
+  if (!binding?.constant) {
+    return;
+  }
+
+  const method = owner?.name ? member(callee, owner.name) : undefined;
+
+  if (!container.parent || container.parent.suite) {
+    return importedRunner(binding.path, method, callee?.type === "Identifier");
+  }
+
+  if (
+    method === "test" &&
+    container.joined &&
+    container.parent.callback.params?.[0] === binding.identifier
+  ) {
+    return "test";
+  }
+};
+
+const testRegistration = (
+  path: NodePath,
+  registrations: ReadonlyMap<Node, Registration>
+): Registration | undefined => {
+  const [title] = path.node.arguments ?? [];
+
+  if (title?.type !== "StringLiteral") {
+    return;
+  }
+
+  const name = named(title);
+  const callback = registrationCallback(path.node);
+  const container = registrationContainer(path, registrations);
+
+  if (!name || !callback || !container) {
+    return;
+  }
+
+  const runner = resolveRunner(path, container);
+
+  if (runner && ["test", "it", "describe", "suite"].includes(runner)) {
+    return {
+      callback,
+      suite: runner === "describe" || runner === "suite",
+      title: name,
+    };
+  }
+};
+
+const durationValue = (node: Node | undefined): boolean => {
+  if (!node) {
+    return false;
+  }
+
+  if (
+    ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression"].includes(
+      node.type
+    )
+  ) {
+    return durationValue(node.expression);
+  }
+
+  const { callee } = node;
+
+  return (
+    node.type === "CallExpression" &&
+    (Boolean(member(callee, "Duration")) ||
+      (callee?.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.property?.name === "pipe" &&
+        durationValue(callee.object)))
+  );
 };
 
 const controlName = (node: Node) => {
@@ -367,71 +623,153 @@ const witnessDigest = (
 export const codeWitnesses = (
   path: string,
   source: string,
-  tests: boolean
+  mode: "code" | "test" | "control",
+  names?: ReadonlySet<string>
 ): Witness[] => {
   const witnesses: Witness[] = [];
   const parsed = parse(path, source);
+
+  if (
+    mode === "test" &&
+    names &&
+    !nodes(parsed.program).some((node) => {
+      const title = node.arguments?.[0];
+
+      return (
+        node.type === "CallExpression" &&
+        title?.type === "StringLiteral" &&
+        names.has(String(title.value))
+      );
+    })
+  ) {
+    return witnesses;
+  }
+
   const tokens = codeTokens(parsed.tokens);
   const starts = new Map(tokens.map((token, index) => [token.start, index]));
 
-  for (const node of nodes(parsed.program)) {
-    const test = tests ? testName(node) : undefined;
-    const control = tests ? controlName(node) : undefined;
-    const name = tests ? (test ?? control) : codeName(node);
+  const add = (node: Node, name: string, kind: Witness["kind"]) =>
+    witnesses.push({
+      digest: witnessDigest(source, node, tokens, starts),
+      kind,
+      line: node.loc.start.line,
+      name,
+    });
 
-    if (name) {
-      const duration =
-        node.init?.type === "CallExpression" &&
-        member(node.init.callee, "Duration");
+  if (mode === "test") {
+    const registrations = new Map<Node, Registration>();
 
-      let kind: Witness["kind"] = duration ? "duration" : "code";
+    traverse(parsed, {
+      CallExpression: (call) => {
+        const registration = testRegistration(call, registrations);
 
-      if (test) {
-        kind = "test";
-      } else if (control) {
-        kind = "control";
+        if (registration) {
+          registrations.set(call.node, registration);
+
+          if (
+            !registration.suite &&
+            (!names || names.has(registration.title))
+          ) {
+            add(call.node, registration.title, "test");
+          }
+        }
+      },
+    });
+  } else {
+    for (const node of nodes(parsed.program)) {
+      const name = mode === "control" ? controlName(node) : codeName(node);
+
+      if (name && (!names || names.has(name))) {
+        // SAFETY: Babel object and class property values are expression nodes.
+        const value =
+          node.type === "ObjectProperty" || node.type === "ClassProperty"
+            ? (node.value as Node | undefined)
+            : node.init;
+
+        const kind =
+          mode === "code" && durationValue(value) ? "duration" : mode;
+
+        add(node, name, kind);
       }
-
-      witnesses.push({
-        digest: witnessDigest(source, node, tokens, starts),
-        kind,
-        line: node.loc.start.line,
-        name,
-      });
     }
   }
 
   return witnesses;
 };
 
+const fenceAfter = (line: string, fence: string | undefined) => {
+  const marker = /^ {0,3}(?<fence>`{3,}|~{3,})(?<tail>.*)$/u.exec(line)?.groups;
+
+  if (!marker?.fence) {
+    return fence;
+  }
+
+  if (!fence) {
+    return marker.fence;
+  }
+
+  return marker.fence.startsWith(fence) && marker.tail?.trim() === ""
+    ? undefined
+    : fence;
+};
+
 export const protocolWitnesses = (source: string): Witness[] => {
-  const sections: { name: string; line: number; lines: string[] }[] = [];
+  const lines = source.split(/\r?\n/u);
+
+  const sections: {
+    name: string;
+    start: number;
+    end: number;
+    level: number;
+    hasBody: boolean;
+  }[] = [];
+
+  const open: typeof sections = [];
   let fence: string | undefined;
 
-  for (const [index, line] of source.split(/\r?\n/u).entries()) {
-    const marker = /^ {0,3}(?<fence>`{3,}|~{3,})/u.exec(line)?.groups?.fence;
+  for (const [index, line] of lines.entries()) {
+    const heading = fence
+      ? undefined
+      : /^ {0,3}(?<marks>#{1,6})[ \t]+(?<title>.+?)\s*#*\s*$/u.exec(line)
+          ?.groups;
 
-    if (marker && (!fence || marker.startsWith(fence))) {
-      fence = fence ? undefined : marker;
-    } else if (!fence) {
-      const title = /^ {0,3}#{1,6}\s+(?<title>.+?)\s*#*\s*$/u.exec(line)?.groups
-        ?.title;
+    if (heading?.title && heading.marks) {
+      const level = heading.marks.length;
 
-      if (title) {
-        sections.push({ line: index + 1, lines: [], name: title });
+      while ((open.at(-1)?.level ?? 0) >= level) {
+        const closed = open.pop();
+
+        if (closed) {
+          closed.end = index;
+        }
+      }
+
+      const section = {
+        end: lines.length,
+        hasBody: false,
+        level,
+        name: heading.title,
+        start: index,
+      };
+
+      sections.push(section);
+      open.push(section);
+    } else if (line.trim()) {
+      for (const section of open) {
+        section.hasBody = true;
       }
     }
 
-    sections.at(-1)?.lines.push(line);
+    fence = fenceAfter(line, fence);
   }
 
   return sections
     .values()
-    .filter(({ lines }) => lines.slice(1).join("\n").trim() !== "")
-    .map<Witness>(({ name, line, lines }) => ({
-      digest: digest(lines.join("\n").trimEnd()),
+    .filter(({ hasBody }) => hasBody)
+    .map<Witness>(({ name, start, end }) => ({
+      digest: digest(lines.slice(start, end).join("\n").trimEnd()),
       kind: "protocol",
-      line,
+      line: start + 1,
       name,
     }))
     .toArray();

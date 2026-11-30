@@ -11,23 +11,24 @@ export const testRoot = "packages/opencode-directorate/test";
 export const architecture = "packages/opencode-directorate/ARCHITECTURE.md";
 export const docStaging = "refactor/docs";
 export const tsFile = /\.(?:[cm]?ts|tsx)$/u;
+export const toolingTests = ["tools/refactor", "tools/oxlint/directorate"];
 
 const classes = {
-  branch: ["code"],
+  branch: ["code", "duration"],
   discard: ["code", "duration", "test", "control"],
   duration: ["duration"],
-  mode: ["code"],
+  mode: ["code", "duration"],
   property: ["test"],
   protocol: ["protocol"],
   regression: ["test", "control"],
-  value: ["code"],
+  value: ["code", "duration"],
 } satisfies Record<string, Witness["kind"][]>;
 
 type Destination = keyof typeof classes;
 
 export type BaselineRow = CommentBlock & { id: string };
 
-export type Proof = Pick<Witness, "name" | "digest">;
+export type Proof = Pick<Witness, "name" | "digest"> & { path?: string };
 
 export interface Resolution {
   id: string;
@@ -49,6 +50,13 @@ export const location = ({ path, line }: { path: string; line: number }) =>
 const classOf = (destination: string) =>
   Object.keys(classes).find((key) => key === destination);
 
+const validatesPath = (path: string | undefined) =>
+  path &&
+  String(path) === path &&
+  !path.includes("\\") &&
+  !path.includes("\0") &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
 export const decodeResolutions = (text: string, path: string) => {
   const entries: Resolution[] = JSON.parse(text);
 
@@ -66,7 +74,10 @@ export const decodeResolutions = (text: string, path: string) => {
       String(entry.reason) !== entry.reason ||
       entry.reason.trim() === "" ||
       !entry.proof ||
-      Object.keys(entry.proof).toSorted().join(",") !== "digest,name" ||
+      !["digest,name", "digest,name,path"].includes(
+        Object.keys(entry.proof).toSorted().join(",")
+      ) ||
+      ("path" in entry.proof && !validatesPath(entry.proof.path)) ||
       String(entry.proof.name) !== entry.proof.name ||
       entry.proof.name.trim() === "" ||
       String(entry.proof.digest) !== entry.proof.digest ||
@@ -94,8 +105,10 @@ export const matchesInventory = (
 export const commentsIn = (files: File[]) =>
   files.flatMap(({ path, text }) => extractComments(path, text));
 
-export const accepts = (destination: Destination, witness: Witness) => {
-  // Duration declarations also count as code when they prove a reviewed discard.
+export const accepts = (
+  destination: Destination,
+  witness: Pick<Witness, "kind">
+) => {
   const kinds: readonly Witness["kind"][] = classes[destination];
 
   return kinds.includes(witness.kind);
@@ -105,30 +118,70 @@ export const isDestination = (
   destination: string
 ): destination is Destination => Boolean(classOf(destination));
 
-export const witnessesIn = (file: File): LocatedWitness[] => {
-  const { path, text } = file;
-  let found: Witness[] = [];
-
+export const witnessMode = (path: string) => {
   if (
     path === architecture ||
     (path.startsWith(`${docStaging}/`) && path.endsWith(".md"))
   ) {
-    found = protocolWitnesses(text);
-  } else if (tsFile.test(path) && path.startsWith(`${sourceRoot}/`)) {
-    found = codeWitnesses(path, text, false);
-  } else if (tsFile.test(path) && path.startsWith(`${testRoot}/`)) {
+    return "protocol";
+  }
+
+  if (tsFile.test(path) && path.startsWith(`${sourceRoot}/`)) {
+    return "code";
+  }
+
+  if (path.startsWith(`${testRoot}/`)) {
     const relative = path.slice(testRoot.length + 1);
 
-    if (/^[^/]+\.test\.ts$/u.test(relative)) {
-      found = codeWitnesses(path, text, true).filter(
-        (witness) => witness.kind === "test"
-      );
-    } else if (relative.startsWith("controls/")) {
-      found = codeWitnesses(path, text, true).filter(
-        (witness) => witness.kind === "control"
-      );
+    // CI covers the root, ci/, and controls/; use the documented test:file runner for blackbox/.
+    if (
+      /^(?:(?:ci|controls)\/|blackbox\/(?:[^/]+\/)*)?[^/]+\.test\.ts$/u.test(
+        relative
+      )
+    ) {
+      return "test";
+    }
+
+    if (
+      tsFile.test(path) &&
+      relative.startsWith("controls/") &&
+      !relative.endsWith(".test.ts")
+    ) {
+      return "control";
     }
   }
+
+  if (
+    /^tools\/(?:refactor\/[^/]+|oxlint\/directorate\/.+)\.test\.ts$/u.test(path)
+  ) {
+    return "test";
+  }
+};
+
+export const acceptsPath = (destination: Destination, path: string) => {
+  const mode = witnessMode(path);
+
+  return mode
+    ? accepts(destination, { kind: mode }) ||
+        (mode === "code" && accepts(destination, { kind: "duration" }))
+    : false;
+};
+
+export const witnessesIn = (
+  file: File,
+  names?: ReadonlySet<string>
+): LocatedWitness[] => {
+  const { path, text } = file;
+  const mode = witnessMode(path);
+
+  if (!mode) {
+    return [];
+  }
+
+  const found =
+    mode === "protocol"
+      ? protocolWitnesses(text)
+      : codeWitnesses(path, text, mode, names);
 
   return found.map((witness) => ({ ...witness, path }));
 };
@@ -177,8 +230,10 @@ export const checkResolutions = (
     } else {
       const key = keyOf(row.proof);
 
-      const at = (currentByProof.get(key) ?? []).filter((witness) =>
-        accepts(row.destination, witness)
+      const at = (currentByProof.get(key) ?? []).filter(
+        (witness) =>
+          accepts(row.destination, witness) &&
+          (!row.proof.path || witness.path === row.proof.path)
       );
 
       if (at.length !== 1) {
@@ -205,6 +260,9 @@ export const checkResolutions = (
   return { accepted, errors };
 };
 
+const identityKey = ({ path, anchor }: CommentBlock) =>
+  JSON.stringify([path, anchor]);
+
 const checkCopies = (
   original: BaselineRow[],
   current: CommentBlock[],
@@ -229,36 +287,57 @@ const checkCopies = (
     return errors;
   }
 
-  // When only some identical copies can disappear, match retained copies by code context,
-  // not file or line. If their context is shared with a removed copy, ask for a separate move.
-  const byAnchor = Map.groupBy(current, (block) => block.anchor);
-  const originalByAnchor = Map.groupBy(original, (row) => row.anchor);
+  const matched = new Set<BaselineRow>();
 
-  const missing = unresolved.filter((row) => {
-    const candidates = byAnchor.get(row.anchor) ?? [];
-    const originals = originalByAnchor.get(row.anchor) ?? [];
+  // Strong matches consume rows before path-only fallback, but a resolved row
+  // never stops being a competing identity.
+  const pairs = Map.groupBy(original, identityKey);
+  const anchors = Map.groupBy(original, (row) => row.anchor);
+  const files = Map.groupBy(original, (row) => row.path);
+  const ambiguous: CommentBlock[] = [];
+  let remaining = current;
 
-    return candidates.length < originals.length;
-  });
+  for (const candidatesFor of [
+    (block: CommentBlock) => pairs.get(identityKey(block)) ?? null,
+    (block: CommentBlock) => anchors.get(block.anchor) ?? null,
+    (block: CommentBlock) => files.get(block.path) ?? null,
+  ]) {
+    const groups = Map.groupBy(remaining, candidatesFor);
+    remaining = groups.get(null) ?? [];
 
-  for (const row of missing) {
+    for (const [candidates, copies] of groups) {
+      if (!candidates) {
+        continue;
+      }
+
+      const available = candidates.filter((row) => !matched.has(row));
+
+      if (
+        available.some((row) => resolved.has(row.id)) ||
+        copies.length > available.length ||
+        (copies.length < available.length &&
+          available.some((row) => row.auto) &&
+          available.some((row) => !row.auto))
+      ) {
+        ambiguous.push(...copies);
+      } else {
+        for (const row of available.slice(0, copies.length)) {
+          matched.add(row);
+        }
+      }
+    }
+  }
+
+  for (const row of unresolved.filter((candidate) => !matched.has(candidate))) {
     errors.push(
       `${row.id} ${location(row)}: unresolved comment missing or ambiguous among identical copies`
     );
   }
 
-  if (original.length > kept.length) {
-    const allowed = Map.groupBy(kept, (row) => row.anchor);
-
-    for (const [anchor, copies] of byAnchor) {
-      if (copies.length > (allowed.get(anchor)?.length ?? 0)) {
-        for (const copy of copies) {
-          errors.push(
-            `${location(copy)}: resolved comment remains or retained duplicate changed its anchor`
-          );
-        }
-      }
-    }
+  for (const block of [...ambiguous, ...remaining]) {
+    errors.push(
+      `${location(block)}: resolved comment remains or duplicate identity is ambiguous`
+    );
   }
 
   return errors;
