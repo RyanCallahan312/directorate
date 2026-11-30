@@ -7,9 +7,14 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 
 import {
+  scanTree,
+  withArchitectureProject,
+} from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import {
   aggregateBudget,
   compareBudget,
   gates,
+  observeProjectBudget,
   parseBudget,
   runBudget,
   verifyBudgetPromises,
@@ -31,6 +36,113 @@ const mailroom = "src/platform/mailroom.ts";
 const pump = "src/platform/mailroom/pump.ts";
 const station = "src/platform/station.ts";
 const unexpectedProvider = () => assert.fail("entered gate collection");
+
+test("G8 locates public aliases, external stars and non-host defaults in the compiler budget", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-exports-"));
+  const src = path.join(root, "src");
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+
+  const write = (file: string, text: string) => {
+    const destination = path.join(root, file);
+
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, `${text}\n`);
+  };
+
+  write("package.json", '{"type":"module"}');
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        allowImportingTsExtensions: true,
+        module: "NodeNext",
+        noEmit: true,
+        strict: true,
+        target: "ESNext",
+        types: [],
+      },
+      include: ["src/**/*.ts"],
+    })
+  );
+  write(
+    "layout/root.json",
+    '{"description":"root","files":{"index.ts":"host"}}'
+  );
+  write("external.ts", "export const starred = 1;");
+  write("decoy.ts", "export const somethingElse = 2;");
+  write("src/platform/internal.ts", "export const original = 3, direct = 4;");
+  write(
+    "src/platform/platform.ts",
+    'export { original, direct } from "./internal.ts";'
+  );
+  write(
+    "src/feature/agents/agents.ts",
+    '\nexport { original as renamed } from "../../platform/platform.ts";'
+  );
+  write(
+    "src/exclusions.ts",
+    'import { renamed as local } from "./feature/agents/agents.ts";\nexport { local as renamed };'
+  );
+  write(
+    "src/index.ts",
+    'export * from "../decoy.ts";\nexport { direct } from "./platform/platform.ts";\nexport * from "../external.ts";\nexport default 5;'
+  );
+  write("src/gui.ts", 'export { default } from "./rpc.ts";');
+  write("src/tui.ts", "export default 7;");
+  write("src/rpc.ts", "\nexport default 8;");
+
+  const observe = () =>
+    withArchitectureProject(root, (project) => {
+      assert.deepEqual(project.program.getSemanticDiagnostics(), []);
+
+      return observeProjectBudget(project, root, scanTree(src), () => ({
+        gates: [],
+        observations: [],
+      })).flatMap(({ observations }) =>
+        observations.filter(({ gate }) => gate === "G8")
+      );
+    });
+
+  assert.deepEqual(observe(), []);
+
+  const ship = "src/workflow/ship/ship.ts";
+
+  write(
+    ship,
+    "export default 9;\nexport const direct = 10;\nexport const renamed = 11;\nexport const starred = 12;"
+  );
+
+  const observations = observe();
+
+  assert.deepEqual(
+    observations.map(({ message, file, line, column }) => [
+      message.split(" ")[0],
+      file,
+      line,
+      column,
+    ]),
+    [
+      ["default", "src/rpc.ts", 2, 1],
+      ["default", ship, 1, 1],
+      ["direct", "src/platform/internal.ts", 1, 28],
+      ["direct", ship, 2, 14],
+      ["renamed", "src/feature/agents/agents.ts", 2, 10],
+      ["renamed", ship, 3, 14],
+      ["starred", "src/index.ts", 3, 1],
+      ["starred", ship, 4, 14],
+    ]
+  );
+
+  assert.equal(
+    observations[0]?.message,
+    "default collides with a distinct boundary export (exposed by rpc.ts)"
+  );
+  assert.equal(
+    observations[4]?.message,
+    "renamed collides with a distinct boundary export (exposed by exclusions.ts, feature/agents/agents.ts)"
+  );
+});
 
 test("the ratchet counts within a gate and owner, regardless of file moves", () => {
   const baseline = actual(site("G1", mailroom), site("L2", station)).counts;

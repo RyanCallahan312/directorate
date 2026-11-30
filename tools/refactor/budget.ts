@@ -34,7 +34,7 @@ import { lintGates, observeLintGates } from "./lint-gates.ts";
 import type { LintObservation } from "./lint-gates.ts";
 import { fileOwner } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
-import { observeSize, sizeGates, sourcePoint, unalias } from "./size.ts";
+import { observeSize, sizeGates, sourcePoint } from "./size.ts";
 
 export {
   gates,
@@ -262,7 +262,6 @@ const exportSites = (
   graph: ReturnType<typeof scanTree>
 ) => {
   const srcRoot = path.join(packageRoot, "src");
-  const { checker, program } = project;
 
   const primitives = readLayout(packageRoot).flatMap(({ slice, files }) =>
     [...files.keys()].flatMap((file) =>
@@ -273,40 +272,12 @@ const exportSites = (
   return boundaryExportObservations(project, srcRoot, graph, {
     ...RULES,
     primitives,
-  }).map((observation) => {
-    for (const boundary of observation.boundaries) {
-      const file = program.getSourceFile(path.join(srcRoot, boundary));
-      const module = file && checker.getSymbolAtLocation(file);
-
-      const exported =
-        module && checker.getMemberInModuleExports(module, observation.name);
-
-      const symbol = unalias(project, exported);
-      const declaredAt = path.join(packageRoot, observation.file);
-
-      const all = [
-        ...(symbol?.declarations ?? []),
-        ...(exported?.declarations ?? []),
-      ];
-
-      const node = all
-        .map((handle) => handle.resolve(project))
-        .find((site) => site?.getSourceFile().fileName === declaredAt);
-
-      if (node) {
-        return {
-          ...sourcePoint(node.getSourceFile(), node),
-          file: observation.file,
-          gate: observation.gate,
-          message: `${observation.name} collides with a distinct boundary export (exposed by ${observation.boundaries.join(", ")})`,
-        };
-      }
-    }
-
-    throw new Error(
-      `${observation.file}: could not locate ${observation.name} export`
-    );
-  });
+  }).map(({ boundaries, file, gate, name, site }) => ({
+    ...sourcePoint(site.getSourceFile(), site),
+    file,
+    gate,
+    message: `${name} collides with a distinct boundary export (exposed by ${boundaries.join(", ")})`,
+  }));
 };
 
 export const verifyProjectSources = (
