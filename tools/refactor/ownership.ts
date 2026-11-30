@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { scanModule } from "../../packages/opencode-directorate/test/architecture-graph.ts";
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
 import type {
   CompileGuard,
@@ -23,6 +22,7 @@ import {
   rootInputs,
   runtimeDependencies,
 } from "./ownership-dependencies.ts";
+import { indexImports } from "./ownership-imports.ts";
 import { chartOwner, fileOwner, isCompileFixture } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
 
@@ -66,19 +66,6 @@ export const trackedPaths = (cwd: string) =>
     )
     .toSorted();
 
-// shortcut: this follows the repository's formatted relative imports and known
-// reload/runner entry points; use a resolver if the package introduces aliases.
-const importsOf = (file: string, text: string) => [
-  ...scanModule(file, text).imports.flatMap(({ local, target }) =>
-    local ? [target.split(/[?#]/u)[0] ?? target] : []
-  ),
-  // Reload tests deliberately import fresh copies using a computed URL query.
-  ...[...text.matchAll(/\bimport\(`(?<file>\.{1,2}\/[^`$?]+)\?[^`]*`\)/gu)].map(
-    ({ groups }) =>
-      path.posix.join(path.posix.dirname(file), groups?.file ?? "")
-  ),
-];
-
 const dependencyClosure = (
   entry: string,
   graph: ReadonlyMap<string, readonly string[]>
@@ -107,17 +94,49 @@ const runtimeReads = (
 ) => {
   const modules = files.filter((file) => isSource(file) && isModule(file));
   const charts = files.filter(isChart);
+  const project = ["tsconfig.json", "tsconfig.base.json", "package.json"];
+
+  const compilerInputs = [
+    ...modules.filter((file) => /\.(?:[cm]?ts|tsx)$/u.test(file)),
+    ...project,
+  ];
+
+  const fixturesIn = (directory: string) =>
+    files.filter(
+      (file) =>
+        file.startsWith(`test/architecture-fixtures/${directory}/`) &&
+        isModule(file)
+    );
 
   const semantic = files.filter((file) =>
-    /^test\/architecture-semantic\.test\.(?:[cm]?ts|tsx)$/u.test(file)
+    /^test\/architecture-semantic(?:-(?:snapshots|seal|completion))?\.test\.(?:[cm]?ts|tsx)$/u.test(
+      file
+    )
   );
 
   return new Map<string, readonly string[]>([
-    ["test/architecture.test.ts", modules],
-    ...semantic.map((file) => [file, [...modules, "tsconfig.json"]] as const),
+    [
+      "test/architecture.test.ts",
+      [...modules, ...project, ...fixturesIn("export-collisions")],
+    ],
+    ...semantic.map(
+      (file) =>
+        [
+          file,
+          file.startsWith("test/architecture-semantic.test.")
+            ? [...compilerInputs, ...fixturesIn("semantic")]
+            : compilerInputs,
+        ] as const
+    ),
     [
       "test/statecharts-conformance.test.ts",
-      [...modules, ...charts, `${chartDir}README.md`],
+      [
+        ...compilerInputs,
+        ...charts,
+        `${chartDir}README.md`,
+        "test/architecture-fixtures/machine-aliases.mts",
+        "test/architecture-fixtures/machine-factory.cts",
+      ],
     ],
     [
       "test/statecharts-citations.test.ts",
@@ -353,43 +372,34 @@ export const buildOwnership = (
   const indirect = runtimeDependencies(files, read);
   const { config, graph: generated } = packageDependencies(files, read);
 
+  const imports = indexImports(
+    [...files].filter((file) => isModule(file) || isCompileFixture(file)),
+    read
+  );
+
+  // shortcut: local specifiers use explicit paths; use a resolver if the
+  // package introduces aliases or extensionless imports.
   const graph = new Map<string, readonly string[]>(
-    files
-      .values()
-      .filter((file) => isModule(file) || isCompileFixture(file))
-      .map((file) => {
-        const imports = importsOf(file, read(file)).flatMap((target) => {
-          const local =
-            file === lintConfig && target.startsWith(`${packageDir}/`)
-              ? target.slice(packageDir.length + 1)
-              : target;
+    imports.entries().map(([file, targets]) => {
+      const localImports = targets.map((target) => {
+        const local =
+          file === lintConfig && target.startsWith(`${packageDir}/`)
+            ? target.slice(packageDir.length + 1)
+            : target;
 
-          // The architecture test embeds this import as input to the graph scanner.
-          if (
-            file === "test/architecture.test.ts" &&
-            local === "test/later.ts"
-          ) {
-            return [];
-          }
+        return requireTracked(files, local, `${file} imports`);
+      });
 
-          return isSource(local) ||
-            local.startsWith("test/") ||
-            files.has(local)
-            ? [requireTracked(files, local, `${file} imports`)]
-            : [];
-        });
-
-        return [
-          file,
-          sorted([
-            ...imports,
-            ...[
-              ...(reads.get(file) ?? []),
-              ...(indirect.get(file) ?? []),
-            ].filter((target) => files.has(target) || generated.has(target)),
-          ]),
-        ];
-      })
+      return [
+        file,
+        sorted([
+          ...localImports,
+          ...[...(reads.get(file) ?? []), ...(indirect.get(file) ?? [])].filter(
+            (target) => files.has(target) || generated.has(target)
+          ),
+        ]),
+      ];
+    })
   );
 
   for (const [file, inputs] of generated) {

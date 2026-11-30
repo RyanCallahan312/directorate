@@ -2751,6 +2751,13 @@
       {
         "sources": [
           "ARCHITECTURE.md",
+          "test/architecture-fixtures/export-collisions/feature/alpha/alpha.ts",
+          "test/architecture-fixtures/export-collisions/feature/alpha/private.ts",
+          "test/architecture-fixtures/export-collisions/feature/beta/beta.ts",
+          "test/architecture-fixtures/export-collisions/gui.ts",
+          "test/architecture-fixtures/export-collisions/index.ts",
+          "test/architecture-fixtures/export-collisions/platform/platform.ts",
+          "test/architecture-fixtures/export-collisions/platform/shared.ts",
           "test/architecture-fixtures/noisy.mjs",
           "test/architecture-graph.ts"
         ],
@@ -2844,8 +2851,12 @@
         "usedBy": ["test/architecture.test.ts", "test/plugin-settings.test.ts"]
       },
       {
-        "sources": ["package.json", "tools/ci-bun-test.ts"],
-        "usedBy": ["test/smoke-bun.test.ts"]
+        "sources": ["package.json"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-conformance.test.ts"
+        ]
       },
       {
         "sources": [
@@ -4606,7 +4617,11 @@
         ]
       },
       {
-        "sources": ["src/statecharts/README.md"],
+        "sources": [
+          "src/statecharts/README.md",
+          "test/architecture-fixtures/machine-aliases.mts",
+          "test/architecture-fixtures/machine-factory.cts"
+        ],
         "usedBy": ["test/statecharts-conformance.test.ts"]
       },
       {
@@ -5542,6 +5557,17 @@
           "test/review-observe-handover.test.ts",
           "test/review-wake-bound.test.ts",
           "test/ship-bounds.test.ts"
+        ]
+      },
+      {
+        "sources": ["tools/ci-bun-test.ts"],
+        "usedBy": ["test/smoke-bun.test.ts"]
+      },
+      {
+        "sources": ["tsconfig.base.json", "tsconfig.json"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/statecharts-conformance.test.ts"
         ]
       }
     ]
