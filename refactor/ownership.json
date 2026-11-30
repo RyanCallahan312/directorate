@@ -6883,6 +6883,7 @@
     "test/blackbox/runtime.test.ts": "orchestrator",
     "test/blackbox/runtime.ts": "orchestrator",
     "test/blackbox/script.ts": "orchestrator",
+    "test/blackbox/ship-issuance.fixture.ts": "orchestrator",
     "test/blackbox/ship-turns.ts": "orchestrator",
     "test/blackbox/trace.ts": "orchestrator",
     "test/blackbox/world.test.ts": "orchestrator",
