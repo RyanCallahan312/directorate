@@ -118,7 +118,10 @@ const observe = (input: typeof Input.Type, extracted: boolean) =>
       ),
       Effect.provideService(
         Claims,
-        Object.assign(Object.create(null) as Claims["Service"], { hintSeal })
+        Object.assign(Object.create(null) as Claims["Service"], {
+          hintSeal,
+          sealHints: Effect.sync(() => new Map()),
+        })
       ),
       Effect.provideService(Host, Object.create(null) as Host["Service"])
     );
