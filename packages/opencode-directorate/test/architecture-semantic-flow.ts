@@ -453,8 +453,13 @@ const evaluator = (
         const edge = { destination: cap.destination, operation: cap.name };
 
         if (cap.mode === "post") {
+          const completion = effect([{ ...edge, mode: "wait" }]);
+
           return effect([{ ...edge, mode: "notify" }], {
-            fields: new Map([["settled", effect([{ ...edge, mode: "wait" }])]]),
+            fields: new Map([
+              ["afterHandled", completion],
+              ["settled", completion],
+            ]),
           });
         }
 

@@ -1,0 +1,11 @@
+[
+  {
+    "id": "A1-8197332c7dac2673",
+    "destination": "property",
+    "reason": "The fixed drift schedule checks two retries and the exact final reason from a distinct third attempt. The adjacent terminal-error witness checks that a non-drift failure is not retried or relabelled. Both schedules and their caught sem-base mutations are recorded under Baseline capture retry evidence in refactor/docs/seal-sessions.md.",
+    "proof": {
+      "digest": "ce8494db6496271bcc6b32acc73577e1016a0013a1a695fb8b177afd887aca74",
+      "name": "capture retries: the final failure carries the last attempt's reason"
+    }
+  }
+]
