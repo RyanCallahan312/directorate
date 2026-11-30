@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 
+import { Worktree } from "../src/platform/worktree.ts";
 import { refreshSeal } from "../src/workflow/review/lifecycle.ts";
 import { createSeal, emptyLedger } from "./fixtures.ts";
 import {
@@ -18,25 +19,44 @@ import {
 } from "./review-support.ts";
 
 test("paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty", async () => {
+  const withheld = "[route]/.env";
+  const first = "[route]/a.ts";
+  const second = "[route]/b.ts";
+
   const dir = repo({
-    "[route]/.env": "SECRET\n",
-    "[route]/a.ts": "λ\n".repeat(300),
+    [withheld]: "SECRET\n",
+    [second]: "β\n".repeat(301),
     "[route]/z.ts": "deleted\n",
     "r/not-in-scope.ts": "outside\n",
   });
 
-  const first = "[route]/a.ts";
-  const second = "[route]/b.ts";
-  write(dir, second, "β\n".repeat(301));
+  write(dir, first, "λ\n".repeat(300));
   write(dir, "r/new.ts", "outside\n");
   unlinkSync(join(dir, "[route]/z.ts"));
 
+  const reads: string[] = [];
+  const presenceChecks: string[] = [];
+
   const seal = await run(
-    createSeal({
-      mode: "default",
-      repo: dir,
-      target: { kind: "paths", paths: ["[route]/"] },
-    })
+    Worktree.use((worktree) =>
+      createSeal({
+        mode: "default",
+        repo: dir,
+        target: { kind: "paths", paths: ["[route]/"] },
+      }).pipe(
+        Effect.provideService(Worktree, {
+          ...worktree,
+          entry: (root, path) =>
+            Effect.sync(() => reads.push(path)).pipe(
+              Effect.andThen(worktree.entry(root, path))
+            ),
+          present: (root, path) =>
+            Effect.sync(() => presenceChecks.push(path)).pipe(
+              Effect.andThen(worktree.present(root, path))
+            ),
+        })
+      )
+    )
   );
 
   assert.deepEqual(
@@ -48,16 +68,25 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
     ]),
     [
       [
-        "[route]/.env",
+        withheld,
         "unchanged",
         0,
         "[REDACTED] secret-like path: content withheld",
       ],
-      [first, "unchanged", 300, undefined],
-      [second, "modified", 301, undefined],
+      [first, "modified", 300, undefined],
+      [second, "unchanged", 301, undefined],
       ["[route]/z.ts", "deleted", 0, undefined],
     ]
   );
+  assert.ok(
+    presenceChecks.includes(withheld),
+    "checked withheld path presence"
+  );
+  assert.ok(
+    reads.includes(first) && reads.includes(second),
+    "observed real reads"
+  );
+  assert.ok(!reads.includes(withheld), "never read withheld path bytes");
   assert.deepEqual(seal.deleted, ["[route]/z.ts"]);
   assert.deepEqual(
     seal.regions.map(({ file, id, newStart, newEnd, patchStart, patchEnd }) => [
@@ -72,7 +101,8 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
       [first, "R1", 1, 300, 0, 0],
       [second, "R2", 1, 300, 0, 0],
       [second, "R3", 301, 301, 0, 0],
-    ]
+    ],
+    "numbered regions by path, including the untracked file before the tracked file"
   );
 
   const lastKey = createHash("sha256")

@@ -128,18 +128,18 @@
   {
     "id": "A1-2f2c13f908c8b81f",
     "destination": "property",
-    "reason": "The scoped fixture asserts both tracked and untracked membership, no regions for withheld/deleted rows, exact chunk limits and patch sentinel coordinates; the temporary proof also forbids excluded byte reads.",
+    "reason": "The scoped fixture asserts tracked and untracked membership, exact chunk limits, and zero patch coordinates. A recording Worktree delegates real reads and presence checks; the withheld path is checked for presence but never passed to entry. Eagerly reading it while still withholding the output fails that assertion.",
     "proof": {
-      "digest": "cb5392b19337a2b0fce37427c72c256054c3e4b60743837761cb0b50abf777b9",
+      "digest": "5ba7c905e361a145d26b5f283b42a3c45668e1fc2923594b2440f9dcda44f08b",
       "name": "paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty"
     }
   },
   {
     "id": "A1-451bc6ff15f14b92",
     "destination": "property",
-    "reason": "R1 through R3 prove numbering spans all the sorted files, including a file with two chunks. Removing the sort was caught on sem-base.",
+    "reason": "The untracked readable file sorts before the tracked readable file and owns R1; the tracked file owns R2 and R3. A sem-base mutation that numbers the tracked regions first while leaving displayed file rows sorted fails the separate region assertion.",
     "proof": {
-      "digest": "cb5392b19337a2b0fce37427c72c256054c3e4b60743837761cb0b50abf777b9",
+      "digest": "5ba7c905e361a145d26b5f283b42a3c45668e1fc2923594b2440f9dcda44f08b",
       "name": "paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty"
     }
   },
