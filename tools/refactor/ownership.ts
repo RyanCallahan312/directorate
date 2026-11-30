@@ -11,13 +11,22 @@ import {
   ownershipCitations,
   requireTracked,
 } from "./ownership-citations.ts";
-import { chartOwner, fileOwner } from "./ownership-rules.ts";
+import {
+  isExternalInput,
+  lintConfig,
+  packageDependencies,
+  packageDir,
+  packageInputs,
+  rootInputs,
+  runtimeDependencies,
+} from "./ownership-dependencies.ts";
+import { chartOwner, fileOwner, isCompileFixture } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
 
+export { packageDir } from "./ownership-dependencies.ts";
+
 export const root = fileURLToPath(new URL("../../", import.meta.url));
-export const packageDir = "packages/opencode-directorate";
 const manifest = "refactor/ownership.json";
-const lintConfig = "oxlint.config.ts";
 const chartDir = "src/statecharts/";
 
 const isChart = (file: string) =>
@@ -40,7 +49,8 @@ export const trackedPaths = (cwd: string) =>
       "--",
       `${packageDir}/src`,
       `${packageDir}/test`,
-      lintConfig,
+      ...packageInputs.map((file) => `${packageDir}/${file}`),
+      ...rootInputs,
     ],
     { cwd, encoding: "utf-8" }
   )
@@ -66,7 +76,7 @@ const importsOf = (file: string, text: string) => [
   ),
 ];
 
-const sourceClosure = (
+const dependencyClosure = (
   entry: string,
   graph: ReadonlyMap<string, readonly string[]>
 ) => {
@@ -82,7 +92,9 @@ const sourceClosure = (
     }
   }
 
-  return sorted([...seen].filter(isSource));
+  seen.delete(entry);
+
+  return sorted(seen);
 };
 
 // Real reads and child entry points that are not import specifiers.
@@ -103,20 +115,97 @@ const runtimeReads = (
       "test/statecharts-citations.test.ts",
       [...charts, ...[...chartSources].flat()],
     ],
-    ["test/records-lease.test.ts", ["test/records-lease-holder.ts"]],
-    ["test/smoke-bun.test.ts", ["test/smoke-bun.ts"]],
   ]);
 };
 
+interface CompilePin {
+  readonly code: number;
+  readonly line: number;
+  readonly negative: string;
+  readonly positive: string;
+}
+
+type OwnershipControl = Pick<Control, "id"> &
+  (
+    | (Pick<Control, "edits" | "guards"> & { readonly compile?: never })
+    | {
+        readonly compile: CompilePin;
+        readonly edits?: readonly [];
+        readonly guards?: readonly [];
+      }
+  );
+
+const compileDependencies = (
+  id: string,
+  pin: CompilePin,
+  files: ReadonlySet<string>,
+  graph: ReadonlyMap<string, readonly string[]>,
+  owners: ReadonlyMap<string, Owner>
+) => {
+  const twins = sorted([pin.positive, pin.negative]);
+
+  if (twins.length !== 2) {
+    throw new Error(`Control ${id}: expected distinct compile twins.`);
+  }
+
+  for (const twin of twins) {
+    if (!isCompileFixture(twin) || path.posix.normalize(twin) !== twin) {
+      throw new Error(`Control ${id}: invalid compile fixture ${twin}.`);
+    }
+
+    requireTracked(files, twin, `Control ${id} compile fixture`);
+  }
+
+  const deps = sorted(
+    twins.flatMap((twin) => [twin, ...dependencyClosure(twin, graph)])
+  );
+
+  const ownerOf = (paths: readonly string[]) =>
+    new Set(
+      paths.flatMap((file) => {
+        const owner = owners.get(file);
+
+        return owner && owner !== "orchestrator" ? [owner] : [];
+      })
+    );
+
+  const locationOwners = ownerOf(twins);
+
+  const directSources = twins.flatMap((twin) =>
+    (graph.get(twin) ?? []).filter(isSource)
+  );
+
+  const sourceOwners = ownerOf(
+    directSources.length ? directSources : deps.filter(isSource)
+  );
+
+  const assigned = locationOwners.size ? locationOwners : sourceOwners;
+
+  if (!assigned.size) {
+    throw new Error(
+      `Control ${id}: put compile twins in a lane's fixture directory or import a lane-owned source.`
+    );
+  }
+
+  const [soleOwner] = assigned;
+
+  const owner: Owner =
+    assigned.size === 1 ? (soleOwner ?? "orchestrator") : "orchestrator";
+
+  return { deps, owner };
+};
+
 const controlRows = (
-  catalog: readonly Control[],
+  catalog: readonly OwnershipControl[],
   files: ReadonlySet<string>,
   testDeps: ReadonlyMap<string, readonly string[]>,
+  graph: ReadonlyMap<string, readonly string[]>,
   owners: ReadonlyMap<string, Owner>
 ) => {
   const rows = new Map<
     string,
     {
+      compile?: CompilePin;
       owner: Owner;
       edits: readonly string[];
       guards: Control["guards"];
@@ -125,9 +214,16 @@ const controlRows = (
 
   const deps = new Map<string, readonly string[]>();
 
-  for (const { id, edits, guards } of catalog) {
+  for (const { id, edits, guards, compile } of catalog) {
     if (rows.has(id)) {
       throw new Error(`Control ${id}: duplicate id in the control catalog.`);
+    }
+
+    if (compile) {
+      const twin = compileDependencies(id, compile, files, graph, owners);
+      rows.set(id, { compile, edits: [], guards: [], owner: twin.owner });
+      deps.set(id, twin.deps);
+      continue;
     }
 
     const targets = sorted(
@@ -153,7 +249,7 @@ const controlRows = (
     });
 
     rows.set(id, { edits: targets, guards, owner });
-    deps.set(id, sorted([...targets.filter(isSource), ...guardSources]));
+    deps.set(id, sorted([...targets, ...guardSources]));
   }
 
   return {
@@ -164,32 +260,26 @@ const controlRows = (
   };
 };
 
-// Group sources with identical reverse dependencies to keep the index readable
-// without repeating every plugin-wide test and control for each source module.
-const reverseIndex = (
-  files: readonly string[],
-  dependencies: ReadonlyMap<string, readonly string[]>
-) => {
+// Group inputs with identical reverse dependencies to keep the index readable.
+const reverseIndex = (dependencies: ReadonlyMap<string, readonly string[]>) => {
   const bySource = new Map<string, string[]>();
-
-  for (const file of files.filter(isSource)) {
-    bySource.set(file, []);
-  }
 
   for (const [dependent, sources] of dependencies) {
     for (const source of sources) {
-      bySource.get(source)?.push(dependent);
+      const group = bySource.get(source);
+
+      if (group) {
+        group.push(dependent);
+      } else {
+        bySource.set(source, [dependent]);
+      }
     }
   }
 
   const groups = new Map<string, { sources: string[]; usedBy: string[] }>();
 
-  for (const [source, dependents] of bySource) {
-    if (dependents.length === 0) {
-      continue;
-    }
-
-    const usedBy = sorted(dependents);
+  for (const source of sorted(bySource.keys())) {
+    const usedBy = sorted(bySource.get(source) ?? []);
     const key = JSON.stringify(usedBy);
     const existing = groups.get(key);
 
@@ -206,9 +296,9 @@ const reverseIndex = (
 export const buildOwnership = (
   paths: readonly string[],
   readFile: (file: string) => string,
-  catalog: readonly Control[]
+  catalog: readonly OwnershipControl[]
 ) => {
-  const files = new Set(paths);
+  const files = new Set(sorted(paths));
   const text = new Map<string, string>();
 
   const read = (file: string) => {
@@ -232,7 +322,7 @@ export const buildOwnership = (
 
   const citationsFor = ownershipCitations(files, read);
 
-  for (const file of paths.filter(isChart)) {
+  for (const file of [...files].filter(isChart)) {
     const sources = citationsFor("Source", file);
 
     charts.set(file, {
@@ -247,7 +337,7 @@ export const buildOwnership = (
   const owners = new Map(
     files
       .values()
-      .filter((file) => file !== lintConfig)
+      .filter((file) => !isExternalInput(file))
       .map((file): [string, Owner] => [
         file,
         charts.get(file)?.owner ?? fileOwner(file),
@@ -255,14 +345,17 @@ export const buildOwnership = (
   );
 
   const reads = runtimeReads(
-    paths,
+    [...files],
     [...charts.values()].map(({ sources }) => sources)
   );
 
-  const graph = new Map(
+  const indirect = runtimeDependencies(files, read);
+  const { config, graph: generated } = packageDependencies(files, read);
+
+  const graph = new Map<string, readonly string[]>(
     files
       .values()
-      .filter(isModule)
+      .filter((file) => isModule(file) || isCompileFixture(file))
       .map((file) => {
         const imports = importsOf(file, read(file)).flatMap((target) => {
           const local =
@@ -278,7 +371,9 @@ export const buildOwnership = (
             return [];
           }
 
-          return isSource(local) || local.startsWith("test/")
+          return isSource(local) ||
+            local.startsWith("test/") ||
+            files.has(local)
             ? [requireTracked(files, local, `${file} imports`)]
             : [];
         });
@@ -287,20 +382,53 @@ export const buildOwnership = (
           file,
           sorted([
             ...imports,
-            ...(reads.get(file) ?? []).filter((target) => files.has(target)),
+            ...[
+              ...(reads.get(file) ?? []),
+              ...(indirect.get(file) ?? []),
+            ].filter((target) => files.has(target) || generated.has(target)),
           ]),
         ];
       })
   );
 
+  for (const [file, inputs] of generated) {
+    graph.set(file, inputs);
+  }
+
+  if (files.has(lintConfig)) {
+    config.set(lintConfig, graph.get(lintConfig) ?? []);
+  }
+
+  const satellite = "test/dispatch-settlement.property.test.ts";
+
+  if (files.has("test/ci/run.ts") && files.has(satellite)) {
+    config.set("test/ci/run.ts", [
+      satellite,
+      ...dependencyClosure(satellite, graph),
+    ]);
+  }
+
   const testDeps = new Map(
     files
       .values()
       .filter(isTest)
-      .map((file) => [file, sourceClosure(file, graph)])
+      .map((file) => {
+        const deps = dependencyClosure(file, graph);
+
+        // The checker reads cited test text without executing those tests.
+        return [
+          file,
+          file === "test/statecharts-citations.test.ts"
+            ? sorted([
+                ...deps,
+                ...[...charts.values()].flatMap(({ tests }) => tests),
+              ])
+            : deps,
+        ];
+      })
   );
 
-  const { rows, deps } = controlRows(catalog, files, testDeps, owners);
+  const { rows, deps } = controlRows(catalog, files, testDeps, graph, owners);
 
   return {
     chartTests: Object.fromEntries(
@@ -309,15 +437,16 @@ export const buildOwnership = (
     controls: rows,
     dependents: {
       charts: reverseIndex(
-        paths,
-        new Map([...charts].map(([file, { sources }]) => [file, sources]))
+        new Map(
+          [...charts].map(([file, { sources, tests }]) => [
+            file,
+            [...sources, ...tests],
+          ])
+        )
       ),
-      config: reverseIndex(
-        paths,
-        new Map([[lintConfig, (graph.get(lintConfig) ?? []).filter(isSource)]])
-      ),
-      controls: reverseIndex(paths, deps),
-      tests: reverseIndex(paths, testDeps),
+      config: reverseIndex(config),
+      controls: reverseIndex(deps),
+      tests: reverseIndex(testDeps),
     },
     owners: Object.fromEntries(owners),
   };
@@ -343,17 +472,11 @@ export const checkOwnership = (current: string, generated: string) => {
   }
 };
 
-const main = () => {
-  const args = process.argv.slice(2);
-
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
-    throw new Error("Usage: node tools/refactor/ownership.ts [--check]");
-  }
-
+export const getLiveOwnership = () => {
   const files = trackedPaths(root);
 
   const absolute = (file: string) =>
-    path.join(root, file === lintConfig ? file : `${packageDir}/${file}`);
+    path.join(root, rootInputs.includes(file) ? file : `${packageDir}/${file}`);
 
   for (const file of files) {
     if (!existsSync(absolute(file))) {
@@ -363,11 +486,19 @@ const main = () => {
     }
   }
 
-  const result = buildOwnership(
+  return buildOwnership(
     files,
     (file) => readFileSync(absolute(file), "utf-8"),
     controls
   );
+};
+
+const main = () => {
+  const args = process.argv.slice(2);
+
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
+    throw new Error("Usage: node tools/refactor/ownership.ts [--check]");
+  }
 
   const generated = execFileSync(
     "bun",
@@ -375,7 +506,7 @@ const main = () => {
     {
       cwd: root,
       encoding: "utf-8",
-      input: JSON.stringify(result, null, 2),
+      input: JSON.stringify(getLiveOwnership(), null, 2),
     }
   );
 
