@@ -12,7 +12,7 @@ import {
   renderFindings,
   renderRefuted,
   renderSeats,
-  rootsOf,
+  projectDuplicateRoots,
   seatsRaising,
 } from "./findings-render.ts";
 import type { ReportSchema } from "./render.ts";
@@ -98,7 +98,7 @@ export const renderDirectiveMarkdown = (
   const { seal, ledger } = input;
   const dossier = projectDossier(ledger);
   const cov = coverageSummary(seal);
-  const roots = rootsOf(ledger);
+  const roots = projectDuplicateRoots(ledger);
   const who = (actor: Actor) => actorName(seal, actor);
 
   const panel = seal.panel?.length

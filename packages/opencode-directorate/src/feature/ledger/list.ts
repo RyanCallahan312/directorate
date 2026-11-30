@@ -9,7 +9,11 @@ import {
   strArr,
 } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
-import { Sessions, done } from "../../seal/seal.ts";
+import {
+  ReviewDoor,
+  SessionRouting,
+  withBudgetFooter,
+} from "../../seal/seal.ts";
 import { Compliance, Liaison } from "../agents/agent.ts";
 import { EntryStatusSchema } from "./entry.ts";
 import { ledgerShown, sealIndex } from "./show.ts";
@@ -21,11 +25,10 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
       "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository so an interrupted review can be resumed (directorate_seal resume) or reported.",
     *execute(input, c) {
       const store = yield* Records;
-      const sessions = yield* Sessions;
 
       if (!input.seal) {
         const dir =
-          (yield* sessions.directory(c.sessionID)) ??
+          (yield* (yield* SessionRouting).directory(c.sessionID)) ??
           (yield* Host).location.directory;
 
         const repo = yield* (yield* Git).rootOption(dir);
@@ -37,7 +40,7 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
         };
       }
 
-      const seal = yield* sessions.sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -50,7 +53,7 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
           (!input.ids?.length || input.ids.includes(e.id))
       );
 
-      return yield* done(
+      return yield* withBudgetFooter(
         seal,
         ledgerShown(seal, ledger, pick, input.brief ?? false),
         actor(c)

@@ -13,10 +13,10 @@ import type { Seal } from "../../seal/record.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
-  Sessions,
+  ReviewDoor,
   checkEvidence,
   checkQuote,
-  done,
+  withBudgetFooter,
   ToolCall,
 } from "../../seal/seal.ts";
 import { Compliance, Liaison } from "../agents/agent.ts";
@@ -40,7 +40,7 @@ class NoEntry extends Schema.TaggedError<
   }
 }
 
-const entryOf = (ledger: Ledger, id: string) =>
+const lookupVerdictEntry = (ledger: Ledger, id: string) =>
   Effect.fromOption(
     Option.flatMap(asEntryId(id), (entryId) =>
       Option.fromUndefinedOr(ledger.entryById(entryId))
@@ -109,14 +109,14 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
 ) {
   const by = actor(c);
 
-  return yield* (yield* Sessions).mutate(
+  return yield* (yield* ReviewDoor).mutate(
     yield* sealIdOf(input.seal, "door"),
     ToolCall.make({ actor: by, tool: name }),
     (review) =>
       Effect.gen(function* execute() {
         const { seal } = review;
         const ledger = yield* review.ledger;
-        const entry = yield* entryOf(ledger, input.id);
+        const entry = yield* lookupVerdictEntry(ledger, input.id);
         const of = Option.getOrUndefined(asEntryId(input.of));
 
         yield* Effect.fromResult(
@@ -155,7 +155,7 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
 
         return {
           ledger: next,
-          out: yield* done(
+          out: yield* withBudgetFooter(
             seal,
             `${entry.id} → ${input.verdict}.${reopened.length ? ` Reopened its duplicates: ${reopened.join(" ")}.` : ""} ${next.unresolvedEntries().length} entries still unresolved.`,
             by

@@ -2,7 +2,7 @@ import { DateTime, Effect, Schema } from "effect";
 
 import { actor, str } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
-import { Sessions, done, ToolCall } from "../../seal/seal.ts";
+import { ReviewDoor, withBudgetFooter, ToolCall } from "../../seal/seal.ts";
 import { Auditor, Liaison, Seat } from "../agents/agent.ts";
 import { failedAuditorQuestions, questionText } from "../dispatch/lifecycle.ts";
 import { isAnswered, Note, NoteKindSchema } from "./entry.ts";
@@ -19,7 +19,7 @@ export const registerLedgerNote = (tool: DefineLedgerTool) =>
     *execute(input, c, name) {
       const by = actor(c);
 
-      return yield* (yield* Sessions).mutate(
+      return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({ actor: by, tool: name }),
         (review) =>
@@ -57,7 +57,7 @@ export const registerLedgerNote = (tool: DefineLedgerTool) =>
                   text,
                 })
               ),
-              out: yield* done(seal, `Noted (${input.kind}).`, by),
+              out: yield* withBudgetFooter(seal, `Noted (${input.kind}).`, by),
             };
           })
       );

@@ -4,7 +4,7 @@ import { Effect, Match, Predicate, Schema } from "effect";
 import { ignore } from "../../platform/error.ts";
 import { actor, Gate, Host, optional, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
-import { Sessions } from "../../seal/seal.ts";
+import { SessionRouting } from "../../seal/seal.ts";
 import {
   DEFAULT_BUDGET,
   DEFAULT_MODE,
@@ -59,7 +59,7 @@ const isWrite = Schema.is(ConfigureActionSchema.pick(["write"]));
 const load = (directory: string) =>
   SettingsStore.use((store) => store.load(directory));
 
-const models = Effect.fn("Directorate.models")(function* models(
+const availableChatModels = Effect.fn("Directorate.models")(function* models(
   directory: string
 ) {
   const out = yield* (yield* Host).model
@@ -91,7 +91,7 @@ const save = Effect.fn("Directorate.saveSettings")(function* save(
   const seats = input.panel?.models ?? [];
 
   if (seats.length) {
-    const available = yield* models(directory);
+    const available = yield* availableChatModels(directory);
 
     const bad = seats.flatMap((s) => {
       const m = available.find((x) => x.ref === s.model);
@@ -192,7 +192,7 @@ const showSettingsFromTool = Effect.fnUntraced(function* showSettingsFromTool(
   if (find !== undefined) {
     const q = find.toLowerCase();
 
-    const found = (yield* models(directory)).filter(
+    const found = (yield* availableChatModels(directory)).filter(
       (m) => m.ref.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
     );
 
@@ -231,7 +231,7 @@ const executeConfigure = function* executeConfigure(
   const host = yield* Host;
 
   const directory =
-    (yield* (yield* Sessions).directory(c.sessionID)) ??
+    (yield* (yield* SessionRouting).directory(c.sessionID)) ??
     host.location.directory;
 
   return yield* isWrite(input.action)
@@ -240,7 +240,7 @@ const executeConfigure = function* executeConfigure(
 };
 
 export const configureTool = (
-  tool: DefineTool<Sessions | Host | SettingsStore>
+  tool: DefineTool<SessionRouting | Host | SettingsStore>
 ) => {
   tool({
     description:
@@ -282,7 +282,7 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
                 effective: describe(now.effective) ?? "Directorate defaults",
                 files: now.files,
                 global: now.global,
-                models: yield* models(directory),
+                models: yield* availableChatModels(directory),
                 project: now.project,
               };
             }).pipe(Effect.provideContext(services)),

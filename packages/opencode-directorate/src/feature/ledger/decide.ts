@@ -55,12 +55,14 @@ const decidesCarriedFinding = (agent: Agent, entry: Entry) =>
 const raisedBy = (by: Actor, entry: Entry) =>
   by.session === entry.raisedBy.session;
 
-const isDuplicable = Schema.is(EntryStatusSchema.pick(["open", "confirmed"]));
+const isEligibleDuplicateTarget = Schema.is(
+  EntryStatusSchema.pick(["open", "confirmed"])
+);
 
 const hidesHigherClaim = (target: Entry, entry: Entry) =>
-  RANK[currentSeverity(target)] > RANK[currentSeverity(entry)];
+  RANK[target.activeSeverity] > RANK[entry.activeSeverity];
 
-const liaisonReachError = (entry: Entry, claim: VerdictClaim) => {
+const refusingAnotherSessionsVerdict = (entry: Entry, claim: VerdictClaim) => {
   if (!entry.isOpen) {
     return `${entry.id} is ${entry.status}. Only ${Compliance.id} may re-decide a decided entry.`;
   }
@@ -100,7 +102,7 @@ const duplicateError = (
     return "an entry cannot duplicate itself.";
   }
 
-  if (!isDuplicable(target.status)) {
+  if (!isEligibleDuplicateTarget(target.status)) {
     return `${target.id} is ${target.status}; mark duplicates only of open or confirmed entries.`;
   }
 
@@ -212,7 +214,7 @@ export const adjudicateVerdict = (
     refusingCarryVerdict(entry, agent, claim) ??
     refusingOwnVerdict(entry, by, claim) ??
     (agent === Liaison && !raisedBy(by, entry)
-      ? liaisonReachError(entry, claim)
+      ? refusingAnotherSessionsVerdict(entry, claim)
       : undefined) ??
     refusingEvidenceOrTarget(entry, agent, claim, ledger);
 

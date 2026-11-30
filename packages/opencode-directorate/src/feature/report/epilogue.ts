@@ -6,7 +6,7 @@ import { recover } from "../../platform/error.ts";
 import { sha256 } from "../../platform/platform.ts";
 import type { Host } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
-import { Sessions } from "../../seal/seal.ts";
+import { SessionMarkers, SessionRouting } from "../../seal/seal.ts";
 
 export class UnattendedFiling extends Schema.TaggedClass<
   UnattendedFiling,
@@ -62,13 +62,13 @@ export const epilogue = (wires: EpilogueWires) =>
     md: string,
     filing: FilingKind
   ) {
-    const sessions = yield* Sessions;
+    const markers = yield* SessionMarkers;
 
-    yield* sessions
+    yield* markers
       .close(seal)
       .pipe(recover(`closing the sessions of the filed ${seal.id}`));
 
-    const notice = FilingKindSchema.match(filing, {
+    const noticeAfterClose = FilingKindSchema.match(filing, {
       Liaison: () =>
         seal.recovery?.ownerSession === seal.ownerSession
           ? wires.recovered(seal, md)
@@ -76,16 +76,20 @@ export const epilogue = (wires: EpilogueWires) =>
       Unattended: ({ reason }) =>
         noticeId(seal, "unattended").pipe(
           Effect.flatMap((id) =>
-            sessions.notify(
-              seal,
-              `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`,
-              id
+            SessionRouting.use((routing) =>
+              routing.notify(
+                seal,
+                `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`,
+                id
+              )
             )
           )
         ),
     });
 
-    if (notice) {
-      yield* notice.pipe(recover(`telling of the filing of ${seal.id}`));
+    if (noticeAfterClose) {
+      yield* noticeAfterClose.pipe(
+        recover(`telling of the filing of ${seal.id}`)
+      );
     }
   });

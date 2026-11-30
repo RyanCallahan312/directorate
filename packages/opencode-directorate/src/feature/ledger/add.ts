@@ -13,10 +13,10 @@ import type { Seal } from "../../seal/record.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
-  Sessions,
+  ReviewDoor,
   checkEvidence,
   checkQuote,
-  done,
+  withBudgetFooter,
   ToolCall,
 } from "../../seal/seal.ts";
 import { Auditor, Seat } from "../agents/agent.ts";
@@ -111,7 +111,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
 ) {
   const by = actor(c);
 
-  return yield* (yield* Sessions).mutate(
+  return yield* (yield* ReviewDoor).mutate(
     yield* sealIdOf(input.seal, "door"),
     ToolCall.make({ actor: by, tool: name }),
     (review) =>
@@ -150,7 +150,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
 
         return {
           ledger: ledger.filed(entry),
-          out: yield* done(
+          out: yield* withBudgetFooter(
             seal,
             `Recorded ${entry.id} (open).${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
             by

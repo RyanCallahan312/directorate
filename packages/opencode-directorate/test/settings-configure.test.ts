@@ -14,6 +14,7 @@ import {
   backend,
   configure,
   NO_GLOBAL_FILE,
+  NO_PROJECT_FILE,
   SettingsError,
 } from "../src/feature/settings/configure-flow.ts";
 import type { Dialogs } from "../src/feature/settings/configure-flow.ts";
@@ -75,6 +76,112 @@ const view = (global: Settings, files: SettingsView["files"]) => ({
 });
 
 const GLOBAL = "/g/directorate.json";
+
+test("the wizard displays the menu in command order with scope labels and fallbacks", async () => {
+  const snapshot = view({ mode: "full" }, { global: GLOBAL });
+
+  const { dialogs, seen } = scripted([
+    "Global Charter",
+    "Default mode",
+    undefined,
+    "Default mode",
+    "Unset",
+    "Save",
+  ]);
+
+  const writes: WriteInput[] = [];
+
+  await runPromise(
+    configure(
+      dialogs,
+      backend(Effect.succeed(snapshot), (input) =>
+        Effect.sync(() => {
+          writes.push(input);
+
+          return { effective: "", path: GLOBAL, removed: true };
+        })
+      )
+    )
+  );
+
+  assert.deepEqual(
+    seen[0]?.options.map((option) => option.title),
+    ["Global Charter", "Local Jurisdiction (This project)"]
+  );
+  assert.equal(seen[0]?.options[1]?.disabled, true);
+  assert.equal(seen[0]?.options[1]?.description, NO_PROJECT_FILE);
+  assert.deepEqual(
+    seen[1]?.options.map((option) => option.title),
+    [
+      "Default review scope",
+      "Default mode",
+      "Panel by default",
+      "Directorate Seats (panel models)",
+      "Time budgets",
+      "Disabled lenses",
+      "Clear this file",
+      "Save (no changes)",
+    ]
+  );
+  assert.equal(
+    seen[2]?.options.find((option) => option.title === "Unset")?.description,
+    "unset: default"
+  );
+  assert.deepEqual(seen[3], seen[1]);
+  assert.deepEqual(writes, [
+    { previous: { mode: "full" }, scope: "global", settings: {} },
+  ]);
+});
+
+test("the project lens editor distinguishes an empty override from inheriting the global list", async () => {
+  const lensPath = "/repo/.opencode/directorate.json";
+
+  const settings = view(
+    { lenses: { disabled: ["correctness"] } },
+    { global: GLOBAL, project: lensPath }
+  );
+
+  const saves: WriteInput[] = [];
+
+  const backendFor = (current: SettingsView) =>
+    backend(Effect.succeed(current), (input) =>
+      Effect.sync(() => {
+        saves.push(input);
+
+        return { effective: "unchanged", path: lensPath, removed: false };
+      })
+    );
+
+  const useAll = scripted([
+    "Local Jurisdiction (This project)",
+    "Disabled lenses",
+    "correctness",
+    undefined,
+    "Save",
+  ]);
+
+  await runPromise(configure(useAll.dialogs, backendFor(settings)));
+
+  const useGlobal = scripted([
+    "Local Jurisdiction (This project)",
+    "Disabled lenses",
+    "Use the global setting",
+    undefined,
+    "Save",
+  ]);
+
+  await runPromise(
+    configure(
+      useGlobal.dialogs,
+      backendFor({ ...settings, project: { lenses: { disabled: [] } } })
+    )
+  );
+
+  assert.deepEqual(
+    saves.map(({ settings: draft }) => draft),
+    [{ lenses: { disabled: [] } }, {}]
+  );
+});
 
 test("without a global config directory the Global Charter is shown but cannot be picked", async () => {
   const { dialogs, seen } = scripted([undefined]);

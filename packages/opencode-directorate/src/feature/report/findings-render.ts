@@ -20,7 +20,7 @@ const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
   minor: "Minor",
 });
 
-export const rootsOf = (ledger: Ledger) => {
+export const projectDuplicateRoots = (ledger: Ledger) => {
   const root = new Map(
     ledger.entries.map((e) => [e, resolvedTarget(ledger, e)] as const)
   );
@@ -33,7 +33,7 @@ export const rootsOf = (ledger: Ledger) => {
   return { duplicates, root };
 };
 
-type Roots = ReturnType<typeof rootsOf>;
+type Roots = ReturnType<typeof projectDuplicateRoots>;
 
 export const seatsRaising = (seal: Seal, ledger: Ledger, roots: Roots) => {
   const seats = panelSeats(seal);

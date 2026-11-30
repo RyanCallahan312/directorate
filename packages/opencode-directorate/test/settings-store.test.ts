@@ -367,3 +367,24 @@ test("revoking an already-absent settings file is a no-op even with a nonempty p
   assert.equal(result.success.removed, true);
   assert.equal(existsSync(join(project, ".opencode")), false);
 });
+
+test("unknown settings keys fail strict file decode rather than disappearing", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const project = join(dir, "repo");
+  mkdirSync(project);
+  writeFileSync(
+    join(dir, "directorate.json"),
+    '{"mode":"full","unrecognized":true}\n'
+  );
+
+  const result = await run(
+    Effect.result(SettingsStore.use((store) => store.load(project)))
+  );
+
+  assert.ok(Result.isFailure(result));
+  assert.match(result.failure.message, /unrecognized/u);
+  assert.ok(result.failure.cause instanceof Error);
+});

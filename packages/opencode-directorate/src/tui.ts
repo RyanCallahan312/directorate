@@ -10,6 +10,15 @@ import {
 import type { Dialogs } from "./feature/settings/configure-flow.ts";
 import { DirectorateRpc } from "./rpc.ts";
 
+const terminalToast = (
+  toast: Plugin.Context["ui"]["toast"],
+  { description, title, variant }: Parameters<Dialogs["toast"]>[0]
+) =>
+  showToast(() => {
+    const options = { message: description, variant };
+    toast.show(title === undefined ? options : { ...options, title });
+  });
+
 export const tuiDialogs = (context: Plugin.Context): Dialogs => {
   const { dialog, toast, format } = context.ui;
 
@@ -35,11 +44,7 @@ export const tuiDialogs = (context: Plugin.Context): Dialogs => {
           ),
         })
       ),
-    toast: ({ description, title, variant }) =>
-      showToast(() => {
-        const options = { message: description, variant };
-        toast.show(title === undefined ? options : { ...options, title });
-      }),
+    toast: (options) => terminalToast(toast, options),
   };
 };
 

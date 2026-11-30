@@ -76,32 +76,39 @@ export const SettingsSchema = Schema.Struct({
 
 export type Settings = typeof SettingsSchema.Type;
 
-export const normalizeSettings = (s: Settings): Settings => {
-  const b = s.budget_minutes;
-
-  const budgets = {
-    ...(b?.["code-quality"] !== undefined && {
-      "code-quality": b["code-quality"],
+const configuredBudgets = (budget: Settings["budget_minutes"]) => {
+  const kept = {
+    ...(budget?.["code-quality"] !== undefined && {
+      "code-quality": budget["code-quality"],
     }),
-    ...(b?.default !== undefined && { default: b.default }),
-    ...(b?.full !== undefined && { full: b.full }),
+    ...(budget?.default !== undefined && { default: budget.default }),
+    ...(budget?.full !== undefined && { full: budget.full }),
   };
 
-  const p = s.panel;
+  return Object.keys(kept).length ? kept : undefined;
+};
 
-  const panel = {
-    ...(p?.enabled !== undefined && { enabled: p.enabled }),
-    ...(p?.models?.length && { models: p.models }),
+const configuredPanel = (panel: Settings["panel"]) => {
+  const kept = {
+    ...(panel?.enabled !== undefined && { enabled: panel.enabled }),
+    ...(panel?.models?.length && { models: panel.models }),
   };
+
+  return Object.keys(kept).length ? kept : undefined;
+};
+
+export const normalizeSettings = (settings: Settings): Settings => {
+  const budgets = configuredBudgets(settings.budget_minutes);
+  const panel = configuredPanel(settings.panel);
 
   return {
-    ...(Object.keys(budgets).length && { budget_minutes: budgets }),
-    ...(s.default_scope && { default_scope: s.default_scope }),
-    ...(s.lenses?.disabled !== undefined && {
-      lenses: { disabled: s.lenses.disabled },
+    ...(budgets && { budget_minutes: budgets }),
+    ...(settings.default_scope && { default_scope: settings.default_scope }),
+    ...(settings.lenses?.disabled !== undefined && {
+      lenses: { disabled: settings.lenses.disabled },
     }),
-    ...(s.mode && { mode: s.mode }),
-    ...(Object.keys(panel).length && { panel }),
+    ...(settings.mode && { mode: settings.mode }),
+    ...(panel && { panel }),
   };
 };
 
@@ -139,18 +146,20 @@ const RequestedSchema = Schema.Struct({
 export const resolve = (s: Settings, input: typeof RequestedSchema.Type) => {
   const mode = input.mode ?? s.mode ?? DEFAULT_MODE;
 
-  const defaultPanel =
+  const configuredPanelModels =
     (input.panel ?? s.panel?.enabled)
       ? (s.panel?.models?.map(seatRef) ?? DEFAULT_PANEL)
       : undefined;
 
-  const panel = input.panelModels?.length ? input.panelModels : defaultPanel;
+  const requestedPanelModels = input.panelModels?.length
+    ? input.panelModels
+    : undefined;
 
   return {
     budgetMinutes: input.budgetMinutes ?? s.budget_minutes?.[mode],
     lensesOff: s.lenses?.disabled?.length ? s.lenses.disabled : undefined,
     mode,
-    panel,
+    panel: requestedPanelModels ?? configuredPanelModels,
   };
 };
 

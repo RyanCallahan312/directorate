@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import {
@@ -11,9 +11,13 @@ import {
   verdictError,
 } from "../src/feature/ledger/decide.ts";
 import {
+  asEntryId,
   Entry,
+  entryIdsIn,
   EntryIdSchema,
   Ledger,
+  Note,
+  nthEntryId,
   Verdict,
 } from "../src/feature/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
@@ -188,4 +192,59 @@ test("recording a verdict clears stale text while a supplied verified anchor and
   assert.equal(refuted.staleReason, undefined);
   assert.equal(refuted.anchor, prior.anchor);
   assert.equal(refuted.quote, prior.quote);
+});
+
+test("entry IDs share one grammar but text extraction accepts only complete references in encounter order", () => {
+  assert.equal(nthEntryId(12), "F12");
+  assert.equal(Option.getOrUndefined(asEntryId("F12")), "F12");
+
+  for (const invalid of ["F0", "F01", "preF12", "F12post", " F12"]) {
+    assert.ok(Option.isNone(asEntryId(invalid)), invalid);
+  }
+
+  assert.deepEqual(entryIdsIn("F12, F2, preF3 F4post F01 F12."), [
+    "F12",
+    "F2",
+    "F12",
+  ]);
+});
+
+test("carry keeps prior ID and report status separate from the next entry status", () => {
+  const prior = entry("F4");
+  const nextId = nthEntryId(1);
+
+  for (const priorStatus of ["confirmed", "unverified"] as const) {
+    const next = prior.carriedAs(nextId, priorStatus);
+    assert.equal(next.id, nextId);
+    assert.equal(next.status, prior.status);
+    assert.equal(next.carried?.id, prior.id);
+    assert.equal(next.carried?.status, priorStatus);
+    assert.equal(next.carried?.wasVerified, priorStatus === "confirmed");
+  }
+});
+
+test("filing entries and noting questions append only to their own ordered lists", () => {
+  const first = entry("F1");
+  const second = entry("F2");
+
+  const question = Note.make({
+    at: T0,
+    by: compliance,
+    kind: "unanswered",
+    text: "What is missing?",
+  });
+
+  const limit = Note.make({ ...question, kind: "limit", text: "Only src/" });
+
+  const ledger = Ledger.make({ entries: [first], notes: [question] });
+  assert.equal(ledger.nextEntryId, second.id);
+
+  const filed = ledger.filed(second);
+  assert.equal(filed.nextEntryId, nthEntryId(3));
+  assert.deepEqual(filed.entries, [first, second]);
+  assert.deepEqual(filed.notes, [question]);
+
+  const noted = filed.noted(limit);
+  assert.deepEqual(noted.notes, [question, limit]);
+  assert.deepEqual(noted.entries, filed.entries);
 });

@@ -111,6 +111,10 @@ Logs: `sem-w1-g-admission.BfHVRn/{before,negative}-*.log` in the OpenCode tempor
 - Seed `31_241`: ordered dialog displays, reads, writes, and conflict versus ordinary/legacy rejection at the settings wizard.
 - Seed `37_401`: exact Directive Markdown and gap-memory patches.
 
+The fourth comparison is pinned separately at `647a58ba1f2dbe70b7599ca4541aa02b90f95577` on `sem/w1-g-normalization-proof`, with the original policy from `ceb5de0` and the replacement in the same module. From that commit and a frozen install, run `bun run --cwd packages/opencode-directorate test:file test/settings-file.test.ts`. Seed `51_621` exercises 10,000 generated configurations, optional request overrides, and empty model drafts, comparing canonical JSON bytes (not just object equality) and resolved review settings. The same file's permanent golden case explicitly requires both panel `false` and an empty disabled-lens override to survive while empty sections are omitted. The comparison driver is absent in the replacement tree.
+
+The [per-row prose reassessment](W1-g-prose-audit.md) distinguishes cross-component agreements from policy, observable behavior and redundant wording. The notice test also corrects an audit transcription: the existing hexadecimal multiplier `0x10_00n` is decimal **4096**, not 256. Rendering and persisted IDs were not changed.
+
 The draft retains the exact schema-derived snapshot as an input to Save. Running the snapshot through a second structural schema would copy and reorder a previously read object, and could reject a host-listed seat during editing instead of returning the Save refusal. A baseline-admitted wizard test checks both. The command-local controller holds the existing settings and RPC values rather than defining a second settings codec.
 
 These are finite fixed-seed comparisons, not a proof for every possible external Git or filesystem failure. The focused and full tests also exercise the actual registered handlers, process permit, and reply/publication seams.

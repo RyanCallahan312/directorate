@@ -11,7 +11,7 @@ import {
   missingSeats,
   seatName,
 } from "../dispatch/lifecycle.ts";
-import { currentSeverity, unresolved } from "../ledger/decide.ts";
+import { currentSeverity } from "../ledger/decide.ts";
 import type { Ledger } from "../ledger/entry.ts";
 import { GapGateSchema } from "./directive.ts";
 import type { GapGate, Remembered } from "./directive.ts";
@@ -75,7 +75,7 @@ export const personnelGate = (seal: Seal) => {
 };
 
 export const dossierGate = (ledger: Ledger) => {
-  const open = unresolved(ledger);
+  const open = ledger.unresolvedEntries();
 
   if (!open.length) {
     return;

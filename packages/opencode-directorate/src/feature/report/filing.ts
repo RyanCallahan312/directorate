@@ -11,7 +11,7 @@ import {
   currentFingerprint,
   FreshnessUnchecked,
   ProtocolHold,
-  Sessions,
+  ReviewDoor,
   ToolCall,
 } from "../../seal/seal.ts";
 import type { Current, ProseSchema } from "../../seal/seal.ts";
@@ -54,7 +54,9 @@ const FilingSchema = Schema.Struct({
   synthesis: ReportSchema.fields.synthesis,
 });
 
-const freshness = (seal: Seal, cur: CurrentCheck) =>
+const FRESHNESS_ENUMERATION_LIMIT = Duration.seconds(20);
+
+const observeFilingFreshness = (seal: Seal, cur: CurrentCheck) =>
   Result.match(cur, {
     onFailure: (e) => Effect.succeed<Freshness>({ unverified: e.message }),
     onSuccess: (c) =>
@@ -62,7 +64,7 @@ const freshness = (seal: Seal, cur: CurrentCheck) =>
         ? Effect.succeed<Freshness>({})
         : changesSinceSeal(seal, c).pipe(
             Effect.timeoutOrElse({
-              duration: 20_000,
+              duration: FRESHNESS_ENUMERATION_LIMIT,
               orElse: () =>
                 Effect.fail(
                   new FreshnessUnchecked({
@@ -88,7 +90,7 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   opts: typeof FilingSchema.Type,
   cur?: CurrentCheck
 ) {
-  const { stale, unverified } = yield* freshness(
+  const { stale, unverified } = yield* observeFilingFreshness(
     seal,
     cur ?? (yield* Effect.result(currentFingerprint(seal)))
   );
@@ -177,7 +179,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     const ledger = yield* review.ledger;
     const { phase } = yield* budget(seal.window);
 
-    const pushBack = ({
+    const heldRevision = ({
       message,
       remembered,
     }: NonNullable<ReturnType<typeof heldBeforeFreshness>>) => ({
@@ -188,7 +190,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     const held = heldBeforeFreshness(seal, phase);
 
     if (held) {
-      return pushBack(held);
+      return heldRevision(held);
     }
 
     const cur = yield* Effect.result(currentFingerprint(seal));
@@ -201,7 +203,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     );
 
     if (heldAfter) {
-      return pushBack(heldAfter);
+      return heldRevision(heldAfter);
     }
 
     const reported = yield* finalize(
@@ -220,14 +222,14 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
 );
 
 export const registerReport = Effect.fnUntraced(function* registerReport() {
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
 
   const autoReport = Effect.fn("Directorate.autoReport")(function* autoReport(
     id: SealId,
     reason: string,
     abandonedBy?: SessionId
   ) {
-    yield* sessions.autoReport(id, reason, abandonedBy);
+    yield* door.autoReport(id, reason, abandonedBy);
   });
 
   const reportTool = (tool: DefineTool<Host>) => {
@@ -235,7 +237,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
       description:
         "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
       *execute(input, c, name) {
-        const md = yield* sessions.report(
+        const md = yield* door.report(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
             actor: actor(c),

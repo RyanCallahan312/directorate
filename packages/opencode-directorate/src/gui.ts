@@ -9,8 +9,18 @@ import {
   rpcBackend,
   showToast,
 } from "./feature/settings/configure-client.ts";
-import type { Dialogs } from "./feature/settings/configure-flow.ts";
+import type {
+  DialogChoice,
+  Dialogs,
+} from "./feature/settings/configure-flow.ts";
 import { DirectorateRpc } from "./rpc.ts";
+
+const enabledDesktopChoices = <V>(choices: readonly DialogChoice<V>[]) =>
+  choices.flatMap(({ disabled, ...option }) => (disabled ? [] : [option]));
+
+const desktopToastVariant = (
+  variant: Parameters<Dialogs["toast"]>[0]["variant"]
+) => (isWarning(variant) ? "default" : variant);
 
 export const guiDialogs = (ctx: Context): Dialogs => ({
   alert: (o) => fromHost(() => ctx.dialogs.alert(o)),
@@ -21,9 +31,7 @@ export const guiDialogs = (ctx: Context): Dialogs => ({
     fromHost(() =>
       ctx.dialogs.select({
         ...o,
-        options: o.options.flatMap(({ disabled, ...option }) =>
-          disabled ? [] : [option]
-        ),
+        options: enabledDesktopChoices(o.options),
       })
     ),
   toast: (o) =>
@@ -31,7 +39,7 @@ export const guiDialogs = (ctx: Context): Dialogs => ({
       ctx.toast.show({
         description: o.description,
         title: o.title ?? "The Directorate",
-        variant: isWarning(o.variant) ? "default" : o.variant,
+        variant: desktopToastVariant(o.variant),
       });
     }),
 });
