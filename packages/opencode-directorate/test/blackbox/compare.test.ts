@@ -403,6 +403,165 @@ test("a reply's unrelated PID and JSON-shaped prose are compared literally", () 
   assert.equal(compareTraces(replyWithPid(10), replyWithPid(11))?.step, 1);
 });
 
+const bindingTrace = (
+  repo: string,
+  file: string,
+  detail = "",
+  edit = (wire: string) => wire
+): RawTrace => ({
+  ...trace(
+    event("fs.write", 1, file, {
+      action: file.endsWith(".json") ? "rename" : "write",
+      file,
+      value: {
+        text: edit(
+          JSON.stringify({
+            kind: "takeover",
+            location: JSON.stringify([repo, detail]),
+            version: 1,
+          })
+        ),
+      },
+    }),
+    barrier
+  ),
+  roots: { REPO: repo, STATE: "/state" },
+});
+
+test("binding intent equates only the REPO directory in its nested location wire", () => {
+  const old = '/world/old/repo"quoted';
+  const next = '/world/new/repo"quoted';
+
+  const files = [
+    "/state/.bindings/ses_successor.json",
+    "/state/.bindings/.intent-000001/000000000000",
+  ];
+
+  for (const file of files) {
+    const base = bindingTrace(old, file);
+    assert.equal(compareTraces(base, bindingTrace(next, file)), undefined);
+    assert.ok(compareTraces(base, bindingTrace(next, file, "workspace")));
+    assert.ok(
+      compareTraces(
+        base,
+        bindingTrace(next, file, "", (wire) =>
+          wire.replace("/world/new", "/out/side")
+        )
+      )
+    );
+    assert.ok(
+      compareTraces(
+        base,
+        bindingTrace(next, file, "", (wire) =>
+          wire.replace("/world/new", String.raw`\/world/new`)
+        )
+      )
+    );
+    assert.ok(
+      compareTraces(
+        base,
+        bindingTrace(next, file, "", (wire) =>
+          wire.replace(',"version"', ', "version"')
+        )
+      )
+    );
+    assert.ok(
+      compareTraces(
+        bindingTrace(old, file, "", (wire) =>
+          wire.replace(
+            '"version":1',
+            `"host":${JSON.stringify(old)},"version":1`
+          )
+        ),
+        bindingTrace(next, file, "", (wire) =>
+          wire.replace(
+            '"version":1',
+            `"host":${JSON.stringify(next)},"version":1`
+          )
+        )
+      )
+    );
+  }
+
+  const unrelated = "/state/.bindings/.intent-not-one/000000000000";
+  assert.ok(
+    compareTraces(bindingTrace(old, unrelated), bindingTrace(next, unrelated))
+  );
+});
+
+const zipTrace = (
+  repo: string,
+  pid: number,
+  archive: (entries: readonly TraceValue[]) => readonly TraceValue[] = (
+    entries
+  ) => entries
+): RawTrace => {
+  const file = "/state/exports/review.zip";
+
+  const entries = archive([
+    {
+      path: "seal/seal.json",
+      text: `{"host":${JSON.stringify(repo)},"pid":${pid},"repo":${JSON.stringify(repo)}}`,
+      type: "File",
+    },
+    { path: "seal/snapshot/a", text: "literal text", type: "File" },
+    { base64: "AA==", path: "seal/snapshot/a", type: "File" },
+  ]);
+
+  return {
+    ...trace(
+      event("fs.write", 1, file, {
+        action: "link",
+        file,
+        value: { archive: entries },
+      }),
+      event("barrier", 2, "world", { files: [{ archive: entries, file }] })
+    ),
+    freshIds: [{ kind: "pid", origin: "process", value: pid }],
+    roots: { REPO: repo, STATE: "/state" },
+  };
+};
+
+test("only the ZIP seal record maps identities; bytes, entry shape, order and duplicates compare", () => {
+  const base = zipTrace("/old/repo", 10);
+  assert.equal(compareTraces(base, zipTrace("/new/repo", 11)), undefined);
+  assert.ok(
+    compareTraces(
+      base,
+      zipTrace("/new/repo", 11, (entries) => entries.toReversed())
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      zipTrace("/new/repo", 11, (entries) => entries.slice(0, -1))
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      zipTrace("/new/repo", 11, (entries) => [
+        {
+          path: "seal/seal.json",
+          text: '{"host": "/new/repo","pid":11,"repo":"/new/repo"}',
+          type: "File",
+        },
+        ...entries.slice(1),
+      ])
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      zipTrace("/new/repo", 11, (entries) => [
+        entries[0] ?? null,
+        { path: "seal/snapshot/a", text: "/new/repo", type: "Directory" },
+        { base64: "AQ==", path: "seal/snapshot/a", type: "File" },
+      ])
+    )
+  );
+});
+
 const entered = event("step", 3, "script", { op: "entered" });
 
 const heartbeat = event("fs.write", 2, "/state/server.lease", {
