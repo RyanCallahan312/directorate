@@ -28,7 +28,6 @@ export const isSettingsChanged = Schema.is(
   SettingsFailureSchema.pick(["changed"])
 );
 
-/** directorate.json. Every key is optional; an absent key falls through to the global file, then to Directorate defaults. */
 export const SettingsSchema = Schema.Struct({
   budget_minutes: Schema.optionalKey(
     Schema.Struct({

@@ -482,6 +482,31 @@ test("configureFromHost ends an interrupted walk quietly, with or without a sign
   );
 });
 
+test("configureFromHost alerts on both settings read and dialog failures", async () => {
+  const { alerts, dialogs } = scripted([]);
+  const snapshot = view({}, { global: GLOBAL });
+
+  await configureFromHost(
+    dialogs,
+    rpcBackend(
+      {
+        settings: () => Promise.reject(new Error("read refused")),
+        write: () => Promise.reject(new Error("unexpected write")),
+      },
+      {}
+    )
+  );
+  await configureFromHost(
+    {
+      ...dialogs,
+      select: () => fromHost(() => Promise.reject(new Error("dialog refused"))),
+    },
+    backend(Effect.succeed(snapshot), () => Effect.die("unexpected write"))
+  );
+
+  assert.deepEqual(alerts, ["read refused", "dialog refused"]);
+});
+
 test("the wizard sends the exact previous object and leaves proposed seat validation to Save", async () => {
   const panelOff = { panel: { enabled: false } };
   const previous: Settings = { ...panelOff, mode: "full" };

@@ -132,7 +132,7 @@ test("refresh resets gate memory and stale paths without claiming a second fresh
   assert.equal(refreshed.freshnessUnverified, "missing PR head");
 });
 
-test("drift remembers the last held fingerprint, not all previous holds, and precedes the Dossier", () => {
+test("gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier", () => {
   let seal = bareSeal({});
 
   for (const fingerprint of ["A", "B", "A"]) {
@@ -150,6 +150,24 @@ test("drift remembers the last held fingerprint, not all previous holds, and pre
     heldAfterFreshness(seal, openLedger, "normal", { fingerprint: "A" })
       ?.remembered,
     { open: ["F1:open:0:0"] }
+  );
+
+  const unread = bareSeal({ regions: [region("R1")] });
+  const firstGap = heldBeforeFreshness(unread, "normal");
+  assert.deepEqual(firstGap?.remembered, { coverage: ["R1"] });
+  assert.ok(firstGap);
+
+  const remembered = pushedBack(unread, firstGap.remembered);
+  assert.equal(heldBeforeFreshness(remembered, "normal"), undefined);
+  assert.deepEqual(
+    heldBeforeFreshness(
+      bareSeal({
+        gates: remembered.gates,
+        regions: [region("R1"), region("R2")],
+      }),
+      "normal"
+    )?.remembered,
+    { coverage: ["R1", "R2"] }
   );
 });
 

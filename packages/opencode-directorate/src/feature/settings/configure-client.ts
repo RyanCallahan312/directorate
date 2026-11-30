@@ -43,7 +43,6 @@ export const rpcBackend = <O>(
     (input) => fromHost(() => rpc.write(input, options))
   );
 
-/** A dialog or the settings RPC failed; the walk shows its message in an alert. A settings RPC rejection says why. */
 export const configureFromHost = async (
   dialogs: Dialogs,
   directorate: Backend,

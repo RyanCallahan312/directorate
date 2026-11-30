@@ -122,6 +122,8 @@ Independent comparisons address the shared-implementation and coverage limits of
 
 These driver commits are retained locally on their proof branches; their frozen targets and exact run commands are in the cited evidence.
 
+The follow-up ledger witnesses also passed on archived `sem-base` before their one-sided controls failed: `local-save-lock` and `spelled-save-key` isolate activation sharing and path canonicalization; `repeat-remembered-gap` and `repeat-remembered-drift` isolate hold admission; `wrong-write-error`, `hide-host-alert`, and `forget-inherited-mode` cover the typed write failure, host alert, and omitted-setting fallback. The paired `before-*` and `negative-*` logs are in the same admission directory.
+
 The draft retains the exact schema-derived snapshot as an input to Save. Running the snapshot through a second structural schema would copy and reorder a previously read object, and could reject a host-listed seat during editing instead of returning the Save refusal. A baseline-admitted wizard test checks both. The command-local controller holds the existing settings and RPC values rather than defining a second settings codec.
 
 These are finite fixed-seed comparisons, not a proof for every possible external Git or filesystem failure. The focused and full tests also exercise the actual registered handlers, process permit, and reply/publication seams.

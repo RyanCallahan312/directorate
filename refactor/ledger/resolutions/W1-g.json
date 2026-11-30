@@ -238,8 +238,8 @@
     "destination": "property",
     "id": "A1-1c115dee0cd63b57",
     "proof": {
-      "digest": "f0d7e15708f67248c9a64c10e39f1e5f94373398badb2a437c49abef705b7d4b",
-      "name": "drift remembers the last held fingerprint, not all previous holds, and precedes the Dossier"
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
     },
     "reason": "The admitted A-B-A fixture distinguishes last-only memory and verifies the fallback Dossier hold on a repeat."
   },
@@ -379,13 +379,13 @@
     "reason": "Admission on sem-base caught compare-absent-reset; success and absent parent establish the removal fast path is not a replacement."
   },
   {
-    "destination": "branch",
+    "destination": "property",
     "id": "A1-5cfca770880e5ff1",
     "proof": {
-      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
-      "name": "writeSettings"
+      "digest": "e9bd7c480ae5276a4dad7716a02ad8b4f513f93c37e978a56f9e5722fd144368",
+      "name": "two spellings of one settings file share one save permit across independent activations"
     },
-    "reason": "Permit keys canonicalize the parent then keep the filename, so equivalent path spellings serialize together."
+    "reason": "The symlink and real path race on one permit; using the path spelling as the key fails the assertion."
   },
   {
     "destination": "branch",
@@ -818,8 +818,8 @@
     "destination": "property",
     "id": "A1-f7cae2cd9a169b05",
     "proof": {
-      "digest": "f0d7e15708f67248c9a64c10e39f1e5f94373398badb2a437c49abef705b7d4b",
-      "name": "drift remembers the last held fingerprint, not all previous holds, and precedes the Dossier"
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
     },
     "reason": "The test checks next gate memory and that an unchanged current fingerprint does not repeat the hold; it does not promise every gate is bypassed."
   },
@@ -908,8 +908,8 @@
     "destination": "property",
     "id": "A1-9f4295b1770bd98f",
     "proof": {
-      "digest": "f0d7e15708f67248c9a64c10e39f1e5f94373398badb2a437c49abef705b7d4b",
-      "name": "drift remembers the last held fingerprint, not all previous holds, and precedes the Dossier"
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
     },
     "reason": "The new test detects Dossier-first and suppressed drift, and checks Dossier after a remembered fingerprint."
   },
@@ -1950,5 +1950,59 @@
       "name": "plugin"
     },
     "reason": "The compiled definition uses only a type import; any real renderer-loading requirement would conflict with the baseline Node-importing host suite."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f8ecda89a89d47bc",
+    "proof": {
+      "digest": "e9bd7c480ae5276a4dad7716a02ad8b4f513f93c37e978a56f9e5722fd144368",
+      "name": "two spellings of one settings file share one save permit across independent activations"
+    },
+    "reason": "Two independently built Settings stores race via global symlink and real project paths. Either an activation-local permit or an uncanonicalized key breaks the ordering assertion."
+  },
+  {
+    "destination": "property",
+    "id": "A1-e656b988f8ca3829",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "A repeated gap is skipped until a new ID appears; a repeated fingerprint is skipped unless it differs from the last hold. Both re-fire bypasses fail the test."
+  },
+  {
+    "destination": "property",
+    "id": "A1-6afc32156d6288cc",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "The test feeds each returned memory into the next decision, separately verifying accumulate-by-ID and replace-by-fingerprint."
+  },
+  {
+    "destination": "property",
+    "id": "A1-ffa01c4be59c25eb",
+    "proof": {
+      "digest": "4487b37d89b8fd4862ad839204f7f57198d27ddd5f1da5a17fecc9d5dfb8f470",
+      "name": "configureFromHost alerts on both settings read and dialog failures"
+    },
+    "reason": "Read and dialog rejections each produce their original failure message in an alert. The separate RPC refusal test checks retention of the reason."
+  },
+  {
+    "destination": "property",
+    "id": "A1-a39b44c9fad8e704",
+    "proof": {
+      "digest": "bcc6bf042b64fbf984a7afc1be881f959540a35eea8c83ea0d412b17067a881e",
+      "name": "omitted project preferences inherit the global file before review defaults"
+    },
+    "reason": "Empty preference sections produce no stored override; the same omitted mode resolves to the global mode if configured or to the Directorate default otherwise."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3ddb49cf744759f9",
+    "proof": {
+      "digest": "e56644e5afcfbe1fac1eedf94500490018527049636eb4238acf413e44cd29e5",
+      "name": "an unavailable scope path, failed read and failed replacement use the same typed error"
+    },
+    "reason": "The three boundaries return SettingsUnavailable; a separate strict decoding test demonstrates the same typed error on malformed configuration."
   }
 ]
