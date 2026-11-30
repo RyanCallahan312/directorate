@@ -104,15 +104,6 @@ export const restrictUnconfirmedRequest = Effect.fnUntraced(
   }
 );
 
-export const refusesCaller = (
-  caller: string | undefined,
-  child: Agent | undefined
-) => {
-  const by = agentNamed(caller);
-
-  return child ? !by?.dispatches.includes(child.id) : !by;
-};
-
 const sessionAgentBeforeHookDeadline = (
   routing: SessionRouting["Service"],
   sessionID: Parameters<SessionRouting["Service"]["agent"]>[0],
