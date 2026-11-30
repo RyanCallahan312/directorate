@@ -764,15 +764,12 @@ const rowsOf = (plugin: PluginInstance) =>
 
 const same = (a: Row | undefined, b: Row | undefined) => show(a) === show(b);
 
-/** Fails unless every run is as `expectation` allows (unnamed runs unchanged); then notes runs that became outstanding. */
-const judge = (
-  model: Model,
-  step: string,
-  pre: Rows,
-  post: Rows,
-  expectation: Expectation
-) =>
+/** Reads the saved runs at an acknowledgment and keeps that checked snapshot as the next step's baseline. */
+const judge = (world: World, step: string, expectation: Expectation) =>
   Effect.gen(function* judged() {
+    const { model, rows: pre } = world;
+    const post = yield* rowsOf(world.plugin);
+
     for (const call of CALL_NAMES) {
       const allowed = expectation[call] ?? [pre.get(call)];
       const actual = post.get(call);
@@ -791,12 +788,15 @@ const judge = (
         model.activeSince.set(call, model.moment);
       }
     }
+
+    world.rows = post;
   });
 
 interface World {
   readonly host: FakeHost;
   readonly model: Model;
   plugin: PluginInstance;
+  rows: Rows;
   readonly stateDir: string;
 }
 
@@ -1030,8 +1030,7 @@ const noteHeard = (world: World, cmd: HostStep, pre: Rows, heard: Model) =>
 /** Runs one live step: applies it, then checks every saved run against what its evidence allows. */
 const liveStep = (world: World, cmd: HostStep, label: string) =>
   Effect.gen(function* step() {
-    const { model } = world;
-    const pre = yield* rowsOf(world.plugin);
+    const { model, rows: pre } = world;
     const expectation = expectLive(cmd, pre, model, yield* now);
     const heard = { ...model };
 
@@ -1043,7 +1042,7 @@ const liveStep = (world: World, cmd: HostStep, label: string) =>
 
     model.trace.push(`${label} ${describe(cmd)}`);
 
-    yield* judge(model, label, pre, yield* rowsOf(world.plugin), expectation);
+    yield* judge(world, label, expectation);
     noteHeard(world, cmd, pre, heard);
   });
 
@@ -1120,12 +1119,11 @@ const recoverStep = (
   label: string
 ) =>
   Effect.gen(function* recovering() {
-    const { host, model } = world;
+    const { host, model, rows: pre } = world;
 
     const revisionOf = (name: SessionName) =>
       host.record(SESSION[name]).revision;
 
-    const pre = yield* rowsOf(world.plugin);
     const reading = yield* Deferred.make<true>();
     const release = yield* Deferred.make<true>();
 
@@ -1151,12 +1149,10 @@ const recoverStep = (
     );
 
     host.state.barrier = Option.none();
-    let from = pre;
     let judged: readonly SessionName[] = [];
 
     if (held) {
       const earlier = host.reads.filter((r) => r.session !== SESSION[hold]);
-      const atHold = yield* rowsOf(world.plugin);
       judged = readSessions(earlier);
 
       model.trace.push(
@@ -1164,18 +1160,14 @@ const recoverStep = (
       );
 
       yield* judge(
-        model,
+        world,
         `${label} (sweep write before the hold)`,
-        pre,
-        atHold,
         expectRecovery(earlier, judged, revisionOf, pre, model)
       );
 
-      from = atHold;
       yield* runDuring(world, during, label, "overlapping the sweep");
     }
 
-    const beforeWrite = yield* rowsOf(world.plugin);
     host.state.moment = model.moment;
     host.state.holding = false;
     yield* Deferred.succeed(release, true);
@@ -1192,25 +1184,17 @@ const recoverStep = (
       `${label} Recover (sweep writes) after reading ${readList(reads)}`
     );
 
-    // Unless it was held, the sweep wrote before anything else ran: judge it against the runs it started from.
-    const written = held ? beforeWrite : from;
-
-    // Nothing changes the host from the barrier's release until the sweep ends: what it shows now, it showed then.
+    // The last checked rows are from before the sweep, or from the live steps checked while it was held.
+    // The host does not change between release and the sweep's end.
     const expectation = expectRecovery(
       reads,
       SessionNameSchema.literals.filter((name) => !judged.includes(name)),
       revisionOf,
-      written,
+      world.rows,
       model
     );
 
-    yield* judge(
-      model,
-      `${label} (sweep write)`,
-      written,
-      yield* rowsOf(world.plugin),
-      expectation
-    );
+    yield* judge(world, `${label} (sweep write)`, expectation);
 
     // The sweep found the follow-up's own prompt promoted.
     if (expectation.c2?.some((row) => row?.delivered)) {
@@ -1232,8 +1216,7 @@ const setupStep = (
   label: string
 ) =>
   Effect.gen(function* setup() {
-    const { model } = world;
-    const pre = yield* rowsOf(world.plugin);
+    const { model, rows: pre } = world;
     const expectation: Expectation = {};
 
     yield* Match.value(step).pipe(
@@ -1270,17 +1253,16 @@ const setupStep = (
     );
 
     model.trace.push(`${label} ${describe(step)}`);
-    yield* judge(model, label, pre, yield* rowsOf(world.plugin), expectation);
+    yield* judge(world, label, expectation);
   });
 
 /** A plugin reload changes no saved run; the new instance must still route what follows. */
 const reloadStep = (world: World, label: string) =>
   Effect.gen(function* reload() {
-    const pre = yield* rowsOf(world.plugin);
     yield* world.plugin.close;
     world.plugin = yield* loadPlugin(world.host, world.stateDir);
     world.model.trace.push(`${label} Reload`);
-    yield* judge(world.model, label, pre, yield* rowsOf(world.plugin), {});
+    yield* judge(world, label, {});
   });
 
 const runStep = (world: World, step: TraceStep, label: string) =>
@@ -1366,6 +1348,7 @@ const freshWorld = Effect.gen(function* freshWorld() {
       trace: [],
     },
     plugin,
+    rows: yield* rowsOf(plugin),
     stateDir,
   };
 
@@ -1402,10 +1385,10 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
         })
       : [];
 
-    const rows = yield* rowsOf(world.plugin);
+    yield* judge(world, "scenario complete", {});
     yield* world.plugin.close;
 
-    return { reads, rows, world };
+    return { reads, rows: world.rows, world };
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
