@@ -33,44 +33,6 @@ export const isWithheld = (
   copied: ReadonlySet<string> = fromSecrets(seal)
 ) => isSecret(p) || (isSealedSide(side) && copied.has(p));
 
-/** A path's bytes on one side of the seal. Paths arrive in repository form, checked by RepoPath at the tool boundary. */
-export const legacySealedBytes = Effect.fnUntraced(function* legacySealedBytes(
-  seal: Seal,
-  p: string,
-  side: Side = "new"
-) {
-  const git = yield* Git;
-
-  if (isBaseSide(side)) {
-    return yield* git.blob(seal.repo, seal.baseSha, p);
-  }
-
-  if (isWithheld(seal, p)) {
-    return;
-  }
-
-  if (seal.pinsCommit) {
-    return yield* git.blob(seal.repo, seal.headSha, p);
-  }
-
-  if (seal.deleted.includes(p)) {
-    return;
-  }
-
-  const snap = yield* (yield* Records).readSnapshot(seal, p);
-
-  if (snap !== undefined) {
-    return snap;
-  }
-
-  // Changed but withheld (excluded) files have no sealed content; everything else unchanged is the base.
-  if (seal.sigs && p in seal.sigs) {
-    return;
-  }
-
-  return yield* git.blob(seal.repo, seal.baseSha, p);
-});
-
 const CapturedSourceSchema = Schema.Literals([
   "base",
   "head",

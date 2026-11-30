@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Arbitrary, Effect, Layer, Option, Path, Schema } from "effect";
+import { Effect, Option, Path, Schema } from "effect";
 
 import {
   DEPENDENCY_DIRS,
@@ -13,16 +13,9 @@ import {
   scopeOf,
 } from "../src/exclusions.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Git } from "../src/platform/platform.ts";
-import { decodeUtf8, encodeUtf8 } from "../src/platform/utf8.ts";
+import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
-import { Records } from "../src/records/records.ts";
-import {
-  insideRoot,
-  legacySealedBytes,
-  looksBinary,
-  sealedFile,
-} from "../src/seal/content.ts";
+import { insideRoot, looksBinary } from "../src/seal/content.ts";
 import {
   carryMarks,
   coverageSummary,
@@ -41,13 +34,7 @@ import {
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
-import {
-  Anchor,
-  Changes,
-  FileEntry,
-  readerOf,
-  Region,
-} from "../src/seal/region.ts";
+import { Anchor, Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import { Target } from "../src/seal/target.ts";
 import {
@@ -247,82 +234,6 @@ test("carry pairs all occurrences of nonempty equal-count keys before keeping re
 });
 
 const decodeRaw = Schema.decodeSync(RawDiff);
-
-test("captured content chooses the same bytes and reads in the same order", async () => {
-  const inputs = Schema.Struct({
-    blob: Schema.Boolean,
-    changed: Schema.Boolean,
-    deleted: Schema.Boolean,
-    originSecret: Schema.Boolean,
-    path: Schema.Literals([".env", "file"]),
-    postImage: Schema.Literals(["worktree", "commit"]),
-    side: Schema.Literals(["old", "new"]),
-    snapshot: Schema.Literals(["missing", "empty", "text"]),
-  });
-
-  const checked = await runPromise(
-    Arbitrary.checkEffect(
-      Arbitrary.schema(inputs),
-      (input) => {
-        const seal = bareSeal({
-          deleted: input.deleted ? [input.path] : [],
-          files: input.originSecret
-            ? [
-                FileEntry.make({
-                  added: 0,
-                  oldPath: ".env.original",
-                  path: input.path,
-                  removed: 0,
-                  status: "renamed",
-                }),
-              ]
-            : [],
-          postImage: input.postImage,
-          sigs: input.changed ? { [input.path]: "changed" } : {},
-        });
-
-        const reads: string[][] = [];
-
-        return Effect.gen(function* compareContentSources() {
-          const old = yield* legacySealedBytes(seal, input.path, input.side);
-          const oldReads = reads.splice(0);
-          const current = yield* sealedFile(seal, input.path, input.side);
-
-          assert.equal(current, old && decodeUtf8(old));
-          assert.deepEqual(reads, oldReads);
-
-          return true;
-        }).pipe(
-          Effect.provide([
-            Layer.mock(Git, {
-              blob: (repo, rev, path) =>
-                Effect.sync(() => {
-                  reads.push(["blob", repo, rev, path]);
-
-                  return input.blob ? encodeUtf8(`${rev}\n`) : undefined;
-                }),
-            }),
-            Layer.mock(Records, {
-              diffFile: () => assert.fail("unexpected diff file lookup"),
-              readSnapshot: (saved, path) =>
-                Effect.sync(() => {
-                  reads.push(["snapshot", saved.id, path]);
-
-                  return input.snapshot === "missing"
-                    ? undefined
-                    : encodeUtf8(input.snapshot === "empty" ? "" : "λ\n");
-                }),
-              root: "/test",
-            }),
-          ])
-        );
-      },
-      { runs: 10_000, seed: "w1-e/content-source-v1" }
-    )
-  );
-
-  assert.equal(Arbitrary.formatCheckFailure(checked), undefined);
-});
 
 test("Git raw-and-patch transport refuses encoding even an empty file list", () => {
   assert.deepEqual(decodeRaw(""), []);

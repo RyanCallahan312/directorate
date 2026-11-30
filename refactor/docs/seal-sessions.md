@@ -87,3 +87,7 @@ Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern '
 ## Quote matching equivalence
 
 `9e2c51e4bff276ef545191608922844f638fa08c` retains the original production matcher. Its temporary comparison runs 10,000 cases with seed `w1-e/quote-v1`, checking snapped anchors and exact typed refusal text. The comparison runs again with the new matcher on the production path before the temporary driver is retired. The exact-lines and nearest-match tests in `test/review-render.test.ts` remain live after retirement.
+
+## Captured content source equivalence
+
+`8305b83616a5828475bc23395f0f5cb8359fe113` compares the original reader and the named sources on 10,000 cases with seed `w1-e/content-source-v1`, checking decoded output and ordered Git and snapshot reads. `6c608ac9e9cf83c7bb93450e001abe19e081fc7b` repeats that comparison through the switched production reader. Bypassing only the candidate's deleted-path guard returned an empty snapshot where the original returned no content. The sparse absence, Git failure, and secret-rename tests remain live; the side-by-side comparison does not.

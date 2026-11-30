@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-55e2f9db128766ef",
+    "destination": "branch",
+    "reason": "sealedBytes selects the source by side and passes the repository-form path through unchanged to Git or the snapshot. At the tool boundary, directorate_read takes its path through RepoPath rather than normalizing an already validated path inside the byte reader.",
+    "proof": {
+      "digest": "7b54e9be182cd7d4163a7a10978cd7f7b242aa173181b21d898989af06ebf185",
+      "name": "sealedBytes"
+    }
+  },
+  {
+    "id": "A1-1a16a15de4f270ea",
+    "destination": "branch",
+    "reason": "capturedWorktree returns any present snapshot, including an empty byte array. When a snapshot is missing, a recorded changed path returns no bytes; only a path not recorded as changed falls back to the pinned base.",
+    "proof": {
+      "digest": "653571a30b1d049a6c0af0f33a2fcac9379a7a8b5193d32c164ffc1e50364573",
+      "name": "capturedWorktree"
+    }
+  },
+  {
     "id": "A1-18bbf54e52d6c512",
     "destination": "branch",
     "reason": "matchQuote checks the candidate offsets in nearest-first order, returns an Anchor with both snapped line bounds, and distinguishes short, fragment and not-found refusals. checkQuote supplies the requested side's lines.",
