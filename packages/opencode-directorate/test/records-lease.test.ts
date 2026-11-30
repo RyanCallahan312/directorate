@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -63,17 +64,26 @@ type LeaseModule = typeof LeaseCopy;
 
 const { join } = nodePath;
 
-const loadCopy = (t: TestContext): Promise<LeaseModule> => {
-  const copy = mkdtempSync(
-    fileURLToPath(new URL("../.lease-copy-", import.meta.url))
-  );
+const loadCopy = async (t: TestContext): Promise<LeaseModule> => {
+  const copy = mkdtempSync(join(tmpdir(), "directorate-lease-copy-"));
 
   t.after(() => rmSync(copy, { force: true, recursive: true }));
+  symlinkSync(
+    fileURLToPath(new URL("../node_modules", import.meta.url)),
+    join(copy, "node_modules"),
+    "junction"
+  );
   cpSync(new URL("../src", import.meta.url), join(copy, "src"), {
     recursive: true,
   });
 
-  return import(pathToFileURL(join(copy, "src/records/lease.ts")).href);
+  const replica: LeaseModule = await import(
+    pathToFileURL(join(copy, "src/records/lease.ts")).href
+  );
+
+  assert.notEqual(replica.ServerLease, ServerLease);
+
+  return replica;
 };
 
 const isGranted = Schema.is(LeaseGranted);

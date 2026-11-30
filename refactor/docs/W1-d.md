@@ -178,3 +178,7 @@ The reclaim test puts a fresh foreign lease in place after the contender judges 
 The discovery witness passed on `sem-base` with its original Records service and on the candidate with its actual RecordDiscovery service. Separate baseline negatives caught oldest-first listing, applying limit before repository selection, reading skipped IDs anyway, using the warning lookup for the open scan, and returning an already reported seal. See `w1d-closure-discovery-admission.log`.
 
 The freshness witness uses literal 15- and 90-second clocks, not the constants under test. It checks that heartbeat changes only mtime, and that a foreign holder is fresh at precisely 90 seconds and stale one millisecond later even though its stored `acquiredAt` is older. Shortening the duration, consulting the payload time instead, and rewriting the lease bytes all fail independently on `sem-base`. See `w1d-closure-age-admission.log`.
+
+## Reload fixture isolation
+
+Repair 02's locked CI passed the oracle and package tests, but the mutation runner failed traversing a lease reload fixture in its pristine package while the fixture was being removed. The Records test now stages its second full source graph under the system temporary directory, links to the originating package's installed dependencies, asserts the service class is a distinct module instance, and keeps test-owned cleanup. The runner, shared overlap test, and production registry are unchanged.
