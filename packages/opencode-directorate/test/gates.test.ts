@@ -6,7 +6,7 @@ import { DateTime } from "effect";
 import { Actor } from "../src/feature/agents/agent.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { Entry, EntryIdSchema, Ledger } from "../src/feature/ledger/entry.ts";
-import { Gates } from "../src/feature/report/directive.ts";
+import { Gates, pushedBack } from "../src/feature/report/directive.ts";
 import {
   coverageGate,
   dossierGate,
@@ -68,6 +68,27 @@ const openEntry = Entry.make({
 const openLedger = Ledger.make({ entries: [openEntry], notes: [] });
 
 const coverageHold = Hold.make({ ids: ["R1"], key: "coverage", message: "m" });
+
+test("drift remembers the last held fingerprint, not all previous holds, and precedes the Dossier", () => {
+  let seal = bareSeal({});
+
+  for (const fingerprint of ["A", "B", "A"]) {
+    const held = heldAfterFreshness(seal, openLedger, "normal", {
+      fingerprint,
+    });
+
+    assert.ok(held);
+    assert.match(held.message, /^Protocol hold \(Containment Drift\):/u);
+    assert.deepEqual(held.remembered, { freshness: fingerprint });
+    seal = pushedBack(seal, held.remembered);
+  }
+
+  assert.deepEqual(
+    heldAfterFreshness(seal, openLedger, "normal", { fingerprint: "A" })
+      ?.remembered,
+    { open: ["F1:open:0:0"] }
+  );
+});
 
 test("pushesBack: locked never pushes back; only newly seen ids push", () => {
   const cases = [

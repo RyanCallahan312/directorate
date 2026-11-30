@@ -4,7 +4,12 @@ import { test } from "node:test";
 import { DateTime } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { resolvedTarget, unresolved } from "../src/feature/ledger/decide.ts";
+import {
+  decide,
+  resolvedTarget,
+  unresolved,
+  verdictError,
+} from "../src/feature/ledger/decide.ts";
 import {
   Entry,
   EntryIdSchema,
@@ -88,5 +93,59 @@ test("resolvedTarget: follows a chain to its root, and is undefined for a cycle 
   assert.deepEqual(
     unresolved(ledger).map((e) => e.id),
     ["F4", "F5", "F6", "F7"]
+  );
+});
+
+test("resolving a root reopens all latest-edge descendants as one verification generation", () => {
+  const root = entry("F1");
+  const direct = entry("F2", "F1");
+  const indirect = entry("F3", "F4");
+  const unrelated = entry("F4");
+
+  const verdict = (kind: "confirmed" | "duplicate" | "resolved") =>
+    Verdict.make({
+      at: T0,
+      by: compliance,
+      evidence: ["src/a.ts:1"],
+      of: kind === "duplicate" ? direct.id : undefined,
+      rationale: kind,
+      severity: kind === "confirmed" ? "blocking" : undefined,
+      verdict: kind,
+    });
+
+  const twiceDecided = indirect
+    .decided(verdict("confirmed"))
+    .decided(verdict("duplicate"));
+
+  const ledger = Ledger.make({
+    entries: [root, direct, twiceDecided, unrelated],
+    notes: [],
+  });
+
+  const { ledger: next, reopened } = decide(
+    ledger,
+    root.decided(verdict("resolved"))
+  );
+
+  assert.deepEqual(reopened, ["F2", "F3"]);
+  const reopenedIndirect = next.entryById(indirect.id);
+  assert.ok(reopenedIndirect?.isOpen);
+  assert.deepEqual(reopenedIndirect.verdicts, []);
+  assert.deepEqual(reopenedIndirect.history, twiceDecided.verdicts);
+  assert.equal(reopenedIndirect.severity, "blocking");
+  assert.equal(next.entryById(unrelated.id), unrelated);
+});
+
+test("resolution of a new self-raised entry refuses missing carry before session independence or missing evidence", () => {
+  const raised = new Entry({ ...entry("F1"), raisedBy: compliance });
+  const ledger = Ledger.make({ entries: [raised], notes: [] });
+  assert.equal(
+    verdictError(
+      raised,
+      compliance,
+      { evidence: [], verdict: "resolved" },
+      ledger
+    ),
+    "F1 is new in this review; resolved applies only to findings carried from the review this one re-checks. Refute it instead if it does not hold."
   );
 });
