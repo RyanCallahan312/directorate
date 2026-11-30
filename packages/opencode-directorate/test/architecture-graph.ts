@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 import { API, SymbolFlags } from "typescript/unstable/sync";
-import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
+import type {
+  APIOptions,
+  Project,
+  Symbol as TsSymbol,
+} from "typescript/unstable/sync";
 
 export interface ImportRef {
   /** A module path under src/ for relative imports (it may start with "../" if it escapes src/), else the bare specifier. */
@@ -535,7 +539,9 @@ const ManifestFile = Schema.fromJsonString(
     ),
     description: Schema.optionalKey(Schema.String),
     files: Schema.Record(
-      Schema.String.check(Schema.isPattern(/^(?:[\w-]+\/)*[\w.-]+\.ts\*?$/u)),
+      Schema.String.check(
+        Schema.isPattern(/^(?:[\w-]+\/)*[\w.-]+\.(?:[cm]?ts|tsx)\*?$/u)
+      ),
       Schema.String
     ),
   })
@@ -767,10 +773,11 @@ export const checkLayout = (
 /** Share one project snapshot between all symbol-aware architecture checks in a run. */
 export const withArchitectureProject = <T>(
   packageRoot: string,
-  check: (project: Project) => T
+  check: (project: Project) => T,
+  fs?: APIOptions["fs"]
 ): T => {
   const config = path.join(packageRoot, "tsconfig.json");
-  const api = new API({ cwd: packageRoot });
+  const api = new API(fs ? { cwd: packageRoot, fs } : { cwd: packageRoot });
 
   try {
     using snapshot = api.updateSnapshot({ openProjects: [config] });

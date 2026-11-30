@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 
 import type { Project } from "typescript/unstable/sync";
 
-import { askDag } from "./architecture-semantic-capabilities.ts";
+import { scanTree, withArchitectureProject } from "./architecture-graph.ts";
+import {
+  askDag,
+  capabilityAnchors,
+} from "./architecture-semantic-capabilities.ts";
 import type { Family } from "./architecture-semantic-capabilities.ts";
 import {
   importedFrom,
@@ -15,10 +20,7 @@ import {
   substitute,
   withFixtures,
 } from "./architecture-semantic-fixtures.ts";
-import {
-  semanticFiles,
-  withSemanticProject,
-} from "./architecture-semantic-project.ts";
+import { semanticFiles } from "./architecture-semantic-project.ts";
 import { sealWrites } from "./architecture-semantic-seal.ts";
 import { snapshotReads } from "./architecture-semantic-snapshots.ts";
 import { actorWaits, askCycles } from "./architecture-semantic-waits.ts";
@@ -35,6 +37,32 @@ const proofWaits = (project: Project, ...paths: string[]) =>
     semanticFiles(project, sourceRoot),
     new Set(paths)
   );
+
+const assertVariantCoverage = (project: Project) => {
+  const fixtureRoot = path.join(
+    packageRoot,
+    "test/architecture-fixtures/semantic"
+  );
+
+  const file = "outside-machine.mts";
+
+  assert.ok(scanTree(fixtureRoot).some((module) => module.path === file));
+
+  const files = semanticFiles(project, fixtureRoot);
+
+  assert.deepEqual(
+    project.program.getSemanticDiagnostics(path.join(fixtureRoot, file)),
+    []
+  );
+  assert.deepEqual(
+    snapshotReads(project, fixtureRoot, files).map((row) => [
+      row.file,
+      row.allowed,
+      row.line,
+    ]),
+    [[file, false, 7]]
+  );
+};
 
 test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
   const result = withFixtures(
@@ -126,10 +154,12 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
   );
 });
 
-test("G5 observes actual wired callers, completion waits and an inline holder", () => {
-  const rows = withSemanticProject(packageRoot, (project) =>
-    actorWaits(project, sourceRoot, semanticFiles(project, sourceRoot))
-  );
+test("the package project includes the .mts reader and G5 observes the real wired callers and holder", () => {
+  const rows = withArchitectureProject(packageRoot, (project) => {
+    assertVariantCoverage(project);
+
+    return actorWaits(project, sourceRoot, semanticFiles(project, sourceRoot));
+  });
 
   const match = (
     file: string,
@@ -153,6 +183,8 @@ test("G5 observes actual wired callers, completion waits and an inline holder", 
   assert.ok(match("index.ts", "binding", "ship", "wait", "ask"));
   assert.ok(match("index.ts", "station", "ship", "wait", "sessionEvent"));
   assert.ok(match("index.ts", "station", "review", "wait", "post"));
+  assert.ok(match("index.ts", "station", "ship", "notify", "tell"));
+  assert.ok(match("index.ts", "station", "review", "notify", "tell"));
   assert.ok(
     match("feature/dispatch/events.ts", "dispatch", "review", "wait", "post")
   );
@@ -168,6 +200,106 @@ test("G5 observes actual wired callers, completion waits and an inline holder", 
   assert.deepEqual(askCycles(), []);
   const cyclic = new Map([...askDag, ["review", ["binding"]]] as const);
   assert.equal(askCycles(cyclic).length, 1);
+});
+
+test("G5 requires a registry update after relocation and only exempts proven inline holder commits", () => {
+  const sessions = "seal/sessions.ts";
+  const relocated = "seal/reconcile-port.mts";
+  const logic = "workflow/review/logic.ts";
+
+  const member =
+    "  readonly reconcile: (sealId: SealId) => Effect.Effect<void>;";
+
+  const body = substitute(
+    substitute(source(sessions), member, ""),
+    "interface LiveSessions {",
+    "interface LiveSessions extends ReconcilePort {"
+  );
+
+  const overrides = {
+    [sessions]: `import type { ReconcilePort } from "./reconcile-port.mts";\n${body}`,
+    [relocated]: `import type { Effect } from "effect";
+import type { SealId } from "./seal-id.ts";
+export interface ReconcilePort {
+${member}
+}`,
+    [logic]: `${source(logic)}
+const probeMutate = (id: SealId) => Sessions.use((sessions) =>
+  sessions.mutate(id, RecoveryWake.make({}), () => Effect.succeed({ out: undefined }))
+).pipe(Effect.asVoid);
+const ProbeInput = Schema.Struct({ id: SealIdSchema, other: SealIdSchema });
+export const probeOfficeOnly = (id: SealId) => probeMutate(id);
+export const probeNoHolder = createEffectLogic({
+  effect: ({ input }) => probeMutate(input.id),
+  schemas: { input: ProbeInput },
+});
+export const probeForeignHolder = createEffectLogic({
+  effect: ({ input }) => behindInnerDoor(input.id, probeMutate(input.other)),
+  schemas: { input: ProbeInput },
+});
+export const probeSameHolder = createEffectLogic({
+  effect: ({ input }) => behindInnerDoor(input.id, probeMutate(input.id)),
+  schemas: { input: ProbeInput },
+});
+`,
+  };
+
+  withFixtures(overrides, (project) => {
+    const files = semanticFiles(project, sourceRoot);
+    const observed = new Set(["feature/dispatch/events.ts", logic]);
+
+    assert.throws(
+      () => actorWaits(project, sourceRoot, files, observed),
+      /Missing capability declaration seal\/sessions\.ts#reconcile/u
+    );
+
+    const updated = capabilityAnchors.map((anchor) =>
+      anchor.names.includes("reconcile")
+        ? { ...anchor, paths: [relocated] }
+        : anchor
+    );
+
+    const rows = actorWaits(project, sourceRoot, files, observed, updated);
+
+    assert.ok(
+      rows.some(
+        (row) =>
+          row.file === "feature/dispatch/events.ts" &&
+          row.operation === "reconcile" &&
+          row.destination === "review" &&
+          row.mode === "notify"
+      )
+    );
+    const probes = overrides[logic].split("\n");
+
+    for (const [name, mode, allowed, insideActor] of [
+      ["probeOfficeOnly", "wait", true, false],
+      ["probeNoHolder", "wait", false, true],
+      ["probeForeignHolder", "wait", false, true],
+      ["probeSameHolder", "inline", true, true],
+    ] as const) {
+      const start = probes.findIndex((line) =>
+        line.includes(`export const ${name} `)
+      );
+
+      const line = start + (insideActor ? 2 : 1);
+      assert.ok(start > 0);
+      assert.ok(
+        rows.some(
+          (row) =>
+            row.file === logic &&
+            row.line === line &&
+            row.operation === "mutate" &&
+            row.caller === "review" &&
+            row.destination === "review" &&
+            row.mode === mode &&
+            row.allowed === allowed &&
+            row.insideActor === insideActor
+        ),
+        name
+      );
+    }
+  });
 });
 
 const postedMarker = `mailroom
@@ -219,13 +351,14 @@ test("G5 rejects joining a detached marker fiber under a deadline", () => {
   );
 });
 
-test("G5 distinguishes posting from awaiting a recovered, renamed completion", () => {
-  const file = "workflow/review/observer/post-probe.ts";
+test("G5 recognizes waits and notifications through the existing post and Ship wrappers", () => {
+  const post = "workflow/review/observer/post-probe.ts";
+  const ship = "workflow/review/ask-probe.ts";
 
-  const probe = `import { Effect } from "effect";
-import { answered, hookWrite } from "${importedFrom(file, "feature/dispatch/events.ts")}";
-import type { SealId } from "${importedFrom(file, "seal/seal-id.ts")}";
-import { Sessions } from "${importedFrom(file, "seal/sessions.ts")}";
+  const posted = `import { Effect } from "effect";
+import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/events.ts")}";
+import type { SealId } from "${importedFrom(post, "seal/seal-id.ts")}";
+import { Sessions } from "${importedFrom(post, "seal/sessions.ts")}";
 export const discarded = (id: SealId) => Effect.gen(function* () {
   const sessions = yield* Sessions;
   yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
@@ -237,27 +370,10 @@ export const waiting = (id: SealId) => Effect.gen(function* () {
   yield* answered(completion).pipe(Effect.timeoutOption("1 second"));
 });`;
 
-  const rows = withFixtures({ [file]: probe }, (project) =>
-    proofWaits(project, file).filter((row) => row.file === file)
-  );
-
-  assert.deepEqual(
-    new Set(
-      rows.map(
-        ({ allowed, mode, destination }) => `${allowed}:${mode}:${destination}`
-      )
-    ),
-    new Set(["true:notify:review", "false:wait:review"])
-  );
-});
-
-test("G5 rejects a Review wait through the existing Ship service wrapper, not a discarded notification", () => {
-  const file = "workflow/review/ask-probe.ts";
-
-  const probe = `import { Effect } from "effect";
-import { Mailroom } from "${importedFrom(file, "platform/mailroom.ts")}";
-import type { Seal } from "${importedFrom(file, "seal/record.ts")}";
-import type { registerShip } from "${importedFrom(file, "workflow/ship/office.ts")}";
+  const sealed = `import { Effect } from "effect";
+import { Mailroom } from "${importedFrom(ship, "platform/mailroom.ts")}";
+import type { Seal } from "${importedFrom(ship, "seal/record.ts")}";
+import type { registerShip } from "${importedFrom(ship, "workflow/ship/office.ts")}";
 type Ship = Effect.Success<ReturnType<typeof registerShip>>;
 export const notify = (ship: Ship, seal: Seal) => Effect.gen(function* () {
   const room = yield* Mailroom;
@@ -269,16 +385,22 @@ export const wait = (ship: Ship, seal: Seal) => Effect.gen(function* () {
   yield* ship.sealed(seal);
 });`;
 
-  const rows = withFixtures({ [file]: probe }, (project) =>
-    proofWaits(project, file).filter((row) => row.file === file)
+  const rows = withFixtures({ [post]: posted, [ship]: sealed }, (project) =>
+    proofWaits(project, post, ship)
   );
 
-  assert.deepEqual(
-    new Set(
-      rows.map(
-        ({ allowed, mode, destination }) => `${allowed}:${mode}:${destination}`
-      )
-    ),
-    new Set(["true:notify:ship", "false:wait:ship"])
-  );
+  for (const [file, destination] of [
+    [post, "review"],
+    [ship, "ship"],
+  ]) {
+    const found = rows.filter((row) => row.file === file);
+
+    assert.deepEqual(
+      new Set(
+        found.map((row) => `${row.allowed}:${row.mode}:${row.destination}`)
+      ),
+      new Set([`true:notify:${destination}`, `false:wait:${destination}`]),
+      file
+    );
+  }
 });

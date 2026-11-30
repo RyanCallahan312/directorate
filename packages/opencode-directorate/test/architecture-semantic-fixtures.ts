@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { Project } from "typescript/unstable/sync";
 
-import { withSemanticProject } from "./architecture-semantic-project.ts";
+import { withArchitectureProject } from "./architecture-graph.ts";
 
 const { dirname, join, relative } = path;
 
@@ -65,7 +65,7 @@ export const withFixtures = <A>(
     );
   }
 
-  return withSemanticProject(
+  return withArchitectureProject(
     packageRoot,
     (project) => {
       for (const [file, text] of fixtures) {

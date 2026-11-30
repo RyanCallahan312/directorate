@@ -1,16 +1,24 @@
+import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
   isArrowFunction,
   isBlock,
   isCallExpression,
+  isIdentifier,
+  isObjectLiteralExpression,
+  isPropertyAssignment,
   isReturnStatement,
   isYieldExpression,
 } from "typescript/unstable/ast";
 import type { Expression, Node } from "typescript/unstable/ast";
 import type { Project } from "typescript/unstable/sync";
 
-import { askDag, familyOf } from "./architecture-semantic-capabilities.ts";
+import {
+  askDag,
+  capabilityAnchors,
+  familyOf,
+} from "./architecture-semantic-capabilities.ts";
 import type { Family } from "./architecture-semantic-capabilities.ts";
 import { apply, analyzeFlow, reached } from "./architecture-semantic-flow.ts";
 import type { Reach } from "./architecture-semantic-flow.ts";
@@ -60,19 +68,47 @@ const observation = (
   at: ReturnType<typeof locationOf>,
   caller: Family,
   { destination, mode, operation }: Reach,
-  wire: string | undefined
+  wire: string | undefined,
+  insideActor: boolean
 ) => ({
   ...at,
   allowed:
     mode !== "wait" ||
-    caller === destination ||
+    (caller === destination && !insideActor) ||
     askDag.get(caller)?.includes(destination) === true,
   caller,
   destination,
+  insideActor,
   mode,
   operation,
   wire,
 });
+
+const installations = new Map<string, ReadonlyMap<string, number>>([
+  [
+    "reviewTools",
+    new Map([
+      ["binding.autoReport", 0],
+      ["binding.sealed", 1],
+    ]),
+  ],
+  [
+    "stationDuties",
+    new Map([
+      ["station.boot", 2],
+      ["station.gap", 3],
+      ["station.hear", 5],
+      ["station.apply", 6],
+    ]),
+  ],
+  [
+    "clearWith",
+    new Map([
+      ["binding.clearMarker", 0],
+      ["review.clearMarker", 0],
+    ]),
+  ],
+]);
 
 const portCaller = (port: string): Family => {
   if (port.startsWith("station.")) {
@@ -82,27 +118,66 @@ const portCaller = (port: string): Family => {
   return port.startsWith("binding.") ? "binding" : "review";
 };
 
+const effectLogicBody = (flow: ReturnType<typeof analyzeFlow>, node: Node) => {
+  if (!isCallExpression(node)) {
+    return;
+  }
+
+  const symbol = flow.symbolOf(node.expression);
+  const [config] = node.arguments;
+
+  if (
+    !symbol ||
+    ![
+      "createEffectLogic",
+      "createEffectEventStreamLogic",
+      "createEffectStreamLogic",
+    ].includes(symbol.name) ||
+    !declarationIn(
+      symbol,
+      /\/@xstate\/effect\/dist\/declarations\/src\/effectlogic\.d\.ts$/iu
+    ) ||
+    !config ||
+    !isObjectLiteralExpression(config)
+  ) {
+    return;
+  }
+
+  const property = config.properties.find(
+    (item) =>
+      isPropertyAssignment(item) &&
+      isIdentifier(item.name) &&
+      item.name.text === "effect"
+  );
+
+  return property && isPropertyAssignment(property)
+    ? property.initializer
+    : undefined;
+};
+
 export const actorWaits = (
   project: Project,
   root: string,
   files: readonly SemanticFile[],
-  observedFiles?: ReadonlySet<string>
+  observedFiles?: ReadonlySet<string>,
+  anchors = capabilityAnchors
 ) => {
-  const flow = analyzeFlow(project, root, files);
+  const flow = analyzeFlow(project, root, files, anchors);
   const observations = new Map<string, ReturnType<typeof observation>>();
 
   const remember = (
     site: Expression,
     caller: Family,
     edges: readonly Reach[],
-    wire?: string
+    wire?: string,
+    insideActor = false
   ) => {
     const at = locationOf(root, site);
 
     for (const edge of edges) {
-      const row = observation(at, caller, edge, wire);
+      const row = observation(at, caller, edge, wire, insideActor);
       observations.set(
-        `${at.file}:${at.line}:${caller}:${edge.destination}:${edge.operation}:${edge.mode}:${wire ?? ""}`,
+        `${at.file}:${at.line}:${caller}:${edge.destination}:${edge.operation}:${edge.mode}:${wire ?? ""}:${insideActor}`,
         row
       );
     }
@@ -115,53 +190,39 @@ export const actorWaits = (
         continue;
       }
 
-      const symbol = flow.symbolOf(node.expression);
+      const capability = flow.registered(flow.symbolOf(node.expression));
+      const slots = capability && installations.get(capability.name);
 
-      const bind = (index: number, port: string) => {
+      for (const [port, index] of slots ?? []) {
         const target = node.arguments[index];
-
-        if (target) {
-          flow.ports.set(port, target);
-        }
-      };
-
-      if (
-        symbol?.name === "reviewTools" &&
-        declarationIn(symbol, /\/workflow\/review\/tools\.ts$/u)
-      ) {
-        bind(0, "binding.autoReport");
-        bind(1, "binding.sealed");
+        assert.ok(target, `Missing G5 wire argument: ${port}`);
+        assert.ok(
+          !flow.ports.has(port),
+          `Ambiguous G5 wire installation: ${port}`
+        );
+        flow.ports.set(port, target);
       }
+    }
+  }
 
-      if (
-        symbol?.name === "stationDuties" &&
-        declarationIn(symbol, /\/platform\/station\.ts$/u)
-      ) {
-        bind(2, "station.boot");
-        bind(3, "station.gap");
-        bind(5, "station.hear");
-        bind(6, "station.apply");
-      }
-
-      if (
-        symbol?.name === "clearWith" &&
-        declarationIn(symbol, /\/workflow\/review\/bureau\.ts$/u)
-      ) {
-        bind(0, "binding.clearMarker");
-        bind(0, "review.clearMarker");
-      }
+  for (const slots of installations.values()) {
+    for (const port of slots.keys()) {
+      assert.ok(
+        flow.ports.has(port),
+        `Missing G5 wire installation: ${port}; update the capability registry`
+      );
     }
   }
 
   for (const [port, target] of flow.ports) {
     const value = flow.read(target);
-
-    remember(
-      target,
-      portCaller(port),
-      reached(port === "station.boot" ? value : apply(value, [])),
-      port
+    const edges = reached(port === "station.boot" ? value : apply(value, []));
+    assert.ok(
+      edges.length > 0,
+      `No actor operation resolved from G5 wire ${port}; update its tracing or registry`
     );
+
+    remember(target, portCaller(port), edges, port, true);
   }
 
   for (const { nodes, source } of files) {
@@ -174,6 +235,19 @@ export const actorWaits = (
     const caller = familyOf(file);
 
     for (const node of nodes) {
+      const actorBody = effectLogicBody(flow, node);
+
+      if (actorBody && caller !== "external") {
+        const value = flow.read(actorBody);
+        remember(
+          actorBody,
+          caller,
+          [...reached(value), ...reached(apply(value, []))],
+          undefined,
+          true
+        );
+      }
+
       const site = outcome(node);
 
       if (site) {
