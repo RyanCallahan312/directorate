@@ -34,7 +34,15 @@ import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { claimKey, reviewClaim } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
 import {
+  asHook,
+  beforeHookDeadline,
+  HOOK_DEADLINE,
+  HookDeadlinePassed,
+  pastHookDeadline,
+} from "../src/platform/hook-deadline.ts";
+import {
   AskTimedOut,
+  ClaimContested,
   inspection,
   KeyedActorFamily,
   Mailroom,
@@ -747,6 +755,156 @@ const holderOf = (key: SealId) =>
 /** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
+test("the nested hook wait shares the outer cutoff and only a typed cut warns and falls back", () => {
+  expectWarnings(
+    /the second wait did not answer within the hook's 10s: proceed without it/u
+  );
+
+  return runPromise(
+    Effect.gen(function* sharedHook() {
+      const fallback = pastHookDeadline("safe", "proceed without it");
+      const nested = yield* Deferred.make<true>();
+
+      const observed = yield* Ref.make<Option.Option<HookDeadlinePassed>>(
+        Option.none()
+      );
+
+      const hook = yield* asHook(
+        Effect.gen(function* outer() {
+          yield* Effect.sleep("6 seconds").pipe(
+            beforeHookDeadline("the first wait")
+          );
+
+          return yield* asHook(
+            Deferred.succeed(nested, true).pipe(
+              Effect.andThen(Effect.never),
+              beforeHookDeadline("the second wait"),
+              Effect.tapError((error) => Ref.set(observed, Option.some(error))),
+              fallback
+            )
+          );
+        })
+      ).pipe(Effect.forkChild);
+
+      yield* TestClock.adjust("6 seconds");
+      assert.ok(yield* Deferred.isDone(nested), "the first wait has finished");
+      yield* TestClock.adjust(3999);
+      assert.equal(
+        hook.pollUnsafe(),
+        undefined,
+        "the nested wait is still pending"
+      );
+      yield* TestClock.adjust(1);
+      assert.deepEqual(
+        hook.pollUnsafe(),
+        Exit.succeed("safe"),
+        "the outer cutoff has not moved"
+      );
+      assert.deepEqual(
+        yield* Ref.get(observed),
+        Option.some(new HookDeadlinePassed({ waited: "the second wait" }))
+      );
+
+      const refused = new Refused({ n: 4 });
+
+      const failure = yield* asHook(
+        Effect.fail(refused).pipe(
+          beforeHookDeadline("the refused wait"),
+          fallback,
+          Effect.result
+        )
+      );
+
+      assert.ok(
+        Result.isFailure(failure),
+        "a normal failure is not a safe fallback"
+      );
+      assert.equal(failure.failure, refused);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("a configured hook command and a default command spend different budgets in the same FIFO", () =>
+  scenario((world) =>
+    asHook(
+      Effect.gen(function* channelBudgets() {
+        const a = yield* activate(world);
+        const key = freshSeal();
+        const hooks = yield* a.mailroom.channel<number, Refused>(HOOK_DEADLINE);
+        assert.equal(yield* a.add(key, 1), 1);
+        const held = yield* world.hold;
+        assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
+        yield* held.entered;
+        yield* TestClock.adjust("6 seconds");
+
+        const ordinary = yield* a
+          .add(key, 10)
+          .pipe(Effect.result, Effect.forkChild);
+
+        const hook = yield* a.office
+          .ask(hooks, key, (requestId) => ({
+            fail: false,
+            n: 100,
+            requestId,
+            type: "ADD",
+          }))
+          .pipe(Effect.result, Effect.forkChild);
+
+        yield* TestClock.adjust("4 seconds");
+        const atOuterCap = [hook.pollUnsafe(), ordinary.pollUnsafe()];
+        yield* TestClock.adjust(5999);
+        const beforeHookCap = hook.pollUnsafe();
+        yield* TestClock.adjust(1);
+        const atHookCap = hook.pollUnsafe();
+        yield* TestClock.adjust(109_999);
+        const beforeToolCap = ordinary.pollUnsafe();
+        yield* TestClock.adjust(1);
+        const atToolCap = ordinary.pollUnsafe();
+
+        yield* held.release;
+        yield* a.close;
+
+        assert.deepEqual(
+          atOuterCap,
+          [undefined, undefined],
+          "neither channel borrowed the outer hook's cutoff"
+        );
+        assert.equal(
+          beforeHookCap,
+          undefined,
+          "the hook command did not cut early"
+        );
+        assert.ok(
+          atHookCap && Exit.isSuccess(atHookCap),
+          "the hook command answered at 10 seconds"
+        );
+        assert.ok(
+          Result.isFailure(atHookCap.value) &&
+            Schema.is(AskTimedOut)(atHookCap.value.failure),
+          "the hook command timed out at 10 seconds"
+        );
+        assert.equal(
+          beforeToolCap,
+          undefined,
+          "the default command did not use the hook cap"
+        );
+        assert.ok(
+          atToolCap && Exit.isSuccess(atToolCap),
+          "the default command answered at 120 seconds"
+        );
+        assert.ok(
+          Result.isFailure(atToolCap.value) &&
+            Schema.is(AskTimedOut)(atToolCap.value.failure)
+        );
+        assert.equal(
+          world.disk.get(key),
+          1,
+          "neither expired command wrote later"
+        );
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  ));
+
 test("an idle empty Pump is quiescent when the aggregate errors before claim release", () =>
   scenario((world) =>
     Effect.gen(function* quietWithoutWriter() {
@@ -1118,6 +1276,82 @@ test("past the close's 30-second cap the closer returns, but the old writer keep
   );
 });
 
+test("two capped handover waits leave custody with the writer still committing", () =>
+  scenario((world) =>
+    Effect.gen(function* handoverDeadline() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+      const gate = yield* world.hold;
+      const committing = yield* Effect.forkChild(a.add(key, 1));
+      yield* gate.entered;
+      const incumbent = yield* holderOf(key);
+      assert.ok(incumbent);
+
+      const waiting = yield* b
+        .add(key, 100)
+        .pipe(Effect.result, Effect.forkChild);
+
+      yield* flush;
+      yield* TestClock.adjust(30_000);
+      const first = [waiting.pollUnsafe(), yield* holderOf(key)];
+      yield* TestClock.adjust(29_999);
+      const before = waiting.pollUnsafe();
+      yield* TestClock.adjust(1);
+      yield* flush;
+      const atCap = waiting.pollUnsafe();
+      const owner = yield* holderOf(key);
+      const hydrated = world.hydrations.get(key);
+      const persisted = world.disk.get(key);
+
+      yield* gate.release;
+      const saved = yield* Fiber.join(committing);
+      const next = yield* b.add(key, 10);
+      yield* a.close;
+      yield* b.close;
+
+      assert.deepEqual(
+        first,
+        [undefined, incumbent],
+        "the first wait did not release custody"
+      );
+      assert.equal(
+        before,
+        undefined,
+        "the contender is waiting just before the second cap"
+      );
+      assert.deepEqual(
+        atCap,
+        Exit.succeed(
+          Result.fail(
+            new ClaimContested({
+              holder: incumbent.holder,
+              key: reviewClaim(key),
+            })
+          )
+        ),
+        "two 30-second joins exhaust handover before the command deadline"
+      );
+      assert.deepEqual(
+        owner,
+        incumbent,
+        "the contender cannot confiscate the writer's claim"
+      );
+      assert.equal(hydrated, 1, "no successor hydrated before release");
+      assert.equal(
+        persisted,
+        undefined,
+        "the incumbent still has a held commit"
+      );
+      assert.equal(saved, 1);
+      assert.equal(
+        next,
+        11,
+        "a later command reads the incumbent's completed commit"
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
 test("closing while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
   scenario((world) =>
     Effect.gen(function* closeMidHydration() {
@@ -1177,36 +1411,47 @@ test("standing down while a key hydrates waits for the hydration, which register
     })
   ));
 
-test("a command that times out fails at its deadline, while the commit it started still runs", () =>
+test("an ask cancels at its channel deadline without stopping the admitted commit", () =>
   scenario((world) =>
     Effect.gen(function* timedOut() {
-      const a = yield* activate(world);
+      const a = yield* activate(world, "1 second");
       const key = freshSeal();
-      const quick = yield* a.mailroom.channel<number, Refused>("1 second");
       const gate = yield* world.hold;
 
-      const asked = yield* Effect.forkChild(
-        a.office.ask(quick, key, (requestId) => ({
-          fail: false,
-          n: 1,
-          requestId,
-          type: "ADD",
-        }))
-      );
-
+      const asked = yield* a.add(key, 1).pipe(Effect.result, Effect.forkChild);
       yield* gate.entered;
-      yield* TestClock.adjust("1 second");
+      const [writer] = world.actors;
+      assert.ok(writer);
+      const { accepted } = writer.getSnapshot().context;
+      yield* TestClock.adjust(999);
+      const beforeDeadline = asked.pollUnsafe();
+      yield* TestClock.adjust(1);
       yield* flush;
-
-      const early = asked.pollUnsafe();
-
-      assert.ok(early !== undefined, "the caller has its answer already");
-      assert.ok(Exit.isFailure(early));
-      assert.match(String(early.cause), /AskTimedOut/u);
+      const atDeadline = asked.pollUnsafe();
+      const { cancelled } = writer.getSnapshot().context;
+      const persisted = world.disk.get(key);
 
       yield* gate.release;
-      assert.equal(yield* a.add(key, 0), 1, "the commit still landed");
+      const total = yield* a.add(key, 0);
       yield* a.close;
+
+      assert.equal(beforeDeadline, undefined, "the caller does not fail early");
+      assert.deepEqual(
+        atDeadline,
+        Exit.succeed(
+          Result.fail(
+            new AskTimedOut({ key: reviewClaim(key), requestId: accepted })
+          )
+        ),
+        "the caller failed for exactly the admitted request at its deadline"
+      );
+      assert.deepEqual(
+        cancelled,
+        [accepted],
+        "the writer heard cooperative cancellation"
+      );
+      assert.equal(persisted, undefined, "the timed-out write is still held");
+      assert.equal(total, 1, "the next command reads the completed commit");
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
