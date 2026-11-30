@@ -13,7 +13,7 @@ import {
   Verdict,
 } from "../src/feature/ledger/entry.ts";
 import type { VerdictKind } from "../src/feature/ledger/entry.ts";
-import { renderReport } from "../src/feature/report/render.ts";
+import { Directive } from "../src/feature/report/directive.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Anchor } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -57,11 +57,9 @@ test("Outside Containment includes limits and unanswered notes but not assumptio
     ],
   });
 
-  const md = renderReport({
+  const md = Directive.make({ reasons: [], status: "partial" }).markdown({
     ledger,
-    reasons: [],
     seal: bareSeal({}),
-    status: "partial",
   });
 
   const outside = md
@@ -142,14 +140,12 @@ test("render: carried findings previously unverified, recorded assumptions, and 
     ],
   });
 
-  const md = renderReport({
+  const md = Directive.make({ reasons: [], status: "partial" }).markdown({
     ledger,
-    reasons: [],
     seal: bareSeal({
       freshnessUnverified: "git timed out",
       recheckOf: SealIdSchema.make("directorate-20251231000000-000001"),
     }),
-    status: "partial",
   });
 
   assert.match(

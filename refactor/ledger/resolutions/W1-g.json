@@ -84,7 +84,7 @@
     "destination": "property",
     "id": "A1-cfcce9d34a514eb8",
     "proof": {
-      "digest": "d878f3542cfe4f67f5796be419da4d437b8fbe415167f19481a51b0452d4d5a4",
+      "digest": "ad0efc31a9eeec1ad63c0f413746d039939c43fcbcdd81191ee19671c2e96bbf",
       "name": "resolution of a new self-raised entry refuses missing carry before session independence or missing evidence"
     },
     "reason": "The baseline-admitted overlapping violations check pins the exact first refusal; independence-first mutant was caught."
@@ -138,7 +138,7 @@
     "destination": "regression",
     "id": "A1-ce7b03b46967efc4",
     "proof": {
-      "digest": "3d7842d7cdb3c37dc889e132bc0702effbafd102a35208e684a2922eb90f8889",
+      "digest": "74d46965a591b393c965324973f2baf0c4e5fb0dffcc022b0da9cdb5f11e4c72",
       "name": "resolving a root reopens all latest-edge descendants as one verification generation"
     },
     "reason": "The transitive latest-edge regression catches the direct-only mutation and checks archived verdicts and severity."
@@ -1666,7 +1666,7 @@
     "destination": "property",
     "id": "A1-7155a7b78264aaf8",
     "proof": {
-      "digest": "2945b0e15a5d351c95d1292d2fc8c699d9f3bf5c3b394a330d953254038557a7",
+      "digest": "68345e5bb9c41d25bebecbde32dd128c1b40ce87da4ecaa2c11f554de4523edf",
       "name": "Outside Containment includes limits and unanswered notes but not assumptions or answered notes"
     },
     "reason": "A fixture exercises all four note kinds and verifies their section membership."
@@ -1702,7 +1702,7 @@
     "destination": "property",
     "id": "A1-97ad23688e8528fc",
     "proof": {
-      "digest": "2945b0e15a5d351c95d1292d2fc8c699d9f3bf5c3b394a330d953254038557a7",
+      "digest": "68345e5bb9c41d25bebecbde32dd128c1b40ce87da4ecaa2c11f554de4523edf",
       "name": "Outside Containment includes limits and unanswered notes but not assumptions or answered notes"
     },
     "reason": "The public rendered section distinguishes both included notes from assumptions and answered notes."
@@ -1783,7 +1783,7 @@
     "destination": "discard",
     "id": "A1-636d025213fb0909",
     "proof": {
-      "digest": "00f3d54f87652b20ce69fca87ea89678b4b54638cff2dab41b1b21db03a0b849",
+      "digest": "a6e27278974da1ee9d9bc48737896afb888b9117df70f3c099b01aee873f871d",
       "name": "ownership: only the sealing session may cover, refresh, or report"
     },
     "reason": "The existing test sends malformed target lead to the actual public verdict tool and asserts exact missing-target copy."

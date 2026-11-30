@@ -1,12 +1,23 @@
 // A review through the plugin: ownership, the full and panel flows, gates, notes, and directorate_wait.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
-import { harness, parents, present, repo, runEach, sealOf } from "./harness.ts";
+import { LedgerJson } from "../src/feature/ledger/entry.ts";
+import {
+  harness,
+  parents,
+  present,
+  repo,
+  runEach,
+  sealOf,
+  state,
+} from "./harness.ts";
 import type { ToolBeforeEvent } from "./harness.ts";
 import { add, following, onVirtualTime, sealJson } from "./plugin-support.ts";
 
@@ -81,21 +92,80 @@ test("ownership: only the sealing session may cover, refresh, or report", async 
   await noEntry("F9");
   await noEntry("E1");
 
-  await assert.rejects(
+  const noDuplicateTarget = (evidence: string) =>
+    assert.rejects(
+      call(
+        "directorate_ledger_verdict",
+        {
+          evidence: [evidence],
+          id: "F1",
+          of: "lead",
+          rationale: "r",
+          seal,
+          verdict: "duplicate",
+        },
+        "directorate_compliance",
+        "checker"
+      ),
+      { message: `duplicate needs "of": an existing entry id.` }
+    );
+
+  await noDuplicateTarget("src/a.ts:1");
+  // A missing duplicate target is refused even when evidence validation would also fail.
+  await noDuplicateTarget("not an evidence reference");
+});
+
+test("deciding a duplicate root through the verdict tool persists reopened descendants", async () => {
+  const { call } = await harness(repo());
+
+  const { content } = await call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(content);
+
+  const file = (title: string) =>
+    call(
+      "directorate_ledger_add",
+      add(seal, { title }),
+      "directorate_auditor",
+      "scout"
+    );
+
+  await file("Root");
+  await file("Direct duplicate");
+  await file("Transitive duplicate");
+
+  const decide = (input: { id: string; verdict: string; of?: string }) =>
     call(
       "directorate_ledger_verdict",
       {
-        evidence: ["src/a.ts:1"],
-        id: "F1",
-        of: "lead",
-        rationale: "r",
+        evidence: ["src/a.ts:2"],
+        rationale: "retraced",
         seal,
-        verdict: "duplicate",
+        ...input,
       },
       "directorate_compliance",
       "checker"
-    ),
-    { message: `duplicate needs "of": an existing entry id.` }
+    );
+
+  await decide({ id: "F1", verdict: "confirmed" });
+  await decide({ id: "F3", of: "F2", verdict: "duplicate" });
+  await decide({ id: "F2", of: "F1", verdict: "duplicate" });
+  await decide({ id: "F1", verdict: "refuted" });
+
+  const { entries } = Schema.decodeSync(LedgerJson)(
+    readFileSync(path.join(state, seal, "ledger.json"), "utf-8")
+  );
+
+  assert.deepEqual(
+    entries.map(({ id, status }) => [id, status]),
+    [
+      ["F1", "refuted"],
+      ["F2", "open"],
+      ["F3", "open"],
+    ]
   );
 });
 

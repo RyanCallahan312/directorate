@@ -22,7 +22,7 @@ import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
-import { Records } from "../src/records/records.ts";
+import { Records, ReportPublication } from "../src/records/records.ts";
 import { ToolCall } from "../src/seal/door.ts";
 import { ReviewDoor } from "../src/seal/seal.ts";
 import { sealing } from "../src/workflow/review/lifecycle.ts";
@@ -218,12 +218,23 @@ test("directorate_report runs in the review's `filing` state: a gate that holds 
       assert.equal((yield* store.load(seal.id)).reportedAt, undefined);
 
       // Calling again proceeds past the remembered gap: the report is published and the review closes.
-      const md = yield* door.report(seal.id, reportCall, {
-        approach: "Fits.",
-      });
+      const approach = "Fits.";
+      const md = yield* door.report(seal.id, reportCall, { approach });
 
       assert.match(md, /Directorate Directive/u);
-      assert.notEqual((yield* store.load(seal.id)).reportedAt, undefined);
+      const filed = yield* store.load(seal.id);
+      assert.notEqual(filed.reportedAt, undefined);
+      assert.ok(filed.directive);
+      assert.equal(md, yield* (yield* ReportPublication).readReport(seal.id));
+      assert.equal(
+        md,
+        filed.directive.markdown({
+          approach,
+          ledger: yield* store.loadLedger(seal.id),
+          seal: filed,
+        }),
+        "the Markdown renders the assessment stored on the filed seal"
+      );
       assert.ok(
         seen.some((at) => at.startsWith("closing")),
         "the filed review went on to `closing`"
