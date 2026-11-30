@@ -29,7 +29,6 @@ export const LEASE_FILE = "server.lease";
 export const leaseStaleAge = Duration.seconds(90);
 const placeAttempts = 3;
 
-/** The lease file's holder record; the heartbeat is the file's mtime, so the record never changes once placed. */
 const StoredLease = Schema.fromJsonString(
   Schema.Struct({
     acquiredAt: EpochMillis,

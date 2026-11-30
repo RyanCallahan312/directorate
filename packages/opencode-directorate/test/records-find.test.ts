@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { test } from "node:test";
 
-import { Effect, Layer, Logger, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Logger, Schema } from "effect";
+import type { Path } from "effect";
+import { badArgument } from "effect/PlatformError";
 
 import { nodeLayer } from "../src/platform/platform.ts";
 import { RecordDamaged, SealNotFound } from "../src/records/record-errors.ts";
@@ -20,6 +22,9 @@ const { join } = nodePath;
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
 const DAMAGED = SealIdSchema.make("directorate-20260102000000-abcdef");
+
+const ids = (seals: readonly { readonly id: SealId }[]) =>
+  seals.map(({ id }) => id);
 
 /** Records stored under a fresh temporary directory, and the warnings its runs log. */
 const fresh = () => {
@@ -39,7 +44,13 @@ const fresh = () => {
   );
 
   return {
-    run: <A, E>(effect: Effect.Effect<A, E, Records | RecordDiscovery>) =>
+    run: <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        Records | RecordDiscovery | FileSystem.FileSystem | Path.Path
+      >
+    ) =>
       Effect.runPromise(
         effect.pipe(Effect.provide(Layer.merge(layer, Logger.layer([capture]))))
       ),
@@ -139,6 +150,107 @@ test("find reads a missing seal as none, without a warning", async () => {
   const found = await run(Records.use((st) => st.find(GOOD)));
 
   assert.equal(found, undefined);
+  assert.deepEqual(warnings, []);
+});
+
+test("discovery orders newest first, filters repository before limit, and quietly skips unusable open records", async () => {
+  const { run, state, warnings } = fresh();
+  const reported = SealIdSchema.make("directorate-20260105000000-abcdef");
+  const foreign = SealIdSchema.make("directorate-20260104000000-abcdef");
+  const newer = SealIdSchema.make("directorate-20260103000000-abcdef");
+  const missing = SealIdSchema.make("directorate-20260106000000-abcdef");
+  const unreadable = SealIdSchema.make("directorate-20260107000000-abcdef");
+  await run(
+    Effect.gen(function* discoveryRules() {
+      const store = yield* Records;
+      const discovery = yield* RecordDiscovery;
+
+      for (const seal of [
+        bareSeal({ id: newer }),
+        bareSeal({ id: GOOD }),
+        bareSeal({ id: foreign, repo: "/foreign" }),
+        bareSeal({ id: reported, reportedAt: DateTime.makeUnsafe(0) }),
+        bareSeal({ id: unreadable }),
+      ]) {
+        yield* store.create(seal.id, store.save(seal));
+      }
+
+      assert.deepEqual(ids(yield* discovery.list()), [
+        unreadable,
+        reported,
+        foreign,
+        newer,
+        GOOD,
+      ]);
+      assert.deepEqual(
+        ids(yield* discovery.list({ limit: 1, repo: "/foreign" })),
+        [foreign]
+      );
+      assert.deepEqual(
+        ids(yield* discovery.list({ limit: 0, repo: "/test" })),
+        [unreadable, reported, newer, GOOD]
+      );
+
+      mkdirSync(join(state, missing));
+      mkdirSync(join(state, DAMAGED));
+      writeFileSync(join(state, DAMAGED, "seal.json"), "{ not json");
+
+      const real = yield* FileSystem.FileSystem;
+      const reads: string[] = [];
+
+      const injected = FileSystem.FileSystem.of({
+        ...real,
+        readFileString: (file, encoding) =>
+          Effect.suspend(() => {
+            reads.push(file);
+
+            return file === join(state, unreadable, "seal.json")
+              ? Effect.fail(
+                  badArgument({
+                    description: "unreadable seal",
+                    method: "readFileString",
+                    module: "FileSystem",
+                  })
+                )
+              : real.readFileString(file, encoding);
+          }),
+      });
+
+      yield* Effect.gen(function* reopened() {
+        const scan = yield* RecordDiscovery;
+        const skip = new Set([unreadable, missing, DAMAGED]);
+        assert.deepEqual(ids(yield* scan.listWithout(skip)), [
+          reported,
+          foreign,
+          newer,
+          GOOD,
+        ]);
+        assert.ok(
+          [...skip].every((id) => reads.every((file) => !file.includes(id)))
+        );
+        reads.length = 0;
+
+        const inspected: SealId[] = [];
+
+        const open = yield* scan.openSeals((seal) => {
+          inspected.push(seal.id);
+
+          return seal.repo === "/test";
+        });
+
+        assert.deepEqual(ids(open), [newer, GOOD]);
+        assert.deepEqual(inspected, [foreign, newer, GOOD]);
+        assert.ok(
+          [...skip].every((id) => reads.includes(join(state, id, "seal.json")))
+        );
+      }).pipe(
+        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provideService(FileSystem.FileSystem, injected),
+        Effect.provideService(StateRoot, state)
+      );
+    })
+  );
+
   assert.deepEqual(warnings, []);
 });
 

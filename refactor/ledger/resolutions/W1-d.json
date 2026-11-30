@@ -1,5 +1,41 @@
 [
   {
+    "id": "A1-46eb46edb43a75e9",
+    "destination": "property",
+    "reason": "The actual 15-second refresh changes mtime without changing one byte of the placed holder; an older acquiredAt does not set freshness. Mutations rewriting the payload or using acquiredAt were caught.",
+    "proof": {
+      "digest": "5ae9265d2c1bdd4e7d106e0035a11c50492172920385c10fdeb0d97369299077",
+      "name": "lease freshness uses an unchanged holder payload and the exact 90-second mtime window"
+    }
+  },
+  {
+    "id": "A1-7ac8241605c77ecc",
+    "destination": "regression",
+    "reason": "The real discovery scan applies the repository filter before the optional limit, and zero still leaves the list uncapped. Taking the limit first was caught.",
+    "proof": {
+      "digest": "e422516d4f1bad67d9566e85d40f68c599b3db7a9dfdc432cf5791dadf295462",
+      "name": "discovery orders newest first, filters repository before limit, and quietly skips unusable open records"
+    }
+  },
+  {
+    "id": "A1-35af28147fb0a920",
+    "destination": "regression",
+    "reason": "Five out-of-insertion-order persisted seals are listed by descending ID; dropping the reversal was caught.",
+    "proof": {
+      "digest": "e422516d4f1bad67d9566e85d40f68c599b3db7a9dfdc432cf5791dadf295462",
+      "name": "discovery orders newest first, filters repository before limit, and quietly skips unusable open records"
+    }
+  },
+  {
+    "id": "A1-dfa660516cc21fb0",
+    "destination": "regression",
+    "reason": "The scan offers newest open usable records to the caller's predicate and silently skips reported, missing, malformed, and unreadable records. Warning on scan damage and including the reported seal each failed independently.",
+    "proof": {
+      "digest": "e422516d4f1bad67d9566e85d40f68c599b3db7a9dfdc432cf5791dadf295462",
+      "name": "discovery orders newest first, filters repository before limit, and quietly skips unusable open records"
+    }
+  },
+  {
     "id": "A1-70679ffd82e0a220",
     "destination": "regression",
     "reason": "The real claim takes a move-after-judgment race with and without a third arrival. Suppressing restore loses the replacement; using a clobbering rename loses the third owner. The separate holder-loss test checks that a heartbeat detects displacement.",
@@ -371,7 +407,7 @@
   {
     "id": "A1-82f4972e10eb2db8",
     "destination": "duration",
-    "reason": "Names the 90-second staleness threshold independently of the schedule for refreshing it.",
+    "reason": "The named 90-second threshold is six 15-second intervals. The matched lease freshness test pins both literal clocks, refuses at 90 seconds and rejects at 90 seconds plus one millisecond; shortening the threshold by one millisecond was caught.",
     "proof": {
       "digest": "c4119bb6c76959b0d2d5e33f347a0bf0491db23c939b4ff811d66fef7e1a7fe7",
       "name": "leaseStaleAge"

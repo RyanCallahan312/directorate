@@ -19,7 +19,6 @@ export const isRecordFile = Schema.is(RecordFileSchema);
 
 const retentionFiles = [...RecordFileSchema.literals, journalFile];
 
-/** Which seals to list: those of one repository, and at most how many. */
 const ListFilterSchema = Schema.Struct({
   limit: Schema.optionalKey(Schema.Finite),
   repo: Schema.optionalKey(Schema.String),
@@ -40,7 +39,6 @@ export const discoveryOf = (
     const ids = knownReviewIds(fs, root);
     const { gc } = yield* retentionOf(file, ids, retentionFiles);
 
-    /** Seals in the store, newest first. */
     const list = Effect.fn("Records.list")(function* list(
       opts: typeof ListFilterSchema.Type = {}
     ) {
@@ -56,10 +54,6 @@ export const discoveryOf = (
       return opts.limit ? out.slice(0, opts.limit) : out;
     });
 
-    /**
-     * The open seals in the store `keep` accepts, newest first, read without a word: a missing, damaged, or unreadable seal
-     * is skipped quietly (a scan of the whole store meets other instances' records, which are not its to report).
-     */
     const openSeals = Effect.fn("Records.openSeals")(function* openSeals(
       keep: (seal: Seal) => boolean
     ) {

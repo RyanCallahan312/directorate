@@ -472,6 +472,55 @@ test("a holder whose pid is gone, or this process's own leftover, is reclaimed a
   }
 });
 
+test("lease freshness uses an unchanged holder payload and the exact 90-second mtime window", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, "server.lease");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* observation() {
+        const placing = yield* server(state, 1001);
+        const observer = yield* server(state, 2002);
+        const beats = yield* heartbeatsIn(state, placing);
+        const acquired = yield* beats.acquire;
+        const bytes = readFileSync(file, "utf-8");
+
+        assert.ok(isGranted(acquired.outcome));
+        assert.deepEqual(JSON.parse(bytes), {
+          acquiredAt: 0,
+          host: hostname(),
+          pid: 1001,
+          token: acquired.outcome.token,
+        });
+        yield* beats.firstBeatArmed;
+        yield* beats.nextBeat;
+        assert.equal(statSync(file).mtimeMs, 15_000);
+        assert.equal(readFileSync(file, "utf-8"), bytes);
+        yield* acquired.release;
+
+        writeFileSync(
+          file,
+          JSON.stringify({
+            acquiredAt: 0,
+            host: "outside.example",
+            pid: 3001,
+            token: "foreign",
+          })
+        );
+        utimesSync(file, new Date(1000), new Date(1000));
+        yield* TestClock.setTime(91_000);
+        const boundary = yield* observer.holder;
+        assert.ok(Option.isSome(boundary));
+        assert.equal(boundary.value.pid, 3001);
+        yield* TestClock.setTime(91_001);
+        assert.ok(Option.isNone(yield* observer.holder));
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("reclaim restores the lease moved after judgment unless a third owner already won the file", async () => {
   const { cleanup, dir } = fresh();
   const now = 2 * STALE_MS;
