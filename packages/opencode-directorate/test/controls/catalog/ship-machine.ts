@@ -4,10 +4,10 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
-        find: "                  return commit(\n                    context,\n                    value.value.superseded\n                      ? unqueued(submittedShip, value.value.superseded)\n                      : paused(submittedShip, unconfirmed)\n                  );",
+        file: "src/workflow/ship/machine/assessing.ts",
+        find: "        return commit(\n          context,\n          value.value.superseded\n            ? unqueued(submittedShip, value.value.superseded)\n            : paused(submittedShip, unconfirmed)\n        );",
         replace:
-          '                  if (!value.value.superseded) {\n                    return { context: { ...context, rulings: [], sending: true }, input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, target: "submitting" };\n                  }\n\n                  return commit(context, unqueued(submittedShip, value.value.superseded));',
+          '        if (!value.value.superseded) {\n          return { context: { ...context, rulings: [], sending: true }, input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, target: "submitting" };\n        }\n\n        return commit(context, unqueued(submittedShip, value.value.superseded));',
       },
     ],
     guards: [
@@ -30,16 +30,16 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
-        find: "                return next\n                  ? {\n                      context: { ...context, renders: rest },",
+        file: "src/workflow/ship/machine/context.ts",
+        find: "          return next\n            ? {\n                context: { ...context, renders: rest },",
         replace:
-          "                return next && !context.sending\n                  ? {\n                      context: { ...context, renders: rest },",
+          "          return next && !context.sending\n            ? {\n                context: { ...context, renders: rest },",
       },
       {
-        file: "src/workflow/ship/actor.ts",
-        find: '                RENDER_PLAN: ({ event }) => ({\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                }),',
+        file: "src/workflow/ship/machine/context.ts",
+        find: '          RENDER_PLAN: ({ event }) => ({\n            input: { entries: event.entries, requestId: event.requestId },\n            target: "checking",\n          }),',
         replace:
-          '                RENDER_PLAN: ({ context, event }) =>\n                  context.sending\n                    ? { context: { ...context, renders: [...context.renders, event] } }\n                    : {\n                        input: { entries: event.entries, requestId: event.requestId },\n                        target: "checking",\n                      },',
+          '          RENDER_PLAN: ({ context, event }) =>\n            context.sending\n              ? { context: { ...context, renders: [...context.renders, event] } }\n              : {\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                },',
       },
     ],
     guards: [
@@ -57,15 +57,15 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
+        file: "src/workflow/ship/machine/machine.ts",
         find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { reconcile: true } },\n    }),\n",
         replace: "",
       },
       {
-        file: "src/workflow/ship/actor.ts",
-        find: '              initial: "absent",\n              states: {\n                absent: {},',
+        file: "src/workflow/ship/machine/progress.ts",
+        find: '        initial: "absent",\n        states: {\n          absent: {},',
         replace:
-          '              on: {\n                RECONCILE: ({ context }) => ({\n                  context: { ...context, due: { reconcile: true } },\n                }),\n              },\n              initial: "absent",\n              states: {\n                absent: {},',
+          '        on: {\n          RECONCILE: ({ context }) => ({\n            context: { ...context, due: { reconcile: true } },\n          }),\n        },\n        initial: "absent",\n        states: {\n          absent: {},',
       },
     ],
     guards: [
@@ -83,7 +83,7 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
+        file: "src/workflow/ship/machine/selectors.ts",
         find: "    ...context.inbox,\n  ].flatMap((job) =>",
         replace: "  ].flatMap((job) =>",
       },

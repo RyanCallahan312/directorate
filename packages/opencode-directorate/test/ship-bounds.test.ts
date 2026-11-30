@@ -41,7 +41,7 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { shipMachine } from "../src/workflow/ship/actor.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
 import {
   paused,

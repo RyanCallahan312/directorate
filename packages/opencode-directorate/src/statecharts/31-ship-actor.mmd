@@ -5,8 +5,8 @@ stateDiagram-v2
     %% Rule: A render writes only the plan's render; `progress` writes every other change, a render's verdict included, so neither region writes over the other; a removal takes the same permit as every write; every plugin-storage step is waited for at most 10 s and, if OpenCode holds it longer, runs on to its end in order (on the activation's own fiber, tracked per session) while its job assumes nothing; the actor's scope joins every step it started, so its claim, and with it the server lease, goes only once each has landed (the closer still stops waiting at 30 s); `progress` adopts a write only if its number is newer than the last one adopted; an event a busy ship hears is queued in `inbox` (the gap in `due.reconcile`), never left to its sender to retry, and a ship being stopped hands what its inbox still holds to its next writer instead of dropping it.
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
     %% Source: export const handover = (context: Context, unstarted:
-    %% Source: const ContextSchema =
-    %% Source: export const shipMachine = setupEffect
+    %% Source: export const ContextSchema =
+    %% Source: export const shipMachine = setup.createMachine({
     %% Source: const guarded = <A, E>
     %% Source: hydrate: (sessionID: SessionId) =>
     %% Tests: test("a render the host requests from inside an automatic admission is answered while the submission is still in flight", async () => {

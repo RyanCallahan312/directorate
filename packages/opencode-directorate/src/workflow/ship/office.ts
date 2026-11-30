@@ -55,7 +55,6 @@ import {
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
-import { handover, HandoverSchema, shipMachine } from "./actor.ts";
 import {
   describe,
   hasAttachments,
@@ -68,6 +67,9 @@ import {
 import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
 import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
+import { shipMachine } from "./machine/machine.ts";
+import { handover } from "./machine/selectors.ts";
+import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
 

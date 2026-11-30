@@ -16,9 +16,10 @@ import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { handover, shipMachine } from "../src/workflow/ship/actor.ts";
-import type { Handover } from "../src/workflow/ship/actor.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import { handover } from "../src/workflow/ship/machine/selectors.ts";
+import type { Handover } from "../src/workflow/ship/protocol.ts";
 import {
   delivered,
   enqueued,
