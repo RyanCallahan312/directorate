@@ -51,6 +51,14 @@ import {
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
 import { readTools, Sessions } from "./seal/seal.ts";
+import type {
+  LaunchOrigins,
+  ReviewDoor,
+  ReviewObservation,
+  ReviewReconciliation,
+  SessionMarkers,
+  SessionRouting,
+} from "./seal/seal.ts";
 import {
   armedBureauLayer,
   reviewCommand,
@@ -198,7 +206,17 @@ export const platformLayer = Layer.mergeAll(
 export type Platform = Layer.Success<typeof platformLayer>;
 
 /** The services tool and hook bodies run with. */
-type Services = Platform | Host | Sessions | ActiveSeal;
+type Services =
+  | Platform
+  | Host
+  | Sessions
+  | ActiveSeal
+  | ReviewDoor
+  | LaunchOrigins
+  | ReviewObservation
+  | ReviewReconciliation
+  | SessionRouting
+  | SessionMarkers;
 
 export default Plugin.define({
   // Layer.build ties the services' resources to the plugin's scope; tools and hooks receive exactly these services,

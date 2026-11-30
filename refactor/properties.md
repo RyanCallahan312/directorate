@@ -25,6 +25,8 @@ For a structural check, use a valid and an invalid candidate fixture. If the che
 
 The [whole-plugin oracle evidence](admissions/oracle-runner.md) is separate. A successful fixed replay or a partial deep run does not admit the oracle.
 
+The [foundation exit record](admissions/foundation-exit.md) pins the Wave 1 starting tree and its completed preservation gates.
+
 ### Baseline rows
 
 | Ownership unit | Draft rows | Evidence |

@@ -41,6 +41,7 @@ export {
   openReview,
   ReviewDoor,
   ReviewObservation,
+  ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
   Sessions,
