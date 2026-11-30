@@ -230,7 +230,20 @@ const program = (
     }
   };
 
-  const control = async (step: ControlStep) => {
+  const join = async (task: string) => {
+    const joined = await wait(
+      required(tasks.get(task), `task ${task}`),
+      signal
+    );
+
+    tasks.delete(task);
+
+    if (!joined.ok) {
+      throw joined.error;
+    }
+  };
+
+  const control = (step: ControlStep) => {
     switch (step.op) {
       case "hold": {
         const point = pointKey(step.point);
@@ -259,18 +272,7 @@ const program = (
       }
 
       case "join": {
-        const joined = await wait(
-          required(tasks.get(step.task), `task ${step.task}`),
-          signal
-        );
-
-        tasks.delete(step.task);
-
-        if (!joined.ok) {
-          throw joined.error;
-        }
-
-        return;
+        return join(step.task);
       }
 
       case "advance": {
@@ -328,14 +330,16 @@ const program = (
       }
 
       try {
-        const work = Promise.resolve(start(step, index));
+        const work = start(step, index);
 
         if (task === undefined) {
-          await wait(work, signal);
+          if (work instanceof Promise) {
+            await wait(work, signal);
+          }
         } else {
           tasks.set(
             task,
-            recordedTask(work, () => {
+            recordedTask(Promise.resolve(work), () => {
               if (!recordsOwnReply(step)) {
                 trace.observe(
                   "reply",
