@@ -1,0 +1,29 @@
+[
+  {
+    "id": "A1-d402bd7ff4edec5f",
+    "destination": "protocol",
+    "reason": "The tool keeps the Liaison in its turn while child runs finish; the protocol still tells the caller when handoffs reach it and why returning the turn is different.",
+    "proof": {
+      "digest": "898988b01e10d77db7b744c585f3f804a18221aa8588ee2283cf09087e7a909e",
+      "name": "Waiting inside the Liaison turn"
+    }
+  },
+  {
+    "id": "A1-133889518213f373",
+    "destination": "protocol",
+    "reason": "The observe port starts from the current committed seal, not the initial read. The documented boundary and the admitted observation and withdrawal tests distinguish an intervening commit and an actionable finish.",
+    "proof": {
+      "digest": "898988b01e10d77db7b744c585f3f804a18221aa8588ee2283cf09087e7a909e",
+      "name": "Waiting inside the Liaison turn"
+    }
+  },
+  {
+    "id": "A1-8d9c489e92e49347",
+    "destination": "branch",
+    "reason": "The named run-round projection checks both author session and the individual run's inclusive start time in the guards for raising a finding or recording a verdict.",
+    "proof": {
+      "digest": "518cfc114aab277078d6acd6aa5528b53a2f061b3430e0980d4b41265db3ed68",
+      "name": "recordedInRound"
+    }
+  }
+]

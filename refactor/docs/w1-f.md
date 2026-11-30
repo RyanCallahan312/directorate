@@ -39,3 +39,9 @@ The already-admitted D1–D4 tests and mutants are recorded in [pure policy admi
 Submission to the Review door and completion after its outcome callback are different observations. No Dispatch hook or tap becomes the write owner by waiting, and a timer does not cancel an accepted post. A quiet successful skip has an answer (`Some(undefined)`); a failed or timed-out wait has none.
 
 `settleChildren` reads host history before the record and rereads inside the door. It always submits against the supplied seal's **embedded `id`**. Do not substitute an actor lookup key or detach the foreign target's update. The admitted mismatch schedule requires that target's own admitted write to finish before the source admits its next ordinary transition.
+
+## Waiting inside the Liaison turn
+
+`directorate_wait` stays in the Liaison turn rather than handing an unfinished review to the caller. Subagent handoffs follow as messages. The first admitted read fixes the watched calls and phase. The observer then emits the current committed seal, including a commit made between that read and subscription. Handover by itself and disappearance of a watched launch are not finishes; only a still-present watched call with no outstanding run of that call is. A report or phase move can also wake the tool. The tool does not become a writer or stop subagents.
+
+The watch policy pre-switch proof is `457a3d2` (10,000 fixed-seed child lists). Independent tests exercise withdrawal, initial observation catching an earlier commit, and handover. The pure summary projects current and historical verdicts at or after the particular run's start, so a follow-up reports its own round, not earlier rounds of the same child session.
