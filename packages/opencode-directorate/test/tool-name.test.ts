@@ -25,7 +25,13 @@ import type { Platform } from "../src/index.ts";
 import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
-import { readTools, Sessions } from "../src/seal/seal.ts";
+import {
+  readTools,
+  ReviewDoor,
+  SessionMarkers,
+  SessionRouting,
+  Sessions,
+} from "../src/seal/seal.ts";
 import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -113,6 +119,20 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
   const layer = Layer.mergeAll(
     Layer.succeed(Sessions, sessions),
+    Layer.succeed(ReviewDoor, sessions),
+    Layer.succeed(
+      SessionMarkers,
+      // SAFETY: the Binding only reads the marker before this fixture stops at the door.
+      Object.assign(Object.create(null) as SessionMarkers["Service"], {
+        recordedMarker: sessions.recordedSeal,
+      })
+    ),
+    Layer.succeed(SessionRouting, {
+      ...sessions,
+      hintSession: sessions.bind,
+      hintedSeal: sessions.boundTo,
+      hintedSeals: sessions.boundSeals,
+    }),
     Layer.succeed(Host, host),
     // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at; the
     // session bindings only hand it their marker clearer as they are built.
