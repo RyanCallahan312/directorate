@@ -50,6 +50,7 @@ import { TestClock } from "effect/testing";
 import directorate from "../src/index.ts";
 import { inspection } from "../src/platform/mailroom.ts";
 import { isolatedEnv } from "./env.ts";
+import { stubToolContext } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
@@ -68,7 +69,10 @@ export type InboxItem = SessionInbox.User | SessionInbox.Synthetic;
 
 type ToolInput = Readonly<Record<string, Schema.Json>>;
 
-interface ToolContext {
+interface ToolContext extends Pick<
+  typeof stubToolContext,
+  "tool" | "progress"
+> {
   agent: string;
   id: string;
   messageID: string;
@@ -461,7 +465,7 @@ const instance = Effect.fnUntraced(function* instance(
           })
         ),
     },
-    app: { version: "2.4.2" },
+    app: { version: "2.4.3" },
     command: {
       transform: (register: (editor: CommandEditor) => void) =>
         Effect.sync(() => {
@@ -652,6 +656,7 @@ const instance = Effect.fnUntraced(function* instance(
                 id: "c",
                 messageID: "m",
                 sessionID,
+                ...stubToolContext,
               })
             )
           )

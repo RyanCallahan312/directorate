@@ -55,6 +55,7 @@ import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import { isolatedEnv } from "./env.ts";
+import { stubToolContext } from "./fixtures.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
@@ -473,7 +474,10 @@ export interface ToolInput {
     | readonly (JsonPrimitive | ToolInput)[];
 }
 
-export interface ToolContext {
+export interface ToolContext extends Pick<
+  typeof stubToolContext,
+  "tool" | "progress"
+> {
   agent: string;
   id: string;
   messageID: string;
@@ -708,7 +712,7 @@ export const harness = async (
           })
         ),
     },
-    app: { version: "2.4.2" },
+    app: { version: "2.4.3" },
     command: {
       transform: (register: (editor: CommandEditor) => void) =>
         Effect.sync(() => {
@@ -1102,6 +1106,7 @@ export const harness = async (
             id: "c",
             messageID: "m",
             sessionID: S(session),
+            ...stubToolContext,
           })
         )
       )
