@@ -81,7 +81,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ["W1-d", /^records-(?:[\w-]+|lease-schedules\.property)\.test\.ts$/u],
   [
     "W1-e",
-    /^(?:repo-path|seal-(?:aggregate|fixes|id|units)|review-(?:capture|render|targets))\.test\.ts$/u,
+    /^(?:repo-path|seal-(?:aggregate|capture-paths|diff|fixes|id|units)|review-(?:capture|render|targets))\.test\.ts$/u,
   ],
   [
     "W1-f",

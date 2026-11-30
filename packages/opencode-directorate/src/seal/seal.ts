@@ -6,7 +6,6 @@ export {
   changesSinceSeal,
   repinned,
   retryCaptureOnDrift,
-  settled,
 } from "./capture.ts";
 
 export { checkQuote, inDependencyDir, readable } from "./content.ts";

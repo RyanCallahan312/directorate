@@ -1,5 +1,3 @@
-// Directorate capture: a target's diff, snapshot, and regions captured into a seal's generation, and the drift check that
-// tells whether the sealed code moved since.
 import { Effect, Predicate, Schema } from "effect";
 
 import { exclusionReason, scopeOf } from "../exclusions.ts";
@@ -13,16 +11,16 @@ import {
   Worktree,
 } from "../platform/platform.ts";
 import { CaptureArtifacts } from "../records/records.ts";
-import { capturePaths } from "./capture-paths.ts";
+import { captureWholeFiles } from "./capture-paths.ts";
 import { assemble, buildRegions } from "./diff.ts";
 import { endsFingerprint } from "./ends.ts";
 import type { Current } from "./ends.ts";
 import { RawDiff } from "./raw-diff.ts";
+import type { Piece } from "./raw-diff.ts";
 import type { Seal } from "./record.ts";
 import { Changes } from "./region.ts";
 import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
 
-/** Raw records (exact names) and the patch, in one run so they describe the same tree. */
 const RAW_DIFF = [
   "diff",
   "--no-color",
@@ -37,7 +35,6 @@ const RAW_DIFF = [
 
 const decodeRawDiff = Schema.decodeEffect(RawDiff);
 
-/** An edit landed while capturing, or so it seemed for the reason given; the capture is retried. */
 export class CaptureDrift extends Schema.TaggedError<
   CaptureDrift,
   { readonly brand: unique symbol }
@@ -45,7 +42,6 @@ export class CaptureDrift extends Schema.TaggedError<
 
 const isCaptureDrift = Schema.is(CaptureDrift);
 
-/** The target could not be captured consistently. */
 class CaptureFailed extends Schema.TaggedError<
   CaptureFailed,
   { readonly brand: unique symbol }
@@ -68,12 +64,43 @@ export const retryCaptureOnDrift =
       )
     );
 
-export { retryCaptureOnDrift as settled };
+const readTrackedPatch = Effect.fnUntraced(function* readTrackedPatch(
+  git: typeof GitCommands.Service,
+  seal: Seal,
+  scope: readonly string[] | undefined
+) {
+  return yield* decodeRawDiff(
+    yield* git.run(
+      seal.repo,
+      seal.pinsCommit
+        ? [...RAW_DIFF, seal.baseSha, seal.headSha]
+        : [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
+    )
+  ).pipe(
+    Effect.mapError((e) =>
+      seal.pinsCommit
+        ? new CaptureFailed({
+            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
+          })
+        : new CaptureDrift({
+            reason: `git listed different files than it diffed: ${e.message}`,
+          })
+    )
+  );
+});
 
-/**
- * Diff targets: the base→post-image diff (untracked files as additions, and `unwatched` files git's diff cannot see from
- * their captured bytes), with withheld files reduced to stubs.
- */
+const pathsGitReadDifferently = (
+  tracked: readonly Piece[],
+  unwatched: readonly string[],
+  sigs: Readonly<Record<string, string>> | undefined
+) =>
+  new Set([
+    ...unwatched,
+    ...tracked.flatMap((p) =>
+      !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]) ? [p.path] : []
+    ),
+  ]);
+
 const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -81,31 +108,12 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   sigs: Readonly<Record<string, string>> | undefined
 ) {
   const git = yield* GitCommands;
-  const worktree = !seal.pinsCommit;
+  const tracked = yield* readTrackedPatch(git, seal, scope);
 
-  const tracked = yield* decodeRawDiff(
-    yield* git.run(
-      seal.repo,
-      worktree
-        ? [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
-        : [...RAW_DIFF, seal.baseSha, seal.headSha]
-    )
-  ).pipe(
-    // A worktree can change between git's two passes; a commit pair cannot, so a mismatch there is git's, and final.
-    Effect.mapError((e) =>
-      worktree
-        ? new CaptureDrift({
-            reason: `git listed different files than it diffed: ${e.message}`,
-          })
-        : new CaptureFailed({
-            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
-          })
-    )
-  );
+  const untracked = seal.pinsCommit
+    ? []
+    : yield* (yield* GitListing).untracked(seal.repo, scope);
 
-  const untracked = worktree
-    ? yield* (yield* GitListing).untracked(seal.repo, scope)
-    : [];
   const untrackedNames = new Set(untracked);
 
   const replacements = new Map(
@@ -120,14 +128,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     { concurrency: IO_CONCURRENCY }
   );
 
-  // Rediff paths Git reads differently from the snapshot, including files below a directory junction.
-  const rediffNames = new Set([
-    ...unwatched,
-    ...tracked
-      .filter((p) => !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]))
-      .map((p) => p.path),
-  ]);
-
+  const rediffNames = pathsGitReadDifferently(tracked, unwatched, sigs);
   const misread = tracked.filter((p) => rediffNames.has(p.path));
 
   const rediffed = yield* Effect.forEach(
@@ -161,17 +162,32 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   };
 });
 
-/** The seal's next generation, re-pinned to ends that moved; capture fills it. */
 export const repinned = (
   seal: Seal,
   ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
 ) => seal.withContainment(seal.containment.repinned(ends));
 
-/**
- * The seal's ends captured into its current generation: signatures and snapshot, then the diff, file list, regions, and
- * tombstones. Worktree files are read twice: once to sign and snapshot them, once for the closing fingerprint. Any edit
- * after signing shows up as a difference between the two, which fails with CaptureDrift so the caller retries.
- */
+const signAndSnapshot = (
+  store: typeof CaptureArtifacts.Service,
+  wt: typeof Worktree.Service,
+  seal: Seal,
+  changed: readonly string[],
+  gone: ReadonlySet<string>
+) =>
+  Effect.forEach(
+    changed,
+    Effect.fnUntraced(function* signed(path) {
+      const { entry, sig } = yield* wt.signature(seal.repo, path, gone);
+
+      if (entry?.buf !== undefined && !exclusionReason(path)) {
+        yield* store.writeSnapshot(seal, path, entry.buf);
+      }
+
+      return [path, sig] as const;
+    }),
+    { concurrency: IO_CONCURRENCY }
+  );
+
 export const capture = Effect.fn("Directorate.capture")(function* capture(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -191,20 +207,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     ? yield* (yield* GitListing).changes(top, seal.baseSha, scope)
     : { gone: new Set<string>(), hidden: [], names: [] };
 
-  // Sign every changed path (see Worktree.signature), snapshotting the bytes read for those not excluded from the diff.
-  const signed = yield* Effect.forEach(
-    changed,
-    Effect.fnUntraced(function* signed(f) {
-      const { entry, sig } = yield* wt.signature(top, f, gone);
-
-      if (entry?.buf !== undefined && !exclusionReason(f)) {
-        yield* store.writeSnapshot(seal, f, entry.buf);
-      }
-
-      return [f, sig] as const;
-    }),
-    { concurrency: IO_CONCURRENCY }
-  );
+  const signed = yield* signAndSnapshot(store, wt, seal, changed, gone);
 
   if (beforeCapture) {
     yield* beforeCapture();
@@ -213,10 +216,9 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   const sigs = worktree ? Object.fromEntries(signed) : undefined;
 
   const { text, files, regions } = seal.target.wholeFiles
-    ? yield* capturePaths(top, scope, new Set(changed))
+    ? yield* captureWholeFiles(top, scope, new Set(changed))
     : yield* captureDiff(seal, scope, hidden, sigs);
 
-  // A file renamed from a withheld path is withheld too: its content came from there.
   yield* Effect.forEach(
     files.filter((f) => f.oldPath && exclusionReason(f.oldPath)),
     (f) => store.dropSnapshot(seal, f.path),
@@ -259,7 +261,6 @@ const changedSignatures = (
     .filter((path) => before[path] !== after[path])
     .toSorted();
 
-/** What differs between the seal and `cur`: the files, and for commit pairs whether the base moved. */
 export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   function* changesSinceSeal(
     seal: Seal,
@@ -287,12 +288,12 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
       });
     }
 
-    const git = yield* GitListing;
+    const listing = yield* GitListing;
 
     const [heads, bases] = yield* Effect.all(
       [
-        git.diffNames(seal.repo, seal.headSha, cur.headSha),
-        git.diffNames(seal.repo, seal.baseSha, cur.baseSha),
+        listing.diffNames(seal.repo, seal.headSha, cur.headSha),
+        listing.diffNames(seal.repo, seal.baseSha, cur.baseSha),
       ],
       { concurrency: 2 }
     );
@@ -304,7 +305,6 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   }
 );
 
-/** What differs between a seal and a later capture of the same target. */
 export const changedBetween = (seal: Seal, captured: Seal) =>
   seal.pinsCommit
     ? changesSinceSeal(seal, captured)
