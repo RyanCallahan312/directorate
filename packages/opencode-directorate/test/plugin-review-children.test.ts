@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { DateTime, Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
@@ -19,6 +18,7 @@ import {
   runEach,
   sealOf,
   sessionAgents,
+  settled,
   state,
 } from "./harness.ts";
 import type {
@@ -571,8 +571,10 @@ test(
           harness(dir, "reread", run)
         );
 
-        // The sweep's file IO runs in real time, which the TestClock does not advance, and the next sweep's 30 s start
-        // only once the last one ends: a single adjust can land before that wait begins, so step the clock until filed.
+        // Advancing past the tap's opening gap would time out real filesystem work unrelated to the filing.
+        const afterSweep = Effect.promise(() => settled());
+        yield* afterSweep;
+
         const notices = (
           count: number,
           tries = 50
@@ -580,7 +582,7 @@ test(
           reloaded.notices.length >= count || tries === 0
             ? Effect.succeed(reloaded.notices)
             : TestClock.adjust("30 seconds").pipe(
-                Effect.andThen(Effect.promise(() => delay(100))),
+                Effect.andThen(afterSweep),
                 Effect.andThen(Effect.suspend(() => notices(count, tries - 1)))
               );
 

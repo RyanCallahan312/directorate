@@ -1,0 +1,4579 @@
+{
+  "chartTests": {
+    "src/statecharts/01-ship-prompt.mmd": [
+      "test/plugin-ship.test.ts",
+      "test/ship-actor.test.ts",
+      "test/ship-bounds.test.ts",
+      "test/ship-handoff.test.ts"
+    ],
+    "src/statecharts/02-mutation-lock.mmd": [
+      "test/chaos.test.ts",
+      "test/records-lease.test.ts",
+      "test/ship-landed.test.ts",
+      "test/station.test.ts"
+    ],
+    "src/statecharts/03-pair-journal.mmd": [
+      "test/chaos.test.ts",
+      "test/records-journal.test.ts"
+    ],
+    "src/statecharts/04-dispatch-settlement.mmd": [
+      "test/dispatch-fixes.test.ts",
+      "test/dispatch-hook-deadline.test.ts",
+      "test/dispatch-origin.test.ts",
+      "test/dispatch-settlement.property.test.ts",
+      "test/dispatch-stands.test.ts",
+      "test/hook-bounds.test.ts",
+      "test/plugin-review.test.ts"
+    ],
+    "src/statecharts/05-directive-filing.mmd": [
+      "test/gates-epilogue.test.ts",
+      "test/gates.test.ts",
+      "test/review-actor.test.ts",
+      "test/review-closing.test.ts",
+      "test/review-filing.test.ts"
+    ],
+    "src/statecharts/06-review-custody.mmd": [
+      "test/binding-markers.test.ts",
+      "test/binding.test.ts",
+      "test/plugin-review-session.test.ts"
+    ],
+    "src/statecharts/07-watchdog.mmd": [
+      "test/plugin-review-recovery.test.ts",
+      "test/review-actor.test.ts",
+      "test/review-rehydrate.test.ts",
+      "test/review-wake-bound.test.ts",
+      "test/station.test.ts"
+    ],
+    "src/statecharts/08-session-binding.mmd": [
+      "test/binding-markers.test.ts",
+      "test/binding.test.ts",
+      "test/claims.test.ts",
+      "test/hook-bounds.test.ts",
+      "test/plugin-review-recovery.test.ts",
+      "test/review-recheck.test.ts"
+    ],
+    "src/statecharts/09-retention.mmd": [
+      "test/records-fixes.test.ts",
+      "test/review-actor.test.ts"
+    ],
+    "src/statecharts/10-capture-generation.mmd": [
+      "test/records-journal.test.ts",
+      "test/review-actor.test.ts",
+      "test/review-capture.test.ts",
+      "test/review-filing.test.ts",
+      "test/review-refresh.test.ts"
+    ],
+    "src/statecharts/11-ship-review-link.mmd": [
+      "test/ship-actor.test.ts",
+      "test/ship-bounds.test.ts",
+      "test/ship-transitions.test.ts"
+    ],
+    "src/statecharts/12-ship-child-notices.mmd": [
+      "test/ship-evidence.test.ts",
+      "test/ship-inbox.test.ts",
+      "test/ship-transitions.test.ts"
+    ],
+    "src/statecharts/13-event-subscription.mmd": [
+      "test/owed-events.test.ts",
+      "test/plugin-gap.test.ts",
+      "test/review-boot.test.ts",
+      "test/station-tap.test.ts",
+      "test/station.test.ts",
+      "test/tap-shares.test.ts",
+      "test/xstate-effect-stream.test.ts"
+    ],
+    "src/statecharts/14-ship-progress.mmd": [
+      "test/ship-actor.test.ts",
+      "test/ship.test.ts"
+    ],
+    "src/statecharts/15-settings-write.mmd": [
+      "test/settings-standby.test.ts",
+      "test/settings-store.test.ts"
+    ],
+    "src/statecharts/16-settings-wizard.mmd": [
+      "test/settings-configure.test.ts",
+      "test/settings-standby.test.ts"
+    ],
+    "src/statecharts/17-panel-seat.mmd": [
+      "test/plugin-review.test.ts",
+      "test/ship.test.ts"
+    ],
+    "src/statecharts/18-ledger-adjudication.mmd": [
+      "test/ledger-decide.test.ts",
+      "test/plugin-review-recovery.test.ts",
+      "test/review-render.test.ts"
+    ],
+    "src/statecharts/19-region-coverage.mmd": [
+      "test/plugin-review-session.test.ts",
+      "test/review-render.test.ts"
+    ],
+    "src/statecharts/20-settings-prefix.mmd": [
+      "test/hook-bounds.test.ts",
+      "test/settings-prefix.test.ts"
+    ],
+    "src/statecharts/21-dispatch-wait.mmd": [
+      "test/dispatch-wait.test.ts",
+      "test/plugin-review.test.ts",
+      "test/review-observe-handover.test.ts"
+    ],
+    "src/statecharts/22-host-activity.mmd": [
+      "test/dispatch-settlement.property.test.ts",
+      "test/host-activity.test.ts",
+      "test/plugin-review-recovery.test.ts"
+    ],
+    "src/statecharts/23-handoff-obligations.mmd": [
+      "test/plugin-review-session.test.ts",
+      "test/review-recheck.test.ts"
+    ],
+    "src/statecharts/24-review-budget.mmd": [
+      "test/dispatch-wait.test.ts",
+      "test/review-actor.test.ts",
+      "test/xstate-effect-timers.test.ts"
+    ],
+    "src/statecharts/25-zip-export.mmd": [
+      "test/plugin-setup.test.ts",
+      "test/records-export.test.ts"
+    ],
+    "src/statecharts/26-child-process.mmd": ["test/review-capture.test.ts"],
+    "src/statecharts/27-keyed-permit.mmd": [
+      "test/keyed-lock.test.ts",
+      "test/settings-store.test.ts"
+    ],
+    "src/statecharts/28-plugin-activation.mmd": [
+      "test/chaos.test.ts",
+      "test/harness.test.ts",
+      "test/review-boot.test.ts",
+      "test/smoke-bun.ts",
+      "test/station-tap.test.ts",
+      "test/station.test.ts"
+    ],
+    "src/statecharts/29-patch-scanner.mmd": [
+      "test/review-capture.test.ts",
+      "test/seal-fixes.test.ts"
+    ],
+    "src/statecharts/30-review-actor.mmd": [
+      "test/machines-matrix.test.ts",
+      "test/review-actor-handover.test.ts",
+      "test/review-actor.test.ts",
+      "test/review-filing.test.ts",
+      "test/review-launches.test.ts",
+      "test/review-rehydrate.test.ts"
+    ],
+    "src/statecharts/31-ship-actor.mmd": [
+      "test/ship-actor.test.ts",
+      "test/ship-handover.test.ts",
+      "test/ship-inbox.test.ts",
+      "test/ship-landed.test.ts",
+      "test/ship-yield.test.ts",
+      "test/xstate-effect-lifecycle.test.ts"
+    ],
+    "src/statecharts/32-mailroom-ask.mmd": [
+      "test/chaos.test.ts",
+      "test/claims.test.ts",
+      "test/dispatch-hook-deadline.test.ts",
+      "test/mailroom.test.ts",
+      "test/tap-shares.test.ts"
+    ],
+    "src/statecharts/33-pump.mmd": [
+      "test/mailroom.test.ts",
+      "test/review-actor-handover.test.ts",
+      "test/ship-landed.test.ts"
+    ],
+    "src/statecharts/34-activation.mmd": [
+      "test/mailroom.test.ts",
+      "test/review-boot.test.ts",
+      "test/station-tap.test.ts",
+      "test/station.test.ts"
+    ],
+    "src/statecharts/35-lease-holding.mmd": [
+      "test/machines-matrix.test.ts",
+      "test/records-lease.test.ts"
+    ],
+    "src/statecharts/36-review-observer.mmd": [
+      "test/dispatch-wait.test.ts",
+      "test/machines-matrix.test.ts",
+      "test/review-observe-handover.test.ts",
+      "test/review-rehydrate.test.ts"
+    ]
+  },
+  "controls": {
+    "A1": {
+      "edits": ["src/feature/dispatch/events.ts"],
+      "guards": [
+        {
+          "file": "test/dispatch-hook-deadline.test.ts",
+          "title": "a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "A2": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "a share that fails marks the event to reconcile, and the next event is still heard"
+        },
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "a share that runs past its deadline is cancelled and marked to reconcile; the tap moves on"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "A3": {
+      "edits": ["src/workflow/review/binding.ts"],
+      "guards": [
+        {
+          "file": "test/binding.test.ts",
+          "title": "boot repairs only its own Location's pending-binding intents: another Location's stays for its own activation"
+        }
+      ],
+      "owner": "W2-c"
+    },
+    "A4": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "the tap subscribes before it reconciles the gap: an event the host sends meanwhile is heard"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "A5": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "an answered command whose actor stays busy after it returns to its caller at its deadline, not after the actor is idle"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "A6": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "the Gate waits with deadlines: a tool is refused as still starting after 120 seconds, a hook is inert after 10"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "A7": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "an attach whose review never answers does not hold the actor's close; the restored ship asks the review again, and the seal joins the chain"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "A7b": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "an attach whose review stamped but did not answer within its deadline is decided from the review's record: the seal joins the chain"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "A8": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/review-rehydrate.test.ts",
+          "title": "a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "B1": {
+      "edits": ["src/workflow/review/binding.ts"],
+      "guards": [
+        {
+          "file": "test/binding-markers.test.ts",
+          "title": "a session's Binding coming up with no change pending rebuilds the session's hint from its marker, and clears a marker left on a reported review"
+        }
+      ],
+      "owner": "W2-c"
+    },
+    "D1": {
+      "edits": ["src/platform/claims.ts"],
+      "guards": [
+        {
+          "file": "test/claims.test.ts",
+          "title": "an asker that stops waiting leaves the claim with its holder: the handover is the holder's, and the next asker joins it"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "D10": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-actor.test.ts",
+          "title": "a render whose write is held while the session is deleted never brings the deleted ship back"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "D11": {
+      "edits": ["src/workflow/ship/actor.ts"],
+      "guards": [
+        {
+          "file": "test/ship-actor.test.ts",
+          "title": "a gap in the host's event stream while a watch job is in flight is reconciled once, as soon as that job ends"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "D2": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "a handover asked while the holder is still hydrating waits for it: one live actor, and the holder's own command is answered or fails cleanly"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "D2b": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "a hydration whose claim another holder took meanwhile registers no actor: its command fails cleanly, and the key stays with that holder"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "D3": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after"
+        },
+        {
+          "file": "test/chaos.test.ts",
+          "title": "past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "D4": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/chaos.test.ts",
+          "title": "closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "D5": {
+      "edits": ["src/feature/settings/configure.ts"],
+      "guards": [
+        {
+          "file": "test/settings-standby.test.ts",
+          "title": "a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched"
+        }
+      ],
+      "owner": "W1-g"
+    },
+    "D6": {
+      "edits": ["src/feature/settings/store.ts"],
+      "guards": [
+        {
+          "file": "test/settings-store.test.ts",
+          "title": "two activations saving one settings file from the same read take turns: one saves, the other is refused"
+        }
+      ],
+      "owner": "W1-g"
+    },
+    "D7": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/review-actor.test.ts",
+          "title": "a deadline filing that fails once is filed again on the review's next watch tick"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "D8": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-observe-handover.test.ts",
+          "title": "a waiter spanning a handover between two activations wakes only once its run ends, and never takes the writer back"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "D9": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-actor.test.ts",
+          "title": "retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "F1": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/dispatch-origin.test.ts",
+          "title": "a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "F2": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "F2b": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-boot.test.ts",
+          "title": "a boot whose adoptions the standing-down activation refused fails, and adopts once the activation takes commands again"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "F3a": {
+      "edits": ["src/workflow/ship/actor.ts"],
+      "guards": [
+        {
+          "file": "test/ship-handover.test.ts",
+          "title": "a reload while a ship's job still reads and another event waits in its inbox hands both to the next activation's ship, which records them"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with ENQUEUED (a subagent's notice queued) still queued hands it to its successor, which ends as if it had been applied"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with IDLE (background subagents seen) still queued hands it to its successor, which ends as if it had been applied"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with MOVED (the session moved elsewhere) still queued hands it to its successor, which ends as if it had been applied"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with SETTLED (its queued input cancelled) still queued hands it to its successor, which ends as if it had been applied"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with TERMINAL (its turn failed) still queued hands it to its successor, which ends as if it had been applied"
+        },
+        {
+          "file": "test/ship-yield.test.ts",
+          "title": "a ship stopped with DELETED (the session deleted) still queued hands it to its successor, which ends as if it had been applied"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "F3b": {
+      "edits": ["src/feature/dispatch/events.ts"],
+      "guards": [
+        {
+          "file": "test/tap-shares.test.ts",
+          "title": "a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "F4": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-boot.test.ts",
+          "title": "the gap marks every home review without waiting for one another activation holds and never hands over: that one is owed, and keeps its writer"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "F5": {
+      "edits": ["src/workflow/ship/office.ts"],
+      "guards": [
+        {
+          "file": "test/ship-landed.test.ts",
+          "title": "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "H1": {
+      "edits": ["src/platform/claims.ts"],
+      "guards": [
+        {
+          "file": "test/claims.test.ts",
+          "title": "a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "H2": {
+      "edits": ["src/seal/sessions.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation"
+        },
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide"
+        }
+      ],
+      "owner": "W1-e"
+    },
+    "H2b": {
+      "edits": ["src/workflow/ship/office.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "the ship loop's context and idle hooks return within 10 seconds when plugin storage never answers"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "H2c": {
+      "edits": ["src/feature/agents/access.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "H3": {
+      "edits": ["src/seal/sessions.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart"
+        }
+      ],
+      "owner": "W1-e"
+    },
+    "H4": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "I1": {
+      "edits": ["src/workflow/ship/office.ts"],
+      "guards": [
+        {
+          "file": "test/tap-shares.test.ts",
+          "title": "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "I2": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after a handover the old activation reaches no one"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "I3": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "a Pump announces its stop on the key's bulletin once the claim is released, for every family"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "I4": {
+      "edits": ["src/workflow/review/lifecycle.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "an attach whose seal names another ship pauses the restored ship with why, and leaves the seal as it is"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "I4b": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "a stamp that lands after its attach gave up is ordered before the repair's own ask: the seal joins the chain, and the ship is never left beside a review that names it"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "I5": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-actor.test.ts",
+          "title": "the activation's bureau is armed as it is built: a review it brings up does its unattended work with no arm call"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "I6": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/home-adoption.test.ts",
+          "title": "a review opened in Location A is not adopted or woken by Location B, at boot or after a gap in its events, and is served by B on a direct tool call"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "L1": {
+      "edits": ["src/workflow/review/binding.ts"],
+      "guards": [
+        {
+          "file": "test/binding.test.ts",
+          "title": "a start whose caller cancels it before the new review commits changes nothing: the prior review stays, unfiled"
+        }
+      ],
+      "owner": "W2-c"
+    },
+    "L2": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-actor.test.ts",
+          "title": "boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "L3": {
+      "edits": ["src/workflow/review/binding.ts"],
+      "guards": [
+        {
+          "file": "test/binding.test.ts",
+          "title": "a takeover that fails after it committed still finishes: the review it replaces is filed and the marker moves"
+        }
+      ],
+      "owner": "W2-c"
+    },
+    "L4": {
+      "edits": ["src/workflow/review/logic.ts"],
+      "guards": [
+        {
+          "file": "test/review-wake-bound.test.ts",
+          "title": "a host read that never answers during a recovery wake does not keep the writer alive past its activation's close"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "L5": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/binding-markers.test.ts",
+          "title": "an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "L5b": {
+      "edits": ["src/seal/sessions.ts"],
+      "guards": [
+        {
+          "file": "test/binding.test.ts",
+          "title": "abandoning files the old review without erasing the new review's marker"
+        }
+      ],
+      "owner": "W1-e"
+    },
+    "M1": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/machines-matrix.test.ts",
+          "title": "every event the Review machine can be sent is handled in every configuration it can be in, or cannot arrive there"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "N11": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "an automatic admission OpenCode never answers fails typed at its 20-second cap, AdmissionTimedOut, never a defect: the ship reads it as uncertain"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "N4": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/review-filing.test.ts",
+          "title": "directorate_refresh runs in the review's `refreshing` state and re-pins the moved target once"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "N4b": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/review-filing.test.ts",
+          "title": "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "N4c": {
+      "edits": ["src/workflow/review/actor.ts"],
+      "guards": [
+        {
+          "file": "test/review-filing.test.ts",
+          "title": "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job"
+        }
+      ],
+      "owner": "W2-a"
+    },
+    "N7": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station.test.ts",
+          "title": "during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "N7b": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "an event two Locations both hear is handled by the first, both shares, never by the second"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "P1": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/review-actor-handover.test.ts",
+          "title": "two activations sharing a state root hand a review's writer over on demand, mid-review, and back"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "P2a": {
+      "edits": ["src/workflow/ship/actor.ts"],
+      "guards": [
+        {
+          "file": "test/plugin-ship-reload.test.ts",
+          "title": "/directorate-ship does not requeue a possibly cancelled fix after a crash"
+        },
+        {
+          "file": "test/ship-handoff.property.test.ts",
+          "title": "ledger: process lost after admission, before acknowledgment; marker still queued: not re-sent (safe; needs delivery or the user)"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "P2b": {
+      "edits": ["src/workflow/review/logic.ts"],
+      "guards": [
+        {
+          "file": "test/plugin-review-recovery.test.ts",
+          "title": "standalone review recovery never sends again a wake whose admission is uncertain, and records one the host's history shows"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "P3a": {
+      "edits": ["src/feature/dispatch/settlement.ts"],
+      "guards": [
+        {
+          "file": "test/dispatch-stands.test.ts",
+          "title": "a recovery read whose history moved on within the same millisecond leaves the run running, though the times match"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "P3b": {
+      "edits": ["src/platform/host-record.ts"],
+      "guards": [
+        {
+          "file": "test/dispatch-settlement.property.test.ts",
+          "title": "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence"
+        }
+      ],
+      "owner": "W1-c"
+    },
+    "P4": {
+      "edits": ["src/workflow/ship/evidence.ts", "src/workflow/ship/office.ts"],
+      "guards": [
+        {
+          "file": "test/ship-handoff.property.test.ts",
+          "title": "every input Ship sends follows durable intent and a delivered, successful turn"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "P5": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "an actor that stopped before admitting a command is rehydrated once; one that stops after admitting it fails the ask"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "P6": {
+      "edits": ["src/workflow/ship/actor.ts"],
+      "guards": [
+        {
+          "file": "test/ship-actor.test.ts",
+          "title": "a render the host requests from inside an automatic admission is answered while the submission is still in flight"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "Q1": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/owed-events.test.ts",
+          "title": "an event one Location's tap owes is applied again only by that Location's tap: another Location's tap neither applies nor takes it"
+        },
+        {
+          "file": "test/owed-events.test.ts",
+          "title": "end to end, two Locations: an event owed for a review of the first is never applied by the second's tap, which never claims that review; the first's next activation applies it"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "Q2": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/owed-events.test.ts",
+          "title": "the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "Q3": {
+      "edits": ["src/seal/sessions.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably"
+        },
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown"
+        }
+      ],
+      "owner": "W1-e"
+    },
+    "Q3b": {
+      "edits": ["src/workflow/review/prefix.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "Q3c": {
+      "edits": ["src/feature/dispatch/launch.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "Q4": {
+      "edits": ["src/feature/agents/access.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably"
+        },
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate dispatch for a locked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "Q4b": {
+      "edits": ["src/workflow/review/prefix.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown"
+        },
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "Q4c": {
+      "edits": ["src/workflow/review/bureau.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably"
+        },
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown"
+        }
+      ],
+      "owner": "W2-b"
+    },
+    "Q5": {
+      "edits": ["src/records/lease.ts"],
+      "guards": [
+        {
+          "file": "test/records-lease.test.ts",
+          "title": "a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one"
+        }
+      ],
+      "owner": "W1-d"
+    },
+    "Q6": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "closing waits for every posted command to be heard before the root goes: an owner still recording what a refused post carried finishes recording it"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "Q6b": {
+      "edits": ["src/feature/dispatch/events.ts"],
+      "guards": [
+        {
+          "file": "test/tap-shares.test.ts",
+          "title": "a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "Q7": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/station-tap.test.ts",
+          "title": "a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "Q8": {
+      "edits": ["src/records/lease.ts"],
+      "guards": [
+        {
+          "file": "test/records-lease.test.ts",
+          "title": "a live holder's heartbeat keeps it; 90 s without one is reclaimed"
+        }
+      ],
+      "owner": "W1-d"
+    },
+    "Q9": {
+      "edits": ["src/platform/claims.ts"],
+      "guards": [
+        {
+          "file": "test/claims.test.ts",
+          "title": "a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "V1": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/tap-shares.test.ts",
+          "title": "the process keeps 512 owed events: the 513th evicts the oldest, and the review whose event went is still owed a reconciliation"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "V2": {
+      "edits": ["src/platform/claims.ts"],
+      "guards": [
+        {
+          "file": "test/claims.test.ts",
+          "title": "launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "V3": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/mailroom.test.ts",
+          "title": "an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to finish what it queued: one still flushing is stopped at 10 seconds, not before; one that finishes sooner is stopped at once"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "W1": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/owed-events.test.ts",
+          "title": "the gap is never starved: three owed events whose writes use the whole window (each waits 12 seconds behind a long filing) still leave the gap run, first, as the tap subscribes"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "W2": {
+      "edits": ["src/platform/station.ts"],
+      "guards": [
+        {
+          "file": "test/owed-events.test.ts",
+          "title": "an owed event whose replay a stop interrupts before its write is posted stays owed, with those after it"
+        }
+      ],
+      "owner": "W1-b"
+    },
+    "W3": {
+      "edits": ["src/feature/agents/access.ts"],
+      "guards": [
+        {
+          "file": "test/hook-bounds.test.ts",
+          "title": "a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out"
+        }
+      ],
+      "owner": "W1-f"
+    },
+    "W4": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/ship-landed.test.ts",
+          "title": "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "W5": {
+      "edits": ["src/platform/mailroom.ts"],
+      "guards": [
+        {
+          "file": "test/tap-shares.test.ts",
+          "title": "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost"
+        }
+      ],
+      "owner": "W1-a"
+    },
+    "Z1": {
+      "edits": ["src/records/lease.ts"],
+      "guards": [
+        {
+          "file": "test/records-lease.test.ts",
+          "title": "a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release"
+        }
+      ],
+      "owner": "W1-d"
+    }
+  },
+  "dependents": {
+    "charts": [
+      {
+        "sources": [
+          "src/feature/agents/access.ts",
+          "src/workflow/review/window.ts"
+        ],
+        "usedBy": ["src/statecharts/24-review-budget.mmd"]
+      },
+      {
+        "sources": ["src/feature/dispatch/events.ts"],
+        "usedBy": [
+          "src/statecharts/04-dispatch-settlement.mmd",
+          "src/statecharts/08-session-binding.mmd",
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/22-host-activity.mmd"
+        ]
+      },
+      {
+        "sources": ["src/feature/dispatch/launch.ts"],
+        "usedBy": [
+          "src/statecharts/04-dispatch-settlement.mmd",
+          "src/statecharts/17-panel-seat.mmd"
+        ]
+      },
+      {
+        "sources": ["src/feature/dispatch/lifecycle.ts"],
+        "usedBy": [
+          "src/statecharts/17-panel-seat.mmd",
+          "src/statecharts/23-handoff-obligations.mmd"
+        ]
+      },
+      {
+        "sources": ["src/feature/dispatch/settlement.ts"],
+        "usedBy": ["src/statecharts/04-dispatch-settlement.mmd"]
+      },
+      {
+        "sources": ["src/feature/dispatch/wait.ts"],
+        "usedBy": ["src/statecharts/21-dispatch-wait.mmd"]
+      },
+      {
+        "sources": [
+          "src/feature/ledger/decide.ts",
+          "src/feature/ledger/tools.ts"
+        ],
+        "usedBy": [
+          "src/statecharts/18-ledger-adjudication.mmd",
+          "src/statecharts/23-handoff-obligations.mmd"
+        ]
+      },
+      {
+        "sources": ["src/feature/report/directive.ts"],
+        "usedBy": ["src/statecharts/23-handoff-obligations.mmd"]
+      },
+      {
+        "sources": ["src/feature/report/filing.ts"],
+        "usedBy": ["src/statecharts/05-directive-filing.mmd"]
+      },
+      {
+        "sources": ["src/feature/report/gates.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/17-panel-seat.mmd"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/settings/configure-client.ts",
+          "src/feature/settings/configure-flow.ts",
+          "src/gui.ts",
+          "src/tui.ts"
+        ],
+        "usedBy": ["src/statecharts/16-settings-wizard.mmd"]
+      },
+      {
+        "sources": [
+          "src/feature/settings/configure.ts",
+          "src/feature/settings/file.ts"
+        ],
+        "usedBy": ["src/statecharts/15-settings-write.mmd"]
+      },
+      {
+        "sources": ["src/feature/settings/store.ts"],
+        "usedBy": [
+          "src/statecharts/15-settings-write.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/27-keyed-permit.mmd"
+        ]
+      },
+      {
+        "sources": ["src/index.ts"],
+        "usedBy": [
+          "src/statecharts/09-retention.mmd",
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/28-plugin-activation.mmd"
+        ]
+      },
+      {
+        "sources": ["src/platform/claims.ts"],
+        "usedBy": [
+          "src/statecharts/04-dispatch-settlement.mmd",
+          "src/statecharts/08-session-binding.mmd",
+          "src/statecharts/21-dispatch-wait.mmd",
+          "src/statecharts/32-mailroom-ask.mmd",
+          "src/statecharts/33-pump.mmd"
+        ]
+      },
+      {
+        "sources": ["src/platform/command.ts", "src/platform/platform.ts"],
+        "usedBy": ["src/statecharts/26-child-process.mmd"]
+      },
+      {
+        "sources": ["src/platform/host-record.ts"],
+        "usedBy": ["src/statecharts/22-host-activity.mmd"]
+      },
+      {
+        "sources": ["src/platform/keyed-lock.ts"],
+        "usedBy": [
+          "src/statecharts/15-settings-write.mmd",
+          "src/statecharts/27-keyed-permit.mmd"
+        ]
+      },
+      {
+        "sources": ["src/platform/mailroom.ts"],
+        "usedBy": [
+          "src/statecharts/02-mutation-lock.mmd",
+          "src/statecharts/27-keyed-permit.mmd",
+          "src/statecharts/28-plugin-activation.mmd",
+          "src/statecharts/32-mailroom-ask.mmd",
+          "src/statecharts/33-pump.mmd",
+          "src/statecharts/34-activation.mmd"
+        ]
+      },
+      {
+        "sources": ["src/platform/station.ts"],
+        "usedBy": [
+          "src/statecharts/02-mutation-lock.mmd",
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/28-plugin-activation.mmd",
+          "src/statecharts/34-activation.mmd"
+        ]
+      },
+      {
+        "sources": ["src/platform/tool.ts"],
+        "usedBy": ["src/statecharts/28-plugin-activation.mmd"]
+      },
+      {
+        "sources": ["src/records/archive.ts"],
+        "usedBy": ["src/statecharts/25-zip-export.mmd"]
+      },
+      {
+        "sources": ["src/records/export.ts"],
+        "usedBy": [
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/25-zip-export.mmd"
+        ]
+      },
+      {
+        "sources": ["src/records/lease.ts"],
+        "usedBy": [
+          "src/statecharts/02-mutation-lock.mmd",
+          "src/statecharts/35-lease-holding.mmd"
+        ]
+      },
+      {
+        "sources": ["src/records/repository.ts"],
+        "usedBy": [
+          "src/statecharts/03-pair-journal.mmd",
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/09-retention.mmd"
+        ]
+      },
+      {
+        "sources": ["src/records/retention.ts"],
+        "usedBy": ["src/statecharts/09-retention.mmd"]
+      },
+      {
+        "sources": ["src/seal/capture.ts"],
+        "usedBy": ["src/statecharts/10-capture-generation.mmd"]
+      },
+      {
+        "sources": [
+          "src/seal/coverage.ts",
+          "src/seal/region.ts",
+          "src/seal/tools.ts",
+          "src/seal/views.ts"
+        ],
+        "usedBy": ["src/statecharts/19-region-coverage.mmd"]
+      },
+      {
+        "sources": ["src/seal/diff.ts"],
+        "usedBy": ["src/statecharts/29-patch-scanner.mmd"]
+      },
+      {
+        "sources": ["src/seal/sessions.ts"],
+        "usedBy": ["src/statecharts/08-session-binding.mmd"]
+      },
+      {
+        "sources": ["src/workflow/review/actor.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/24-review-budget.mmd",
+          "src/statecharts/30-review-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/binding.ts"],
+        "usedBy": [
+          "src/statecharts/06-review-custody.mmd",
+          "src/statecharts/08-session-binding.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/bureau.ts"],
+        "usedBy": [
+          "src/statecharts/04-dispatch-settlement.mmd",
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/08-session-binding.mmd",
+          "src/statecharts/09-retention.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/21-dispatch-wait.mmd",
+          "src/statecharts/25-zip-export.mmd",
+          "src/statecharts/30-review-actor.mmd",
+          "src/statecharts/32-mailroom-ask.mmd",
+          "src/statecharts/36-review-observer.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/lifecycle.ts"],
+        "usedBy": [
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/18-ledger-adjudication.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/logic.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/22-host-activity.mmd",
+          "src/statecharts/30-review-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/prefix.ts"],
+        "usedBy": ["src/statecharts/20-settings-prefix.mmd"]
+      },
+      {
+        "sources": ["src/workflow/review/tools.ts"],
+        "usedBy": ["src/statecharts/06-review-custody.mmd"]
+      },
+      {
+        "sources": ["src/workflow/ship/actor.ts"],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/12-ship-child-notices.mmd",
+          "src/statecharts/14-ship-progress.mmd",
+          "src/statecharts/31-ship-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/evidence.ts"],
+        "usedBy": [
+          "src/statecharts/12-ship-child-notices.mmd",
+          "src/statecharts/22-host-activity.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/handoff.ts"],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/12-ship-child-notices.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/logic.ts"],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/14-ship-progress.mmd",
+          "src/statecharts/27-keyed-permit.mmd",
+          "src/statecharts/31-ship-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/office.ts"],
+        "usedBy": [
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/31-ship-actor.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/state.ts"],
+        "usedBy": [
+          "src/statecharts/12-ship-child-notices.mmd",
+          "src/statecharts/14-ship-progress.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/step.ts"],
+        "usedBy": ["src/statecharts/14-ship-progress.mmd"]
+      },
+      {
+        "sources": ["src/workflow/ship/storage.ts"],
+        "usedBy": ["src/statecharts/11-ship-review-link.mmd"]
+      }
+    ],
+    "config": [
+      {
+        "sources": ["src/feature/agents/agent.ts"],
+        "usedBy": ["oxlint.config.ts"]
+      }
+    ],
+    "controls": [
+      {
+        "sources": [
+          "src/exclusions.ts",
+          "src/feature/agents/agent.ts",
+          "src/feature/dispatch/lifecycle.ts",
+          "src/feature/ledger/decide.ts",
+          "src/feature/ledger/entry.ts",
+          "src/feature/report/directive.ts",
+          "src/platform/error.ts",
+          "src/platform/host-record.ts",
+          "src/platform/host.ts",
+          "src/platform/station.ts",
+          "src/platform/stored.ts",
+          "src/platform/tool.ts",
+          "src/seal/coverage.ts",
+          "src/seal/record.ts",
+          "src/seal/region.ts",
+          "src/seal/target.ts",
+          "src/workflow/review/custody.ts",
+          "src/workflow/review/request.ts",
+          "src/workflow/review/ship-link.ts",
+          "src/workflow/review/window.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A6",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "N7b",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q5",
+          "Q6b",
+          "Q7",
+          "Q8",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5",
+          "Z1"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/agents/access.ts",
+          "src/feature/agents/agents.ts",
+          "src/feature/agents/registration.ts",
+          "src/feature/dispatch/dispatch.ts",
+          "src/feature/dispatch/events.ts",
+          "src/feature/dispatch/launch.ts",
+          "src/feature/dispatch/seat.ts",
+          "src/feature/dispatch/wait.ts",
+          "src/feature/report/filing.ts",
+          "src/feature/report/gates.ts",
+          "src/feature/report/render.ts",
+          "src/feature/report/report.ts",
+          "src/feature/settings/configure-flow.ts",
+          "src/feature/settings/configure.ts",
+          "src/feature/settings/file.ts",
+          "src/feature/settings/rpc.ts",
+          "src/feature/settings/settings.ts",
+          "src/feature/settings/store.ts",
+          "src/workflow/review/actor.ts",
+          "src/workflow/review/binding.ts",
+          "src/workflow/review/bureau.ts",
+          "src/workflow/review/command.ts",
+          "src/workflow/review/interrupted.ts",
+          "src/workflow/review/logic.ts",
+          "src/workflow/review/prefix.ts",
+          "src/workflow/review/review.ts",
+          "src/workflow/review/tools.ts",
+          "src/workflow/ship/actor.ts",
+          "src/workflow/ship/command.ts",
+          "src/workflow/ship/evidence.ts",
+          "src/workflow/ship/handoff.ts",
+          "src/workflow/ship/logic.ts",
+          "src/workflow/ship/state.ts",
+          "src/workflow/ship/step.ts",
+          "src/workflow/ship/storage.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/dispatch/settlement.ts",
+          "src/records/active-seal.ts",
+          "src/records/archive.ts",
+          "src/records/export-tools.ts",
+          "src/records/export.ts",
+          "src/records/records.ts",
+          "src/records/repository.ts",
+          "src/records/retention.ts",
+          "src/seal/capture.ts",
+          "src/seal/content.ts",
+          "src/seal/diff.ts",
+          "src/seal/door.ts",
+          "src/seal/ends.ts",
+          "src/seal/repo-path.ts",
+          "src/seal/seal.ts",
+          "src/seal/sessions.ts",
+          "src/seal/tools.ts",
+          "src/seal/views.ts",
+          "src/workflow/review/lifecycle.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/ledger/ledger.ts",
+          "src/feature/ledger/show.ts",
+          "src/feature/ledger/tools.ts",
+          "src/index.ts",
+          "src/workflow/ship/office.ts",
+          "src/workflow/ship/ship.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/settings/configure-client.ts",
+          "src/rpc.ts",
+          "src/tui.ts"
+        ],
+        "usedBy": [
+          "A3",
+          "A7",
+          "A7b",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "F3a",
+          "F3b",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I6",
+          "L1",
+          "L3",
+          "L5b",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": ["src/gui.ts"],
+        "usedBy": ["D5"]
+      },
+      {
+        "sources": [
+          "src/platform/claims.ts",
+          "src/platform/host-id.ts",
+          "src/platform/keyed-lock.ts",
+          "src/platform/mailroom.ts",
+          "src/seal/seal-id.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D1",
+          "D10",
+          "D11",
+          "D2",
+          "D2b",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H1",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I2",
+          "I3",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "N7b",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P5",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q5",
+          "Q6",
+          "Q6b",
+          "Q7",
+          "Q8",
+          "Q9",
+          "V1",
+          "V2",
+          "V3",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5",
+          "Z1"
+        ]
+      },
+      {
+        "sources": [
+          "src/platform/command.ts",
+          "src/platform/git.ts",
+          "src/platform/hash.ts",
+          "src/platform/platform.ts",
+          "src/platform/process-identity.ts",
+          "src/platform/utf8.ts",
+          "src/platform/worktree.ts",
+          "src/records/lease.ts",
+          "src/records/state-root.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3a",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q5",
+          "Q6b",
+          "Q8",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5",
+          "Z1"
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "sources": [
+          "src/exclusions.ts",
+          "src/feature/agents/agent.ts",
+          "src/feature/dispatch/lifecycle.ts",
+          "src/feature/ledger/decide.ts",
+          "src/feature/ledger/entry.ts",
+          "src/feature/report/directive.ts",
+          "src/seal/coverage.ts",
+          "src/seal/record.ts",
+          "src/seal/region.ts",
+          "src/seal/target.ts",
+          "src/workflow/review/custody.ts",
+          "src/workflow/review/request.ts",
+          "src/workflow/review/ship-link.ts",
+          "src/workflow/review/window.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/ids.test.ts",
+          "test/ledger-decide.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-request.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-file.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-command.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handoff.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-transitions.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/agents/access.ts",
+          "src/feature/agents/registration.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/agents/agents.ts",
+          "src/feature/dispatch/dispatch.ts",
+          "src/feature/dispatch/events.ts",
+          "src/feature/dispatch/launch.ts",
+          "src/feature/dispatch/wait.ts",
+          "src/feature/settings/configure.ts",
+          "src/feature/settings/settings.ts",
+          "src/feature/settings/store.ts",
+          "src/workflow/review/actor.ts",
+          "src/workflow/review/binding.ts",
+          "src/workflow/review/bureau.ts",
+          "src/workflow/review/command.ts",
+          "src/workflow/review/interrupted.ts",
+          "src/workflow/review/logic.ts",
+          "src/workflow/review/prefix.ts",
+          "src/workflow/review/review.ts",
+          "src/workflow/review/tools.ts",
+          "src/workflow/ship/actor.ts",
+          "src/workflow/ship/logic.ts",
+          "src/workflow/ship/storage.ts"
+        ],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/dispatch/seat.ts",
+          "src/feature/settings/file.ts"
+        ],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-file.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/feature/dispatch/settlement.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/ledger/ledger.ts",
+          "src/feature/ledger/tools.ts",
+          "src/index.ts",
+          "src/workflow/ship/office.ts",
+          "src/workflow/ship/ship.ts"
+        ],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/feature/ledger/show.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/report/filing.ts",
+          "src/feature/report/report.ts"
+        ],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/feature/report/gates.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/feature/report/render.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/feature/settings/configure-client.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/git-fixture.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-reads.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-standby.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/tap-shares.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/feature/settings/configure-flow.ts",
+          "src/feature/settings/rpc.ts"
+        ],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/gui.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/settings-standby.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/platform/claims.ts",
+          "src/platform/keyed-lock.ts",
+          "src/platform/mailroom.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/claims.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/keyed-lock.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/mailroom.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-bulletin.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts",
+          "test/xstate-effect-lifecycle.test.ts",
+          "test/xstate-effect-requirements.test.ts",
+          "test/xstate-effect-shutdown.test.ts",
+          "test/xstate-effect-stream.test.ts",
+          "test/xstate-effect-timers.test.ts",
+          "test/xstate-effect.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/platform/command.ts",
+          "src/platform/git.ts",
+          "src/platform/hash.ts",
+          "src/platform/platform.ts",
+          "src/platform/process-identity.ts",
+          "src/platform/utf8.ts",
+          "src/platform/worktree.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/platform/error.ts",
+          "src/platform/host-record.ts",
+          "src/platform/host.ts",
+          "src/platform/station.ts",
+          "src/platform/tool.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/platform/host-id.ts", "src/seal/seal-id.ts"],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/claims.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/ids.test.ts",
+          "test/keyed-lock.test.ts",
+          "test/ledger-decide.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/mailroom.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-bulletin.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-request.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-file.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-command.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handoff.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-transitions.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts",
+          "test/xstate-effect-lifecycle.test.ts",
+          "test/xstate-effect-requirements.test.ts",
+          "test/xstate-effect-shutdown.test.ts",
+          "test/xstate-effect-stream.test.ts",
+          "test/xstate-effect-timers.test.ts",
+          "test/xstate-effect.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/platform/stored.ts"],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/host-activity.test.ts",
+          "test/ids.test.ts",
+          "test/ledger-decide.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/platform-git.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/render-settings-fixes.test.ts",
+          "test/repo-path.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-request.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-configure.test.ts",
+          "test/settings-file.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-command.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handoff.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-transitions.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/records/active-seal.ts",
+          "src/records/archive.ts",
+          "src/records/export-tools.ts",
+          "src/records/export.ts",
+          "src/records/records.ts",
+          "src/records/repository.ts",
+          "src/records/retention.ts",
+          "src/seal/content.ts",
+          "src/seal/diff.ts",
+          "src/seal/door.ts",
+          "src/seal/ends.ts",
+          "src/seal/views.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/records/lease.ts", "src/records/state-root.ts"],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/records-lease.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/rpc.ts", "src/tui.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/git-fixture.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-reads.test.ts",
+          "test/settings-standby.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/tap-shares.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/seal/capture.ts",
+          "src/seal/seal.ts",
+          "src/seal/sessions.ts",
+          "src/seal/tools.ts"
+        ],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/seal/repo-path.ts"],
+        "usedBy": [
+          "test/agents-access.test.ts",
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/repo-path.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/seal-units.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/02-mutation-lock.mmd",
+          "src/statecharts/03-pair-journal.mmd",
+          "src/statecharts/04-dispatch-settlement.mmd",
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/06-review-custody.mmd",
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/08-session-binding.mmd",
+          "src/statecharts/09-retention.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/12-ship-child-notices.mmd",
+          "src/statecharts/13-event-subscription.mmd",
+          "src/statecharts/14-ship-progress.mmd",
+          "src/statecharts/15-settings-write.mmd",
+          "src/statecharts/16-settings-wizard.mmd",
+          "src/statecharts/17-panel-seat.mmd",
+          "src/statecharts/18-ledger-adjudication.mmd",
+          "src/statecharts/19-region-coverage.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/21-dispatch-wait.mmd",
+          "src/statecharts/22-host-activity.mmd",
+          "src/statecharts/23-handoff-obligations.mmd",
+          "src/statecharts/24-review-budget.mmd",
+          "src/statecharts/25-zip-export.mmd",
+          "src/statecharts/26-child-process.mmd",
+          "src/statecharts/27-keyed-permit.mmd",
+          "src/statecharts/28-plugin-activation.mmd",
+          "src/statecharts/29-patch-scanner.mmd",
+          "src/statecharts/30-review-actor.mmd",
+          "src/statecharts/31-ship-actor.mmd",
+          "src/statecharts/32-mailroom-ask.mmd",
+          "src/statecharts/33-pump.mmd",
+          "src/statecharts/34-activation.mmd",
+          "src/statecharts/35-lease-holding.mmd",
+          "src/statecharts/36-review-observer.mmd"
+        ],
+        "usedBy": [
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/statecharts/README.md"],
+        "usedBy": ["test/statecharts-conformance.test.ts"]
+      },
+      {
+        "sources": ["src/workflow/review/lifecycle.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-stands.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/gates-epilogue.test.ts",
+          "test/gates.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/ledger-show.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-find.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/seal-id.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/command.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-command.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/evidence.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/handoff.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handoff.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/state.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-command.test.ts",
+          "test/ship-evidence.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handoff.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-transitions.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/step.ts"],
+        "usedBy": [
+          "test/architecture.test.ts",
+          "test/binding-markers.test.ts",
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/contracts.test.ts",
+          "test/dispatch-fixes.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/dispatch-wait.test.ts",
+          "test/git-fixture.test.ts",
+          "test/git-listing.test.ts",
+          "test/harness.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/machines-matrix.test.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/plugin-review-children.test.ts",
+          "test/plugin-review-recovery.test.ts",
+          "test/plugin-review-session.test.ts",
+          "test/plugin-review.test.ts",
+          "test/plugin-settings.test.ts",
+          "test/plugin-setup.test.ts",
+          "test/plugin-ship-recovery.test.ts",
+          "test/plugin-ship-reload.test.ts",
+          "test/plugin-ship.test.ts",
+          "test/records-export.test.ts",
+          "test/records-fixes.test.ts",
+          "test/records-journal.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor-port.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-capture.test.ts",
+          "test/review-closing.test.ts",
+          "test/review-filing.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/review-recheck.test.ts",
+          "test/review-refresh.test.ts",
+          "test/review-rehydrate.test.ts",
+          "test/review-render.test.ts",
+          "test/review-targets.test.ts",
+          "test/review-wake-bound.test.ts",
+          "test/seal-fixes.test.ts",
+          "test/settings-prefix.test.ts",
+          "test/settings-standby.test.ts",
+          "test/settings-store.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-bounds.test.ts",
+          "test/ship-handoff.property.test.ts",
+          "test/ship-handover.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/ship-yield.test.ts",
+          "test/ship.test.ts",
+          "test/smoke-bun.test.ts",
+          "test/statecharts-citations.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/station.test.ts",
+          "test/surface.test.ts",
+          "test/tap-shares.test.ts",
+          "test/tool-name.test.ts"
+        ]
+      }
+    ]
+  },
+  "owners": {
+    "src/AGENTS.md": "orchestrator",
+    "src/exclusions.ts": "W1-e",
+    "src/feature/agents/access.ts": "W1-f",
+    "src/feature/agents/agent.ts": "W1-f",
+    "src/feature/agents/agents.ts": "W1-f",
+    "src/feature/agents/registration.ts": "W1-f",
+    "src/feature/dispatch/dispatch.ts": "W1-f",
+    "src/feature/dispatch/events.ts": "W1-f",
+    "src/feature/dispatch/launch.ts": "W1-f",
+    "src/feature/dispatch/lifecycle.ts": "W1-f",
+    "src/feature/dispatch/seat.ts": "W1-f",
+    "src/feature/dispatch/settlement.ts": "W1-f",
+    "src/feature/dispatch/wait.ts": "W1-f",
+    "src/feature/ledger/decide.ts": "W1-g",
+    "src/feature/ledger/entry.ts": "W1-g",
+    "src/feature/ledger/ledger.ts": "W1-g",
+    "src/feature/ledger/show.ts": "W1-g",
+    "src/feature/ledger/tools.ts": "W1-g",
+    "src/feature/report/directive.ts": "W1-g",
+    "src/feature/report/filing.ts": "W1-g",
+    "src/feature/report/gates.ts": "W1-g",
+    "src/feature/report/render.ts": "W1-g",
+    "src/feature/report/report.ts": "W1-g",
+    "src/feature/settings/configure-client.ts": "W1-g",
+    "src/feature/settings/configure-flow.ts": "W1-g",
+    "src/feature/settings/configure.ts": "W1-g",
+    "src/feature/settings/file.ts": "W1-g",
+    "src/feature/settings/rpc.ts": "W1-g",
+    "src/feature/settings/settings.ts": "W1-g",
+    "src/feature/settings/store.ts": "W1-g",
+    "src/gui.ts": "W1-g",
+    "src/index.ts": "W3-a",
+    "src/platform/claims.ts": "W1-b",
+    "src/platform/command.ts": "W1-c",
+    "src/platform/error.ts": "W1-c",
+    "src/platform/git.ts": "W1-c",
+    "src/platform/hash.ts": "W1-c",
+    "src/platform/host-id.ts": "W1-c",
+    "src/platform/host-record.ts": "W1-c",
+    "src/platform/host.ts": "W1-c",
+    "src/platform/keyed-lock.ts": "W1-a",
+    "src/platform/mailroom.ts": "W1-a",
+    "src/platform/platform.ts": "orchestrator",
+    "src/platform/process-identity.ts": "W1-c",
+    "src/platform/station.ts": "W1-b",
+    "src/platform/stored.ts": "W1-c",
+    "src/platform/tool.ts": "W1-c",
+    "src/platform/utf8.ts": "W1-c",
+    "src/platform/worktree.ts": "W1-c",
+    "src/records/active-seal.ts": "W1-d",
+    "src/records/archive.ts": "W1-d",
+    "src/records/export-tools.ts": "W1-d",
+    "src/records/export.ts": "W1-d",
+    "src/records/lease.ts": "W1-d",
+    "src/records/records.ts": "W1-d",
+    "src/records/repository.ts": "W1-d",
+    "src/records/retention.ts": "W1-d",
+    "src/records/state-root.ts": "W1-d",
+    "src/rpc.ts": "W1-g",
+    "src/seal/capture.ts": "W1-e",
+    "src/seal/content.ts": "W1-e",
+    "src/seal/coverage.ts": "W1-e",
+    "src/seal/diff.ts": "W1-e",
+    "src/seal/door.ts": "W1-e",
+    "src/seal/ends.ts": "W1-e",
+    "src/seal/record.ts": "W1-e",
+    "src/seal/region.ts": "W1-e",
+    "src/seal/repo-path.ts": "W1-e",
+    "src/seal/seal-id.ts": "W1-e",
+    "src/seal/seal.ts": "W1-e",
+    "src/seal/sessions.ts": "W1-e",
+    "src/seal/target.ts": "W1-e",
+    "src/seal/tools.ts": "W1-e",
+    "src/seal/views.ts": "W1-e",
+    "src/statecharts/01-ship-prompt.mmd": "W2-d",
+    "src/statecharts/02-mutation-lock.mmd": "W1-d",
+    "src/statecharts/03-pair-journal.mmd": "W1-d",
+    "src/statecharts/04-dispatch-settlement.mmd": "W1-f",
+    "src/statecharts/05-directive-filing.mmd": "W2-a",
+    "src/statecharts/06-review-custody.mmd": "W2-c",
+    "src/statecharts/07-watchdog.mmd": "W2-a",
+    "src/statecharts/08-session-binding.mmd": "W2-b",
+    "src/statecharts/09-retention.mmd": "W1-d",
+    "src/statecharts/10-capture-generation.mmd": "W2-b",
+    "src/statecharts/11-ship-review-link.mmd": "W2-d",
+    "src/statecharts/12-ship-child-notices.mmd": "W2-d",
+    "src/statecharts/13-event-subscription.mmd": "W1-b",
+    "src/statecharts/14-ship-progress.mmd": "W2-d",
+    "src/statecharts/15-settings-write.mmd": "W1-g",
+    "src/statecharts/16-settings-wizard.mmd": "W1-g",
+    "src/statecharts/17-panel-seat.mmd": "W1-f",
+    "src/statecharts/18-ledger-adjudication.mmd": "W1-g",
+    "src/statecharts/19-region-coverage.mmd": "W1-e",
+    "src/statecharts/20-settings-prefix.mmd": "W2-a",
+    "src/statecharts/21-dispatch-wait.mmd": "W2-b",
+    "src/statecharts/22-host-activity.mmd": "W2-b",
+    "src/statecharts/23-handoff-obligations.mmd": "W1-g",
+    "src/statecharts/24-review-budget.mmd": "W2-a",
+    "src/statecharts/25-zip-export.mmd": "W1-d",
+    "src/statecharts/26-child-process.mmd": "W1-c",
+    "src/statecharts/27-keyed-permit.mmd": "W2-e",
+    "src/statecharts/28-plugin-activation.mmd": "W1-b",
+    "src/statecharts/29-patch-scanner.mmd": "W1-e",
+    "src/statecharts/30-review-actor.mmd": "W2-a",
+    "src/statecharts/31-ship-actor.mmd": "W2-d",
+    "src/statecharts/32-mailroom-ask.mmd": "W1-a",
+    "src/statecharts/33-pump.mmd": "W1-a",
+    "src/statecharts/34-activation.mmd": "W1-a",
+    "src/statecharts/35-lease-holding.mmd": "W1-d",
+    "src/statecharts/36-review-observer.mmd": "W2-b",
+    "src/statecharts/README.md": "orchestrator",
+    "src/statecharts/build.py": "orchestrator",
+    "src/statecharts/index.html": "orchestrator",
+    "src/statecharts/walkthrough.html.in": "orchestrator",
+    "src/tui.ts": "W1-g",
+    "src/workflow/review/actor.ts": "W2-a",
+    "src/workflow/review/binding.ts": "W2-c",
+    "src/workflow/review/bureau.ts": "W2-b",
+    "src/workflow/review/command.ts": "W2-b",
+    "src/workflow/review/custody.ts": "W2-a",
+    "src/workflow/review/interrupted.ts": "W2-c",
+    "src/workflow/review/lifecycle.ts": "W2-a",
+    "src/workflow/review/logic.ts": "W2-b",
+    "src/workflow/review/prefix.ts": "W2-b",
+    "src/workflow/review/request.ts": "W2-a",
+    "src/workflow/review/review.ts": "orchestrator",
+    "src/workflow/review/ship-link.ts": "W2-c",
+    "src/workflow/review/tools.ts": "W2-b",
+    "src/workflow/review/window.ts": "W2-a",
+    "src/workflow/ship/actor.ts": "W2-d",
+    "src/workflow/ship/command.ts": "W2-e",
+    "src/workflow/ship/evidence.ts": "W2-e",
+    "src/workflow/ship/handoff.ts": "W2-d",
+    "src/workflow/ship/logic.ts": "W2-e",
+    "src/workflow/ship/office.ts": "W2-e",
+    "src/workflow/ship/ship.ts": "orchestrator",
+    "src/workflow/ship/state.ts": "W2-d",
+    "src/workflow/ship/step.ts": "W2-d",
+    "src/workflow/ship/storage.ts": "W2-e",
+    "test/README.md": "orchestrator",
+    "test/actors.ts": "orchestrator",
+    "test/agents-access.test.ts": "W1-f",
+    "test/architecture-fixtures/noisy.mjs": "orchestrator",
+    "test/architecture-graph.ts": "orchestrator",
+    "test/architecture.test.ts": "orchestrator",
+    "test/binding-markers.test.ts": "W2-c",
+    "test/binding.test.ts": "W2-c",
+    "test/changed.ts": "orchestrator",
+    "test/chaos.test.ts": "orchestrator",
+    "test/ci/dispatch.ts": "orchestrator",
+    "test/ci/git-path.ts": "orchestrator",
+    "test/ci/node-diagnostic.ts": "orchestrator",
+    "test/ci/run.test.ts": "orchestrator",
+    "test/ci/run.ts": "orchestrator",
+    "test/claims.test.ts": "W1-b",
+    "test/contracts.test.ts": "orchestrator",
+    "test/controls/RESULTS.md": "orchestrator",
+    "test/controls/catalog.ts": "orchestrator",
+    "test/controls/control.ts": "orchestrator",
+    "test/controls/harness.test.ts": "orchestrator",
+    "test/controls/reporter.ts": "orchestrator",
+    "test/controls/run.ts": "orchestrator",
+    "test/dispatch-fixes.test.ts": "W1-f",
+    "test/dispatch-hook-deadline.test.ts": "W1-f",
+    "test/dispatch-origin.test.ts": "W1-f",
+    "test/dispatch-property-support.ts": "orchestrator",
+    "test/dispatch-settlement.property.test.ts": "W1-f",
+    "test/dispatch-stands.test.ts": "W1-f",
+    "test/dispatch-wait.test.ts": "W1-f",
+    "test/env.ts": "orchestrator",
+    "test/fixtures.ts": "orchestrator",
+    "test/gates-epilogue.test.ts": "W1-g",
+    "test/gates.test.ts": "W1-g",
+    "test/git-fixture.test.ts": "W3-b",
+    "test/git-fixture.ts": "orchestrator",
+    "test/git-listing.test.ts": "W1-c",
+    "test/globals.ts": "orchestrator",
+    "test/harness.test.ts": "W3-b",
+    "test/harness.ts": "orchestrator",
+    "test/home-adoption.test.ts": "W1-b",
+    "test/hook-bounds.test.ts": "W1-f",
+    "test/host-activity.test.ts": "W1-c",
+    "test/ids.test.ts": "orchestrator",
+    "test/keyed-lock.test.ts": "W1-a",
+    "test/ledger-decide.test.ts": "W1-g",
+    "test/ledger-show.test.ts": "W1-g",
+    "test/logs.ts": "orchestrator",
+    "test/machines-matrix.test.ts": "orchestrator",
+    "test/mailroom.test.ts": "W1-a",
+    "test/owed-events.test.ts": "W1-b",
+    "test/platform-git.test.ts": "W1-c",
+    "test/plugin-gap.test.ts": "orchestrator",
+    "test/plugin-review-children.test.ts": "orchestrator",
+    "test/plugin-review-recovery.test.ts": "orchestrator",
+    "test/plugin-review-session.test.ts": "orchestrator",
+    "test/plugin-review.test.ts": "orchestrator",
+    "test/plugin-settings.test.ts": "orchestrator",
+    "test/plugin-setup.test.ts": "orchestrator",
+    "test/plugin-ship-recovery.test.ts": "orchestrator",
+    "test/plugin-ship-reload.test.ts": "orchestrator",
+    "test/plugin-ship.test.ts": "orchestrator",
+    "test/plugin-support.ts": "orchestrator",
+    "test/property-dispatch-pair.ts": "orchestrator",
+    "test/property.ts": "orchestrator",
+    "test/records-export.test.ts": "W1-d",
+    "test/records-find.test.ts": "W1-d",
+    "test/records-fixes.test.ts": "W1-d",
+    "test/records-journal.test.ts": "W1-d",
+    "test/records-lease-holder.ts": "orchestrator",
+    "test/records-lease.test.ts": "W1-d",
+    "test/render-settings-fixes.test.ts": "W1-g",
+    "test/repo-path.test.ts": "W1-e",
+    "test/report-render.test.ts": "W1-g",
+    "test/review-actor-handover.test.ts": "W2-a",
+    "test/review-actor-port.test.ts": "W2-b",
+    "test/review-actor.test.ts": "W2-a",
+    "test/review-boot.test.ts": "W2-b",
+    "test/review-bulletin.test.ts": "W1-b",
+    "test/review-capture.test.ts": "W1-e",
+    "test/review-closing.test.ts": "W2-a",
+    "test/review-filing.test.ts": "W2-a",
+    "test/review-launches.test.ts": "W2-b",
+    "test/review-observe-handover.test.ts": "W2-b",
+    "test/review-reads.test.ts": "W2-b",
+    "test/review-recheck.test.ts": "W2-b",
+    "test/review-refresh.test.ts": "W2-a",
+    "test/review-rehydrate.test.ts": "W2-b",
+    "test/review-render.test.ts": "W1-e",
+    "test/review-request.test.ts": "W2-a",
+    "test/review-support.ts": "orchestrator",
+    "test/review-targets.test.ts": "W1-e",
+    "test/review-wake-bound.test.ts": "W2-a",
+    "test/seal-fixes.test.ts": "W1-e",
+    "test/seal-id.test.ts": "W1-e",
+    "test/seal-units.test.ts": "W1-e",
+    "test/sessions-port.ts": "orchestrator",
+    "test/settings-configure.test.ts": "W1-g",
+    "test/settings-file.test.ts": "W1-g",
+    "test/settings-prefix.test.ts": "W2-b",
+    "test/settings-standby.test.ts": "W1-g",
+    "test/settings-store.test.ts": "W1-g",
+    "test/ship-actor.test.ts": "W2-d",
+    "test/ship-bounds.test.ts": "W2-e",
+    "test/ship-command.test.ts": "W2-e",
+    "test/ship-evidence.test.ts": "W2-e",
+    "test/ship-handoff.property.test.ts": "W2-d",
+    "test/ship-handoff.test.ts": "W2-d",
+    "test/ship-handover.test.ts": "W2-d",
+    "test/ship-inbox.test.ts": "W2-d",
+    "test/ship-landed.test.ts": "W2-e",
+    "test/ship-property-support.ts": "orchestrator",
+    "test/ship-transitions.test.ts": "W2-d",
+    "test/ship-yield.test.ts": "W2-d",
+    "test/ship.test.ts": "W2-d",
+    "test/smoke-bun.test.ts": "orchestrator",
+    "test/smoke-bun.ts": "orchestrator",
+    "test/statecharts-citations.test.ts": "orchestrator",
+    "test/statecharts-conformance.test.ts": "orchestrator",
+    "test/station-tap.test.ts": "W1-b",
+    "test/station.test.ts": "W1-b",
+    "test/stored/binding-intent.json": "orchestrator",
+    "test/stored/binding-intent.legacy.json": "orchestrator",
+    "test/stored/directorate.empty-sections.expected.json": "orchestrator",
+    "test/stored/directorate.empty-sections.json": "orchestrator",
+    "test/stored/directorate.json": "orchestrator",
+    "test/stored/directorate.sparse.expected.json": "orchestrator",
+    "test/stored/directorate.sparse.json": "orchestrator",
+    "test/stored/epilogue.owed": "orchestrator",
+    "test/stored/ledger.json": "orchestrator",
+    "test/stored/seal.json": "orchestrator",
+    "test/stored/ship-attach.json": "orchestrator",
+    "test/stored/ship.complete.json": "orchestrator",
+    "test/stored/ship.json": "orchestrator",
+    "test/stored/ship.paused.json": "orchestrator",
+    "test/stored/ship.waiting.json": "orchestrator",
+    "test/stored/surface.json": "orchestrator",
+    "test/surface.test.ts": "orchestrator",
+    "test/surface.ts": "orchestrator",
+    "test/tap-shares.test.ts": "W1-b",
+    "test/tool-name.test.ts": "orchestrator",
+    "test/wall-sleep.ts": "orchestrator",
+    "test/xstate-effect-lifecycle.test.ts": "W1-a",
+    "test/xstate-effect-requirements.test.ts": "W1-a",
+    "test/xstate-effect-shutdown.test.ts": "W1-a",
+    "test/xstate-effect-stream.test.ts": "W1-a",
+    "test/xstate-effect-timers.test.ts": "W1-a",
+    "test/xstate-effect.test.ts": "W1-a"
+  }
+}

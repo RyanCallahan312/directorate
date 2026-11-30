@@ -291,6 +291,7 @@ const ci = all(
       "Oxlint rules and CI harness tests",
       nodeTests(2, root, [
         "tools/oxlint/directorate/**/*.test.ts",
+        "tools/refactor/*.test.ts",
         "tools/ci*.test.ts",
         "packages/opencode-directorate/test/ci/*.test.ts",
         "packages/opencode-directorate/test/controls/*.test.ts",

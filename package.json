@@ -12,7 +12,7 @@
     "format": "ultracite fix",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "check": "turbo run lint typecheck test --continue=dependencies-successful",
+    "check": "turbo run lint typecheck test --continue=dependencies-successful && node --test 'tools/refactor/*.test.ts'",
     "ci": "env -u NODE_OPTIONS node tools/ci.ts",
     "ci:stress": "env -u NODE_OPTIONS node tools/ci.ts --stress",
     "check:effect-skill": "node tools/ci-effect-skill.ts && node tools/ci-bun-test.ts ./.agents/skills/effect-ts/scripts/scripts.test.ts",
