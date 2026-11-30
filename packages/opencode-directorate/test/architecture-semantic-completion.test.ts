@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { isCallExpression, isYieldExpression } from "typescript/unstable/ast";
 
+import { capabilityAnchors } from "./architecture-semantic-capabilities.ts";
 import {
   importedFrom,
   source,
@@ -140,6 +141,40 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
       );
     }
   }
+});
+
+test("G5 follows afterHandled only when the caller runs the posted completion", () => {
+  const file = "workflow/review/observer/after-handled-probe.ts";
+
+  const probe = `import { Effect } from "effect";
+declare const queue: { readonly post: () => Effect.Effect<{ readonly afterHandled: Effect.Effect<void> }> };
+export const observe = Effect.gen(function* () {
+  const receipt = yield* queue.post(); // notify
+  const completion = receipt.afterHandled;
+  yield* Effect.void;
+  yield* completion.pipe(Effect.timeoutOption("2 seconds")); // wait
+});`;
+
+  const rows = withFixtures({ [file]: probe }, (project) =>
+    actorWaits(
+      project,
+      sourceRoot,
+      semanticFiles(project, sourceRoot),
+      new Set([file]),
+      [
+        ...capabilityAnchors,
+        { destination: "review", mode: "post", names: ["post"], paths: [file] },
+      ]
+    ).filter((row) => row.file === file && row.destination === "review")
+  );
+
+  assert.deepEqual(
+    rows.map(({ line, mode, allowed }) => [line, mode, allowed]),
+    [
+      [linesWith(probe, "// notify")[0], "notify", true],
+      [linesWith(probe, "// wait")[0], "wait", false],
+    ]
+  );
 });
 
 test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
