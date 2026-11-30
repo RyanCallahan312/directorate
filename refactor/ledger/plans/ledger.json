@@ -1,0 +1,332 @@
+[
+  {
+    "id": "A1-5656da8510f8ac6e",
+    "destination": "protocol",
+    "proposal": "Document ordered verdict adjudication separately from Entry generation changes and Ledger duplicate cascades."
+  },
+  {
+    "id": "A1-7a403910be7f1292",
+    "destination": "branch",
+    "proposal": "Name current-generation severity selection: latest confirmation severity, else original claim."
+  },
+  {
+    "id": "A1-5e312e1b8710d917",
+    "destination": "branch",
+    "proposal": "Make missing target and cycle explicit unresolved paths in duplicate-root resolution."
+  },
+  {
+    "id": "A1-47067d399ee3ba49",
+    "destination": "property",
+    "proposal": "Test that unresolved means open plus duplicates lacking a confirmed root, not all nonconfirmed entries."
+  },
+  {
+    "id": "A1-deb17db2ec701945",
+    "destination": "mode",
+    "proposal": "Keep caller claims as adjudication input, separate from recorded Verdict evidence and metadata."
+  },
+  {
+    "id": "A1-fee549686ad4fa7c",
+    "destination": "discard",
+    "proposal": "This heading labels the adjacent authority predicates without imposing an additional rule."
+  },
+  {
+    "id": "A1-e7e54b6c95bc3822",
+    "destination": "branch",
+    "proposal": "Name Liaison-or-Compliance verdict authority; spelling outside the registry is not authority."
+  },
+  {
+    "id": "A1-1e3c6c7a1df7e630",
+    "destination": "branch",
+    "proposal": "Group confirmation and resolution under an affirmation guard for independence checks."
+  },
+  {
+    "id": "A1-e672db6450490e27",
+    "destination": "branch",
+    "proposal": "Name refusal of resolution without a carry from an earlier review."
+  },
+  {
+    "id": "A1-0fce46acf5419280",
+    "destination": "branch",
+    "proposal": "Name Compliance-only re-adjudication of verified carries; do not assert which actor verified older data."
+  },
+  {
+    "id": "A1-64f481bc0faaa7d6",
+    "destination": "discard",
+    "proposal": "The author check already compares session IDs, not agent labels."
+  },
+  {
+    "id": "A1-6dbc1213d6958484",
+    "destination": "branch",
+    "proposal": "Name a target-in-play guard permitting open or confirmed only."
+  },
+  {
+    "id": "A1-fb91f75b8e8cc419",
+    "destination": "branch",
+    "proposal": "Name the higher-claim-behind-lower-target test for Liaison duplicate refusal."
+  },
+  {
+    "id": "A1-d828c19e31ecb071",
+    "destination": "branch",
+    "proposal": "Name Liaison authority over another session as open and minor, with separate refusal for Liaison-raised affirmations or increased confirmation severity."
+  },
+  {
+    "id": "A1-acd267ba5b865b45",
+    "destination": "mode",
+    "proposal": "Keep the typed invalid-verdict refusal at the authority or sealed-evidence boundary."
+  },
+  {
+    "id": "A1-cfcce9d34a514eb8",
+    "destination": "property",
+    "proposal": "Pin first applicable verdict refusal when multiple authority rules fail."
+  },
+  {
+    "id": "A1-f58f9080d67cbf40",
+    "destination": "branch",
+    "proposal": "Name the self-verdict branch: no affirmations and withdrawal only while open, subject to prior authority checks."
+  },
+  {
+    "id": "A1-708d04e4c61e48e1",
+    "destination": "discard",
+    "proposal": "Section label only; the transitions return Entry or Ledger values and perform no I/O."
+  },
+  {
+    "id": "A1-4b40a2e600072c2b",
+    "destination": "mode",
+    "proposal": "Name reopening a verification generation: status open, archive active verdicts, carry effective severity forward."
+  },
+  {
+    "id": "A1-bce79e24ffdb375b",
+    "destination": "branch",
+    "proposal": "Name the refuted-or-resolved-root outcome that triggers duplicate reopening."
+  },
+  {
+    "id": "A1-2ee659b1d4ba3f95",
+    "destination": "mode",
+    "proposal": "Express root decision plus duplicate reopening as the Ledger revision operation."
+  },
+  {
+    "id": "A1-ce7b03b46967efc4",
+    "destination": "regression",
+    "proposal": "Pin transitive duplicate reopening against one unchanged graph so reopening an intermediate entry cannot strand a descendant."
+  },
+  {
+    "id": "A1-73947e6c557a9e17",
+    "destination": "protocol",
+    "proposal": "Document immutable Ledger revisions and the ledger.json wire boundary without attributing all notes to Liaison."
+  },
+  {
+    "id": "A1-0819f54e81da4f1f",
+    "destination": "value",
+    "proposal": "Keep one positive 1-based F-number grammar, anchored for decode and word-bounded for extraction."
+  },
+  {
+    "id": "A1-41ab68c23ff75ce2",
+    "destination": "discard",
+    "proposal": "asEntryId is already an optional schema decode."
+  },
+  {
+    "id": "A1-e34ec0eb62ec3a62",
+    "destination": "discard",
+    "proposal": "nthEntryId constructs F plus the given validated number; nextEntryId supplies length plus one."
+  },
+  {
+    "id": "A1-c9b320fbcaa1497a",
+    "destination": "property",
+    "proposal": "Pin text extraction ordering and exclude embedded malformed IDs."
+  },
+  {
+    "id": "A1-dd396752fdf6c578",
+    "destination": "protocol",
+    "proposal": "Document the settings/ledger Lens identifiers alongside their matching skill playbooks."
+  },
+  {
+    "id": "A1-cec07d8a3211ce94",
+    "destination": "mode",
+    "proposal": "Give resolved its carried-finding outcome name, enforced by verdict adjudication."
+  },
+  {
+    "id": "A1-212c7b3f820a0258",
+    "destination": "mode",
+    "proposal": "Express answered-note data as the matching failed Auditor question, with authority enforced by the tool."
+  },
+  {
+    "id": "A1-1b3898527b731d1e",
+    "destination": "discard",
+    "proposal": "isAnswered merely tests the stored note kind; tool-side authority is the evidence for who may record it."
+  },
+  {
+    "id": "A1-7155a7b78264aaf8",
+    "destination": "property",
+    "proposal": "Pin that Outside Containment uses limit and unanswered notes, not answered notes or assumptions."
+  },
+  {
+    "id": "A1-5806f0ee1daa8760",
+    "destination": "value",
+    "proposal": "Keep prior-review carry classification separate from the current entry status."
+  },
+  {
+    "id": "A1-0b897e9a22dfa9b7",
+    "destination": "discard",
+    "proposal": "isUnverifiedCarry already singles out the stored unverified tag."
+  },
+  {
+    "id": "A1-679865f374053253",
+    "destination": "mode",
+    "proposal": "Name the stored Verdict shape, keeping confirmation severity and duplicate target optional on the wire."
+  },
+  {
+    "id": "A1-a1e8b9168a2a192d",
+    "destination": "value",
+    "proposal": "Keep prior entry ID and prior status together as carry provenance."
+  },
+  {
+    "id": "A1-1e566c6df39dbc91",
+    "destination": "discard",
+    "proposal": "wasVerified already selects the confirmed prior-status tag."
+  },
+  {
+    "id": "A1-a74af9782b9cb6e7",
+    "destination": "mode",
+    "proposal": "Name the candidate verification generation and its active versus archived verdicts without narrowing the codec."
+  },
+  {
+    "id": "A1-0370393df8db771e",
+    "destination": "property",
+    "proposal": "Pin that deciding clears staleness, appends the verdict, and replaces anchor/quote only when confirmation supplies a verified pair."
+  },
+  {
+    "id": "A1-22c5d9c62087c79c",
+    "destination": "property",
+    "proposal": "Pin carry remapping to a new ID while retaining the old ID and supplied prior status."
+  },
+  {
+    "id": "A1-2d44da69e20f2e9e",
+    "destination": "value",
+    "proposal": "Preserve the four named note kinds in the stored Note value."
+  },
+  {
+    "id": "A1-97ad23688e8528fc",
+    "destination": "discard",
+    "proposal": "isNotReviewed delegates to the two-kind schema; the report placement is covered by the selector's property."
+  },
+  {
+    "id": "A1-f34986a6140ccbfe",
+    "destination": "protocol",
+    "proposal": "Document LedgerJson as the persisted Dossier contract, distinct from tool rendering."
+  },
+  {
+    "id": "A1-e9129995b0a45fb8",
+    "destination": "discard",
+    "proposal": "nextEntryId already uses the number of entries plus one."
+  },
+  {
+    "id": "A1-7166409f0a9bd073",
+    "destination": "discard",
+    "proposal": "entryById plainly returns the matching entry or undefined."
+  },
+  {
+    "id": "A1-dbad9e4ed8910e03",
+    "destination": "property",
+    "proposal": "Pin appending a filed entry without disturbing existing order or notes."
+  },
+  {
+    "id": "A1-9e8276e5ed00ef6a",
+    "destination": "property",
+    "proposal": "Pin appending a note without disturbing existing order or entries."
+  },
+  {
+    "id": "A1-f1f31af2f245d326",
+    "destination": "discard",
+    "proposal": "withEntries already rebuilds only the entries field; its caller inventory belongs in code."
+  },
+  {
+    "id": "A1-949154a360f09eb1",
+    "destination": "protocol",
+    "proposal": "Document the Ledger command surface and verification ownership."
+  },
+  {
+    "id": "A1-ca20b9491005aea6",
+    "destination": "mode",
+    "proposal": "Give dossier view and repository index distinct named list outcomes."
+  },
+  {
+    "id": "A1-031f16f5aa3b8830",
+    "destination": "value",
+    "proposal": "Keep the recent-index cap as the named count of ten."
+  },
+  {
+    "id": "A1-3c79410367827052",
+    "destination": "branch",
+    "proposal": "Distinguish latest-reported selection by report time from taking the first ten input records; sealIndex does not sort the recent list."
+  },
+  {
+    "id": "A1-e4562f3633fa453c",
+    "destination": "regression",
+    "proposal": "Pin a latest reported seal outside the ten recent (unreported) seals."
+  },
+  {
+    "id": "A1-6d636ce8ddc4f21a",
+    "destination": "discard",
+    "proposal": "The carry label directly renders previous status, ID and re-check seal from supplied values."
+  },
+  {
+    "id": "A1-f1d58cc2a25be5d3",
+    "destination": "mode",
+    "proposal": "Use separate brief and detailed entry projections; detailed includes active and earlier verdicts."
+  },
+  {
+    "id": "A1-906262104f0f2afd",
+    "destination": "discard",
+    "proposal": "sealHeader already assembles the SHA, coverage, notes, and reported fields."
+  },
+  {
+    "id": "A1-9acf83eaebc20c8a",
+    "destination": "property",
+    "proposal": "Pin the header plus empty-list copy even when a filter matches nothing."
+  },
+  {
+    "id": "A1-a603d61ee44a20f0",
+    "destination": "protocol",
+    "proposal": "Document add/verdict/note writes and their caller rules; verdict authority is not an unconditional different-session requirement."
+  },
+  {
+    "id": "A1-1a5bb1f0809d203d",
+    "destination": "mode",
+    "proposal": "Keep candidate refusal distinct from lookup/verdict refusal: disabled lens or failed sealed anchor/quote."
+  },
+  {
+    "id": "A1-9126ace33e355008",
+    "destination": "discard",
+    "proposal": "The tagged missing-entry failure and lookup path already state absence by ID."
+  },
+  {
+    "id": "A1-b7d23873a9e169fe",
+    "destination": "branch",
+    "proposal": "Name malformed entry reference as not found before adjudicating a verdict or duplicate target."
+  },
+  {
+    "id": "A1-61717fcecc077612",
+    "destination": "branch",
+    "proposal": "Name the two answered-note refusals: non-Liaison or no matching failed Auditor question."
+  },
+  {
+    "id": "A1-2cf6fa4ad4ef0aef",
+    "destination": "property",
+    "proposal": "Pin omission of nearby entry IDs/titles from Seat add replies; don't claim list implements global isolation."
+  },
+  {
+    "id": "A1-636d025213fb0909",
+    "destination": "regression",
+    "proposal": "Pin malformed duplicate target input reaching missing-target refusal rather than a decoder defect."
+  },
+  {
+    "id": "A1-40f4ebc8404559e2",
+    "destination": "branch",
+    "proposal": "Isolate confirmation-only sealed anchor/quote validation and allow it to pick a new location."
+  },
+  {
+    "id": "A1-7011100374adee63",
+    "destination": "branch",
+    "proposal": "Distinguish NotRepository (empty result) from other Git failures (propagated)."
+  }
+]

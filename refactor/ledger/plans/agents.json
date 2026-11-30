@@ -1,0 +1,172 @@
+[
+  {
+    "id": "A1-a40556fad217ac79",
+    "destination": "protocol",
+    "proposal": "Document Agents authority: harness-role check, dispatch-role and phase admission, and separate prefix shaping; do not extend named-child restrictions to unrelated launches without a seal."
+  },
+  {
+    "id": "A1-31fa4e094999c199",
+    "destination": "value",
+    "proposal": "Retain the Liaison handoff and re-check directions as the named harness-refusal message."
+  },
+  {
+    "id": "A1-c188dd60233b3e55",
+    "destination": "discard",
+    "proposal": "dropTools already iterates keys and removes exactly those its predicate selects."
+  },
+  {
+    "id": "A1-af6e507cf534a791",
+    "destination": "branch",
+    "proposal": "Name the outside-role prefix decision; drop only catalog harness tools, not every tool except configure/export."
+  },
+  {
+    "id": "A1-81432f92ffbd5a0b",
+    "destination": "property",
+    "proposal": "Pin that configure/export and ordinary host tools survive outside-role harness stripping."
+  },
+  {
+    "id": "A1-cce35fba8e1cc328",
+    "destination": "discard",
+    "proposal": "keepAtLockdown already expresses the catalog decision; do not claim the helper grants tools."
+  },
+  {
+    "id": "A1-589ef8d5472aeb67",
+    "destination": "branch",
+    "proposal": "Give confirmed lock its own prefix decision: add the phase notice and prune by the catalog."
+  },
+  {
+    "id": "A1-7e406583e9267399",
+    "destination": "property",
+    "proposal": "Pin fallback to the Liaison notice for an unknown role when the lockdown helper is called."
+  },
+  {
+    "id": "A1-4d72011b55f2355b",
+    "destination": "mode",
+    "proposal": "Represent unconfirmed budget as its own request-local mode, with conservative tools and distinct notice; don't infer cache invalidation or confirmed no-review behavior from this helper."
+  },
+  {
+    "id": "A1-c0b3a4f311adcb47",
+    "destination": "branch",
+    "proposal": "Separate covered named-child and harness role refusals; unrelated tools and Liaison target are outside that role check."
+  },
+  {
+    "id": "A1-a92d29c9576cb0d6",
+    "destination": "branch",
+    "proposal": "Name unresolved session caller at the hook deadline; deny covered requests, not unrelated dispatches on that evidence alone."
+  },
+  {
+    "id": "A1-4d6a7259efe54eb8",
+    "destination": "value",
+    "proposal": "Keep the named Agent launch policy: Liaison dispatches the three child roles; only Compliance may launch in drain and none in lock."
+  },
+  {
+    "id": "A1-99260779fcd0b7a5",
+    "destination": "property",
+    "proposal": "Test explicit agent precedence, bounded fallback only when needed, and covered refusal for missing identity."
+  },
+  {
+    "id": "A1-be2576cfffc86262",
+    "destination": "branch",
+    "proposal": "Name the unconfirmed-review dispatch refusal, scoped to a known Directorate caller or named Directorate child."
+  },
+  {
+    "id": "A1-946bb30cc52c9827",
+    "destination": "branch",
+    "proposal": "Represent confirmed no seal as no denial, separately from a timed-out peek."
+  },
+  {
+    "id": "A1-9bee7b9de4f0295b",
+    "destination": "branch",
+    "proposal": "Name normal-only admission for generic subagents when a seal is found."
+  },
+  {
+    "id": "A1-76f3bb13ca3f0f99",
+    "destination": "protocol",
+    "proposal": "Document Agents as the owner of role values and budget-phase directions, not a Review writer."
+  },
+  {
+    "id": "A1-6cfbad665d967729",
+    "destination": "value",
+    "proposal": "Keep one ordered role registry: Liaison, Auditor, Seat, Compliance; registration consumes that order."
+  },
+  {
+    "id": "A1-c8f885aea59821e1",
+    "destination": "value",
+    "proposal": "Keep one typed named-child set, excluding Liaison."
+  },
+  {
+    "id": "A1-e132e6f97279075d",
+    "destination": "value",
+    "proposal": "Keep dispatch targets, launch phases, and phase-specific orders on the Agent value."
+  },
+  {
+    "id": "A1-9eec9f3c8f82420a",
+    "destination": "discard",
+    "proposal": "Agent.mayLaunch already checks both membership and the target's phase."
+  },
+  {
+    "id": "A1-e2d10e307923339b",
+    "destination": "discard",
+    "proposal": "Agent.order already selects the role's instructions by phase."
+  },
+  {
+    "id": "A1-8265b5cd5e8e9dff",
+    "destination": "property",
+    "proposal": "Pin exact ID matching and agreement with registry lookup, including unknown and absent names."
+  },
+  {
+    "id": "A1-3ba0d1b85a560cc9",
+    "destination": "discard",
+    "proposal": "agentNamed is already an optional exact registry lookup."
+  },
+  {
+    "id": "A1-a10c148f3e411161",
+    "destination": "branch",
+    "proposal": "Name resolution to a dispatchable child separately from resolving a known role."
+  },
+  {
+    "id": "A1-10f727bff228a815",
+    "destination": "protocol",
+    "proposal": "Document Actor's stored compatibility boundary: session plus arbitrary agent string, independent of known-role lookup."
+  },
+  {
+    "id": "A1-6c76e1ccc94253ec",
+    "destination": "discard",
+    "proposal": "Actor.role already delegates to the exact registry lookup."
+  },
+  {
+    "id": "A1-38605159d245ed04",
+    "destination": "discard",
+    "proposal": "The line formatter already spells out the header, middle, separator, and order."
+  },
+  {
+    "id": "A1-717d86d46a744f6e",
+    "destination": "mode",
+    "proposal": "Keep ticking budget feedback on the tool-output path."
+  },
+  {
+    "id": "A1-9fb75e7802ad47c0",
+    "destination": "property",
+    "proposal": "Compare same-phase budget notices at different clock readings: no ticking time in the system prefix."
+  },
+  {
+    "id": "A1-f0cb0afc2dc27288",
+    "destination": "protocol",
+    "proposal": "Document Agents' exported registration, permission, and request-shaping surface."
+  },
+  {
+    "id": "A1-a0b25ad84b7484ed",
+    "destination": "mode",
+    "proposal": "Keep an asset-specific failure carrying source file identity through read, parse, and decode."
+  },
+  {
+    "id": "A1-81bd10ecf2710e79",
+    "destination": "value",
+    "proposal": "Model loaded Markdown as parsed frontmatter and trimmed body, before schema decoding."
+  },
+  {
+    "id": "A1-8ccb1681be0aec01",
+    "destination": "regression",
+    "proposal": "Pin install-if-missing through the actual host editor, preserving overrides instead of assuming update only edits existing IDs."
+  }
+]
