@@ -5,7 +5,8 @@ import { Effect, Schema } from "effect";
 
 import { optional, str } from "../platform/platform.ts";
 import type { DefineTool } from "../platform/platform.ts";
-import { exportReview, listExportReviews } from "./export.ts";
+import { listExportReviews } from "./export-list.ts";
+import { exportReview } from "./export.ts";
 
 type ExportServices =
   | Effect.Services<ReturnType<typeof exportReview>>

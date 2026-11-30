@@ -3,12 +3,15 @@
   "description": "review records: where they live, how long they stay, how they leave",
   "files": {
     "records.ts": "entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command",
-    "repository.ts": "atomic replace, the commit.json pair journal, open · commit · version · settle; it takes no lock",
+    "repository.ts": "the commit.json pair journal and record access; it takes no lock",
+    "record-files.ts": "scoped same-filesystem replacements",
+    "version.ts": "equality over the seal, ledger, and journal stat observations",
     "retention.ts": "",
     "state-root.ts": "",
     "lease.ts": "single-server lease (default root + StateRoot) and its holding machine",
     "active-seal.ts": "the ActiveSeal port (the Review bureau provides it)",
     "export.ts": "",
+    "export-list.ts": "project and worktree selection with cursor pagination",
     "export-tools.ts": "",
     "archive.ts": ""
   }
