@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -12,14 +12,12 @@ import { recording } from "./recording.ts";
 import { field } from "./world.ts";
 
 const capture = async (order: readonly [string, string]) => {
-  const { world } = rootsOf();
+  const { state, world } = rootsOf();
   const trace = recording();
-
-  const snapshot = path.join(
-    world,
-    "directorate-20260101000000-abcdef",
-    "snapshot"
-  );
+  const review = "directorate-20260101000000-abcdef";
+  const otherReview = "directorate-20260101000000-012345";
+  const snapshot = path.join(state, review, "snapshot");
+  const other = path.join(state, otherReview, "snapshot", "b.ts");
 
   const files = order.map((name) => path.join(snapshot, name));
 
@@ -53,6 +51,7 @@ const capture = async (order: readonly [string, string]) => {
         );
 
         yield* fs.makeDirectory(snapshot, { recursive: true });
+        yield* fs.makeDirectory(path.dirname(other), { recursive: true });
 
         const writes = yield* Effect.forEach(
           order,
@@ -71,6 +70,11 @@ const capture = async (order: readonly [string, string]) => {
         yield* requested.await;
         yield* Effect.yieldNow;
         assert.deepEqual(started, files.slice(0, 1));
+        yield* fs
+          .writeFile(other, Buffer.from("independent"))
+          .pipe(Effect.timeout("2 seconds"));
+        assert.equal(readFileSync(other, "utf-8"), "independent");
+        assert.ok(files.every((file) => !existsSync(file)));
         yield* release.open;
         yield* Fiber.join(writes);
 
@@ -80,10 +84,13 @@ const capture = async (order: readonly [string, string]) => {
       }).pipe(Effect.provide(NodeFileSystem.layer))
     );
 
-    return trace.events.map(({ data, subject }) => {
+    const [independent, ...ordered] = trace.events;
+    assert.equal(independent?.subject, `review:${otherReview}`);
+
+    return ordered.map(({ data, subject }) => {
       const file = field(data, "file");
       assert.ok(Predicate.isString(file));
-      assert.equal(subject, "review:directorate-20260101000000-abcdef");
+      assert.equal(subject, `review:${review}`);
 
       return [path.basename(file), field(field(data, "value"), "text")];
     });
@@ -92,7 +99,7 @@ const capture = async (order: readonly [string, string]) => {
   }
 };
 
-test("native review writes settle in request order, including a reversed schedule", async () => {
+test("snapshot order is preserved without holding up another review", async () => {
   const forward = await capture(["a.ts", "b.ts"]);
 
   assert.deepEqual(forward, [
