@@ -17,7 +17,6 @@ import type {
 } from "@opencode/plugin/effect/session";
 import { createEffectActor, waitFor } from "@xstate/effect";
 import {
-  Clock,
   Deferred,
   Duration,
   Effect,
@@ -52,6 +51,7 @@ import {
   RequestIdSchema,
   shipClaim,
 } from "../../platform/platform.ts";
+import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
@@ -410,7 +410,7 @@ export const registerShip = Effect.fn("Ship.register")(
     // Only idle observes background work. Ordered parent inbox deliveries consume its completion notices.
     const idle = ({ sessionID, background }: SessionIdle) =>
       Effect.gen(function* observeBackground() {
-        const at = yield* Clock.currentTimeMillis;
+        const at = yield* currentEpochMillis;
 
         const seen = Object.fromEntries(
           background.flatMap((work) =>
@@ -569,7 +569,7 @@ export const registerShip = Effect.fn("Ship.register")(
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
       tell(sessionID, (requestId) => ({
-        at,
+        at: EpochMillis.make(at),
         reason,
         requestId,
         type: "TERMINAL" as const,
@@ -582,7 +582,7 @@ export const registerShip = Effect.fn("Ship.register")(
       at: number
     ) =>
       tell(sessionID, (requestId) => ({
-        at,
+        at: EpochMillis.make(at),
         delivered,
         id,
         requestId,

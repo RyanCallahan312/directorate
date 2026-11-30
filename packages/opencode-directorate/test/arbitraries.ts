@@ -11,9 +11,10 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { RequestIdSchema } from "../src/platform/mailroom.ts";
 import type { pumpMachine } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { stationMachine } from "../src/platform/station.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { StoreVersion } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
@@ -184,9 +185,9 @@ export const shipHandover = Arbitrary.all({
   Arbitrary.map(({ at, child, delivered, id, kind, tail }) =>
     HandoverSchema.make({
       inbox: [
-        IdleTrigger.make({ seen: { [child]: at } }),
+        IdleTrigger.make({ seen: { [child]: EpochMillis.make(at) } }),
         EnqueuedTrigger.make({ id, kind }),
-        SettledTrigger.make({ at: at + 1, delivered, id }),
+        SettledTrigger.make({ at: EpochMillis.make(at + 1), delivered, id }),
         ...tail,
       ].map((trigger) =>
         JobSchema.make({

@@ -62,6 +62,7 @@ import {
 } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
+import { ActivationIdSchema } from "./activation-id.ts";
 import {
   Claims,
   ClaimFamilySchema,
@@ -71,11 +72,8 @@ import {
 } from "./claims.ts";
 import type { ClaimKey } from "./claims.ts";
 import { keyedLock } from "./keyed-lock.ts";
-
-/** One command's id, unique in the process: the epoch of the activation that asked, and a count. */
-export const RequestIdSchema = Schema.String.pipe(Schema.brand("RequestId"));
-
-export type RequestId = typeof RequestIdSchema.Type;
+import { channelOf, RequestIdSchema } from "./reply-channel.ts";
+import type { Channel, RequestId } from "./reply-channel.ts";
 
 /** How long a tool's command may take, queueing included. */
 export const TOOL_DEADLINE = Duration.seconds(120);
@@ -289,41 +287,6 @@ export const inspection = () => {
 
   return made;
 };
-
-/** A typed reply table: who waits for which command's answer, and how long a command may take. */
-const channelOf = <A, E>(deadline: Duration.Input) => {
-  /** Each answer is held as an Exit, so the Mailroom's own failures never mix with the command's. */
-  const waiting = new Map<RequestId, Deferred.Deferred<Exit.Exit<A, E>>>();
-
-  return {
-    deadline,
-    /** Stops waiting for `requestId`'s answer. */
-    forget: (requestId: RequestId) =>
-      Effect.sync(() => {
-        waiting.delete(requestId);
-      }),
-    /** Waits for `requestId`'s answer from now on. */
-    open: (requestId: RequestId) =>
-      Effect.tap(Deferred.make<Exit.Exit<A, E>>(), (reply) =>
-        Effect.sync(() => {
-          waiting.set(requestId, reply);
-        })
-      ),
-    /**
-     * Answers `requestId`: true if its caller still waits. Called once by the effect doing the command's work, in the
-     * same uninterruptible region as the write it adopts; an answer after a timeout or cancel is dropped.
-     */
-    reply: (requestId: RequestId, exit: Exit.Exit<A, E>) =>
-      Effect.suspend(() => {
-        const reply = waiting.get(requestId);
-
-        return reply ? Deferred.succeed(reply, exit) : Effect.succeed(false);
-      }),
-  };
-};
-
-/** A reply channel: the answers of one kind of command, typed `A` on success and `E` on failure. */
-export type Channel<A, E> = ReturnType<typeof channelOf<A, E>>;
 
 // ---------- the Pump machine ----------
 
@@ -1232,7 +1195,7 @@ const make = Effect.gen(function* make() {
   const context = yield* Effect.context<never>();
   const run = Effect.runPromiseWith(context);
   /** This activation's fencing token: claims it holds name it, and closing fences it. */
-  const epoch = crypto.randomUUID();
+  const epoch = ActivationIdSchema.make(crypto.randomUUID());
   /** Every Pump's scope forks from here, outside the Layer's scope, so closing drains before anything stops. */
   const root = yield* Scope.make();
   /** Closed only once every writer of this activation has stopped: what must outlive them (the server lease) forks here. */

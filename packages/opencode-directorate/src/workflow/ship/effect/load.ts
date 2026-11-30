@@ -1,6 +1,7 @@
 import { createEffectLogic } from "@xstate/effect";
-import { Clock, Effect, Option, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 
+import { currentEpochMillis } from "../../../platform/stored.ts";
 import { assertAgent, isStatus } from "../command.ts";
 import { isCommandTrigger, ShipDesk, TriggerSchema } from "../logic.ts";
 import { JobInputSchema, LoadOutputSchema } from "../protocol.ts";
@@ -16,7 +17,7 @@ export const load = createEffectLogic({
         input.job,
         Effect.gen(function* loading() {
           const loaded = yield* desk.load(input.sessionID);
-          const now = yield* Clock.currentTimeMillis;
+          const now = yield* currentEpochMillis;
           const { trigger } = input.job;
 
           const command = isCommandTrigger(trigger)

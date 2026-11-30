@@ -9,7 +9,7 @@ import type { AnyActorRef } from "xstate";
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/host.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
-import type { Channel, RequestId } from "../src/platform/mailroom.ts";
+import type { Channel, RequestId } from "../src/platform/reply-channel.ts";
 import { Records } from "../src/records/records.ts";
 import { stateConfig } from "./harness.ts";
 import { runPromise } from "./logs.ts";

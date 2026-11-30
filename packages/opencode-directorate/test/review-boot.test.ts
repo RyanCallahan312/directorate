@@ -20,6 +20,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   Claims,
@@ -150,7 +151,7 @@ test("the gap marks every home review without waiting for one another activation
       yield* claims.claim(
         reviewClaim(wedged),
         "wedged-holder",
-        "wedged-epoch",
+        ActivationIdSchema.make("wedged-epoch"),
         () => Promise.withResolvers<undefined>().promise
       );
 

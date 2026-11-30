@@ -7,10 +7,12 @@ import { TestClock } from "effect/testing";
 import { getInitialMicrosteps, getMicrosteps } from "xstate";
 import type { AnyMachineSnapshot, AnyStateMachine, EventObject } from "xstate";
 
-import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { EpochMillis } from "../../src/platform/stored.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
-import { WATCH_MS } from "../../src/workflow/ship/protocol.ts";
+import { WATCH_INTERVAL } from "../../src/workflow/ship/protocol.ts";
+import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   admitting,
   awaited,
@@ -44,7 +46,7 @@ const command = (raw: string, name: string) => ({
 });
 
 const settles = (id: typeof marker, name: string) => ({
-  at: 2000,
+  at: EpochMillis.make(2000),
   delivered: true,
   id,
   requestId: request(name),
@@ -103,11 +105,11 @@ test("routing: Ship follows host, command, render and recovery producers through
         [completed(freshShip, "Done."), "complete"],
         [active, "driving.active.executing"],
         [
-          awaited(freshShip, { [shipChild]: 1000 }),
+          awaited(freshShip, { [shipChild]: EpochMillis.make(1000) }),
           "driving.active.parkedForChildren",
         ],
         [
-          ShipState.make({ ...freshShip, wokeAt: 1000 }),
+          ShipState.make({ ...freshShip, wokeAt: EpochMillis.make(1000) }),
           "driving.active.wokenByNotice",
         ],
         [waiting, "driving.waiting"],
@@ -315,7 +317,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       const attribution = yield* begin({ ship: active });
 
       const terminal = {
-        at: 2000,
+        at: EpochMillis.make(2000),
         reason: undefined,
         requestId: request("settled-turn"),
         type: "TERMINAL" as const,
@@ -328,7 +330,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       yield* attribution.stop;
 
       const prior = admitting(
-        ShipState.make({ ...withPlan, boot: "prior-writer" })
+        ShipState.make({ ...withPlan, boot: BootIdSchema.make("prior-writer") })
       );
 
       const recovery = yield* begin({ ship: prior });
@@ -407,7 +409,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       assert.equal(busy.context.inbox.length, 1);
       yield* writing.trace.send({
         requestId: idle,
-        seen: { [shipChild]: 1000 },
+        seen: { [shipChild]: EpochMillis.make(1000) },
         type: "IDLE",
       });
       assert.equal(writing.writes.length, 0);
@@ -422,7 +424,7 @@ test("routing: Ship follows host, command, render and recovery producers through
         ]
       );
       assert.equal(writing.writes[0]?.status, "paused");
-      yield* TestClock.adjust(WATCH_MS);
+      yield* TestClock.adjust(WATCH_INTERVAL);
       assert.ok(writing.actor.getSnapshot().matches("live.watch.armed"));
       yield* writing.stop;
 

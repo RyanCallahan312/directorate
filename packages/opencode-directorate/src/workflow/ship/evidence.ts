@@ -1,7 +1,7 @@
 // What the host's records prove to Ship: which inputs are its own, the user's, or a subagent's notice, and what a session's history says about the ship's last input.
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import type { SessionMessage } from "@opencode/schema/session-message";
-import { Option, Predicate, Result, Schema, Struct } from "effect";
+import { Duration, Option, Predicate, Result, Schema, Struct } from "effect";
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
@@ -16,13 +16,14 @@ import {
   turns,
 } from "../../platform/platform.ts";
 import type { Activity } from "../../platform/platform.ts";
+import type { EpochMillis } from "../../platform/stored.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
 import type { ShipId } from "../review/ship-link.ts";
 import { isUserKind } from "./handoff.ts";
 import type { Plan, ShipState } from "./state.ts";
 
 /** How long a finished subagent's completion notice may stay undelivered before recovery stops waiting for it. */
-const NOTICE_GRACE_MS = 30_000;
+const NOTICE_GRACE = Duration.seconds(30);
 
 /** The mark on every input Ship sends: its source, and the ship that sent it. */
 const ShipMarkSchema = Schema.Struct({
@@ -227,7 +228,11 @@ export const proven = (
 };
 
 /** Why a subagent holds the next step back, if it does. An orphaned one neither runs nor sends a notice. */
-export const held = (act: Activity, now: number, unnoticed: boolean) => {
+export const held = (
+  act: Activity,
+  now: typeof EpochMillis.Type,
+  unnoticed: boolean
+) => {
   if (isExecuting(act.state)) {
     return HoldSchema.make("busy");
   }
@@ -239,7 +244,7 @@ export const held = (act: Activity, now: number, unnoticed: boolean) => {
   }
 
   // The notice follows the subagent's settling; give the host a moment to deliver it.
-  return now - idle.value <= NOTICE_GRACE_MS
+  return now - idle.value <= Duration.toMillis(NOTICE_GRACE)
     ? HoldSchema.make("busy")
     : HoldSchema.make("unnoticed");
 };
@@ -256,7 +261,7 @@ export const gone = (owner: boolean, unnoticed: boolean) => {
 /** The awaited subagent whose completion notice this message is, if it arrived after the subagent was seen running. */
 export const noticed = (
   message: SessionMessage.Info,
-  awaiting: Readonly<Record<SessionId, number>>
+  awaiting: Readonly<Record<SessionId, typeof EpochMillis.Type>>
 ) => {
   const kind = messageKind(message);
 

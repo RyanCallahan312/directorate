@@ -3,6 +3,8 @@
   "files": {
     "ship.ts": "",
     "state.ts*": "",
+    "run.ts*": "BootIdSchema and the identity of a Ship run",
+    "write-number.ts*": "WriteNumberSchema: successful writes ordered by the Desk",
     "step.ts*": "",
     "handoff.ts*": "",
     "protocol.ts": "",

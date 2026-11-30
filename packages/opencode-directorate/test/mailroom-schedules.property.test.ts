@@ -24,8 +24,9 @@ import {
 import { TestClock } from "effect/testing";
 
 import { Claims, claimKey } from "../src/platform/claims.ts";
-import { Mailroom, RequestIdSchema } from "../src/platform/mailroom.ts";
-import type { Channel } from "../src/platform/mailroom.ts";
+import { Mailroom } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
+import type { Channel } from "../src/platform/reply-channel.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 import { check } from "./property.ts";
 

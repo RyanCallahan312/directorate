@@ -11,6 +11,7 @@ import { Arbitrary, Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
+import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import {
   Leased,
   Refused,
@@ -236,7 +237,11 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       });
 
       // Shutdown is produced by routing the host item, not an externally injected internal event.
-      const input = { activation: "routing", location: "/routing" };
+      const input = {
+        activation: ActivationIdSchema.make("routing"),
+        location: "/routing",
+      };
+
       checkInput(stationMachine, input);
       const actor = yield* createEffectActor(machine, { input });
       const trace = observe(actor, witness);

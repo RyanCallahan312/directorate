@@ -24,7 +24,8 @@ import { TestClock } from "effect/testing";
 
 import { Claims, claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Mailroom, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { Mailroom } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
   Leased,
   SHARE_DEADLINE,

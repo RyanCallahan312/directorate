@@ -81,7 +81,7 @@ const settledInbox = (context: Context, event: Settled) => {
 /** The session's execution ended at `at`, failing for `reason` if it did not succeed. */
 export const terminal = (
   context: Context,
-  at: number,
+  at: typeof TriggerFields.terminal.at.Type,
   reason: string | undefined
 ) => {
   const ship = context.owned ? context.ship : undefined;

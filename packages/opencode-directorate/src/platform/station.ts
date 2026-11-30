@@ -45,6 +45,8 @@ import {
   Stream,
 } from "effect";
 
+import { ActivationIdSchema } from "./activation-id.ts";
+import type { ActivationId } from "./activation-id.ts";
 import { Claims } from "./claims.ts";
 import { SessionIdSchema } from "./host-id.ts";
 import { locationKey } from "./host-record.ts";
@@ -56,6 +58,8 @@ import {
   MailroomClosed,
   TOOL_DEADLINE,
 } from "./mailroom.ts";
+import { currentEpochMillis } from "./stored.ts";
+import type { EpochMillis } from "./stored.ts";
 import { Gate } from "./tool.ts";
 
 /** How often a server on standby checks the lease again, and a failed boot scan runs again. */
@@ -299,7 +303,7 @@ const owedEvents = () => {
 };
 
 /** Whether an entry owed at `at` is still kept at `now`. */
-const keptAt = (now: number) => (entry: OwedEntry) =>
+const keptAt = (now: typeof EpochMillis.Type) => (entry: OwedEntry) =>
   now - entry.at < Duration.toMillis(OWED_FOR);
 
 /**
@@ -309,7 +313,7 @@ const keptAt = (now: number) => (entry: OwedEntry) =>
  */
 export const oweEvent = (location: string, event: HostEvent) =>
   Effect.gen(function* owe() {
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* currentEpochMillis;
     const owed = owedEvents();
 
     owed.entries = [
@@ -324,7 +328,7 @@ export const oweEvent = (location: string, event: HostEvent) =>
  */
 export const takeOwed = (location: string) =>
   Effect.gen(function* take() {
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* currentEpochMillis;
     const owed = owedEvents();
     const kept = owed.entries.filter(keptAt(now));
 
@@ -370,7 +374,7 @@ const taps = () => {
 };
 
 /** Records that `activation` taps `location`, once: subscribing again keeps its place. */
-const tapping = (location: string, activation: string) =>
+const tapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
     const { locations } = taps();
     const tappers = locations.get(location) ?? [];
@@ -381,7 +385,7 @@ const tapping = (location: string, activation: string) =>
   });
 
 /** `activation` taps `location` no more. */
-const untapping = (location: string, activation: string) =>
+const untapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
     const { locations } = taps();
 
@@ -397,7 +401,7 @@ const untapping = (location: string, activation: string) =>
   });
 
 /** Whether a newer activation taps `location` than `activation`: then that one handles the Location's events. */
-const superseded = (location: string, activation: string) => {
+const superseded = (location: string, activation: ActivationId) => {
   const tappers = taps().locations.get(location) ?? [];
 
   return tappers.includes(activation) && tappers.at(-1) !== activation;
@@ -477,7 +481,7 @@ const deskOf = (
   outlasting: Scope.Scope,
   station: Scope.Scope,
   location: string,
-  activation: string
+  activation: ActivationId
 ) => {
   let leaseScope = Option.none<Scope.Closeable>();
   let count = 0;
@@ -878,7 +882,7 @@ const markLogic = createEffectLogic({
     }),
   schemas: {
     input: Schema.Struct({
-      activation: Schema.String,
+      activation: ActivationIdSchema,
       location: Schema.String,
       resubscribed: Schema.Boolean,
     }),
@@ -977,7 +981,7 @@ const drainLogic = createEffectLogic({
  * state, `draining`; whether a review is home to it is the Review bureau's to say (`repo` is not kept here).
  */
 const StationContextSchema = Schema.Struct({
-  activation: Schema.String,
+  activation: ActivationIdSchema,
   item: Schema.Finite,
   lease: Schema.UndefinedOr(Schema.String),
   location: Schema.String,
@@ -1017,7 +1021,7 @@ export const stationMachine = setupEffect({
       SUBSCRIBED: ItemSchema,
     },
     input: Schema.Struct({
-      activation: Schema.String,
+      activation: ActivationIdSchema,
       location: Schema.String,
     }),
     internalEvents: { SHUTDOWN: Schema.Struct({}) },

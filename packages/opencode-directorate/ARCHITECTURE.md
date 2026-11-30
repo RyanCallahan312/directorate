@@ -27,11 +27,12 @@ src/
 ├── exclusions.ts*               shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/                    process and host capabilities, and the OpenCode adapter
 │   ├── platform.ts              entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
-│   ├── stored.ts*               Time · Count · sortedFields · invalid
+│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · invalid
 │   ├── error.ts*
 │   ├── utf8.ts*
 │   ├── hash.ts
 │   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
+│   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
 │   ├── git.ts
 │   ├── command.ts
 │   ├── worktree.ts
@@ -40,6 +41,7 @@ src/
 │   ├── host-record.ts           activity · turns · locationKey · createdAt
 │   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
 │   ├── claims.ts                the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, each activation's fence, bounded session and launch hints, what a stopped writer left owed, and the change bulletin
+│   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
 │   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened; a hook's one deadline (asHook, beforeHookDeadline)
 │   ├── station.ts               Station: the activation's lease, boot scan, and backpressured event tap with bounded shares and the events owed again; the Gate tools, commands, and hooks pass
 │   └── tool.ts                  adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
@@ -122,6 +124,8 @@ src/
     └── ship/
         ├── ship.ts
         ├── state.ts*
+        ├── run.ts*              BootIdSchema and the identity of a Ship run
+        ├── write-number.ts*     WriteNumberSchema: successful writes ordered by the Desk
         ├── step.ts*
         ├── handoff.ts*
         ├── protocol.ts

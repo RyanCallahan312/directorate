@@ -9,6 +9,7 @@ import {
   MessageIdSchema,
   SessionIdSchema,
 } from "../../src/platform/host-id.ts";
+import { EpochMillis } from "../../src/platform/stored.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import { HostSessionSchema, Traced } from "../../src/workflow/ship/handoff.ts";
 import type {
@@ -39,7 +40,9 @@ import {
   HandoverSchema,
   JobInputSchema,
   LoadOutputSchema,
+  WriteNumberSchema,
 } from "../../src/workflow/ship/protocol.ts";
+import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   delivered,
   enqueued,
@@ -53,7 +56,12 @@ import {
 } from "../../src/workflow/ship/state.ts";
 import { bareSeal } from "../fixtures.ts";
 
-export const shipRun = { boot: "routing", location: "/routing", pid: 1 };
+export const shipRun = {
+  boot: BootIdSchema.make("routing"),
+  location: "/routing",
+  pid: 1,
+};
+
 export const shipSession = SessionIdSchema.make("ses_ship_route");
 export const shipChild = SessionIdSchema.make("ses_ship_child");
 export const marker = MessageIdSchema.make("msg_ship_marker");
@@ -65,14 +73,14 @@ export const freshShip = started({
   ...shipRun,
   id: ShipIdSchema.make("4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
   request: "",
-  startedAt: 0,
+  startedAt: EpochMillis.make(0),
   step: ReviewStep.make({}),
 });
 
 export const active = delivered(
   enqueued(freshShip, { id: origin }, false),
   origin,
-  1000
+  EpochMillis.make(1000)
 );
 
 export const waiting = enqueued(
@@ -113,7 +121,7 @@ interface Scenario {
 
 export const setupShip = (scenario: Scenario) => {
   let stored = scenario.ship;
-  let version = 0;
+  let version = WriteNumberSchema.make(0);
   const replies = new Map<string, string>();
   const renders = new Map<string, typeof RenderReplySchema.Type>();
   const writes: ShipState[] = [];
@@ -135,7 +143,7 @@ export const setupShip = (scenario: Scenario) => {
       assert.ok(Schema.is(Schema.toType(ShipState))(write));
       stored = write;
       writes.push(write);
-      version += 1;
+      version = WriteNumberSchema.make(version + 1);
 
       return Option.some({ owned: true, ship: write, version });
     });
@@ -243,7 +251,7 @@ export const setupShip = (scenario: Scenario) => {
 
           return Effect.succeedSome({
             attaching: scenario.attaching ? sealId : undefined,
-            now: 60_000,
+            now: EpochMillis.make(60_000),
             owned: stored !== undefined && stored.location === shipRun.location,
             session: undefined,
             ship: stored,
@@ -257,7 +265,7 @@ export const setupShip = (scenario: Scenario) => {
             input,
             value: Option.some({
               ...HostSessionSchema.make({ idle: true, relocated: false }),
-              settledAt: 1000,
+              settledAt: EpochMillis.make(1000),
             }),
           }),
         schemas: { input: types<InputFrom<typeof probed>>() },

@@ -17,6 +17,8 @@ import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 import { asSealId } from "../seal/seal-id.ts";
 import type { SealId } from "../seal/seal-id.ts";
+import { ActivationIdSchema } from "./activation-id.ts";
+import type { ActivationId } from "./activation-id.ts";
 import type { SessionId } from "./host-id.ts";
 
 const CLAIMS = Symbol.for("@rc312/opencode-directorate/claims@1");
@@ -64,7 +66,7 @@ export class ClaimHolder extends Schema.Class<
   ClaimHolder,
   { readonly brand: unique symbol }
 >("directorate/ClaimHolder")({
-  epoch: Schema.String,
+  epoch: ActivationIdSchema,
   holder: Schema.String,
 }) {}
 
@@ -78,13 +80,13 @@ export class Granted extends Schema.TaggedClass<
 export class HeldBy extends Schema.TaggedClass<
   HeldBy,
   { readonly brand: unique symbol }
->()("HeldBy", { epoch: Schema.String, holder: Schema.String }) {}
+>()("HeldBy", { epoch: ActivationIdSchema, holder: Schema.String }) {}
 
 /** The caller's activation is closing: it claims nothing new. */
 export class Fenced extends Schema.TaggedClass<
   Fenced,
   { readonly brand: unique symbol }
->()("Fenced", { epoch: Schema.String }) {}
+>()("Fenced", { epoch: ActivationIdSchema }) {}
 
 export const ClaimResultSchema = Schema.Union([Granted, HeldBy, Fenced]).pipe(
   Schema.toTaggedUnion("_tag")
@@ -331,7 +333,10 @@ const claimsOver = (table: Table) => {
 
     return holder === undefined
       ? undefined
-      : ClaimHolder.make({ epoch: table.epochs.get(key) ?? "", holder });
+      : ClaimHolder.make({
+          epoch: ActivationIdSchema.make(table.epochs.get(key) ?? ""),
+          holder,
+        });
   };
 
   /** The ids `family` has claims on, by their claim keys' prefix. */
@@ -352,7 +357,7 @@ const claimsOver = (table: Table) => {
     claim: (
       key: ClaimKey,
       holder: string,
-      epoch: string,
+      epoch: ActivationId,
       yieldFn: YieldThunk
     ) =>
       Effect.sync(() => {
@@ -364,7 +369,7 @@ const claimsOver = (table: Table) => {
 
         if (current !== undefined && current !== holder) {
           return HeldBy.make({
-            epoch: table.epochs.get(key) ?? "",
+            epoch: ActivationIdSchema.make(table.epochs.get(key) ?? ""),
             holder: current,
           });
         }
@@ -397,7 +402,7 @@ const claimsOver = (table: Table) => {
         }
       }),
     /** From now on, the activation `epoch` claims nothing new; the claims it holds stay until it releases them. */
-    fence: (epoch: string) =>
+    fence: (epoch: ActivationId) =>
       Effect.sync(() => {
         table.fenced.add(epoch);
       }),
@@ -414,7 +419,8 @@ const claimsOver = (table: Table) => {
     /** Who holds `key`, if anyone. */
     holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(key)),
     /** Whether the activation `epoch` is fenced: it claims nothing new, and its Mailroom takes no new command. */
-    isFenced: (epoch: string) => Effect.sync(() => table.fenced.has(epoch)),
+    isFenced: (epoch: ActivationId) =>
+      Effect.sync(() => table.fenced.has(epoch)),
     /** The parent `child` was created by, if a hint recorded it. */
     parentHint: (child: SessionId) =>
       Effect.sync(() => table.parents.get(child)),
@@ -432,7 +438,7 @@ const claimsOver = (table: Table) => {
      * Drops every claim the activation `epoch` holds once it has drained, and its fence with them: nothing of it runs any
      * more, and its own Mailroom refuses for good. The keys it released.
      */
-    releaseAll: (epoch: string) =>
+    releaseAll: (epoch: ActivationId) =>
       Effect.sync(() => {
         table.fenced.delete(epoch);
 

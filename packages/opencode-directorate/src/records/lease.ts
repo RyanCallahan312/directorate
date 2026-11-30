@@ -47,6 +47,7 @@ import {
 
 import { ignore } from "../platform/error.ts";
 import { ProcessIdentity, ServerElsewhere } from "../platform/platform.ts";
+import { currentEpochMillis, EpochMillis } from "../platform/stored.ts";
 import { defaultStateRoot, StateRoot } from "./state-root.ts";
 
 /** The lease file inside each covered root. */
@@ -92,7 +93,7 @@ export type LeaseOutcome = typeof LeaseOutcomeSchema.Type;
 /** The lease file's holder record; the heartbeat is the file's mtime, so the record never changes once placed. */
 const StoredLease = Schema.fromJsonString(
   Schema.Struct({
-    acquiredAt: Schema.Finite,
+    acquiredAt: EpochMillis,
     host: Schema.String,
     pid: Schema.Finite,
     token: Schema.String,
@@ -526,7 +527,7 @@ const make = Effect.gen(function* make() {
    */
   const place = Effect.fnUntraced(function* place(root: string, token: string) {
     const file = leaseIn(root);
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* currentEpochMillis;
 
     yield* fs.makeDirectory(root, { recursive: true });
 

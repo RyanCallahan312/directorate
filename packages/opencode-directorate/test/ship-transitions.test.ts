@@ -16,8 +16,10 @@ import {
 } from "xstate/validation";
 
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
+import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import {
   admitted,
   admitting,
@@ -153,8 +155,8 @@ const MARKER = MessageIdSchema.make("msg_marker");
 
 const fields = {
   admitting: true,
-  awaiting: { [CHILD]: 5 },
-  boot: "boot-1",
+  awaiting: { [CHILD]: EpochMillis.make(5) },
+  boot: BootIdSchema.make("boot-1"),
   chain: [SEAL],
   id: ShipIdSchema.make("8e651aab-1f61-43d4-8a2d-9890bdb86d2b"),
   inbox: { continuation: true, id: MARKER },
@@ -172,9 +174,9 @@ const fields = {
   request: "--scope branch",
   reviewsAtResume: 0,
   rounds: 1,
-  startedAt: 1,
+  startedAt: EpochMillis.make(1),
   step: FixStep.make({ seal: SEAL }),
-  wokeAt: 9,
+  wokeAt: EpochMillis.make(9),
 };
 
 const waiting = ShipState.make({ ...fields, status: "waiting" });
@@ -325,12 +327,12 @@ test("a stale plan is dropped with its step; a resolved admission only clears ad
 
 test("a new ship is active with no seals, rounds, or reviews counted", () => {
   const ship = started({
-    boot: "boot-1",
+    boot: BootIdSchema.make("boot-1"),
     id: fields.id,
     location: "/repo",
     pid: 42,
     request: "",
-    startedAt: 7,
+    startedAt: EpochMillis.make(7),
     step: ReviewStep.make({}),
   });
 
@@ -420,7 +422,7 @@ test("an admitting ship is marked until its admission resolves", () => {
 });
 
 test("a claimed ship names its new boot and process; a traced one its origin, attachments delivered", () => {
-  const ours = claimed(waiting, "boot-2", 7);
+  const ours = claimed(waiting, BootIdSchema.make("boot-2"), 7);
 
   assert.equal(ours.boot, "boot-2");
   assert.equal(ours.pid, 7);
@@ -436,7 +438,9 @@ test("a claimed ship names its new boot and process; a traced one its origin, at
 });
 
 test("subagents seen running are awaited alongside those already awaited", () => {
-  const next = awaited(waiting, { [SessionIdSchema.make("ses_other")]: 6 });
+  const next = awaited(waiting, {
+    [SessionIdSchema.make("ses_other")]: EpochMillis.make(6),
+  });
 
   assert.deepEqual(next.awaiting, { ses_child: 5, ses_other: 6 });
 });
@@ -457,7 +461,7 @@ test("a queued notice is recorded by inbox ID; its delivery drops it and its sub
     queued,
     MessageIdSchema.make("msg_notice2"),
     SessionIdSchema.make("ses_child"),
-    11
+    EpochMillis.make(11)
   );
 
   assert.ok(isWaiting(woke));
@@ -471,7 +475,7 @@ test("a queued notice is recorded by inbox ID; its delivery drops it and its sub
       ShipState.make({ ...bare, status: "waiting" }),
       MessageIdSchema.make("msg_9"),
       SessionIdSchema.make("ses_x"),
-      3
+      EpochMillis.make(3)
     ).notices,
     {}
   );

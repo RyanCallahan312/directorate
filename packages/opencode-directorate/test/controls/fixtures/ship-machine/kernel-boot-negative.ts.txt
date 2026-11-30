@@ -1,0 +1,7 @@
+import { ActivationIdSchema } from "../../../../src/platform/activation-id.ts";
+import { ClaimHolder } from "../../../../src/platform/claims.ts";
+import { RunSchema } from "../../../../src/workflow/ship/run.ts";
+
+const epoch = ActivationIdSchema.make("local activation");
+export const holder = ClaimHolder.make({ epoch, holder: "local writer" });
+export const run = RunSchema.make({ boot: epoch, location: "/ship", pid: 1 });

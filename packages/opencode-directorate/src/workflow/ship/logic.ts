@@ -7,7 +7,6 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { createEffectLogic } from "@xstate/effect";
 import {
   Cause,
-  Clock,
   Context,
   Deferred,
   Effect,
@@ -44,6 +43,7 @@ import {
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId, Worktree } from "../../platform/platform.ts";
+import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
@@ -85,6 +85,7 @@ import {
   unsentWith,
   withRendered,
 } from "./handoff.ts";
+import { BootIdSchema } from "./run.ts";
 import {
   completed,
   isActive,
@@ -103,6 +104,7 @@ import {
 import type { Plan } from "./state.ts";
 import { decideShip, ShipDecisionSchema, shipKickoff } from "./step.ts";
 import { shipStorage } from "./storage.ts";
+import { WriteNumberSchema } from "./write-number.ts";
 
 const Ship = Schema.toType(ShipState);
 const MessageID = Schema.toType(MessageIdSchema);
@@ -210,7 +212,7 @@ export const TriggerFields = {
     command: Schema.toType(ShipCommandSchema),
   },
   enqueued: { id: MessageID, kind: InboxKindSchema },
-  idle: { seen: Schema.Record(SessionID, Schema.Finite) },
+  idle: { seen: Schema.Record(SessionID, EpochMillis) },
   reconcile: { failed: Schema.optional(Schema.String) },
   sealed: {
     recheckOf: Schema.optional(SealIdSchema),
@@ -220,7 +222,7 @@ export const TriggerFields = {
   },
   settled: SettledSchema.fields,
   terminal: {
-    at: Schema.Finite,
+    at: EpochMillis,
     reason: Schema.optional(Schema.String),
   },
 };
@@ -442,7 +444,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const services = yield* Effect.context<Git | Worktree | Digest.Digest>();
   const random = yield* SecureRandom.SecureRandom;
   const uuid = random.uuidV4();
-  const boot = yield* uuid;
+  const boot = BootIdSchema.make(yield* uuid);
   const { pid } = yield* ProcessIdentity;
   /**
    * Each session's write permit, shared by every activation in the process: progress's writes, the render's, and the
@@ -478,7 +480,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const invocations = new Map<RequestId, CommandInvocation>();
 
   /** Orders writes: each one's number is higher than every write before it, so a transition adopts only the newest. */
-  let written = 0;
+  let written = WriteNumberSchema.make(0);
 
   /** Answers `job` with `exit`: a command's caller hears it; an event's failure is logged, as the old callbacks did. */
   const finish = (job: Job, exit: Exit.Exit<unknown, unknown>) =>
@@ -619,7 +621,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   ) {
     const ship = withRendered(next, yield* storage.peek(sessionID));
     yield* storage.write(sessionID, ship);
-    written += 1;
+    written = WriteNumberSchema.make(written + 1);
 
     return { owned: storage.owns(ship), ship, version: written };
   });
@@ -750,7 +752,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       after.map((message) => noticed(message, awaiting))
     );
 
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* currentEpochMillis;
 
     for (const child of new Set([
       ...Record.keys(awaiting),
@@ -919,7 +921,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
 
           const write = planRendered(current);
           yield* storage.write(sessionID, write);
-          written += 1;
+          written = WriteNumberSchema.make(written + 1);
 
           return {
             applied: true,
@@ -956,7 +958,9 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       return {
         idle: act !== undefined && isIdle(act.state),
         relocated: elsewhere,
-        settledAt: act && Option.getOrUndefined(idleAt(act)),
+        settledAt:
+          act &&
+          Option.getOrUndefined(Option.map(idleAt(act), EpochMillis.make)),
       };
     }),
     /** The seal of the session's attach in flight, if one is recorded. */
@@ -1053,7 +1057,7 @@ export class ShipDesk extends Context.Service<
 const JobInput = { job: JobSchema, sessionID: SessionID };
 
 const AtFields = {
-  at: Schema.Finite,
+  at: EpochMillis,
   failed: Schema.optional(Schema.String),
 };
 
@@ -1082,7 +1086,7 @@ export const inquired = createEffectLogic({
   schemas: {
     input: Schema.Struct({
       ...JobInput,
-      at: Schema.Finite,
+      at: EpochMillis,
       id: MessageID,
       ship: Ship,
     }),
@@ -1125,7 +1129,7 @@ export const checkpointed = createEffectLogic({
   schemas: {
     input: Schema.Struct({
       ...JobInput,
-      at: Schema.Finite,
+      at: EpochMillis,
       id: MessageID,
       plan: Schema.toType(PlanSchema),
       ship: Ship,
@@ -1347,7 +1351,7 @@ export const decided = createEffectLogic({
               location: desk.location,
               pid: desk.pid,
               request,
-              startedAt: yield* Clock.currentTimeMillis,
+              startedAt: yield* currentEpochMillis,
               step: ReviewStep.make({}),
             });
 

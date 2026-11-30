@@ -13,8 +13,10 @@ import {
 import { SettingsJson } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { pumpMachine, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { pumpMachine } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { stationMachine } from "../src/platform/station.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
@@ -32,6 +34,7 @@ import {
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { handover } from "../src/workflow/ship/machine/selectors.ts";
 import { HandoverSchema } from "../src/workflow/ship/protocol.ts";
+import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import { ShipState, StepFromStored } from "../src/workflow/ship/state.ts";
 import {
   bindingStart,
@@ -66,6 +69,7 @@ import {
 } from "./architecture-semantic-fixtures.ts";
 import { machines } from "./machines/fixtures.ts";
 import { check } from "./property.ts";
+import { epochs } from "./wire/cases.ts";
 
 const runs = 1000;
 const seed = "directorate-arbitraries-v1";
@@ -428,7 +432,7 @@ test("Ship handover retains hook jobs, not the raw command shape the wire reject
     handed: empty,
     owed: false,
     owned: false,
-    run: { boot: "boot", location: '["/work",""]', pid: 1 },
+    run: { boot: BootIdSchema.make("boot"), location: '["/work",""]', pid: 1 },
     sessionID: SessionIdSchema.make("ses_handover"),
   });
 
@@ -454,6 +458,22 @@ test("Ship handover retains hook jobs, not the raw command shape the wire reject
       decode(encode(HandoverSchema.make({ inbox: [job], kinds: {} })))
     )
   );
+});
+
+test("the epoch codec round-trips every legacy finite edge without projecting through Date", () => {
+  const read = Schema.decodeUnknownSync(EpochMillis);
+  const write = Schema.encodeSync(EpochMillis);
+  const tryRead = Schema.decodeUnknownOption(EpochMillis);
+
+  for (const text of epochs) {
+    const value = Number(text);
+    assert.ok(Object.is(read(value), value), `decode ${text}`);
+    assert.ok(Object.is(write(read(value)), value), `encode ${text}`);
+  }
+
+  for (const invalid of [null, false, "0", Number.NaN, Infinity, -Infinity]) {
+    assert.ok(Option.isNone(tryRead(invalid)));
+  }
 });
 
 test("stored epoch fields accept exact finite numbers including raw negative zero", async () => {

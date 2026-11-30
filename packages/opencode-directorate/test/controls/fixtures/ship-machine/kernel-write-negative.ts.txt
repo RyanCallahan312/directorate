@@ -1,0 +1,5 @@
+import { EpochMillis } from "../../../../src/platform/stored.ts";
+import type { Context } from "../../../../src/workflow/ship/protocol.ts";
+
+const observed = EpochMillis.make(1);
+export const adopted: Context["version"] = observed;

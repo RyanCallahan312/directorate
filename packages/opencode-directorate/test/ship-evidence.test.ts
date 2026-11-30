@@ -7,6 +7,7 @@ import { DateTime, Result } from "effect";
 
 import { MessageIdSchema } from "../src/platform/host-id.ts";
 import type { Activity } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { describe } from "../src/workflow/ship/command.ts";
@@ -22,6 +23,7 @@ import {
   shipMark,
   superseded,
 } from "../src/workflow/ship/evidence.ts";
+import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import { FixStep, paused, ShipState } from "../src/workflow/ship/state.ts";
 
 const SHIP = ShipIdSchema.make("8e651aab-1f61-43d4-8a2d-9890bdb86d2b");
@@ -91,7 +93,7 @@ const plan = {
 };
 
 const fields = {
-  boot: "boot-1",
+  boot: BootIdSchema.make("boot-1"),
   chain: [SealIdSchema.make("directorate-20260101000000-aaaaaa")],
   id: SHIP,
   location: "/test",
@@ -100,7 +102,7 @@ const fields = {
   request: "--scope branch",
   reviewsAtResume: 0,
   rounds: 1,
-  startedAt: 1,
+  startedAt: EpochMillis.make(1),
   step: FixStep.make({
     seal: SealIdSchema.make("directorate-20260101000000-aaaaaa"),
   }),
@@ -189,7 +191,7 @@ test("proven: a missing input waits while undelivered and fails once delivered",
     ...fields,
     inbox: {
       continuation: true,
-      deliveredAt: 5,
+      deliveredAt: EpochMillis.make(5),
       id: MessageIdSchema.make("msg_marker"),
     },
     plan,
@@ -206,7 +208,10 @@ test("proven: a missing input waits while undelivered and fails once delivered",
 test("proven: no settled turn since the input proves nothing yet", () => {
   const state = ShipState.make({
     ...fields,
-    inbox: { deliveredAt: 5, id: MessageIdSchema.make("msg_origin") },
+    inbox: {
+      deliveredAt: EpochMillis.make(5),
+      id: MessageIdSchema.make("msg_origin"),
+    },
     origin: MessageIdSchema.make("msg_origin"),
     status: "active",
   });
@@ -217,7 +222,10 @@ test("proven: no settled turn since the input proves nothing yet", () => {
 test("proven: a failed turn among later successes is reported", () => {
   const state = ShipState.make({
     ...fields,
-    inbox: { deliveredAt: 5, id: MessageIdSchema.make("msg_origin") },
+    inbox: {
+      deliveredAt: EpochMillis.make(5),
+      id: MessageIdSchema.make("msg_origin"),
+    },
     origin: MessageIdSchema.make("msg_origin"),
     status: "active",
   });
@@ -274,13 +282,22 @@ const idleSince = (at: number) =>
   ({ at, session, state: "idle" }) satisfies Activity;
 
 test("held: a running subagent is busy; an idle one's notice gets a 30 s grace", () => {
-  assert.equal(held(running, 100_000, false), "busy");
-  assert.equal(held(running, 100_000, true), "busy");
-  assert.equal(held(idleSince(100_000), 130_000, true), "busy");
-  assert.equal(held(idleSince(100_000), 130_001, true), "unnoticed");
-  assert.equal(held(idleSince(100_000), 200_000, false), undefined);
+  assert.equal(held(running, EpochMillis.make(100_000), false), "busy");
+  assert.equal(held(running, EpochMillis.make(100_000), true), "busy");
   assert.equal(
-    held({ session, state: "orphaned" }, 200_000, true),
+    held(idleSince(100_000), EpochMillis.make(130_000), true),
+    "busy"
+  );
+  assert.equal(
+    held(idleSince(100_000), EpochMillis.make(130_001), true),
+    "unnoticed"
+  );
+  assert.equal(
+    held(idleSince(100_000), EpochMillis.make(200_000), false),
+    undefined
+  );
+  assert.equal(
+    held({ session, state: "orphaned" }, EpochMillis.make(200_000), true),
     undefined,
     "an orphaned subagent neither runs nor has settled"
   );
@@ -294,7 +311,7 @@ test("gone: a missing Liaison blocks; another missing subagent only while unnoti
 });
 
 test("noticed: a completion notice counts only after its subagent was seen running", () => {
-  const awaiting = { ses_child: 10 };
+  const awaiting = { ses_child: EpochMillis.make(10) };
 
   assert.equal(
     noticed(notice("msg_n1", "ses_child", 10), awaiting),
