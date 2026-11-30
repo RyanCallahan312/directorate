@@ -7,6 +7,7 @@ No divergence is authorized. A suspected defect is a finding, not permission to 
 | W1a-O1 | Concurrent execution of the same returned ask/tell/observe may reuse the allocated request ID. | [Mailroom](audit/W1-a.md) |
 | W1a-O2 | Closing past the post-drain cap can interrupt a callback after entry but before durable completion. | [Mailroom](audit/W1-a.md) |
 | W1a-O3 | A defect during aggregate Scope close may complete the stop latch without reaching the subsequent release and announcement. | [Mailroom](audit/W1-a.md) |
+| W1a-O4 | After a malformed Ship event, the tap can return while the old writer is still held. Mailroom's quiescence probe can already see an idle Pump and no live aggregate at that point. The claim's stop announcement follows its release; the probe and event receipt are not joins on that release. | `test/tap-shares.test.ts`, the two `malformed host epochs` cases. At `sem-base`, holding the real release before forwarding it let each event receipt return with its original holder; opening that gate removed the claim and produced the stop bulletin without another event. |
 | W1-b-OBS-1 | A synchronously throwing handover thunk can behave differently from a rejected Promise. | [Station and Claims](audit/W1-b.md) |
 | W1-b-OBS-2 | A change of active tap while the predecessor is replaying may fall between the precedence check and live delivery. | [Station and Claims](audit/W1-b.md) |
 | W1-b-OBS-3 | An item buffered during a gap may receive a fresh replay budget if resumed just beyond the window. | [Station and Claims](audit/W1-b.md) |
