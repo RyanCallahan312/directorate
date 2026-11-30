@@ -481,7 +481,7 @@ const denied = <
         ]
   );
 
-const observeTypes: ProjectGuards = (project, packageRoot) => {
+export const observeTypeGuards: ProjectGuards = (project, packageRoot) => {
   const { askCycles, asks, sealWrites, snapshots } = observePackageArchitecture(
     project,
     packageRoot
@@ -548,5 +548,5 @@ if (import.meta.main) {
     values.against ??
     (mode === "init" ? undefined : process.env.SEM_BUDGET_BASE);
 
-  runBudget({ against, mode, worktree }, observeTypes);
+  runBudget({ against, mode, worktree }, observeTypeGuards);
 }
