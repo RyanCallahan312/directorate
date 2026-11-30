@@ -5985,6 +5985,7 @@
     "test/machines/ship.ts": "W2-d",
     "test/machines/station.ts": "W1-b",
     "test/mailroom.test.ts": "W1-a",
+    "test/native-compiler-lifecycle.test.ts": "orchestrator",
     "test/owed-events.test.ts": "W1-b",
     "test/platform-git.test.ts": "W1-c",
     "test/plugin-gap.test.ts": "orchestrator",
