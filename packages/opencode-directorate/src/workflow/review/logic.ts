@@ -48,7 +48,9 @@ import type { SealId } from "../../seal/seal-id.ts";
 import {
   ProseSchema,
   RecoveryWake,
-  Sessions,
+  ReviewDoor,
+  SessionMarkers,
+  SessionRouting,
   ToolCall,
 } from "../../seal/seal.ts";
 import { halted, Recovery, waking, woken } from "./custody.ts";
@@ -388,10 +390,10 @@ export const recoverable = (seal: Seal, loadedAt: number) =>
  */
 const stalledOwner = Effect.fnUntraced(function* stalledOwner(seal: Seal) {
   const host = yield* Host;
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
 
   const session = seal.ownerSession
-    ? yield* sessions.info(seal.ownerSession)
+    ? yield* routing.info(seal.ownerSession)
     : undefined;
 
   if (
@@ -426,7 +428,7 @@ export const probeLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* probe() {
       const desk = yield* ReviewDesk;
-      const sessions = yield* Sessions;
+      const markers = yield* SessionMarkers;
       const { seal } = input;
 
       if (!seal || !recoverable(seal, desk.loadedAt())) {
@@ -437,7 +439,7 @@ export const probeLogic = createEffectLogic({
 
       return (
         sessionID !== undefined &&
-        (yield* sessions.recordedSeal(sessionID)) === seal.id
+        (yield* markers.recordedMarker(sessionID)) === seal.id
       );
     }).pipe(
       // A host that does not answer leaves the Liaison unwoken this time; the next watch tick looks again.
@@ -466,13 +468,13 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
   sessionID: Seal["ownerSession"]
 ) {
   const host = yield* Host;
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
   const desk = yield* ReviewDesk;
   const mailroom = yield* Mailroom;
   const { pid } = yield* ProcessIdentity;
   const loadedAt = desk.loadedAt();
 
-  yield* sessions.mutate(sealId, RecoveryWake.make({}), (review) =>
+  yield* door.mutate(sealId, RecoveryWake.make({}), (review) =>
     Effect.gen(function* resumeOwner() {
       const current = review.seal;
 

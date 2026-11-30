@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { isCallExpression, isYieldExpression } from "typescript/unstable/ast";
 
+import { capabilityAnchors } from "./architecture-semantic-capabilities.ts";
 import {
   importedFrom,
   source,
@@ -57,7 +58,8 @@ export const probe = (ship: Ship, seal: Seal) => Fx.gen(function* () { // summar
 import { hookWrite } from "${importedFrom(observer, "feature/dispatch/events.ts")}";
 import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
-import { Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
+import { BackgroundWrite } from "${importedFrom(observer, "seal/door.ts")}";
+import { LaunchOrigins, ReviewDoor, ReviewReconciliation, Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
 const unwrap = <A, E, R>({ settled }: { settled: Fx.Effect<A, E, R> }) => settled;
 class Refused extends Data.TaggedError("CompletionProbeRefused")<{}> {}
 declare const ready: boolean;
@@ -83,6 +85,14 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   const ordinary = { takeOrigin: (_call: CallId) => Fx.void };
   yield* ordinary.takeOrigin(call);
   yield* sessions.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
+  const origins = yield* LaunchOrigins;
+  yield* origins.takeOrigin(call); // narrow launch port: wait
+  const recovery = yield* ReviewReconciliation;
+  yield* recovery.reconcile(id); // notify
+  const door = yield* ReviewDoor;
+  const posted = yield* door.post(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true }), () => Fx.void); // notify
+  yield* posted.settled; // narrow posted completion: wait
+  yield* door.mutate(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true })); // narrow door: wait
 });`,
 };
 
@@ -140,6 +150,40 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
       );
     }
   }
+});
+
+test("G5 follows afterHandled only when the caller runs the posted completion", () => {
+  const file = "workflow/review/observer/after-handled-probe.ts";
+
+  const probe = `import { Effect } from "effect";
+declare const queue: { readonly post: () => Effect.Effect<{ readonly afterHandled: Effect.Effect<void> }> };
+export const observe = Effect.gen(function* () {
+  const receipt = yield* queue.post(); // notify
+  const completion = receipt.afterHandled;
+  yield* Effect.void;
+  yield* completion.pipe(Effect.timeoutOption("2 seconds")); // wait
+});`;
+
+  const rows = withFixtures({ [file]: probe }, (project) =>
+    actorWaits(
+      project,
+      sourceRoot,
+      semanticFiles(project, sourceRoot),
+      new Set([file]),
+      [
+        ...capabilityAnchors,
+        { destination: "review", mode: "post", names: ["post"], paths: [file] },
+      ]
+    ).filter((row) => row.file === file && row.destination === "review")
+  );
+
+  assert.deepEqual(
+    rows.map(({ line, mode, allowed }) => [line, mode, allowed]),
+    [
+      [linesWith(probe, "// notify")[0], "notify", true],
+      [linesWith(probe, "// wait")[0], "wait", false],
+    ]
+  );
 });
 
 test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
