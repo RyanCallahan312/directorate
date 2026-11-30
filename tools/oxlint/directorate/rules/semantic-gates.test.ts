@@ -48,8 +48,11 @@ tester.run(
     valid: [
       'const chart = setup.createMachine({ states: { open: { always: ({ context }) => context.done ? { target: "ended" } : undefined } } });',
       'const region = setup.createStateConfig({ on: { MOVE: { target: "#observer.open" } } });',
+      'const region = setup.createStateConfig("live.progress", { always: { target: "busy" } });',
       'const region = setup.createStateConfig<Events>({ on: { MOVE: { target: ".idle" } } } satisfies Region);',
       'const repair = (target: Target) => ({ target: Target.make({ ...target, commit: "head" }) });',
+      'const repair = (target: Target) => ({ context, input, target: Target.make({ ...target, commit: "head" }) });',
+      'const delivery = { target: "production" }; const describe = (): { target: string } => ({ target: "archive" });',
       "const listing = { exportedAt: Time.make(clock), target: seal.target.kind };",
       "const Previous = Schema.Struct({ target: Schema.optionalKey(Schema.toEncoded(Target)) });",
     ],
@@ -87,6 +90,22 @@ tester.run("directorate/no-raw-time", noRawTimeRule, {
       errors: [{ messageId: "rawTime" }],
     },
     {
+      code: 'import { Schema as S } from "effect"; const wire = S.Struct({ now: S.Finite.check(S.isGreaterThan(0)), beganAt: S.Finite.annotate({ title: "Time" }).pipe(S.optional), deliveredAt: S.optional(S.Finite.annotate({ title: "Time" })) });',
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+    {
+      code: "const watch = ({ now, startedAt: start, entry: { timeoutMs } }: { now: number; startedAt: number; entry: { timeoutMs?: number }; }) => start;",
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+    {
       code: "type Millis = number; type MaybeMillis = (Millis | undefined); const fallback = -20; const watch = <T>(value: T, until: MaybeMillis, now = fallback, delayMs = 1_000) => value;",
       errors: [
         { messageId: "rawTime" },
@@ -102,6 +121,7 @@ tester.run("directorate/no-raw-time", noRawTimeRule, {
     'import { Schema } from "effect"; const Millis = Schema.Finite.pipe(Schema.brand("Millis")); const row = Schema.Struct({ deadline: Schema.optional(Millis) }); type Epoch = number & { readonly Epoch: unique symbol }; const read = (now: Epoch, until = 0 as Epoch, at = 0) => at;',
     'import { Schema as S } from "effect"; const Schema = { Finite: DateTime.Utc }; const row = { now: Schema.Finite }; const another = (S: OtherSchema) => ({ now: S.Finite }); const optional = makeEpochCodec; const wire = { deliveredAt: optional(S.Finite) };',
     'import { Finite } from "./shapes.ts"; const row = { now: Finite };',
+    'import { Schema as S } from "effect"; const row = S.Struct({ count: S.Finite.annotate({ title: "Count" }), startedAt: EpochMillis.annotate({ title: "Time" }), wokeAt: S.Finite.pipe(S.brand("Millis"), S.optional) }); const report = ({ startedAt, count }: { startedAt: DateTime.Utc; count: number }) => count;',
   ],
 });
 
@@ -119,6 +139,14 @@ const processTable = `
 
 tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
   invalid: [
+    {
+      code: "class Desk { constructor() { this.items = new Map(); } } const pending = new globalThis.Map();",
+      errors: [mapError, mapError],
+    },
+    {
+      code: "export const makeJobs = () => new Map<RequestId, Job>();",
+      errors: [mapError],
+    },
     {
       code: "const jobs = new Map<JobId, Body>();",
       errors: [mapError],
@@ -156,6 +184,8 @@ tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
     },
   ],
   valid: [
+    "const copy = (map: ReadonlyMap<string, Job>) => new Map(map); export const sealHints = (table: ClaimTables) => new Map(table.seals);",
+    "const fake = (globalThis: MockGlobal) => new globalThis.Map();",
     {
       code: "const outstandingWrites = new Map();",
       filename: "src/outstanding-writes.ts",
