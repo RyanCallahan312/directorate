@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  ciScripts,
   filingReplayScript,
   generateCorpus,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
@@ -17,6 +18,13 @@ const originalResults =
   "packages/opencode-directorate/test/controls/RESULTS.md";
 
 const filingControl = "fresh-on-replay";
+
+const filingTime = "2026-01-01T00:00:00.000Z";
+
+const filingId = "msg_b76daa800001pbHBJnQZD8kspC";
+
+const filingReason =
+  "candidate: filing replay requires two raw attempts with the same ID and one admission";
 
 const corpusCount = 16;
 
@@ -131,27 +139,90 @@ const processEvidence = (control: string, pids: Json | undefined) => {
   );
 };
 
+const filingIds = (
+  side: string,
+  rows: Json | undefined,
+  phases: readonly string[]
+) => {
+  const fixture = filingReplayScript.steps.find(
+    (step) => step.op === "seedStored"
+  );
+
+  assert.ok(fixture, "Missing fixed filing replay fixture");
+  assert.ok(
+    Array.isArray(rows) && rows.length === phases.length,
+    `Incomplete raw ${side} filing sequence`
+  );
+
+  return rows.map((row: Json, index) => {
+    assert.ok(
+      object(row) &&
+        row.phase === phases[index] &&
+        row.seal === fixture.seal &&
+        row.at === filingTime &&
+        text(row.id),
+      `Invalid raw ${side} filing observation ${index + 1}`
+    );
+
+    return row.id;
+  });
+};
+
+const filingEvidence = (filing: Json | undefined, difference: JsonObject) => {
+  assert.equal(difference.reason, filingReason, "Wrong filing replay verdict");
+  assert.equal(
+    difference.base,
+    undefined,
+    "Base event cannot be the filing replay verdict"
+  );
+  assert.ok(object(filing), "Missing raw filing replay evidence");
+
+  const [first, admitted, replay] = filingIds("base", filing.base, [
+    "attempt",
+    "admitted",
+    "attempt",
+  ]);
+
+  const [nextFirst, nextAdmitted, nextReplay, replayAdmitted] = filingIds(
+    "candidate",
+    filing.candidate,
+    ["attempt", "admitted", "attempt", "admitted"]
+  );
+
+  assert.ok(
+    first === filingId && admitted === filingId && replay === filingId,
+    "Base filing attempts and admission did not use the fixed raw ID"
+  );
+  assert.ok(
+    nextFirst !== nextReplay &&
+      nextFirst === nextAdmitted &&
+      nextReplay === replayAdmitted,
+    "Candidate filing attempts did not use distinct raw IDs with matching admissions"
+  );
+
+  return `; base ID \`${first}\` attempted twice and admitted once; mutant IDs \`${nextFirst}\` and \`${nextReplay}\` each attempted and admitted`;
+};
+
 const divergence = (
   control: string,
-  { difference, request }: JsonObject,
+  { difference, filing, request }: JsonObject,
   expectedHashes: readonly string[]
 ) => {
   assert.ok(
     object(difference) && text(difference.reason) && object(request),
     `Missing divergence evidence for ${control}`
   );
+  assert.ok(
+    !difference.reason.trimStart().startsWith("base:"),
+    `Base-side error is not a kill for ${control}`
+  );
+
   const { seq, scriptHash } = decodeRunRequest(request);
   assert.equal(
     scriptHash,
     expectedHashes[seq],
     `Wrong divergence script for ${control}`
   );
-  assert.ok(
-    control !== filingControl ||
-      difference.reason.includes("filing replay requires two raw attempts"),
-    "Wrong filing replay witness"
-  );
-
   const { barrier, step, subject } = difference;
 
   assert.ok(
@@ -167,7 +238,61 @@ const divergence = (
     subject ?? "",
   ].filter(Boolean);
 
-  return `${difference.reason}${location.length ? ` (${location.join(", ")})` : ""}; script ${seq + 1} (\`${scriptHash}\`)`;
+  const replay =
+    control === filingControl ? filingEvidence(filing, difference) : "";
+
+  return `${difference.reason}${location.length ? ` (${location.join(", ")})` : ""}; script ${seq + 1} (\`${scriptHash}\`)${replay}`;
+};
+
+const cleanComparison = (label: string, row: JsonObject) => {
+  processEvidence(label, row.pids);
+  assert.equal(row.difference, undefined, `Unexpected difference in ${label}`);
+  assert.equal(
+    row.request,
+    undefined,
+    `Unexpected divergence request in ${label}`
+  );
+  assert.equal(
+    row.filing,
+    undefined,
+    `Unexpected divergence filing evidence in ${label}`
+  );
+};
+
+const verifyIsolation = (
+  isolation: JsonObject | undefined,
+  filingHash: string
+) => {
+  assert.ok(
+    isolation?.op === "isolated" && isolation.count === 1,
+    "Missing filing replay isolation evidence"
+  );
+  cleanComparison("filing replay isolation", isolation);
+  assert.equal(
+    isolation.corpusHash,
+    digestCorpus([filingHash]),
+    "Wrong filing replay isolation corpus"
+  );
+
+  const predecessor = ciScripts.find((script) => script !== filingReplayScript);
+
+  assert.ok(predecessor, "Missing stateful predecessor script");
+  assert.equal(
+    isolation.predecessorHash,
+    hashScript(predecessor),
+    "Wrong filing replay isolation predecessor"
+  );
+
+  return isolation.predecessorHash;
+};
+
+const verifyRestoration = (control: string, row: JsonObject) => {
+  processEvidence(control, row.pids);
+  assert.equal(
+    row.restored,
+    true,
+    `Missing verified restoration for ${control}`
+  );
 };
 
 const completion = (
@@ -208,19 +333,22 @@ export const sensitivityReport = (
     rows.every(({ base }) => base === pinnedBase),
     "Wrong sensitivity base"
   );
-  assert.ok(
-    isolation?.op === "isolated" && isolation.count === 1,
-    "Missing filing replay isolation evidence"
-  );
+  const filingHash = hashScript(filingReplayScript);
+  const predecessorHash = verifyIsolation(isolation, filingHash);
+
   assert.ok(
     clean?.op === "sensitivity-baseline" && integer(clean.seed),
     "Missing sensitivity baseline"
   );
+  cleanComparison("sensitivity baseline", clean);
+  assert.equal(
+    clean.guardsBaseline,
+    "passed",
+    "Missing passing original guard baseline"
+  );
   assert.equal(clean.count, corpusCount, "Incomplete sensitivity corpus");
 
   const hashes = generateCorpus(clean.seed, clean.count).map(hashScript);
-  const filingHash = hashScript(filingReplayScript);
-
   assert.equal(clean.corpusHash, digestCorpus(hashes), "Wrong baseline corpus");
 
   const seen = new Set<string>();
@@ -229,17 +357,7 @@ export const sensitivityReport = (
   let survived = 0;
 
   for (const row of rows.slice(2, -1)) {
-    const {
-      control,
-      corpusHash,
-      count,
-      difference,
-      guard,
-      detail,
-      op,
-      pids,
-      request,
-    } = row;
+    const { control, corpusHash, count, difference, guard, detail, op } = row;
 
     assert.ok(text(control), "Missing trial ID");
     assert.notEqual(op, "invalid", `Invalid trial ${control}: ${detail}`);
@@ -255,7 +373,7 @@ export const sensitivityReport = (
     assert.ok(!seen.has(control), `Duplicate trial ${control}`);
     seen.add(control);
 
-    processEvidence(control, pids);
+    verifyRestoration(control, row);
 
     const expectedHashes = filing ? [filingHash] : hashes;
 
@@ -270,7 +388,10 @@ export const sensitivityReport = (
       killed += Number(!filing);
     } else {
       assert.equal(
-        filing || difference !== undefined || request !== undefined,
+        filing ||
+          difference !== undefined ||
+          row.request !== undefined ||
+          row.filing !== undefined,
         false,
         `Malformed survival evidence for ${control}`
       );
@@ -299,7 +420,7 @@ export const sensitivityReport = (
     "",
     `On \`sem-base\` (\`${pinnedBase}\`), the two-process oracle killed **${killed}/${guards.size}** original controls; **${survived}** survived, with **0** invalid and **0** unrun. The extra \`${filingControl}\` witness was killed and is not part of the original-control totals.`,
     "",
-    `The pristine base/base comparison passed all ${clean.count} scripts at seed ${clean.seed} (corpus SHA-256: \`${clean.corpusHash}\`); the filing replay also matched after a stateful predecessor. For each mutant the runner restored the original files after both fresh child processes finished. It reused the script corpus, not either process's observations. Admission took ${elapsedMs} ms.`,
+    `The original guards passed on pristine code. Two independent processes agreed on all ${clean.count} base/base scripts at seed ${clean.seed} (corpus SHA-256: \`${clean.corpusHash}\`). The fixed filing replay also matched with and without the stateful predecessor \`${predecessorHash}\`. For each mutant the runner verified the original bytes were restored after both fresh child processes finished. It reused the script corpus, not either process's observations. Admission took ${elapsedMs} ms.`,
     "",
     "Each survivor matched across its entire stated corpus despite the named original guard passing on pristine code and failing under the mutant. This is a limit of the measured oracle coverage, not evidence that the guard is redundant. Script indices below are one-based. This campaign is separate from the 2,000-script base/base gate.",
     "",
