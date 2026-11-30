@@ -7,43 +7,31 @@ import { initialTransition, transition } from "xstate";
 import type { AnyMachineSnapshot, AnyStateMachine } from "xstate";
 
 import { drainLogic } from "../src/platform/activation/effect/drain.ts";
-import { activationMachine as previous } from "../src/platform/activation/machine/machine.ts";
+import { activationMachine as proposed } from "../src/platform/activation/machine/machine.ts";
 import { check } from "./property.ts";
 
-const Signal = Schema.Struct({});
-
-const States = {
-  drained: {},
-  fenced: { id: "activation.fenced", schemas: {} },
-  open: { id: "activation.open", schemas: {} },
-  standingDown: { states: { remainSuspended: {}, reopen: {} } },
-  suspended: { id: "activation.suspended", schemas: {} },
-} as const;
-
-const setup = setupEffect({
+const previous = setupEffect({
   actors: { drain: drainLogic },
   schemas: {
-    context: Signal,
-    events: { FENCE: Signal, RESUME: Signal, SUSPEND: Signal },
-    internalEvents: { DRAIN_COMPLETE: Signal },
+    context: Schema.Struct({ resume: Schema.Boolean }),
+    events: {
+      FENCE: Schema.Struct({}),
+      RESUME: Schema.Struct({}),
+      SUSPEND: Schema.Struct({}),
+    },
   },
-  states: States,
-});
-
-const proposed = setup.createMachine({
-  context: {},
+}).createMachine({
+  context: { resume: false },
   id: "activation",
   initial: "open",
   states: {
     drained: { type: "final" },
     fenced: {
-      id: "activation.fenced",
       invoke: { onDone: { target: "drained" }, src: "drain" },
       on: { FENCE: {}, RESUME: {}, SUSPEND: {} },
       tags: ["busy"],
     },
     open: {
-      id: "activation.open",
       on: {
         FENCE: { target: "fenced" },
         RESUME: {},
@@ -51,34 +39,21 @@ const proposed = setup.createMachine({
       },
     },
     standingDown: {
-      initial: "remainSuspended",
       invoke: {
-        onDone: (_, enq) => {
-          enq.raise({ type: "DRAIN_COMPLETE" });
-        },
+        onDone: ({ context }) => ({
+          context: { ...context, resume: false },
+          target: context.resume ? "open" : "suspended",
+        }),
         src: "drain",
       },
-      on: { FENCE: { target: "#activation.fenced" } },
-      states: {
-        remainSuspended: {
-          on: {
-            DRAIN_COMPLETE: { target: "#activation.suspended" },
-            RESUME: { target: "reopen" },
-            SUSPEND: {},
-          },
-        },
-        reopen: {
-          on: {
-            DRAIN_COMPLETE: { target: "#activation.open" },
-            RESUME: {},
-            SUSPEND: { target: "remainSuspended" },
-          },
-        },
+      on: {
+        FENCE: { target: "fenced" },
+        RESUME: ({ context }) => ({ context: { ...context, resume: true } }),
+        SUSPEND: ({ context }) => ({ context: { ...context, resume: false } }),
       },
       tags: ["busy"],
     },
     suspended: {
-      id: "activation.suspended",
       on: {
         FENCE: { target: "fenced" },
         RESUME: { target: "open" },

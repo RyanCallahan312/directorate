@@ -1918,6 +1918,8 @@
           "src/platform/activation/effect/drain.ts",
           "src/platform/activation/machine/machine.ts",
           "src/platform/activation/machine/selectors.ts",
+          "src/platform/activation/machine/standing-down.ts",
+          "src/platform/activation/protocol.ts",
           "src/platform/claims.ts",
           "src/platform/command.ts",
           "src/platform/error.ts",
@@ -2680,6 +2682,8 @@
           "src/platform/activation/effect/drain.ts",
           "src/platform/activation/machine/machine.ts",
           "src/platform/activation/machine/selectors.ts",
+          "src/platform/activation/machine/standing-down.ts",
+          "src/platform/activation/protocol.ts",
           "src/platform/keyed-lock.ts",
           "src/platform/mailroom.ts",
           "src/platform/pump/protocol.ts",
@@ -5050,7 +5054,9 @@
         "sources": [
           "src/platform/activation/desk.ts",
           "src/platform/activation/effect/drain.ts",
-          "src/platform/activation/machine/machine.ts"
+          "src/platform/activation/machine/machine.ts",
+          "src/platform/activation/machine/standing-down.ts",
+          "src/platform/activation/protocol.ts"
         ],
         "usedBy": [
           "test/agents-access.test.ts",
@@ -7678,6 +7684,8 @@
     "src/platform/activation/effect/drain.ts": "W1-a",
     "src/platform/activation/machine/machine.ts": "W1-a",
     "src/platform/activation/machine/selectors.ts": "W1-a",
+    "src/platform/activation/machine/standing-down.ts": "W1-a",
+    "src/platform/activation/protocol.ts": "W1-a",
     "src/platform/claims.ts": "W1-b",
     "src/platform/command.ts": "W1-c",
     "src/platform/error.ts": "W1-c",

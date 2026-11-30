@@ -24,6 +24,8 @@
     "activation/effect/drain.ts": "join the registered family drains",
     "activation/machine/machine.ts": "the activation's command admission and drain lifecycle",
     "activation/machine/selectors.ts": "activation readiness, quiescence, and drain completion",
+    "activation/machine/standing-down.ts": "one stand-down drain and its latest reopen or suspend intent",
+    "activation/protocol.ts": "activation commands, internal drain completion, and effect schemas",
     "pump/protocol.ts": "the Pump's queue entries, attempt outcomes, and machine context",
     "station.ts": "Station: the activation's lease, boot scan, and backpressured event tap with bounded shares and the events owed again; the Gate tools, commands, and hooks pass",
     "heard.ts": "process-wide ring of heard host event ids",
