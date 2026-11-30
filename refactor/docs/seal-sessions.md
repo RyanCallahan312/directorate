@@ -31,7 +31,7 @@ One activation builds the six ports and records' `ActiveSeal` view over one Revi
 
 The Review Pump owns a posted write and its callback once queued. The caller's deadline cannot take back the write. The callback is run before the shared `afterHandled` / `settled` completion reports the outcome, including a write that never reached its actor.
 
-The longer-lived Bureau arms the unattended filer, captures reviews, returns the Liaison's frozen settings line, adopts home reviews at boot, and marks gaps for recovery. ActiveSeal is records' read-side view. Closing a reported seal releases its routing hints and interrupts outstanding children. It tells Binding to clear the owner's marker without waiting even when Binding is waiting on that Review to retire. Without a registered Binding there is no direct marker clear.
+The longer-lived Bureau arms the unattended filer, captures reviews, returns the Liaison's frozen settings line, adopts home reviews at boot, and marks gaps for recovery. ActiveSeal is records' read-side view. Closing a reported seal releases its routing hints and interrupts outstanding children. It tells Binding to clear the owner's marker without waiting even when Binding is waiting on that Review to retire. Without a registered clearer, the Bureau removes the owner's marker only if it still names the closing seal.
 
 ## Capture replay
 

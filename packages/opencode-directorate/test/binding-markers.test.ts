@@ -1,6 +1,7 @@
 // A session's `directorate-seal` marker has one writer in the process, the session's Binding: an old review's epilogue
 // in one activation cannot erase the newer review's marker another activation wrote, and a clear the Binding is asked
-// for while it is changing the session's review waits until the change is done.
+// for while it is changing the session's review waits until the change is done. A bureau built without Bindings
+// compares and removes the marker itself.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,23 +135,26 @@ const sharedHost = () => {
   };
 };
 
+const bureauServices = (host: Plugin.Context) =>
+  Layer.build(
+    bureauLayer.pipe(
+      Layer.provideMerge(Layer.succeed(Host, host)),
+      Layer.provideMerge(platformLayer),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: stateDir })
+        )
+      )
+    )
+  );
+
 /** One activation over `host`: the bureau, and its session Bindings with a filer that `filing` stands in for. */
 const activation = (
   host: Plugin.Context,
   filing: Effect.Effect<void> = Effect.void
 ) =>
   Effect.gen(function* built() {
-    const services = yield* Layer.build(
-      bureauLayer.pipe(
-        Layer.provideMerge(Layer.succeed(Host, host)),
-        Layer.provideMerge(platformLayer),
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: stateDir })
-          )
-        )
-      )
-    );
+    const services = yield* bureauServices(host);
 
     const binding = yield* bindings(
       () => filing,
@@ -273,6 +277,34 @@ test("an old review's epilogue in one activation cannot erase the newer review's
         ),
         newer.id,
         "every activation is routed to it: the Binding hints it process-wide"
+      );
+    }).pipe(Effect.scoped)
+  ));
+
+test("without a Binding clearer, close preserves a different owner marker and removes a matching one", () =>
+  runPromise(
+    Effect.gen(function* closeWithoutBinding() {
+      const { host, marker, plant } = sharedHost();
+      const services = yield* bureauServices(host);
+      const markers = yield* SessionMarkers.pipe(Effect.provide(services));
+      const owner = SessionIdSchema.make("ses_markers-no-binding");
+      const closing = review(owner, true);
+      const other = review(owner);
+
+      plant(owner, other.id);
+      yield* markers.close(closing);
+      assert.equal(
+        marker(owner),
+        `Active Directorate containment seal ${other.id}`,
+        "a different owner marker survives close without a Binding clearer"
+      );
+
+      plant(owner, closing.id);
+      yield* markers.close(closing);
+      assert.equal(
+        marker(owner),
+        undefined,
+        "the matching owner marker is removed without a Binding clearer"
       );
     }).pipe(Effect.scoped)
   ));

@@ -4,7 +4,7 @@
     "destination": "protocol",
     "reason": "The six capabilities separately declare live observation, launch custody, and close over the one Review provider.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -13,7 +13,7 @@
     "destination": "protocol",
     "reason": "The monolithic tag is retired; the activation publishes the six separate ports and records' read-side view.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -22,7 +22,7 @@
     "destination": "protocol",
     "reason": "The Review Office still fronts one actor per seal and provides live services to the application and hydration.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -31,7 +31,7 @@
     "destination": "protocol",
     "reason": "Hydration waits for publication and receives the actual six-port context used by callers.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -40,7 +40,7 @@
     "destination": "protocol",
     "reason": "The Pump owns the posted write and callback; running the completion waits until the callback has handled the outcome.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -49,7 +49,7 @@
     "destination": "protocol",
     "reason": "The read tool path uses the live committed seal without claiming or waiting behind a command.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -58,7 +58,7 @@
     "destination": "protocol",
     "reason": "The hook path checks the live actor first and performs only bounded host and disk work on a miss.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -67,7 +67,7 @@
     "destination": "protocol",
     "reason": "Closing interrupts and releases, then tells Binding to clear; it never clears a marker directly when Binding is absent.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -76,7 +76,7 @@
     "destination": "protocol",
     "reason": "Binding retains marker serialization, including compare-before-remove after a change in custody.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -85,7 +85,7 @@
     "destination": "protocol",
     "reason": "The documentation names the remaining Bureau operations and identifies ActiveSeal as Records' view.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   },
@@ -94,7 +94,7 @@
     "destination": "protocol",
     "reason": "One Review Office serves both the six ports and ActiveSeal.",
     "proof": {
-      "digest": "ee6e92e72351c50d167cafc25590c4ce2aa9880cb4fd3d98aa5741d6e0e6707f",
+      "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"
     }
   }
