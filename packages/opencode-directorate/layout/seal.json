@@ -11,6 +11,8 @@
     "door.ts*": "the door's writers, revision schemas, tagged refusals, and pure admit()",
     "sessions.ts": "the Sessions port (session ↔ seal bindings, the door, observe, launch origins), the door's shared steps, done(), and openReview",
     "capture.ts": "",
+    "capture-paths.ts": "capture whole-file targets and their ordered regions",
+    "version-patch.ts": "diff captured bytes and modes in scoped scratch files",
     "ends.ts": "",
     "diff.ts": "",
     "raw-diff.ts": "decode Git raw records and their ordered patch sections",

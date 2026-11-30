@@ -143,15 +143,17 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     "Binding composes the owner's transitions"
   );
 
+  const versionPatch = "seal/version-patch.ts";
+
   const versionLine =
-    source("seal/capture.ts")
+    source(versionPatch)
       .split("\n")
       .findIndex((line) => line.includes("old.matches(now)")) + 1;
 
   assert.ok(versionLine > 0);
   assert.ok(
     !result.snapshots.some(
-      ({ file, line }) => file === "seal/capture.ts" && line === versionLine
+      ({ file, line }) => file === versionPatch && line === versionLine
     )
   );
 

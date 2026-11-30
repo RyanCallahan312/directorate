@@ -1942,6 +1942,7 @@
           "src/records/repository.ts",
           "src/records/retention.ts",
           "src/records/state-root.ts",
+          "src/seal/capture-paths.ts",
           "src/seal/capture.ts",
           "src/seal/content.ts",
           "src/seal/coverage.ts",
@@ -1957,6 +1958,7 @@
           "src/seal/sessions.ts",
           "src/seal/target.ts",
           "src/seal/tools.ts",
+          "src/seal/version-patch.ts",
           "src/seal/views.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
@@ -2333,6 +2335,7 @@
           "src/records/records.ts",
           "src/records/repository.ts",
           "src/records/retention.ts",
+          "src/seal/capture-paths.ts",
           "src/seal/capture.ts",
           "src/seal/content.ts",
           "src/seal/diff.ts",
@@ -2343,6 +2346,7 @@
           "src/seal/seal.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts",
+          "src/seal/version-patch.ts",
           "src/seal/views.ts",
           "src/workflow/review/lifecycle.ts"
         ],
@@ -5936,10 +5940,12 @@
       },
       {
         "sources": [
+          "src/seal/capture-paths.ts",
           "src/seal/capture.ts",
           "src/seal/seal.ts",
           "src/seal/sessions.ts",
-          "src/seal/tools.ts"
+          "src/seal/tools.ts",
+          "src/seal/version-patch.ts"
         ],
         "usedBy": [
           "test/agents-access.test.ts",
@@ -7587,6 +7593,7 @@
     "src/records/retention.ts": "W1-d",
     "src/records/state-root.ts": "W1-d",
     "src/rpc.ts": "W1-g",
+    "src/seal/capture-paths.ts": "W1-e",
     "src/seal/capture.ts": "W1-e",
     "src/seal/content.ts": "W1-e",
     "src/seal/coverage.ts": "W1-e",
@@ -7602,6 +7609,7 @@
     "src/seal/sessions.ts": "W1-e",
     "src/seal/target.ts": "W1-e",
     "src/seal/tools.ts": "W1-e",
+    "src/seal/version-patch.ts": "W1-e",
     "src/seal/views.ts": "W1-e",
     "src/statecharts/01-ship-prompt.mmd": "W2-d",
     "src/statecharts/02-mutation-lock.mmd": "W1-d",
