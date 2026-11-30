@@ -152,7 +152,7 @@ const canonical = (event: RawEvent, ids: Identity) => ({
     key: ids.text(key),
     phase,
   })),
-  data: ids.value(event.data),
+  data: ids.value(event.data, event.kind),
   filing: event.filing,
   kind: event.kind,
   step: event.step,
