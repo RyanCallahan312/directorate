@@ -107,6 +107,11 @@ export const runtimeDependencies = (
   const contracts = "test/contracts.test.ts";
   const fixtureNames = files.has(contracts) ? read(contracts) : "";
 
+  const entryTests = [
+    "test/blackbox/host.test.ts",
+    "test/blackbox/file-order.test.ts",
+  ].filter((file) => files.has(file));
+
   const fixtures = [...files].filter((file) => {
     if (!file.startsWith("test/stored/")) {
       return false;
@@ -119,7 +124,7 @@ export const runtimeDependencies = (
     return fixtureNames.includes(JSON.stringify(name));
   });
 
-  return new Map([
+  return new Map<string, readonly string[]>([
     ["src/feature/agents/registration.ts", [...agentFiles, skill]],
     [
       "test/plugin-setup.test.ts",
@@ -139,19 +144,15 @@ export const runtimeDependencies = (
       ["ARCHITECTURE.md", guiBundle, "test/architecture-fixtures/noisy.mjs"],
     ],
     ["test/contracts.test.ts", fixtures],
-    [
-      "test/blackbox/host.test.ts",
-      files.has("test/blackbox/host.test.ts")
-        ? [
-            "package.json",
-            ...Object.entries(
-              decodePackageExports(read("package.json")).exports
-            )
-              .filter(([name]) => name === ".")
-              .map(([, target]) => path.posix.normalize(target)),
-          ]
-        : [],
-    ],
+    ...entryTests.map((file) => {
+      const entry = decodePackageExports(read("package.json")).exports["."];
+
+      if (entry === undefined) {
+        throw new Error(`${file}: missing public package entry`);
+      }
+
+      return [file, ["package.json", path.posix.normalize(entry)]] as const;
+    }),
     [
       "test/wire/revisions.ts",
       [
