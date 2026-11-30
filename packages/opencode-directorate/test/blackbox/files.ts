@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  Context,
   Effect,
   Option,
   PlatformError,
@@ -28,6 +29,14 @@ export const startTime = Date.parse("2026-01-01T00:00:00.000Z");
 
 const worktreeRoot = (world: string) => path.join(world, "repo");
 const stateRoot = (world: string) => path.join(world, "state");
+
+export const exportCall = Context.Reference<number | null>(
+  "oracle/exportCall",
+  { defaultValue: () => null }
+);
+
+export const exportCommit = (step: number, file: string) =>
+  `call:${step}:export:${file}`;
 
 export const rootsOf = (): Roots => {
   const world = realpathSync(
@@ -317,16 +326,15 @@ export const recordingFs = (
         if (file.endsWith(".zip")) {
           const archive = yield* archiveContents(bytes);
           trace.archives.set(file, archive);
-          record(action, file, { archive }, `export:${file}`);
+          const call = yield* exportCall;
+          record(
+            action,
+            file,
+            { archive },
+            call === null ? undefined : exportCommit(call, file)
+          );
         } else {
-          const fileSeal = subjectOf(root, file);
-
-          const receipt =
-            path.basename(file) === "seal.json" && fileSeal !== file
-              ? `seal:${fileSeal}`
-              : undefined;
-
-          record(action, file, contents(bytes), receipt);
+          record(action, file, contents(bytes));
         }
       }
     });

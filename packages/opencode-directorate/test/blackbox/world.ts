@@ -23,6 +23,9 @@ type Prompt = Parameters<Context["session"]["prompt"]>[0];
 
 type Synthetic = Parameters<Context["session"]["synthetic"]>[0];
 
+// Ship forwards this prompt through its actor mailbox; fiber context need not follow it.
+export const promptAttempt = Symbol("oracle.promptAttempt");
+
 type Item = SessionInbox.User | SessionInbox.Synthetic;
 
 type Idle = SessionMessage.Idle;
@@ -106,7 +109,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const history = new Map<string, (Item | Idle)[]>();
   const gates = new Map<string, Gate>();
   const promptCounts = new Map<string, number>();
-  const attempts = new Map<string, string>();
   const faults = new Map<string, string>();
   const crashed = new Set<string>();
   const ack = new Set<string>();
@@ -276,7 +278,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
     const admitted = (
       type: "prompt" | "synthetic",
-      input: Prompt | Synthetic
+      input: (Prompt | Synthetic) & {
+        readonly [promptAttempt]?: (key: string) => void;
+      }
     ) =>
       Effect.gen(function* admit() {
         const { sessionID, text } = input;
@@ -305,7 +309,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         }
 
         if (ship && type === "prompt") {
-          attempts.set(sessionID, id);
+          input[promptAttempt]?.(key);
         }
 
         trace.observe(
@@ -756,7 +760,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   return {
     ack,
     activate,
-    attempts,
     crashed,
     eventId,
     faults,

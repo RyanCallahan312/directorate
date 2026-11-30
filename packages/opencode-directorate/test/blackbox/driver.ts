@@ -346,20 +346,8 @@ export const driver = (
       });
     },
     close,
-    command: (
-      step: number,
-      input: Parameters<typeof operations.command>[2]
-    ) => {
-      world.attempts.delete(input.sessionID);
-
-      return operations.command(live(), step, input, () => {
-        const id = world.attempts.get(input.sessionID);
-
-        return id === undefined
-          ? []
-          : [{ key: `inbox:${input.sessionID}:${id}`, phase: "answer" }];
-      });
-    },
+    command: (step: number, input: Parameters<typeof operations.command>[2]) =>
+      operations.command(live(), step, input),
     edit,
     entered: (point: string) =>
       wait(

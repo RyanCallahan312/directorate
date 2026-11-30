@@ -2,11 +2,13 @@ import { Agent, Tool } from "@opencode/plugin/effect";
 import { Session } from "@opencode/schema/session";
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Cause, Effect, Exit, Predicate, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 
+import { exportCall, exportCommit } from "./files.ts";
 import type { Causal, Recording } from "./recording.ts";
 import type { Runtime } from "./runtime.ts";
-import { field, rpcError } from "./world.ts";
+import type { TraceValue } from "./trace.ts";
+import { field, promptAttempt, rpcError } from "./world.ts";
 import type { HookPayload, worldFor } from "./world.ts";
 
 type Host = Effect.Success<ReturnType<typeof worldFor>["activate"]>;
@@ -58,7 +60,96 @@ const decode = async (
   throw new Error("Unsupported codec registered on blackbox host");
 };
 
-const toolAnswer = <A>(name: string, value: A): readonly Causal[] => {
+const persistedSeal = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      ownerSession: Schema.String,
+      resumedAt: Schema.optionalKey(Schema.String),
+    })
+  )
+);
+
+const bindingIntent = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      kind: Schema.Literal("takeover"),
+      proposed: Schema.String,
+      session: Schema.String,
+    })
+  )
+);
+
+const fileText = (data: TraceValue) => field(field(data, "value"), "text");
+
+const sealCommit = (
+  trace: Recording,
+  began: number,
+  id: string,
+  sessionID: string,
+  resumed: boolean
+) => {
+  const writes = trace.events.filter(
+    ({ kind, data }) =>
+      kind === "fs.write" && field(data, "action") === "rename"
+  );
+
+  const saves = writes.filter(({ subject, data }) => {
+    const file = field(data, "file");
+
+    return (
+      subject === `review:${id}` &&
+      Predicate.isString(file) &&
+      file.endsWith(`/${id}/seal.json`)
+    );
+  });
+
+  const takeover = resumed
+    ? writes.find(({ order, data }) => {
+        const file = field(data, "file");
+        const intent = bindingIntent(fileText(data));
+
+        return (
+          order >= began &&
+          Predicate.isString(file) &&
+          file.endsWith(`/.bindings/${sessionID}.json`) &&
+          Option.isSome(intent) &&
+          intent.value.proposed === id &&
+          intent.value.session === sessionID
+        );
+      })
+    : undefined;
+
+  if (resumed && !takeover) {
+    return;
+  }
+
+  // A new seal requires its original publication. A resume must publish
+  // custody after its matching takeover intent, never just find the old seal.
+  const commit = takeover
+    ? saves.find(({ order }) => order > takeover.order)
+    : saves[0];
+
+  if (commit && commit.order >= began && !commit.causal) {
+    const stored = persistedSeal(fileText(commit.data));
+
+    if (
+      Option.isSome(stored) &&
+      stored.value.ownerSession === sessionID &&
+      resumed === (stored.value.resumedAt !== undefined)
+    ) {
+      return commit;
+    }
+  }
+};
+
+const toolAnswer = <A>(
+  trace: Recording,
+  step: number,
+  began: number,
+  name: string,
+  sessionID: string,
+  value: A
+): readonly Causal[] => {
   const content = field(value, "content");
 
   if (!Predicate.isString(content)) {
@@ -66,10 +157,27 @@ const toolAnswer = <A>(name: string, value: A): readonly Causal[] => {
   }
 
   if (name === "directorate_seal") {
-    const seal = /Containment sealed `(?<id>directorate-[^`]+)`/u.exec(content)
-      ?.groups?.id;
+    const match =
+      /^(?<action>Containment sealed|Sealed containment|Resumed containment) `(?<id>directorate-[^`]+)`/u.exec(
+        content
+      )?.groups;
 
-    return seal ? [{ key: `seal:${seal}`, phase: "answer" }] : [];
+    if (!match?.id) {
+      return [];
+    }
+
+    const key = `call:${step}:seal:${match.id}`;
+    const resumed = match.action === "Resumed containment";
+    const commit = sealCommit(trace, began, match.id, sessionID, resumed);
+
+    if (commit) {
+      trace.events[commit.order] = {
+        ...commit,
+        causal: [{ key, phase: "commit" }],
+      };
+    }
+
+    return [{ key, phase: "answer" }];
   }
 
   if (name === "directorate_export") {
@@ -78,7 +186,7 @@ const toolAnswer = <A>(name: string, value: A): readonly Causal[] => {
         content
       )?.groups?.path;
 
-    return file ? [{ key: `export:${file}`, phase: "answer" }] : [];
+    return file ? [{ key: exportCommit(step, file), phase: "answer" }] : [];
   }
 
   return [];
@@ -147,20 +255,30 @@ export const callbacks = (
       return;
     }
 
+    const began = trace.events.length;
+
     return invoke(
       step,
       subject,
       "tool",
       input.name,
-      tool.execute(parsed.value, {
-        agent: Agent.ID.make(input.agent),
-        id: Tool.CallID.make(`oracle-call-${step}`),
-        messageID: SessionMessage.ID.make(`msg_oracle_call_${step}`),
-        progress: () => Effect.void,
-        sessionID: Session.ID.make(input.sessionID),
-      }),
+      tool
+        .execute(parsed.value, {
+          agent: Agent.ID.make(input.agent),
+          id: Tool.CallID.make(`oracle-call-${step}`),
+          messageID: SessionMessage.ID.make(`msg_oracle_call_${step}`),
+          progress: () => Effect.void,
+          sessionID: Session.ID.make(input.sessionID),
+        })
+        .pipe(
+          Effect.provideService(
+            exportCall,
+            input.name === "directorate_export" ? step : null
+          )
+        ),
       "reply",
-      (value) => toolAnswer(input.name, value)
+      (value) =>
+        toolAnswer(trace, step, began, input.name, input.sessionID, value)
     );
   };
 
@@ -172,13 +290,19 @@ export const callbacks = (
       sessionID: string;
       text: string;
       delivery?: SessionInbox.Delivery;
-    },
-    causal: () => readonly Causal[]
+    }
   ) => {
     const definition = required(
       host.commands.get(input.name),
       `command ${input.name}`
     );
+
+    const attempts = new Set<string>();
+
+    const prompt = {
+      [promptAttempt]: (key: string) => attempts.add(key),
+      text: input.text,
+    };
 
     return invoke(
       step,
@@ -187,11 +311,11 @@ export const callbacks = (
       input.name,
       definition.execute({
         delivery: input.delivery ?? "queue",
-        prompt: { text: input.text },
+        prompt,
         sessionID: Session.ID.make(input.sessionID),
       }),
       "reply",
-      causal
+      () => [...attempts].map((key) => ({ key, phase: "answer" }))
     );
   };
 
