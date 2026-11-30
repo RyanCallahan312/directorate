@@ -4,10 +4,11 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { compareTraces } from "./compare.ts";
 import { ciScripts, filingReplayScript, generateCorpus } from "./corpus.ts";
 import { runScript } from "./host.ts";
 import type { Script } from "./script.ts";
-import type { RawEvent } from "./trace.ts";
+import type { RawEvent, RawTrace } from "./trace.ts";
 import { field } from "./world.ts";
 
 const testEntry = () => {
@@ -41,6 +42,18 @@ const testEntry = () => {
 };
 
 const entry = testEntry();
+
+const beforeCommit = (
+  trace: RawTrace,
+  answer: RawEvent,
+  commit: RawEvent
+): RawTrace => ({
+  ...trace,
+  events: trace.events
+    .filter((event) => event !== answer)
+    .flatMap((event) => (event === commit ? [answer, event] : [event]))
+    .map((event, order) => ({ ...event, order })),
+});
 
 const expectedReceipts = ({ steps }: Script) =>
   steps.map((step, index) => {
@@ -250,6 +263,11 @@ test("public export records the published ZIP entries before the reply", async (
     archive.some((item) => field(item, "path") === `sessions/${session}.json`)
   );
   assert.equal(link.causal?.at(0)?.key, reply.causal?.at(0)?.key);
+  assert.equal(compareTraces(trace, trace), undefined);
+  assert.match(
+    compareTraces(trace, beforeCommit(trace, reply, link))?.reason ?? "",
+    /^candidate: violated commit before answer/u
+  );
 });
 
 test("public Ship sends only after visible exact-ID intent and answers after acknowledgement", async () => {
@@ -296,6 +314,140 @@ test("public Ship sends only after visible exact-ID intent and answers after ack
     "intent → attempt → commit → answer"
   );
   assert.equal(trace.deadLetters, 0);
+});
+
+test("held Ship submission keeps its own answer while same-session commands run", async () => {
+  const session = "ses_lead";
+
+  const command = {
+    delivery: "queue",
+    name: "directorate-ship",
+    op: "command",
+    session,
+    text: "--scope local",
+  } as const;
+
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate" },
+      { agent: "build", notification: "emit", op: "sessionCreate", session },
+      {
+        op: "hold",
+        point: { kind: "admission", session },
+        slot: "submit",
+      },
+      { ...command, task: "submit" },
+      { op: "entered", slot: "submit" },
+      { ...command, text: "status" },
+      {
+        ...command,
+        name: "directorate-export",
+        task: "export",
+        text: "latest",
+      },
+      { op: "release", slot: "submit" },
+      { op: "join", task: "submit" },
+      { op: "join", task: "export" },
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const replyAt = (step: number) =>
+    trace.events.find((event) => event.kind === "reply" && event.step === step);
+
+  const submit = replyAt(3);
+  const status = replyAt(5);
+  const exported = replyAt(6);
+
+  const attempt = trace.events.find(
+    ({ kind, causal }) =>
+      kind === "inbox.attempt" && causal?.[0]?.phase === "attempt"
+  );
+
+  assert.ok(submit && status && exported && attempt);
+  const key = attempt.causal?.[0]?.key;
+
+  const commit = trace.events.find(({ causal }) =>
+    causal?.some((edge) => edge.key === key && edge.phase === "commit")
+  );
+
+  assert.ok(key && commit);
+  assert.deepEqual(submit.causal, [{ key, phase: "answer" }]);
+  assert.equal(status.causal, undefined);
+  assert.equal(exported.causal, undefined);
+  assert.ok(attempt.order < status.order && status.order < commit.order);
+  assert.ok(commit.order < submit.order);
+  assert.equal(compareTraces(trace, trace), undefined);
+  assert.match(
+    compareTraces(trace, beforeCommit(trace, submit, commit))?.reason ?? "",
+    /^candidate: violated commit before answer/u
+  );
+});
+
+test("repeated same-seal resumes each depend on their own custody write", async () => {
+  const session = "ses_liaison";
+
+  const seal = {
+    agent: "directorate_liaison",
+    input: { mode: "default", target: { kind: "local" } },
+    name: "directorate_seal",
+    op: "tool",
+    session,
+  } as const;
+
+  const resume = { ...seal, input: { resume: "$saved" } };
+
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate" },
+      {
+        agent: seal.agent,
+        notification: "emit",
+        op: "sessionCreate",
+        session,
+      },
+      { ...seal, bindSeal: "saved" },
+      resume,
+      resume,
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const replies = trace.events.filter(
+    (event) =>
+      event.kind === "reply" && field(event.data, "name") === "directorate_seal"
+  );
+
+  assert.equal(replies.length, 3);
+
+  const commits = replies.map((reply) => {
+    const edge = reply.causal?.[0];
+    assert.equal(edge?.phase, "answer");
+
+    const commit = trace.events.find((event) =>
+      event.causal?.some(
+        ({ key, phase }) => key === edge.key && phase === "commit"
+      )
+    );
+
+    assert.ok(commit && commit.kind === "fs.write");
+    assert.ok(commit.order < reply.order);
+
+    return commit;
+  });
+
+  assert.equal(new Set(commits.map(({ order }) => order)).size, 3);
+  assert.equal(new Set(commits.map(({ data }) => field(data, "file"))).size, 1);
+  assert.equal(compareTraces(trace, trace), undefined);
+  const repeated = replies.at(-1);
+  const commit = commits.at(-1);
+  assert.ok(repeated && commit);
+  assert.match(
+    compareTraces(trace, beforeCommit(trace, repeated, commit))?.reason ?? "",
+    /^candidate: violated commit before answer/u
+  );
 });
 
 test("public filing reload attempts the same raw derived notice twice and admits it once", async () => {

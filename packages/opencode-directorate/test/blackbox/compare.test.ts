@@ -270,6 +270,29 @@ test("intent-before-attempt and durable-commit-before-answer hold across subject
   );
 });
 
+test("a completed publication cannot cover an early reply on the same resource", () => {
+  for (const key of ["seal:directorate-fixed", "export:/fixed.zip"]) {
+    const commit = {
+      ...event("rename", 1, "file"),
+      causal: [{ key, phase: "commit" }],
+    } satisfies Observation;
+
+    const answer = {
+      ...reply,
+      causal: [{ key, phase: "answer" }],
+    } satisfies Observation;
+
+    const second = { ...answer, step: 3 };
+    const base = trace(commit, answer, commit, second, barrier);
+    assert.equal(compareTraces(base, base), undefined);
+    assert.equal(
+      compareTraces(base, trace(commit, answer, second, commit, barrier))
+        ?.reason,
+      `candidate: violated commit before answer (${key})`
+    );
+  }
+});
+
 const filed = { at: 123, seal: "directorate-20260918112233-0a0b0c" };
 
 const filing = (firstId: string, replayId = firstId): RawTrace => {

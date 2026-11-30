@@ -47,6 +47,8 @@ const causalError = (seen: Map<string, number>, event: RawEvent) => {
       seen.set(identityKey, event.order);
     } else if ((seen.get(identityKey) ?? Infinity) >= event.order) {
       return `violated ${edge} (${key})`;
+    } else if (phase === "answer") {
+      seen.delete(identityKey);
     }
   }
 };
