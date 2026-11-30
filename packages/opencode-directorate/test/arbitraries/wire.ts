@@ -19,7 +19,7 @@ const privateRoots = {
 } as const;
 
 // The two non-writer uses read data from outside the plugin: a host transcript and `gh pr view`.
-const jsonReaders = {
+const jsonBoundaries = {
   "feature/ledger/entry.ts": 1,
   "feature/settings/file.ts": 1,
   "platform/git.ts": 1,
@@ -29,6 +29,7 @@ const jsonReaders = {
   "seal/record.ts": 1,
   "workflow/review/binding.ts": 1,
   "workflow/ship/office.ts": 1,
+  "workflow/ship/storage.ts": 2,
 };
 
 export const assertJsonCodecInventory = () => {
@@ -36,7 +37,7 @@ export const assertJsonCodecInventory = () => {
     globSync("**/*.ts", { cwd: src }).flatMap((file) => {
       const uses = [
         ...readFileSync(new URL(file, src), "utf-8").matchAll(
-          /\bSchema\.fromJsonString\s*\(/gu
+          /\b(?:Schema\.fromJsonString|storage\.set)\s*\(/gu
         ),
       ].length;
 
@@ -44,7 +45,7 @@ export const assertJsonCodecInventory = () => {
     })
   );
 
-  assert.deepEqual(found, jsonReaders);
+  assert.deepEqual(found, jsonBoundaries);
 };
 
 const privateCodec = async (key: keyof typeof privateRoots) => {
