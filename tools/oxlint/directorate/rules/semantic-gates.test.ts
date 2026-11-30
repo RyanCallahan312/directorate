@@ -148,6 +148,14 @@ tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
       errors: [mapError],
     },
     {
+      code: "function makeJobs() { const jobs = new Map<RequestId, Job>(); return jobs; } export { makeJobs };",
+      errors: [mapError],
+    },
+    {
+      code: "export function makeJobs(seed: readonly Job[]) { return new Map(seed.map((job) => [job.id, job])); } const jobs = makeJobs(seed);",
+      errors: [mapError],
+    },
+    {
       code: "const jobs = new Map<JobId, Body>();",
       errors: [mapError],
       filename: "src/desk.ts",
@@ -185,6 +193,7 @@ tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
   ],
   valid: [
     "const copy = (map: ReadonlyMap<string, Job>) => new Map(map); export const sealHints = (table: ClaimTables) => new Map(table.seals);",
+    "export const snapshot = (entries: readonly Job[]) => { const result = new Map(); for (const entry of entries) result.set(entry.id, entry); return result; };",
     "const fake = (globalThis: MockGlobal) => new globalThis.Map();",
     {
       code: "const outstandingWrites = new Map();",
