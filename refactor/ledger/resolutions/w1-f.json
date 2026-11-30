@@ -448,5 +448,329 @@
       "digest": "e6a22c9089556a43a0dabb72e795d9c236594779b78ac5476502eef95d9b6c78",
       "name": "Bundled assets and host overrides"
     }
+  },
+  {
+    "id": "A1-b4ac7172e04edc1a",
+    "destination": "protocol",
+    "reason": "Separates stored child status and projections from the pure settlement transitions.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-19712c7c2be840f7",
+    "destination": "protocol",
+    "reason": "A follow-up's inbox ID and explicit delivery flag are independent evidence.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-00a2f900da7bfbd0",
+    "destination": "protocol",
+    "reason": "All four status names retain their exact seal.json spellings.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-56409fbced07bcfa",
+    "destination": "protocol",
+    "reason": "Only running and the terminal statuses are states a subagent tool returns to settlement.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-fe1837d5d9bd8d19",
+    "destination": "protocol",
+    "reason": "Preserve the common wire shape across all statuses and historic optional-field combinations, even terminal runs without a linked session.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-d20138698e221fe2",
+    "destination": "protocol",
+    "reason": "The stored run's agent is one of three dispatchable roles, not an arbitrary Actor string.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-bc5607c4982cfebc",
+    "destination": "protocol",
+    "reason": "The stored description retains the human-readable title portion before call correlation is added.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-4689b758b1adbf64",
+    "destination": "protocol",
+    "reason": "Terminal transitions can stamp end, and wire decoding still preserves optional historical values without inferring status from a timestamp.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-72ebf9af15838474",
+    "destination": "protocol",
+    "reason": "Continuing the same session remains a new run, even when the follow-up joined the running child.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-08af977770230716",
+    "destination": "protocol",
+    "reason": "A Seat's model reference names its assigned panel seat; other dispatches may still record the model their launch supplied.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-9f853a2909feffe6",
+    "destination": "protocol",
+    "reason": "Use the latest run per session or call for per-session projections; a shared child is not counted once per follow-up.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-7baf95bd72eb63ae",
+    "destination": "protocol",
+    "reason": "A seat's reader-facing name removes the provider portion of the model reference.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-813c0528d57217dd",
+    "destination": "protocol",
+    "reason": "Seat runs with a model display its seat name, others display the original role ID.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-ba8006c95e02fdb0",
+    "destination": "protocol",
+    "reason": "Use the found session's run label for ledger actors; retain their original agent name when no run matches.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-dba283ab39957d9f",
+    "destination": "protocol",
+    "reason": "Panel projection extends run statuses with the partial-coverage and not-launched labels without persisting a parallel status.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-e6a1cdec918535c9",
+    "destination": "protocol",
+    "reason": "Incomplete coverage from completed runs is partial only when the latest run is not outstanding.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-30c5f7f868534ba9",
+    "destination": "protocol",
+    "reason": "A seat can be complete only if one completed session covers every current region.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-4aaf7f758e2099b4",
+    "destination": "protocol",
+    "reason": "Projection precedence is complete, then partial, then latest run status or not launched.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-d10cd398e8f37b4c",
+    "destination": "protocol",
+    "reason": "Do not pool completed sessions' receipts; complete or latest outstanding reserves that model.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-616ca5077b5d15d6",
+    "destination": "protocol",
+    "reason": "The next Seat launch chooses the first configured missing model, and no region means no missing seat.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-e01f2e1b89926f07",
+    "destination": "protocol",
+    "reason": "A Compliance run's listed entries are answered only when every named entry is found and no longer open, whichever run decided them.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-00255a0d60882482",
+    "destination": "protocol",
+    "reason": "Match answered notes against the question after normalizing an optional label and surrounding whitespace.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-b129d4399a2ede52",
+    "destination": "protocol",
+    "reason": "The Liaison can answer an Auditor question with an exact matching recorded note.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-fad50f56b7b2185d",
+    "destination": "protocol",
+    "reason": "Preserve failed runs whose role/model/question was not completed by a later run and whose concern remains unresolved.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-ba5a35ff8054040c",
+    "destination": "protocol",
+    "reason": "Only Auditor runs contribute questions, not every failed child role.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-fb7d6fc2eb376ed5",
+    "destination": "protocol",
+    "reason": "Failed Auditor questions are the surviving failed-dispatch projection after later completion and answered notes are considered.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-2d008781327488e3",
+    "destination": "protocol",
+    "reason": "Unanswered combines outstanding and surviving failed Auditor questions, deduplicating the exact question text.",
+    "proof": {
+      "digest": "8cd389aa8e77eab0389b234004a00b613378bbefec171ab6e02007dec235d84f",
+      "name": "Dispatch ledger obligations"
+    }
+  },
+  {
+    "id": "A1-1282727cff23a768",
+    "destination": "protocol",
+    "reason": "The host carries the prompt but not the parent call ID, so the marked prompt must carry the exact correlation.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-a3149155d19eb958",
+    "destination": "protocol",
+    "reason": "Marker presence is a prefilter; it is not enough to match a follow-up's exact prompt.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-91ed3cb550630a6c",
+    "destination": "protocol",
+    "reason": "A configured seat is one chosen model and optional variant rather than an agent identity.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-3fb9a8b3eddcb625",
+    "destination": "protocol",
+    "reason": "ModelRef validates launch syntax without determining host availability or changing the settings ingress grammar.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-3f701a2eec457105",
+    "destination": "protocol",
+    "reason": "The model-facing settings/RPC/tool representation stays a plain model/variant struct to keep the same displayed schema and wire values.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-3942e0fad0d763a9",
+    "destination": "protocol",
+    "reason": "Project the optional separately configured thinking level to the existing #variant launch-ref suffix.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-f6737a0675aa2c41",
+    "destination": "protocol",
+    "reason": "The configured seat class owns the model/variant reference, distinct from the Seat agent singleton.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-f17b448970bb50ac",
+    "destination": "protocol",
+    "reason": "Preserve the current configured defaults and order when no models are named.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
+  },
+  {
+    "id": "A1-f6340998df928ff3",
+    "destination": "protocol",
+    "reason": "Keep default panel strings shaped like launch references, not the model-only settings validator.",
+    "proof": {
+      "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
+      "name": "Panel coverage and model references"
+    }
   }
 ]

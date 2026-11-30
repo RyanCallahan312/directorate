@@ -3,6 +3,9 @@
   "files": {
     "dispatch.ts": "",
     "lifecycle.ts*": "",
+    "run.ts": "",
+    "panel.ts": "",
+    "obligations.ts": "",
     "seat.ts*": "",
     "events.ts": "",
     "session-evidence.ts": "",
