@@ -16,14 +16,14 @@ const slots = {
 
 type Slot = keyof typeof slots;
 
-const descriptor = (slot: Slot) =>
+export const slotDescriptor = (slot: Slot) =>
   Object.getOwnPropertyDescriptor(
     globalThis,
     Symbol.for(`@rc312/opencode-directorate/${slot}`)
   );
 
 const slotValue = (slot: Slot) => {
-  const value: unknown = descriptor(slot)?.value;
+  const value: unknown = slotDescriptor(slot)?.value;
 
   return value;
 };
@@ -60,7 +60,7 @@ export const assertUninstalled = () => {
 };
 
 export const assertInstalled = (slot: Slot) => {
-  const installed = descriptor(slot);
+  const installed = slotDescriptor(slot);
   assert.ok(installed, `${slot} is installed`);
   assert.deepEqual(
     [installed.writable, installed.enumerable, installed.configurable],

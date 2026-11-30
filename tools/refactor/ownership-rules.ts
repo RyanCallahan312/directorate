@@ -68,7 +68,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W1-a",
-    /^(?:keyed-lock|mailroom(?:-schedules\.property)?|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u,
+    /^(?:keyed-lock|mailroom(?:-pump-disposition|-schedules\.property)?|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u,
   ],
   [
     "W1-b",

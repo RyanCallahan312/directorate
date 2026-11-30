@@ -10,13 +10,14 @@
     "reason": "The explicit registry collects every family drain into the effect supplied to the activation desk."
   },
   {
+    "destination": "property",
     "id": "A1-d1355bb453efb3c2",
-    "destination": "protocol",
-    "reason": "Completion of the activation's drain means its writer families have stopped their Pumps, and is distinct from the closer's bounded join. The scope table records which actor drives drain, and when the root and claims can be cleaned up.",
     "proof": {
-      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
-      "name": "Activation scopes and captures"
-    }
+      "digest": "088d27932b7f7c99637416fc078304051f37217d1db1608247f3615c6ed02191",
+      "name": "closing an activation fences new commands and drains both families before releasing their claims",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Closing fences new work and drains both registered families. Each admitted writer keeps the same claim until its own commit; after Review commits and releases, Binding still owns its claim and close still waits. Both drain (yield) and stop, and neither claim remains. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
     "destination": "mode",
@@ -58,13 +59,14 @@
     "reason": "Each evaluation creates a fresh local map rather than fetching the process-native slot."
   },
   {
+    "destination": "property",
     "id": "A1-b557aea942c761d5",
-    "destination": "protocol",
-    "reason": "Local callers register before waiting; the semaphore brackets the body, and release handles success, failure, and interruption.",
     "proof": {
-      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
-      "name": "Keyed permits across reload"
-    }
+      "digest": "8957632db97fb3380b3b06e28c001ffe86aea7791955ee7dd16a58b77816326d",
+      "name": "one start at a time per session; other sessions do not wait",
+      "path": "packages/opencode-directorate/test/keyed-lock.test.ts"
+    },
+    "reason": "A local same-key waiter cannot enter the held body. A different key on that lock and the same key on a separately constructed local lock can enter while it is held. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
     "destination": "discard",
@@ -105,31 +107,34 @@
     "reason": "Reads the own descriptor, recognizes layout 1 and otherwise defines a fixed slot; it does not overwrite a recognized table."
   },
   {
+    "destination": "property",
     "id": "A1-a5fef8d6f341b749",
-    "destination": "protocol",
-    "reason": "The exact family prefix namespaces native permit chains shared across overlapping activation/module copies.",
     "proof": {
-      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
-      "name": "Keyed permits across reload"
-    }
+      "digest": "ef8dff7f1ea0a74b430d95731b711b1031a27533184a534162f86295ea68a0b3",
+      "name": "a process lock is shared by two activations and by two module copies: one holder per key, FIFO, others free",
+      "path": "packages/opencode-directorate/test/keyed-lock.test.ts"
+    },
+    "reason": "Two independently evaluated module copies share one process-wide chain for the same family/key. A different key or family proceeds; a third arrival stays queued through the second arrival's held body, not just through the original holder. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
+    "destination": "property",
     "id": "A1-289b34338e3aff65",
-    "destination": "protocol",
-    "reason": "The process permit admits the body only after its predecessor and retains the registration until the current user leaves.",
     "proof": {
-      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
-      "name": "Keyed permits across reload"
-    }
+      "digest": "ef8dff7f1ea0a74b430d95731b711b1031a27533184a534162f86295ea68a0b3",
+      "name": "a process lock is shared by two activations and by two module copies: one holder per key, FIFO, others free",
+      "path": "packages/opencode-directorate/test/keyed-lock.test.ts"
+    },
+    "reason": "A process-permit body cannot enter before its predecessor leaves, including when the predecessor is from the other module copy. Both held cuts are checked. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
+    "destination": "property",
     "id": "A1-76af144bbf753c6d",
-    "destination": "discard",
-    "reason": "Redundant with the named interrupted-waiter test: on archived sem-base it passed normally, and changing only `await ahead` to `await Promise.resolve()` failed the assertion that no later body ran (actual `['third']`).",
     "proof": {
-      "digest": "f3cf2864ff998ba10273808e0566d69aa57eaa837bc8dc75dbeb49e89d5b94a1",
-      "name": "a process lock's waiter interrupted in line passes its turn on without letting the next in early"
-    }
+      "digest": "0880dff0b6836c07b6fae53a6c0202e8edc54adb2216d667006edf5b196bebb5",
+      "name": "a process lock's waiter interrupted in line passes its turn on without letting the next in early",
+      "path": "packages/opencode-directorate/test/keyed-lock.test.ts"
+    },
+    "reason": "The middle fiber is interrupted after its successor has already queued. Only the middle registration leaves; its successor still cannot run before the holder leaves, and the interrupted body never runs. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
     "destination": "discard",
@@ -142,13 +147,14 @@
     "reason": "The size expression directly counts retained entries with this exact family prefix."
   },
   {
+    "destination": "property",
     "id": "A1-a3b24011efe839b9",
-    "destination": "protocol",
-    "reason": "Ten seconds bounds the whole inherited hook wait and a standalone bounded call; it is not a new budget per nested call.",
     "proof": {
-      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
-      "name": "Hook deadline and fallback"
-    }
+      "digest": "8a2ada275a800e7b9ea27968a7c878fd8af51b84ef4b5f38af42435f71920380",
+      "name": "a configured hook command and a default command spend different budgets in the same FIFO",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "The FIFO ask gets ten seconds from submission, independent of the outer hook's absolute ten-second cutoff, which the nested-hook test exercises. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "branch",
@@ -161,22 +167,24 @@
     "reason": "Reuses ambient optional cutoff if present, otherwise installs absolute now + HOOK_DEADLINE; HookDeadline defaults to None."
   },
   {
+    "destination": "property",
     "id": "A1-4e4908692e88339c",
-    "destination": "protocol",
-    "reason": "HookDeadlinePassed is the typed cutoff that selects the hook's safe fallback, not a generic business error.",
     "proof": {
-      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
-      "name": "Hook deadline and fallback"
-    }
+      "digest": "6e3f79fbb1e9cf9be9171b141774f89e1c43b17ea4070b946cf6624eab80f713",
+      "name": "the nested hook wait shares the outer cutoff and only a typed cut warns and falls back",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "A wait cut short produces the named typed failure; that failure selects the safe answer instead of the original body's result. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
+    "destination": "property",
     "id": "A1-8fb8280b870246bb",
-    "destination": "protocol",
-    "reason": "A nested asHook shares the ancestor deadline, while a top-level call starts one new budget.",
     "proof": {
-      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
-      "name": "Hook deadline and fallback"
-    }
+      "digest": "6e3f79fbb1e9cf9be9171b141774f89e1c43b17ea4070b946cf6624eab80f713",
+      "name": "the nested hook wait shares the outer cutoff and only a typed cut warns and falls back",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "After spending six seconds in the outer hook, the nested wait receives only the remaining four seconds. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "branch",
@@ -189,13 +197,14 @@
     "reason": "Matches optional cutoff, computes remaining or fresh cap, refuses without running when exhausted, otherwise times the supplied effect out with the named error."
   },
   {
+    "destination": "property",
     "id": "A1-da6a222679ba712f",
-    "destination": "protocol",
-    "reason": "Only the typed cutoff is recovered, with a diagnostic naming both the missed wait and the intended fallback.",
     "proof": {
-      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
-      "name": "Hook deadline and fallback"
-    }
+      "digest": "6e3f79fbb1e9cf9be9171b141774f89e1c43b17ea4070b946cf6624eab80f713",
+      "name": "the nested hook wait shares the outer cutoff and only a typed cut warns and falls back",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Only `HookDeadlinePassed` logs the wait and safe alternative and returns the fallback; the unrelated failure propagates unchanged. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "mode",
@@ -516,13 +525,14 @@
     "reason": "Runs the registered ingress closers first, before fence and before waiting on drain."
   },
   {
+    "destination": "property",
     "id": "A1-d5af4d2ea7babf66",
-    "destination": "protocol",
-    "reason": "A per-kind answer channel also determines the caller's tool-default deadline, including acquisition and queueing before a receipt.",
     "proof": {
-      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
-      "name": "Reply slots are not envelope bodies"
-    }
+      "digest": "8a2ada275a800e7b9ea27968a7c878fd8af51b84ef4b5f38af42435f71920380",
+      "name": "a configured hook command and a default command spend different budgets in the same FIFO",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Default and explicit channels spend their own 120-second and 10-second budgets in the same FIFO. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "mode",
@@ -699,13 +709,14 @@
     }
   },
   {
+    "destination": "property",
     "id": "A1-63e406d7deb60c81",
-    "destination": "protocol",
-    "reason": "The owning writer adapter ends the idle wait on the stopped outcome.",
     "proof": {
-      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
-      "name": "Reading a writer"
-    }
+      "digest": "87238a639cd74b49b3a81c536710cb2ebff119cd123aec45df25d9f39f467fe4",
+      "name": "a replied ask waits on its busy writer but need not wait for idle after stop",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "A reply does not finish the caller's busy-idle wait; the writer stopping ends that wait at the frozen clock cut without an idle snapshot. Evidence: 51c4906c86dc49c795142cd1adc17bacd02663cb:caller-delay.log and d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:skip-busy-wait.log, base.log, candidate.log (admission 7df1b11a75ca2a0ac71ba8ab8af5bad3202b6521)."
   },
   {
     "destination": "branch",
@@ -728,13 +739,14 @@
     "reason": "Pending at 119999 ms and timed out at 120000 ms on occupied keys; the baseline short-deadline mutant is documented. TOOL_DEADLINE binds 120 s separately."
   },
   {
+    "destination": "property",
     "id": "A1-acc694db77707516",
-    "destination": "protocol",
-    "reason": "The close deadline caps only the wait, not the claim or lease.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "e71689a3bc4860a447287bfb5384394d02d637f775d2a63b5ee7c4b5e3e5e6c2",
+      "name": "two capped handover waits leave custody with the writer still committing",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "The contender's join is capped without taking custody from a committing holder; W4/D3 and Q7 separately guard the closer and the Station boot. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "regression",
@@ -777,13 +789,14 @@
     "reason": "The block restates the unchanged literal family-to-readback table; do not claim a new value object."
   },
   {
+    "destination": "property",
     "id": "A1-877806bb4306f780",
-    "destination": "protocol",
-    "reason": "An unanswered command can still finish an already entered commit.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "fb2927191a6b9210a0fb72d116baae6326def961db13b56ca94d168a2b6e6df5",
+      "name": "an ask cancels at its channel deadline without stopping the admitted commit",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "`AskTimedOut` identifies the admitted request and causes cooperative cancel, but the held write still lands and is visible to the next ask. Evidence: d8e099af9e36abe03bb67a8d3529b73f97f64cb7:projection.json and original/mutant logs (admission 0cc485d55c96d615dce3a599780a2140a1b7c617)."
   },
   {
     "destination": "branch",
@@ -796,13 +809,14 @@
     "reason": "After an unadmitted offer, only busy plus remaining attempts waits for another try; otherwise settles as NotAdmitted unless cancelled."
   },
   {
+    "destination": "regression",
     "id": "A1-3142b97157c74ea5",
-    "destination": "protocol",
-    "reason": "A stopped admitted writer without a reply is not safe to replay.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "d98e4cbc1d432ba02187844ae77f6f779c5d54ab10069325187120c395379166",
+      "name": "stopping from the admission snapshot loses the receipt but does not replay the unanswered write",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "Admission is not an answer: an admitted writer's unanswered stop is WriterStopped in both commit outcomes, and read-back sees the actual disk value without replaying the write. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "destination": "branch",
@@ -815,13 +829,14 @@
     "reason": "Process fence or any non-open activation rejects work, including stand-down."
   },
   {
+    "destination": "property",
     "id": "A1-cf72263a605e702f",
-    "destination": "protocol",
-    "reason": "The handover budget can expire without taking the incumbent's claim.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "4c8ca1e2f3796f96b15a9dd25f7ff6b97b96b3d6e4f54027205a4efa2389ebe4",
+      "name": "a foreign holder survives exactly three claim attempts, or an immediate close or last cancellation",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Exhaustion reports the same native holder and exact key after three unsuccessful claim attempts; no foreign writer is hydrated. Evidence: e80b2340bd4feaa8fd530e7265e96318321b8d6f:receipt.md and raw baseline/target/mutation logs (admission b0a5a64261edf1047d391621605df351be96f2ab)."
   },
   {
     "destination": "discard",
@@ -834,13 +849,14 @@
     "reason": "Restates the exported error union; hydration and typed business Exit stay separate at their call sites."
   },
   {
+    "destination": "property",
     "id": "A1-bb37b95d1287fb52",
-    "destination": "protocol",
-    "reason": "The two resubmissions reflect distinct proof of non-delivery or non-admission.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "d30b53519db28e913bcf2b1787c88239ba9d5a9579d7f350b304c92dfc7a621d",
+      "name": "a queued request whose Pump stops still gets its own replacement after a pre-admission stop",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "An unserved queue entry moves to a fresh Pump, retaining its distinct replacement allowance if that successor stops before admitting the same request. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "destination": "branch",
@@ -872,13 +888,14 @@
     }
   },
   {
+    "destination": "property",
     "id": "A1-974b0bbb827510ce",
-    "destination": "protocol",
-    "reason": "The two retries never spend each other's budgets.",
     "proof": {
-      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
-      "name": "Command budgets and failure"
-    }
+      "digest": "0ea19e61a02528bafd0c25ba1d4a1d1d7f6036ba2300048d0e96934126e810f9",
+      "name": "after a pre-admission rehydrate, the same request retains all three requeues",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "Spending a rehydrate leaves all three requeues; the supplementary forward schedule proves that spending a requeue leaves the rehydrate. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "id": "A1-cdc92fa3dd57bf5d",
@@ -918,13 +935,14 @@
     }
   },
   {
+    "destination": "property",
     "id": "A1-63e07d3fb432da1e",
-    "destination": "protocol",
-    "reason": "The first copy installs the native slot; later copies reuse it.",
     "proof": {
-      "digest": "6cc25ec6d5b7259883bbe8e6bf68317165cd982c2f41434f9ab7677e36be9d25",
-      "name": "Native inspection"
-    }
+      "digest": "d65dce6e2450d2387a190a8751f5407383af8b90adabc1e0fbb696746b245309",
+      "name": "mixed-revision reload: candidate first",
+      "path": "packages/opencode-directorate/test/reload-overlap.test.ts"
+    },
+    "reason": "First use installs a fixed `inspect@1` data property before the other copy imports. The object retains identity after import, overlap, and old-epoch removal; the exact successor thunk remains registered. Evidence: 23e00d8c168610f69bb83d00d2e04aea13f7cd73:receipt.md, proofs.json and raw TAP logs (admission 25597d9d4a91a0a58033d982072d5bbcbed669d4)."
   },
   {
     "destination": "property",
@@ -1074,22 +1092,24 @@
     "reason": "The input struct literally has ids and outcome."
   },
   {
+    "destination": "property",
     "id": "A1-68a349dda768df5e",
-    "destination": "protocol",
-    "reason": "Queue order, cancellation withdrawal and END precedence are explicit.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "aae146b245072904e8477996b72a10e0433a5b3be457fe386e41565cd99a73bd",
+      "name": "the handover marker preserves preceding FIFO work and moves only the surviving tail to a fresh writer",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Earlier requests commit in order, a withdrawn ask is absent, and the first lifecycle marker wins. The companion idle-writer END test independently observes custody release without a new command. Evidence: e80b2340bd4feaa8fd530e7265e96318321b8d6f:receipt.md and raw baseline/target/mutation logs (admission b0a5a64261edf1047d391621605df351be96f2ab)."
   },
   {
+    "destination": "property",
     "id": "A1-1ab61bf9073df25e",
-    "destination": "protocol",
-    "reason": "The bounded claiming phase has its own stop and retry rules.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "4c8ca1e2f3796f96b15a9dd25f7ff6b97b96b3d6e4f54027205a4efa2389ebe4",
+      "name": "a foreign holder survives exactly three claim attempts, or an immediate close or last cancellation",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "Both 30-second wait boundaries are checked, with separate close and last-cancellation cases using the native busy/holder readbacks. Evidence: e80b2340bd4feaa8fd530e7265e96318321b8d6f:receipt.md and raw baseline/target/mutation logs (admission b0a5a64261edf1047d391621605df351be96f2ab)."
   },
   {
     "destination": "branch",
@@ -1122,13 +1142,14 @@
     "reason": "Idle first handles END, then branches on the FIFO head entry kind or stop marker."
   },
   {
+    "destination": "property",
     "id": "A1-b7a5254ab52b7dc6",
-    "destination": "protocol",
-    "reason": "An admitted request waits on reply versus stop and cancels without cutting off its commit.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "bb61f728e18ebb4f3afe8b94e29167ae98ee5ac0ff3a7cdf2f758450d1797925",
+      "name": "cancelling an admitted ask contacts its writer and lets the pending commit precede the next write",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "An admitted caller that gives up gets no reply, its writer sees the same request ID on cancel, and its held commit finishes before the next write; the supplementary stop case distinguishes answer from stop. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "destination": "mode",
@@ -1141,13 +1162,14 @@
     "reason": "Serving starts with fresh, invokes the writer refresh and only then offers on a current/adopted result."
   },
   {
+    "destination": "property",
     "id": "A1-d7e470901aefd9bf",
-    "destination": "protocol",
-    "reason": "Busy offer retry and pre-admission stop retry are separate.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "e7e178b76130981bd849144e282fad6cacae346ec1e9d338be26e1153c58b2d9",
+      "name": "busy offers exhaust at three, while a pre-admission stop allows exactly one replacement",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "Busy unadmitted delivery gets at most three offers while pre-admission stop gets exactly one replacement; answered admission and receipt loss are checked separately. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "destination": "branch",
@@ -1170,13 +1192,14 @@
     "reason": "Waiting moves back to offering on idle; matching cancel settles rather than offering again."
   },
   {
+    "destination": "property",
     "id": "A1-b1fed7c75cd4469f",
-    "destination": "protocol",
-    "reason": "A flush stops offering from the FIFO and resubmits remaining unserved entries.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "aae146b245072904e8477996b72a10e0433a5b3be457fe386e41565cd99a73bd",
+      "name": "the handover marker preserves preceding FIFO work and moves only the surviving tail to a fresh writer",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "The incumbent flushes before the unserved tail can hydrate; its successor reads the durable total. V3 independently covers the 10-second cap. Evidence: e80b2340bd4feaa8fd530e7265e96318321b8d6f:receipt.md and raw baseline/target/mutation logs (admission b0a5a64261edf1047d391621605df351be96f2ab)."
   },
   {
     "destination": "discard",
@@ -1218,13 +1241,14 @@
     "reason": "Tell maps both stopped and rejected receipts after send to Told, bypassing retry."
   },
   {
+    "destination": "regression",
     "id": "A1-3779c3831a14f2dc",
-    "destination": "protocol",
-    "reason": "The stopped receipt case checks the last admitted ID before choosing retry.",
     "proof": {
-      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
-      "name": "Pump queue and delivery"
-    }
+      "digest": "d98e4cbc1d432ba02187844ae77f6f779c5d54ab10069325187120c395379166",
+      "name": "stopping from the admission snapshot loses the receipt but does not replay the unanswered write",
+      "path": "packages/opencode-directorate/test/mailroom-pump-disposition.test.ts"
+    },
+    "reason": "Stopping the actor from its admitted snapshot breaks the delivery receipt but retains the accepted ID, so the unanswered caller fails without replay. Evidence: d2b0bebdd1867aab0e6c80aeb76e152b0ee83c5c:projection.json, receipt.md and raw logs (admission a6a349f9db5897e6604f66fe88578f69b21e5bd4)."
   },
   {
     "id": "A1-2636a343eac5d375",
@@ -1249,20 +1273,21 @@
     "destination": "property",
     "id": "A1-1295f62c7c19cd19",
     "proof": {
-      "digest": "b2c8a87bf08a061d68ec67c22f50ccdd50523a957a55db066e52f5e2b4628b01",
-      "name": "closing the claimed writer preserves stop effects over 10,000 fault schedules",
-      "path": "packages/opencode-directorate/test/xstate-effect-release-equivalence.test.ts"
+      "digest": "bfdca5dd67e5e93022189cd8f2ff21ff292035d91d46ff65fd00fa6ed55aedd6",
+      "name": "an asker interrupted while the holder commits leaves the key with the holder until its actor has stopped; the next asker then hydrates the only successor",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
     },
-    "reason": "Schedule comparison pins scope closure before claim release and distinguishes failure sequencing; interruption is part of the cases."
+    "reason": "After requester interruption the holder retains its claim through commit and a held resource-scope finalizer. Only then may the sole successor hydrate and read the committed value. The sem-base release-before-close mutant fails the held-finalizer custody assertion."
   },
   {
+    "destination": "property",
     "id": "A1-f4052181dcf0a2cb",
-    "destination": "protocol",
-    "reason": "The normal stop order lets only the next claimant hydrate the key.",
     "proof": {
-      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
-      "name": "Family and Pump ownership"
-    }
+      "digest": "aae146b245072904e8477996b72a10e0433a5b3be457fe386e41565cd99a73bd",
+      "name": "the handover marker preserves preceding FIFO work and moves only the surviving tail to a fresh writer",
+      "path": "packages/opencode-directorate/test/mailroom.test.ts"
+    },
+    "reason": "While the writer finalizer is held the incumbent keeps the key; after release the subscriber observes no holder and zero live writers before the successor receives the surviving request. Evidence: e80b2340bd4feaa8fd530e7265e96318321b8d6f:receipt.md and raw baseline/target/mutation logs (admission b0a5a64261edf1047d391621605df351be96f2ab)."
   },
   {
     "destination": "discard",

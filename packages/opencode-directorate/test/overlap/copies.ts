@@ -74,10 +74,11 @@ type ReferenceCopy = Omit<CandidateCopy, "claims"> & {
 
 export type Copy = CandidateCopy | ReferenceCopy;
 
-export const loadCopies = async (
+export const loadCopies = async <A>(
   candidate: URL,
   reference: URL,
-  referenceFirst: boolean
+  referenceFirst: boolean,
+  betweenImports: (first: URL) => Promise<A>
 ) => {
   const [first, second] = referenceFirst
     ? [reference, candidate]
@@ -124,6 +125,8 @@ export const loadCopies = async (
       ? loadReference(first)
       : loadCandidate(first));
 
+    const observed = await betweenImports(first);
+
     const b = await (referenceFirst
       ? loadCandidate(second)
       : loadReference(second));
@@ -149,7 +152,7 @@ export const loadCopies = async (
       }
     }
 
-    return [a, b] as const;
+    return [a, b, observed] as const;
   } finally {
     hook.deregister();
   }
