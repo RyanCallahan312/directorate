@@ -2758,8 +2758,7 @@
           "test/architecture-fixtures/export-collisions/index.ts",
           "test/architecture-fixtures/export-collisions/platform/platform.ts",
           "test/architecture-fixtures/export-collisions/platform/shared.ts",
-          "test/architecture-fixtures/noisy.mjs",
-          "test/architecture-graph.ts"
+          "test/architecture-fixtures/noisy.mjs"
         ],
         "usedBy": ["test/architecture.test.ts"]
       },
@@ -2775,6 +2774,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -2853,6 +2856,10 @@
       {
         "sources": ["package.json"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/smoke-bun.test.ts",
           "test/statecharts-conformance.test.ts"
@@ -2893,6 +2900,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3007,6 +3018,10 @@
           "src/workflow/ship/storage.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3080,6 +3095,10 @@
           "src/feature/settings/file.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3153,6 +3172,10 @@
       {
         "sources": ["src/feature/dispatch/settlement.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3230,6 +3253,10 @@
           "src/workflow/ship/ship.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3299,6 +3326,10 @@
       {
         "sources": ["src/feature/ledger/show.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3372,6 +3403,10 @@
           "src/feature/report/report.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3443,6 +3478,10 @@
       {
         "sources": ["src/feature/report/gates.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3515,6 +3554,10 @@
       {
         "sources": ["src/feature/report/render.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3587,6 +3630,10 @@
       {
         "sources": ["src/feature/settings/configure-client.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding.test.ts",
           "test/chaos.test.ts",
@@ -3631,6 +3678,10 @@
           "src/feature/settings/rpc.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3703,6 +3754,10 @@
       {
         "sources": ["src/gui.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/plugin-settings.test.ts",
           "test/settings-standby.test.ts",
@@ -3718,6 +3773,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3823,6 +3882,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3913,6 +3976,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -3998,6 +4065,10 @@
         "sources": ["src/platform/host-id.ts", "src/seal/seal-id.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4102,6 +4173,10 @@
         "sources": ["src/platform/stored.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4210,6 +4285,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4290,6 +4369,10 @@
         "sources": ["src/records/lease.ts", "src/records/state-root.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4370,6 +4453,10 @@
       {
         "sources": ["src/rpc.ts", "src/tui.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding.test.ts",
           "test/chaos.test.ts",
@@ -4416,6 +4503,10 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4495,6 +4586,10 @@
         "sources": ["src/seal/repo-path.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4627,6 +4722,10 @@
       {
         "sources": ["src/workflow/review/lifecycle.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4705,6 +4804,10 @@
       {
         "sources": ["src/workflow/ship/command.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4777,6 +4880,10 @@
       {
         "sources": ["src/workflow/ship/evidence.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4848,6 +4955,10 @@
       {
         "sources": ["src/workflow/ship/handoff.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4920,6 +5031,10 @@
       {
         "sources": ["src/workflow/ship/state.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -4995,6 +5110,10 @@
       {
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
@@ -5066,6 +5185,58 @@
       {
         "sources": ["test/actors.ts"],
         "usedBy": ["test/mailroom.test.ts"]
+      },
+      {
+        "sources": ["test/architecture-fixtures/semantic/outside-machine.mts"],
+        "usedBy": ["test/architecture-semantic.test.ts"]
+      },
+      {
+        "sources": ["test/architecture-graph.ts"],
+        "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "test/architecture-semantic-capabilities.ts",
+          "test/architecture-semantic-flow.ts",
+          "test/architecture-semantic-holder.ts",
+          "test/architecture-semantic-waits.ts"
+        ],
+        "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "test/architecture-semantic-fixtures.ts",
+          "test/architecture-semantic-project.ts"
+        ],
+        "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/architecture-semantic-seal.ts"],
+        "usedBy": [
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/architecture-semantic-snapshots.ts"],
+        "usedBy": [
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts"
+        ]
       },
       {
         "sources": [
@@ -5566,6 +5737,10 @@
       {
         "sources": ["tsconfig.base.json", "tsconfig.json"],
         "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
           "test/statecharts-conformance.test.ts"
         ]
@@ -5725,7 +5900,21 @@
     "test/architecture-fixtures/machine-aliases.mts": "orchestrator",
     "test/architecture-fixtures/machine-factory.cts": "orchestrator",
     "test/architecture-fixtures/noisy.mjs": "orchestrator",
+    "test/architecture-fixtures/semantic/outside-machine.mts": "orchestrator",
     "test/architecture-graph.ts": "orchestrator",
+    "test/architecture-semantic-capabilities.ts": "orchestrator",
+    "test/architecture-semantic-completion.test.ts": "orchestrator",
+    "test/architecture-semantic-fixtures.ts": "orchestrator",
+    "test/architecture-semantic-flow.ts": "orchestrator",
+    "test/architecture-semantic-holder.ts": "orchestrator",
+    "test/architecture-semantic-project.ts": "orchestrator",
+    "test/architecture-semantic-seal.test.ts": "orchestrator",
+    "test/architecture-semantic-seal.ts": "orchestrator",
+    "test/architecture-semantic-snapshots.test.ts": "orchestrator",
+    "test/architecture-semantic-snapshots.ts": "orchestrator",
+    "test/architecture-semantic-waits.ts": "orchestrator",
+    "test/architecture-semantic.test.ts": "orchestrator",
+    "test/architecture-semantic.ts": "orchestrator",
     "test/architecture.test.ts": "orchestrator",
     "test/binding-markers.test.ts": "W2-c",
     "test/binding.test.ts": "W2-c",
