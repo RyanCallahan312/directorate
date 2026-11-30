@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DateTime } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { Running } from "../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { Entry, EntryIdSchema, Ledger } from "../src/feature/ledger/entry.ts";
 import { Gates } from "../src/feature/report/directive.ts";
 import {
@@ -36,12 +36,13 @@ const region = (id: string, ownerRead?: boolean) =>
     readBy: [],
   });
 
-const running = new Running({
+const running = new Dispatch({
   agent: "directorate_auditor",
   call: CallIdSchema.make("call_1"),
   prompt: "question: is it safe?",
   session: SessionIdSchema.make("ses_scout"),
   startedAt: T0,
+  status: "running",
 });
 
 const openEntry = Entry.make({

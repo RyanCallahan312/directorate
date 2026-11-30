@@ -396,7 +396,8 @@
       "session.moved",
       "session.execution.succeeded",
       "session.execution.failed",
-      "session.execution.interrupted"
+      "session.execution.interrupted",
+      "location.shutdown"
     ]
   ],
   "tools": [

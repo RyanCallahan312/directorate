@@ -154,7 +154,7 @@ const layout = [
   mod("feature/settings/rpc.ts"),
   mod("workflow/review/review.ts"),
   mod("workflow/review/window.ts"),
-  mod("workflow/review/watchdog.ts"),
+  mod("workflow/review/bureau.ts"),
   mod("workflow/ship/ship.ts"),
 ];
 
@@ -179,7 +179,7 @@ test("the checker passes a legal workflow -> feature -> seal -> platform chain",
       mod(
         "workflow/review/review.ts",
         value("feature/dispatch/dispatch.ts"),
-        value("workflow/review/watchdog.ts"),
+        value("workflow/review/bureau.ts"),
         value("feature/agents/agent.ts")
       ),
       mod(
@@ -517,12 +517,12 @@ const sliceDirectories = () => [
 
 const run = promisify(execFile);
 
-/** Imports one module in a fresh node process; resolves to the failure (with its stderr) as a one-item list, else none. */
+/** Imports one module in a fresh Node process and reports any failure or output. */
 const loadAlone = async (modulePath: string) => {
   const url = pathToFileURL(path.join(srcRoot, modulePath)).href;
 
   try {
-    await run(
+    const { stderr, stdout } = await run(
       process.execPath,
       [
         "--input-type=module",
@@ -532,11 +532,39 @@ const loadAlone = async (modulePath: string) => {
       { cwd: packageRoot, timeout: 60_000 }
     );
 
-    return [];
+    return (
+      [
+        ["stdout", stdout],
+        ["stderr", stderr],
+      ] as const
+    ).flatMap(([stream, output]) =>
+      output === "" ? [] : [`${modulePath} wrote to ${stream}:\n${output}`]
+    );
   } catch (error) {
     return [`${modulePath} failed to load on its own:\n${String(error)}`];
   }
 };
+
+test("the isolated import reports output from a successful child", async () => {
+  const fixture = "../test/architecture-fixtures/noisy.mjs";
+
+  const diagnostics = await loadAlone(fixture);
+
+  assert.equal(diagnostics.length, 2);
+  assert.equal(diagnostics[0], `${fixture} wrote to stdout:\nimport stdout\n`);
+  assert.ok(diagnostics[1]?.startsWith(`${fixture} wrote to stderr:\n`));
+  assert.match(diagnostics.join("\n"), /Warning: import warning/u);
+});
+
+test("the isolated import retains stderr when the child fails", async () => {
+  const missing = "../test/architecture-fixtures/missing.mjs";
+
+  const failures = await loadAlone(missing);
+
+  assert.equal(failures.length, 1);
+  assert.ok(failures[0]?.startsWith(`${missing} failed to load on its own:\n`));
+  assert.match(failures.join("\n"), /Error \[ERR_MODULE_NOT_FOUND\]/u);
+});
 
 test("every slice has its entry", () => {
   const missing = sliceDirectories()

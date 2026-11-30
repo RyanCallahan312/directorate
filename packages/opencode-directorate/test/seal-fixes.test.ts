@@ -23,7 +23,8 @@ import {
 import { assemble, RawDiff } from "../src/seal/diff.ts";
 import { Anchor } from "../src/seal/region.ts";
 import { history, listFiles, readLines } from "../src/seal/views.ts";
-import { createSeal } from "../src/workflow/review/lifecycle.ts";
+import { createSeal } from "./fixtures.ts";
+import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -60,10 +61,7 @@ const write = (dir: string, p: string, c: string) => {
 const repo = (files: Record<string, string>) => {
   const dir = fs.mkdtempSync(join(tmpdir(), "directorate-repo-"));
   dirs.push(dir);
-  g(dir, "init", "-q", "-b", "main");
-  g(dir, "config", "core.autocrlf", "false");
-  g(dir, "config", "user.email", "t@e.com");
-  g(dir, "config", "user.name", "t");
+  initFixtureRepo(dir);
 
   for (const [p, c] of Object.entries(files)) {
     write(dir, p, c);

@@ -1,0 +1,27 @@
+# Verifying quickly
+
+Run these from `packages/opencode-directorate`. Every `node --test` here uses a 60-second per-test timeout, so a hang fails in about a minute and names its test.
+
+## While you work: one file, or what your change reaches
+
+- `bun run test:file test/<file>.test.ts`: one file (`node --test --test-timeout=60000`). Add `--test-name-pattern="<title fragment>"` to run one test.
+- `bun run test:changed [<git-ref>]`: the test files that changed since `ref`, plus every test file that imports a changed file, directly or not. The ref defaults to the merge-base with `v0.2.0-development`. `node test/changed.ts [<ref>]` only lists them. The scan reads literal relative imports. It cannot see computed import specifiers, files a test reads at run time (fixtures, `agents/`, `skills/`, the built `dist/` bundle, the statecharts), scripts a test spawns, or dependencies under `node_modules`. A change to any of those needs the full suite.
+- `bun run controls --changed [<git-ref>]`: only the negative controls whose mutated file or guarding test changed since `ref`, or a test helper that guard imports. It prints the controls it skipped and leaves `controls/RESULTS.md` alone. `--only <id>[,<id>…]` runs named controls.
+
+Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The harness's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
+
+## Before a merge: run local CI once
+
+Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml` and the [atlas tools](../src/statecharts/README.md). The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), every mutation and its pristine baseline, and rebuilding and comparing the atlas. A missing tool or stale atlas fails CI. CI leaves the published atlas and the committed controls report alone.
+
+Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation. The local CI timing target is under 60 seconds on the 18-core M5 Pro with toolchains installed and a warm dependency cache. Measure the whole command, not an individual stage or a Turbo cache hit.
+
+One temporary Node bytecode cache is shared by the positive package tests for the entire CI invocation, including all seven stress passes. It never caches test results. The unchanged dispatch property splits its 600 cases between the test process and one satellite and reports one result. Developer test commands and mutation controls still run the property serially.
+
+Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
+
+On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `xcrun`. If `/bin/dash` is executable and the temporary path contains no colon, CI puts a directory containing only a Git launcher first on the test `PATH`, leaving the remaining entries in order. Otherwise, CI keeps the resolved Git directory just before `/usr/bin`.
+
+## Concurrency or harness changes: also run stress
+
+Run `bun run ci:stress` at the root on the same revision. It runs the entire package suite five times at normal concurrency and twice with `--test-concurrency=18`, in sequence. The stress campaign is timed separately and does not repeat the mutation, atlas, lint, or typecheck stages. When a pass fails, reproduce the named test at the reported concurrency before running the campaign again.

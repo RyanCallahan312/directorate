@@ -18,6 +18,13 @@ export default defineConfig({
       specifier: "./tools/oxlint/anti-slop/effect/index.ts",
     },
     { name: "directorate", specifier: "./tools/oxlint/directorate/index.ts" },
+    {
+      // @xstate/effect's own rule: an Effect returned from an inline enqueue callback, or inline Effect logic handed to
+      // enq.spawn, is silently discarded. Loaded from the package that ships it (Bun installs it per package).
+      name: "xstate-effect",
+      specifier:
+        "./packages/opencode-directorate/node_modules/@xstate/effect/dist/xstate-effect-oxlint.js",
+    },
   ],
   overrides: [
     {
@@ -66,5 +73,6 @@ export default defineConfig({
     "max-classes-per-file": "off",
     "oxc/no-accumulating-spread": "error",
     "unicorn/throw-new-error": "off",
+    "xstate-effect/no-inline-effect": "error",
   },
 });

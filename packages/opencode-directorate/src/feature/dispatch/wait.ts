@@ -1,6 +1,6 @@
 // Waiting: the Liaison stays in its turn while its subagents work. Ending the turn instead would hand a calling agent
 // an unfinished review, and leave that agent to finish it. Their handoffs arrive as messages at the next step.
-import { DateTime, Effect, Schedule, Schema } from "effect";
+import { DateTime, Effect, Option, Schema, Stream } from "effect";
 
 import { actor, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
@@ -12,7 +12,6 @@ import {
   dispatchName,
   outstandingDispatches,
   perSession,
-  statusOf,
 } from "./lifecycle.ts";
 import type { Dispatch } from "./lifecycle.ts";
 
@@ -21,9 +20,10 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
     description:
       "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes or the budget phase changes. Returns who finished, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
     *execute(input, c, name) {
+      const sessions = yield* Sessions;
       const store = yield* Records;
 
-      const start = yield* (yield* Sessions).read(
+      const start = yield* sessions.read(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: actor(c),
@@ -59,31 +59,21 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
         );
       };
 
-      // The session events and the deadline watchdog write the seal; poll it until something the Liaison acts on changed.
-      // It is read again only when its modifiedAt changed (stat before read, so a write in between is read next tick);
-      // the phase is checked every tick.
-      let current = start;
-      let seenAt: number | undefined | null = null;
-
-      const { seal, phaseNow } = yield* Effect.gen(function* poll() {
-        const at = yield* store.modifiedAt(start.id);
-
-        if (at !== seenAt) {
-          current = yield* store.load(start.id);
-          seenAt = at;
-        }
-
-        const next = yield* budget(current.window);
-
-        return { phaseNow: next.phase, seal: current };
-      }).pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced("1 second"),
-          until: (state) =>
-            state.seal.reportedAt !== undefined ||
-            state.phaseNow !== phase ||
-            ended(state.seal).length > 0,
-        })
+      // The session events and the review's deadline filing write the seal: follow its committed changes and phase moves until
+      // something the Liaison acts on changed. Observing starts from the committed seal now, so a change committed since
+      // the read above is seen first.
+      const { phase: phaseNow, seal } = Option.getOrElse(
+        yield* sessions.observe(start.id).pipe(
+          Stream.takeUntil(
+            (seen) =>
+              seen.seal.reportedAt !== undefined ||
+              seen.phase !== phase ||
+              ended(seen.seal).length > 0
+          ),
+          Stream.runLast,
+          Effect.withSpan("directorate_wait.follow")
+        ),
+        () => ({ phase, seal: start })
       );
 
       if (seal.reportedAt) {
@@ -125,7 +115,7 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
 
       const lines = perSession(ended(seal)).map(
         (x) =>
-          `- ${dispatchName(x)} ${statusOf(x)}${x.session ? ` (${x.session})` : ""}: ${recorded(x)}`
+          `- ${dispatchName(x)} ${x.status}${x.session ? ` (${x.session})` : ""}: ${recorded(x)}`
       );
 
       if (isLocked(phaseNow)) {

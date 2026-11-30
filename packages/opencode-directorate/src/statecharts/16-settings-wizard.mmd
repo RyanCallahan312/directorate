@@ -1,0 +1,27 @@
+stateDiagram-v2
+    %% Title: Settings wizard
+    %% See: The menu is the review screen: edits stay provisional until Save. An ordinary refusal keeps your draft intact; a concurrent-change conflict reloads from disk.
+    %% Owns: One wizard session owns the chosen scope, baseline, draft, and menu position. Desktop and terminal supply different dialog adapters to the same flow.
+    %% Rule: Only an explicit dirty Save writes to disk, and ordinary Back must not discard unsaved edits without confirmation.
+    %% Question: Should replacement by another host dialog behave like Back? If a conflict reload fails, can the wizard preserve the user's unsaved edits?
+    %% Source: feature/settings/configure-flow.ts#L755-L875@"const menuAction =" feature/settings/configure-client.ts#L32-L75@"export const fromHost =" gui.ts#L44-L56@"export const configureInGui" tui.ts#L56-L72@directorate.configure
+    %% Tests: settings-configure.test.ts#L102-L203@"a file changed under the dialog is read again" settings-standby.test.ts#L139-L199@"on a standby server, /directorate-configure"
+    state "Choose available scope" as Scope
+    state "Review and edit draft" as Draft
+    state "Confirm discard" as Discard
+    [*] --> Loading: capture client and location
+    Loading --> Scope: read succeeds
+    Loading --> Closed: read fails / show error (on a standby server, naming the server that holds the lease)
+    Scope --> Closed: dismiss
+    Scope --> Draft: choose scope / initialize baseline
+    Draft --> Draft: edit or clear / stage only
+    Draft --> Closed: clean Save or clean dismissal / no write
+    Draft --> Discard: dirty dismissal
+    Discard --> Draft: keep editing or dismiss confirmation
+    Discard --> Closed: discard
+    Draft --> Saving: dirty Save
+    Saving --> Closed: write succeeds / notify
+    Saving --> Draft: ordinary refusal / retain draft and baseline
+    Saving --> Reload: changed refusal
+    Reload --> Draft: read succeeds / replace baseline and draft
+    Reload --> Closed: read fails / show error

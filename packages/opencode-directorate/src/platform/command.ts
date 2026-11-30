@@ -8,17 +8,26 @@ const NotFoundSchema = Schema.Literal("NotFound");
 
 const isNotFound = Schema.is(NotFoundSchema);
 
+const OutputStreamSchema = Schema.Literals(["stdout", "stderr"]);
+
+const isStdout = Schema.is(OutputStreamSchema.pick(["stdout"]));
+
 class CommandError extends Schema.TaggedError<
   CommandError,
   { readonly brand: unique symbol }
 >()("DirectorateCommandError", {
   code: Schema.optionalKey(Schema.Union([Schema.Int, NotFoundSchema])),
   message: Schema.String,
+  overflow: Schema.optionalKey(OutputStreamSchema),
   stdout: Schema.optionalKey(Schema.Uint8Array),
 }) {
   /** The command is not installed. */
   get notInstalled() {
     return isNotFound(this.code);
+  }
+
+  get stdoutExceeded() {
+    return isStdout(this.overflow);
   }
 }
 
@@ -44,11 +53,14 @@ const emptyOutput = () => {
 };
 
 // Bound each stream independently, before concatenating, and drain both to avoid pipe deadlocks.
-const collect = (name: string, limit: number) =>
+const collect = (name: typeof OutputStreamSchema.Type, limit: number) =>
   Stream.runFoldEffect(emptyOutput, (acc, chunk: Uint8Array) => {
     if (acc.bytes + chunk.length > limit) {
       return Effect.fail(
-        new CommandError({ message: `${name} exceeded ${limit} bytes` })
+        new CommandError({
+          message: `${name} exceeded ${limit} bytes`,
+          overflow: name,
+        })
       );
     }
 

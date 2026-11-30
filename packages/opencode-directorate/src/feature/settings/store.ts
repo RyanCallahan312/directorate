@@ -1,5 +1,7 @@
 // Directorate settings: defaults for new reviews, from directorate.json. The store reads both files and replaces one
-// scope's file; file.ts says how they merge.
+// scope's file; file.ts says how they merge. One OpenCode server writes settings: saves to one file take turns on a
+// permit every activation in the process shares, and a save based on an older read of the file is refused rather than
+// written over a newer one.
 import {
   Config,
   Context,
@@ -12,8 +14,8 @@ import {
 } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { Git } from "../../platform/platform.ts";
-import { mutationLocks } from "../../records/records.ts";
+import { Git, processLock } from "../../platform/platform.ts";
+import { replacer } from "../../records/records.ts";
 import {
   isGlobalScope,
   isUnset,
@@ -44,16 +46,6 @@ export const settingsUnavailable = (
     message: `${what}: ${error.message}${advice ? `. ${advice}` : ""}`,
   });
 
-/** Another writer held the settings lock for as long as a save waits. */
-export class SettingsBusy extends Schema.TaggedError<
-  SettingsBusy,
-  { readonly brand: unique symbol }
->()("SettingsBusy", { lock: Schema.String }) {
-  override get message() {
-    return `Settings are busy. Retry the save; if all writers have stopped, remove the lock directory at ${this.lock}.`;
-  }
-}
-
 /** The settings file changed since the dialog that edits it opened. */
 export class SettingsChanged extends Schema.TaggedError<
   SettingsChanged,
@@ -72,7 +64,12 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* Git;
-  const { locked, replace } = yield* mutationLocks;
+  const replace = yield* replacer;
+  /**
+   * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two
+   * Locations, or a reload's old and new activations, save one file in turn.
+   */
+  const saving = yield* processLock("settings");
   /**
    * DIRECTORATE_SETTINGS, else directorate.json in OpenCode's global config directory: OPENCODE_CONFIG_DIR, else
    * $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. None without any of them.
@@ -210,7 +207,7 @@ const make = Effect.gen(function* make() {
 
     const result = { effective, path: at, removed, settings };
 
-    // Removing a file that is not there changes nothing: no directory to create, no lock to take.
+    // Removing a file that is not there changes nothing: no directory to create, no permit to take.
     if (removed && !(yield* fs.exists(at).pipe(Effect.catch(fail)))) {
       return result;
     }
@@ -218,11 +215,17 @@ const make = Effect.gen(function* make() {
     yield* fs
       .makeDirectory(path.dirname(at), { recursive: true })
       .pipe(Effect.catch(fail));
-    const lock = `${at}.lock`;
-    yield* locked(
-      at,
-      lock,
+
+    // Two spellings of one file (a symlinked config directory, a relative DIRECTORATE_SETTINGS) share one permit.
+    const canonical = path.join(
+      yield* fs.realPath(path.dirname(at)).pipe(Effect.catch(fail)),
+      path.basename(at)
+    );
+
+    yield* saving.withPermit(
+      canonical,
       Effect.gen(function* replaceFile() {
+        // The edit was based on `previous`: a file changed since (by hand, or another dialog) is not written over.
         if (previous && !sameSettings(previous, yield* read(at))) {
           return yield* new SettingsChanged({ at });
         }
@@ -238,17 +241,6 @@ const make = Effect.gen(function* make() {
         yield* replace(at, `${text}\n`, {
           prefix: ".directorate-settings-",
         }).pipe(Effect.catch(fail));
-      })
-    ).pipe(
-      Effect.catchTags({
-        LockBusy: () => Effect.fail(new SettingsBusy({ lock })),
-        LockFailed: (error) =>
-          Effect.fail(
-            new SettingsUnavailable({
-              cause: error,
-              message: `Cannot lock ${at}: ${error.reason}`,
-            })
-          ),
       })
     );
 

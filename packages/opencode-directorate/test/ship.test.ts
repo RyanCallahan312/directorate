@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DateTime, Schema } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { Completed } from "../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import {
   Carried,
   Entry,
@@ -334,13 +334,14 @@ test("missing panel Seats require a new panel review even with drift or confirme
   const completed = Seal.make({
     ...panelSeal,
     children: [
-      new Completed({
+      new Dispatch({
         agent: "directorate_seat",
         call: CallIdSchema.make("call"),
         model,
         prompt: "Review",
         session: SessionIdSchema.make("ses_seat"),
         startedAt: at,
+        status: "completed",
       }),
     ],
     directive: seal.directive,

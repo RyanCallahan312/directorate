@@ -7,7 +7,7 @@ Rules for everything under `packages/opencode-directorate/src/`. Read the root `
 Every domain concept starts as an Effect Schema: values, identifiers, enums, states, events, errors, and tool inputs.
 
 - **Named domain concepts**: branded `Schema.Class<Self, { readonly brand: unique symbol }>("directorate/Name")(...)`. Pass a `.check(Schema.makeFilter(...))` struct for cross-field invariants.
-- **Variants & state machines**: branded `Schema.TaggedClass` members combined with `Schema.Union([...]).pipe(Schema.toTaggedUnion("_tag"))` (or `Schema.TaggedUnion` for plain records).
+- **Variants with different fields**: branded `Schema.TaggedClass` members combined with `Schema.Union([...]).pipe(Schema.toTaggedUnion("_tag"))` (or `Schema.TaggedUnion` for plain records). If every state carries the same fields, use one branded class with a `Schema.Literals` status.
 - **Expected failures**: branded `Schema.TaggedError<Self, { readonly brand: unique symbol }>()("Tag", fields)`.
 - **Closed name sets & total tables**: `Schema.Literals([...])` and `Schema.Record(KeySchema, ValueSchema)` constructed via `.make(...)` so missing keys fail at compile time and module load.
 - **Anonymous shapes & tool inputs**: `Schema.Struct({ ... })`.
@@ -20,8 +20,8 @@ Why branding and re-construction matter: nominal brands block plain objects from
 - **Tagged unions**: branch exhaustively with `Union.match` (or `Match.tag` + `Match.exhaustive`), test variants on decoded values with `Union.isAnyOf([...])`, and reserve `Union.guards.Tag` for validating `unknown` input (it validates the whole variant). Never read `_tag` at runtime.
 - **Names are never compared raw.** A name is a member of a literal schema, a host union's discriminant, or a marker we invented. Never compare one with `===` or `!==`, `switch`/`case`, or `[...].includes(...)`. Ask its owner instead:
   - a **predicate**: `export const isLocked = Schema.is(PhaseSchema.pick(["locked"]))` (`workflow/review/window.ts`);
-  - a **getter or method** on the owning class, built on a predicate: `ToolCall.ownerOnly` (`seal/sessions.ts`), `Seal.pinsCommit`;
-  - exhaustive **`Match`** for multi-way branching: `stateFor` in `feature/dispatch/lifecycle.ts` (`Match.value(status).pipe(Match.when("launching", () => Launching), ..., Match.exhaustive)`);
+  - a **getter or method** on the owning class, built on a predicate: `ToolCall.ownerOnly` (`seal/door.ts`), `Seal.pinsCommit`;
+  - exhaustive **`Match`** for multi-way branching: `menuAction` in `feature/settings/configure-flow.ts`;
   - a total **`Schema.Record(...).make`** for per-name data: `SCOPE_TITLES` in `feature/settings/configure-flow.ts`.
 - **Host unions** branch with `Match` on the discriminant (`idleAt`: `Match.when({ state: "idle" }, ...)`) or a named predicate (`isUserInput`: `Schema.is(Schema.Struct({ type: Schema.Literal("user") }))`). Predicates over host records that several slices use live in `platform/host-record.ts`.
 - **Where predicates live**: beside the schema that owns the name. Reuse the owner's predicate; never define a second one elsewhere. Build each once at module level, never inside a loop, a function body, or a getter.
@@ -36,9 +36,9 @@ A hand-written data type means a schema is missing.
 
 - **Classes** (`Schema.Class`, `Schema.TaggedClass`, `Schema.TaggedError`) are both the schema and the type — no `Schema` suffix and no separate `type` alias.
 - **Non-class schemas** (`Schema.Literals`, `Schema.Union`, `Schema.Struct`) use a `Schema` suffix with a derived alias (`export type Phase = typeof PhaseSchema.Type`), because lint enforces `no-redeclare`. Omit the alias when nothing would use it.
-- **Stored field groups and stored codecs** are the exception: they are named for the stored shape and take no `Schema` suffix (`Containment`, `Custody`, `StoredWindow`, `Protocol`, `StoredDispatch`, `StoredShipState`).
+- **Stored field groups and stored codecs** are the exception: they are named for the stored shape and take no `Schema` suffix (`Containment`, `Custody`, `StoredWindow`, `Protocol`).
 - Annotate function parameters with the class or derived type (`Agent`, `Window`, `Phase`); let locals, return types, and generators infer. Do not narrow locals with annotations (`const phase: Phase = ...`) or type assertions (`as T`, `!`, `any`). `as const` and `satisfies` are fine, though prefer `PhaseSchema.literals` over separate `as const` arrays.
-- **Argument objects** are a named `Schema.Struct` or derived from one: `createSeal`'s `input` is `typeof SealRequestSchema.Type`, and `Dialogs.prompt` takes `typeof PromptDialogSchema.Type`. With at most three simple parameters, pass them positionally instead.
+- **Argument objects** are a named `Schema.Struct` or derived from one: `sealing`'s `input` is `typeof SealRequestSchema.Type`, and `Dialogs.prompt` takes `typeof PromptDialogSchema.Type`. With at most three simple parameters, pass them positionally instead.
 - **Generic types** let a schema own every non-generic field and add only the generic slot: `DialogChoice<V>` is `ChoiceLabelSchema`'s type plus `{ readonly value: V }`, and the door's `Revision<A>` is `RevisedSchema`'s or `FiledSchema`'s type plus `{ readonly out: A }`.
 - **Ports** are pure function bags (`Dialogs`, `ActiveSeal`) or derived from their constructor: `Backend` is `ReturnType<typeof backend>`, and services are `Context.Service<Records, Effect.Success<typeof make>>()`.
 - **Exempt** (non-data): `@opencode/*` host types, host seams with no `make` (`Host`), function types (including `DefineTool` and its tool spec), and value-derived types (`ReturnType`, `Effect.Success`, `Layer.Success`).
@@ -68,18 +68,23 @@ export class Window extends Schema.Class<
     deadline: Schema.DateTimeUtc,
   }).check(windowCheck) // the deadline never precedes createdAt
 ) {
+  /** When the window drains, in epoch milliseconds: the last 20% (6 minutes if longer, but never more than half). */
+  get drainsAt() {
+    const end = DateTime.toEpochMillis(this.deadline);
+    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
+
+    return end - Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
+  }
+
   /** Normal, then drain for the last 20% (6 minutes if longer, but never more than half), then locked at the deadline. */
   phaseAt(now: DateTime.Utc) {
     const at = DateTime.toEpochMillis(now);
-    const end = DateTime.toEpochMillis(this.deadline);
-    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
-    const drainMs = Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
 
-    if (at >= end) {
+    if (at >= DateTime.toEpochMillis(this.deadline)) {
       return "locked";
     }
 
-    return at >= end - drainMs ? "drain" : "normal";
+    return at >= this.drainsAt ? "drain" : "normal";
   }
 }
 
@@ -156,95 +161,12 @@ export const budgetLine = Effect.fnUntraced(function* budgetLine(
 
 ### Example B: Stateful Transitions (dispatches and the ship loop)
 
-Derive values when time is the source of truth (`Window.phaseAt`). For genuinely stateful records, model the states as branded `Schema.TaggedClass` members of one tagged union, and keep I/O in the surrounding service. `Dispatch` (`feature/dispatch/lifecycle.ts`) and ship state (`workflow/ship/state.ts`) follow the same pattern:
+Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outside transitions, and choose the state representation by what the data needs. A live machine (see [Live machines](#live-machines)) decides when a transition runs and who writes its result; the transition itself stays a pure function of the stored record:
 
-- **States share the stored field set.** A round trip must be lossless whatever state a record is in, so every state carries every field. What a state actually sets is up to the transitions into it.
-- **The union decodes from the stored shape.** The record stores its state as a `status` field, not a `_tag`; `Schema.decodeTo` maps the stored struct to the union and back.
-- **Changes are named transitions** that build the next state through its class, branching with exhaustive `match`.
-- **A transition that does not apply returns no change.** Dispatch transitions return `undefined`, so callers write only real changes; ship transitions rebuild the same state. Neither raises an invalid-transition error.
-
-Abridged from `feature/dispatch/lifecycle.ts`:
-
-```ts
-/** What every run carries in every state. */
-const dispatchFields = {
-  agent: DispatchableIdSchema, // an Auditor, Seat, or Compliance
-  call: CallIdSchema,
-  endedAt: opt(Schema.DateTimeUtc),
-  prompt: Schema.String,
-  session: opt(SessionIdSchema),
-  startedAt: Schema.DateTimeUtc,
-  // …
-};
-
-export class Running extends Schema.TaggedClass<
-  Running,
-  { readonly brand: unique symbol }
->()("Running", dispatchFields) {}
-
-export class Completed extends Schema.TaggedClass<
-  Completed,
-  { readonly brand: unique symbol }
->()("Completed", dispatchFields) {}
-
-// … Launching and Failed alike.
-
-export const DispatchSchema = Schema.Union([
-  Launching,
-  Running,
-  Completed,
-  Failed,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type Dispatch = typeof DispatchSchema.Type;
-
-export const statusOf = (d: Dispatch) =>
-  DispatchSchema.match(d, {
-    Completed: () => "completed" as const,
-    Failed: () => "failed" as const,
-    Launching: () => "launching" as const,
-    Running: () => "running" as const,
-  });
-
-/** A dispatch in seal.json's children: its state is a `status` field, not a tag. */
-const StoredDispatch = Schema.Struct({
-  // … the same fields, with endedAt and startedAt as Time …
-  status: DispatchStatusSchema,
-});
-
-export const DispatchFromStored = StoredDispatch.pipe(
-  Schema.decodeTo(Schema.toType(DispatchSchema), {
-    decode: SchemaGetter.transform(
-      (stored) =>
-        new (stateFor(stored.status))(DispatchFieldsSchema.make(stored))
-    ),
-    encode: SchemaGetter.transform((d) => ({
-      ...fieldsOf(d),
-      status: statusOf(d),
-    })),
-  })
-);
-
-/** The new seal, or undefined when no run changed. */
-export const update = (seal: Seal, step: (c: Dispatch) => Dispatch) => {
-  const children = seal.children.map(step);
-
-  return children.some((c, i) => c !== seal.children[i])
-    ? seal.withDispatches(children)
-    : undefined;
-};
-
-/** A completed run doing more work without a new launch is running again. */
-export const resumed = (seal: Seal, session: SessionId) => {
-  const run = latest(seal, session);
-
-  return update(seal, (c) =>
-    c === run && isCompleted(c)
-      ? new Running({ ...fieldsOf(c), endedAt: undefined })
-      : c
-  );
-};
-```
+- `Dispatch` (`feature/dispatch/lifecycle.ts`) and `ShipState` (`workflow/ship/state.ts`) each carry one field set and store their `status` directly. There is no second tag to translate.
+- Ship's steps have different fields. They stay a tagged union in memory; `StepFromStored` decodes the existing text format.
+- Use named transitions that check their guards and rebuild through the owning class. A dispatch that cannot transition leaves the seal unchanged; an inapplicable Ship transition leaves its status and fields unchanged.
+- Dispatch's settlement machine (`feature/dispatch/settlement.ts`) is rebuilt from the stored run for each step and applied once, inside the Review actor's door; it is never kept alive. The Ship actor composes `state.ts`'s transitions and `handoff.ts`'s pure policy in its own states; neither module imports `xstate`.
 
 - **Identifiers are branded schemas, converted once at the boundary**: seal, session, message, tool-call, ship, and ledger entry ids are `SealIdSchema`, `SessionIdSchema`, `MessageIdSchema`, `CallIdSchema`, `ShipIdSchema`, and `EntryIdSchema`, in stored fields and parameters alike, so swapping two ids fails to compile. A string becomes one only where it enters (a tool input through `sealIdOf`, `asShipId`, or `asEntryId`, hook metadata or a storage key through `asSessionId`); the host's own records already carry the mirrored types.
 - **Resolve names once**: decode agent names at the host boundary into an `Actor` (platform's `actor`), resolve them with `agentNamed` or `dispatchableNamed` (both through `agentOf`) or `Actor.role`, and pass `Agent` inward. Reject unknown names wherever authority or permissions are checked; allow a display fallback (e.g., Liaison copy) only at the presentation boundary.
@@ -259,15 +181,33 @@ export const resumed = (seal: Seal, session: SessionId) => {
   src/workflow/review/
   ├── review.ts    # entry: selective named exports; no export * / namespace
   ├── window.ts    # primitive: importable by any slice
-  └── watchdog.ts  # internal
+  └── actor.ts     # internal: the Review machine
   ```
 - **Deep interfaces**: hide multi-step orchestration behind a small set of cohesive exports, while keeping distinct contracts separate (e.g., ticking tool footer vs. cache-stable prompt notice).
 - **Colocate by change, not kind**: never create `types.ts`, `constants.ts`, `utils.ts`, or a shared `model.ts`.
 - **One-way dependencies**: imports point down the bands (workflow/ship → workflow/review → feature → seal → records → platform; primitives from anywhere). Features never import each other's entries; only workflows compose features. When a lower slice needs a higher one, or a feature needs a sibling, it declares a port: a `Context.Service` provided in a `Layer` (`ActiveSeal`), or a registration parameter that `index.ts` wires. No value-import cycles.
-- **One aggregate, one door**: every write to a review goes through `Sessions.mutate` (a new review through `openReview`), and each `seal.json` field group is rebuilt only through its owner's transitions and `Seal`'s `with<Group>` methods. Another owner's transition may compose it, never rebuild the group itself.
+- **One aggregate, one door**: every write to a review goes through `Sessions.mutate`, a command to the review's one live Review actor, which admits it, runs the transition, commits through `Records.commit`, answers, and only then adopts the result. A new review is captured and committed inside its own actor too (`ReviewBureau.capture`, which starts the actor in `capturing`), not through the door. Each `seal.json` field group is rebuilt only through its owner's transitions and `Seal`'s `with<Group>` methods. Another owner's transition may compose it, never rebuild the group itself.
 - **Composition root**: `src/index.ts` builds the Layers, runs each slice's registration in order, and wires slices to each other; it holds no tool bodies, hooks, or policy. Package entry points (`index.ts`, `tui.ts`, `gui.ts`, `rpc.ts`) stay at `src/` root.
 - **Services as capability seams**: use `Context.Service` only for I/O or state (filesystem, sessions, records) with dependencies captured in the `Layer` (`R = never` on methods). Keep pure logic on schema classes or exported functions.
 - **Placement**: new concepts belong in their owning slice ([Where new code goes](../ARCHITECTURE.md#where-new-code-goes)). Move code between modules in its own change; do not mix structural moves with behavior changes.
+
+## Live machines
+
+Eight live `@xstate/effect` machines run the plugin, each hosted by `createEffectActor`: four actors, `Station` (`platform/station.ts`), `Binding` (`workflow/review/binding.ts`), `Review` (`workflow/review/actor.ts`), and `Ship` (`workflow/ship/actor.ts`); the two small machines with which the Mailroom (`platform/mailroom.ts`) fronts the last three, a Pump per aggregate key (`pumpMachine`) and the activation (`activationMachine`); the process's holding of one root's server lease (`holdingMachine`, `records/lease.ts`); and one observer per `Sessions.observe` stream (`observerMachine`, `workflow/review/bureau.ts`). Dispatch's settlement machine is the only other `createMachine`, pure and never kept alive. [One server, many activations](../ARCHITECTURE.md#one-server-many-activations) is the protocol between them; these are the rules for writing any of them. `test/xstate-effect-*.test.ts` pins the runtime behavior each rule rests on.
+
+- **`setupEffect` with registered implementations only.** Every invoked effect is a named actor logic (`createEffectLogic`, `createEffectEventStreamLogic`) in `setupEffect({ actors })`, and every effectful action is a named entry in `actions` with a `params` schema, enqueued as `enq(actions.name, { ...params, self })`. An Effect returned inline is silently discarded; lint (`xstate-effect/no-inline-effect`) rejects it.
+- **Context is Schema data.** Declare `schemas.context`, `events`, `input`, and `internalEvents` with Effect Schemas, and keep only decoded values in context: seals, ship states, ids, flags, counters. What is not data (reply `Deferred`s, door jobs, cancellation latches, caller services, a Pump's queued envelopes and its aggregate actor) lives on the machine's desk, a `Context.Service` the actor's Layer provides (`StationDesk`, `BindingDesk`, `ReviewDesk`, `ShipDesk`, `PumpDesk`, `ActivationDesk`, `LeaseDesk`, `ObserverDesk`). State that every module copy of the process must share (the claims, the lease holding's users and its let-go mark, which `retain` must read synchronously in whichever copy calls it) lives on `globalThis` as strings, numbers, native Promises, and thunks only, never another copy's classes or Effect values.
+- **One params object per action.** An action takes one object matching its `params` schema; it reaches the desk with `Desk.use`, never by closing over module state.
+- **The pumpable contract.** A machine the Mailroom fronts tags `busy` every state that cannot take a command now; gives each command event a `requestId` and records it on admission (`accepted: event.requestId`), so the Pump knows its command was taken and not ignored; answers each admitted command exactly once, from the effect that did the work, on the family's reply Channel (`sendAndAwait` acknowledges only the transition); and handles `cancel` in every busy state by tripping a latch, never by leaving a committing state. A family that queues work outside its commands (Binding's marker clears) passes `yielding`: the Pump sends it before stopping the actor (a handover, an eviction, a drain, a stand-down), and the actor gets 10 seconds to finish what it queued and end.
+- **Invariant W: commit, then adopt.** An effect that writes durable state writes from intent to outcome in one uninterruptible region, answers its caller inside that region, bounds every host call in it, and hands back only what it committed; the transition adopts that and nothing else. Closing the actor's Scope finishes such an effect but delivers no `onDone`. Never persist actor snapshots (`createSnapshotCodec`), and never resend a prompt or wake whose admission is uncertain. See [Invariant W](../ARCHITECTURE.md#invariant-w-commit-then-adopt).
+- **Handle every event a busy machine may receive, in every state it may arrive in.** An event a state does not handle is dropped without a trace: it is not a dead letter. `test/machines-matrix.test.ts` enumerates every event × configuration pair of the eight machines and fails on one unhandled, unless a reasoned rule there says it cannot arrive (the Pump offers commands only to an actor that is not `busy`; Review's `restore` is eventless; the Station's `SUBSCRIBED` and `ITEM` come only from its own gated stream). Put events that may come at any time on the root (the Review's `cancel`, `YIELD`, `RECONCILE`, `LAUNCH`, and `TAKE_ORIGIN`; Ship's `cancel` and `RECONCILE`, and `YIELD` on `live`; Binding's `cancel`, `YIELD`, and `CLEAR_MARKER_IF`; the Pump's `CANCEL`, `CLOSE`, `END`, `ENVELOPE`, and `STEP_DOWN`), handle them in each state (the activation's `FENCE`, `RESUME`, and `SUSPEND`, in every state that is not final), or admit them into context in every state (Ship's job-starting events go into its `inbox`), and give each command state an answer even when there is nothing to do (the Review's `capturing` and `closing` answer `GET_SETTINGS_LINE` with "not served").
+- **Timers run on the Effect `Clock`.** Use named `delays` read from context in `after`, and re-arm by re-entering the state (`reenter: true`, or an internal event such as `WINDOW_CHANGED`). Tests drive them with `TestClock`; nothing sleeps for real. Nothing in `src/` calls `Effect.sleep`: a machine's wait is an `after` delay (the lease holding's heartbeat too: `holding --after 15 s--> beating --> holding`), and any other wait is a deadline on one call (`Effect.timeout*`, `beforeHookDeadline`).
+- **Nothing fire-and-forget outlives the activation.** Work no caller waits for runs on the activation's own fiber (Mailroom `detach`), and a write a hook or the tap queues but does not own is posted (Mailroom `post`, `Sessions.post`): both live in the activation's root scope, which closes only after every Pump stopped. Never `Effect.forkDetach`: the one in `src/` is the Mailroom's own close, whose drain must outlive the closer's 30-second wait. Retry and repeat by `Effect.retry` and `Effect.repeat` with a schedule (`times`, `while`, `until`), never a loop.
+- **A hook answers within its 10-second deadline, and never scans the store.** A hook body runs under one deadline (`asHook`, which the adapter's `hook` applies): whether the activation serves, every host, plugin-storage, or local-disk read, and every wait on a review or ship draw on it through `beforeHookDeadline`, and the hook names its outcome for a wait cut short with `pastHookDeadline` (refuse, defer to the host's rules, leave the work to a reconciliation or the next call). Budget enforcement fails closed: a Directorate dispatch whose review cannot be confirmed in time is refused (retryably), and a Directorate agent's request is built as at lockdown; only a session outside The Directorate falls back to the host's rules. Answer from the cheapest authoritative source first: `Sessions.hinted` asks the hinted review's live actor here (`peek`) before any host or disk read (`test/hook-bounds.test.ts`). Look a session's review up with `Sessions.hinted` on a hook path, never `Sessions.active`, whose fallback scans the store: a hint a hook needs is set where the session joins the review and rebuilt by boot adoption. A tool or the tap may take the authoritative lookup under its own deadline.
+- **Long-lived actors come from `createEffectActor`,** each in its own child Scope under its claim (the Mailroom's Office does this for Review, Binding, and Ship). Never spawn them as machine children: a spawned child is a plain XState actor without `sendAndAwait`, `waitFor`, or a Scope of its own.
+- **Zero dead letters.** An event an actor rejected (sent to a stopped actor, refused by its schemas, or an internal event sent from outside) is a protocol bug. The Mailroom counts and logs each one, and every test that registers `afterEach(verifyLogs)`, and every harness test, fails if any activation counted one during it. An unhandled event is not counted, which is why the rule above is a rule.
+- **Redraw the chart with the machine.** Atlas charts 06, 28, 30, 31, 33, 34, 35, and 36 ([`statecharts/`](statecharts/README.md)) each draw one live machine whole; `test/statecharts-conformance.test.ts` fails unless each names exactly its machine's states, and fails on a machine in `src/` it does not list. Add, rename, or remove a state and its chart in the same change, and draw a state the chart would group; a new machine gets a whole chart, a place in that test, and a row in `test/machines-matrix.test.ts`. Never weaken either test. Every chart citation carries an anchor that must stay inside its range (`test/statecharts-citations.test.ts`): moving cited code means re-pinning the citation, by reading the code.
+- **Tests isolate every root.** A test that builds an activation gives it its own HOME, XDG directories, and state root (the harness does this): the server lease and plugin storage are shared by every activation that reads the same roots, so a test on the real ones would contend with the developer's own OpenCode server and could write into the real state root or settings.
 
 ## Gotchas
 

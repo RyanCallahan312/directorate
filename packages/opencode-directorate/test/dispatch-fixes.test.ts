@@ -10,6 +10,7 @@ import { after, afterEach, test } from "node:test";
 import type { Plugin } from "@opencode/plugin/effect";
 import {
   ConfigProvider,
+  DateTime,
   Deferred,
   Effect,
   FileSystem,
@@ -23,14 +24,18 @@ import {
 } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
-import { registerDispatch } from "../src/feature/dispatch/dispatch.ts";
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { sealLayer, Sessions } from "../src/seal/seal.ts";
-import { createSeal } from "../src/workflow/review/lifecycle.ts";
+import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
+import { dispatchConsumer } from "./dispatch-property-support.ts";
+import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
+import { initFixtureRepo } from "./git-fixture.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -72,10 +77,7 @@ const repo = () => {
   const g = (...a: string[]) =>
     execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
 
-  g("init", "-q", "-b", "main");
-  g("config", "core.autocrlf", "false");
-  g("config", "user.email", "t@e.com");
-  g("config", "user.name", "t");
+  initFixtureRepo(dir);
   mkdirSync(path.join(dir, "src"));
   writeFileSync(path.join(dir, "src/a.ts"), "export const a = 1\n");
   g("add", ".");
@@ -87,6 +89,71 @@ const repo = () => {
 
 const LEAD = SessionIdSchema.make("ses_lead");
 const lead = Actor.make({ agent: "directorate_liaison", session: LEAD });
+
+test("a launch's origin can be taken only once and disappears from the parent lookup", () =>
+  runPromise(
+    Effect.gen(function* takeOriginOnce() {
+      const launches = yield* Sessions;
+      const store = yield* Records;
+      const call = CallIdSchema.make("call");
+      const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
+
+      // An origin is the review's own: the seal is stored.
+      yield* store.create(
+        seal,
+        store.saveBoth(bareSeal({ id: seal, ownerSession: LEAD }), emptyLedger)
+      );
+
+      // A launch is recorded once the registration's write ran on its review, which then runs here.
+      yield* launches.mutate(seal, BackgroundWrite.make({}), () =>
+        Effect.succeed({ out: undefined })
+      );
+      yield* launches.launch(call, seal, LEAD);
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set([seal]));
+
+      const taken = yield* Effect.all(
+        [launches.takeOrigin(call), launches.takeOrigin(call)],
+        { concurrency: "unbounded" }
+      );
+
+      assert.deepEqual(
+        taken.filter((origin) => origin !== undefined),
+        [seal]
+      );
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
+    }).pipe(
+      Effect.provide(bureauLayer),
+      // SAFETY: recording and taking launch origins reaches no host domain.
+      Effect.provideService(Host, Object.create(null) as Plugin.Context),
+      Effect.provide(testPlatform)
+    )
+  ));
+
+test("stored Dispatch preserves optional time decoding and encoded key order", () => {
+  const decode = Schema.decodeUnknownSync(Dispatch);
+  const encode = Schema.encodeSync(Dispatch);
+
+  const stored = {
+    agent: "directorate_auditor",
+    call: "call",
+    prompt: "question: q",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    status: "failed",
+  };
+
+  assert.equal(JSON.stringify(encode(decode(stored))), JSON.stringify(stored));
+
+  const absent = decode({ ...stored, endedAt: undefined });
+  assert.equal(absent.endedAt, undefined);
+  assert.equal(JSON.stringify(encode(absent)), JSON.stringify(stored));
+  assert.throws(() => decode({ ...stored, endedAt: null }));
+
+  const ended = decode({ ...stored, endedAt: "2026-01-01T01:00:00+01:00" });
+  assert.equal(
+    JSON.stringify(encode(ended)),
+    '{"agent":"directorate_auditor","call":"call","endedAt":"2026-01-01T00:00:00.000Z","prompt":"question: q","startedAt":"2026-01-01T00:00:00.000Z","status":"failed"}'
+  );
+});
 
 /** The Liaison's subagent call `id`, as the subagent tool's execute.before sees it. */
 const subagentCall = (id: string) => ({
@@ -141,6 +208,8 @@ type HookHandler = (
 /** A host with only what dispatch reaches: tool hooks, one event bus served an event per pull, and sessions. */
 const fakeHost = Effect.gen(function* fakeHost() {
   const hooks = new Map<string, HookHandler>();
+  /** Sessions the plugin stopped, in order. */
+  const interrupted: string[] = [];
 
   const queue = yield* Queue.unbounded<{
     event: BusEvent;
@@ -175,7 +244,10 @@ const fakeHost = Effect.gen(function* fakeHost() {
           remove: () => Effect.void,
         },
       },
-      interrupt: () => Effect.void,
+      interrupt: ({ sessionID }: { sessionID: string }) =>
+        Effect.sync(() => {
+          interrupted.push(sessionID);
+        }),
     },
     tool: {
       hook: (name: string, handler: HookHandler) =>
@@ -200,6 +272,7 @@ const fakeHost = Effect.gen(function* fakeHost() {
     emit,
     hook: (name: string) => present(hooks.get(name)),
     host,
+    interrupted,
   };
 });
 
@@ -255,12 +328,12 @@ const withDispatch = <A, E>(
       return yield* Effect.gen(function* registered() {
         const sessions = yield* Sessions;
         yield* sessions.bind(LEAD, seal.id);
-        yield* registerDispatch(() => Effect.void);
+        yield* dispatchConsumer;
 
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(
         Effect.scoped,
-        Effect.provide(sealLayer),
+        Effect.provide(bureauLayer),
         Effect.provideService(Records, records),
         Effect.provideService(Host, fake.host)
       );
@@ -352,3 +425,38 @@ test("a subagent result the seal failed to save does not bind the child it names
     })
   );
 });
+
+test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
+  withDispatch(({ emit, hook, interrupted, seal }) =>
+    Effect.gen(function* late() {
+      const sessions = yield* Sessions;
+      const store = yield* Records;
+      yield* hook("execute.before")(subagentCall("c-1"));
+
+      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set([seal]));
+
+      const open = yield* store.load(seal);
+      yield* store.publish(
+        open.withProtocol({ reportedAt: yield* DateTime.now }),
+        "the Directive"
+      );
+
+      assert.equal(yield* sessions.lingering(seal), true);
+
+      yield* emit("session.created", childCreated("ses_late", "probe · c-1"));
+
+      assert.deepEqual(interrupted, ["ses_late"]);
+      assert.equal(
+        yield* sessions.boundTo(SessionIdSchema.make("ses_late")),
+        undefined
+      );
+      assert.equal((yield* store.load(seal)).children[0]?.session, undefined);
+
+      // The subagent tool returns for the launch: its origin is taken, and the child it names is stopped again.
+      yield* hook("execute.after")(subagentReturned("c-1", "ses_late"));
+
+      assert.deepEqual(interrupted, ["ses_late", "ses_late"]);
+      assert.equal(yield* sessions.lingering(seal), false);
+      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set());
+    })
+  ));

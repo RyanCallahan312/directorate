@@ -1,0 +1,397 @@
+// The Station: one OpenCode server per state root. A second server's activation succeeds on standby, with inert hooks
+// and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
+// server that loses its lease stops every writer at once.
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { hostname } from "node:os";
+import path from "node:path";
+import { afterEach, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { Effect, Exit, Schema, Scope } from "effect";
+import type { Duration } from "effect";
+import { TestClock } from "effect/testing";
+
+import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { LEASE_FILE } from "../src/records/lease.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { isolatedEnv } from "./env.ts";
+import {
+  globalSettings,
+  harness,
+  permissionEvent,
+  present,
+  reload,
+  repo,
+  sealOf,
+  settled,
+  state,
+} from "./harness.ts";
+import type { Harness } from "./harness.ts";
+import { expectWarnings, runPromise } from "./logs.ts";
+
+/** Every root the server lease covers in this test file: the default root, then the state root. */
+const leaseRoots = [
+  path.join(
+    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+    "opencode-directorate"
+  ),
+  state,
+];
+
+/** A live server process on this host other than this one: the test runner that started it. */
+const holder = process.ppid;
+
+/** Places another live server's lease in every covered root, freshly heartbeaten at `at`. */
+const plantForeign = (at: number) => {
+  for (const root of leaseRoots) {
+    const file = path.join(root, LEASE_FILE);
+
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        acquiredAt: at,
+        host: hostname(),
+        pid: holder,
+        token: `planted-${holder}`,
+      })
+    );
+    utimesSync(file, new Date(at), new Date(at));
+  }
+};
+
+/** The other server goes: its lease files with it. */
+const removeForeign = () => {
+  for (const root of leaseRoots) {
+    rmSync(path.join(root, LEASE_FILE), { force: true });
+  }
+};
+
+// A test's foreign server goes with the test.
+afterEach(removeForeign);
+
+const elsewhere = new RegExp(
+  `already running in OpenCode server process ${holder}\\b`,
+  "u"
+);
+
+/** Runs `body` on a test clock, with a runner for the plugin and a way to move the clock on. */
+const onTestClock = (
+  body: (clock: {
+    readonly adjust: (duration: Duration.Input) => Promise<void>;
+    readonly load: (dir: string) => Promise<Harness>;
+    readonly run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+  }) => Promise<void>
+) =>
+  runPromise(
+    Effect.gen(function* testClock() {
+      yield* TestClock.setTime(Date.now());
+      const context = yield* Effect.context<never>();
+
+      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.runPromiseWith(context)(effect);
+
+      const adjust = (duration: Duration.Input) =>
+        run(TestClock.adjust(duration));
+
+      yield* Effect.promise(() =>
+        body({
+          adjust,
+          load: async (dir) => {
+            const loaded = await harness(dir, undefined, run);
+            await settled(adjust);
+
+            return loaded;
+          },
+          run,
+        })
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+/** Resolves once `done` holds, looking every 5 ms of real time, for at most five seconds. */
+const eventually = async (
+  done: () => Promise<boolean>,
+  tries = 1000
+): Promise<void> => {
+  if (await done()) {
+    return;
+  }
+
+  assert.ok(tries > 0, "it never happened");
+  await delay(5);
+
+  return eventually(done, tries - 1);
+};
+
+/** What the permission hook decides for `agent` dispatching `target`. */
+const decide = async (h: Harness, agent: string, target: string) => {
+  const event = permissionEvent(agent, "subagent", target);
+  await present(h.hooks["permission.evaluate"])(event);
+
+  return event.effect;
+};
+
+test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", () =>
+  onTestClock(async ({ adjust, load }) => {
+    plantForeign(Date.now());
+
+    const h = await load(repo());
+
+    await assert.rejects(
+      h.call("directorate_seal", {
+        mode: "default",
+        target: { kind: "local" },
+      }),
+      elsewhere
+    );
+    await assert.rejects(h.ship("status"), elsewhere);
+    assert.equal(
+      await decide(h, "build", "directorate_auditor"),
+      "allow",
+      "the access hook is inert on standby"
+    );
+
+    // Still held: the next check stays on standby.
+    await adjust("15 seconds");
+    await settled(adjust);
+    await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
+
+    removeForeign();
+    await adjust("15 seconds");
+    await settled(adjust);
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    assert.ok(sealOf(sealed.content));
+    assert.equal(
+      await decide(h, "build", "directorate_auditor"),
+      "deny",
+      "the access hook runs once this server holds the lease"
+    );
+  }));
+
+test("a server that loses its lease stops every writer at once and stands by, naming the new holder", () =>
+  onTestClock(async ({ adjust, load, run }) => {
+    expectWarnings(/this server lost its lease/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = SealIdSchema.make(sealOf(sealed.content));
+
+    const holderOf = () =>
+      run(
+        Effect.flatMap(Effect.service(Claims), (claims) =>
+          claims.holderOf(reviewClaim(seal))
+        ).pipe(Effect.provide(Claims.layer))
+      );
+
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf(), "the review's writer runs here");
+
+    // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it. The
+    // heartbeat reads the lease file in real time, outside any actor, so wait for the fail-stop itself.
+    plantForeign(Date.now());
+    await adjust("15 seconds");
+    await eventually(async () => (await holderOf()) === undefined);
+    await settled(adjust);
+
+    assert.equal(await holderOf(), undefined, "the review's writer stopped");
+    await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
+  }));
+
+test("a server whose lease vanished stops every writer and stands by until its next check, then takes the lease again", () =>
+  onTestClock(async ({ adjust, load, run }) => {
+    expectWarnings(/this server lost its lease/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = SealIdSchema.make(sealOf(sealed.content));
+
+    const holderOf = () =>
+      run(
+        Effect.flatMap(Effect.service(Claims), (claims) =>
+          claims.holderOf(reviewClaim(seal))
+        ).pipe(Effect.provide(Claims.layer))
+      );
+
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf());
+
+    // Someone removed this server's lease: the next heartbeat finds it gone.
+    removeForeign();
+    await adjust("15 seconds");
+    await eventually(async () => (await holderOf()) === undefined);
+    await settled(adjust);
+
+    // Fail-stop: on standby, not straight back to leasing.
+    await assert.rejects(
+      h.call("directorate_ledger_list", {}),
+      /lost its lease\); this server stays on standby/u
+    );
+
+    await adjust("15 seconds");
+    await settled(adjust);
+    await h.call("directorate_ledger_list", {});
+    await h.call("directorate_diff", { seal });
+    assert.ok(await holderOf(), "the writer runs here again");
+  }));
+
+/** A seal's children as stored now: each run's call and status. */
+const childrenOf = (seal: string) =>
+  Schema.decodeSync(
+    Schema.fromJsonString(
+      Schema.Struct({
+        children: Schema.Array(
+          Schema.Struct({ call: Schema.String, status: Schema.String })
+        ),
+      })
+    )
+  )(readFileSync(path.join(state, seal, "seal.json"), "utf-8")).children;
+
+test("a dropped subscription resubscribes after 5 seconds and settles the runs the gap hid, from the host's record", () =>
+  onTestClock(async ({ adjust, load }) => {
+    expectWarnings(/the host's event stream failed/u);
+
+    const h = await load(repo());
+
+    const sealed = await h.call("directorate_seal", {
+      mode: "default",
+      target: { kind: "local" },
+    });
+
+    const seal = sealOf(sealed.content);
+
+    await h.launch(
+      "c1",
+      "directorate_auditor",
+      "seal: x\nquestion: q1",
+      "a",
+      "running"
+    );
+    h.projectOutcome("started", "a");
+
+    h.bus.drop();
+    await settled(adjust);
+
+    // The Auditor finishes while nothing listens: the host records it; no event reaches the plugin.
+    h.projectOutcome("succeeded", "a");
+    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
+
+    // Before the review's own watch would: the tap subscribes again and reconciles what it may have missed.
+    await adjust("5 seconds");
+    await settled(adjust);
+    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
+  }));
+
+/** Who holds `seal`'s review writer now, if anyone. */
+const reviewHolder = (seal: string) =>
+  runPromise(
+    Effect.flatMap(Effect.service(Claims), (claims) =>
+      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
+    ).pipe(Effect.provide(Claims.layer))
+  );
+
+/** Seals a review on `h` and brings its writer up there. */
+const openReview = async (h: Harness) => {
+  const sealed = await h.call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(sealed.content);
+  await h.call("directorate_diff", { seal });
+
+  return seal;
+};
+
+test("the host's location.shutdown drains the activation: its writers stop and release their claims, and it takes no new command", async () => {
+  const h = await harness(repo());
+  const seal = await openReview(h);
+  assert.ok(await reviewHolder(seal));
+
+  h.bus.post({ data: {}, type: "location.shutdown" });
+  await eventually(async () => (await reviewHolder(seal)) === undefined);
+
+  await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+});
+
+test("during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back", async () => {
+  const h = await harness(repo(), "overlap-tap");
+  const seal = await openReview(h);
+
+  await h.launch(
+    "c1",
+    "directorate_auditor",
+    "seal: x\nquestion: q1",
+    "a",
+    "running"
+  );
+
+  // The successor is built while the old activation still runs, as `reload(h, true)` builds it, and adopts the review.
+  const { commandsLayer, deny, dir, existing, ids, run } = h.built;
+  const successor = await harness(dir, ids, run, deny, existing, commandsLayer);
+  await settled();
+
+  const adopted = present(await reviewHolder(seal));
+
+  // The host routes the Location's events to both; the old activation hears this one first.
+  const finished = {
+    created: Date.now(),
+    data: { sessionID: h.S("a") },
+    id: "evt-overlap-finished",
+    type: "session.execution.succeeded",
+  };
+
+  h.projectOutcome("succeeded", "a");
+  await h.bus.emit(finished);
+  await successor.bus.emit(finished);
+  await settled();
+
+  assert.deepEqual(
+    await reviewHolder(seal),
+    adopted,
+    "no writer passed back and forth"
+  );
+  assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
+  await run(Scope.close(h.scope, Exit.void));
+  await successor.call("directorate_diff", { seal });
+  assert.deepEqual(await reviewHolder(seal), adopted);
+});
+
+test("an overlapping reload hands an open review to the new activation, one writer at a time, and fences the old one", async () => {
+  const h = await harness(repo(), "overlap-review");
+  const seal = await openReview(h);
+  const before = present(await reviewHolder(seal));
+
+  // The new activation is built while the old one still runs, then the old one closes, as a location reload does.
+  const successor = await reload(h, true);
+  await settled();
+
+  const after = present(await reviewHolder(seal));
+  assert.notEqual(after.epoch, before.epoch, "the new activation adopted it");
+  await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+
+  await successor.call("directorate_diff", { seal });
+  assert.deepEqual(await reviewHolder(seal), after, "and keeps writing it");
+});

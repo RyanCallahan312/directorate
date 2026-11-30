@@ -7,7 +7,6 @@ import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import {
-  Active,
   admitted,
   admitting,
   attached,
@@ -25,12 +24,12 @@ import {
   planRendered,
   ReviewStep,
   rewound,
+  ShipState,
   started,
   toStored,
   traced,
   unplanned,
   unqueued,
-  Waiting,
   woken,
 } from "../src/workflow/ship/state.ts";
 
@@ -66,12 +65,13 @@ const fields = {
   wokeAt: 9,
 };
 
-const waiting = Waiting.make(fields);
+const waiting = ShipState.make({ ...fields, status: "waiting" });
+const active = ShipState.make({ ...fields, status: "active" });
 
 test("a ship whose input is no longer queued pauses the same way from every handler", () => {
   // The context hook sees the ship waiting or active; a cancelled or rejected input finds it waiting.
   const fromWaiting = unqueued(waiting, "Compacted.");
-  const fromActive = unqueued(Active.make(fields), "Compacted.");
+  const fromActive = unqueued(active, "Compacted.");
 
   assert.ok(isPaused(fromWaiting));
   assert.deepEqual(toStored(fromActive), toStored(fromWaiting));
@@ -96,7 +96,7 @@ test("a ship whose input is no longer queued pauses the same way from every hand
 });
 
 test("a consumed turn drops its input, plan, and wake but keeps what it awaits", () => {
-  const used = consumed(Active.make(fields));
+  const used = consumed(active);
 
   assert.ok(isActive(used));
   assert.equal(used.inbox, undefined);
@@ -224,7 +224,7 @@ test("a claimed ship names its new boot and process; a traced one its origin, at
   assert.equal(ours.pid, 7);
 
   const known = traced(
-    Active.make({ ...fields, needsAttachments: true }),
+    ShipState.make({ ...active, needsAttachments: true }),
     MessageIdSchema.make("msg_x")
   );
 
@@ -266,7 +266,7 @@ test("a queued notice is recorded by inbox ID; its delivery drops it and its sub
 
   assert.deepEqual(
     woken(
-      Waiting.make(bare),
+      ShipState.make({ ...bare, status: "waiting" }),
       MessageIdSchema.make("msg_9"),
       SessionIdSchema.make("ses_x"),
       3

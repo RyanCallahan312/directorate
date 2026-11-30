@@ -1,0 +1,293 @@
+// What the review test files share: repositories to seal, seal and ledger builders, and the fake gh.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+import { after, afterEach } from "node:test";
+
+import type { Plugin } from "@opencode/plugin/effect";
+import { ConfigProvider, DateTime, Effect, Layer, Schema } from "effect";
+
+import { Actor } from "../src/feature/agents/agent.ts";
+import { Entry, EntryIdSchema, Verdict } from "../src/feature/ledger/entry.ts";
+import { SettingsStore } from "../src/feature/settings/settings.ts";
+import { platformLayer } from "../src/index.ts";
+import type { Platform } from "../src/index.ts";
+import { SessionIdSchema } from "../src/platform/host-id.ts";
+import type { SessionId } from "../src/platform/host-id.ts";
+import { Host } from "../src/platform/host.ts";
+import { StateRoot, Records } from "../src/records/records.ts";
+import { BackgroundWrite } from "../src/seal/door.ts";
+import { Seal } from "../src/seal/record.ts";
+import { Anchor, readerOf, Region } from "../src/seal/region.ts";
+import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import type { SealId } from "../src/seal/seal-id.ts";
+import { Sessions } from "../src/seal/sessions.ts";
+import type { Mode } from "../src/workflow/review/request.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
+import { commandFixture, createSeal } from "./fixtures.ts";
+import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import { runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+export const present = <T>(value: T | null | undefined): T => {
+  assert.ok(value !== undefined && value !== null, "expected a value");
+
+  return value;
+};
+
+export const {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} = fs;
+
+export const { join } = nodePath;
+
+export const windows = process.platform === "win32";
+
+export const state = mkdtempSync(join(tmpdir(), "directorate-state-"));
+
+const platformWithEnv = (env: Record<string, string>) =>
+  platformLayer.pipe(
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+  );
+
+/** The platform, with seals stored under this suite's temporary state directory. */
+export const testPlatform = platformWithEnv({ DIRECTORATE_STATE_DIR: state });
+
+export const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
+  runPromise(effect.pipe(Effect.provide(testPlatform)));
+
+export const withGh = (script: string) => {
+  const layer = testPlatform.pipe(Layer.provide(commandFixture("gh", script)));
+
+  return <A, E>(effect: Effect.Effect<A, E, Platform>) =>
+    runPromise(effect.pipe(Effect.provide(layer)));
+};
+
+// The seal store, as the tests reach it.
+export const store = Effect.service(Records);
+
+export const diffFile = (s: Seal) =>
+  store.pipe(Effect.map((st) => st.diffFile(s)));
+
+/** The session of `lead`, the Liaison these tests seal as. */
+const LEAD_SESSION = SessionIdSchema.make("ses_lead");
+
+/** The seal's lead as a reader (a seal sealed outside a session is led by `lead`). */
+export const leadOf = (s: Seal) =>
+  readerOf(s.ownerSession ?? LEAD_SESSION, s.ownerSession ?? LEAD_SESSION);
+
+export const loadSeal = (id: string) =>
+  store.pipe(Effect.flatMap((st) => st.load(SealIdSchema.make(id))));
+
+export const loadLedger = (id: string) =>
+  store.pipe(Effect.flatMap((st) => st.loadLedger(SealIdSchema.make(id))));
+
+/** The seal with each region changed by `f`. */
+export const regions = (
+  s: Seal,
+  f: (r: Seal["regions"][number], i: number) => Partial<Seal["regions"][number]>
+): Seal =>
+  Seal.make({
+    ...s,
+    regions: s.regions.map((r, i) => Region.make({ ...r, ...f(r, i) })),
+  });
+
+export const settingsFile = (env: Record<string, string>) =>
+  runPromise(
+    SettingsStore.use((s) => s.file("global", "/x/repo")).pipe(
+      Effect.provide(platformWithEnv(env))
+    )
+  );
+
+export const stateRoot = (env: Record<string, string>) =>
+  runPromise(
+    Effect.service(StateRoot).pipe(Effect.provide(platformWithEnv(env)))
+  );
+
+export const dirs: string[] = [state];
+
+after(() => {
+  for (const d of dirs) {
+    rmSync(d, { force: true, recursive: true });
+  }
+});
+
+export const g = (dir: string, ...a: string[]) =>
+  execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString();
+
+export const MATH =
+  "export function div(a: number, b: number) {\n  return a / b\n}\n";
+
+const defaultFiles = {
+  "package-lock.json": "{}\n",
+  "src/math.ts": MATH,
+};
+
+export const write = (dir: string, p: string, c: string | Buffer) => {
+  mkdirSync(join(dir, p, ".."), { recursive: true });
+  writeFileSync(join(dir, p), c);
+};
+
+const repoDir = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
+  dirs.push(dir);
+
+  return dir;
+};
+
+const initRepo = (dir: string, files: Record<string, string | Buffer>) => {
+  initFixtureRepo(dir);
+
+  for (const [p, c] of Object.entries(files)) {
+    write(dir, p, c);
+  }
+
+  g(dir, "add", ".");
+  g(dir, "commit", "-qm", "init");
+};
+
+const defaultRepo = repoTemplate(repoDir, (dir) => initRepo(dir, defaultFiles));
+
+export const repo = (files?: Record<string, string | Buffer>): string => {
+  if (files === undefined) {
+    return defaultRepo();
+  }
+
+  const dir = repoDir();
+  initRepo(dir, files);
+
+  return dir;
+};
+
+export const directoryLink = (target: string, link: string) =>
+  symlinkSync(target, link, windows ? "junction" : "dir");
+
+export const stageLink = (dir: string, file: string, target: string) => {
+  if (windows) {
+    write(dir, file, target);
+    const oid = g(dir, "hash-object", "-w", "--", file).trim();
+    g(dir, "update-index", "--add", "--cacheinfo", `120000,${oid},${file}`);
+
+    return;
+  }
+
+  symlinkSync(target, join(dir, file));
+  g(dir, "add", "--", file);
+};
+
+export const makeExecutable = (dir: string, file: string) => {
+  if (windows) {
+    g(dir, "update-index", "--chmod=+x", "--", file);
+  } else {
+    fs.chmodSync(join(dir, file), 0o755);
+  }
+};
+
+export const scout = Actor.make({
+  agent: "directorate_auditor",
+  session: SessionIdSchema.make("ses_scout"),
+});
+
+export const lead = Actor.make({
+  agent: "directorate_liaison",
+  session: LEAD_SESSION,
+});
+
+export const refuter = Actor.make({
+  agent: "directorate_compliance",
+  session: SessionIdSchema.make("ses_ref"),
+});
+
+export const local = async (dir: string, mode: Mode = "default") =>
+  await run(
+    createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } })
+  );
+
+/** Fixture timestamp. */
+export const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+
+export const at = (path: string, line: number, side: "new" | "old" = "new") =>
+  Anchor.make({
+    endLine: line,
+    line,
+    path,
+    side,
+  });
+
+export const entry = (id: string, o: Partial<Entry> = {}) =>
+  Entry.make({
+    anchor: at("src/math.ts", 2),
+    consequence: "Infinity",
+    createdAt: T0,
+    evidence: ["src/math.ts:2"],
+    id: EntryIdSchema.make(id),
+    kind: "defect",
+    lens: "correctness",
+    quote: "  return a / b",
+    raisedBy: scout,
+    severity: "minor",
+    status: "open",
+    title: `title ${id}`,
+    trigger: "b=0",
+    verdicts: [],
+    ...o,
+  });
+
+export const decodePath = Schema.decodeOption(RepoPath);
+
+export const decodeScope = Schema.decodeOption(RepoScope);
+
+export const duplicateOf = (of: string) =>
+  Verdict.make({
+    at: T0,
+    by: refuter,
+    evidence: ["a:1"],
+    of: EntryIdSchema.make(of),
+    rationale: "",
+    verdict: "duplicate",
+  });
+
+/** The live Review bureau over a host no write here reaches: the door's commands run on each review's actor. */
+export const withBureau = <A, E>(
+  effect: Effect.Effect<A, E, Platform | Sessions>
+): Effect.Effect<A, E, Platform> =>
+  effect.pipe(
+    Effect.provide(Layer.fresh(bureauLayer)),
+    // SAFETY: a background write's door reaches the store and the clock, never the host.
+    Effect.provideService(Host, Object.create(null) as Plugin.Context)
+  );
+
+/** A background write through the door that runs `body` before it saves nothing. */
+export const doorWrite = <E>(sealId: SealId, body: Effect.Effect<void, E>) =>
+  Sessions.use((sessions) =>
+    sessions.mutate(sealId, BackgroundWrite.make({}), () =>
+      body.pipe(Effect.as({ out: undefined }))
+    )
+  );
+
+// ---------- re-checks ----------
+export const confirmedBy = (by: Actor, evidence: string[]) =>
+  Verdict.make({
+    at: T0,
+    by,
+    evidence,
+    rationale: "",
+    severity: "important",
+    verdict: "confirmed",
+  });
+
+/** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
+export const recordedBy = (sessionID: SessionId) =>
+  Sessions.use((s) => s.recordedSeal(sessionID)).pipe(
+    Effect.provide(Layer.fresh(bureauLayer))
+  );

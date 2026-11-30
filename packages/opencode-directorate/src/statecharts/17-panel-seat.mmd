@@ -1,0 +1,23 @@
+stateDiagram-v2
+    %% Title: Panel seat allocation and coverage
+    %% See: Any completed run with full region coverage satisfies a seat, whereas only the latest outstanding run reserves it against automatic reassignment.
+    %% Owns: Seat status is derived on the fly from the model reference, dispatch history, and current region receipts keyed by child session—there is no stored seat-status field.
+    %% Rule: Never pool region coverage across different sessions, and never treat a missing seat as silently complete.
+    %% Question: Can a past completed run plus receipts from a still-running continuation mark the seat complete before that continuation hands off?
+    %% Source: feature/dispatch/lifecycle.ts#L132-L208@"const SeatStatusSchema" feature/dispatch/launch.ts#L288-L325@"const stopUnowned = Effect.fn" feature/report/gates.ts#L54-L81@"export const seatsGate"
+    %% Tests: plugin-review.test.ts#L540-L556@"a completed report closes the ledger" plugin-review.test.ts#L558-L602@"child events: early completion is reconciled" ship.test.ts#L299-L364@"missing panel Seats require a new panel review"
+    state "Project current status" as Evaluate
+    state "Launching or running" as Reserved
+    state "Not launched" as NotLaunched
+    [*] --> Evaluate
+    Evaluate --> Completed: some completed session read every current region
+    Evaluate --> NotLaunched: no matching runs
+    Evaluate --> Reserved: not complete and latest run outstanding
+    Evaluate --> Partial: latest settled, some run completed without full coverage
+    Evaluate --> Failed: latest failed and none completed
+    NotLaunched --> Evaluate: launch saved
+    Reserved --> Evaluate: settlement, withdrawal, receipt, or refresh
+    Partial --> Evaluate: retry, continuation, receipt, or refresh
+    Failed --> Evaluate: retry or late result
+    Completed --> Evaluate: resume, late failure, or refresh
+    Evaluate --> Frozen: file report with current projection

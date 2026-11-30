@@ -1,5 +1,20 @@
 # @rc312/opencode-directorate
 
+## 0.2.0
+
+### Minor Changes
+
+- **Upgrade note.** Stop every OpenCode server running an earlier Directorate before you start one with this version. Earlier versions do not honor the new server lease, so running the two side by side can write one review from two processes. Stored seals, ledgers, reports, and ship records are unchanged.
+
+  - Run in one OpenCode server process at a time. A second server stands by: its Directorate hooks do nothing, every Directorate tool and command answers with `ServerElsewhere`, naming the server that holds the lease, and `/directorate-configure` there refuses to read or save the settings, naming the same server. It takes over within 15 seconds of that server exiting, or, for a server on another machine that crashed, once its lease has gone 90 seconds without a heartbeat. The lease is `server.lease` in the state directory; reviews no longer take a `mutation.lock`, and settings saves no longer take `directorate.json.lock`.
+  - Give each open review, ship, and session change one live writer that serves its commands in order, instead of a lock retried on disk. A refresh or capture on a review queues the review's other writes (for up to two minutes) rather than failing them as busy, and `directorate_wait` wakes as soon as a run ends or the budget phase moves, instead of polling every second.
+  - Each review keeps its own clock and checks for unattended work every 30 seconds, replacing the shared watchdog sweep: it still files a Directive past the deadline and its grace period, settles runs that ended while no plugin was listening, and wakes a stalled Liaison once.
+  - Never send a recovery prompt again once OpenCode may have queued it without acknowledging it within 20 seconds. Continue such a review with `directorate_seal resume`, or let the deadline file its Directive.
+  - Repair a review replacement or takeover that a crash interrupted between its two reviews, the next time the plugin loads in that worktree or the session starts a review. The repair note lives in `.bindings/` in the state directory, readable by your user only, beside an `epilogue.owed` note in a reported review's directory while its sessions are still to be closed; neither is exported.
+  - No Directorate hook waits more than 10 seconds, whether on OpenCode, on plugin storage, on the local disk, or on a review or a ship, and none takes a review's writer from another activation or scans the stored reviews to answer. A hook answers from the review's live writer when it can, without waiting at all. When it cannot confirm a review in time, it errs toward the budget: a permission check whose caller OpenCode does not name in time refuses it, an Auditor, Seat, or other subagent dispatch from a Directorate session, whether or not the request names its agent, is refused with a message to try it again, and a Directorate agent's request, even one with no review yet, offers only the tools kept at lockdown, for that request alone, saying why (its changed tool list also invalidates the prompt cache for that request and the next). A subagent launch or result, or a session event, still waiting for its review lands in its turn; one that a plugin reload cut off before it reached its review is applied again by that worktree's next activation, never another worktree's, and one that fails, or whose worktree never comes back, is settled from OpenCode's own record, instead of holding up the session.
+  - Keep a ship's queued session events across a plugin reload or a handover between worktrees, and keep the server lease until every ship write already handed to OpenCode's plugin storage has landed.
+  - Tell the owner of an unattended filing, and the caller of a recovered review, once, even when a reload runs the filing's follow-up again.
+
 ## 0.1.3
 
 ### Patch Changes

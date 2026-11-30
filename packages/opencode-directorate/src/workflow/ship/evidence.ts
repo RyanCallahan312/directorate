@@ -18,6 +18,7 @@ import {
 import type { Activity } from "../../platform/platform.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
 import type { ShipId } from "../review/ship-link.ts";
+import { isUserKind } from "./handoff.ts";
 import type { Plan, ShipState } from "./state.ts";
 
 /** How long a finished subagent's completion notice may stay undelivered before recovery stops waiting for it. */
@@ -55,19 +56,6 @@ export const isSubagentWork = Schema.is(
 export const isUserTurn = Schema.is(
   Schema.Struct({ role: Schema.Literal("user") })
 );
-
-/** What an input that is not a completion notice is to Ship: the user's, or anything else. */
-const InputKindSchema = Schema.Literals(["user", "other"]);
-
-export const isUserKind = Schema.is(InputKindSchema.pick(["user"]));
-
-/** What an input is to Ship: the user's, a finished subagent's completion notice, or anything else. */
-const InboxKindSchema = Schema.Union([
-  InputKindSchema,
-  Schema.Struct({ child: SessionIdSchema }),
-]);
-
-export type InboxKind = typeof InboxKindSchema.Type;
 
 /** A user input is the user's unless Ship sent it. */
 const userKind = (metadata: SessionMessage.Info["metadata"]) =>

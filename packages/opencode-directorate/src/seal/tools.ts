@@ -19,9 +19,10 @@ import {
   markShown,
   nextRegions,
 } from "./coverage.ts";
+import { ToolCall } from "./door.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
-import { done, Sessions, ToolCall } from "./sessions.ts";
+import { done, Sessions } from "./sessions.ts";
 import {
   grepSealed,
   history,

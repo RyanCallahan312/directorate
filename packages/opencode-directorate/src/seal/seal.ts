@@ -23,16 +23,25 @@ export type { Current } from "./ends.ts";
 export { RepoPath, RepoScope } from "./repo-path.ts";
 
 export {
-  AutoReport,
-  done,
-  openReview,
+  BackgroundWrite,
+  ProseSchema,
+  ProtocolHold,
   RecoveryWake,
-  sealLayer,
-  HostEvent,
-  Sessions,
   ShipLink,
   Takeover,
   ToolCall,
+} from "./door.ts";
+
+export {
+  done,
+  LaunchSchema,
+  ObservedSchema,
+  openReview,
+  Sessions,
+  sessionsBase,
+  takesPart,
 } from "./sessions.ts";
+
+export type { DoorReview, DoorStepError } from "./sessions.ts";
 
 export { readTools } from "./tools.ts";

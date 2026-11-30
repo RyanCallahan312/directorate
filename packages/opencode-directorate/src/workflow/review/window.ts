@@ -28,7 +28,7 @@ export const BudgetMinutesSchema = Schema.Finite.check(
 
 export const isBudgetMinutes = Schema.is(BudgetMinutesSchema);
 
-/** How long after the deadline the watchdog waits for the Liaison's own report. */
+/** How long after the deadline the review waits for the Liaison's own report before it files unattended. */
 export const GRACE_MS = 120_000;
 
 /** A taken-over review whose budget was spent restarts with half of it, at least this many minutes. */
@@ -95,18 +95,23 @@ export class Window extends Schema.Class<
     );
   }
 
+  /** When the window drains, in epoch milliseconds: the last 20% (6 minutes if longer, but never more than half). */
+  get drainsAt() {
+    const end = DateTime.toEpochMillis(this.deadline);
+    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
+
+    return end - Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
+  }
+
   /** Normal, then drain for the last 20% (6 minutes if longer, but never more than half), then locked at the deadline. */
   phaseAt(now: DateTime.Utc) {
     const at = DateTime.toEpochMillis(now);
-    const end = DateTime.toEpochMillis(this.deadline);
-    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
-    const drainMs = Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
 
-    if (at >= end) {
+    if (at >= DateTime.toEpochMillis(this.deadline)) {
       return "locked";
     }
 
-    return at >= end - drainMs ? "drain" : "normal";
+    return at >= this.drainsAt ? "drain" : "normal";
   }
 
   /** Minutes left at `now`, to a tenth, never negative. */

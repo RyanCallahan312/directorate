@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setImmediate as tick } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { Agent } from "@opencode/plugin/effect";
@@ -23,6 +23,7 @@ import {
 } from "effect";
 import type { Types } from "effect";
 
+import { isolatedEnv } from "./env.ts";
 import { runPromise } from "./logs.ts";
 
 const { default: plugin } = await import("../src/index.ts");
@@ -70,6 +71,17 @@ interface Registration {
 }
 
 const registration: Registration = { dispose: Effect.void };
+
+/** Resolves once `done` holds, looking every 5 ms for at most a second. */
+const subscribed = async (done: () => boolean, tries = 200): Promise<void> => {
+  if (done() || tries === 0) {
+    return;
+  }
+
+  await delay(5);
+
+  return subscribed(done, tries - 1);
+};
 
 /** Loads the plugin against a host that only records what it is handed, and returns the surface as JSON. */
 export const captureSurface = async () => {
@@ -247,21 +259,22 @@ export const captureSurface = async () => {
 
   try {
     await runPromise(
-      plugin.effect(host).pipe(
-        Effect.provideService(Scope.Scope, scope),
-        Effect.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromEnvRecord({
-              DIRECTORATE_SETTINGS: path.join(state, "directorate.json"),
-              DIRECTORATE_STATE_DIR: state,
-            })
+      plugin
+        .effect(host)
+        .pipe(
+          Effect.provideService(Scope.Scope, scope),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnvRecord(
+                isolatedEnv(state, path.join(state, "directorate.json"))
+              )
+            )
           )
         )
-      )
     );
 
-    // Event consumers subscribe from fibers the load forks into its scope: let them start before the scope closes.
-    await tick();
+    // The Station subscribes once it holds the lease, from a fiber in the load's scope: let it, before the scope closes.
+    await subscribed(() => subscriptions.length > 0);
   } finally {
     await runPromise(Scope.close(scope, Exit.void));
     rmSync(state, { force: true, recursive: true });

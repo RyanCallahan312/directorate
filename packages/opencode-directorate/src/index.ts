@@ -1,69 +1,95 @@
 // The Directorate's composition root. A Liaison session seals a target (directorate_seal), works through the budget's
-// phases (normal → drain → locked), and leaves through directorate_report's protocol gates, or the deadline watchdog
-// reports for it; Auditors, Seats, and Compliance run beside it. Each slice registers its own tools, hooks, and commands;
-// this module builds the Layers, registers the slices in order, and connects the handles they hand each other.
+// phases (normal → drain → locked), and leaves through directorate_report's protocol gates, or its review files for it
+// past the deadline; Auditors, Seats, and Compliance run beside it. Each slice registers its own tools, hooks, and
+// commands; this module builds the Layers, registers the slices in order, connects the handles they hand each other,
+// and starts the activation's Station with the duties it does through them.
 import { Plugin } from "@opencode/plugin/effect";
-import { Clock, Effect, Layer } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 
 import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
-import { registerDispatch, waitTool } from "./feature/dispatch/dispatch.ts";
+import {
+  applySessionEvent,
+  isSessionEvent,
+  registerDispatch,
+  sealsTouched,
+  SessionEventTypeSchema,
+  waitTool,
+} from "./feature/dispatch/dispatch.ts";
 import { ledgerTools } from "./feature/ledger/ledger.ts";
 import { registerReport } from "./feature/report/report.ts";
 import {
   configureRpc,
   configureTool,
   SettingsStore,
-  settingsLines,
 } from "./feature/settings/settings.ts";
+import { ignore } from "./platform/error.ts";
+import { SessionIdSchema } from "./platform/host-id.ts";
 import {
   adapter,
+  Claims,
   Git,
   Host,
+  isShipShare,
+  Leased,
+  Mailroom,
   nodeLayer,
+  Refused,
+  Station,
+  StationDuties,
+  stationDuties,
   ToolCatalog,
   Worktree,
 } from "./platform/platform.ts";
 import {
   exportCommand,
   exportTools,
-  StateRoot,
+  Granted,
+  LeaseOutcomeSchema,
   Records,
+  ServerLease,
+  StateRoot,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools, sealLayer } from "./seal/seal.ts";
-import type { Sessions } from "./seal/seal.ts";
+import { readTools, Sessions } from "./seal/seal.ts";
 import {
-  notifyRecoveredReview,
+  armedBureauLayer,
   reviewCommand,
+  ReviewBureau,
   reviewTools,
   sessionPrefix,
-  watchdog,
 } from "./workflow/review/review.ts";
 import { registerShip } from "./workflow/ship/ship.ts";
 
+/** The session a host event names. */
+const decodeSession = Schema.decodeUnknownOption(
+  Schema.Struct({ data: Schema.Struct({ sessionID: SessionIdSchema }) })
+);
+
 const register = Effect.fn("Directorate.register")(function* register() {
   const host = yield* Host;
-  const { tools } = yield* adapter<Services>();
-  const loadedAt = yield* Clock.currentTimeMillis;
+  const bureau = yield* ReviewBureau;
+  const lease = yield* ServerLease;
+  const station = yield* Station;
+  const store = yield* Records;
+  const sessions = yield* Sessions;
+  const services = yield* Effect.context<Services>();
+  const { command, tools } = yield* adapter<Services>();
 
   yield* registerBundled();
   yield* configureRpc();
   const ship = yield* registerShip();
-  const settingsLine = yield* settingsLines();
 
-  // A filed Directive frees its seal's settings line; a recovered review's caller hears the Liaison's Directive.
-  const report = yield* registerReport(
-    settingsLine.forget,
-    notifyRecoveredReview
-  );
+  // A replaced review files through report's unattended filer; the deadline filing is the bureau's own, armed as it was
+  // built.
+  const report = yield* registerReport();
 
   // Abandoning files through report; a new seal goes to the ship loop, which may own it.
-  const sealTools = yield* reviewTools(report.autoReport, ship.sealed);
+  const seal = yield* reviewTools(report.autoReport, ship.sealed);
 
   yield* host.command.transform((editor) => {
-    editor.add(exportCommand(host));
-    editor.add(reviewCommand(host));
-    editor.add(ship.command);
+    editor.add(command(exportCommand(host)));
+    editor.add(command(reviewCommand(host)));
+    editor.add(command(ship.command));
   });
 
   // The tool list is part of the prompt prefix: keep this order. Declared in the ToolCatalog before any hook registers.
@@ -72,27 +98,98 @@ const register = Effect.fn("Directorate.register")(function* register() {
     ledgerTools(tool);
     configureTool(tool);
     exportTools(tool);
-    sealTools(tool);
+    seal.tools(tool);
     report.reportTool(tool);
     waitTool(tool);
   });
 
   yield* host.tool.transform(toolList);
 
-  // The one ordered session-event consumer: the ship loop hears each event before the review's runs take theirs.
-  yield* registerDispatch(ship.sessionEvent);
-  yield* watchdog(loadedAt, report.autoReport, ship.recoverShips);
+  yield* registerDispatch();
   // Registered after the ship loop's own context hook, which runs first.
-  yield* sessionPrefix(settingsLine.push);
+  yield* sessionPrefix();
   yield* registerAccess();
+
+  // The activation's lifecycle: the server lease, the boot scan, and the one ordered session-event tap, in which the
+  // ship loop hears each event before the review's runs take theirs.
+  yield* station.start.pipe(
+    Effect.provideService(
+      StationDuties,
+      stationDuties(
+        lease.acquire.pipe(
+          Effect.map(
+            LeaseOutcomeSchema.match({
+              Granted: ({ token }) => Leased.make({ token }),
+              HeldElsewhere: (held) =>
+                held.host === undefined
+                  ? Refused.make({ pid: held.pid })
+                  : Refused.make({ host: held.host, pid: held.pid }),
+            })
+          )
+        ),
+        (token) => lease.lost(Granted.make({ token })),
+        Effect.all(
+          [
+            bureau.boot,
+            ship.adopt,
+            seal.recover,
+            store.gc().pipe(ignore("old seal cleanup failed", "Warn")),
+          ],
+          { discard: true }
+        ),
+        // Ships adopted at boot reconcile on their own watch; ships live through a dropped stream reconcile at once.
+        (resubscribed) =>
+          resubscribed
+            ? Effect.all([ship.gap, bureau.gap], { discard: true })
+            : bureau.gap,
+        host.event.subscribe({
+          types: [...SessionEventTypeSchema.literals, "location.shutdown"],
+        }),
+        (event) =>
+          isSessionEvent(event) ? ship.sessionEvent(event) : Effect.void,
+        (event) =>
+          isSessionEvent(event)
+            ? applySessionEvent(event).pipe(Effect.provideContext(services))
+            : Effect.void,
+        lease.holder.pipe(
+          Effect.map(
+            Option.map((held) =>
+              held.host === undefined
+                ? Refused.make({ pid: held.pid })
+                : Refused.make({ host: held.host, pid: held.pid })
+            )
+          )
+        ),
+        // A share that failed or overran: exactly what it touched reconciles from the host's record, the ship of the
+        // session the event names for the ship loop's, the review each session it names works on for the review's.
+        (share, event) =>
+          isShipShare(share)
+            ? Option.match(decodeSession(event), {
+                onNone: () => Effect.void,
+                onSome: ({ data }) => ship.reconcile(data.sessionID),
+              })
+            : sealsTouched(event).pipe(
+                Effect.flatMap((seals) =>
+                  Effect.forEach(seals, bureau.reconcile, { discard: true })
+                ),
+                Effect.provideService(Sessions, sessions),
+                ignore("could not mark a review to reconcile", "Warn")
+              )
+      )
+    )
+  );
 });
 
-/** Directorate review services on the Node platform: the one layer the plugin entry and the tests build. */
+/**
+ * Directorate review services on the Node platform: the one layer the plugin entry and the tests build. Each build is
+ * one activation: its Mailroom fronts the activation's actors, over the Claims table the whole process shares.
+ */
 export const platformLayer = Layer.mergeAll(
   Records.layer,
   Worktree.layer,
   SettingsStore.layer,
-  ToolCatalog.layer
+  ToolCatalog.layer,
+  Mailroom.layer.pipe(Layer.provideMerge(Claims.layer))
 ).pipe(
   Layer.provideMerge(Layer.merge(Git.layer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)
@@ -108,7 +205,9 @@ export default Plugin.define({
   // never the host's request context.
   effect: (ctx) =>
     Layer.build(
-      sealLayer.pipe(
+      Station.layer.pipe(
+        Layer.provideMerge(armedBureauLayer),
+        Layer.provideMerge(ServerLease.layer),
         Layer.provideMerge(Layer.succeed(Host, ctx)),
         Layer.provideMerge(platformLayer)
       )

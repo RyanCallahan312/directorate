@@ -4,8 +4,7 @@
 // module, which imports theirs).
 import { Schema } from "effect";
 
-import { DispatchFromStored } from "../feature/dispatch/lifecycle.ts";
-import type { Dispatch } from "../feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../feature/dispatch/lifecycle.ts";
 import { Gates, Protocol } from "../feature/report/directive.ts";
 import { Count, sortedFields } from "../platform/stored.ts";
 import { Custody } from "../workflow/review/custody.ts";
@@ -73,7 +72,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...StoredWindow.fields,
       ...Custody.fields,
       ...Protocol.fields,
-      children: list(DispatchFromStored),
+      children: list(Dispatch),
       /** The ship whose loop this review belongs to. Only that ship continues it, even after the ship is stopped. */
       ship: opt(ShipIdSchema),
     })

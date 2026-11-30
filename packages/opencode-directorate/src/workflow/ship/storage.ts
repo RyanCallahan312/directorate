@@ -1,70 +1,65 @@
-// Where ship state lives: `ship:<sessionID>` in OpenCode plugin storage, read only by this location's ships.
+// Where ship state lives: `ship:<sessionID>` in OpenCode plugin storage, which every location shares; a location acts
+// only on its own ships. One server holds the state: a ship a previous boot of it drove is this server's to drive.
+// Beside it, `ship-attach:<sessionID>` holds an attach in flight: the seal a ship asked its review to stamp, written
+// before the ask and removed once the chain holds the seal or the ship gave it up.
 import type { Plugin } from "@opencode/plugin/effect";
 import { Effect, Option, Schema } from "effect";
 
 import { asSessionId } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { locationKey } from "../../platform/platform.ts";
-import { paused, ShipStateFromStored, toStored, unqueued } from "./state.ts";
-import type { ShipFields, ShipState } from "./state.ts";
+import { SealIdSchema } from "../../seal/seal-id.ts";
+import type { SealId } from "../../seal/seal-id.ts";
+import { ShipState, toStored } from "./state.ts";
 
-const decode = Schema.decodeUnknownEffect(ShipStateFromStored);
-const decodeSnapshot = Schema.decodeUnknownOption(ShipStateFromStored);
+/** An attach in flight: the ship asked the review of `seal` to stamp it, and has not yet added `seal` to its chain. */
+export class AttachIntent extends Schema.Class<
+  AttachIntent,
+  { readonly brand: unique symbol }
+>("directorate/AttachIntent")({ seal: SealIdSchema }) {}
+
+const decode = Schema.decodeUnknownEffect(ShipState);
+const decodeSnapshot = Schema.decodeUnknownOption(ShipState);
+const decodeIntent = Schema.decodeUnknownOption(AttachIntent);
+const encodeIntent = Schema.encodeSync(AttachIntent);
 const prefix = "ship:";
 const storageKey = (id: SessionId) => `${prefix}${id}`;
+const intentKey = (id: SessionId) => `ship-attach:${id}`;
 
-/** The ship store for this plugin instance, at its host's location; `foreignOwner` says whether another live server drives a ship. */
-export const shipStorage = (
-  host: Plugin.Context,
-  foreignOwner: (owner: number) => Effect.Effect<boolean>
-) => {
+/** The ship store for this plugin instance, at its host's location. */
+export const shipStorage = (host: Plugin.Context) => {
   const location = locationKey(host.location);
 
   const write = (sessionID: SessionId, state: ShipState) =>
     host.storage.set(storageKey(sessionID), toStored(state));
 
-  const pause = Effect.fnUntraced(function* pause(
-    sessionID: SessionId,
-    state: ShipFields,
-    reason: string
-  ) {
-    const next = paused(state, reason);
-    yield* write(sessionID, next);
+  /** Whether this location may act on `state` unasked: its own. */
+  const owns = (state: ShipState) => state.location === location;
 
-    return next;
-  });
-
-  /** Pauses for `reason` a ship whose input is no longer queued. */
-  const unqueue = Effect.fnUntraced(function* unqueue(
-    sessionID: SessionId,
-    state: ShipFields,
-    reason: string
-  ) {
-    const next = unqueued(state, reason);
-    yield* write(sessionID, next);
-
-    return next;
-  });
-
-  const read = Effect.fn("Ship.read")(function* read(
-    sessionID: SessionId,
-    command = false
-  ) {
+  /** The session's stored ship, wherever it runs, and whether it is this location's. */
+  const load = Effect.fn("Ship.load")(function* load(sessionID: SessionId) {
     const raw = yield* host.storage.get(storageKey(sessionID));
 
     if (raw === undefined) {
-      return;
+      return { owned: false, ship: undefined };
     }
 
-    const state = yield* decode(raw);
+    const ship = yield* decode(raw);
 
-    // The host shares storage and events across locations.
-    if (state.location !== location) {
-      return command ? state : undefined;
-    }
-
-    return !command && (yield* foreignOwner(state.pid)) ? undefined : state;
+    return { owned: owns(ship), ship };
   });
+
+  /** The session's stored ship, or none when there is none or it does not decode. */
+  const peek = (sessionID: SessionId) =>
+    host.storage
+      .get(storageKey(sessionID))
+      .pipe(
+        Effect.map((raw) =>
+          raw === undefined
+            ? undefined
+            : Option.getOrUndefined(decodeSnapshot(raw))
+        )
+      );
 
   /** Removes the session's ship record. */
   const drop = (sessionID: SessionId) =>
@@ -87,13 +82,39 @@ export const shipStorage = (
       }))
     );
 
+  /** The seal of the session's attach in flight, if one was recorded and still decodes. */
+  const intent = (sessionID: SessionId) =>
+    host.storage
+      .get(intentKey(sessionID))
+      .pipe(
+        Effect.map((raw) =>
+          raw === undefined
+            ? Option.none<SealId>()
+            : Option.map(decodeIntent(raw), ({ seal }) => seal)
+        )
+      );
+
+  /** Records that the ship asks the review of `seal` to stamp it. */
+  const intend = (sessionID: SessionId, seal: SealId) =>
+    host.storage.set(
+      intentKey(sessionID),
+      encodeIntent(AttachIntent.make({ seal }))
+    );
+
+  /** Removes the session's attach in flight. */
+  const settle = (sessionID: SessionId) =>
+    host.storage.remove(intentKey(sessionID));
+
   return {
     drop,
+    intend,
+    intent,
+    load,
     location,
-    pause,
-    read,
+    owns,
+    peek,
     scan,
-    unqueue,
+    settle,
     write,
   };
 };

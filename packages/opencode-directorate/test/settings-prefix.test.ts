@@ -1,88 +1,333 @@
-// The Liaison's `[directorate settings]` line: frozen per seal once read, but a failed read is not frozen.
+// The Liaison's `[directorate settings]` line, through the session prefix hook: frozen by its open review's actor once
+// read (Review.open.settings), but a failed read is not frozen; requests during a load share it; it is served while the
+// review is busy with a command; and filing discards it, a load in flight included, so nothing is frozen after filing.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import type { SessionContext } from "@opencode/plugin/effect/session";
-import { Effect } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+} from "effect";
 
 import { Liaison } from "../src/feature/agents/agent.ts";
 import type { Settings } from "../src/feature/settings/file.ts";
-import { settingsLines } from "../src/feature/settings/prefix.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { settingsUnavailable } from "../src/feature/settings/store.ts";
-import { Host } from "../src/platform/platform.ts";
+import { platformLayer } from "../src/index.ts";
+import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { Host, Mailroom } from "../src/platform/platform.ts";
+import { Records } from "../src/records/records.ts";
+import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
-import { bareSeal } from "./fixtures.ts";
+import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  bureauLayer,
+  ReviewBureau,
+  sessionPrefix,
+} from "../src/workflow/review/review.ts";
+import { isolatedEnv } from "./env.ts";
+import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
-test("an unreadable settings file is shown for one request, not frozen for the seal", async () => {
-  const reads: (Settings | Error)[] = [
-    new Error("busy disk"),
-    { mode: "full" },
-    { mode: "code-quality" },
-  ];
+const root = mkdtempSync(path.join(tmpdir(), "directorate-settings-prefix-"));
 
-  const store = SettingsStore.of({
-    // SAFETY: settingsLines uses only load.
-    ...(Object.create(null) as SettingsStore["Service"]),
-    load: () =>
-      Effect.suspend(() => {
-        const next = reads.shift() ?? assert.fail("read too often");
+after(() => rmSync(root, { force: true, recursive: true }));
 
-        return next instanceof Error
-          ? Effect.fail(settingsUnavailable("Cannot read", next))
-          : Effect.succeed({
-              effective: next,
-              files: {},
-              global: next,
-              project: {},
-            });
-      }),
+const LEAD = SessionIdSchema.make("ses_prefix-lead");
+
+/** The reviews here start now, in real time: their budget never runs out during a test. */
+const T0 = DateTime.makeUnsafe(Date.now());
+
+let unique = 0;
+
+/** One settings read: what it hands back, or that it fails. */
+type Read = Settings | Error;
+
+/** A session prefix hook as the host calls it. */
+type Hook = (event: SessionContext) => Effect.Effect<void>;
+
+/**
+ * The prefix hook over a live bureau whose settings reads take turns from `reads`: each read takes the next one, after
+ * `gate` (if given) lets it go. Every layer gets this file's own isolated environment.
+ */
+const prefixed = <A, E>(
+  reads: Queue.Queue<Effect.Effect<Read>>,
+  body: (env: {
+    readonly push: () => Effect.Effect<string[]>;
+    readonly seal: Seal;
+  }) => Effect.Effect<A, E, Sessions | ReviewBureau | Records | Mailroom>
+) => {
+  const hooks = new Map<string, Hook>();
+
+  // SAFETY: the prefix reaches only the session records, instruction entries, and hook registration below.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: root },
+    session: {
+      get: ({ sessionID }: { sessionID: string }) =>
+        Effect.succeed({
+          agent: Liaison.id,
+          id: sessionID,
+          location: { directory: root },
+          time: {},
+        }),
+      hook: (kind: string, fn: Hook) =>
+        Effect.sync(() => {
+          hooks.set(kind, fn);
+        }),
+      instructions: {
+        entry: {
+          list: () => Effect.succeed([]),
+          put: () => Effect.void,
+          remove: () => Effect.void,
+        },
+      },
+      interrupt: () => Effect.void,
+    },
   });
 
-  // SAFETY: with a seal, the directory is the seal's repository: the host is never asked.
-  const host = Object.create(null) as Plugin.Context;
-  // SAFETY: with a seal, the directory is the seal's repository: sessions are never asked.
-  const sessions = Object.create(null) as Sessions["Service"];
+  const store = SettingsStore.of({
+    // SAFETY: the prefix only loads settings.
+    ...(Object.create(null) as SettingsStore["Service"]),
+    load: () =>
+      Queue.take(reads).pipe(
+        Effect.flatten,
+        Effect.filterOrFail(
+          (read): read is Settings => !(read instanceof Error),
+          (read) =>
+            settingsUnavailable(
+              "Cannot read",
+              read instanceof Error ? read : new Error("unreadable")
+            )
+        ),
+        Effect.map((settings) => ({
+          effective: settings,
+          files: {},
+          global: settings,
+          project: {},
+        }))
+      ),
+  });
 
-  const lines = await runPromise(
-    settingsLines().pipe(
-      Effect.provideService(SettingsStore, store),
-      Effect.provideService(Host, host),
-      Effect.provideService(Sessions, sessions)
+  const layer = bureauLayer.pipe(
+    Layer.provideMerge(Layer.succeed(Host, host)),
+    Layer.provideMerge(Layer.succeed(SettingsStore, store)),
+    Layer.provideMerge(platformLayer),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord(
+          isolatedEnv(root, path.join(root, "directorate.json"))
+        )
+      )
     )
   );
 
-  const seal = bareSeal({
-    id: SealIdSchema.make("directorate-20260101000000-f02e17"),
-  });
+  return runPromise(
+    Effect.gen(function* prefix() {
+      yield* sessionPrefix();
+      const records = yield* Records;
+      assert.ok(records.root.startsWith(root), "only this file's state root");
 
-  const push = async () => {
-    const system: { text: string; type: string }[] = [];
+      const id = SealIdSchema.make(
+        `directorate-20260505090000-${(unique += 1).toString(16).padStart(6, "0")}`
+      );
 
-    // SAFETY: push reads only the agent and the system prompt it appends to.
-    const event = Object.assign(Object.create(null) as SessionContext, {
-      agent: Liaison.id,
-      system,
-    });
+      const seal = bareSeal({
+        budgetMinutes: 600,
+        createdAt: T0,
+        deadline: DateTime.add(T0, { hours: 10 }),
+        id,
+        ownerSession: LEAD,
+        repo: root,
+      });
 
-    await runPromise(lines.push(event, seal));
+      yield* records.create(id, records.saveBoth(seal, emptyLedger));
+      yield* Sessions.use((sessions) => sessions.bind(LEAD, id));
+      yield* ReviewBureau.use((bureau) => bureau.adopt(id));
 
-    return system.map((s) => s.text);
-  };
+      const hook = hooks.get("context");
+      assert.ok(hook);
 
-  assert.deepEqual(await push(), [
-    "[directorate settings] unreadable: Cannot read: busy disk",
-  ]);
-  assert.deepEqual(await push(), ["[directorate settings] mode full"]);
-  assert.deepEqual(
-    await push(),
-    ["[directorate settings] mode full"],
-    "a line that was read stays frozen for the seal"
+      /** One model request's prefix: what the hook pushes onto its system prompt. */
+      const push = () =>
+        Effect.gen(function* pushed() {
+          const system: { text: string; type: string }[] = [];
+
+          // SAFETY: the hook reads only the agent, the session, the system prompt it appends to, and the tools.
+          const event = Object.assign(Object.create(null) as SessionContext, {
+            agent: Liaison.id,
+            sessionID: LEAD,
+            system,
+            tools: {},
+          });
+
+          yield* hook(event);
+
+          return system.map((s) => s.text);
+        });
+
+      const out = yield* body({ push, seal });
+      assert.equal(yield* (yield* Mailroom).deadLetters, 0, "no dead letters");
+
+      return out;
+    }).pipe(Effect.provide(layer), Effect.scoped)
   );
-  assert.equal(reads.length, 1);
+};
+
+const read = (settings: Read) => Effect.succeed(settings);
+
+test("an unreadable settings file is shown for one request, not frozen for the review", async () => {
+  const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
+
+  for (const next of [
+    new Error("busy disk"),
+    { mode: "full" },
+    { mode: "code-quality" },
+  ] satisfies Read[]) {
+    Effect.runSync(Queue.offer(reads, read(next)));
+  }
+
+  await prefixed(reads, ({ push }) =>
+    Effect.gen(function* unreadable() {
+      assert.deepEqual(yield* push(), [
+        "[directorate settings] unreadable: Cannot read: busy disk",
+      ]);
+      assert.deepEqual(yield* push(), ["[directorate settings] mode full"]);
+      assert.deepEqual(
+        yield* push(),
+        ["[directorate settings] mode full"],
+        "a line that was read stays frozen for the review"
+      );
+      assert.equal(yield* Queue.size(reads), 1, "the third read never ran");
+    })
+  );
+});
+
+for (const frozen of [{ mode: "full" }, {}] satisfies Settings[]) {
+  test(`requests during a load share it, and it freezes ${frozen.mode ?? "no settings line"}`, async () => {
+    const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
+    const started = Deferred.makeUnsafe<true>();
+    const release = Deferred.makeUnsafe<true>();
+
+    Effect.runSync(
+      Queue.offer(
+        reads,
+        Deferred.succeed(started, true).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as(frozen)
+        )
+      )
+    );
+    Effect.runSync(Queue.offer(reads, read({ mode: "code-quality" })));
+
+    await prefixed(reads, ({ push }) =>
+      Effect.gen(function* shared() {
+        const expected = frozen.mode
+          ? ["[directorate settings] mode full"]
+          : [];
+
+        const first = yield* Effect.forkChild(push());
+        yield* Deferred.await(started);
+        const second = yield* Effect.forkChild(push());
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(release, true);
+
+        assert.deepEqual(yield* Fiber.join(first), expected);
+        assert.deepEqual(yield* Fiber.join(second), expected);
+        assert.deepEqual(yield* push(), expected);
+        assert.equal(yield* Queue.size(reads), 1, "one read for all three");
+      })
+    );
+  });
+}
+
+test("the line is served while the review is busy with a command", async () => {
+  const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
+  Effect.runSync(Queue.offer(reads, read({ mode: "full" })));
+
+  await prefixed(reads, ({ push, seal }) =>
+    Effect.gen(function* busy() {
+      const sessions = yield* Sessions;
+      const entered = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      // A command holds the review's `work` busy, as a wake does while the host admits it.
+      const command = yield* sessions
+        .mutate(seal.id, BackgroundWrite.make({}), () =>
+          Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ out: undefined })
+          )
+        )
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(entered);
+      assert.deepEqual(yield* push(), ["[directorate settings] mode full"]);
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(command);
+    })
+  );
+});
+
+test("filing cancels a load in flight and discards the frozen line: nothing is frozen after filing", async () => {
+  const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
+  const started = Deferred.makeUnsafe<true>();
+
+  // The first read never finishes on its own: filing must end it.
+  Effect.runSync(
+    Queue.offer(
+      reads,
+      Deferred.succeed(started, true).pipe(
+        Effect.andThen(Effect.never),
+        Effect.as({ mode: "full" })
+      )
+    )
+  );
+
+  for (const next of [
+    { mode: "code-quality" },
+    { mode: "default" },
+  ] satisfies Read[]) {
+    Effect.runSync(Queue.offer(reads, read(next)));
+  }
+
+  await prefixed(reads, ({ push, seal }) =>
+    Effect.gen(function* filed() {
+      const sessions = yield* Sessions;
+      const bureau = yield* ReviewBureau;
+
+      const waiting = yield* Effect.forkChild(push());
+      yield* Deferred.await(started);
+
+      yield* sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+        Effect.succeed({
+          out: undefined,
+          report: "# Directive",
+          seal: Seal.make({ ...review.seal, reportedAt: T0 }),
+        })
+      );
+
+      // The waiting request is answered unfrozen at once: the next read, not the cancelled one.
+      assert.deepEqual(yield* Fiber.join(waiting), [
+        "[directorate settings] mode code-quality",
+      ]);
+
+      // The reported review serves no frozen line, and the Liaison's next request reads its settings again.
+      assert.ok(Option.isNone(yield* bureau.settingsLine(seal.id)));
+      assert.deepEqual(yield* push(), ["[directorate settings] mode default"]);
+      assert.equal(yield* Queue.size(reads), 0);
+    })
+  );
 });

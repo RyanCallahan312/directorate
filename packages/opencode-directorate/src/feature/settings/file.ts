@@ -22,8 +22,9 @@ export const isGlobalScope = Schema.is(SettingsScopeSchema.pick(["global"]));
 export const isProjectScope = Schema.is(SettingsScopeSchema.pick(["project"]));
 
 /**
- * Why a settings read or write failed: the file changed since it was read, another writer holds its lock, the settings
- * name a model or thinking level OpenCode cannot run, or the file cannot be found, read, decoded, or written.
+ * Why a settings read or write failed: the file changed since it was read, it was busy (an older server held a lock on
+ * it; this one takes none), the settings name a model or thinking level OpenCode cannot run, or the file cannot be found,
+ * read, decoded, or written.
  */
 export const SettingsFailureSchema = Schema.Literals([
   "changed",

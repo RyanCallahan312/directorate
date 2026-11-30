@@ -34,8 +34,8 @@ import {
   changedBetween,
   currentFingerprint,
   depsOf,
+  done,
   inDependencyDir,
-  openReview,
   readable,
   repinned,
   resolveEnds,
@@ -90,6 +90,8 @@ const hostDirectory = Effect.serviceOption(Host).pipe(
 /** What a new review is asked to seal: the repository and target, its mode, and what the request set. */
 const SealRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
+  /** The new seal's id, when the caller reserved one before sealing. */
+  id: Schema.optional(SealIdSchema),
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -99,63 +101,77 @@ const SealRequestSchema = Schema.Struct({
   target: Schema.toEncoded(Target),
 });
 
-/** `beforeCapture` runs before each capture attempt. */
-export const createSeal = Effect.fn("Directorate.createSeal")(
-  function* createSeal(
-    input: typeof SealRequestSchema.Type,
-    beforeCapture?: () => Effect.Effect<void>
-  ) {
-    const top = yield* (yield* Git).root(input.repo);
-    const host = yield* hostDirectory;
-    const { pid } = yield* ProcessIdentity;
-    const createdAt = yield* DateTime.now;
-    const id = yield* sealId(createdAt);
-    const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
+/** What a capture attempt hands back to commit: a new review's first seal and ledger. */
+const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 
-    const window = Window.open(
-      createdAt,
-      input.budgetMinutes ??
-        DEFAULT_BUDGET[input.mode] * (panel ? PANEL_BUDGET_FACTOR : 1)
-    );
+/**
+ * A new review to capture: its id, and the attempt that captures its first seal and ledger into the seal's directory
+ * (with the output for the caller). Nothing is committed: the review's actor runs the attempt and commits what it hands
+ * back (Review.capturing).
+ */
+const toCapture = <A, E, R>(
+  id: SealId,
+  attempt: Effect.Effect<Opened<A>, E, R>
+) => ({ attempt, id });
 
-    // Each attempt re-resolves the ends, then captures; files changing mid-capture retry the whole attempt.
-    return yield* openReview(
-      id,
-      Effect.gen(function* attempt() {
-        const ends = yield* resolveEnds(top, Target.make(input.target));
+/** What a capture attempt hands back: the first seal and ledger to commit, and the output for the caller. */
+export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
 
-        const seal = yield* capture(
-          Seal.open(
-            {
-              baseSha: ends.baseSha,
-              baseTip: ends.baseTip,
-              description: ends.description,
-              headSha: ends.headSha,
-              id,
-              lensesOff: input.lensesOff,
-              mode: input.mode,
-              panel,
-              postImage: ends.postImage,
-              question: input.question,
-              repo: top,
-              target: ends.target,
-            },
-            window,
-            started(input.owner, host, pid)
-          ),
-          ends.scope,
-          beforeCapture
-        );
+/** A new review's capture of `input`'s target; `beforeCapture` runs before each capture attempt. */
+export const sealing = Effect.fn("Directorate.sealing")(function* sealing(
+  input: typeof SealRequestSchema.Type,
+  beforeCapture?: () => Effect.Effect<void>
+) {
+  const top = yield* (yield* Git).root(input.repo);
+  const host = yield* hostDirectory;
+  const { pid } = yield* ProcessIdentity;
+  const createdAt = yield* DateTime.now;
+  const id = input.id ?? (yield* sealId(createdAt));
+  const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
 
-        return { ledger: emptyLedger, out: seal, seal };
-      }).pipe(
-        settled(
-          "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
-        )
+  const window = Window.open(
+    createdAt,
+    input.budgetMinutes ??
+      DEFAULT_BUDGET[input.mode] * (panel ? PANEL_BUDGET_FACTOR : 1)
+  );
+
+  // Each attempt re-resolves the ends, then captures; files changing mid-capture retry the whole attempt.
+  return toCapture(
+    id,
+    Effect.gen(function* attempt() {
+      const ends = yield* resolveEnds(top, Target.make(input.target));
+
+      const seal = yield* capture(
+        Seal.open(
+          {
+            baseSha: ends.baseSha,
+            baseTip: ends.baseTip,
+            description: ends.description,
+            headSha: ends.headSha,
+            id,
+            lensesOff: input.lensesOff,
+            mode: input.mode,
+            panel,
+            postImage: ends.postImage,
+            question: input.question,
+            repo: top,
+            target: ends.target,
+          },
+          window,
+          started(input.owner, host, pid)
+        ),
+        ends.scope,
+        beforeCapture
+      );
+
+      return { ledger: emptyLedger, out: seal, seal };
+    }).pipe(
+      settled(
+        "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
       )
-    );
-  }
-);
+    )
+  );
+});
 
 /** What `next` changed in the files an entry rests on, judged against `before`; undefined when nothing it rests on moved. */
 const movedUnder = (before: Seal, next: Seal, changes: Changes) => {
@@ -280,6 +296,41 @@ export const refreshSeal = Effect.fn("Directorate.refreshSeal")(
   }
 );
 
+/**
+ * directorate_refresh, the door transition its review's `refreshing` state runs: the moved target is re-pinned once and
+ * captured again (`refreshSeal`), and the new seal and ledger are handed back to commit with what to tell the Liaison. A
+ * seal re-contained once already is refused; one that did not drift is left as it is.
+ */
+export const refreshed = Effect.fn("Directorate.refreshed")(function* refreshed<
+  E,
+>(review: { readonly ledger: Effect.Effect<Ledger, E>; readonly seal: Seal }) {
+  const { seal } = review;
+
+  if (seal.refreshes >= 1) {
+    return yield* new ReviewConflict({
+      message:
+        "This seal was already re-contained once. Call directorate_report; it marks the directive stale if the artifact moved again.",
+    });
+  }
+
+  const r = yield* refreshSeal(seal, yield* review.ledger);
+
+  if (r.seal === seal) {
+    return {
+      out: yield* done(seal, "No drift detected since containment."),
+    };
+  }
+
+  return {
+    ledger: r.ledger,
+    out: yield* done(
+      r.seal,
+      `Re-contained. Changed: ${r.files.join(", ") || "none"}. Regions to read: ${r.newRegions.map((x) => x.id).join(" ") || "none"}. Reopened for re-verification: ${r.reopened.join(" ") || "none"}.`
+    ),
+    seal: r.seal,
+  };
+});
+
 /** Only a reported review can be re-checked; an unreported one is resumed. */
 export const recheckable = (prior: Seal) =>
   prior.reportedAt
@@ -293,6 +344,8 @@ export const recheckable = (prior: Seal) =>
 /** What a re-check is asked to start from: the reported seal and its ledger, and what the request set. */
 const RecheckRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
+  /** The new seal's id, when the caller reserved one before sealing. */
+  id: Schema.optional(SealIdSchema),
   ledger: Ledger,
   owner: Schema.optionalKey(Actor),
   prior: Seal,
@@ -306,8 +359,8 @@ const RecheckRequestSchema = Schema.Struct({
  * entries: open again where the code they rest on changed (or always, for leads), still confirmed where it did not. A
  * re-check runs without a panel: it is a targeted pass, not a second independent review.
  */
-export const recheckSeal = Effect.fn("Directorate.recheckSeal")(
-  function* recheckSeal(
+export const rechecking = Effect.fn("Directorate.rechecking")(
+  function* rechecking(
     input: typeof RecheckRequestSchema.Type,
     beforeCapture?: () => Effect.Effect<void>
   ) {
@@ -316,14 +369,14 @@ export const recheckSeal = Effect.fn("Directorate.recheckSeal")(
     const host = yield* hostDirectory;
     const { pid } = yield* ProcessIdentity;
     const createdAt = yield* DateTime.now;
-    const id = yield* sealId(createdAt);
+    const id = input.id ?? (yield* sealId(createdAt));
 
     const window = Window.open(
       createdAt,
       input.budgetMinutes ?? recheckMinutes(prior.mode)
     );
 
-    return yield* openReview(
+    return toCapture(
       id,
       Effect.gen(function* attempt() {
         // A worktree seal keeps its base (committed fixes are not a new change) but records the HEAD it now sits on;
@@ -483,13 +536,19 @@ export const recheckSeal = Effect.fn("Directorate.recheckSeal")(
 
 /**
  * Stamps a review with the ship that owns it, through the door as the ship link: review's write, at the point the ship
- * hands over its id. The ship never writes the seal.
+ * hands over its id. The ship never writes the seal. Idempotent: a seal that names no ship is stamped, one that names
+ * this ship already is left as it is, and one that names another ship is never re-stamped. The ship the seal names
+ * once the review ran it, which the review's door orders after every stamp asked before it: an authoritative answer.
  */
 export const shipStamp = Effect.gen(function* shipStamp() {
   const sessions = yield* Sessions;
 
   return (sealID: SealId, shipID: ShipId) =>
-    sessions.mutate(sealID, ShipLink.make({}), (review) =>
-      Effect.succeed({ out: undefined, seal: shipped(review.seal, shipID) })
+    sessions.mutate(sealID, ShipLink.make({}), ({ seal }) =>
+      Effect.succeed(
+        seal.ship === undefined
+          ? { out: shipID, seal: shipped(seal, shipID) }
+          : { out: seal.ship, seal: undefined }
+      )
     );
 });

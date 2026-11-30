@@ -4,15 +4,11 @@ import { Effect, Match, Schema } from "effect";
 
 import { agentNamed } from "../../feature/agents/agent.ts";
 import { startsWithRecheck } from "../review/request.ts";
-import { isPaused, statusOf } from "./state.ts";
-import type { ShipFields, ShipState } from "./state.ts";
+import { isPaused, queued } from "./state.ts";
+import type { ShipState } from "./state.ts";
 
 export const restartAttached =
   "Start a new /directorate-ship with the request and attachments; their delivery could not be confirmed.";
-
-/** The ship's input, while it is still queued. */
-export const queued = (state: ShipFields) =>
-  state.inbox?.deliveredAt === undefined ? state.inbox?.id : undefined;
 
 export const cancelFirst = (id: string) =>
   `Cancel the exact queued ship input ${id} in OpenCode or let it be delivered. If OpenCode confirms it is no longer queued and Ship missed the event, run /directorate-ship forget ${id}. Forget only discards automation; it does not cancel input.`;
@@ -29,7 +25,7 @@ export const describe = (state: ShipState) => {
   const pending = queued(state);
 
   return [
-    `Directorate ship ${statusOf(state)}${pending ? " (queued input can still execute)" : ""}.`,
+    `Directorate ship ${state.status}${pending ? " (queued input can still execute)" : ""}.`,
     `Request: ${state.request.trim() || "(configured defaults)"}`,
     `Rounds this run: ${state.rounds}`,
     `Seals: ${state.chain.join(" → ") || "none"}`,
@@ -132,7 +128,7 @@ class StartCommand extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Start", { request: Schema.String }) {}
 
-const ShipCommandSchema = Schema.Union([
+export const ShipCommandSchema = Schema.Union([
   StatusCommand,
   PauseCommand,
   ResumeCommand,
@@ -186,17 +182,18 @@ export const isResume = ShipCommandSchema.isAnyOf(["Resume"]);
 
 export const isRecheck = ShipCommandSchema.isAnyOf(["Recheck"]);
 
+export const isStart = ShipCommandSchema.isAnyOf(["Start"]);
+
 export const isForget = ShipCommandSchema.isAnyOf(["Forget"]);
 
 /** The commands that clear the ship's record. */
 export const clears = ShipCommandSchema.isAnyOf(["Stop", "Forget"]);
 
+/** Why a Directorate agent's session may not run /directorate-ship. */
+export const fromAgent =
+  "Use /directorate-ship from the calling session, not from a Directorate agent.";
+
 export const assertAgent = (agent: string | undefined) =>
   agentNamed(agent)
-    ? Effect.fail(
-        new ShipElsewhere({
-          message:
-            "Use /directorate-ship from the calling session, not from a Directorate agent.",
-        })
-      )
+    ? Effect.fail(new ShipElsewhere({ message: fromAgent }))
     : Effect.void;

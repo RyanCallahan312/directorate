@@ -142,6 +142,7 @@ const copyArtifact: (
 export const copyReview = Effect.fn("Directorate.copyReview")(
   function* copyReview(id: SealId, staging: string) {
     const store = yield* Records;
+    const sessions = yield* ActiveSeal;
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
@@ -156,8 +157,8 @@ export const copyReview = Effect.fn("Directorate.copyReview")(
     const artifacts = paths.join(staging, "seal");
     yield* fs.makeDirectory(artifacts);
 
-    // Copy the review while locked, but don't hold the writer lock across OpenCode calls or compression.
-    const { seal, files } = yield* store.withLock(
+    // Copy the review while it stands still, then free it: OpenCode calls and compression come after.
+    const { seal, files } = yield* sessions.quiesced(
       id,
       Effect.gen(function* snapshot() {
         const saved = yield* store.load(id);
