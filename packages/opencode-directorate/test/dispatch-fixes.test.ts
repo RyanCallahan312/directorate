@@ -169,11 +169,16 @@ const subagentCall = (id: string) => ({
 });
 
 /** The subagent tool returning for call `id`, naming the child session it started. */
-const subagentReturned = (id: string, session: string) => ({
+const subagentReturned = (
+  id: string,
+  session: string,
+  reported = "running",
+  text = reported
+) => ({
   id,
   result: {
-    content: `<subagent sessionID="${session}" state="running">`,
-    metadata: { metadata: { sessionID: session, status: "running" } },
+    content: `<subagent sessionID="${session}" state="${text}">`,
+    metadata: { metadata: { sessionID: session, status: reported } },
   },
   sessionID: LEAD,
   status: "completed",
@@ -425,6 +430,21 @@ test("a subagent result the seal failed to save does not bind the child it names
     })
   );
 });
+
+test("a successful subagent hook records completion text ahead of conflicting child failure metadata", () =>
+  withDispatch(({ hook, seal }) =>
+    Effect.gen(function* conflictingReturn() {
+      const store = yield* Records;
+      yield* hook("execute.before")(subagentCall("c-conflict"));
+      yield* hook("execute.after")(
+        subagentReturned("c-conflict", "ses_conflict", "failed", "completed")
+      );
+
+      const child = present((yield* store.load(seal)).children[0]);
+      assert.equal(child.session, "ses_conflict");
+      assert.equal(child.status, "completed", "completion text wins");
+    })
+  ));
 
 test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
   withDispatch(({ emit, hook, interrupted, seal }) =>

@@ -28,7 +28,7 @@ import { TestClock } from "effect/testing";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
-import { finished } from "../src/feature/dispatch/settlement.ts";
+import { finished, returned } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -81,6 +81,7 @@ const running = (call: string, session: typeof A) =>
 const host = Object.assign(Object.create(null) as Plugin.Context, {
   permission: { assert: () => Effect.void },
   session: {
+    get: () => Effect.undefined,
     instructions: {
       entry: {
         list: () => Effect.succeed([]),
@@ -119,7 +120,8 @@ const phaseBoundaries = (seal: Seal) => [
  * what reads them. `afterRead` runs once the wait's first read returns, before it starts observing.
  */
 const setup = (
-  afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void
+  afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
+  children = [running("call-a", A), running("call-b", B)]
 ) =>
   Effect.gen(function* setUp() {
     yield* TestClock.setTime(
@@ -138,7 +140,7 @@ const setup = (
       store.saveBoth(
         bareSeal({
           budgetMinutes: 10,
-          children: [running("call-a", A), running("call-b", B)],
+          children,
           createdAt: T0,
           deadline: DateTime.add(T0, { minutes: 10 }),
           id,
@@ -386,5 +388,35 @@ test("a change committed between directorate_wait's read and its observing is no
         /directorate_auditor completed \(ses_wait-a\): recorded nothing/u
       );
       assert.match(out, /Still running \(1\)/u);
+    })
+  ));
+
+test("directorate_wait observes a withdrawn launch without treating it as a finish", () =>
+  run(
+    Effect.gen(function* withdrawn() {
+      const launch = new Dispatch({
+        ...running("call-withdrawn", A),
+        session: undefined,
+        status: "launching",
+      });
+
+      const { commit, shown, wait } = yield* setup(() => Effect.void, [launch]);
+      const fiber = yield* wait;
+      assert.equal((yield* observing(shown)).children[0]?.call, launch.call);
+
+      yield* commit(
+        (seal) =>
+          returned(seal, launch.call, undefined, "failed", T0, true).seal
+      );
+      assert.deepEqual((yield* observing(shown)).children, []);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(
+        fiber.pollUnsafe(),
+        undefined,
+        "withdrawal did not wake the wait"
+      );
+
+      yield* TestClock.adjust("3 minutes");
+      assert.match(yield* settled(fiber), /The budget moved to drain/u);
     })
   ));

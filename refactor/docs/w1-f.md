@@ -1,0 +1,41 @@
+# Dispatch and Agents
+
+## Scope
+
+The lane owns `feature/dispatch/{dispatch,events,launch,lifecycle,seat,settlement,wait}.ts` and `feature/agents/{access,agent,agents,registration}.ts`, and their two slice Layout manifests. New internal modules inherit the existing `feature/(dispatch|agents)/` ownership rule. Charts 04 and 17 belong to this lane; Chart 21 (wait and Review observation) belongs to W2-b.
+
+Owned controls: A1, F3b, H2c, P3a, Q3c, Q4, Q6b and W3. A1/F3b/Q6b guard posted completion, late failure, and original-event replay. P3a guards the same-millisecond message ID in a recovery reread. H2c, Q3c, Q4 and W3 guard the shared hook deadline and permission fallback. Q4b, P3b, and the tap-share guard files are used here but owned elsewhere.
+
+The root linter, CI, and the oracle import `AgentIdSchema` from `feature/agents/agent.ts`. Keep that symbol and its source file; it defines the registration order and anchors exact runtime IDs, not a migration alias. The Dispatch entry's event literals and subscriber are also shared with the Station wiring and test support.
+
+## Baseline observations
+
+`sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) passed both focused tests below with the lane tests overlaid and no source diff.
+
+| Observation | Witness | One-sided baseline mutation and observed failure |
+| --- | --- | --- |
+| A withdrawal alone does not wake `directorate_wait`. | `directorate_wait observes a withdrawn launch without treating it as a finish` | Add disappearance of a watched call to the wake predicate. The returned body omits `The budget moved to drain` and says the phase is `normal`. |
+| Completion text beats conflicting failure metadata for a completed hook. | `a successful subagent hook records completion text ahead of conflicting child failure metadata` | Gate the completion branch on `!reportsFailed(reported)`. The `completion text wins` assertion receives `failed` instead of `completed`. |
+
+Reproduce with a `git archive sem-base` copy, linked frozen workspace `node_modules`, and the two lane test files overlaid, from the package:
+
+```sh
+node --test --test-name-pattern='conflicting child failure|withdrawn launch' \
+  test/dispatch-fixes.test.ts test/dispatch-wait.test.ts
+```
+
+The already-admitted D1–D4 tests and mutants are recorded in [pure policy admission](../admissions/policy.md); cross-key reconciliation is separately pinned by [reconcile-key admission](../admissions/reconcile-key.md).
+
+## Lifetime and authority
+
+| Lifetime | Held data | Producer → release |
+| --- | --- | --- |
+| One pure transition | The input `Dispatch` is also the sole durable-domain field in root context; observations are event data. | Restore routes from status; parent and child transitions may replace `run`; the selector returns it or projects withdrawal. Nothing persists the snapshot. |
+| One before-hook invocation | Registration arbitration latch, hook arguments and the sampled start time. | The queued door transition or the bounded hook wait wins. Neither can revoke the activation's post; the later participant can still access this invocation's values, then releases them. |
+| One Station share | Failure arbitration latch, original host event, optional tapped Location/time. | A failure callback before the deadline leaves the Station to handle the error; after it, the callback handles it. An unheard write also owes the original event to its Location and owes the Review key a reconciliation. |
+| Review actor | Authority to commit children; direct, live launch origins keyed by call. | Review adds an origin after a successful save and takes it directly without hydrating; Review owns eviction and stop. |
+| Process overlap | Consumable launch hint keyed by call; routing hints keyed by session; owed events and reconciliation keys. | The corresponding routing, launch, or Station port owns consumption, pruning and activation overlap. Consuming a process hint does not consume an actor's origin. Dispatch does not own a table here. |
+
+Submission to the Review door and completion after its outcome callback are different observations. No Dispatch hook or tap becomes the write owner by waiting, and a timer does not cancel an accepted post. A quiet successful skip has an answer (`Some(undefined)`); a failed or timed-out wait has none.
+
+`settleChildren` reads host history before the record and rereads inside the door. It always submits against the supplied seal's **embedded `id`**. Do not substitute an actor lookup key or detach the foreign target's update. The admitted mismatch schedule requires that target's own admitted write to finish before the source admits its next ordinary transition.
