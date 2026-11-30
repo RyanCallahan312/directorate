@@ -4,6 +4,8 @@
 
 The runner takes literal argv, a working directory, environment overrides, a deadline, and an optional per-stream byte cap. The platform spawner does not invoke a shell; it ignores stdin, extends the inherited environment and owns the native cleanup (SIGKILL and the one-second force-kill setting). Within its child Scope, the runner concurrently waits for exit and drains each pipe. Exactly the cap is allowed; the runner tests the next chunk before appending it. It never reports a truncated diff as success.
 
+OpenCode's `AppProcess.run` is not exposed to external plugins. Effect's `ChildProcessSpawner.string` would discard the exit evidence and provide no independent pipe caps.
+
 A zero exit returns stdout bytes. A nonzero exit retains stdout bytes and reports trimmed stderr or `exited with code N` if stderr is empty. Platform NotFound has its own classification; other platform failures retain their diagnostics. Overflow identifies the pipe and cap; timeout identifies the elapsed budget in seconds. Neither carries partial stdout. Interruption remains interruption and waits for scoped cleanup.
 
 ## Git invocation and history evidence
@@ -29,6 +31,8 @@ A leaf link's diff bytes are `symlink -> `, its target, and a newline; the Git b
 ## Tool registration and execution
 
 The composition root supplies the activation services; the adapter captures them and the host service, never the host request's service context. The activation's `ToolCatalog` owns declarations until the layer is released. Registration builds and publishes them once; later declarations replace earlier ones by name. A Directorate-namespaced tool defaults to harness participation; a non-harness tool can be called by other agents. Only explicitly listed, recognized agents keep a tool during lockdown, with no exceptions by default.
+
+Tool and hook bodies are Effect generators. The host owns invocation fibers and registration lifetimes; the adapter does not fork detached work or acquire a separate scope.
 
 The retained editor transform installs fresh definitions in registration order on every editor application; definitions belong to the host. Optional inputs are absent keys, not nullable alternatives. OpenCode decodes the tool input before calling the adapter. `ActivationAdmission` waits for readiness and refuses standby and closing calls; the adapter then asserts the registered action, seal or `*`, and each file resource. The domain door can perform additional checks. The tool gets the registered name and returns exactly the model text in `content`; a typed `Tool.Error` keeps its identity and another typed error contributes its message. The slash-command wrapper admits then delegates, without applying tool authorization or translating its error. The adapter also decodes the actor identity from the tool context; `subagent` is the host tool and permission action that starts a child agent.
 
@@ -57,3 +61,12 @@ The host ID mirrors use `ses` for sessions, `msg_` for messages and inbox items,
 Count is whole and nonnegative, including zero for a region without added lines. `Time` retains UTC's ISO-string wire representation. `EpochMillis` retains the finite numeric domain, including fractions, subnormals, raw negative zero and out-of-calendar-range values. Canonical JSON already spells negative zero `0`. No calendar coercion is made for numeric storage or policy comparisons.
 
 Stored structs write fields in declaration order. When composing field groups, keep their enumerable string keys sorted and the original field schemas intact: ordering is not a reason to replace validation, optional keys, defaults or an outer struct check.
+
+## Verification and contraction
+
+- `4c26277` admits exact command cap, stderr/stdout, timeout/interrupt and cleanup behavior; the workspace key, mixed hook cause, stored order/validation, and UTF-8/hash vectors. The same six tests pass on untouched `sem-base` with a test-only overlay. Mutants change `>` to `>=` at the cap, timeout units, the workspace component, interrupt classification, field sorting and BOM handling. Each fails its intended test.
+- `bd5b5e4` preserves both implementations and applies the same 10,000 fixed-seed inputs (`20_261_130`) to each. Child equivalence covers successful bytes, accepted raw stdout for nonzero codes, diagnostic fallback and individual overflowing streams; host equivalence independently varies the prior start, fresh start and fresh end, including absence and equal-time cases. The replacement removes those temporary checks, not the durable exact witnesses.
+- The additional durable cases exercise typed wait and fresh-read failures, exit 128 policy, malformed GitHub metadata, and fallback listing just before its deadline. The identical tests pass on `sem-base`; the negatives reclassify wait failure, suppress the fresh-read error, collapse all optional-root exit 128 results to absence, rewrite the PR diagnostic, or extend the outer listing deadline. Evidence is in OpenCode scratch `w1-c.MrWYaD`.
+- The tool-error witness compares identity after admission and file authorization; the matched negative always wraps the error. The PID witness probes the running process, then injects ESRCH, EPERM and an unknown error; the negative reports EPERM as gone. Both witnesses pass on `sem-base` and on the lane switch.
+- Keep legacy surfaces at their original declaring modules until the consumer migration. `Git` combines legacy operations only for unmigrated callers; `GitCommands`, `GitHistory`, `GitListing` and `GitHub` own the operations. Expose those four layers alongside `Git` until callers migrate, then remove the compatibility service.
+- Names are drawn from the [approved internal vocabulary](../audit/approved-vocabulary.md); typed Location lookup keys follow the [value-object ADR](../adr/value-objects.md).

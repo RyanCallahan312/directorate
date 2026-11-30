@@ -6,37 +6,14 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
 
-import {
-  Arbitrary,
-  Cause,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
-import { ChildProcess } from "effect/process";
-import {
-  ChildProcessSpawner,
-  ExitCode,
-  makeHandle,
-} from "effect/process/ChildProcessSpawner";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import {
-  command,
-  isChildExitFailure,
-  isChildStdoutOverflow,
-  runChildCommand,
-} from "../src/platform/command.ts";
+import { command } from "../src/platform/command.ts";
 import { Git, nodeLayer } from "../src/platform/platform.ts";
+import { commandFixture } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
-import { check } from "./property.ts";
 
 afterEach(verifyLogs);
 
@@ -71,6 +48,52 @@ test("rootOption fails for anything but a missing repository", async () => {
   );
 
   assert.equal(error._tag, "GitFailed");
+});
+
+test("git accepts exit 128 by operation without discarding allowed stdout", async () => {
+  const gitLayer = Git.layer.pipe(
+    Layer.provide(
+      commandFixture(
+        "git",
+        "process.stdout.write('retained\\n');process.stderr.write('  bad object\\n');process.exitCode=128;"
+      )
+    )
+  );
+
+  await runPromise(
+    Effect.gen(function* classifications() {
+      const git = yield* Git;
+      const bytes = yield* git.blob("/repo", "1234567890abcdef", "a");
+      const rootFailure = yield* git.rootOption("/repo").pipe(Effect.flip);
+      const accepted = yield* git.run("/repo", ["hash-object"], [0, 128]);
+
+      const refused = yield* git
+        .run("/repo", ["hash-object"])
+        .pipe(Effect.flip);
+
+      assert.equal(bytes, undefined);
+      assert.equal(rootFailure.message, "git rev-parse failed: bad object");
+      assert.equal(accepted, "retained\n");
+      assert.equal(refused.message, "git hash-object failed: bad object");
+    }).pipe(Effect.provide(gitLayer))
+  );
+});
+
+test("GitHub CLI preserves exact malformed metadata diagnostic", async () => {
+  const gitLayer = Git.layer.pipe(
+    Layer.provide(
+      commandFixture("gh", "process.stdout.write('{\"number\":1}');")
+    )
+  );
+
+  const refused = await runPromise(
+    Git.use((git) => git.pr(process.cwd(), "1")).pipe(
+      Effect.provide(gitLayer),
+      Effect.flip
+    )
+  );
+
+  assert.equal(refused.message, "Invalid GitHub CLI response.");
 });
 
 test("command accepts the exact cap and retains raw stdout and trimmed stderr on nonzero exit", async () => {
@@ -151,84 +174,3 @@ test("command deadline returns the exact typed timeout after cleanup; interrupti
 
   assert.ok(Cause.hasInterruptsOnly(interrupted));
 });
-
-const sampleChild = Arbitrary.schema(
-  Schema.Struct({
-    code: Schema.Literals([0, 1, 7, 128]),
-    maxOutputBytes: Schema.Literals([2, 4, 8]),
-    stderr: Schema.Literals(["", " x\n", "longer!", "    "]),
-    stdout: Schema.Literals(["", "abcd", "a", "ab", "ÿ"]),
-  })
-);
-
-test("temporary equivalence: typed child failures and legacy runner agree on 10000 bounded responses", () =>
-  runPromise(
-    Effect.gen(function* compareCommands() {
-      const native = yield* ChildProcessSpawner;
-
-      const handle = yield* native.spawn(
-        ChildProcess.make(process.execPath, ["-e", ""])
-      );
-
-      const encoder = new TextEncoder();
-
-      return yield* check(
-        sampleChild,
-        ({ code, maxOutputBytes, stderr, stdout }) =>
-          Effect.gen(function* compare() {
-            const out = encoder.encode(stdout);
-            const err = encoder.encode(stderr);
-
-            const fake = {
-              ...native,
-              spawn: () =>
-                Effect.succeed(
-                  makeHandle({
-                    ...handle,
-                    exitCode: Effect.succeed(ExitCode(code)),
-                    stderr: Stream.make(
-                      out.length > maxOutputBytes ? new Uint8Array(0) : err
-                    ),
-                    stdout: Stream.make(out),
-                  })
-                ),
-            };
-
-            const provide = Effect.provideService(ChildProcessSpawner, fake);
-
-            const old = yield* command("ignored", [], {
-              maxOutputBytes,
-              timeout: 1000,
-            }).pipe(provide, Effect.result);
-
-            const next = yield* runChildCommand("ignored", [], {
-              maxOutputBytes,
-              timeout: Duration.seconds(1),
-            }).pipe(provide, Effect.result);
-
-            if (Result.isSuccess(old)) {
-              assert.deepEqual(Result.getOrThrow(next), old.success);
-            } else {
-              assert.ok(Result.isFailure(next));
-              assert.equal(next.failure.message, old.failure.message);
-              assert.equal(
-                isChildStdoutOverflow(next.failure),
-                old.failure.stdoutExceeded
-              );
-              assert.equal(
-                isChildExitFailure(next.failure),
-                old.failure.stdout !== undefined
-              );
-
-              if (isChildExitFailure(next.failure)) {
-                assert.equal(next.failure.code, old.failure.code);
-                assert.deepEqual(next.failure.stdout, old.failure.stdout);
-              }
-            }
-
-            return true;
-          }),
-        { runs: 10_000, seed: 20_261_130 }
-      );
-    }).pipe(Effect.asVoid, Effect.scoped, Effect.provide(nodeLayer))
-  ));

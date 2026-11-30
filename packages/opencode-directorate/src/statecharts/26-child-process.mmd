@@ -5,7 +5,7 @@ stateDiagram-v2
     %% Rule: Never return truncated diff bytes as success, and always release owned handles on interruption.
     %% Question: How long can scoped cleanup extend a caller's deadline, and what stays alive if child descendants keep a pipe open?
     %% Source: const MAX_OUTPUT_BYTES
-    %% Source: export { command } from
+    %% Source: export const runChildCommand = Effect.fn
     %% Tests: the command adapter keeps argv and binary output intact
     state "Three concurrent branches" as Collect {
         state "Standard output" as Out {
@@ -28,7 +28,7 @@ stateDiagram-v2
     [*] --> Spawn
     Spawn --> Collect: spawn acknowledged / register scoped release
     Spawn --> Closing: spawn fails
-    Collect --> Closing: all three finish / classify exit and bytes
+    Collect --> Closing: all three finish / stdout bytes or typed nonzero exit with stdout
     Collect --> Closing: overflow, pipe error, or signal exit / cancel peers
     Collect --> Closing: deadline or caller interruption / interrupt and join
-    Closing --> [*]: deliver scoped result, timeout, failure, or interruption
+    Closing --> [*]: deliver bytes, classified failure, or interruption

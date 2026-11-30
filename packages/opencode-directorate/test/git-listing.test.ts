@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { Effect, Layer, Result, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, Result, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import {
   ChildProcessSpawner,
+  ExitCode,
   makeHandle,
 } from "effect/process/ChildProcessSpawner";
+import { TestClock } from "effect/testing";
 
 import { Git } from "../src/platform/git.ts";
 import { verifyLogs } from "./logs.ts";
@@ -91,4 +93,77 @@ test("combined listing retries with independent legacy caps only on stdout overf
     stderr.changes.failure.message,
     "git ls-files failed: stderr exceeded 268435456 bytes"
   );
+});
+
+test("split listing spends the remainder of the original deadline", async () => {
+  const expired = await run(
+    Effect.gen(function* listingDeadline() {
+      const native = yield* ChildProcessSpawner;
+
+      const handle = yield* native.spawn(
+        ChildProcess.make(process.execPath, ["-e", ""])
+      );
+
+      const started = yield* Deferred.make<true>();
+      const splitting = yield* Deferred.make<true>();
+      const block = new Uint8Array(64 * 1024);
+
+      const overflow = Deferred.succeed(started, true).pipe(
+        Effect.andThen(Effect.sleep("119 seconds")),
+        Effect.as(block),
+        Stream.fromEffect,
+        Stream.concat(
+          Stream.fromIterable(Array.from({ length: 4096 }, () => block))
+        )
+      );
+
+      const spawner = {
+        ...native,
+        spawn: (request: ChildProcess.Command) => {
+          const args = ChildProcess.isStandardCommand(request)
+            ? request.args
+            : [];
+
+          const listing = args.includes("ls-files");
+
+          if (listing && !args.includes("--cached")) {
+            return Deferred.succeed(splitting, true).pipe(
+              Effect.andThen(Effect.never)
+            );
+          }
+
+          return Effect.succeed(
+            makeHandle({
+              ...handle,
+              exitCode: Effect.succeed(ExitCode(0)),
+              stderr: Stream.empty,
+              stdout: listing ? overflow : Stream.empty,
+            })
+          );
+        },
+      };
+
+      const fiber = yield* Git.use((git) =>
+        git.changes("/repo", "base", ["[literal]"])
+      ).pipe(
+        Effect.provide(Layer.fresh(Git.layer)),
+        Effect.provideService(ChildProcessSpawner, spawner),
+        Effect.flip,
+        Effect.forkChild
+      );
+
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("119 seconds");
+      yield* Deferred.await(splitting);
+      yield* TestClock.adjust("1 second");
+
+      const exit = fiber.pollUnsafe();
+
+      assert.ok(exit, "the original deadline must end the split listing");
+
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.scoped)
+  );
+
+  assert.equal(expired.message, "git ls-files failed: timed out after 120s");
 });
