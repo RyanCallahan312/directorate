@@ -386,6 +386,16 @@ test("the live reverse index includes real runtime reads, subprocesses and reloa
       "test/dispatch-settlement.property.test.ts"
     ).includes("test/ci/run.ts")
   );
+
+  for (const file of [
+    "test/blackbox/oracle-child.ts",
+    "test/blackbox/host.ts",
+    "src/index.ts",
+    "skills/directorate-lenses/SKILL.md",
+  ]) {
+    assert.ok(usedBy(live, "config", file).includes("tools/oracle.ts"), file);
+    assert.ok(usedBy(live, "config", file).includes("test/ci/run.ts"), file);
+  }
 });
 
 test("compiler guards index their source and project inputs without sharing unrelated fixtures", () => {

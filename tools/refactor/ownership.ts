@@ -411,12 +411,40 @@ export const buildOwnership = (
   }
 
   const satellite = "test/dispatch-settlement.property.test.ts";
+  const oracleChild = "test/blackbox/oracle-child.ts";
+  const stages = [satellite];
+
+  if (files.has(oracleChild)) {
+    const inputs = [
+      oracleChild,
+      "src/index.ts",
+      "test/blackbox/compare.ts",
+      "test/blackbox/corpus.ts",
+      "test/wire/revision.ts",
+    ];
+
+    config.set(
+      "tools/oracle.ts",
+      sorted(
+        inputs.flatMap((input) => [
+          requireTracked(files, input, "tools/oracle.ts"),
+          ...dependencyClosure(input, graph),
+        ])
+      )
+    );
+    stages.push("tools/oracle.ts");
+  }
 
   if (files.has("test/ci/run.ts") && files.has(satellite)) {
-    config.set("test/ci/run.ts", [
-      satellite,
-      ...dependencyClosure(satellite, graph),
-    ]);
+    config.set(
+      "test/ci/run.ts",
+      sorted(
+        stages.flatMap((stage) => [
+          stage,
+          ...(config.get(stage) ?? dependencyClosure(stage, graph)),
+        ])
+      )
+    );
   }
 
   const testDeps = new Map(
