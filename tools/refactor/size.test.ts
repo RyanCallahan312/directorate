@@ -96,13 +96,27 @@ test("size compares formatted line thresholds and resolved service operations, n
   write(
     "src/service.ts",
     `
-import { Context, Effect } from "effect";
+import { Context, Effect, Stream } from "effect";
 import type { Plugin } from "@opencode/plugin/effect";
+
+class ClassCapabilities {
+${Array.from({ length: 12 }, (_, index) => `  op${index}() { return ${index}; }`).join("\n")}
+  constructor(private readonly callback = () => 0) {}
+  private hidden() { return this.callback(); }
+  protected restricted() { return this.#secret(); }
+  #secret() { return 0; }
+}
+namespace ClassCapabilities {
+  export const label = "capabilities";
+}
 
 const make = () => ({
 ${serviceMethods(11)}
   read: Effect.succeed(0),
   plainData: 17,
+  nestedData: new ClassCapabilities(),
+  constructorData: ClassCapabilities,
+  foreignEffects: { effect: {} as Foreign.Effect, stream: {} as Foreign.Stream },
 });
 export class WithinCap extends Context.Service<WithinCap, ReturnType<typeof make>>()("within") {}
 
@@ -113,15 +127,54 @@ export class Host extends Context.Service<Host, Plugin.Context>()("host") {}
 type Names = ${Array.from({ length: 13 }, (_, index) => `"op${index}"`).join(" | ")};
 export const Mapped = Context.Service<Record<Names, () => void>>("mapped");
 
-class ClassCapabilities {
-${Array.from({ length: 12 }, (_, index) => `  op${index}() { return ${index}; }`).join("\n")}
-  private hidden() { return 0; }
-}
 export const ClassCap = Context.Service<ClassCapabilities>("class-cap");
+
+namespace Foreign {
+  export interface Effect { readonly data: string }
+  export interface Stream { readonly data: string }
+  export declare function Service<T>(key: string): { readonly Service: T };
+}
+
+export interface Thirteen extends ReturnType<typeof make> {
+  readonly listen: Stream.Stream<number>;
+}
+export const Lookalike = Foreign.Service<Thirteen>("foreign");
+`
+  );
+  write(
+    "src/parenthesized.ts",
+    `
+import { Context } from "effect";
+import type { Thirteen } from "./service.ts";
+
+export class Parenthesized extends (Context.Service<Parenthesized, Thirteen>()("parenthesized")) {}
+`
+  );
+  write(
+    "src/default.ts",
+    `
+import { Service as key } from "effect/Context";
+import type { Thirteen } from "./service.ts";
+
+export default key<Thirteen>("default");
+`
+  );
+  write(
+    "src/nested.ts",
+    `
+import { Context, Effect } from "effect";
+
+const make = Effect.succeed({
+${serviceMethods(13)}
+});
+export const Nested = { key: (Context["Service"]<"nested">())("nested", { make }) };
 `
   );
 
   withArchitectureProject(root, (project) => {
+    assert.deepEqual(project.program.getSyntacticDiagnostics(), []);
+    assert.deepEqual(project.program.getSemanticDiagnostics(), []);
+
     const findings = observeSize(project, root, files);
 
     assert.deepEqual(
@@ -131,11 +184,17 @@ export const ClassCap = Context.Service<ClassCapabilities>("class-cap");
         ["src/function-over.ts", "L2"],
         ["src/service.ts", "L4"],
         ["src/service.ts", "L4"],
+        ["src/parenthesized.ts", "L4"],
+        ["src/default.ts", "L4"],
+        ["src/nested.ts", "L4"],
       ]
     );
 
     assert.match(findings[2]?.message ?? "", /^13 operations.*nested\.read/u);
     assert.match(findings[3]?.message ?? "", /^13 operations.*op9/u);
+    assert.match(findings[4]?.message ?? "", /^13 operations.*listen.*read/u);
+    assert.equal(findings[5]?.message, findings[4]?.message);
+    assert.equal(findings[6]?.message, findings[3]?.message);
   });
 });
 
