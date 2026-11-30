@@ -257,6 +257,25 @@ test(
   }
 );
 
+test("an installed dependency path that fails to read for any reason but absence is unreadable; an absent one is not in the seal", async () => {
+  const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
+  write(dir, "src/a.ts", "b\n");
+  write(dir, "node_modules/lib/index.js", "module.exports = 1\n");
+  const seal = await local(dir);
+
+  await assert.rejects(
+    run(readable(seal, "node_modules/lib")),
+    (e: Error) =>
+      e.name === "UnreadableFile" &&
+      e.message.startsWith("Cannot read node_modules/lib: ") &&
+      !/not found/u.test(e.message)
+  );
+  await assert.rejects(
+    run(readable(seal, "node_modules/lib/missing.js")),
+    (e: Error) => e.name === "NotInSeal" && /not found/u.test(e.message)
+  );
+});
+
 test("history: git refusing a blame is a rejected read in git's words, not empty output", async () => {
   const dir = repo({ "src/a.ts": "a\n" });
   write(dir, "src/a.ts", "b\n");

@@ -19,11 +19,11 @@
   },
   {
     "id": "A1-d13d1a29487cccd7",
-    "destination": "discard",
-    "reason": "The tagged error has a reason and retryCaptureOnDrift names the only retry classification; the retry and closing-fingerprint guards keep their admitted witnesses.",
+    "destination": "property",
+    "reason": "CaptureDrift carries the reason the capture seemed to move, and only drift is retried. After the final attempt, the failure names the last attempt's reason.",
     "proof": {
-      "digest": "4b9d2d356302c217479474d8440a701d6ddc9abe934b8d8aa54ed58dff6e5609",
-      "name": "CaptureDrift"
+      "digest": "ce8494db6496271bcc6b32acc73577e1016a0013a1a695fb8b177afd887aca74",
+      "name": "capture retries: the final failure carries the last attempt's reason"
     }
   },
   {

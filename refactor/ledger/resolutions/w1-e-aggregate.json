@@ -1,11 +1,11 @@
 [
   {
     "id": "A1-15ed94d4c20ec715",
-    "destination": "discard",
-    "reason": "The existing composed-record and field-group protocols in ARCHITECTURE.md assign each owner one rebuild method called without a value import of Seal. The flat Seal root rebuilds through its checked constructor and SealJson is the record boundary; the new rebuild guard proves validation is not bypassed.",
+    "destination": "protocol",
+    "reason": "Seal is composed of field groups, decoded and encoded through the flat SealJson, and read-only: its fields are readonly and each group's one rebuild method builds a new Seal through the constructor. G4 confines each method to its owners, which import Seal only as a type because the record imports their schemas.",
     "proof": {
-      "digest": "56d9156b87ae61087c2b9315240d3dc75a37dc24d76b3314bd96cd3143ffb8e7",
-      "name": "Seal"
+      "digest": "f3705e32b68f2e07047e74b3f351ca7615b44e0a794f21d702b6a5c811557504",
+      "name": "Field groups and storage"
     }
   },
   {
@@ -64,11 +64,11 @@
   },
   {
     "id": "A1-7bc396bc26916195",
-    "destination": "discard",
-    "reason": "The existing Review recovery admission rules exclude every stamped seal, not just one owned by a currently running ship. The Ship link protocol in ARCHITECTURE.md describes exclusive continuation; Ship attaching stamps before linking, and stopping or replacing its own record does not clear the seal stamp.",
+    "destination": "protocol",
+    "reason": "Review stamps a seal with the ship ID only when it names none, and recovery never wakes a stamped seal. Only the linked ship continues the review, even after that ship stops.",
     "proof": {
-      "digest": "9c96734a723b724f4d8865152f6e2d98e5a5ed9ca6ea5f0d3732d59ebe0309fa",
-      "name": "recoverable"
+      "digest": "f3705e32b68f2e07047e74b3f351ca7615b44e0a794f21d702b6a5c811557504",
+      "name": "Field groups and storage"
     }
   },
   {

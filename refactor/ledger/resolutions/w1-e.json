@@ -308,7 +308,7 @@
   {
     "id": "A1-ef5cd7e568063cd1",
     "destination": "discard",
-    "reason": "The live test forces the rename to be withheld on the new side while preserving the readable old side.",
+    "reason": "The rename half is true and guarded: the unchanged sem-base test withholds a file renamed from .env on the sealed side only, and a candidate fromSecrets that ignores oldPath fails its set assertion. The copy half is false: capture runs git diff -M without -C, and -M overrides diff.renames=copies, so no C record ever reaches seal.files.",
     "proof": {
       "digest": "6b46d896b55a8e31cfddc3d1b21c78ed3eab6b5e8e9b3059d94db0bbe7c2ce37",
       "name": "a file renamed from a secret-like path is withheld on the sealed side only, from one lookup"
@@ -334,11 +334,11 @@
   },
   {
     "id": "A1-072321b375ac17cc",
-    "destination": "discard",
-    "reason": "The policy test distinguishes an eligible dependency directory and its descendants from arbitrary paths.",
+    "destination": "property",
+    "reason": "A bare dependency directory counts as being in one, as does any path below it; a path that only resembles a dependency directory, or an arbitrary path, does not.",
     "proof": {
-      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
-      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+      "digest": "de3737723f5ac2661a7689b0ba1f3d0ca2472fe46fc629a4743f915d9ec76d68",
+      "name": "a dependency directory counts itself and its descendants; other paths do not"
     }
   },
   {
@@ -379,11 +379,11 @@
   },
   {
     "id": "A1-7aafed6b57753516",
-    "destination": "discard",
-    "reason": "The unchanged adapter catches NotFound as NotInSeal and maps other PlatformError reasons to UnreadableFile. The retained installed dependency test discriminates missing from PermissionDenied through read, quote and evidence.",
+    "destination": "property",
+    "reason": "Absence on disk is NotInSeal; any other filesystem failure, such as reading a directory, is UnreadableFile for that path and never reported as not found.",
     "proof": {
-      "digest": "d44a24f1a96548a8eb66a8d68c5da84293b270e6ad2831ba54657a8a6b59060c",
-      "name": "orNotInSeal"
+      "digest": "f6065c59c75395691c9ca3ab6af1a5d60a43c728ed8e72663b435310a9edf1c4",
+      "name": "an installed dependency path that fails to read for any reason but absence is unreadable; an absent one is not in the seal"
     }
   },
   {
@@ -415,11 +415,11 @@
   },
   {
     "id": "A1-22defdf8a0f43328",
-    "destination": "discard",
-    "reason": "The real path branch resolves both names before the Git ignore query and checks containment, dependency membership and secrecy on the resolved name. The live symlink and ignore witness distinguishes allowed and refused paths.",
+    "destination": "property",
+    "reason": "An installed dependency is resolved before Git sees it and is read only when the resolved path lies inside the repository, in a dependency directory Git ignores, and is not secret-like. A store link inside the repository is followed.",
     "proof": {
-      "digest": "0a3e84c404a2b73fd91450cde1b1160c42ba184305d928db3d237c2e27e670ac",
-      "name": "installed"
+      "digest": "84afa30e2821a2c1c39e11c6c7432d83e2d064fd03302da00e6661073e11bf30",
+      "name": "an installed dependency is read only when its resolved path is inside the repository, in an ignored dependency directory, and not secret-like"
     }
   },
   {
@@ -460,11 +460,11 @@
   },
   {
     "id": "A1-a8ee1b8fd9cd22f7",
-    "destination": "discard",
-    "reason": "The traversal includes the anchor and evidence on the entry and every verdict, decodes path references, excludes URLs, and deduplicates paths. The retained evidence scenario checks the normalized reference and anchor.",
+    "destination": "property",
+    "reason": "An entry rests on its anchor and on every path:line ref in its own and its verdicts' evidence, normalized and deduplicated. URLs and notes that are not refs name no file.",
     "proof": {
-      "digest": "d457b8131c75c9eca4cf965515413598edae2382e3f3f124281b69fbea3b1824",
-      "name": "depsOf"
+      "digest": "5ca64170d5c080cca9ec8684dbfab3a4b3e2db0a3f969215b01482ad17a2d5bb",
+      "name": "depsOf: the anchor and every path:line ref in the entry's and its verdicts' evidence, each path once; URLs and notes are not files"
     }
   },
   {

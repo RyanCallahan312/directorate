@@ -15,7 +15,11 @@ import {
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
-import { insideRoot, looksBinary } from "../src/seal/content.ts";
+import {
+  inDependencyDir,
+  insideRoot,
+  looksBinary,
+} from "../src/seal/content.ts";
 import {
   carryMarks,
   coverageSummary,
@@ -32,7 +36,7 @@ import {
   onOldSide,
   patchLine,
 } from "../src/seal/diff.ts";
-import { endsPair, repinDescription } from "../src/seal/ends.ts";
+import { Current, endsPair } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Anchor, Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
@@ -586,24 +590,31 @@ test("descriptions: each commit-pair format re-pins to new ends; a working-tree 
   const pr = `PR #7 "Fix (it)" main...topic (${endsPair(mb, head)}) https://x/pull/7`;
   const auto = `branch 2 commits ahead of main (merge-base ${endsPair(mb)})`;
 
+  const repinned = (description: string) =>
+    Current.make({
+      baseSha: base2,
+      fingerprint: "f",
+      headSha: head2,
+    }).describing(bareSeal({ description }));
+
   assert.equal(
     range,
     "main...HEAD (merge-base aaaaaaaaaa → bbbbbbbbbb)",
     "the stored format"
   );
   assert.equal(
-    repinDescription(range, base2, head2),
+    repinned(range),
     "main...HEAD (merge-base cccccccccc → dddddddddd)"
   );
   assert.equal(
-    repinDescription(pr, base2, head2),
+    repinned(pr),
     'PR #7 "Fix (it)" main...topic (cccccccccc → dddddddddd) https://x/pull/7'
   );
   assert.equal(
     auto,
     "branch 2 commits ahead of main (merge-base aaaaaaaaaa → working tree)"
   );
-  assert.equal(repinDescription(auto, base2, head2), auto);
+  assert.equal(repinned(auto), auto);
 });
 
 test("live entries: a link's bare target, and nothing for other entries", () => {
@@ -690,6 +701,21 @@ test("stored target and anchor paths retain legacy spellings; scope projection o
   assert.ok(!inScope("src-old/a.ts", ["src"]));
   assert.ok(!inScope("src\\a.ts", ["src"]));
   assert.ok(inScope("src\\a.ts", []));
+});
+
+test("a dependency directory counts itself and its descendants; other paths do not", () => {
+  for (const [path, dependency] of [
+    ["node_modules", true],
+    ["pkg/vendor", true],
+    [".venv", true],
+    ["node_modules/pkg/index.js", true],
+    ["pkg/site-packages/mod", true],
+    ["node_modulesish", false],
+    ["src/vendor.ts", false],
+    ["src/app.ts", false],
+  ] as const) {
+    assert.equal(inDependencyDir(path), dependency, path);
+  }
 });
 
 test("universal secrecy is separate from diff-only exclusions and dependency directory eligibility", () => {

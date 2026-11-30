@@ -491,6 +491,72 @@ test("path policy: symlinked parents withheld; secrets through symlinks, .git, a
   );
 });
 
+test("an installed dependency is read only when its resolved path is inside the repository, in an ignored dependency directory, and not secret-like", async () => {
+  const outside = mkdtempSync(join(tmpdir(), "directorate-out-"));
+  dirs.push(outside);
+  writeFileSync(join(outside, "index.js"), "OUTSIDE\n");
+
+  const dir = repo({
+    ".gitignore": "node_modules/\nnotes/\n",
+    "src/x.ts": "x\n",
+  });
+
+  const seal = await run(
+    createSeal({
+      mode: "default",
+      owner: lead,
+      repo: dir,
+      target: { commit: "HEAD", kind: "commit" },
+    })
+  );
+
+  write(dir, ".env", "API_KEY=leak\n");
+  write(dir, "vendor/lib/index.js", "unignored\n");
+  write(dir, "notes/lib/index.js", "ignored, not a dependency\n");
+  write(dir, "node_modules/.store/pkg/index.js", "stored\n");
+  mkdirSync(join(dir, "node_modules/secret"), { recursive: true });
+  directoryLink(outside, join(dir, "node_modules/out"));
+  directoryLink(join(dir, "notes/lib"), join(dir, "node_modules/notes"));
+
+  if (windows) {
+    directoryLink(join(dir, ".git"), join(dir, "node_modules/secret/link"));
+  } else {
+    symlinkSync("../../.env", join(dir, "node_modules/secret/link"));
+  }
+
+  mkdirSync(join(dir, "app/node_modules"), { recursive: true });
+  directoryLink(
+    join(dir, "node_modules/.store/pkg"),
+    join(dir, "app/node_modules/pkg")
+  );
+
+  await assert.rejects(
+    run(readable(seal, "node_modules/out/index.js")),
+    /node_modules\/out\/index\.js resolves outside the repository/u
+  );
+  await assert.rejects(
+    run(readable(seal, "node_modules/notes/index.js")),
+    /node_modules\/notes\/index\.js resolves to a withheld path/u
+  );
+  await assert.rejects(
+    run(
+      readable(
+        seal,
+        windows ? "node_modules/secret/link/config" : "node_modules/secret/link"
+      )
+    ),
+    /resolves to a withheld path/u
+  );
+  await assert.rejects(
+    run(readable(seal, "vendor/lib/index.js")),
+    /vendor\/lib\/index\.js not found at the seal/u
+  );
+  assert.deepEqual(await run(readable(seal, "app/node_modules/pkg/index.js")), {
+    content: "stored\n",
+    live: true,
+  });
+});
+
 test("SHA-256 repositories: a first-commit-to-be and a root commit seal against their own empty tree", async () => {
   const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
   dirs.push(dir);
