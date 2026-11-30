@@ -414,26 +414,44 @@ const checkRoot = (
   }
 };
 
-const serviceType = (project: Project, node: Node) => {
-  if (!ast.isCallExpression(node)) {
+const serviceType = (checker: Checker, call: CallExpression) => {
+  const signature = checker.getResolvedSignature(call)?.declaration;
+
+  if (!signature || !context.test(signature.path)) {
     return;
   }
 
-  let callee = unwrap(node.expression);
+  const declaration = signature.resolve();
 
-  while (ast.isCallExpression(callee)) {
-    callee = unwrap(callee.expression);
-  }
-
-  const token = tokenOf(callee);
-  const symbol = unalias(project, project.checker.getSymbolAtLocation(token));
-
-  if (symbol?.name !== "Service" || !originMatches(symbol, context)) {
+  // The zero-parameter overload only returns the factory, not a service key.
+  if (
+    !declaration ||
+    !(
+      ast.isCallSignatureDeclaration(declaration) ||
+      ast.isFunctionTypeNode(declaration)
+    ) ||
+    declaration.parameters.length === 0
+  ) {
     return;
   }
 
-  const { checker } = project;
-  const key = checker.getTypeAtLocation(node);
+  let owner = declaration.parent;
+
+  while (
+    ast.isCallSignatureDeclaration(owner) ||
+    ast.isTypeLiteralNode(owner)
+  ) {
+    owner = owner.parent;
+  }
+
+  if (
+    !ast.isVariableDeclaration(owner) ||
+    staticName(owner.name) !== "Service"
+  ) {
+    return;
+  }
+
+  const key = checker.getTypeAtLocation(call);
   const service = key && checker.getPropertyOfType(key, "Service");
 
   return { capabilities: service && checker.getTypeOfSymbol(service) };
@@ -445,7 +463,6 @@ const isEffectOperation = (symbol: TsSymbol | undefined) =>
   originMatches(symbol, effect);
 
 const hiddenMember = (member: TsSymbol) =>
-  member.name.startsWith("#") ||
   member.declarations.some((handle) => {
     const node = handle.resolve();
 
@@ -454,12 +471,14 @@ const hiddenMember = (member: TsSymbol) =>
       (ast.isPropertyDeclaration(node) ||
         ast.isMethodDeclaration(node) ||
         ast.isGetAccessorDeclaration(node) ||
-        ast.isSetAccessorDeclaration(node)) &&
-      node.modifiers?.some(
-        (modifier) =>
-          modifier.kind === SyntaxKind.PrivateKeyword ||
-          modifier.kind === SyntaxKind.ProtectedKeyword
-      )
+        ast.isSetAccessorDeclaration(node) ||
+        ast.isParameterDeclaration(node)) &&
+      (ast.isPrivateIdentifier(node.name) ||
+        node.modifiers?.some(
+          (modifier) =>
+            modifier.kind === SyntaxKind.PrivateKeyword ||
+            modifier.kind === SyntaxKind.ProtectedKeyword
+        ))
     );
   });
 
@@ -488,7 +507,12 @@ const operations = (
   }
 
   if (
-    (prefix !== "" && nominal?.flags === SymbolFlags.Class) ||
+    (prefix !== "" &&
+      nominal?.declarations.some(
+        ({ kind }) =>
+          kind === SyntaxKind.ClassDeclaration ||
+          kind === SyntaxKind.ClassExpression
+      )) ||
     (!value.isObjectType() &&
       !value.isIntersectionType() &&
       !value.isUnionType())
@@ -506,11 +530,11 @@ const operations = (
 
   return checker.getPropertiesOfType(value).flatMap((member) => {
     if (
-      (nominal?.flags === SymbolFlags.Class && hiddenMember(member)) ||
       (member.declarations.length > 0 &&
         member.declarations.every(({ path: source }) =>
           source.includes("/node_modules/")
-        ))
+        )) ||
+      hiddenMember(member)
     ) {
       return [];
     }
@@ -527,46 +551,30 @@ const checkServices = (
   node: Node,
   add: (node: Node, message: string) => void
 ) => {
-  const bases =
-    ast.isClassDeclaration(node) || ast.isClassExpression(node)
-      ? (node.heritageClauses ?? []).flatMap(({ types }) =>
-          types.map(({ expression }) => expression)
-        )
-      : [];
-
-  if (ast.isVariableDeclaration(node) && node.initializer) {
-    bases.push(unwrap(node.initializer));
+  if (!ast.isCallExpression(node)) {
+    return;
   }
 
-  for (const base of bases) {
-    if (!ast.isCallExpression(base)) {
-      continue;
-    }
+  const service = serviceType(project.checker, node);
 
-    const service = serviceType(project, base);
+  if (!service) {
+    return;
+  }
 
-    if (!service) {
-      continue;
-    }
+  const { capabilities } = service;
 
-    const { capabilities } = service;
+  if (!capabilities || capabilities.isErrorType()) {
+    add(node, "Context.Service operations could not be resolved");
 
-    if (!capabilities || capabilities.isErrorType()) {
-      add(node, "Context.Service operations could not be resolved");
+    return;
+  }
 
-      continue;
-    }
+  const members = [
+    ...new Set(operations(project.checker, capabilities, "")),
+  ].toSorted();
 
-    const members = [
-      ...new Set(operations(project.checker, capabilities, "")),
-    ].toSorted();
-
-    if (members.length > 12) {
-      add(
-        node,
-        `${members.length} operations (limit 12): ${members.join(", ")}`
-      );
-    }
+  if (members.length > 12) {
+    add(node, `${members.length} operations (limit 12): ${members.join(", ")}`);
   }
 };
 
