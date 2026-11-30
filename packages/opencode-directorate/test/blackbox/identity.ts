@@ -53,6 +53,14 @@ const fields = (raw: string, names: ReadonlySet<string>) => {
 const leaseFields = new Set(['"pid"']);
 const sealFields = new Set(['"host"', '"pid"', '"repo"']);
 const journalFields = new Set(['"seal"']);
+const bindingFields = new Set(['"location"']);
+
+// Binding.save writes a scoped `.intent-` file before renaming over the session record.
+const bindingPath =
+  /^\.bindings\/(?:ses[\w-]+\.json|\.intent-[\da-z]{6,}\/000000000000)$/u;
+
+// host-record.ts: locationKey is JSON.stringify([directory, workspaceID ?? ""]).
+const locationTuple = /^\["(?:\\.|[^"\\])*","(?:\\.|[^"\\])*"\]$/u;
 
 const stringContent = (word: string): string | undefined => {
   if (!word.startsWith('"')) {
@@ -70,6 +78,28 @@ const stringContent = (word: string): string | undefined => {
     return undefined;
   }
 };
+
+const embeddedSpans = (
+  raw: string,
+  names: ReadonlySet<string>,
+  spansOf: (nested: string) => readonly Span[]
+) =>
+  fields(raw, names).flatMap(({ start, word }) => {
+    const nested = stringContent(word);
+
+    if (nested === undefined) {
+      return [];
+    }
+
+    const escapedOffset = (offset: number) =>
+      start + JSON.stringify(nested.slice(0, offset)).length - 1;
+
+    return spansOf(nested).map((span) => ({
+      end: escapedOffset(span.end),
+      start: escapedOffset(span.start),
+      token: span.token,
+    }));
+  });
 
 const fileOf = (
   raw: TraceValue,
@@ -182,11 +212,18 @@ export const identity = (
 
   const plain = matcher(true);
   const wire = matcher(false);
+  const patterns = { literal: undefined, plain, record: wire };
 
-  const text = (raw: string, special: readonly Span[] = [], bytes = false) => {
+  const text = (
+    raw: string,
+    special: readonly Span[] = [],
+    mode: "plain" | "record" | "literal" = "plain"
+  ) => {
     const parts: (string | Token)[] = [];
     const spans = [...special];
-    const pattern = bytes ? wire : plain;
+
+    const pattern = patterns[mode];
+
     let offset = 0;
 
     if (pattern) {
@@ -256,44 +293,85 @@ export const identity = (
         : [];
     });
 
-  const journalSpans = (raw: string) =>
-    fields(raw, journalFields).flatMap(({ start, word }) => {
-      const nested = stringContent(word);
+  const bindingSpans = (location: string): readonly Span[] => {
+    const repo = encodedRoots.find(([, token]) => token[1] === "REPO");
 
-      if (nested === undefined) {
-        return [];
-      }
+    if (!repo || !locationTuple.test(location)) {
+      return [];
+    }
 
-      const escapedOffset = (offset: number) =>
-        start + JSON.stringify(nested.slice(0, offset)).length - 1;
+    const [path, token] = repo;
+    const first = `["${path}`;
 
-      return recordSpans(nested, sealFields).map((span) => ({
-        end: escapedOffset(span.end),
-        start: escapedOffset(span.start),
-        token: span.token,
-      }));
-    });
+    return location.startsWith(`${first}"`) || location.startsWith(`${first}/`)
+      ? [{ end: first.length, start: 2, token }]
+      : [];
+  };
 
   const fileText = (raw: string, file: string) => {
+    const state = trace.roots.STATE;
+
+    if (
+      state &&
+      file.startsWith(`${state}/`) &&
+      bindingPath.test(file.slice(state.length + 1))
+    ) {
+      return text(
+        raw,
+        embeddedSpans(raw, bindingFields, bindingSpans),
+        "literal"
+      );
+    }
+
     if (
       [trace.roots.STATE, trace.roots.HOME].some(
         (root) => root && file.startsWith(`${root}/`)
       )
     ) {
       if (file.endsWith("/server.lease")) {
-        return text(raw, recordSpans(raw, leaseFields), true);
+        return text(raw, recordSpans(raw, leaseFields), "record");
       }
 
       if (file.endsWith("/seal.json")) {
-        return text(raw, recordSpans(raw, sealFields), true);
+        return text(raw, recordSpans(raw, sealFields), "record");
       }
 
       if (file.endsWith("/commit.json")) {
-        return text(raw, journalSpans(raw), true);
+        return text(
+          raw,
+          embeddedSpans(raw, journalFields, (nested) =>
+            recordSpans(nested, sealFields)
+          ),
+          "record"
+        );
       }
     }
 
     return text(raw);
+  };
+
+  const archiveEntry = (raw: TraceValue, file: string) => {
+    const state = trace.roots.STATE;
+
+    if (
+      !state ||
+      !file.startsWith(`${state}/exports/`) ||
+      !file.endsWith(".zip") ||
+      !isObject(raw) ||
+      !("path" in raw) ||
+      raw.path !== "seal/seal.json" ||
+      !("type" in raw) ||
+      raw.type !== "File" ||
+      !("text" in raw) ||
+      !isString(raw.text)
+    ) {
+      return raw;
+    }
+
+    return {
+      ...raw,
+      text: text(raw.text, recordSpans(raw.text, sealFields), "literal"),
+    };
   };
 
   const value = (
@@ -303,6 +381,10 @@ export const identity = (
     file?: string,
     storageKey?: string
   ): TraceValue => {
+    if (file && ["/value/archive/*", "/files/*/archive/*"].includes(location)) {
+      return archiveEntry(raw, file);
+    }
+
     if (isString(raw)) {
       return file &&
         ["/text", "/value/text", "/files/*/text"].includes(location)
