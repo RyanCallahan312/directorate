@@ -135,6 +135,7 @@ test("observes actual lint findings and clean files without changing the budget"
       "export const record: (time: { startedAt: number; wokeAt: Epoch }) => void = ({ startedAt: start, wokeAt }) => {};",
       'export const prefix = "🐴"; export const duplicate = (deadline: number) => deadline;',
       "export const inferred = (at: number, timeoutMs = Date.now()) => at + timeoutMs;",
+      "type DurationInput = number | readonly [number, number] | string; export const bounded = (deadline: DurationInput) => deadline;",
     ].join("\n")
   );
 

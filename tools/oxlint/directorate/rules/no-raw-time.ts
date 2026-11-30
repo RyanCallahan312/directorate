@@ -15,6 +15,18 @@ const wrappers = new Set([
 
 const schemaRefinements = new Set(["annotate", "annotateKey", "check"]);
 
+const absentKeywords = new Set([
+  "TSNullKeyword",
+  "TSUndefinedKeyword",
+  "TSVoidKeyword",
+]);
+
+const absentType = (type: ESTree.TSType) =>
+  absentKeywords.has(type.type) ||
+  (type.type === "TSLiteralType" &&
+    type.literal.type === "Literal" &&
+    type.literal.value === null);
+
 const rawNumber = (
   source: SourceCode,
   type: ESTree.TSType,
@@ -36,7 +48,12 @@ const rawNumber = (
     }
 
     case "TSUnionType": {
-      return type.types.some((part) => rawNumber(source, part, seen));
+      const present = type.types.filter((part) => !absentType(part));
+
+      return (
+        present.length > 0 &&
+        present.every((part) => rawNumber(source, part, new Set(seen)))
+      );
     }
 
     case "TSTypeReference": {

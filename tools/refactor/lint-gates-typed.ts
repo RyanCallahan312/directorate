@@ -62,9 +62,18 @@ const timeBindings = (source: SourceFile) => {
   return names;
 };
 
-const rawNumber = (type: Type): boolean =>
-  type.flags === TypeFlags.Number ||
-  (type.isUnionType() && type.getTypes().some(rawNumber));
+const absent = new Set([TypeFlags.Undefined, TypeFlags.Null, TypeFlags.Void]);
+
+const rawNumber = (type: Type): boolean => {
+  if (!type.isUnionType()) {
+    return type.flags === TypeFlags.Number;
+  }
+
+  // A richer input type such as Duration.Input is not itself a raw number.
+  const present = type.getTypes().filter((part) => !absent.has(part.flags));
+
+  return present.length > 0 && present.every(rawNumber);
+};
 
 const addTypedFindings = (
   project: Project,
