@@ -42,7 +42,16 @@ test("observes actual lint findings and clean files without changing the budget"
     ].join("\n")
   );
 
-  const [clean, mixed] = observeLintGates(project);
+  for (const extension of ["cts", "mts", "tsx"]) {
+    writeFileSync(
+      path.join(src, `other.${extension}`),
+      extension === "tsx"
+        ? "// JSX comment fixture.\nexport const view = <main />;\n"
+        : "// TypeScript module comment fixture.\nexport {};\n"
+    );
+  }
+
+  const [clean, mixed, ...other] = observeLintGates(project);
 
   assert.equal(clean?.file, "src/clean.ts");
   assert.deepEqual(clean?.counts, { G1: 0, G2: 0, G6: 0, G7: 0 });
@@ -55,6 +64,15 @@ test("observes actual lint findings and clean files without changing the budget"
       ["G2", 2],
       ["G7", 3],
       ["G6", 4],
+    ]
+  );
+
+  assert.deepEqual(
+    other.map(({ file, counts }) => [file, counts.G1]),
+    [
+      ["src/other.cts", 1],
+      ["src/other.mts", 1],
+      ["src/other.tsx", 1],
     ]
   );
 

@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 
+import { sourceRoot as source, tsFile } from "./ledger-check.ts";
 import { commentRanges } from "./ledger-source.ts";
 import { fileOwner } from "./ownership-rules.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const packageDir = "packages/opencode-directorate";
-const source = `${packageDir}/src`;
 const config = path.join(root, "tools/oxlint/directorate/observe.json");
 
 export const lintGates = ["G1", "G2", "G6", "G7"] as const;
@@ -44,7 +44,7 @@ export interface LintObservation {
 
 const tsFiles = (cwd: string) =>
   readdirSync(path.join(cwd, source), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .filter((entry) => entry.isFile() && tsFile.test(entry.name))
     .map((entry) =>
       path
         .relative(cwd, path.join(entry.parentPath, entry.name))
