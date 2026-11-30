@@ -98,8 +98,12 @@ test("containment transitions preserve old Seal fields and wire bytes", async ()
 
         const pairs = [
           [
+            seal.withContainment({
+              ...ends,
+              gen: seal.gen + 1,
+              refreshes: seal.refreshes + 1,
+            }),
             repinned(seal, ends),
-            seal.withContainment(seal.containment.repinned(ends)),
           ],
           [
             seal.withContainment(capture),

@@ -550,12 +550,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
 export const repinned = (
   seal: Seal,
   ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
-) =>
-  seal.withContainment({
-    ...ends,
-    gen: seal.gen + 1,
-    refreshes: seal.refreshes + 1,
-  });
+) => seal.withContainment(seal.containment.repinned(ends));
 
 /**
  * The seal's ends captured into its current generation: signatures and snapshot, then the diff, file list, regions, and
@@ -636,7 +631,9 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     });
   }
 
-  return seal.withContainment({ deleted, files, fingerprint, regions, sigs });
+  return seal.withContainment(
+    seal.containment.captured({ deleted, files, fingerprint, regions, sigs })
+  );
 });
 
 const changedSignatures = (

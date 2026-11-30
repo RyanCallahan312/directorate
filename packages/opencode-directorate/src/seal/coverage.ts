@@ -109,13 +109,13 @@ export const markShown = (
     shown.flatMap((s) => (s.missing ? [] : [[s.id, s] as const]))
   );
 
-  return seal.withContainment({
-    regions: seal.regions.map((r) => {
-      const s = byId.get(r.id);
+  const regions = seal.regions.map((r) => {
+    const s = byId.get(r.id);
 
-      return s ? r.shown(reader, s.next, s.complete) : r;
-    }),
+    return s ? r.shown(reader, s.next, s.complete) : r;
   });
+
+  return seal.withContainment(seal.containment.withRegions(regions));
 };
 
 /** Records a disposition for regions; "reviewed" needs someone to have read the region through directorate_diff, else it is skimmed. */
@@ -141,7 +141,10 @@ export const dispose = (
     return r.disposed(unread ? "skimmed" : disposition, note);
   });
 
-  return { coerced, seal: seal.withContainment({ regions }) };
+  return {
+    coerced,
+    seal: seal.withContainment(seal.containment.withRegions(regions)),
+  };
 };
 
 /**
@@ -185,6 +188,8 @@ export const carryMarks = (
   earlier: Seal,
   keep?: (r: Region) => boolean
 ) =>
-  seal.withContainment({
-    regions: carryRegions(earlier.regions, seal.regions, keep),
-  });
+  seal.withContainment(
+    seal.containment.withRegions(
+      carryRegions(earlier.regions, seal.regions, keep)
+    )
+  );
