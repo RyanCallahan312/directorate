@@ -1,10 +1,14 @@
 # §4.4 pure policy admission
 
-Baseline `sem-base` = `e6e803f37e77c69426cb72983c4c773f323b34c8`. The collected entry is `packages/opencode-directorate/test/semantic-policy.test.ts`; it imports `test/machine-protocol/policy.ts`. Each property checks 128 recipes with Effect's `Arbitrary.checkEffect` via the existing `check` runner, seed `sem-policy-v1`. The generator varies epoch offsets, elapsed spans, and duplicate-chain lengths. Related inputs share IDs/evidence; enumerated branches and exact clock edges are selected inside each recipe rather than left to chance.
+Baseline: `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`), Node 24.11.0, package-local Effect 4.1.0. The collected entry `packages/opencode-directorate/test/semantic-policy.test.ts` imports the domain checks in `test/machine-protocol/policy/`.
+
+Only the Window span property is randomized. `sem-policy-v1` executes **128 distinct `(elapsed, budgetMinutes)` recipes**: 110 distinct elapsed spans, 92 distinct stored budgets, and 37 short / 10 middle / 81 long cases. The suite asserts the actual run count. A separate deterministic grid tests 10 exact spans × 5 stored budgets, plus one accepted zero-length window and one rejected reversed window. Clock samples come from the endpoints, not from shifting IDs or timestamps as a proxy for behavior.
+
+The other tests use deterministic cases once. Door executes **880** admissions: **44** phase/filing/owner/catalog-fact rows, each with four non-tool writers and 16 tool/caller combinations. Unowned abandonment is excluded; the same automatic flag is exercised on owned abandonment before lock and on overdue filing at lock. Custody exercises five owner/history combinations and one wake lifecycle with distinct PIDs. Dispatch includes seven reread cases and five promoted-history cases, in addition to its claim, return, and mixed inbox/execution fixtures. Ledger has eight graph lengths × two root outcomes, each with a separate root and duplicate, plus five stored target observations. Gates exercises repeated holds, refresh boundaries and three independent status witnesses; Ship exercises five semantic decision witnesses.
 
 ## Reproduce
 
-From the root of the checkout containing the tests, with the frozen dependencies installed:
+From the checkout containing the tests, with its frozen install:
 
 ```sh
 repo=$PWD
@@ -15,40 +19,75 @@ ln -s "$repo/node_modules" "$scratch/node_modules"
 pkg=packages/opencode-directorate
 ln -s "$repo/$pkg/node_modules" "$scratch/$pkg/node_modules"
 mkdir -p "$scratch/$pkg/test/machine-protocol"
-cp "$repo/$pkg/test/machine-protocol/policy.ts" "$scratch/$pkg/test/machine-protocol/"
+cp -R "$repo/$pkg/test/machine-protocol/policy" "$scratch/$pkg/test/machine-protocol/"
 cp "$repo/$pkg/test/semantic-policy.test.ts" "$scratch/$pkg/test/"
 cd "$scratch/$pkg"
 node --test test/semantic-policy.test.ts
 ```
 
-In that disposable copy only, apply one edit below and run the same command. Restore each edited file from `sem-base` before applying the next edit. A kill requires exit 1 and a `Property falsified` result with the named assertion. An unrelated throw, parse error, timeout or discarded run is not a kill.
+Apply one edit in the disposable copy. Run `node --test --test-name-pattern='<selected title>' test/semantic-policy.test.ts`, selecting the named property below, and restore the source before the next edit. A matched kill requires the selected test to exit 1 with an **assertion error beginning with the required assertion**. For no-op cases the real call must return a wrong value; a prior throw, decoder defect, timeout, import failure, or discarded run does not count.
 
 ## Named mutants
 
-Paths are relative to `packages/opencode-directorate/src/` at `sem-base`.
+**Observed:** 19/19 tests passed on the untouched baseline and again after restoring from all mutants. All 50 single-site mutants below matched once and failed the selected test at the named assertion, with no preceding unrelated failure. Paths are relative to the package's `src/`. Property names are title prefixes or distinguishing phrases in the collected tests.
 
-Observed with Node 24.11.0 and the package's Effect 4.1.0: **8/8** green on the untouched baseline and again after restoration, **13/13** mutants killed. Twelve mutants failed one property; `DISPATCH-noop-rebuild` failed two properties that each require no revision. All named failures minimized to `{ length: 0, offset: 0, span: 0 }`, replay token `[1,"sem-policy-v1",0,0,[0,0],"PropertyError"]` (with the corresponding property and mutant).
-
-| Mutant | Single edit in the baseline | Required assertion |
-| --- | --- | --- |
-| CLOCK-floor | `workflow/review/window.ts`: compare `at >= Math.floor(this.drainsAt)` instead of `at >= this.drainsAt` | `P-CLOCK real instant just before drain` |
-| CLOCK-lock-exclusive | `workflow/review/window.ts`: use `at > DateTime.toEpochMillis(this.deadline)` in `phaseAt` | `P-CLOCK deadline is inclusive` |
-| CLOCK-grace-exclusive | `workflow/review/logic.ts`: use `>` instead of `>=` in `overdueAt` | `P-CLOCK grace exact boundary` |
-| DOOR-deny-shiplink | `seal/door.ts`: replace the `ShipLink` arm with `ShipLink: () => quietly(seal)` | `Door ShipLink reported=true` |
-| DOOR-owner-first | `seal/door.ts`: put the entire owner-only refusal guard in `called` before the `seal.reportedAt` guard | `Door reported > owner > lockdown precedence (shown)` |
-| CUSTODY-double-history | `workflow/review/custody.ts`: remove `new Set(...)` around the previous-owner append in `resumedBy`, retaining both spreads/append | `P-CUSTODY old session archived exactly once` |
-| DISPATCH-P3a | `feature/dispatch/settlement.ts`: remove `seen.read.last === seen.again.last &&` from `stands` | `D4 same times are insufficient when last message changes` |
-| DISPATCH-noop-rebuild | `feature/dispatch/settlement.ts`: in `settle`, replace the no-change `undefined` with `seal.withDispatches(seal.children)` | `Dispatch missing correlation has no revision`; the follow-up wrong-prompt no-op also fails |
-| DISPATCH-undelivered | `feature/dispatch/settlement.ts`: remove `&& delivered(run)` from the follow-up branch of `endsRun` | `D2 execution cannot settle an undelivered follow-up` |
-| LEDGER-direct-only | `feature/ledger/decide.ts`: replace `resolvedTarget(decided, d)?.id === entry.id` with `lastOf(d) === entry.id` in `merged` | `L-GRAPH all direct and transitive duplicates reopen` |
-| GATES-personnel-first | `feature/report/gates.ts`: swap Coverage and Personnel in `heldBeforeFreshness`, leaving Seats second | `R-GATES Coverage > Seats > Personnel` |
-| GATES-dossier-first | `feature/report/gates.ts`: in `heldAfterFreshness`, return `once(seal, phase, dossierGate(ledger))` when defined before testing Drift | `R-GATES Drift before Dossier` |
-| SHIP-false-pause | `workflow/ship/step.ts`: construct `Pause.make` instead of `Conclude.make` at the successful conclusion | `Ship decision witness` |
+| Mutant | Single baseline edit | Test title / property | Required assertion |
+| --- | --- | --- | --- |
+| CLOCK-floor | `workflow/review/window.ts`: compare against `Math.floor(this.drainsAt)` in `phaseAt` | P-CLOCK: exact drain | `P-CLOCK real instant just before drain` |
+| CLOCK-exclusive | Same file: `>` rather than `>=` at deadline | P-CLOCK: exact drain | `P-CLOCK deadline is inclusive` |
+| CLOCK-grace-exclusive | `workflow/review/logic.ts`: `>` rather than `>=` in `overdueAt` | P-CLOCK: exact drain | `P-CLOCK grace exact boundary` |
+| CLOCK-budget | `window.ts`: substitute `this.budgetMinutes * 60_000` for endpoint subtraction in `drainsAt` | P-CLOCK: exact drain | `P-CLOCK threshold uses endpoints` |
+| CLOCK-allow-reversed | `window.ts`: replace `windowCheck`'s predicate result with `true` | P-CLOCK: reversed window | `P-CLOCK decoder rejects a reversed window` |
+| DOOR-deny-shiplink | `seal/door.ts`: `ShipLink: () => quietly(seal)` | W1e-P1: Door | `Door ShipLink reported=true` |
+| DOOR-owner-first | Same file: check owner before the reported guard | W1e-P1: Door | `Door reported > owner > lockdown precedence (shown)` |
+| DOOR-owner-absent | Same file: add `seal.ownerSession &&` to owner-only refusal | W1e-P1: Door | `Door reported > owner > lockdown precedence (shown)` |
+| DOOR-auto-present | Same file: use `autoReported !== undefined` | W1e-P1: Door | `Door reported/refused preserves autoReported and error payload` |
+| DOOR-auto-only-locked | Same file: add `&& isLocked(facts.phase)` to the auto-report error flag | W1e-P1: Door | `Door reported/refused preserves autoReported and error payload` |
+| CUSTODY-double-history | `workflow/review/custody.ts`: append the old session without deduplication | P-CUSTODY: first takeover | `P-CUSTODY old session archived exactly once` |
+| CUSTODY-skip-first | Same file: return before the append if `previousOwnerSessions` is absent | P-CUSTODY: first takeover | `P-CUSTODY old session archived exactly once` |
+| CUSTODY-overwrite-gates | Same file: before `resumedBy` applies Custody, clear remembered coverage with `gates.remembering({ coverage: [] })` | P-CUSTODY: first takeover | `P-CUSTODY only the resume fields change` |
+| CUSTODY-wake-old-pid | Same file: `woken` keeps `seal.pid` instead of using its argument | P-CUSTODY: wake intent | `P-CUSTODY acknowledgement stores PID and admittedAt` |
+| CUSTODY-wake-no-time | Same file: `Recovery.admittedAs` sets `admitted` but not `admittedAt` | P-CUSTODY: wake intent | `P-CUSTODY acknowledgement stores PID and admittedAt` |
+| DISPATCH-noop-rebuild | `feature/dispatch/settlement.ts`: `settle` returns `seal.withDispatches(seal.children)` on no change | D1: launch and claim | `D1 missing correlation has no revision` |
+| DISPATCH-d3-withdraw-running | Same file: in the running return handler send a matching errored return to `#dispatch.withdrawn` | D3: errored return | `D3 errored running return keeps the child` |
+| DISPATCH-d3-record-rewrites | Same file: remove `!isRecordEnd(event.marker)` in `completed.on.end` | D3: records cannot rewrite | `D3 record failure cannot rewrite completion` |
+| DISPATCH-d3-resume-failed | Same file: copy the completed `resume` event handler to failed state | D3: records cannot rewrite | `D3 failed run does not resume` |
+| DISPATCH-P3a | Same file: omit last-ID equality from `stands` | D4: recovery requires | `D4 same times are insufficient` |
+| DISPATCH-d4-no-reread | Same file: also accept in `stands` when orphaned and `again === undefined` | D4: recovery requires | `D4 missing reread has no revision` |
+| DISPATCH-d4-ignore-busy | Same file: omit the busy equality from `stands` | D4: recovery requires | `D4 changed busy has no revision` |
+| DISPATCH-d4-ignore-idle | Same file: replace the idle equality in `stands` with `true` | D4: recovery requires | `D4 changed idle has no revision` |
+| DISPATCH-d4-no-orphan | Same file: require `seen.read.ended` and ignore `seen.orphaned` | D4: recovery requires | `D4 matching orphan without terminal settles` |
+| DISPATCH-d4-last-turn | Same file: take the last terminal message after promoted input, not the first | D4: promoted follow-up | `D4 exact inbox uses its first later turn` |
+| DISPATCH-d4-backdate | Same file: omit start-time check on the exact-prompt branch of `promotedInput` | D4: promoted follow-up | `D4 promoted text before start has no revision` |
+| DISPATCH-d4-fallback-text | Same file: permit matching prompt as well as ID in the known-inbox branch | D4: promoted follow-up | `D4 queued follow-up cannot fall back to text` |
+| DISPATCH-d2-undelivered | Same file: omit the delivered guard in `endsRun` | D2: execution settles | `D2 execution leaves queued, foreign and later runs untouched` |
+| DISPATCH-d2-future | Same file: replace `start <= end` in `endsRun` with `true` | D2: execution settles | `D2 execution leaves queued, foreign and later runs untouched` |
+| DISPATCH-d2-foreign-end | Same file: remove session equality from `endsRun` | D2: execution settles | `D2 execution leaves queued, foreign and later runs untouched` |
+| DISPATCH-d2-start-exclusive | Same file: require `start < end` in `endsRun` | D2: execution settles | `D2 an ordinary run is eligible at its exact start` |
+| DISPATCH-d2-not-running | Same file: `deliver` leaves status `launching` | D2: exact prompt | `D2 exact delivery marks the run running` |
+| DISPATCH-d2-foreign-delivery | Same file: omit session check from `deliver` | D2: exact prompt | `D2 wrong session has no revision` |
+| LEDGER-direct-only | `feature/ledger/decide.ts`: compare `lastOf(d)` instead of resolved target in `merged` | L-GRAPH: refute or resolve | `L-GRAPH all direct and transitive duplicates reopen` |
+| LEDGER-reopen-unrelated | Same file: use `d.isDuplicate` alone in `merged` | L-GRAPH: refute or resolve | `L-GRAPH independent root and duplicate keep their values` |
+| LEDGER-forget-history | Same file: `reopen` replaces history with current verdicts rather than appending | L-GRAPH: refute or resolve | `L-GRAPH archives old history` |
+| LEDGER-original-severity | Same file: `reopen` uses `e.severity` rather than `currentSeverity(e)` | L-GRAPH: refute or resolve | `L-GRAPH keeps the latest confirmation` |
+| LEDGER-resolved-clears | Same file: let resolved or confirmed targets clear duplicates in `unresolved` | L-GRAPH: confirmed, resolved | `L-GRAPH only a confirmed target clears a duplicate` |
+| LEDGER-cycle-is-target | Same file: return `e` when `seen` already contains its ID | L-GRAPH: confirmed, resolved | `L-GRAPH resolves target of F6` |
+| GATES-personnel-first | `feature/report/gates.ts`: swap Coverage and Personnel in `heldBeforeFreshness` | R-GATES: ordered holds | `R-GATES Coverage > Seats > Personnel` |
+| GATES-dossier-first | Same file: return an eligible Dossier hold before testing Drift | R-GATES: Drift precedes | `R-GATES Drift before Dossier` |
+| GATES-dossier-needs-fingerprint | Same file: require `current` before final Dossier check | R-GATES: ordered holds | `R-GATES unknown freshness still reaches dossier` |
+| GATES-loses-dossier-memory | Same file: ignore prior IDs when `key === "open"` in `pushesBack` | R-GATES: ordered holds | `R-GATES remembered dossier must not hold again` |
+| GATES-second-refresh | Same file: change `seal.refreshes < 1` to `<= 1` | R-GATES: Drift precedes | `R-GATES first refresh exhausts drift hold` |
+| GATES-refresh-clears-freshness | `feature/report/directive.ts`: `driftCleared` additionally sets `freshnessUnverified: undefined` | R-GATES: Drift precedes | `R-GATES refresh clears gate memory and stale files only` |
+| GATES-lock-makes-partial | Same file: mark the lock reason as partial in `assess` | R-STATUS: completeness | `R-STATUS lock alone is not partial` |
+| GATES-partial-beats-stale | Same file: `directiveStatus` tests `fresh.stale && !partial` | R-STATUS: completeness | `R-STATUS stale wins over partial` |
+| GATES-drop-partial-reason | Same file: change `leads unverified` to `entries unverified` | R-STATUS: completeness | `R-STATUS partial reasons are ordered` |
+| SHIP-false-pause | `workflow/ship/step.ts`: construct `Pause` instead of `Conclude` for a complete review | Ship: named decision witnesses | `Ship decision witness includes the semantic step` |
+| SHIP-wrong-step | Same file: return `FinishStep` rather than `ResumeStep` for an unreported review | Ship: named decision witnesses | `Ship decision witness includes the semantic step` |
 
 ## Contract boundaries
 
-- `drainsAt` can be fractional; `phaseAt` consumes integer UTC milliseconds. An equal-endpoint or one-millisecond window can skip drain. Overdue is independent of public phase. A decoded stored budget is not a request budget.
-- Pure Door admission tests the writer/facts contract. `Takeover` reading a reported seal is not permission to mutate it; `ShipLink` can write it, but the stamping transition still refuses to replace an existing ID.
-- Dispatch reports an inapplicable transition as no revision, not a value-equal replacement seal. Unaffected children keep identity through real revisions. Custody, Ledger and `Gates.remembering` can produce value-equal _new_ objects; no blanket identity rule is imposed.
-- The wire codecs verify valid round-tripped revisions. The separate behavioral assertions are necessary because schema validity alone does not prove the status graph, guard precedence, or correlated evidence.
-- `decideShip` already returns the tagged `Proceed | Pause | Conclude` decision. The suite checks all three witnesses with the real schema and an exhaustive match, not every possible Ship observation. This admission does not cover effectful door stages, wake replay, or actual report publication.
+- `drainsAt` can be fractional; `phaseAt` consumes integer UTC milliseconds. An equal-endpoint or one-millisecond window can skip drain. Overdue is independent of public phase. The test-only `isOverdue` adapter calls the actual baseline `overdueAt`, isolating the future typed-clock migration.
+- Door `Takeover` reads reported seals but does not get a write admission; `ShipLink` does. Its stamping transition still must not replace an existing ID, which is not asserted by this pure Door suite. Early automatic filing is covered via abandonment with an owner; `false` on reported seals is a stored compatibility case.
+- No revision is an explicit result where Dispatch promises it. Custody, Ledger, Dispatch children and Gates otherwise compare values, not instance reuse. Recovery checks the stored admission timestamp together with the message, owner and acknowledgement PID, not the internal fallback from its getter.
+- Schema and codec closure do not imply behavioral closure. Dossier fixtures construct reachable chains tail-first and use stored-compatible missing/cyclic graphs separately.
+- Ship matches the real tagged Decision and Step schemas on five correlated witnesses. The tests do not prove totality over every observation or test machine routing. Effectful door stages, wake replay, and publication remain outside this admission.
