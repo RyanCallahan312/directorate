@@ -7,7 +7,11 @@ import { fileURLToPath } from "node:url";
 
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { verifyLogs } from "./logs.ts";
-import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
+import {
+  runWorker,
+  withWorkerRoot,
+  workerProcessExists,
+} from "./overlap/worker.ts";
 import { withRevision } from "./wire/revision.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -172,10 +176,16 @@ test(
                 outcome?.status === "rejected",
                 "abort rejected the worker"
               );
-              assert.throws(() => process.kill(-workerPid, 0), {
-                code: "ESRCH",
-              });
-              assert.throws(() => process.kill(childPid, 0), { code: "ESRCH" });
+              assert.equal(
+                await workerProcessExists(workerPid, "group"),
+                false,
+                "worker group is gone"
+              );
+              assert.equal(
+                await workerProcessExists(childPid, "process"),
+                false,
+                "worker descendant is gone"
+              );
 
               const [roots, source] = await Promise.all([
                 stat(root),
@@ -194,7 +204,7 @@ test(
           });
         }
       ),
-      /overlap worker aborted[\s\S]*stdout:\nstuck stdout[\s\S]*stderr:\nstuck stderr/u
+      /overlap worker aborted \(SIGKILL\)\nstdout:\nstuck stdout[\s\S]*stderr:\nstuck stderr/u
     );
     assert.ok(workerRoot && revisionPath);
     await assert.rejects(stat(workerRoot), { code: "ENOENT" });

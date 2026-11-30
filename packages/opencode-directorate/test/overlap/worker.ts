@@ -1,12 +1,13 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 
-const signalGroup = (pid: number, signal: "SIGKILL" | 0) => {
+const signalProcess = (pid: number, signal: "SIGKILL" | 0) => {
   try {
-    return process.kill(-pid, signal);
+    return process.kill(pid, signal);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ESRCH") {
       return false;
@@ -16,10 +17,49 @@ const signalGroup = (pid: number, signal: "SIGKILL" | 0) => {
   }
 };
 
-const waitForGroup = async (pid: number): Promise<void> => {
-  if (signalGroup(pid, 0)) {
+export const workerProcessExists = async (
+  pid: number,
+  kind: "group" | "process"
+) => {
+  try {
+    return signalProcess(kind === "group" ? -pid : pid, 0);
+  } catch (error) {
+    if (
+      process.platform !== "darwin" ||
+      !(error instanceof Error && "code" in error && error.code === "EPERM")
+    ) {
+      throw error;
+    }
+
+    // Darwin may report EPERM for an exiting group. Check membership, including zombies, rather than treating it as gone.
+    const field = kind === "group" ? "pgid=" : "pid=";
+
+    const { stdout, stderr } = await promisify(execFile)("/bin/ps", [
+      "-axo",
+      field,
+    ]);
+
+    if (stderr !== "" || stdout.trim() === "") {
+      throw new Error(
+        `could not inspect overlap worker groups:\n${stdout}${stderr}`,
+        { cause: error }
+      );
+    }
+
+    return stdout.trim().split(/\s+/u).includes(String(pid));
+  }
+};
+
+const waitForGroup = async (pid: number, attempts = 200): Promise<void> => {
+  if (await workerProcessExists(pid, "group")) {
+    if (attempts === 0) {
+      throw new Error(
+        `overlap worker group ${pid} still has processes after close`
+      );
+    }
+
     await delay(10);
-    await waitForGroup(pid);
+    await waitForGroup(pid, attempts - 1);
   }
 };
 
@@ -73,16 +113,21 @@ export const runWorker = async (
   let stdout = "";
   let stderr = "";
   let failure: Error | undefined;
-
-  const kill = () => {
-    if (child.pid !== undefined) {
-      signalGroup(child.pid, "SIGKILL");
-    }
-  };
+  let exited = false;
+  let killSent = false;
 
   const abort = () => {
+    const { pid } = child;
+
+    // After exit the leader has been reaped; the numeric PID can no longer authorize a group signal.
+    if (exited || killSent || pid === undefined) {
+      return;
+    }
+
+    killSent = true;
+
     try {
-      kill();
+      signalProcess(-pid, "SIGKILL");
     } catch (error) {
       failure = new Error("could not kill the overlap worker's process group", {
         cause: error,
@@ -99,6 +144,10 @@ export const runWorker = async (
   child.once("error", (error) => {
     failure = error;
   });
+  child.once("exit", () => {
+    exited = true;
+  });
+  // Close, unlike exit, also waits for both output pipes.
   child.once("close", (code, termination) => {
     closed.resolve({ code, termination });
   });
@@ -113,13 +162,18 @@ export const runWorker = async (
     const { pid } = child;
 
     if (pid !== undefined) {
-      kill();
-      await waitForGroup(pid);
+      try {
+        await waitForGroup(pid);
+      } catch (error) {
+        failure = new Error("could not verify overlap worker shutdown", {
+          cause: error,
+        });
+      }
     }
 
     if (signal.aborted || failure || code !== 0 || stderr !== "") {
       throw new Error(
-        `overlap worker ${signal.aborted ? "aborted" : "failed"} (${termination ?? code})\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        `overlap worker ${signal.aborted ? "aborted" : "failed"} (${termination ?? code})${failure ? `: ${failure.message}` : ""}\nstdout:\n${stdout}\nstderr:\n${stderr}`,
         { cause: failure ?? (signal.aborted ? signal.reason : undefined) }
       );
     }
