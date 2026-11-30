@@ -13,7 +13,7 @@
     "destination": "branch",
     "reason": "The observe port starts from the current committed seal, not the initial read. The documented boundary and the admitted observation and withdrawal tests distinguish an intervening commit and an actionable finish.",
     "proof": {
-      "digest": "bae6fe069c97818f8c9695bb3702e81ce398adedbb6c73ed087cf9caf5d7a806",
+      "digest": "b0733b5f7f5d7c42c0661b71c597ec90b1dde61e7c5d00786d23068031648495",
       "name": "waitTool"
     }
   },
@@ -778,7 +778,7 @@
     "destination": "discard",
     "reason": "The module banner adds no rule beyond registerAccess, which resolves caller capability before using the separate budget policy.",
     "proof": {
-      "digest": "02d084866eb3d94c2e6eb17b40abf3ba4be17cc13784f36fb9ff9c6595cb88eb",
+      "digest": "58992f2aaf94d223621d5310718cbdd9e780939c880e4079deb632e7421fa461",
       "name": "registerAccess"
     }
   },
@@ -1174,7 +1174,7 @@
     "destination": "discard",
     "reason": "Redundant with settleChildren: Dispatch supplies the Review side of the Station share and interprets event evidence separately from recovery records.",
     "proof": {
-      "digest": "43b90979d75ebcc9e65632ed1788d41904d67692ed2525ecc158a8f9f14b1919",
+      "digest": "5b6f5b300d692169ccc00ee9e8b40b1896065de2861b1a9a4c70c9af3b2ed73a",
       "name": "settleChildren"
     }
   },
@@ -1336,7 +1336,7 @@
     "destination": "regression",
     "reason": "The reported-launch witness sends an unrelated title before the exact late child. Removing the interrupt or accepting any reported launch fails distinct baseline assertions.",
     "proof": {
-      "digest": "321feb5f03bd9fb97d1c78578f13633f2921a6c51d6a7f3f6c42a66d3cd43eb6",
+      "digest": "0e04f0f015a6b02bff511f8e7ac94eebb3907e8f67ca7f7e20fd33d854da5391",
       "name": "a child that appears after its review was reported is stopped, not adopted, and its launch is let go"
     }
   },

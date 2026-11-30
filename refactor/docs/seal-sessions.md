@@ -25,6 +25,14 @@ The host persists the `directorate-seal` instruction entry and exposes it to the
 
 `sessionsBase` still receives the existing Host, Records, ToolCatalog and Claims capabilities from the activation. The extracted marker operations capture only Host; routing takes the marker reader, not either writer. Neither module installs a new process table, starts an actor or owns a finalizer. Review still provides the door, observations, origins, reconciliation and close from one family; notices use the same Host without resuming a turn.
 
+## Review family publication
+
+One activation builds the six ports and records' `ActiveSeal` view over one Review Office. A hydration waits for the same six-port context returned to the application, so a busy Review's inner door uses the same implementation as outside callers. New reviews commit inside their own actor before opening. Live `sealFor` reads the committed seal, hints a participating session, and does not claim the review or wait behind a command. Hook `hinted` checks the local actor before bounded host and disk reads.
+
+The Review Pump owns a posted write and its callback once queued. The caller's deadline cannot take back the write. The callback is run before the shared `afterHandled` / `settled` completion reports the outcome, including a write that never reached its actor.
+
+The longer-lived Bureau arms the unattended filer, captures reviews, returns the Liaison's frozen settings line, adopts home reviews at boot, and marks gaps for recovery. ActiveSeal is records' read-side view. Closing a reported seal releases its routing hints and interrupts outstanding children. It tells Binding to clear the owner's marker without waiting even when Binding is waiting on that Review to retire. Without a registered Binding there is no direct marker clear.
+
 ## Capture replay
 
 An attempt owns no reviewer claim. It resets the generation's snapshot, signs changed paths and writes eligible snapshot bytes, then constructs the patch and regions. It removes snapshots that came from excluded rename sources before publishing the patch. The closing fingerprint is compared only after that write. Only capture drift is retried, at most twice; any other error is returned unchanged. The last drift contributes the final failure reason.

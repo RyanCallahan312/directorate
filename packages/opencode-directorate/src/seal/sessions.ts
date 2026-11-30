@@ -56,6 +56,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   const hints = yield* SessionHints;
   const discovery = yield* RecordDiscovery;
   const markers = sessionMarkers(host);
+
   const routing = sessionRouting(
     host,
     hints,
@@ -390,7 +391,6 @@ interface SessionRoutingService extends Record<
   ) => Effect.Effect<void>;
 }
 
-/** What the live review adds to `sessionsBase`: its live views, the launches in flight, and closing a reported seal. */
 type LiveSessions = Pick<
   ReviewDoorService,
   "autoReport" | "post" | "read" | "report"
@@ -400,7 +400,6 @@ type LiveSessions = Pick<
   LaunchOriginsService &
   Pick<SessionMarkersService, "close">;
 
-/** The Sessions port: the session bindings and host records of `sessionsBase`, the door, and the live views of a review. */
 export class Sessions extends Context.Service<
   Sessions,
   Pick<

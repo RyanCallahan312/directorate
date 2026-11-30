@@ -346,7 +346,7 @@
     "destination": "branch",
     "id": "A1-c59cbcb0f8e2911b",
     "proof": {
-      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
       "name": "scopeSettingsFile"
     },
     "reason": "Project path selection distinguishes repository root, nonrepository directory and the coincident global path."
@@ -610,7 +610,7 @@
     "destination": "branch",
     "id": "A1-ca20b9491005aea6",
     "proof": {
-      "digest": "97deb5ccd2f8ff03313eb47b28b6b7c238e0297a782851c18ad91908ff626c1d",
+      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
       "name": "registerLedgerList"
     },
     "reason": "Its route distinguishes repository index without a seal from a seal-specific dossier."
@@ -665,7 +665,7 @@
     "destination": "branch",
     "id": "A1-7011100374adee63",
     "proof": {
-      "digest": "97deb5ccd2f8ff03313eb47b28b6b7c238e0297a782851c18ad91908ff626c1d",
+      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
       "name": "registerLedgerList"
     },
     "reason": "Git.rootOption is the only conversion of nonrepository to absence; other failures still leave this command through the typed error."
@@ -800,7 +800,7 @@
     "destination": "branch",
     "id": "A1-130f9a7f6d793443",
     "proof": {
-      "digest": "6ba53470d6169179ec8c8a60b6a14b0c9b27e5da1bbb1000a67e790e53976c45",
+      "digest": "9497c99f96737ba196afaba6a3b4ce7dbd0904a05be6e69556e9b75c9d818a9e",
       "name": "issueDirective"
     },
     "reason": "The operation returns saved Markdown first, otherwise applies both gate stages around one fingerprint read before building a publication."
@@ -809,7 +809,7 @@
     "destination": "regression",
     "id": "A1-66d7688300fecc17",
     "proof": {
-      "digest": "92ba47c4d6b164ead296bac87ea60fc124608ad6cb9a94e4d2d50b0a3b4c8492",
+      "digest": "a42e57db5f8b7160e701f1f854c132d03df46849a3adf5645a5280ca3a827026",
       "name": "a reported seal returns stored Markdown without loading the ledger or running gates"
     },
     "reason": "The new baseline-admitted test supplies a stored report and a defective ledger read; any re-entry into the fresh path fails."
@@ -1304,7 +1304,7 @@
     "destination": "branch",
     "id": "A1-33269b76b9866d35",
     "proof": {
-      "digest": "846f133795cf805b75b441ce1883be03fac2cb6be37fbfb8a0a5386d83899b89",
+      "digest": "077fe4c5ae10afbebef48e6d3e9fe7941222df6971a775ae98f1fa9035b6a5e9",
       "name": "executeConfigure"
     },
     "reason": "Role and action routing are explicit, with invalid input and model errors checked in the write branch before file replacement."
@@ -1331,7 +1331,7 @@
     "destination": "mode",
     "id": "A1-e0090b1695c5498f",
     "proof": {
-      "digest": "846f133795cf805b75b441ce1883be03fac2cb6be37fbfb8a0a5386d83899b89",
+      "digest": "077fe4c5ae10afbebef48e6d3e9fe7941222df6971a775ae98f1fa9035b6a5e9",
       "name": "executeConfigure"
     },
     "reason": "The parser-selected action executes a distinct write versus show operation."
@@ -1394,7 +1394,7 @@
     "destination": "value",
     "id": "A1-d10ebdaf043cdd7c",
     "proof": {
-      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
       "name": "scopeSettingsFile"
     },
     "reason": "The directly executable selector distinguishes configured global from repository-relative project paths and coalesces identical paths."
@@ -1493,9 +1493,8 @@
     "destination": "branch",
     "id": "A1-08c7376d36a3c14e",
     "proof": {
-      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
-      "name": "scopeSettingsFile",
-      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
     },
     "reason": "The selector rejects a missing global path and returns no project path when the resolved project filename equals the global filename."
   },
@@ -1539,9 +1538,8 @@
     "destination": "branch",
     "id": "A1-36eeba10c947eb2a",
     "proof": {
-      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
-      "name": "scopeSettingsFile",
-      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
     },
     "reason": "This is the shared read/write selector; its two scope branches decide absence rather than merely projecting an absent path."
   },

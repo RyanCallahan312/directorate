@@ -50,6 +50,7 @@ const observeEnding = Effect.fnUntraced(function* observeEnding(
   }
 
   const idle = hostSessionIdleAt(act);
+
   const completed =
     Option.isSome(idle) && isHostOutcomeSucceeded(act.session.outcome);
 
