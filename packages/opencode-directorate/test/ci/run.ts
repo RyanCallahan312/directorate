@@ -29,9 +29,11 @@ const normalWorkers = 10;
 
 const testEnv = {
   DIRECTORATE_OVERLAP_REFERENCE: undefined,
+  DIRECTORATE_SCHEDULE_SEED: undefined,
   NODE_DISABLE_COMPILE_CACHE: undefined,
   NODE_OPTIONS: undefined,
   NODE_TEST_CONTEXT: undefined,
+  ORACLE_ENTRY: undefined,
   SHIP_HANDOFF_REPLAY: undefined,
   SHIP_HANDOFF_RUNS: undefined,
   SHIP_HANDOFF_SEED: undefined,
@@ -313,6 +315,13 @@ const ci = all(
   6
 );
 
+const oracle = stage("Differential oracle", {
+  args: ["tools/oracle.ts", "--ci"],
+  command: "node",
+  cwd: root,
+  quietStderr: true,
+});
+
 const stress = build.pipe(
   Effect.flatMap((config) =>
     Effect.forEach(
@@ -339,7 +348,7 @@ export const run = async (stressOnly: boolean) => {
   process.once("SIGTERM", stop);
 
   try {
-    const program = (stressOnly ? stress : ci).pipe(
+    const program = (stressOnly ? stress : all([oracle, ci], 1)).pipe(
       Effect.scoped,
       Effect.provide(platform)
     );

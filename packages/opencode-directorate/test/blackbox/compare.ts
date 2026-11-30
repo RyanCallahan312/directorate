@@ -47,6 +47,8 @@ const causalError = (seen: Map<string, number>, event: RawEvent) => {
       seen.set(identityKey, event.order);
     } else if ((seen.get(identityKey) ?? Infinity) >= event.order) {
       return `violated ${edge} (${key})`;
+    } else if (phase === "answer") {
+      seen.delete(identityKey);
     }
   }
 };
@@ -123,6 +125,11 @@ const project = (trace: RawTrace, ids: Identity, side: Side) => {
       return at(`${side}: ${error}`, intervals.length, { [side]: event });
     }
 
+    // Native readFileString is diagnostic, not a host call or a durable change.
+    if (event.kind === "fs.read") {
+      continue;
+    }
+
     if (event.kind === "barrier") {
       intervals.push({ boundary: event, lanes });
       lanes = new Map();
@@ -147,15 +154,28 @@ const project = (trace: RawTrace, ids: Identity, side: Side) => {
   return replayError(trace, side, intervals.length - 1) ?? intervals;
 };
 
+// These observations name a script operation (storage.scan names its activation).
+// Other effects get the recorder's cursor at observation, not the caller's step.
+const scriptOrigins = new Set([
+  "barrier",
+  "hook.callback",
+  "host.leaseLoss",
+  "host.lifecycle",
+  "host.seed",
+  "reply",
+  "step",
+  "storage.scan",
+]);
+
 const canonical = (event: RawEvent, ids: Identity) => ({
   causal: event.causal?.map(({ phase, key }) => ({
     key: ids.text(key),
     phase,
   })),
-  data: ids.value(event.data),
+  data: ids.value(event.data, event.kind),
   filing: event.filing,
   kind: event.kind,
-  step: event.step,
+  step: scriptOrigins.has(event.kind) ? event.step : undefined,
   subject: ids.text(event.subject),
 });
 
