@@ -72,6 +72,38 @@ import {
 } from "./claims.ts";
 import type { ClaimKey } from "./claims.ts";
 import { keyedLock } from "./keyed-lock.ts";
+import {
+  Close,
+  EntrySchema,
+  isAdmitted,
+  isBusy,
+  isFresh,
+  isGrantedAttempt,
+  isHeld,
+  isQueued,
+  isResubmit,
+  isResubmitted,
+  isStoppedFresh,
+  isStoppedOffer,
+  isTell,
+  isTold,
+  isWatch,
+  KindSchema,
+  PumpContextSchema,
+  Queued,
+  Resubmit,
+  SettledSchema,
+  StepDown,
+} from "./pump/protocol.ts";
+import type {
+  AttemptSchema,
+  Entry,
+  FreshSchema,
+  OfferSchema,
+  PumpContext,
+  Serving,
+  Settled,
+} from "./pump/protocol.ts";
 import { channelOf, RequestIdSchema } from "./reply-channel.ts";
 import type { Channel, RequestId } from "./reply-channel.ts";
 
@@ -206,127 +238,6 @@ export const inspection = () => {
 };
 
 // ---------- the Pump machine ----------
-
-/** What a queued entry asks of the actor: a command awaiting its answer, an event told, or only that it runs. */
-const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
-
-const isTell = Schema.is(KindSchema.pick(["tell"]));
-
-const isWatch = Schema.is(KindSchema.pick(["watch"]));
-
-/** A command, a told event, or an observer, queued on a Pump; a command's body waits on the Pump's desk. */
-class Queued extends Schema.TaggedClass<
-  Queued,
-  { readonly brand: unique symbol }
->()("Queued", { id: RequestIdSchema, kind: KindSchema }) {}
-
-/** A handover another activation asked for: the Pump stops after what is queued ahead of it. */
-class StepDown extends Schema.TaggedClass<
-  StepDown,
-  { readonly brand: unique symbol }
->()("StepDown", {}) {}
-
-/** An eviction, or the activation draining or standing down: the Pump stops after what is queued ahead of it. */
-class Close extends Schema.TaggedClass<
-  Close,
-  { readonly brand: unique symbol }
->()("Close", { flush: Schema.Boolean }) {}
-
-const EntrySchema = Schema.Union([Queued, StepDown, Close]).pipe(
-  Schema.toTaggedUnion("_tag")
-);
-
-type Entry = typeof EntrySchema.Type;
-
-const isQueued = EntrySchema.isAnyOf(["Queued"]);
-
-/** The command in hand: how often it was offered, and whether its caller gave up on it. */
-const ServingSchema = Schema.Struct({
-  cancelled: Schema.Boolean,
-  id: RequestIdSchema,
-  offers: Schema.Finite,
-});
-
-type Serving = typeof ServingSchema.Type;
-
-/** How a queued entry ends for its caller. */
-const SettledSchema = Schema.Literals([
-  "answered",
-  "delivered",
-  "requeue",
-  "rehydrate",
-  "notAdmitted",
-  "writerStopped",
-  "failed",
-  "cancelled",
-]);
-
-type Settled = typeof SettledSchema.Type;
-
-/**
- * The entry did not run and is submitted again: on a fresh Pump when the one it queued on stopped before it ran
- * (`requeue`), or on a freshly hydrated actor when the actor stopped before it admitted it (`rehydrate`, once).
- */
-const ResubmittedSchema = SettledSchema.pick(["requeue", "rehydrate"]);
-
-const isResubmitted = Schema.is(ResubmittedSchema);
-
-/** One attempt of `submit` ended without running its entry; `submit` retries it within that reason's budget. */
-class Resubmit extends Schema.TaggedError<
-  Resubmit,
-  { readonly brand: unique symbol }
->()("Resubmit", { key: Schema.String, reason: ResubmittedSchema }) {}
-
-const isResubmit = Schema.is(Resubmit);
-
-/** What a freshness check found: nothing to adopt or adopted, the actor stopped, or the change refused. */
-const FreshSchema = Schema.Literals(["ok", "stopped", "rejected"]);
-
-const isFresh = Schema.is(FreshSchema.pick(["ok"]));
-
-const isStoppedFresh = Schema.is(FreshSchema.pick(["stopped"]));
-
-/** What offering a command found. */
-const OfferSchema = Schema.Literals([
-  "admitted",
-  "told",
-  "busy",
-  "ignored",
-  "stopped",
-  "rejected",
-]);
-
-const isAdmitted = Schema.is(OfferSchema.pick(["admitted"]));
-
-const isTold = Schema.is(OfferSchema.pick(["told"]));
-
-const isBusy = Schema.is(OfferSchema.pick(["busy"]));
-
-const isStoppedOffer = Schema.is(OfferSchema.pick(["stopped"]));
-
-/** What one claim attempt found: the claim, another holder, or a refusal (fenced, or standing down). */
-const AttemptSchema = Schema.Literals(["granted", "held", "refused"]);
-
-const isGrantedAttempt = Schema.is(AttemptSchema.pick(["granted"]));
-
-const isHeld = Schema.is(AttemptSchema.pick(["held"]));
-
-/**
- * A Pump: its key's claim and the token it holds it with, the claim attempts so far, the FIFO of what waits (entries by
- * request id, a handover, a close), the command in hand, whether the actor it fronts has ended, and whether stopping it
- * tells it first.
- */
-const PumpContextSchema = Schema.Struct({
-  claim: ClaimKeySchema,
-  ended: Schema.Boolean,
-  flush: Schema.Boolean,
-  holder: Schema.String,
-  queue: Schema.Array(EntrySchema),
-  serving: Schema.UndefinedOr(ServingSchema),
-  tries: Schema.Finite,
-});
-
-type PumpContext = typeof PumpContextSchema.Type;
 
 /**
  * What a Pump's effects reach outside its context: the claim, the actor it fronts and that actor's Scope, the queued
