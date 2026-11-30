@@ -1494,7 +1494,8 @@
     "id": "A1-08c7376d36a3c14e",
     "proof": {
       "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
-      "name": "scopeSettingsFile"
+      "name": "scopeSettingsFile",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
     },
     "reason": "The selector rejects a missing global path and returns no project path when the resolved project filename equals the global filename."
   },
@@ -1539,7 +1540,8 @@
     "id": "A1-36eeba10c947eb2a",
     "proof": {
       "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
-      "name": "scopeSettingsFile"
+      "name": "scopeSettingsFile",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
     },
     "reason": "This is the shared read/write selector; its two scope branches decide absence rather than merely projecting an absent path."
   },
