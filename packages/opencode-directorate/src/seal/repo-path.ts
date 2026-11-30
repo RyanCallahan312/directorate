@@ -2,11 +2,7 @@ import { Effect, Option, Schema, SchemaTransformation } from "effect";
 
 import { invalid } from "../platform/stored.ts";
 
-/**
- * The repository-relative form of `input`, or none if it is absolute or climbs out; the root itself is "". POSIX only:
- * "/" is the one separator, so a backslash is part of a name.
- */
-const inRepo = (input: string) => {
+const normalizeRelativePosixPath = (input: string) => {
   const trimmed = input.trim();
   const parts: string[] = [];
 
@@ -29,13 +25,12 @@ const inRepo = (input: string) => {
   return Option.some(parts.join("/"));
 };
 
-/** A directory scope in the repository, in git's form; "." (the whole repository) decodes to "". */
 export const RepoScope = Schema.String.pipe(
   Schema.decodeTo(
     Schema.String,
     SchemaTransformation.transformEffect({
       decode: (input, options) =>
-        Option.match(inRepo(input), {
+        Option.match(normalizeRelativePosixPath(input), {
           onNone: () =>
             invalid(
               input,
@@ -49,22 +44,20 @@ export const RepoScope = Schema.String.pipe(
   )
 );
 
-/** A file in the repository, in git's form. */
 export const RepoPath = RepoScope.check(
   Schema.makeFilter(
     (p: string) => p !== "" || "Expected a file path, not the repository root."
   )
 );
 
-const LINE_REF = /^(?<path>.+?):(?<start>\d+)(?:-(?<end>\d+))?$/u;
+const BARE_LINE_REFERENCE = /^(?<path>.+?):(?<start>\d+)(?:-(?<end>\d+))?$/u;
 
-/** An evidence reference other than a URL: path:line or path:start-end, decoded to its parts and encoded back. */
 export const LineRef = Schema.String.pipe(
   Schema.decodeTo(
     Schema.Struct({ end: Schema.Int, path: Schema.String, start: Schema.Int }),
     SchemaTransformation.transformEffect({
       decode: (input, options) => {
-        const m = LINE_REF.exec(input.trim());
+        const m = BARE_LINE_REFERENCE.exec(input.trim());
 
         const path = m?.[1];
 
@@ -83,7 +76,7 @@ export const LineRef = Schema.String.pipe(
           return invalid(input, options, "invalid line range");
         }
 
-        return Option.match(inRepo(path), {
+        return Option.match(normalizeRelativePosixPath(path), {
           onNone: () =>
             invalid(
               input,

@@ -63,6 +63,16 @@ test("a session's instruction entry names its seal; text without a whole id name
   assert.equal(sealIdIn("seal directorate-20260101000000-ABCDEF"), undefined);
 });
 
+test("seal marker extraction chooses the first word-bounded ID without relaxing whole-value validation", () => {
+  const other = "directorate-20261231235959-012345";
+  const marker = `_escaped ${VALID}_; [${other}]; ${VALID}`;
+
+  assert.equal(sealIdIn(marker), other);
+  assert.equal(sealIdIn(`[${VALID}] then ${other}`), VALID);
+  assert.equal(sealIdIn(`x${VALID} ${VALID}_`), undefined);
+  assert.equal(isSealId(`[${VALID}]`), false);
+});
+
 /** What a tool that hands `directorate-bogus` to `use` answers. */
 const unknownSeal = (use: Parameters<typeof sealIdOf>[1]) =>
   runPromise(

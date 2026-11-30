@@ -5,6 +5,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Option, Path, Schema } from "effect";
 
+import {
+  DEPENDENCY_DIRS,
+  exclusionReason,
+  inScope,
+  isSecret,
+  scopeOf,
+} from "../src/exclusions.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
@@ -27,8 +34,9 @@ import {
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
-import { Changes, readerOf, Region } from "../src/seal/region.ts";
+import { Anchor, Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
+import { Target } from "../src/seal/target.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
@@ -637,4 +645,76 @@ test("content: binary bytes, and paths inside the repository root", () => {
     Option.some("..x"),
     "a name starting with two dots stays inside"
   );
+});
+
+test("stored target and anchor paths retain legacy spellings; scope projection only drops roots and trailing slashes", () => {
+  const paths = [
+    ".",
+    "",
+    "./",
+    "./src//",
+    "sub/../keep",
+    " src/ ",
+    "src\\",
+    "./src//",
+  ];
+
+  const target = { kind: "local", paths };
+
+  const anchor = {
+    endLine: 2,
+    line: 1,
+    path: "./src//name\\raw.ts",
+    side: "new",
+  };
+
+  assert.deepEqual(
+    Schema.encodeSync(Target)(Schema.decodeUnknownSync(Target)(target)),
+    target
+  );
+  assert.deepEqual(
+    Schema.encodeSync(Anchor)(Schema.decodeUnknownSync(Anchor)(anchor)),
+    anchor
+  );
+  assert.equal(scopeOf(), undefined);
+  assert.equal(scopeOf([".", "", "./", "///"]), undefined);
+  assert.deepEqual(scopeOf(paths), [
+    "./src",
+    "sub/../keep",
+    " src/ ",
+    "src\\",
+    "./src",
+  ]);
+  assert.ok(inScope("src", ["src"]));
+  assert.ok(inScope("src/deep/a.ts", ["src"]));
+  assert.ok(!inScope("src-old/a.ts", ["src"]));
+  assert.ok(!inScope("src\\a.ts", ["src"]));
+  assert.ok(inScope("src\\a.ts", []));
+});
+
+test("universal secrecy is separate from diff-only exclusions and dependency directory eligibility", () => {
+  const redacted = "[REDACTED] secret-like path: content withheld";
+  const lock = "lockfile: review the manifest change instead";
+  const generated = "generated or minified artifact";
+
+  for (const [path, secret, reason, dependency] of [
+    ["config/secrets.yaml", true, redacted, false],
+    ["src/secrets.ts", false, undefined, false],
+    ["fixtures/.ENV.Example", false, undefined, false],
+    ["fixtures/.env.template.local", true, redacted, false],
+    ["node_modules/pkg/.GiT/config", true, redacted, true],
+    ["node_modules/pkg/.git/yarn.lock", true, redacted, true],
+    ["node_modules/pkg/index.js", false, undefined, true],
+    ["node_modulesish/pkg/index.js", false, undefined, false],
+    ["vendor/pkg/yarn.lock", false, lock, true],
+    ["pkg/bun.lockb", false, lock, false],
+    ["pkg/CARGO.LOCK", false, undefined, false],
+    ["pkg/client.min.css", false, generated, false],
+    ["pkg/client.min.CSS", false, undefined, false],
+    ["pkg/client.js.map.backup", false, undefined, false],
+  ] as const) {
+    assert.equal(isSecret(path), secret, path);
+    assert.equal(exclusionReason(path), reason, path);
+    assert.equal(DEPENDENCY_DIRS.test(path), dependency, path);
+  }
 });
