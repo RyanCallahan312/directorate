@@ -1434,7 +1434,7 @@
     "destination": "mode",
     "reason": "Each Station is constructed for an explicit Location and starts with the Mailroom captured from its activation.",
     "proof": {
-      "digest": "d64d5179276825b87cf74ebc0ad1abd7eb2d6571227dfa30189e21fbbc7381c1",
+      "digest": "4b0889635a020f8188880e795ab7ab78baf7e3c7fd9849f5ad49a5437588dd48",
       "name": "makeAt",
       "path": "packages/opencode-directorate/src/platform/station.ts"
     }

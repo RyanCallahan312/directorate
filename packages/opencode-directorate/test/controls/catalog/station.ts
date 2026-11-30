@@ -27,7 +27,7 @@ export const station = [
       {
         file: "src/platform/station.ts",
         find: "    const holding = leaseScopeUnder(mailroom.afterDrain);",
-        replace: "    const holding = leaseScopeUnder(scope);",
+        replace: "    const holding = leaseScopeUnder(stationScope);",
       },
     ],
     guards: [

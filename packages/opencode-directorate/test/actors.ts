@@ -11,7 +11,7 @@ import type {
   SnapshotFrom,
 } from "xstate";
 
-import { Mailroom } from "../src/platform/mailroom.ts";
+import { MailroomTelemetry } from "../src/platform/mailroom.ts";
 
 /** One transition an actor took: whether it was the traced actor (else a child), the event's type, and where it ended. */
 export interface Step {
@@ -112,8 +112,8 @@ export const watchDeadLetters = (actor: AnyActorRef) =>
   });
 
 /** Fails the test unless the Mailroom's actors delivered every event they were sent. */
-export const assertNoDeadLetters = Mailroom.use((mailroom) =>
-  mailroom.deadLetters.pipe(
+export const assertNoDeadLetters = MailroomTelemetry.use((telemetry) =>
+  telemetry.deadLetters.pipe(
     Effect.map((count) =>
       assert.equal(count, 0, "the Mailroom's actors reported dead letters")
     )

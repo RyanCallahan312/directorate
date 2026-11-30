@@ -4,15 +4,15 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "          if (!handle || handle.holder !== holder) {",
+        file: "src/platform/mailroom/keyed-actor-family.ts",
+        find: "if (!handle || handle.holder !== holder) {",
         replace:
-          "          if (!handle || handle.holder !== holder || !isLive(handle)) {",
+          'if (!handle || handle.holder !== holder || !Option.exists(handle.pump, (pump) => pump.getSnapshot().matches("live"))) {',
       },
       {
-        file: "src/platform/mailroom.ts",
-        find: "              if (kept?.holder !== token) {",
-        replace: "              if (false) {",
+        file: "src/platform/pump/runtime.ts",
+        find: "if (kept?.holder !== token) {",
+        replace: "if (false) {",
       },
     ],
     guards: [
@@ -30,9 +30,9 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "              if (kept?.holder !== token) {",
-        replace: "              if (false) {",
+        file: "src/platform/pump/runtime.ts",
+        find: "if (kept?.holder !== token) {",
+        replace: "if (false) {",
       },
     ],
     guards: [
@@ -51,9 +51,9 @@ export const mailroom = [
     edits: [
       {
         file: "src/platform/mailroom.ts",
-        find: "      if (Option.isNone(finished)) {",
+        find: "if (Option.isNone(finished)) {",
         replace:
-          "      if (Option.isNone(finished)) {\n        yield* claims.releaseAll(epoch);",
+          "if (Option.isNone(finished)) {\n      yield* claims.releaseAll(epoch);",
       },
     ],
     guards: [
@@ -76,9 +76,9 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "                    envelope.reply.pipe(Effect.as(true)),",
-        replace: "                    Effect.succeed(true),",
+        file: "src/platform/pump/delivery.ts",
+        find: "envelope.reply.pipe(Effect.as(true)),",
+        replace: "Effect.succeed(true),",
       },
     ],
     guards: [
@@ -96,9 +96,9 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "                      Duration.toMillis(channel.deadline) - (now - started)",
-        replace: "                      Duration.toMillis(CLOSE_DEADLINE)",
+        file: "src/platform/mailroom/command-paths.ts",
+        find: "Duration.toMillis(channel.deadline) - elapsed",
+        replace: "Duration.toMillis(Duration.seconds(30))",
       },
     ],
     guards: [
@@ -116,10 +116,10 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "            Option.match(served(key), {\n              onNone: () => Effect.succeed(false),",
+        file: "src/platform/mailroom/keyed-actor-family.ts",
+        find: "...local,",
         replace:
-          "            Option.match(served(key), {\n              onNone: () => liveFor(key, nextId()).pipe(Effect.flatMap((actor) => sendAndAwait(actor, event)), Effect.as(true), Effect.orElseSucceed(() => false)),",
+          "...local,\n        direct: (key: K, event: EventFromLogic<TLogic>) => local.direct(key, event).pipe(Effect.flatMap((delivered) => delivered ? Effect.succeed(true) : paths.tell(key, event).pipe(Effect.as(true), Effect.orElseSucceed(() => false)))),",
       },
     ],
     guards: [
@@ -137,9 +137,9 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
-        find: "              Effect.andThen(bulletin.announce(claim)),\n",
-        replace: "",
+        file: "src/platform/pump/release.ts",
+        find: "Effect.andThen(announce),",
+        replace: "Effect.andThen(Effect.asVoid(Effect.succeed(announce))),",
       },
     ],
     guards: [
@@ -158,8 +158,8 @@ export const mailroom = [
     edits: [
       {
         file: "src/platform/mailroom.ts",
-        find: "          Effect.suspend(() => Fiber.awaitAll([...posting])).pipe(",
-        replace: "          Effect.void.pipe(",
+        find: "postedWork.awaitCallbacks.pipe(",
+        replace: "Effect.void.pipe(",
       },
     ],
     guards: [
@@ -177,7 +177,7 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
+        file: "src/platform/mailroom/deadlines.ts",
         find: "export const FLUSH_DEADLINE = Duration.seconds(10);",
         replace: "export const FLUSH_DEADLINE = Duration.seconds(30);",
       },
@@ -196,7 +196,7 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom.ts",
+        file: "src/platform/mailroom/deadlines.ts",
         find: "export const CLOSE_DEADLINE = Duration.seconds(30);",
         replace: "export const CLOSE_DEADLINE = Duration.seconds(60);",
       },

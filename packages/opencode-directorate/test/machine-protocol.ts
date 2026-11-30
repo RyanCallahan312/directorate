@@ -8,7 +8,7 @@ import type { AnyActorRef } from "xstate";
 
 import { platformLayer } from "../src/index.ts";
 import { Host } from "../src/platform/host.ts";
-import { Mailroom } from "../src/platform/mailroom.ts";
+import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import type { Channel, RequestId } from "../src/platform/reply-channel.ts";
 import { Records } from "../src/records/records.ts";
 import { stateConfig } from "./harness.ts";
@@ -161,8 +161,16 @@ export const recordMailroom = (
   return Mailroom.of({
     ...real,
     channel,
-    office: (spec) =>
-      real.office({
+  });
+};
+
+const recordFamilies = (
+  real: KeyedActorFamily["Service"],
+  trace: ProtocolTrace
+) =>
+  KeyedActorFamily.of({
+    register: (spec) =>
+      real.register({
         ...spec,
         hydrate: (key) =>
           Effect.gen(function* hydrate() {
@@ -174,7 +182,6 @@ export const recordMailroom = (
           }),
       }),
   });
-};
 
 export const protocolContext = Effect.fnUntraced(function* protocolContext(
   host: Host["Service"],
@@ -190,6 +197,10 @@ export const protocolContext = Effect.fnUntraced(function* protocolContext(
     Context.add(
       Mailroom,
       recordMailroom(Context.get(platform, Mailroom), trace, options)
+    ),
+    Context.add(
+      KeyedActorFamily,
+      recordFamilies(Context.get(platform, KeyedActorFamily), trace)
     )
   );
 });

@@ -25,12 +25,12 @@ const FlaggedIndexEntrySchema = Schema.Struct({
 const listingFields = (out: string) => out.split("\0").filter(Boolean);
 
 const parseListing = (out: string) => {
-  const extra: string[] = [];
+  const additionalUntracked: string[] = [];
   const flagged: (typeof FlaggedIndexEntrySchema.Type)[] = [];
 
   for (const line of listingFields(out)) {
     if (line.startsWith("? ")) {
-      extra.push(line.slice(2));
+      additionalUntracked.push(line.slice(2));
       continue;
     }
 
@@ -49,13 +49,13 @@ const parseListing = (out: string) => {
     }
   }
 
-  return { extra, flagged };
+  return { additionalUntracked, flagged };
 };
 
 const lsFilesFailed = (message: string) =>
   new GitFailed({ message: `git ls-files failed: ${message}` });
 
-const untracked = (repo: string, paths?: readonly string[]) =>
+const listUnignoredUntracked = (repo: string, paths?: readonly string[]) =>
   GitCommands.use((git) =>
     git
       .run(repo, [
@@ -73,7 +73,7 @@ const splitListing = (repo: string, paths?: readonly string[]) =>
   GitCommands.use((git) =>
     Effect.all(
       {
-        extra: untracked(repo, paths),
+        additionalUntracked: listUnignoredUntracked(repo, paths),
         flagged: git
           .run(repo, ["ls-files", "-v", "-s", "-z", "--", ...(paths ?? [])])
           .pipe(Effect.map((out) => parseListing(out).flagged)),
@@ -151,10 +151,10 @@ const listedWorktree = Effect.fnUntraced(function* listedWorktree(
   paths?: readonly string[]
 ) {
   const git = yield* GitCommands;
-  const { extra, flagged } = yield* worktreeListing(repo, paths);
+  const { additionalUntracked, flagged } = yield* worktreeListing(repo, paths);
 
   if (!flagged.length) {
-    return { extra, hidden: [] };
+    return { additionalUntracked, hidden: [] };
   }
 
   const entries = baseTreeEntries(
@@ -176,12 +176,18 @@ const listedWorktree = Effect.fnUntraced(function* listedWorktree(
     { concurrency: 8 }
   );
 
-  return { extra, hidden: [...new Set(changed.map((f) => f.path))] };
+  return {
+    additionalUntracked,
+    hidden: [...new Set(changed.map((f) => f.path))],
+  };
 });
 
 const postImageChanges = (
   tracked: string,
-  { extra, hidden }: Effect.Success<ReturnType<typeof listedWorktree>>
+  {
+    additionalUntracked,
+    hidden,
+  }: Effect.Success<ReturnType<typeof listedWorktree>>
 ) => {
   const fields = tracked.split("\0");
   const diffed: string[] = [];
@@ -195,12 +201,12 @@ const postImageChanges = (
     }
   }
 
-  const listed = new Set(extra);
+  const untrackedReplacements = new Set(additionalUntracked);
 
   return {
-    gone: new Set(deleted.filter((path) => !listed.has(path))),
+    gone: new Set(deleted.filter((path) => !untrackedReplacements.has(path))),
     hidden,
-    names: [...new Set([...diffed, ...extra, ...hidden])]
+    names: [...new Set([...diffed, ...additionalUntracked, ...hidden])]
       .filter(Boolean)
       .toSorted(),
   };
@@ -255,8 +261,8 @@ const make = Effect.gen(function* make() {
       changes(...args).pipe(provide),
     diffNames: (...args: Parameters<typeof diffNames>) =>
       diffNames(...args).pipe(provide),
-    untracked: (...args: Parameters<typeof untracked>) =>
-      untracked(...args).pipe(provide),
+    untracked: (...args: Parameters<typeof listUnignoredUntracked>) =>
+      listUnignoredUntracked(...args).pipe(provide),
   };
 });
 

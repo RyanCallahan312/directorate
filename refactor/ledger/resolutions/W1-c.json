@@ -282,8 +282,8 @@
     "destination": "branch",
     "id": "A1-88a060291aa54caa",
     "proof": {
-      "digest": "9ab64c38af3f9698f333054665a83396e75c029ae6b808799b0710178dbdccc5",
-      "name": "untracked"
+      "digest": "6c2b17dc3c0cd5df1873068f9f511a83fe9e275d112312fc1755f682da83cb1a",
+      "name": "listUnignoredUntracked"
     },
     "reason": "The named untracked listing uses Git's standard excludes and keeps the supplied scope."
   },
@@ -327,7 +327,7 @@
     "destination": "branch",
     "id": "A1-7bbc3df2484513ad",
     "proof": {
-      "digest": "76bb7558c411a9267e5e275745b37f6f8a6c6680bc80f8fba05aeb79800e99f0",
+      "digest": "0625e7e03346ad4dacc01ee14376cc2e492f670a5c0c00bec41008679a2b083b",
       "name": "listedWorktree"
     },
     "reason": "The hidden-entry procedure explicitly accepts 128 for `hash-object`; it uses Git's filtered object hash and passes the result to the sparse/missing decision."
@@ -345,7 +345,7 @@
     "destination": "branch",
     "id": "A1-9070d067b6eeac51",
     "proof": {
-      "digest": "9e220ea78d67f13e1f4ca5fc2e6e092cbe2e693d956086377770077d993aca4d",
+      "digest": "06043afb3b9622e370d9ff7821224e9b3b25c9f95ef7d961003ac1253f959e73",
       "name": "postImageChanges"
     },
     "reason": "The named post-image parser consumes exactly status/path pairs; its caller explicitly disables rename detection."

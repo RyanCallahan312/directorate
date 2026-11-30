@@ -7,7 +7,7 @@ import { closeLeaseScope, HeldLeaseScope } from "./lease-scope.ts";
 import {
   isLeased,
   LeaseTokenSchema,
-  lostLease,
+  standbyWithoutLeaseHolder,
   OutcomeSchema,
   StandingSchema,
   StationAddressSchema,
@@ -86,7 +86,7 @@ export const deposeLogic = createEffectLogic({
         Effect.orElseSucceed(() => Option.none())
       );
 
-      return Option.getOrElse(holder, () => lostLease);
+      return Option.getOrElse(holder, () => standbyWithoutLeaseHolder);
     }),
   schemas: { input: StationAddressSchema, output: StandingSchema },
 });

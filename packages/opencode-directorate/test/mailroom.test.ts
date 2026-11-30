@@ -31,9 +31,23 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
-import { claimKey, reviewClaim } from "../src/platform/claims.ts";
+import { claimKey, reviewClaim, WriterClaims } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
-import { AskTimedOut, Mailroom } from "../src/platform/mailroom.ts";
+import {
+  asHook,
+  beforeHookDeadline,
+  HOOK_DEADLINE,
+  HookDeadlinePassed,
+  pastHookDeadline,
+} from "../src/platform/hook-deadline.ts";
+import {
+  AskTimedOut,
+  ClaimContested,
+  inspection,
+  KeyedActorFamily,
+  Mailroom,
+  MailroomTelemetry,
+} from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { Channel } from "../src/platform/reply-channel.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -45,6 +59,7 @@ import {
   rootSteps,
 } from "./actors.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { readersFor } from "./machine-protocol/family-readers.ts";
 import {
   processClaims,
   useProcessClaims,
@@ -122,6 +137,7 @@ const toy = setupEffect({
         n: Schema.Finite,
         requestId: RequestIdSchema,
       }),
+      CRASH: Schema.Struct({}),
       PAUSE: Schema.Struct({}),
       STOP: Schema.Struct({}),
       YIELD: Schema.Struct({}),
@@ -153,6 +169,9 @@ const toy = setupEffect({
           },
           target: "working",
         }),
+        CRASH: () => {
+          throw new Error("writer fault");
+        },
         PAUSE: { target: "pausing" },
         STOP: { target: "stopped" },
         TICK: { target: "idle" },
@@ -230,6 +249,7 @@ const makeGate = Effect.gen(function* makeGate() {
 
       return {
         entered: Deferred.await(gate.entered),
+        isEntered: () => Deferred.isDoneUnsafe(gate.entered),
         release: Deferred.succeed(gate.release, true),
       };
     }),
@@ -256,6 +276,7 @@ const makeWorld = Effect.gen(function* makeWorld() {
   const hydrating = yield* makeGate;
   const lingering = yield* makeGate;
   const flushingGate = yield* makeGate;
+  const finalizing = yield* makeGate;
 
   return {
     actors: Array.of<EffectActor<typeof toy>>(),
@@ -264,6 +285,8 @@ const makeWorld = Effect.gen(function* makeWorld() {
     flushed: Array.of<string>(),
     /** Holds the next commit (or pause) at the gate: `entered` once it waits there, `release` lets it through. */
     hold: committing.hold,
+    holdClose: finalizing.hold,
+    holdFinalizer: finalizing.hold,
     /** Holds the next flush of a toy told it is being stopped, before it records it. */
     holdFlush: flushingGate.hold,
     /** Holds the next hydration before it creates its actor. */
@@ -271,6 +294,7 @@ const makeWorld = Effect.gen(function* makeWorld() {
     /** Holds the next command after it answered, its actor still busy. */
     holdLinger: lingering.hold,
     hydrations: new Map<string, number>(),
+    passFinalizer: finalizing.pass,
     passFlush: flushingGate.pass,
     passGate: committing.pass,
     passHydration: hydrating.pass,
@@ -285,16 +309,21 @@ type World = Effect.Success<typeof makeWorld>;
  * One activation: its Mailroom (sharing the process-wide Claims), a reply channel whose asks wait at most `deadline` (a
  * tool's by default), and an Office of toys.
  */
-const activate = (world: World, deadline?: Duration.Input) =>
+const activate = (
+  world: World,
+  deadline?: Duration.Input,
+  capabilities = writerCapabilities
+) =>
   Effect.gen(function* activation() {
     const scope = yield* Scope.make();
 
     const services = yield* Layer.buildWithScope(
-      Mailroom.layer.pipe(Layer.provide(writerCapabilities)),
+      Mailroom.layer.pipe(Layer.provide(capabilities)),
       scope
     );
 
     const mailroom = Context.get(services, Mailroom);
+    const telemetry = Context.get(services, MailroomTelemetry);
     const adds = yield* mailroom.channel<number, Refused>(deadline);
 
     const desk = Desk.of({
@@ -315,38 +344,49 @@ const activate = (world: World, deadline?: Duration.Input) =>
       reply: adds.reply,
     });
 
-    const office = yield* mailroom
-      .office({
-        accepted: (snapshot) => snapshot.context.accepted,
-        busy: (snapshot) => snapshot.hasTag("busy"),
-        cancel: (requestId) => ({ requestId, type: "cancel" as const }),
-        claim: reviewClaim,
-        hydrate: (key: SealId) =>
-          Effect.gen(function* hydrate() {
-            world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
-            yield* world.passHydration;
+    const family = Context.get(services, KeyedActorFamily);
 
-            const actor = yield* createEffectActor(toy, {
-              input: { key, total: world.disk.get(key) ?? 0 },
-            });
+    const register = (claim: (key: SealId) => ClaimKey) =>
+      family
+        .register({
+          ...readersFor<typeof toy>(
+            (snapshot) => snapshot.context.accepted,
+            (snapshot) => snapshot.hasTag("busy")
+          ),
+          cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+          claim,
+          hydrate: (key: SealId) =>
+            Effect.gen(function* hydrate() {
+              world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
+              yield* world.passHydration;
 
-            world.actors.push(actor);
-            world.writers.live += 1;
-            world.writers.peak = Math.max(
-              world.writers.peak,
-              world.writers.live
-            );
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                world.writers.live -= 1;
-              })
-            );
+              const actor = yield* createEffectActor(toy, {
+                input: { key, total: world.disk.get(key) ?? 0 },
+              });
 
-            return actor;
-          }),
-        yielding: () => ({ type: "YIELD" as const }),
-      })
-      .pipe(Effect.provideService(Desk, desk));
+              world.actors.push(actor);
+              world.writers.live += 1;
+              world.writers.peak = Math.max(
+                world.writers.peak,
+                world.writers.live
+              );
+              yield* Effect.addFinalizer(() =>
+                world.passFinalizer.pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      world.writers.live -= 1;
+                    })
+                  )
+                )
+              );
+
+              return actor;
+            }),
+          yielding: () => ({ type: "YIELD" as const }),
+        })
+        .pipe(Effect.provideService(Desk, desk));
+
+    const office = yield* register(reviewClaim);
 
     const add = (key: SealId, n: number, fail = false) =>
       office.ask(adds, key, (requestId) => ({
@@ -360,17 +400,30 @@ const activate = (world: World, deadline?: Duration.Input) =>
       add,
       adds,
       close: Scope.close(scope, Exit.void),
+      family,
       mailroom,
       office,
       /** Runs `effect` with this activation's Mailroom, as its tools would. */
-      provide: <A, E>(effect: Effect.Effect<A, E, Mailroom>) =>
-        Effect.provideContext(effect, services),
+      provide: <A, E>(
+        effect: Effect.Effect<A, E, Mailroom | MailroomTelemetry>
+      ) => Effect.provideContext(effect, services),
+      register,
+      telemetry,
     };
   });
 
 const scenario = <A, E>(
   body: (world: World) => Effect.Effect<A, E, Scope.Scope>
 ) => runPromise(makeWorld.pipe(Effect.flatMap(body), Effect.scoped));
+
+/** Who holds `key`'s review claim now, if anyone. */
+const holderOf = (key: SealId) =>
+  useProcessClaims((claims) => claims.holderOf(reviewClaim(key))).pipe(
+    Effect.provide(writerCapabilities)
+  );
+
+/** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
+const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
 test("reply channels isolate requests, preserve first exits, and forget only their own entry", () =>
   scenario((world) =>
@@ -440,10 +493,13 @@ test("ask answers with the command's typed success or failure, after the actor a
       assert.equal(world.disk.get(key), 5);
       assert.equal(world.hydrations.get(key), 1, "one actor serves the key");
 
-      const peeked = yield* a.office.peek(key);
+      const peeked = yield* a.office.peekWith(
+        key,
+        (snapshot) => snapshot.context.total
+      );
 
       assert.ok(Option.isSome(peeked));
-      assert.equal(peeked.value.context.total, 5);
+      assert.equal(peeked.value, 5);
       yield* a.provide(assertNoDeadLetters);
       yield* a.close;
     })
@@ -635,17 +691,34 @@ test("demand handover: another activation asks the holder to step down, then reh
 
       // A's command in flight finishes before it hands the key over.
       const gate = yield* world.hold;
+      const closing = yield* world.holdFinalizer;
       const inFlight = yield* Effect.forkChild(a.add(key, 3));
       yield* gate.entered;
       const demanded = yield* Effect.forkChild(b.add(key, 10));
       yield* Effect.yieldNow;
       yield* gate.release;
+      yield* closing.entered;
+
+      const incumbent = yield* useProcessClaims((claims) =>
+        claims.holderOf(reviewClaim(key))
+      ).pipe(Effect.provide(writerCapabilities));
+
+      assert.equal(
+        incumbent?.epoch,
+        a.mailroom.epoch,
+        "foreign successor cannot cross scope close"
+      );
+      assert.equal(world.hydrations.get(key), 1);
+      yield* closing.release;
 
       assert.equal(yield* Fiber.join(inFlight), 5);
       assert.equal(yield* Fiber.join(demanded), 15);
       assert.equal(world.hydrations.get(key), 2);
-      assert.ok(Option.isNone(yield* a.office.peek(key)), "A let it go");
-      assert.ok(Option.isSome(yield* b.office.peek(key)));
+      assert.ok(
+        Option.isNone(yield* a.office.peekWith(key, () => true)),
+        "A let it go"
+      );
+      assert.ok(Option.isSome(yield* b.office.peekWith(key, () => true)));
 
       const holder = yield* useProcessClaims((claims) =>
         claims.holderOf(reviewClaim(key))
@@ -661,54 +734,229 @@ test("demand handover: another activation asks the holder to step down, then reh
     })
   ));
 
-test("closing an activation fences new commands, drains the one in flight, and releases its claims", () =>
+test("the handover marker preserves preceding FIFO work and moves only the surviving tail to a fresh writer", () =>
+  scenario((world) =>
+    Effect.gen(function* queuedHandover() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      const claim = reviewClaim(key);
+
+      const claims = yield* processClaims.pipe(
+        Effect.provide(writerCapabilities)
+      );
+
+      const incumbent = yield* world.hold;
+      const flushGate = yield* world.holdFlush;
+      const closing = yield* world.holdFinalizer;
+      const first = yield* Effect.forkChild(a.add(key, 1));
+      yield* incumbent.entered;
+
+      const holder = yield* claims.holderOf(claim);
+      assert.equal(holder?.epoch, a.mailroom.epoch);
+
+      const before = yield* Effect.forkChild(a.add(key, 2));
+      const cancelled = yield* Effect.forkChild(a.add(key, 100));
+      yield* flush;
+      const handover = yield* Effect.forkChild(claims.yield(claim));
+      yield* flush;
+      const after = yield* Effect.forkChild(a.add(key, 4));
+      yield* flush;
+
+      const evict = yield* Effect.forkChild(a.office.evict(key), {
+        startImmediately: true,
+      });
+
+      yield* Fiber.interrupt(cancelled);
+
+      const heard: { free: boolean; live: number }[] = [];
+      const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+
+      const unsubscribe = yield* claims.subscribe(claim, () => {
+        heard.push({
+          free: runSync(claims.holderOf(claim)) === undefined,
+          live: world.writers.live,
+        });
+      });
+
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+
+      yield* incumbent.release;
+      yield* flush;
+      assert.equal(
+        flushGate.isEntered(),
+        true,
+        "handover at the head starts the flush"
+      );
+      assert.equal(yield* Fiber.join(first), 1);
+      assert.notEqual(
+        before.pollUnsafe(),
+        undefined,
+        "the earlier ask precedes both lifecycle markers"
+      );
+      assert.equal(yield* Fiber.join(before), 3);
+      assert.equal(world.disk.get(key), 3, "tail has not run during flush");
+      assert.equal(world.hydrations.get(key), 1);
+      assert.deepEqual(yield* claims.holderOf(claim), holder);
+      assert.deepEqual(heard, []);
+
+      yield* flushGate.release;
+      yield* flush;
+      assert.equal(
+        closing.isEntered(),
+        true,
+        "flushed writer entered its resource finalizer"
+      );
+      assert.deepEqual(world.flushed, [key]);
+      assert.deepEqual(
+        yield* claims.holderOf(claim),
+        holder,
+        "scope still owns claim"
+      );
+      assert.equal(world.hydrations.get(key), 1);
+      assert.deepEqual(heard, []);
+
+      yield* closing.release;
+      yield* Fiber.join(handover);
+      yield* Fiber.join(evict);
+      assert.deepEqual(
+        yield* Effect.result(Fiber.join(after)),
+        Result.succeed(7),
+        "tail resumed from the incumbent's committed total"
+      );
+      assert.equal(world.disk.get(key), 7, "cancelled command never committed");
+      assert.equal(world.hydrations.get(key), 2);
+      const successor = yield* claims.holderOf(claim);
+      assert.equal(successor?.epoch, a.mailroom.epoch);
+      assert.notEqual(successor?.holder, holder?.holder);
+      assert.deepEqual(heard, [{ free: true, live: 0 }]);
+      yield* a.close;
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("an idle writer END releases custody without a subsequent command or close", () =>
+  scenario((world) =>
+    Effect.gen(function* end() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      assert.equal(yield* a.add(key, 2), 2);
+      yield* flush;
+      const writer = world.actors.at(-1);
+      assert.ok(writer);
+      assert.equal((yield* holderOf(key))?.epoch, a.mailroom.epoch);
+
+      writer.send({ type: "STOP" });
+      yield* flush;
+      assert.equal(
+        yield* holderOf(key),
+        undefined,
+        "END alone released the claim"
+      );
+      assert.equal(world.writers.live, 0);
+      assert.equal(yield* a.add(key, 4), 6);
+      assert.equal(world.hydrations.get(key), 2);
+      yield* a.close;
+    })
+  ));
+
+const bindingKey = (seal: SealId) => claimKey("binding", seal);
+
+test("closing an activation fences new commands and drains both families before releasing their claims", () =>
   scenario((world) =>
     Effect.gen(function* closing() {
       const a = yield* activate(world);
       const key = freshSeal();
       const other = freshSeal();
-      yield* a.add(other, 1);
+      const binding = yield* a.register(bindingKey);
 
-      const gate = yield* world.hold;
-      const inFlight = yield* Effect.forkChild(a.add(key, 7));
-      yield* gate.entered;
-      const closed = yield* Effect.forkChild(a.close);
-      yield* Effect.yieldNow;
-
-      const refused = yield* a.add(other, 1).pipe(Effect.flip);
-
-      assert.equal(refused._tag, "MailroomClosed");
-      yield* gate.release;
-      assert.equal(
-        yield* Fiber.join(inFlight),
-        7,
-        "the command in flight finished"
-      );
-      yield* Fiber.join(closed);
-
-      const heard = yield* Deferred.make<Exit.Exit<number, unknown>>();
-
-      const { afterHandled, settled: legacyCompletion } = yield* a.office.post(
-        a.adds,
-        other,
-        (requestId) => ({ fail: false, n: 1, requestId, type: "ADD" }),
-        (exit) => Deferred.succeed(heard, exit).pipe(Effect.asVoid)
+      const claims = yield* processClaims.pipe(
+        Effect.provide(writerCapabilities)
       );
 
-      assert.ok(yield* Deferred.isDone(heard), "refusal was heard inline");
-      assert.equal(legacyCompletion, afterHandled);
-      const refusedPost = yield* afterHandled.pipe(Effect.flip);
+      const reviewGate = yield* world.hold;
+      const review = yield* Effect.forkChild(a.add(key, 7));
+      yield* reviewGate.entered;
 
-      assert.equal(refusedPost._tag, "MailroomClosed");
-      assert.deepEqual(yield* Deferred.await(heard), Exit.fail(refusedPost));
+      const bindingGate = yield* world.hold;
 
-      const claimed = yield* useProcessClaims(
-        (claims) => claims.claimedSeals
-      ).pipe(Effect.provide(writerCapabilities));
+      const bound = yield* Effect.forkChild(
+        binding.ask(a.adds, other, (requestId) => ({
+          fail: false,
+          n: 11,
+          requestId,
+          type: "ADD",
+        }))
+      );
 
-      assert.ok(!claimed.has(key) && !claimed.has(other));
-      assert.ok(
-        world.actors.every((actor) => actor.getSnapshot().status !== "active")
+      yield* bindingGate.entered;
+
+      yield* Effect.gen(function* checkDrain() {
+        const reviewClaimBefore = yield* claims.holderOf(reviewClaim(key));
+        const bindingClaimBefore = yield* claims.holderOf(bindingKey(other));
+        assert.equal(reviewClaimBefore?.epoch, a.mailroom.epoch);
+        assert.equal(bindingClaimBefore?.epoch, a.mailroom.epoch);
+
+        const closed = yield* Effect.forkChild(a.close, {
+          startImmediately: true,
+        });
+
+        yield* flush;
+        const refused = yield* a.add(freshSeal(), 1).pipe(Effect.flip);
+        assert.ok(Predicate.isTagged(refused, "MailroomClosed"));
+        assert.equal(
+          (yield* claims.holderOf(reviewClaim(key)))?.holder,
+          reviewClaimBefore?.holder,
+          "held review keeps its claim after fence"
+        );
+        assert.equal(
+          (yield* claims.holderOf(bindingKey(other)))?.holder,
+          bindingClaimBefore?.holder,
+          "held binding keeps its claim after fence"
+        );
+        assert.equal(
+          closed.pollUnsafe(),
+          undefined,
+          "close waits for the held writers"
+        );
+
+        yield* reviewGate.release;
+        assert.equal(yield* Fiber.join(review), 7);
+        yield* flush;
+        assert.equal(world.disk.get(key), 7);
+        assert.equal(
+          yield* claims.holderOf(reviewClaim(key)),
+          undefined,
+          "review releases after its commit"
+        );
+        assert.equal(world.disk.has(other), false, "binding commit still held");
+        assert.equal(
+          (yield* claims.holderOf(bindingKey(other)))?.holder,
+          bindingClaimBefore?.holder,
+          "binding still holds the same claim"
+        );
+        assert.equal(
+          closed.pollUnsafe(),
+          undefined,
+          "close waits for binding too"
+        );
+
+        yield* bindingGate.release;
+        yield* flush;
+        assert.deepEqual(
+          world.flushed,
+          [key, other],
+          "both families drained their writers"
+        );
+        assert.equal(yield* Fiber.join(bound), 11);
+        yield* Fiber.join(closed);
+        assert.equal(world.disk.get(other), 11);
+        assert.equal(yield* claims.holderOf(bindingKey(other)), undefined);
+        assert.ok(
+          world.actors.every((actor) => actor.getSnapshot().status !== "active")
+        );
+      }).pipe(
+        Effect.ensuring(
+          reviewGate.release.pipe(Effect.andThen(bindingGate.release))
+        )
       );
     })
   ));
@@ -725,20 +973,342 @@ test("an event no actor could take is counted and logged as a dead letter", () =
       yield* a.office.tell(key, { type: "TICK" });
       yield* drained;
 
-      assert.equal(yield* a.mailroom.deadLetters, 1);
+      assert.equal(yield* a.telemetry.deadLetters, 1);
       yield* a.close;
     })
   );
 });
 
-/** Who holds `key`'s review claim now, if anyone. */
-const holderOf = (key: SealId) =>
-  useProcessClaims((claims) => claims.holderOf(reviewClaim(key))).pipe(
-    Effect.provide(writerCapabilities)
+test("the nested hook wait shares the outer cutoff and only a typed cut warns and falls back", () => {
+  expectWarnings(
+    /the second wait did not answer within the hook's 10s: proceed without it/u
   );
 
-/** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
-const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+  return runPromise(
+    Effect.gen(function* sharedHook() {
+      const fallback = pastHookDeadline("safe", "proceed without it");
+      const nested = yield* Deferred.make<true>();
+
+      const observed = yield* Ref.make<Option.Option<HookDeadlinePassed>>(
+        Option.none()
+      );
+
+      const hook = yield* asHook(
+        Effect.gen(function* outer() {
+          yield* Effect.sleep("6 seconds").pipe(
+            beforeHookDeadline("the first wait")
+          );
+
+          return yield* asHook(
+            Deferred.succeed(nested, true).pipe(
+              Effect.andThen(Effect.never),
+              beforeHookDeadline("the second wait"),
+              Effect.tapError((error) => Ref.set(observed, Option.some(error))),
+              fallback
+            )
+          );
+        })
+      ).pipe(Effect.forkChild);
+
+      yield* TestClock.adjust("6 seconds");
+      assert.ok(yield* Deferred.isDone(nested), "the first wait has finished");
+      yield* TestClock.adjust(3999);
+      assert.equal(
+        hook.pollUnsafe(),
+        undefined,
+        "the nested wait is still pending"
+      );
+      yield* TestClock.adjust(1);
+      assert.deepEqual(
+        hook.pollUnsafe(),
+        Exit.succeed("safe"),
+        "the outer cutoff has not moved"
+      );
+      assert.deepEqual(
+        yield* Ref.get(observed),
+        Option.some(new HookDeadlinePassed({ waited: "the second wait" }))
+      );
+
+      const refused = new Refused({ n: 4 });
+
+      const failure = yield* asHook(
+        Effect.fail(refused).pipe(
+          beforeHookDeadline("the refused wait"),
+          fallback,
+          Effect.result
+        )
+      );
+
+      assert.ok(
+        Result.isFailure(failure),
+        "a normal failure is not a safe fallback"
+      );
+      assert.equal(failure.failure, refused);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("a configured hook command and a default command spend different budgets in the same FIFO", () =>
+  scenario((world) =>
+    asHook(
+      Effect.gen(function* channelBudgets() {
+        const a = yield* activate(world);
+        const key = freshSeal();
+        const hooks = yield* a.mailroom.channel<number, Refused>(HOOK_DEADLINE);
+        assert.equal(yield* a.add(key, 1), 1);
+        const held = yield* world.hold;
+        assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
+        yield* held.entered;
+        yield* TestClock.adjust("6 seconds");
+
+        const ordinary = yield* a
+          .add(key, 10)
+          .pipe(Effect.result, Effect.forkChild);
+
+        const hook = yield* a.office
+          .ask(hooks, key, (requestId) => ({
+            fail: false,
+            n: 100,
+            requestId,
+            type: "ADD",
+          }))
+          .pipe(Effect.result, Effect.forkChild);
+
+        yield* TestClock.adjust("4 seconds");
+        const atOuterCap = [hook.pollUnsafe(), ordinary.pollUnsafe()];
+        yield* TestClock.adjust(5999);
+        const beforeHookCap = hook.pollUnsafe();
+        yield* TestClock.adjust(1);
+        const atHookCap = hook.pollUnsafe();
+        yield* TestClock.adjust(109_999);
+        const beforeToolCap = ordinary.pollUnsafe();
+        yield* TestClock.adjust(1);
+        const atToolCap = ordinary.pollUnsafe();
+
+        yield* held.release;
+        yield* a.close;
+
+        assert.deepEqual(
+          atOuterCap,
+          [undefined, undefined],
+          "neither channel borrowed the outer hook's cutoff"
+        );
+        assert.equal(
+          beforeHookCap,
+          undefined,
+          "the hook command did not cut early"
+        );
+        assert.ok(
+          atHookCap && Exit.isSuccess(atHookCap),
+          "the hook command answered at 10 seconds"
+        );
+        assert.ok(
+          Result.isFailure(atHookCap.value) &&
+            Schema.is(AskTimedOut)(atHookCap.value.failure),
+          "the hook command timed out at 10 seconds"
+        );
+        assert.equal(
+          beforeToolCap,
+          undefined,
+          "the default command did not use the hook cap"
+        );
+        assert.ok(
+          atToolCap && Exit.isSuccess(atToolCap),
+          "the default command answered at 120 seconds"
+        );
+        assert.ok(
+          Result.isFailure(atToolCap.value) &&
+            Schema.is(AskTimedOut)(atToolCap.value.failure)
+        );
+        assert.equal(
+          world.disk.get(key),
+          1,
+          "neither expired command wrote later"
+        );
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("an idle empty Pump is quiescent when the aggregate errors before claim release", () =>
+  scenario((world) =>
+    Effect.gen(function* quietWithoutWriter() {
+      const a = yield* activate(world);
+      const key = freshSeal();
+      assert.equal(yield* a.add(key, 1), 1);
+      yield* flush;
+      const [writer] = world.actors;
+      assert.ok(writer);
+      const holder = yield* holderOf(key);
+      assert.equal(holder?.epoch, a.mailroom.epoch);
+      const probe = inspection().settled.get(a.mailroom.epoch);
+      assert.ok(probe);
+      const run = Effect.runSyncWith(yield* Effect.context<never>());
+
+      const atError =
+        yield* Deferred.make<
+          readonly [boolean, Effect.Success<ReturnType<typeof holderOf>>]
+        >();
+
+      const subscription = writer.subscribe({
+        error: () =>
+          Deferred.doneUnsafe(
+            atError,
+            Exit.succeed([probe(), run(holderOf(key))])
+          ),
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => subscription.unsubscribe())
+      );
+      writer.send({ type: "CRASH" });
+      const [quiet, stillHeld] = yield* Deferred.await(atError);
+      assert.equal(quiet, true, "no live writer is quiet");
+      assert.deepEqual(stillHeld, holder, "quiet is not claim release");
+      yield* a.close;
+    })
+  ));
+
+test("ordinary asks on two keys spend their 120-second deadline in the queue", () =>
+  scenario((world) =>
+    Effect.gen(function* queueDeadline() {
+      const a = yield* activate(world);
+
+      const occupy = (key: SealId) =>
+        Effect.gen(function* occupyWriter() {
+          assert.equal(yield* a.add(key, 1), 1);
+          const gate = yield* world.hold;
+          yield* Effect.addFinalizer(() => gate.release);
+          assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
+          yield* gate.entered;
+
+          return gate;
+        });
+
+      const first = freshSeal();
+      const second = freshSeal();
+      const left = yield* occupy(first);
+      const right = yield* occupy(second);
+      const claims = [yield* holderOf(first), yield* holderOf(second)];
+      assert.ok(claims.every((claim) => claim?.epoch === a.mailroom.epoch));
+
+      const asks = [a.add(first, 100), a.add(second, 100)] as const;
+      yield* TestClock.adjust("1 second");
+      const one = yield* Effect.forkChild(Effect.flip(asks[0]));
+      const two = yield* Effect.forkChild(Effect.flip(asks[1]));
+      yield* flush;
+      yield* TestClock.adjust(119_999);
+      assert.equal(one.pollUnsafe(), undefined, "first still queued");
+      assert.equal(two.pollUnsafe(), undefined, "second still queued");
+
+      yield* TestClock.adjust(1);
+      yield* flush;
+
+      for (const [fiber, key] of [
+        [one, first],
+        [two, second],
+      ] as const) {
+        assert.ok(fiber.pollUnsafe(), "deadline checks the queued ask");
+        const error = yield* Fiber.join(fiber);
+        assert.ok(Predicate.isTagged(error, "AskTimedOut"));
+        assert.equal(error.key, reviewClaim(key));
+      }
+
+      assert.deepEqual(
+        [...world.disk],
+        [
+          [first, 1],
+          [second, 1],
+        ]
+      );
+      assert.deepEqual(
+        [yield* holderOf(first), yield* holderOf(second)],
+        claims
+      );
+      yield* left.release;
+      yield* right.release;
+      yield* flush;
+      yield* a.close;
+      assert.deepEqual(
+        [...world.disk],
+        [
+          [first, 1],
+          [second, 1],
+        ]
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("activation quiescence does not join an entered post callback", () =>
+  scenario((world) =>
+    Effect.gen(function* quietWhileCallbackRuns() {
+      const a = yield* Effect.acquireRelease(
+        activate(world),
+        (activation) => activation.close
+      );
+
+      const key = freshSeal();
+      const entered = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      const posted = yield* a.office.post(
+        a.adds,
+        key,
+        (requestId) => ({ fail: false, n: 1, requestId, type: "ADD" }),
+        () =>
+          Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.asVoid
+          )
+      );
+
+      yield* Effect.gen(function* whileCallbackRuns() {
+        yield* Deferred.await(entered);
+        yield* flush;
+        const quiet = yield* a.mailroom.isQuiescent;
+
+        const waiter = yield* Effect.forkChild(posted.afterHandled);
+        yield* flush;
+        assert.equal(quiet, true, "callback is not quiescence");
+        assert.equal(
+          waiter.pollUnsafe(),
+          undefined,
+          "callback still owns join"
+        );
+      }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+
+      assert.equal(posted.settled, posted.afterHandled);
+      assert.equal(yield* posted.afterHandled, 1);
+    })
+  ));
+
+test("the latest stand-down intent wins without restarting the writer's drain", () =>
+  scenario((world) =>
+    Effect.gen(function* latestIntent() {
+      const a = yield* Effect.acquireRelease(
+        activate(world),
+        (activation) => activation.close
+      );
+
+      const key = freshSeal();
+      yield* a.add(key, 1);
+
+      const gate = yield* world.holdFlush;
+      const first = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* gate.entered;
+      yield* a.mailroom.resume;
+      const latest = yield* Effect.forkChild(a.mailroom.suspend);
+      yield* flush;
+      yield* gate.release;
+      yield* Fiber.join(first);
+      yield* Fiber.join(latest);
+
+      assert.equal(yield* a.mailroom.taking, false, "latest intent suspends");
+      assert.deepEqual(world.flushed, [key], "one writer drain");
+      assert.equal(yield* holderOf(key), undefined, "the drained claim went");
+      yield* a.mailroom.resume;
+      assert.equal(yield* a.add(key, 2), 3);
+    })
+  ));
 
 test("an asker interrupted while the holder commits leaves the key with the holder until its actor has stopped; the next asker then hydrates the only successor", () =>
   scenario((world) =>
@@ -749,6 +1319,7 @@ test("an asker interrupted while the holder commits leaves the key with the hold
       const key = freshSeal();
       yield* a.add(key, 2);
 
+      const closing = yield* world.holdClose;
       const gate = yield* world.hold;
       const inFlight = yield* Effect.forkChild(a.add(key, 3));
       yield* gate.entered;
@@ -771,6 +1342,22 @@ test("an asker interrupted while the holder commits leaves the key with the hold
       assert.equal(world.hydrations.get(key), 1, "no successor hydrated yet");
 
       yield* gate.release;
+      yield* closing.entered;
+
+      const whileClosing = yield* holderOf(key);
+      const hydrationsWhileClosing = world.hydrations.get(key);
+      yield* closing.release;
+
+      assert.equal(
+        whileClosing?.epoch,
+        a.mailroom.epoch,
+        "the claim remains with A while its resource scope finalizer is held"
+      );
+      assert.equal(
+        hydrationsWhileClosing,
+        1,
+        "scope close precedes successor hydration"
+      );
 
       assert.equal(yield* Fiber.join(inFlight), 5);
       assert.equal(yield* Fiber.join(asked), 105, "C read what A committed");
@@ -930,6 +1517,82 @@ test("past the close's 30-second cap the closer returns, but the old writer keep
   );
 });
 
+test("two capped handover waits leave custody with the writer still committing", () =>
+  scenario((world) =>
+    Effect.gen(function* handoverDeadline() {
+      const a = yield* activate(world);
+      const b = yield* activate(world);
+      const key = freshSeal();
+      const gate = yield* world.hold;
+      const committing = yield* Effect.forkChild(a.add(key, 1));
+      yield* gate.entered;
+      const incumbent = yield* holderOf(key);
+      assert.ok(incumbent);
+
+      const waiting = yield* b
+        .add(key, 100)
+        .pipe(Effect.result, Effect.forkChild);
+
+      yield* flush;
+      yield* TestClock.adjust(30_000);
+      const first = [waiting.pollUnsafe(), yield* holderOf(key)];
+      yield* TestClock.adjust(29_999);
+      const before = waiting.pollUnsafe();
+      yield* TestClock.adjust(1);
+      yield* flush;
+      const atCap = waiting.pollUnsafe();
+      const owner = yield* holderOf(key);
+      const hydrated = world.hydrations.get(key);
+      const persisted = world.disk.get(key);
+
+      yield* gate.release;
+      const saved = yield* Fiber.join(committing);
+      const next = yield* b.add(key, 10);
+      yield* a.close;
+      yield* b.close;
+
+      assert.deepEqual(
+        first,
+        [undefined, incumbent],
+        "the first wait did not release custody"
+      );
+      assert.equal(
+        before,
+        undefined,
+        "the contender is waiting just before the second cap"
+      );
+      assert.deepEqual(
+        atCap,
+        Exit.succeed(
+          Result.fail(
+            new ClaimContested({
+              holder: incumbent.holder,
+              key: reviewClaim(key),
+            })
+          )
+        ),
+        "two 30-second joins exhaust handover before the command deadline"
+      );
+      assert.deepEqual(
+        owner,
+        incumbent,
+        "the contender cannot confiscate the writer's claim"
+      );
+      assert.equal(hydrated, 1, "no successor hydrated before release");
+      assert.equal(
+        persisted,
+        undefined,
+        "the incumbent still has a held commit"
+      );
+      assert.equal(saved, 1);
+      assert.equal(
+        next,
+        11,
+        "a later command reads the incumbent's completed commit"
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
 test("closing while a key hydrates waits for the hydration, which registers no actor and gives its claim back", () =>
   scenario((world) =>
     Effect.gen(function* closeMidHydration() {
@@ -980,7 +1643,7 @@ test("standing down while a key hydrates waits for the hydration, which register
       yield* Fiber.join(standingDown);
       assert.equal(yield* holderOf(key), undefined, "the claim went back");
       assert.equal(world.writers.live, 0, "and its actor stopped");
-      assert.ok(Option.isNone(yield* a.office.peek(key)));
+      assert.ok(Option.isNone(yield* a.office.peekWith(key, () => true)));
 
       // Leased again, it serves the key.
       yield* a.mailroom.resume;
@@ -989,36 +1652,47 @@ test("standing down while a key hydrates waits for the hydration, which register
     })
   ));
 
-test("a command that times out fails at its deadline, while the commit it started still runs", () =>
+test("an ask cancels at its channel deadline without stopping the admitted commit", () =>
   scenario((world) =>
     Effect.gen(function* timedOut() {
-      const a = yield* activate(world);
+      const a = yield* activate(world, "1 second");
       const key = freshSeal();
-      const quick = yield* a.mailroom.channel<number, Refused>("1 second");
       const gate = yield* world.hold;
 
-      const asked = yield* Effect.forkChild(
-        a.office.ask(quick, key, (requestId) => ({
-          fail: false,
-          n: 1,
-          requestId,
-          type: "ADD",
-        }))
-      );
-
+      const asked = yield* a.add(key, 1).pipe(Effect.result, Effect.forkChild);
       yield* gate.entered;
-      yield* TestClock.adjust("1 second");
+      const [writer] = world.actors;
+      assert.ok(writer);
+      const { accepted } = writer.getSnapshot().context;
+      yield* TestClock.adjust(999);
+      const beforeDeadline = asked.pollUnsafe();
+      yield* TestClock.adjust(1);
       yield* flush;
-
-      const early = asked.pollUnsafe();
-
-      assert.ok(early !== undefined, "the caller has its answer already");
-      assert.ok(Exit.isFailure(early));
-      assert.match(String(early.cause), /AskTimedOut/u);
+      const atDeadline = asked.pollUnsafe();
+      const { cancelled } = writer.getSnapshot().context;
+      const persisted = world.disk.get(key);
 
       yield* gate.release;
-      assert.equal(yield* a.add(key, 0), 1, "the commit still landed");
+      const total = yield* a.add(key, 0);
       yield* a.close;
+
+      assert.equal(beforeDeadline, undefined, "the caller does not fail early");
+      assert.deepEqual(
+        atDeadline,
+        Exit.succeed(
+          Result.fail(
+            new AskTimedOut({ key: reviewClaim(key), requestId: accepted })
+          )
+        ),
+        "the caller failed for exactly the admitted request at its deadline"
+      );
+      assert.deepEqual(
+        cancelled,
+        [accepted],
+        "the writer heard cooperative cancellation"
+      );
+      assert.equal(persisted, undefined, "the timed-out write is still held");
+      assert.equal(total, 1, "the next command reads the completed commit");
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
@@ -1142,6 +1816,119 @@ test("an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to fini
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
+test("a foreign holder survives exactly three claim attempts, or an immediate close or last cancellation", () =>
+  scenario((world) =>
+    Effect.gen(function* foreignClaim() {
+      const claims = yield* WriterClaims;
+
+      for (const ending of ["exhausted", "close", "cancel"]) {
+        const key = freshSeal();
+        const claim = reviewClaim(key);
+        const epoch = ActivationIdSchema.make("epoch-foreign");
+        const token = "foreign#1";
+        const native = yield* processClaims;
+        yield* Effect.acquireRelease(
+          native.claim(
+            claim,
+            token,
+            epoch,
+            () => Promise.withResolvers<undefined>().promise
+          ),
+          () => native.release(claim, token)
+        );
+
+        const holder = yield* claims.holderOf(claim);
+        assert.equal(holder?.epoch, epoch);
+        assert.equal(holder?.holder, token);
+
+        let attempts = 0;
+        let waits = 0;
+
+        const observed = Layer.succeed(WriterClaims, {
+          ...claims,
+          claim: (...input) =>
+            Effect.sync(() => {
+              attempts += 1;
+            }).pipe(Effect.andThen(claims.claim(...input))),
+          requestHandover: (target) =>
+            Effect.sync(() => {
+              waits += 1;
+            }).pipe(Effect.andThen(claims.requestHandover(target))),
+        });
+
+        const a = yield* activate(
+          world,
+          undefined,
+          Layer.merge(writerCapabilities, observed)
+        );
+
+        const ask = yield* Effect.forkChild(a.add(key, 1));
+        yield* flush;
+        assert.deepEqual([attempts, waits], [1, 1]);
+
+        if (ending === "exhausted") {
+          for (const expected of [1, 2]) {
+            yield* TestClock.adjust(29_999);
+            yield* flush;
+            assert.deepEqual(
+              [attempts, waits],
+              [expected, expected],
+              "handover still waiting before its cap"
+            );
+            assert.equal(ask.pollUnsafe(), undefined);
+            yield* TestClock.adjust(1);
+            yield* flush;
+          }
+
+          assert.deepEqual(
+            [attempts, waits],
+            [3, 2],
+            "third held claim exhausts retries"
+          );
+          const failure = yield* Effect.flip(Fiber.join(ask));
+          assert.ok(failure instanceof ClaimContested);
+          assert.equal(failure.holder, token);
+          assert.equal(failure.key, claim);
+        } else if (ending === "close") {
+          const close = yield* Effect.forkChild(a.close);
+          yield* flush;
+          assert.notEqual(
+            close.pollUnsafe(),
+            undefined,
+            "close does not wait for the foreign handover"
+          );
+          yield* Fiber.join(close);
+          assert.deepEqual([attempts, waits], [1, 1]);
+        } else {
+          const another = yield* Effect.forkChild(a.add(key, 2));
+          yield* flush;
+          const probe = inspection().settled.get(a.mailroom.epoch);
+          assert.ok(probe);
+          yield* Fiber.interrupt(ask);
+          yield* flush;
+          assert.equal(probe(), false, "one caller is still waiting");
+          assert.equal(another.pollUnsafe(), undefined);
+          yield* Fiber.interrupt(another);
+          yield* flush;
+          assert.equal(
+            probe(),
+            true,
+            "last cancellation stops the claiming Pump"
+          );
+          assert.deepEqual([attempts, waits], [1, 1]);
+        }
+
+        assert.deepEqual(yield* claims.holderOf(claim), holder);
+        assert.equal(
+          world.hydrations.get(key),
+          undefined,
+          "no writer hydrated under a foreign claim"
+        );
+        yield* a.close;
+      }
+    }).pipe(Effect.provide([TestClock.layer(), writerCapabilities]))
+  ));
+
 test("a tell or an observe for a key a holder never hands over gives up within a tool's deadline", () =>
   scenario((world) =>
     Effect.gen(function* foreign() {
@@ -1257,10 +2044,12 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
       const key = freshSeal();
       yield* a.add(key, 1);
 
-      const binding = yield* a.mailroom
-        .office({
-          accepted: (snapshot) => snapshot.context.accepted,
-          busy: (snapshot) => snapshot.hasTag("busy"),
+      const binding = yield* a.family
+        .register({
+          ...readersFor<typeof toy>(
+            (snapshot) => snapshot.context.accepted,
+            (snapshot) => snapshot.hasTag("busy")
+          ),
           cancel: (requestId) => ({ requestId, type: "cancel" as const }),
           claim: (id: string) => claimKey("binding", id),
           hydrate: (id: string) =>

@@ -13,7 +13,7 @@ import {
 import { SettingsJson } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { pumpMachine } from "../src/platform/mailroom.ts";
+import { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { stationMachine } from "../src/platform/station.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
@@ -250,12 +250,12 @@ test("each stored root generates 1,000 re-decodable canonical wire values", asyn
 
 const rootCounts = new Map(
   Object.entries({
-    activation: 4,
+    activation: 6,
     binding: 17,
     dispatch: 10,
     holding: 10,
     observer: 3,
-    pump: 18,
+    pump: 33,
     review: 28,
     ship: 59,
     station: 23,

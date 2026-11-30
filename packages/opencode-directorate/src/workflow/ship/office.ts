@@ -45,6 +45,7 @@ import {
   isShutdown,
   isUserStop,
   hostLocationKey,
+  KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   pastHookDeadline,
@@ -68,12 +69,7 @@ import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
 import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
 import { shipMachine } from "./machine/machine.ts";
-import {
-  acceptedRequest,
-  committedShip,
-  handover,
-  isBusy,
-} from "./machine/selectors.ts";
+import { committedShip, handover, writerReaders } from "./machine/selectors.ts";
 import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
@@ -121,9 +117,10 @@ export const registerShip = Effect.fn("Ship.register")(
     // A render, a host event, or the idle hook reaches the session's actor with the Office's `direct`, never behind the
     // job its FIFO serves; after a handover the Office never hands out the stopped actor, so the next send hydrates a
     // fresh one here, claiming the ship back.
-    const office = yield* mailroom.office({
-      accepted: acceptedRequest,
-      busy: isBusy,
+    const family = yield* KeyedActorFamily;
+
+    const office = yield* family.register({
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: shipClaim,
       hydrate: (sessionID: SessionId) =>
@@ -341,12 +338,12 @@ export const registerShip = Effect.fn("Ship.register")(
 
           const held = Option.isSome(stored)
             ? Option.none()
-            : yield* office.peek(sessionID);
+            : yield* office.peekWith(sessionID, committedShip);
 
           return yield* statusOf(
             Option.isSome(stored)
               ? stored.value.ship
-              : held.pipe(Option.map(committedShip), Option.getOrUndefined)
+              : Option.getOrUndefined(held)
           );
         }
 
