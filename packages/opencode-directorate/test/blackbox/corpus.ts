@@ -220,14 +220,6 @@ const faults: readonly ShipFault[] = [
   "crash",
 ];
 
-const probes = [
-  heldSubmit,
-  recheckOverdue,
-  takeover,
-  leaseLoss,
-  ...faults.map(submitFault),
-];
-
 const dispatchStart = {
   name: "tool.execute.before",
   op: "hook",
@@ -281,6 +273,96 @@ const replacementInput = {
   message: "msg_000000000002OracleInput002",
   text: "Instead, check the integer division contract.",
 } as const;
+
+const childContext = {
+  ...context,
+  payload: { ...context.payload, agent: auditor },
+  session: child,
+} as const;
+
+export const competingReloadScripts: readonly Script[] = (
+  [
+    ["sessionHistory", "permissionAssert"],
+    ["sessionHistory", "permissionAsserted"],
+    ["sessionGet", "permissionAsserted"],
+  ] as const
+).map(([read, permission]) => ({
+  steps: [
+    activate,
+    reviewer,
+    sealLocal,
+    barrier,
+    dispatchStart,
+    dispatchSession,
+    dispatchReturn,
+    barrier,
+    userInput,
+    {
+      action: "deliver",
+      message: userInput.message,
+      notification: "emit",
+      op: "inboxSettle",
+      session: child,
+    },
+    {
+      notification: "miss",
+      op: "execution",
+      outcome: "started",
+      session: child,
+    },
+    {
+      notification: "miss",
+      op: "execution",
+      outcome: "succeeded",
+      session: child,
+    },
+    barrier,
+    // Hold the in-door history or record reread after the two preliminary reads of that kind.
+    {
+      after: 2,
+      op: "hold",
+      point: { kind: read, session: child },
+      slot: "reread",
+    },
+    reload,
+    { op: "entered", slot: "reread" },
+    childContext,
+    {
+      op: "hold",
+      point: { kind: permission, session: child },
+      slot: "permission",
+    },
+    {
+      agent: auditor,
+      input: { file: "src/a.ts", seal },
+      name: "directorate_diff",
+      op: "tool",
+      session: child,
+      task: "diff",
+    },
+    { op: "entered", slot: "permission" },
+    { op: "release", slot: "reread" },
+    barrier,
+    { op: "release", slot: "permission" },
+    { op: "join", task: "diff" },
+    barrier,
+    close,
+    barrier,
+  ],
+}));
+
+const probes = [
+  heldSubmit,
+  recheckOverdue,
+  takeover,
+  leaseLoss,
+  ...faults.map(submitFault),
+  ...competingReloadScripts,
+];
+
+export const sensitivitySeed = 41_041;
+
+export const sensitivityCount = 1 + probes.length + 5;
 
 type Execution = Extract<Step, { op: "execution" }>;
 
@@ -463,12 +545,8 @@ const variant = (
         ? [{ ...ending, notification: "repeat" } as const]
         : []),
       barrier,
-      ...(pick(9) ? [reload] : []),
-      {
-        ...context,
-        payload: { ...context.payload, agent: auditor },
-        session: child,
-      },
+      ...(pick(9) ? [reload, barrier] : []),
+      childContext,
       { ...read, input: { file: path, seal }, name: "directorate_diff" },
       ...(pick(10)
         ? [

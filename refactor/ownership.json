@@ -1930,6 +1930,7 @@
           "test/blackbox/runtime.ts",
           "test/blackbox/script.ts",
           "test/blackbox/ship-turns.ts",
+          "test/blackbox/ship-witnesses.ts",
           "test/blackbox/trace.ts",
           "test/blackbox/world.ts",
           "test/wire/revision.ts"
@@ -6380,7 +6381,8 @@
         "sources": [
           "test/blackbox/callbacks.ts",
           "test/blackbox/driver.ts",
-          "test/blackbox/host.ts"
+          "test/blackbox/host.ts",
+          "test/blackbox/ship-witnesses.ts"
         ],
         "usedBy": [
           "test/blackbox/file-order.test.ts",
@@ -6398,13 +6400,18 @@
       },
       {
         "sources": ["test/blackbox/corpus.ts"],
-        "usedBy": ["test/blackbox/corpus.test.ts", "test/blackbox/host.test.ts"]
+        "usedBy": [
+          "test/blackbox/corpus.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts"
+        ]
       },
       {
         "sources": ["test/blackbox/dispatch-scenarios.ts"],
         "usedBy": [
           "test/blackbox/corpus.test.ts",
           "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/dispatch-settlement.property.test.ts"
         ]
       },
@@ -6461,6 +6468,7 @@
         "usedBy": [
           "test/blackbox/corpus.test.ts",
           "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/ship-handoff.property.test.ts"
         ]
       },
@@ -7280,7 +7288,9 @@
     "test/blackbox/runtime.test.ts": "orchestrator",
     "test/blackbox/runtime.ts": "orchestrator",
     "test/blackbox/script.ts": "orchestrator",
+    "test/blackbox/ship-issuance.fixture.ts": "orchestrator",
     "test/blackbox/ship-turns.ts": "orchestrator",
+    "test/blackbox/ship-witnesses.ts": "orchestrator",
     "test/blackbox/trace.ts": "orchestrator",
     "test/blackbox/world.test.ts": "orchestrator",
     "test/blackbox/world.ts": "orchestrator",

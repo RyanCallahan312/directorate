@@ -24,9 +24,6 @@ type Prompt = Parameters<Context["session"]["prompt"]>[0];
 
 type Synthetic = Parameters<Context["session"]["synthetic"]>[0];
 
-// Ship forwards this prompt through its actor mailbox; fiber context need not follow it.
-export const promptAttempt = Symbol("oracle.promptAttempt");
-
 type Item = SessionInbox.User | SessionInbox.Synthetic;
 
 type Idle = SessionMessage.Idle;
@@ -124,9 +121,10 @@ const register = <A>(transform: (editor: A) => void, editor: A) =>
     return { dispose: Effect.void };
   });
 
-export const gate = () => ({
+export const gate = (skip: number) => ({
   entered: Promise.withResolvers<true>(),
   release: Promise.withResolvers<true>(),
+  skip,
 });
 
 export type Gate = ReturnType<typeof gate>;
@@ -163,6 +161,12 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       const first = gates.get(point);
 
       if (!first) {
+        return Effect.void;
+      }
+
+      if (first.skip > 0) {
+        first.skip -= 1;
+
         return Effect.void;
       }
 
@@ -309,9 +313,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
     const admitted = (
       type: "prompt" | "synthetic",
-      input: (Prompt | Synthetic) & {
-        readonly [promptAttempt]?: (key: string) => void;
-      }
+      input: Prompt | Synthetic
     ) =>
       Effect.gen(function* admit() {
         const { sessionID, text } = input;
@@ -324,10 +326,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
         const filingEvent = (phase: FilingNotice["phase"]) =>
           filing ? { filing: { ...filing, id, phase } } : undefined;
-
-        if (ship && type === "prompt") {
-          input[promptAttempt]?.(key);
-        }
 
         trace.observe(
           "inbox.attempt",
@@ -451,9 +449,14 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       options: {},
       permission: {
         assert: (input: Parameters<Context["permission"]["assert"]>[0]) =>
-          Effect.sync(() => {
-            trace.observe("permission.assert", input.sessionID, input);
-          }),
+          hold(`permissionAssert:${input.sessionID}`).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                trace.observe("permission.assert", input.sessionID, input);
+              })
+            ),
+            Effect.andThen(hold(`permissionAsserted:${input.sessionID}`))
+          ),
         hook: hook("permission"),
       },
       rpc: {

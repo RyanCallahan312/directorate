@@ -7,8 +7,9 @@ import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 import { exportCall, exportCommit } from "./files.ts";
 import type { Causal, Recording } from "./recording.ts";
 import type { Runtime } from "./runtime.ts";
+import { shipWitnesses } from "./ship-witnesses.ts";
 import type { TraceValue } from "./trace.ts";
-import { field, promptAttempt, rpcError } from "./world.ts";
+import { field, rpcError } from "./world.ts";
 import type { HookPayload, worldFor } from "./world.ts";
 
 type Host = Effect.Success<ReturnType<typeof worldFor>["activate"]>;
@@ -197,6 +198,8 @@ export const callbacks = (
   trace: Recording,
   signal: AbortSignal
 ) => {
+  const ship = shipWitnesses(trace);
+
   const invoke = async <A, E>(
     step: number,
     subject: string,
@@ -297,12 +300,7 @@ export const callbacks = (
       `command ${input.name}`
     );
 
-    const attempts = new Set<string>();
-
-    const prompt = {
-      [promptAttempt]: (key: string) => attempts.add(key),
-      text: input.text,
-    };
+    ship.open(step, input);
 
     return invoke(
       step,
@@ -311,11 +309,9 @@ export const callbacks = (
       input.name,
       definition.execute({
         delivery: input.delivery ?? "queue",
-        prompt,
+        prompt: { text: input.text },
         sessionID: Session.ID.make(input.sessionID),
-      }),
-      "reply",
-      () => [...attempts].map((key) => ({ key, phase: "answer" }))
+      })
     );
   };
 
@@ -388,5 +384,5 @@ export const callbacks = (
     );
   };
 
-  return { call, command, hook, rpc };
+  return { call, command, hook, measure: ship.measure, rpc };
 };

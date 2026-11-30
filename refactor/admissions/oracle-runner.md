@@ -4,6 +4,10 @@
 
 An `invalid-pair` row also contains a replay request, the full error, and the last raw JSONL result from each child when available. Read each raw row's `seq` before associating it with the request: a child can fail before returning its next row. Deep base/base stops at the first difference rather than counting any part of an unfinished batch.
 
+## Original-control campaign
+
+`node tools/oracle.ts --admit > ADMISSION.jsonl` compares each of the 86 original controls against pristine `sem-base` at seed `41041`. The priced workload per control is 19 scripts: the fixed filing replay, all 13 other deterministic probes (including the three gated reload cases), and five generated Dispatch/Ship schedules. The extra `fresh-on-replay` mutant runs only the fixed filing replay and is not in the original-control totals. After a successful full run, render the evidence with `node tools/oracle-sensitivity.ts ADMISSION.jsonl`. The historical 16-script preflight below did not price this expanded corpus.
+
 ## Fixed filing replay
 
 `node tools/oracle.ts --admit --only fresh-on-replay` passed an isolated base/base comparison and the same script after a stateful predecessor on one side. It caught the exact `noticeId` edit that returns `SessionMessage.ID.create()` instead of the derived ID, on `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`). Both children finished script `7cc9d0dcf12ddbfadc4ffe8958397cb22683d78a419212a70cc63eb9bdc52a1c`.
@@ -33,3 +37,11 @@ The first deep attempt, seed `96078788629302`, stopped on an invalid pristine co
 Assembly `fd1fa60` ran each script in its own worker realm while keeping one child process per side and one realm across a reload. Three complete warm `--ci` trials took **4.775, 4.790, and 4.551 s**. Each ran both fixed scripts (corpus SHA-256 `d9f5de53ffeaceb42d66ffe5b32608077f3c171ba29cb2068738164266898b98`). The 16-script preflight at seed `41041` completed on both pristine installs with digest `0f6626b64260882e3a9a699207db3c31ed2d6b9781963663f0e57bed8fb39967`. The separate `--admit --only fresh-on-replay` run produced the candidate-only raw filing difference, reaped both processes, and verified restoration.
 
 The fresh deep run remained **unadmitted**. At seed `232009578663773`, sequence 20 (`931b23e6cf8bbbaea5dddcfb8806ab7bbcf337802802d41a973a8d7023cad2d8`), the hook and diff immediately following reload raced the recovery reads. In both traces the same session's `history.read` and `session.read` occurred, but the diff's `permission.assert` fell before those reads in one and after in the other. To reproduce the original script space, run `node tools/oracle.ts --base-base --deep --seed 232009578663773` on `fd1fa60`; a race may not repeat on every run. The retained `oracle-fd1fa6.JqpwnoBp/seq20-replay.json` replays just that script. None of this incomplete batch counts toward the 2,000.
+
+## Completed pristine comparison
+
+At `1dd09ec`, ordinary post-reload callers wait at an explicit script barrier. Three additional scripts use host holds to put the permission check before, between, and after the two recovery reads. The comparator still checks all of those calls in session order.
+
+`node tools/oracle.ts --base-base --deep` then completed **2,000 distinct scripts with zero differences** against two independent frozen installs of `sem-base`. Seed: `207283022600667`; corpus SHA-256: `c4bd14f4690a169b9f9eac35eb4fa2d985880a734e712891c3fb96691cc62b69`; child PIDs: `49585`, `49586`; elapsed: 1,226.453 s. Repeat with `--base-base --deep --seed 207283022600667` on that assembly. This result covers the pristine comparison, not the mutation campaign or the Ship candidate.
+
+The subsequent complete warm `--ci` run matched both fixed scripts but took **5.096 s**, above the five-second sizing target: 1.915 s to materialize and install, 1.501 s to compare, 1.680 s to clean up. The measurement includes cleanup.

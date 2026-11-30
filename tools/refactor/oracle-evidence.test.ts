@@ -10,6 +10,7 @@ import {
   decodeRunRequest,
   hashScript,
 } from "../../packages/opencode-directorate/test/blackbox/script.ts";
+import { recordShipIssues } from "../../packages/opencode-directorate/test/blackbox/ship-issuance.fixture.ts";
 import type { RawTrace } from "../../packages/opencode-directorate/test/blackbox/trace.ts";
 import {
   assertFreshReplayKilled,
@@ -171,7 +172,7 @@ test("a fresh-on-replay kill needs the raw ordered witness from both sides", () 
   );
 });
 
-test("completed behavior can kill a control but dirty baselines and malformed identity metadata cannot", async (t) => {
+test("completed Ship ID reuse requires raw issuance proof; dirty baselines stay invalid", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "directorate-provenance-"));
 
   t.after(() => rm(root, { force: true, recursive: true }));
@@ -179,7 +180,7 @@ test("completed behavior can kill a control but dirty baselines and malformed id
   const side = async (
     name: string,
     deadLetters: number,
-    ids: readonly string[],
+    events: RawTrace["events"],
     freshIds: RawTrace["freshIds"]
   ) => {
     const packageRoot = path.join(root, name);
@@ -192,8 +193,7 @@ test("completed behavior can kill a control but dirty baselines and malformed id
       const out = (row) => process.stdout.write(JSON.stringify(row) + "\\n");
       out({op:"hello",version:1,pid:process.pid});
       const {seq,scriptHash} = JSON.parse(await Array.fromAsync(process.stdin).then(chunks => Buffer.concat(chunks).toString()));
-      const events = ${JSON.stringify(ids)}.map((id, order) =>
-        ({data:{id},kind:"inbox.attempt",order,step:0,subject:"ship:ses_lead"}));
+      const events = ${JSON.stringify(events)};
       events.push({data:{op:"activate"},kind:"step",order:events.length,step:0,subject:"script"});
       const home = process.env.HOME;
       const roots = {HOME:home + "/home",REPO:home + "/repo",STATE:home + "/state"};
@@ -209,29 +209,37 @@ test("completed behavior can kill a control but dirty baselines and malformed id
     };
   };
 
-  const first = {
-    kind: "ship-message",
-    origin: "prompt:ses_lead:0",
-    value: "msg_first",
-  } as const;
+  const first = "msg_000000000001OracleInput001";
+  const second = "msg_000000000002OracleInput002";
 
-  const second = {
-    kind: "ship-message",
-    origin: "prompt:ses_lead:1",
-    value: "msg_second",
-  } as const;
-
-  const [base, dirty, reused, malformed] = await Promise.all([
-    side("base", 0, [first.value, second.value], [first, second]),
-    side("dirty", 1, [first.value, second.value], [first, second]),
-    side("reused", 0, [first.value, first.value], [first]),
-    side(
-      "malformed",
-      0,
-      [first.value, first.value],
-      [first, { ...second, origin: first.origin }]
-    ),
+  const [cleanTrace, reusedTrace, renamedTrace] = await Promise.all([
+    recordShipIssues([first, second]),
+    recordShipIssues([first, first]),
+    recordShipIssues([second, first]),
   ]);
+
+  assert.deepEqual(reusedTrace.freshIds, [
+    { kind: "ship-message", origin: "prompt:ses_one:0", value: first },
+    { kind: "ship-message", origin: "prompt:ses_two:0", value: first },
+  ]);
+
+  const [base, dirty, reused, forged, contradictory, renamed] =
+    await Promise.all([
+      side("base", 0, cleanTrace.events, cleanTrace.freshIds),
+      side("dirty", 1, cleanTrace.events, cleanTrace.freshIds),
+      side("reused", 0, reusedTrace.events, reusedTrace.freshIds),
+      side("forged", 0, cleanTrace.events, reusedTrace.freshIds),
+      side(
+        "contradictory",
+        0,
+        reusedTrace.events,
+        reusedTrace.freshIds.map((id) => ({
+          ...id,
+          origin: "prompt:ses_one:0",
+        }))
+      ),
+      side("renamed", 0, renamedTrace.events, renamedTrace.freshIds),
+    ]);
 
   const scripts = [{ steps: [{ op: "activate" }] }] as const;
   const signal = AbortSignal.timeout(5000);
@@ -247,11 +255,34 @@ test("completed behavior can kill a control but dirty baselines and malformed id
   );
 
   const reuseDifference = await runPair(base, reused, scripts, signal);
-  assert.deepEqual(reuseDifference.difference?.difference.candidate?.data, {
-    id: first.value,
-  });
+
+  assert.match(
+    reuseDifference.difference?.difference.reason ?? "",
+    /^candidate: reused a raw Ship message ID at prompt:ses_one:0 and prompt:ses_two:0$/u
+  );
+  assert.deepEqual(
+    reuseDifference.difference?.difference.base,
+    cleanTrace.events.at(-1)
+  );
+  assert.deepEqual(
+    reuseDifference.difference?.difference.candidate,
+    reusedTrace.events.at(-1)
+  );
+
+  const equal = await runPair(base, renamed, scripts, signal);
+
+  assert.equal(equal.difference, undefined);
+
   await assert.rejects(
-    runPair(base, malformed, scripts, signal),
+    runPair(base, forged, scripts, signal),
     /Invalid candidate identity evidence/u
+  );
+  await assert.rejects(
+    runPair(base, contradictory, scripts, signal),
+    /Invalid candidate identity evidence/u
+  );
+  await assert.rejects(
+    runPair(reused, reused, scripts, signal),
+    /Invalid baseline/u
   );
 });

@@ -52,7 +52,13 @@ const notification = Schema.Literals(["emit", "miss", "repeat"]);
 
 const HoldPointSchema = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literals(["sessionGet", "sessionHistory", "instructionRead"]),
+    kind: Schema.Literals([
+      "sessionGet",
+      "sessionHistory",
+      "instructionRead",
+      "permissionAssert",
+      "permissionAsserted",
+    ]),
     session,
   }),
   Schema.Struct({
@@ -177,6 +183,9 @@ const StepSchema = Schema.Union([
     session,
   }),
   Schema.Struct({
+    after: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+    ),
     op: Schema.Literal("hold"),
     point: HoldPointSchema,
     slot: Key,

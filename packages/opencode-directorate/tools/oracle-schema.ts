@@ -85,6 +85,28 @@ const RawTraceSchema = Schema.Struct({
 export const decodeRawTrace: (wire: TraceValue) => RawTrace =
   Schema.decodeUnknownSync(RawTraceSchema, { onExcessProperty: "error" });
 
+export const isShipStorage = Schema.is(
+  Schema.Struct({
+    key: Schema.String,
+    previous: Schema.optionalKey(Schema.Json),
+    value: Schema.optionalKey(Schema.Json),
+  })
+);
+
+const uuid = Schema.String.check(Schema.isUUID());
+
+export const isShipIntent = Schema.is(
+  Schema.Struct({
+    admitting: Schema.optionalKey(Schema.Boolean),
+    boot: uuid,
+    id: uuid,
+    inbox: Schema.Struct({ continuation: Schema.Boolean, id: Schema.String }),
+    reason: Schema.optionalKey(Schema.String),
+    startedAt: Schema.Finite,
+    status: Schema.String,
+  })
+);
+
 const Receipt = Schema.Struct({
   action: Schema.optionalKey(Schema.Literals(["deliver", "cancel"])),
   op: Schema.String,

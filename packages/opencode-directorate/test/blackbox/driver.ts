@@ -362,12 +362,12 @@ export const driver = (
 
       world.faults.set(sessionID, kind);
     },
-    hold: (point: string) => {
+    hold: (point: string, skip: number) => {
       if (world.gates.has(point)) {
         throw new Error(`Already holding ${point}`);
       }
 
-      world.gates.set(point, gate());
+      world.gates.set(point, gate(skip));
     },
     hook: (
       step: number,
@@ -441,6 +441,7 @@ export const driver = (
       await runtime.remove(file, signal);
       trace.observe("host.leaseLoss", file, { file });
     },
+    measure: operations.measure,
     open,
     release: (point: string) => {
       required(world.gates.get(point), `hold ${point}`).release.resolve(true);
