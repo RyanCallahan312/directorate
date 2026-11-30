@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
+import { Arbitrary, Deferred, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { types } from "xstate";
+
+import { pumpMachine, RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { pumpAsk } from "../arbitraries.ts";
+import { runPromise } from "../logs.ts";
+import { checkInput, coverage, observe } from "../machine-routing.ts";
+
+test("routing: Pump retries a busy writer, correlates settlement, and respects the handover FIFO", () =>
+  runPromise(
+    Effect.gen(function* pumpRouting() {
+      const witness = coverage(pumpMachine);
+      const start = yield* Deferred.make<undefined>();
+      const fresh = yield* Deferred.make<undefined>();
+      const ready = yield* Deferred.make<undefined>();
+      const answered = yield* Deferred.make<undefined>();
+      const idle = yield* Deferred.make<undefined>();
+      const flush = yield* Deferred.make<undefined>();
+      const closing = yield* Deferred.make<undefined>();
+
+      const producer = pumpAsk.pipe(
+        Arbitrary.filter(({ envelope }) => envelope.id.length > 0)
+      );
+
+      const [queued] = yield* Arbitrary.sampleEffect(producer, {
+        count: 1,
+        seed: "routing:pump",
+        size: 4,
+      });
+
+      assert.ok(queued);
+      const ask = RequestIdSchema.make("first-command");
+      const requeue = RequestIdSchema.make("next-activation");
+      const watched = RequestIdSchema.make("observer");
+      const result = new Map<string, string>();
+      const holder = types<{ holder: string }>();
+      const request = Schema.Struct({ id: RequestIdSchema });
+      let attempts = 0;
+      let offers = 0;
+
+      const machine = pumpMachine.provide({
+        actions: {
+          cancel: () =>
+            Effect.die(new Error("queued cancellation reached writer")),
+          settle: ({ ids, outcome }) =>
+            Effect.sync(() => {
+              for (const id of ids) {
+                assert.equal(result.has(id), false);
+                result.set(id, outcome);
+              }
+            }),
+        },
+        actors: {
+          answer: createEffectLogic({
+            effect: ({ input }) => {
+              assert.equal(input.id, ask);
+
+              return Deferred.await(answered).pipe(Effect.as(true));
+            },
+            schemas: { input: request },
+          }),
+          attempt: createEffectLogic({
+            effect: Effect.suspend(() => {
+              attempts += 1;
+
+              return attempts === 1
+                ? Deferred.await(start).pipe(Effect.as("held" as const))
+                : Effect.succeed("granted" as const);
+            }),
+            schemas: { input: holder },
+          }),
+          flush: createEffectLogic({
+            effect: ({ input }) =>
+              Deferred.await(input.flush ? flush : closing),
+            schemas: { input: types<{ flush: boolean }>() },
+          }),
+          fresh: createEffectLogic({
+            effect: ({ input }) => {
+              assert.equal(input.id, ask);
+
+              return Deferred.await(fresh).pipe(Effect.as("ok" as const));
+            },
+            schemas: { input: request },
+          }),
+          hydrate: createEffectLogic({
+            effect: Effect.succeed(true),
+            schemas: { input: holder },
+          }),
+          idle: createEffectLogic({
+            effect: ({ input }) => Deferred.await(input.capped ? idle : ready),
+            schemas: { input: types<{ capped: boolean }>() },
+          }),
+          offer: createEffectLogic({
+            effect: ({ input }) => {
+              assert.equal(input.id, ask);
+              offers += 1;
+
+              return Effect.succeed(
+                offers === 1 ? ("busy" as const) : ("admitted" as const)
+              );
+            },
+            schemas: { input: request },
+          }),
+          stop: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: holder },
+          }),
+          wait: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: holder },
+          }),
+        },
+      });
+
+      const { input } = queued;
+      checkInput(pumpMachine, input);
+      const actor = yield* createEffectActor(machine, { input });
+      const trace = observe(actor, witness);
+      yield* Effect.addFinalizer(() => Effect.sync(trace.close));
+
+      // Mailroom admits only a caller's envelope and that same caller's cancellation.
+      yield* trace.send({ id: watched, kind: "watch", type: "ENVELOPE" });
+      yield* trace.send({ id: ask, kind: "ask", type: "ENVELOPE" });
+      yield* trace.send(queued.envelope);
+      yield* trace.send(queued.cancel);
+      yield* Deferred.completeWith(start, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("live.serving.fresh"));
+      yield* Deferred.completeWith(fresh, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("live.serving.waiting"));
+      yield* Deferred.completeWith(ready, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("live.serving.answering"));
+      yield* Deferred.completeWith(answered, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("live.serving.settling"));
+      yield* Deferred.completeWith(idle, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("live.idle"));
+
+      yield* trace.send({ type: "STEP_DOWN" });
+      yield* trace.send({ id: requeue, kind: "tell", type: "ENVELOPE" });
+      yield* Deferred.completeWith(flush, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("stopped"));
+      assert.equal(attempts, 2);
+      assert.equal(offers, 2);
+      assert.deepEqual(
+        result,
+        new Map([
+          [ask, "answered"],
+          [queued.cancel.id, "cancelled"],
+          [requeue, "requeue"],
+          [watched, "delivered"],
+        ]),
+        "Pump must settle each correlated envelope with its own FIFO outcome"
+      );
+      trace.assertNoRejections();
+
+      const fenced = yield* createEffectActor(machine, {
+        input: { ...input, holder: "fenced-writer" },
+      });
+
+      const closingTrace = observe(fenced, witness);
+      yield* Effect.addFinalizer(() => Effect.sync(closingTrace.close));
+      yield* waitFor(fenced, (s) => s.matches("live.idle"));
+      assert.ok(
+        (yield* closingTrace.send({ flush: false, type: "CLOSE" })).matches(
+          "yielding"
+        )
+      );
+      assert.ok(
+        (yield* closingTrace.send({ type: "END" })).matches("yielding")
+      );
+      yield* Deferred.completeWith(closing, Effect.undefined);
+      yield* waitFor(fenced, (s) => s.matches("stopped"));
+      closingTrace.assertNoRejections();
+      witness.assertComplete();
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));

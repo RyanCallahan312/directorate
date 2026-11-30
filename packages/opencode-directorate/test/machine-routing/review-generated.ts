@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
+import { Arbitrary, DateTime, Effect, Queue, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { types } from "xstate";
+import type { InputFrom } from "xstate";
+
+import { Actor } from "../../src/feature/agents/agent.ts";
+import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { StoreVersion } from "../../src/records/records.ts";
+import { ToolCall } from "../../src/seal/door.ts";
+import { reviewMachine } from "../../src/workflow/review/actor.ts";
+import type { refreshLogic } from "../../src/workflow/review/logic.ts";
+import {
+  LineAnswerSchema,
+  TransactedSchema,
+} from "../../src/workflow/review/logic.ts";
+import { ids } from "../arbitraries.ts";
+import { bareSeal } from "../fixtures.ts";
+import { runPromise } from "../logs.ts";
+import { checkInput, coverage, observe } from "../machine-routing.ts";
+
+const Step = Schema.Literals([
+  "settings",
+  "origin",
+  "store",
+  "refresh",
+  "transact",
+]);
+
+const schedule = Arbitrary.all({
+  nonce: ids.request,
+  steps: Arbitrary.array(Arbitrary.schema(Step), {
+    maxLength: 5,
+    minLength: 2,
+  }),
+});
+
+test("routing: generated Review schedules interleave settings, origins and offered door work", () =>
+  runPromise(
+    Effect.gen(function* generatedReview() {
+      const scripts = yield* Arbitrary.sampleEffect(schedule, {
+        count: 32,
+        seed: "routing:review-schedules",
+        size: 6,
+      });
+
+      const words = new Set<string>();
+      const choices = new Set<typeof Step.Type>();
+      const parent = SessionIdSchema.make("ses_generated_review");
+
+      const actor = Actor.make({
+        agent: "directorate_liaison",
+        session: parent,
+      });
+
+      const at = 1_800_000_000_000;
+
+      const seal = bareSeal({
+        createdAt: DateTime.makeUnsafe(at),
+        deadline: DateTime.makeUnsafe(at + 600_000),
+        ownerSession: parent,
+      });
+
+      const input = {
+        at,
+        capture: undefined,
+        id: seal.id,
+        loadedAt: at,
+        owed: false,
+        quiet: true,
+        seal,
+        version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
+      };
+
+      const unchanged = TransactedSchema.make({
+        at,
+        outcome: "unchanged",
+        seal: undefined,
+        version: undefined,
+      });
+
+      const call = ToolCall.make({
+        actor,
+        callers: "owner",
+        tool: "directorate_refresh",
+      });
+
+      const seam = types<unknown>();
+
+      const run = Effect.fnUntraced(function* run(
+        { nonce, steps }: (typeof scripts)[number],
+        trial: number
+      ) {
+        const witness = coverage(reviewMachine);
+        const lines = yield* Queue.unbounded<typeof LineAnswerSchema.Type>();
+        const replies = yield* Queue.unbounded<string>();
+
+        const reply = (id: string) =>
+          Queue.offer(replies, id).pipe(Effect.as(unchanged));
+
+        const neutral = createEffectLogic({
+          effect: Effect.succeed(unchanged),
+          schemas: { input: seam },
+        });
+
+        const machine = reviewMachine.provide({
+          actions: {
+            line: (answer) =>
+              Queue.offer(lines, LineAnswerSchema.make(answer)).pipe(
+                Effect.asVoid
+              ),
+            trip: () => Effect.void,
+          },
+          actors: {
+            capture: neutral,
+            epilogue: createEffectLogic({
+              effect: Effect.void,
+              schemas: { input: seam },
+            }),
+            file: neutral,
+            fresh: createEffectLogic({
+              effect: Effect.succeed({ at, changed: false }),
+              schemas: { input: seam },
+            }),
+            probe: createEffectLogic({
+              effect: Effect.succeed(false),
+              schemas: { input: seam },
+            }),
+            reconcile: neutral,
+            refresh: createEffectLogic({
+              effect: ({ input: request }) => {
+                assert.ok(request.refresh);
+
+                return reply(request.refresh.requestId);
+              },
+              schemas: { input: types<InputFrom<typeof refreshLogic>>() },
+            }),
+            restore: neutral,
+            settings: createEffectLogic({
+              effect: Effect.succeed({ frozen: true, line: "generated line" }),
+              schemas: { input: seam },
+            }),
+            transact: createEffectLogic({
+              effect: ({ input: request }) => reply(request.requestId),
+              schemas: { input: types<{ requestId: string }>() },
+            }),
+            wake: neutral,
+          },
+        });
+
+        checkInput(reviewMachine, input);
+        const writer = yield* createEffectActor(machine, { input });
+        const trace = observe(writer, witness);
+        yield* Effect.addFinalizer(() => Effect.sync(trace.close));
+
+        for (const [index, step] of steps.entries()) {
+          const id = `sample-review:${trial}:${nonce}:${index}`;
+          const requestId = RequestIdSchema.make(id);
+          choices.add(step);
+
+          if (step === "settings") {
+            yield* trace.send({ requestId, type: "GET_SETTINGS_LINE" });
+            assert.deepEqual(
+              yield* Queue.take(lines),
+              LineAnswerSchema.make({
+                line: "generated line",
+                requestIds: [requestId],
+                served: true,
+              })
+            );
+          } else if (step === "origin") {
+            const origin = CallIdSchema.make(id);
+            yield* trace.send({ call: origin, parent, type: "LAUNCH" });
+
+            const taken = yield* trace.send({
+              call: origin,
+              requestId,
+              type: "TAKE_ORIGIN",
+            });
+
+            assert.deepEqual(taken.context.launches, []);
+            assert.equal(taken.context.taken.at(-1), requestId);
+          } else {
+            // The independent schedule is a sequence of completed commands, so Pump offers only at idle.
+            const before = writer.getSnapshot();
+            assert.ok(before.matches("open.work.idle"));
+
+            if (step === "store") {
+              assert.ok(
+                (yield* trace.send({ type: "STORE_CHANGED" })).matches(
+                  "open.work.restoring"
+                )
+              );
+            } else {
+              const accepted =
+                step === "refresh"
+                  ? yield* trace.send({ call, requestId, type: "REFRESH" })
+                  : yield* trace.send({ requestId, type: "TRANSACT" });
+
+              assert.ok(
+                accepted.matches(
+                  step === "refresh"
+                    ? "open.work.refreshing"
+                    : "open.work.transacting"
+                )
+              );
+              assert.equal(accepted.context.accepted, requestId);
+              assert.equal(yield* Queue.take(replies), requestId);
+            }
+
+            yield* waitFor(writer, (value) => value.matches("open.work.idle"));
+          }
+        }
+
+        assert.ok((yield* trace.send({ type: "YIELD" })).matches("yielded"));
+        trace.assertNoRejections();
+        witness.assertSchemas();
+        words.add(steps.join(","));
+      });
+
+      yield* TestClock.setTime(at);
+
+      for (const [trial, script] of scripts.entries()) {
+        yield* run(script, trial).pipe(Effect.scoped);
+      }
+
+      assert.equal(scripts.length, 32);
+      assert.deepEqual([...choices].toSorted(), [...Step.literals].toSorted());
+      assert.ok(
+        words.size >= 20,
+        "generated scenarios must vary the producer choices, not just the IDs"
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
