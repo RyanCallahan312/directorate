@@ -15,7 +15,7 @@ import { platformLayer } from "../src/index.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { ReviewDoor } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
@@ -106,7 +106,10 @@ const withDesk = <A>(
         ShipDesk.layer.pipe(
           // SAFETY: none of these jobs reaches a review.
           Layer.provideMerge(
-            Layer.succeed(Sessions, Object.create(null) as Sessions["Service"])
+            Layer.succeed(
+              ReviewDoor,
+              Object.create(null) as ReviewDoor["Service"]
+            )
           ),
           Layer.provideMerge(Layer.succeed(Host, fake.host)),
           Layer.provideMerge(platformLayer),
