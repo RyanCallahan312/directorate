@@ -48,7 +48,12 @@ import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { done, RepoScope, Sessions, Takeover } from "../../seal/seal.ts";
+import {
+  RepoScope,
+  Sessions,
+  Takeover,
+  withBudgetFooter,
+} from "../../seal/seal.ts";
 import { TargetKindSchema } from "../../seal/target.ts";
 import {
   BindingIntent,
@@ -828,7 +833,11 @@ const finishLogic = createEffectLogic({
       }
 
       if (input.opened) {
-        const { content } = yield* done(input.opened.seal, input.opened.text);
+        const { content } = yield* withBudgetFooter(
+          input.opened.seal,
+          input.opened.text
+        );
+
         yield* desk.answer(input.requestId, Exit.succeed(content));
       }
     }),
