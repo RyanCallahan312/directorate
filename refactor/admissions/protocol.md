@@ -6,6 +6,8 @@ The positive side is `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) wit
 
 The driver delegates to the real `Mailroom.channel` and `office`; it observes open, attempt, channel acceptance, and forget. Office caller `Exit` is a different observation. Hydration runs the real factory in a closeable child of its normal resource Scope. Store barriers are held by `Deferred`, not sleeps. Review and Binding use real filesystem replacements; Ship's host KV models one atomic write and can hold the return after applying it.
 
+For the two Ship pre-write cuts, a prior boot's reconciliation read is not the cut. The host holds only the read of the PAUSE job whose request ID equals Ship's accepted ID and the real channel's open ID. Before closing the writer Scope, the fixture also observes a waiter on that request's still-unanswered reply Deferred. Normally the Pump waits there after accepting the receipt; under P5 the Pump falsely reports that it has an answer, so Office waits there instead. Neither opening the channel nor offering the event is sufficient. No virtual time advances at this barrier.
+
 | Machine / checked test | Preconditions and schedule | Assertion |
 | --- | --- | --- |
 | Activation / `Review protocol: activation fence` | A Review pair is journaled but its seal replacement is still held. Fence the real Mailroom, send `RESUME`, then release. | `opened` and `taking` are false; drain is pending while held; the in-flight command is answered, the pair is whole, and the activation drains. |
