@@ -78,7 +78,7 @@ export const driver = (
     return runtime.run(live().emit(event, true), { signal });
   };
 
-  const open = async () => {
+  const open = async (step: number) => {
     if (scope) {
       throw new Error("Activation is already open");
     }
@@ -88,17 +88,29 @@ export const driver = (
     world.ack.clear();
     current = await worldActivation();
     await runtime.activate(plugin, current.context, scope, signal);
-    trace.observe("host.lifecycle", "location", { operation: "activate" });
     await wait(current.pull.promise, signal);
+    trace.observe(
+      "host.lifecycle",
+      "location",
+      { operation: "activate" },
+      undefined,
+      step
+    );
   };
 
-  const close = async (closeSignal = signal) => {
+  const close = async (step: number, closeSignal = signal) => {
     if (scope) {
       await runtime.close(scope, closeSignal);
       current?.stopped.resolve(true);
       current = undefined;
       scope = undefined;
-      trace.observe("host.lifecycle", "location", { operation: "close" });
+      trace.observe(
+        "host.lifecycle",
+        "location",
+        { operation: "close" },
+        undefined,
+        step
+      );
     }
   };
 
@@ -453,9 +465,9 @@ export const driver = (
 
       world.gates.clear();
     },
-    reload: async () => {
-      await close();
-      await open();
+    reload: async (step: number) => {
+      await close(step);
+      await open(step);
     },
     rpc: (step: number, name: string, input: Schema.Json | undefined) =>
       operations.rpc(live(), step, name, input),

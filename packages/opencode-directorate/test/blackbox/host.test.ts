@@ -2,15 +2,44 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { ciScripts, filingReplayScript, generateCorpus } from "./corpus.ts";
 import { runScript } from "./host.ts";
 import type { Script } from "./script.ts";
 import { field } from "./world.ts";
 
-const entry = new URL(
-  process.env.ORACLE_ENTRY ?? import.meta.resolve("@rc312/opencode-directorate")
-);
+const testEntry = () => {
+  const override = process.env.ORACLE_ENTRY;
+
+  if (override === undefined) {
+    return new URL(import.meta.resolve("@rc312/opencode-directorate"));
+  }
+
+  if (process.env.CI) {
+    throw new Error(
+      "ORACLE_ENTRY is only for local admission; CI runs the package entry"
+    );
+  }
+
+  const url = new URL(override);
+  const file = fileURLToPath(url);
+
+  if (
+    url.search ||
+    url.hash ||
+    !url.pathname.endsWith("/packages/opencode-directorate/src/index.ts") ||
+    !existsSync(file)
+  ) {
+    throw new Error(
+      "ORACLE_ENTRY must name an existing local Directorate revision entry"
+    );
+  }
+
+  return url;
+};
+
+const entry = testEntry();
 
 test("repeated notifications reuse one envelope without projecting the host turn twice", async () => {
   const session = "ses_lead";
