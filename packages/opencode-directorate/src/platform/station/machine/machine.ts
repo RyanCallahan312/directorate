@@ -12,7 +12,7 @@ import {
 import { markLogic } from "../mark-effect.ts";
 import {
   ItemSchema,
-  lostLease,
+  standbyWithoutLeaseHolder,
   OutcomeSchema,
   STANDBY_RECHECK,
   StationAddressSchema,
@@ -94,7 +94,7 @@ export const stationMachine = setup.createMachine({
           target: "standby",
         }),
         onError: {
-          input: { standing: lostLease },
+          input: { standing: standbyWithoutLeaseHolder },
           target: "standby",
         },
         src: "depose",

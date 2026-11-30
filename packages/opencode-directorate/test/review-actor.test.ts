@@ -38,7 +38,8 @@ import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { Host, Mailroom } from "../src/platform/platform.ts";
+import { MailroomTelemetry } from "../src/platform/mailroom.ts";
+import { Host } from "../src/platform/platform.ts";
 import {
   RecordDiscovery,
   Records,
@@ -174,7 +175,11 @@ const run = <A, E>(body: Effect.Effect<A, E, Services | Scope.Scope>) =>
   runPromise(body.pipe(Effect.provide(bureauOver()), Effect.scoped));
 
 const noDeadLetters = Effect.gen(function* noDeadLetters() {
-  assert.equal(yield* (yield* Mailroom).deadLetters, 0, "no dead letters");
+  assert.equal(
+    yield* (yield* MailroomTelemetry).deadLetters,
+    0,
+    "no dead letters"
+  );
 });
 
 /** Whether `store` holds the seal reported. */

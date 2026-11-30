@@ -28,10 +28,11 @@ import {
   writerCapabilities,
   WriterClaims,
 } from "../src/platform/claims.ts";
-import { Mailroom } from "../src/platform/mailroom.ts";
+import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { Channel } from "../src/platform/reply-channel.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { readersFor } from "./machine-protocol/family-readers.ts";
 import { check } from "./property.ts";
 
 afterEach(verifyLogs);
@@ -189,10 +190,12 @@ const run = (schedule: typeof Schedule.Type) =>
           }),
       });
 
-      const office = yield* mailroom
-        .office({
-          accepted: (snapshot) => snapshot.context.requestId,
-          busy: (snapshot) => snapshot.hasTag("busy"),
+      const office = yield* Context.get(services, KeyedActorFamily)
+        .register({
+          ...readersFor<typeof writer>(
+            (snapshot) => snapshot.context.requestId,
+            (snapshot) => snapshot.hasTag("busy")
+          ),
           cancel: (requestId) => ({ requestId, type: "CANCEL" as const }),
           claim: keyClaim,
           hydrate: (key: string) =>

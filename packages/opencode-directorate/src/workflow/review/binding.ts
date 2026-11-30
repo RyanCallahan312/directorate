@@ -36,6 +36,7 @@ import {
   SessionHints,
   Host,
   hostLocationKey,
+  KeyedActorFamily,
   Mailroom,
   optional,
   ProcessIdentity,
@@ -65,6 +66,7 @@ import {
   linksRecheck,
   linksShip,
 } from "./binding/intent.ts";
+import { writerReaders } from "./binding/machine/selectors.ts";
 import { recheckSummary, sealSummary } from "./binding/summary.ts";
 import { ReviewBureau } from "./bureau.ts";
 import { AbandonRefused, resumedBy } from "./custody.ts";
@@ -1393,10 +1395,11 @@ export const bindings = Effect.fnUntraced(function* bindings(
     )
   );
 
-  const office = yield* mailroom
-    .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: (snapshot) => snapshot.hasTag("busy"),
+  const family = yield* KeyedActorFamily;
+
+  const office = yield* family
+    .register({
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: bindingClaim,
       hydrate: (session: SessionId) =>

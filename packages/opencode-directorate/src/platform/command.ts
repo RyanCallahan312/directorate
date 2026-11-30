@@ -153,9 +153,9 @@ const spawnAndDrain = Effect.fnUntraced(function* spawnAndDrain(
     })
   );
 
-  const { stdout, stderr, code } = yield* Effect.all(
+  const { stdout, stderr, exitCode } = yield* Effect.all(
     {
-      code: child.exitCode,
+      exitCode: child.exitCode,
       stderr: child.stderr.pipe(collectChildOutput("stderr", maxOutputBytes)),
       stdout: child.stdout.pipe(collectChildOutput("stdout", maxOutputBytes)),
     },
@@ -164,15 +164,15 @@ const spawnAndDrain = Effect.fnUntraced(function* spawnAndDrain(
 
   const output = Bytes.concat(stdout.chunks);
 
-  if (code === 0) {
+  if (exitCode === 0) {
     return output;
   }
 
   return yield* ChildExitFailure.make({
-    code,
+    code: exitCode,
     message:
       decodeUtf8(Bytes.concat(stderr.chunks)).trim() ||
-      `exited with code ${code}`,
+      `exited with code ${exitCode}`,
     stdout: output,
   });
 });
@@ -194,7 +194,7 @@ const childExecution = (
     )
   );
 
-const childDeadline = (duration: Duration.Input, seconds: number) =>
+const withChildDeadlineFailure = (duration: Duration.Input, seconds: number) =>
   Effect.timeoutOrElse({
     duration,
     orElse: () =>
@@ -210,7 +210,10 @@ export const runChildCommand = Effect.fn("Directorate.command")(
     options: typeof ChildCommandOptionsSchema.Type
   ) {
     return yield* childExecution(name, args, options).pipe(
-      childDeadline(options.timeout, Duration.toMillis(options.timeout) / 1000)
+      withChildDeadlineFailure(
+        options.timeout,
+        Duration.toMillis(options.timeout) / 1000
+      )
     );
   }
 );
@@ -232,7 +235,7 @@ export const command = Effect.fn("Directorate.command")(function* command(
   options: typeof CommandOptionsSchema.Type
 ) {
   return yield* childExecution(name, args, options).pipe(
-    childDeadline(options.timeout, options.timeout / 1000),
+    withChildDeadlineFailure(options.timeout, options.timeout / 1000),
     Effect.mapError(asLegacyCommandError)
   );
 });

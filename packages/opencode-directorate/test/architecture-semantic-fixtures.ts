@@ -180,9 +180,10 @@ export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const fromParameter = ({ context }: ShipSnapshot) => context;
 `,
-    [selector]: `import type { SnapshotFrom } from "xstate";
-import type { reviewMachine } from "${importedFrom(selector, "workflow/review/actor.ts")}";
-export const reviewSeal = (snapshot: SnapshotFrom<typeof reviewMachine>) => snapshot.context.seal;
+    [selector]: `import type { SnapshotFrom as ProbeSnapshotFrom } from "xstate";
+import type { reviewMachine as probeReviewMachine } from "${importedFrom(selector, "workflow/review/actor.ts")}";
+export const reviewSeal = (snapshot: ProbeSnapshotFrom<typeof probeReviewMachine>) => snapshot.context.seal;
+${existsSync(join(sourceRoot, selector)) ? source(selector) : ""}
 `,
   };
 };

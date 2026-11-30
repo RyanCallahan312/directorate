@@ -7,13 +7,16 @@ import { Effect, Exit, Fiber, Predicate, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
+import type * as MailroomCopy from "../../src/platform/mailroom.ts";
 import type { Harness } from "../harness.ts";
 import { claimsOf, queuedPermit, sharedYield, until } from "./coordination.ts";
 import { loadCopies } from "./copies.ts";
 import { heldLease, holdVacate } from "./lease.ts";
 import {
+  assertInstalled,
   assertUninstalled,
   checkInstallations,
+  slotDescriptor,
   slotField,
   slotMap,
 } from "./slots.ts";
@@ -26,11 +29,32 @@ assert.ok(order === "reference first" || order === "candidate first");
 
 assertUninstalled();
 
-const [a, b] = await loadCopies(
+const [a, b, checkInspection] = await loadCopies(
   new URL(candidate),
   new URL(reference),
-  order === "reference first"
+  order === "reference first",
+  async (first) => {
+    const mailroom: typeof MailroomCopy = await import(
+      new URL("platform/mailroom.ts", first).href
+    );
+
+    mailroom.inspection();
+    assertInstalled("inspect@1");
+    const installed = slotDescriptor("inspect@1");
+
+    return () => {
+      const current = slotDescriptor("inspect@1");
+      assert.equal(
+        current?.value,
+        installed?.value,
+        "inspect@1 reuses the first copy's object"
+      );
+      assertInstalled("inspect@1");
+    };
+  }
 );
+
+checkInspection();
 
 const {
   harness,
@@ -250,12 +274,15 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             signal
           );
           assert.equal(probes().size, 2, "inspection sees both active probes");
+          checkInspection();
 
           const successorEpoch = [...probes().keys()].find(
             (epoch) => epoch !== owner.epoch
           );
 
           assert.ok(successorEpoch && probes().has(owner.epoch));
+          const successorProbe = probes().get(successorEpoch);
+          assert.ok(Predicate.isFunction(successorProbe));
 
           const sharedOwner = await run(right.holderOf(ship));
           assert.equal(
@@ -450,6 +477,12 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             signal
           );
           assert.deepEqual([...probes().keys()], [successorEpoch]);
+          assert.equal(
+            probes().get(successorEpoch),
+            successorProbe,
+            "old close preserves the successor's probe"
+          );
+          checkInspection();
           const newOwner = await run(right.holderOf(ship));
           assert.notEqual(
             newOwner?.holder,

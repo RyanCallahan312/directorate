@@ -75,7 +75,7 @@ export const OutcomeSchema = Schema.Union([
 
 export const isLeased = OutcomeSchema.isAnyOf(["Leased"]);
 
-export const lostLease = Unavailable.make({
+export const standbyWithoutLeaseHolder = Unavailable.make({
   message: "this server lost its lease",
 });
 
