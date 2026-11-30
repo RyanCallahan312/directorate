@@ -22,6 +22,7 @@ import {
 } from "./file.ts";
 import type { Settings, SettingsScope as Scope } from "./file.ts";
 
+/** A settings file that cannot be found, read, decoded, or written. */
 export class SettingsUnavailable extends Schema.TaggedError<
   SettingsUnavailable,
   { readonly brand: unique symbol }
@@ -196,6 +197,10 @@ const planReplacement = (
     return { effective, path: at, removed, settings };
   });
 
+/**
+ * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two
+ * Locations, or a reload's old and new activations, save one file in turn.
+ */
 const writeSettings = (
   plan: ReturnType<typeof planReplacement>,
   fs: FileSystem.FileSystem,

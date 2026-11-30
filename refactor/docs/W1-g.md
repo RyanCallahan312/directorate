@@ -115,6 +115,13 @@ The fourth comparison is pinned separately at `647a58ba1f2dbe70b7599ca4541aa02b9
 
 The [per-row prose reassessment](W1-g-prose-audit.md) distinguishes cross-component agreements from policy, observable behavior and redundant wording. The notice test also corrects an audit transcription: the existing hexadecimal multiplier `0x10_00n` is decimal **4096**, not 256. Rendering and persisted IDs were not changed.
 
+Independent comparisons address the shared-implementation and coverage limits of the original drivers:
+
+- `8bf1909db482818c44993064ac7ef81933300310` (`sem/w1-g-wizard-proof`), `refactor/exam/wizard-proof.md`: 10,000 complete wizard traces against pristine `sem-base`, including focus after dismissal, revocation notices, and conflict rereads. Two candidate-only controls caught a lost focus and a missing toast.
+- `24ae28e6c76a605d1c102c7feb601e1e23330ce6` (`sem/w1-g-dossier-proof`), `refactor/w1-g-dossier/README.md`: 10,000 Ledger comparisons and 10,000 Directive comparisons against pristine `sem-base`, with three candidate-only controls for latest duplicate edges, severity order, and locked gate admission.
+
+These driver commits are retained locally on their proof branches; their frozen targets and exact run commands are in the cited evidence.
+
 The draft retains the exact schema-derived snapshot as an input to Save. Running the snapshot through a second structural schema would copy and reorder a previously read object, and could reject a host-listed seat during editing instead of returning the Save refusal. A baseline-admitted wizard test checks both. The command-local controller holds the existing settings and RPC values rather than defining a second settings codec.
 
 These are finite fixed-seed comparisons, not a proof for every possible external Git or filesystem failure. The focused and full tests also exercise the actual registered handlers, process permit, and reply/publication seams.

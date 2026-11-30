@@ -41,6 +41,7 @@ const gatesFields = {
 
 export type Remembered = Partial<Schema.Struct.Type<typeof gatesFields>>;
 
+/** Each gate remembers what it already pushed back on; it fires again only for something new. */
 export class Gates extends Schema.Class<
   Gates,
   { readonly brand: unique symbol }
@@ -201,6 +202,7 @@ const FreshnessSchema = Schema.Struct({
 
 export type Freshness = typeof FreshnessSchema.Type;
 
+/** A gate pushed back: it remembers what it pushed back on, so it fires again only for something new. */
 export const pushedBack = (seal: Seal, remembered: Remembered) =>
   seal.withProtocol({ gates: seal.gates.remembering(remembered) });
 

@@ -190,15 +190,6 @@
   },
   {
     "destination": "mode",
-    "id": "A1-6afc32156d6288cc",
-    "proof": {
-      "digest": "e8ed2b2e7c3ecf0a2d5b7df9b24781c9c3762a8079743d2a99c1081933568134",
-      "name": "Gates"
-    },
-    "reason": "The two memory policies now live together: unseen-ID patches suppress all-seen gaps, and drift compares only the last held fingerprint."
-  },
-  {
-    "destination": "mode",
     "id": "A1-b5434009b3f0e498",
     "proof": {
       "digest": "1cff565d54832034b78b5cff34e6a11c2c257e648fdc27db6865d36061ab6f9f",
@@ -237,10 +228,11 @@
     "destination": "branch",
     "id": "A1-7a8687ddd5c7fe34",
     "proof": {
-      "digest": "79635d1aa9bc10adf9c01268e73d00769e3b992877191469805a8e2e0131bd95",
-      "name": "gapMemoryFor"
+      "digest": "167fe36337b0de73dcc840b4f066a699a127971503ef3b12085d5e8afe3b34a3",
+      "name": "pushesBack",
+      "path": "packages/opencode-directorate/src/feature/report/gates.ts"
     },
-    "reason": "Only an unseen gap ID produces a patch; the patch keeps remembered IDs rather than replacing them with the current gaps."
+    "reason": "The named guard checks the budget phase before asking for an unseen gap and the next memory."
   },
   {
     "destination": "property",
@@ -342,15 +334,6 @@
     "reason": "A write identifies one scope and sends both its proposed values and previous snapshot."
   },
   {
-    "destination": "mode",
-    "id": "A1-f8ecda89a89d47bc",
-    "proof": {
-      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
-      "name": "writeSettings"
-    },
-    "reason": "The replacement method serializes on one canonical filename using the process permit acquired by the store."
-  },
-  {
     "destination": "branch",
     "id": "A1-3fbd4739bd83358a",
     "proof": {
@@ -432,13 +415,14 @@
     "reason": "The admitted generation test catches retained stale text and checks both a supplied replacement pin and a verdict with no replacement."
   },
   {
-    "destination": "branch",
+    "destination": "discard",
     "id": "A1-7166409f0a9bd073",
     "proof": {
-      "digest": "6670c70c160b58278e643dad2ce3a81885bcd19b6c989e55b61566967c6d4dd5",
-      "name": "followDuplicateRoot"
+      "digest": "2c69f50e6f15420e34c8722950f21d4b1b803e3848cfdf2389625c12e1a59d42",
+      "name": "entryById",
+      "path": "packages/opencode-directorate/src/feature/ledger/entry.ts"
     },
-    "reason": "Duplicate traversal uses optional entry lookup; a missing ID yields no root."
+    "reason": "The block merely repeats the lookup and its optional result."
   },
   {
     "destination": "mode",
@@ -495,13 +479,14 @@
     "reason": "A gap produces a hold only if the gate identifies it and the corresponding memory patch contains unseen evidence."
   },
   {
-    "destination": "branch",
+    "destination": "discard",
     "id": "A1-46f93b8fb7fc1d98",
     "proof": {
-      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
-      "name": "writeSettings"
+      "digest": "ee31af69d2a447a2706317236e332c2fb6cd99d850bae52404dbcd3c9031045f",
+      "name": "SettingsChanged",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
     },
-    "reason": "The target's previous-value mismatch emits the conflict that drives wizard reload."
+    "reason": "The tagged error's message already says that the file changed since the dialog opened; the triggering comparison has a separate row."
   },
   {
     "destination": "branch",
@@ -513,13 +498,14 @@
     "reason": "Read-only authorization composes the ordered refusal rules over the actor, entry and claim; Entry and Ledger own the actual revision."
   },
   {
-    "destination": "mode",
+    "destination": "discard",
     "id": "A1-deb17db2ec701945",
     "proof": {
-      "digest": "02bcc530025aed3f4f7c9f24cd8300ff6e74bb5b3a50760a85ea4c618f3c837d",
-      "name": "adjudicateVerdict"
+      "digest": "822d938b0139a4d330159736bb23bb81bf05bdcd519cd7bcfedf44fe5c76c60b",
+      "name": "VerdictClaimSchema",
+      "path": "packages/opencode-directorate/src/feature/ledger/decide.ts"
     },
-    "reason": "The adjudicator consumes only the submitted claim and does not create or mutate a stored Verdict."
+    "reason": "The block merely labels the unchanged schema which selects the submitted fields the adjudicator consumes."
   },
   {
     "destination": "protocol",
@@ -666,13 +652,14 @@
     "reason": "The explicit empty-selection case rejects dropping the header; see no-empty-header."
   },
   {
-    "destination": "mode",
+    "destination": "discard",
     "id": "A1-a603d61ee44a20f0",
     "proof": {
-      "digest": "c7b8737504968339389ea3374c9de89ad01b8b5140b6b6238d7a6f63e0db805f",
-      "name": "ledgerTools"
+      "digest": "cb7bcc0da6e96bf926c11c2b9361c72082465cc2100a17b9dd5460e883e88058",
+      "name": "refusingOwnVerdict",
+      "path": "packages/opencode-directorate/src/feature/ledger/decide.ts"
     },
-    "reason": "Registration lists the command surface; verdict admission is separate and is not an unconditional different-session rule."
+    "reason": "The blanket different-session language is false: the same session may withdraw its own open entry. This guard, not registration, decides that boundary."
   },
   {
     "destination": "branch",
@@ -1242,15 +1229,6 @@
     "reason": "This is exactly the element type of the model list the RPC returns; no selection or eligibility algorithm was stated."
   },
   {
-    "destination": "branch",
-    "id": "A1-ffa01c4be59c25eb",
-    "proof": {
-      "digest": "9fe61dfe9a05be99192029ce11d4b8e66ccdd48ef4ef960419190f9b6558a376",
-      "name": "saveDraft"
-    },
-    "reason": "Refused saves alert with typed copy; conflict reasons cause a reread whereas an ordinary refusal keeps the current draft."
-  },
-  {
     "destination": "property",
     "id": "A1-42ea560fd90c8e02",
     "proof": {
@@ -1432,15 +1410,6 @@
   },
   {
     "destination": "branch",
-    "id": "A1-a39b44c9fad8e704",
-    "proof": {
-      "digest": "ba7072de1e3e48b420d7b9730166c8d63edf526d203a87107f93f99f9bc27579",
-      "name": "normalizeSettings"
-    },
-    "reason": "Absence is retained when a user did not set a preference, while explicit false and [] are not treated as absence."
-  },
-  {
-    "destination": "branch",
     "id": "A1-45085bb5aa82e3ae",
     "proof": {
       "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
@@ -1521,13 +1490,14 @@
     "reason": "Pure restatement: this is the schema identified in the read method output."
   },
   {
-    "destination": "mode",
+    "destination": "branch",
     "id": "A1-08c7376d36a3c14e",
     "proof": {
-      "digest": "88e6198de41e4de48faa3a709dd76a0c25fb96383cb27464c99b5ba1fc3e542c",
-      "name": "loadSettings"
+      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
+      "name": "scopeSettingsFile",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
     },
-    "reason": "Absence of one of the scope path fields is carried in the constructed settings view, never a placeholder."
+    "reason": "The selector rejects a missing global path and returns no project path when the resolved project filename equals the global filename."
   },
   {
     "destination": "protocol",
@@ -1566,13 +1536,14 @@
     "reason": "The activation's process permit serializes writers to the same path and binds the previous file snapshot; request resolution observes a peer scope separately."
   },
   {
-    "destination": "mode",
+    "destination": "branch",
     "id": "A1-36eeba10c947eb2a",
     "proof": {
-      "digest": "88e6198de41e4de48faa3a709dd76a0c25fb96383cb27464c99b5ba1fc3e542c",
-      "name": "loadSettings"
+      "digest": "8d7c76d3fa1ac465c59416477d360c8abd13090e9e9ad72a146e52dd489c091f",
+      "name": "scopeSettingsFile",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
     },
-    "reason": "The returned file map omits locations truly absent, keeping path display fallback at the caller."
+    "reason": "This is the shared read/write selector; its two scope branches decide absence rather than merely projecting an absent path."
   },
   {
     "destination": "protocol",
@@ -1827,15 +1798,6 @@
     "reason": "The Report-to-Seal protocol's patch keys carry accumulated gap IDs and a single drift fingerprint across revisions; memory algorithm has separate code."
   },
   {
-    "destination": "mode",
-    "id": "A1-e656b988f8ca3829",
-    "proof": {
-      "digest": "7150856f848e6bff26bee2759793faab52db20fa544f51c30e4fca1ee8d21493",
-      "name": "heldRevision"
-    },
-    "reason": "Holding creates a remembered seal revision and the typed response without producing a reported seal."
-  },
-  {
     "destination": "discard",
     "id": "A1-233859c8a6d63208",
     "proof": {
@@ -1899,13 +1861,14 @@
     "reason": "Recipient selection is an exhaustive dispatch, not narrative attached to a string shape."
   },
   {
-    "destination": "mode",
+    "destination": "discard",
     "id": "A1-a3e14857280b3d1b",
     "proof": {
-      "digest": "7150856f848e6bff26bee2759793faab52db20fa544f51c30e4fca1ee8d21493",
-      "name": "heldRevision"
+      "digest": "edbb4d67fe75063c5b309df26f0578ace10ce8cb1e5248f5b103a5a1c32b314b",
+      "name": "Hold",
+      "path": "packages/opencode-directorate/src/feature/report/gates.ts"
     },
-    "reason": "This concrete revision carries the message reply and memory update together, using the gate's existing key and gap IDs."
+    "reason": "The block merely repeats the three required fields on the unchanged outcome: gap IDs, key, and hold message."
   },
   {
     "destination": "discard",
@@ -1960,15 +1923,6 @@
       "name": "Who"
     },
     "reason": "Just a label for the Actor-to-string projection type, not the implementation of dispatch attribution."
-  },
-  {
-    "destination": "branch",
-    "id": "A1-3ddb49cf744759f9",
-    "proof": {
-      "digest": "c6b3666795fd5affda7d026e6540c991b6404322006a85dd149810780d21efdc",
-      "name": "readSettings"
-    },
-    "reason": "Wraps filesystem and validation failures in SettingsUnavailable, unlike an absent file which reads as empty."
   },
   {
     "destination": "discard",
