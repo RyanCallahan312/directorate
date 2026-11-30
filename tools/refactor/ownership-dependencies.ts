@@ -1,7 +1,6 @@
 import path from "node:path";
 
-import { Schema } from "effect";
-
+import { decodePackageExports } from "../../packages/opencode-directorate/test/ci/package-exports.ts";
 import { requireTracked } from "./ownership-citations.ts";
 
 export const packageDir = "packages/opencode-directorate";
@@ -27,17 +26,6 @@ export const guiBundle = "dist/gui-experimental.cjs";
 export const isExternalInput = (file: string) =>
   rootInputs.includes(file) ||
   packageInputs.some((input) => file === input || file.startsWith(`${input}/`));
-
-const readPackage = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      exports: Schema.Record(
-        Schema.String,
-        Schema.String.check(Schema.isPattern(/^\.\//u))
-      ),
-    })
-  )
-);
 
 // shortcut: the project registers the package in a literal top-level list; use a JSONC parser if the config grows more complex.
 const registersLocalPlugin = (text: string) =>
@@ -72,7 +60,7 @@ export const packageDependencies = (
   }
 
   if (files.has(pkg)) {
-    const { exports } = readPackage(read(pkg));
+    const { exports } = decodePackageExports(read(pkg));
 
     const targets = Object.values(exports)
       .map((target) => path.posix.normalize(target))
