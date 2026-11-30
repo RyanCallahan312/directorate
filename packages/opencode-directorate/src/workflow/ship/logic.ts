@@ -196,7 +196,7 @@ const MARKER =
  * hook or the event tap (`hook`, within a hook's deadline), a model request whose render left the job a verdict to
  * write (answered with no replacement once it is written), or no one (the ship's own timer, a gap, a repair).
  */
-const JobKindSchema = Schema.Literals([
+export const JobKindSchema = Schema.Literals([
   "command",
   "event",
   "hook",
@@ -419,7 +419,7 @@ export class StartMode extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Start", { attachments: Schema.Boolean, request: Schema.String }) {}
 
-const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
+export const ModeSchema = Schema.Union([AdvanceMode, StartMode]).pipe(
   Schema.toTaggedUnion("_tag")
 );
 
