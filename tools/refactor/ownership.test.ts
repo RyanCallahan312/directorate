@@ -191,7 +191,7 @@ test("split machine specs belong to their lanes while the matrix and conformance
     ["observer", "src/workflow/review/bureau.ts", "W2-b"],
     ["pump", "src/platform/mailroom.ts", "W1-a"],
     ["review", "src/workflow/review/actor.ts", "W2-a"],
-    ["ship", "src/workflow/ship/actor.ts", "W2-d"],
+    ["ship", "src/workflow/ship/machine/machine.ts", "W2-d"],
     ["station", "src/platform/station.ts", "W1-b"],
   ] as const;
 

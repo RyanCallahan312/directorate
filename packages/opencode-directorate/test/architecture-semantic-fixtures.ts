@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Project } from "typescript/unstable/sync";
 
 import { withArchitectureProject } from "./architecture-graph.ts";
+import { citationResolver } from "./ci/atlas-citations.ts";
 
 const { dirname, join, relative } = path;
 
@@ -140,8 +141,19 @@ export const snapshotFixtures = () => {
   const office = "workflow/ship/snapshot-probe.ts";
   const generic = "platform/snapshot-probe.ts";
 
+  const ship = citationResolver(
+    globSync("src/workflow/ship/**/*.ts", { cwd: packageRoot }),
+    (file) => readFileSync(join(packageRoot, file), "utf-8")
+  )("Source", "src/statecharts/31-ship-actor.mmd").find(({ anchor }) =>
+    anchor.startsWith("export const shipMachine =")
+  );
+
+  assert.ok(ship, "The Ship chart must cite the actual machine declaration");
+
+  const shipModule = ship.file.slice("src/".length);
+
   return {
-    [generic]: `import type { AnyStateMachine, SnapshotFrom } from "xstate"; import type { shipMachine } from "${importedFrom(generic, "workflow/ship/actor.ts")}";
+    [generic]: `import type { AnyStateMachine, SnapshotFrom } from "xstate"; import type { shipMachine } from "${importedFrom(generic, shipModule)}";
 export const read = <S extends SnapshotFrom<typeof shipMachine>>(snapshot: S) => snapshot.context;
 export const pick = <M extends AnyStateMachine, A>(snapshot: SnapshotFrom<M>, select: (value: SnapshotFrom<M>) => A) => select(snapshot);
 `,
@@ -153,12 +165,12 @@ export const delegated = (snapshot: SnapshotFrom<typeof reviewMachine>) => revie
 `,
     [office]: `import { Effect } from "effect";
 import type { SnapshotFrom } from "xstate";
-import type { shipMachine } from "${importedFrom(office, "workflow/ship/actor.ts")}";
+import type { shipMachine } from "${importedFrom(office, shipModule)}";
 import type { Plugin } from "@opencode/plugin";
 type ShipSnapshot = SnapshotFrom<typeof shipMachine>;
 export const accepted = (snapshot: ShipSnapshot) => snapshot.context.accepted;
 export const destructure = (snapshot: ShipSnapshot) => { const { context } = snapshot; return context; };
-export const usingMatches = (snapshot: ShipSnapshot) => snapshot.matches({ live: { progress: "loading" } });
+export const usingMatches = (snapshot: ShipSnapshot) => snapshot.matches("live");
 export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const fromParameter = ({ context }: ShipSnapshot) => context;
