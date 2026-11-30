@@ -467,6 +467,10 @@ export type DoorStepError =
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["persist"]>>;
 
 type Base = Effect.Success<typeof sessionsBase>;
+type Store = Records["Service"];
+type HostSession = Effect.Success<
+  ReturnType<Host["Service"]["session"]["get"]>
+>;
 
 /** What the door may fail with, besides the transition's own failures: its own steps, and reaching the review's actor. */
 type DoorError = DoorStepError | MailroomError;
@@ -491,11 +495,10 @@ interface Mutate {
 
 /** What reading a review's ledger or its saved report may fail with, inside a filing. */
 type FilingReadError =
-  | Effect.Error<ReturnType<Base["store"]["loadLedger"]>>
-  | Effect.Error<ReturnType<Base["store"]["readReport"]>>;
+  | Effect.Error<ReturnType<Store["loadLedger"]>>
+  | Effect.Error<ReturnType<Store["readReport"]>>;
 
-/** What the live review adds to `sessionsBase`: its live views, the launches in flight, and closing a reported seal. */
-interface LiveSessions {
+interface ReviewDoorService {
   /**
    * Files the review without its Liaison, as its actor's `filing` state: abandoned for a new review by `abandonedBy`
    * (who must own it), or past its deadline and grace period (checked again there). A reported seal is left alone.
@@ -505,11 +508,7 @@ interface LiveSessions {
     reason: string,
     abandonedBy?: SessionId
   ) => Effect.Effect<void, DoorError | AbandonRefused | FilingReadError>;
-  /**
-   * Marks the review due to settle its runs from the host's record: a write carrying an event or a hook's news to it
-   * failed. It never waits behind a command in flight.
-   */
-  readonly reconcile: (sealId: SealId) => Effect.Effect<void>;
+  mutate: Mutate;
   /**
    * directorate_report, as the review's actor's `filing` state: the protocol gates, the freshness check, and the
    * Directive filed with `prose`; the report's markdown. A gate that holds remembers its gaps and fails with
@@ -521,35 +520,6 @@ interface LiveSessions {
     prose: typeof ProseSchema.Type
   ) => Effect.Effect<string, DoorError | ProtocolHold | FilingReadError>;
   /**
-   * Ends every session's work on a reported seal: running children stop, its bindings go, and its owner's Binding is
-   * told to remove the owner's marker if it still names the seal. It never waits for that Binding.
-   */
-  readonly close: (seal: Seal) => Effect.Effect<void>;
-  /** Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. */
-  readonly launch: (
-    call: CallId,
-    seal: SealId,
-    parent: SessionId
-  ) => Effect.Effect<void>;
-  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
-  readonly launchesBy: (parent: SessionId) => Effect.Effect<Set<SealId>>;
-  /**
-   * Whether `sealId` still has subagent calls open: a reported review lingers while it does, so a child that appears
-   * after the report is stopped rather than adopted.
-   */
-  readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
-  /**
-   * The committed seal now, then again after every committed change to it and whenever its budget phase moves on (the
-   * same seal, the new phase), until a reported seal ends the stream. Interrupting the consumer stops it; a seal that
-   * cannot be read fails it.
-   */
-  readonly observe: (
-    sealId: SealId
-  ) => Stream.Stream<
-    typeof ObservedSchema.Type,
-    Effect.Error<ReturnType<Base["store"]["open"]>> | MailroomError
-  >;
-  /**
    * Runs `body` on the committed seal after the guards `call` is subject to, writing nothing and never waiting behind a
    * command.
    */
@@ -560,16 +530,14 @@ interface LiveSessions {
   ) => Effect.Effect<
     A,
     | E
-    | Effect.Error<ReturnType<Base["store"]["load"]>>
+    | Effect.Error<ReturnType<Store["load"]>>
     | Effect.Error<ReturnType<Base["admitted"]>>,
     R
   >;
-  /**
-   * Removes `call`'s origin and returns the seal it was launched for, once: from that review's actor where it runs here,
-   * otherwise from the process's hint of the call. None if it was taken or never made. It never brings a review up,
-   * claims one, or reads the store, so a hook may ask it.
-   */
-  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
+  sealFor: (
+    sessionID: SessionId,
+    sealId: SealId
+  ) => Effect.Effect<Seal, Effect.Error<ReturnType<Store["load"]>>>;
   /**
    * The door, for a write its caller does not own (a hook's, or the tap's): it is queued on the review in its turn and
    * belongs to the activation from then on, so a caller that stops waiting (a hook at its deadline) loses nothing.
@@ -588,6 +556,104 @@ interface LiveSessions {
     readonly settled: Effect.Effect<T["out"] | undefined, DoorError | E>;
   }>;
 }
+
+interface LaunchOriginsService {
+  /** Records that the Liaison of `parent` made subagent call `call` for `seal`, open until `takeOrigin(call)`. */
+  readonly launch: (
+    call: CallId,
+    seal: SealId,
+    parent: SessionId
+  ) => Effect.Effect<void>;
+  /** The seals of the subagent calls `parent` made that are still open, reported seals included. */
+  readonly launchesBy: (parent: SessionId) => Effect.Effect<Set<SealId>>;
+  /**
+   * Whether `sealId` still has subagent calls open: a reported review lingers while it does, so a child that appears
+   * after the report is stopped rather than adopted.
+   */
+  readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
+  /**
+   * Removes `call`'s origin and returns the seal it was launched for, once: from that review's actor where it runs here,
+   * otherwise from the process's hint of the call. None if it was taken or never made. It never brings a review up,
+   * claims one, or reads the store, so a hook may ask it.
+   */
+  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
+}
+
+interface ReviewObservationService {
+  /**
+   * The committed seal now, then again after every committed change to it and whenever its budget phase moves on (the
+   * same seal, the new phase), until a reported seal ends the stream. Interrupting the consumer stops it; a seal that
+   * cannot be read fails it.
+   */
+  readonly observe: (
+    sealId: SealId
+  ) => Stream.Stream<
+    typeof ObservedSchema.Type,
+    Effect.Error<ReturnType<Store["open"]>> | MailroomError
+  >;
+}
+
+interface ReviewReconciliationService {
+  /**
+   * Marks the review due to settle its runs from the host's record: a write carrying an event or a hook's news to it
+   * failed. It never waits behind a command in flight.
+   */
+  readonly reconcile: (sealId: SealId) => Effect.Effect<void>;
+}
+
+interface SessionMarkersService {
+  /**
+   * Ends every session's work on a reported seal: running children stop, its bindings go, and its owner's Binding is
+   * told to remove the owner's marker if it still names the seal. It never waits for that Binding.
+   */
+  readonly close: (seal: Seal) => Effect.Effect<void>;
+  putMarker: (
+    sessionID: SessionId,
+    seal: Seal
+  ) => ReturnType<Host["Service"]["session"]["instructions"]["entry"]["put"]>;
+  recordedMarker: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
+  removeMarkerIf: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
+}
+
+interface SessionRoutingService {
+  active: (
+    sessionID: SessionId
+  ) => Effect.Effect<
+    Seal | undefined,
+    | Effect.Error<ReturnType<Store["find"]>>
+    | Effect.Error<ReturnType<Store["list"]>>
+  >;
+  agent: (
+    sessionID: SessionId
+  ) => Effect.Effect<HostSession["agent"] | undefined>;
+  directory: (sessionID: SessionId) => Effect.Effect<string | undefined>;
+  hinted: (
+    sessionID: SessionId
+  ) => Effect.Effect<
+    Seal | undefined,
+    HookDeadlinePassed | Effect.Error<ReturnType<Store["find"]>>
+  >;
+  hintSession: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
+  hintedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
+  hintedSeals: Effect.Effect<Set<SealId>>;
+  info: (sessionID: SessionId) => Effect.Effect<HostSession | undefined>;
+  interrupt: (sessionID: SessionId) => Effect.Effect<void>;
+  notify: (
+    seal: Seal,
+    text: string,
+    id?: SessionMessage.ID
+  ) => Effect.Effect<void>;
+}
+
+/** What the live review adds to `sessionsBase`: its live views, the launches in flight, and closing a reported seal. */
+type LiveSessions = Pick<
+  ReviewDoorService,
+  "autoReport" | "post" | "read" | "report"
+> &
+  ReviewObservationService &
+  ReviewReconciliationService &
+  LaunchOriginsService &
+  Pick<SessionMarkersService, "close">;
 
 /** The Sessions port: the session bindings and host records of `sessionsBase`, the door, and the live views of a review. */
 export class Sessions extends Context.Service<
@@ -613,52 +679,32 @@ export class Sessions extends Context.Service<
 
 export class ReviewDoor extends Context.Service<
   ReviewDoor,
-  Pick<
-    Sessions["Service"],
-    "autoReport" | "mutate" | "post" | "read" | "report" | "sealFor"
-  >
+  ReviewDoorService
 >()("directorate/ReviewDoor") {}
 
 export class ReviewObservation extends Context.Service<
   ReviewObservation,
-  Pick<Sessions["Service"], "observe">
+  ReviewObservationService
 >()("directorate/ReviewObservation") {}
 
 export class ReviewReconciliation extends Context.Service<
   ReviewReconciliation,
-  Pick<Sessions["Service"], "reconcile">
+  ReviewReconciliationService
 >()("directorate/ReviewReconciliation") {}
 
 export class LaunchOrigins extends Context.Service<
   LaunchOrigins,
-  Pick<
-    Sessions["Service"],
-    "launch" | "launchesBy" | "lingering" | "takeOrigin"
-  >
+  LaunchOriginsService
 >()("directorate/LaunchOrigins") {}
 
 export class SessionRouting extends Context.Service<
   SessionRouting,
-  Pick<
-    Sessions["Service"],
-    | "active"
-    | "agent"
-    | "directory"
-    | "hinted"
-    | "info"
-    | "interrupt"
-    | "notify"
-  > &
-    Record<"hintSession", Base["bind"]> &
-    Record<"hintedSeal", Base["boundTo"]> &
-    Record<"hintedSeals", Base["boundSeals"]>
+  SessionRoutingService
 >()("directorate/SessionRouting") {}
 
 export class SessionMarkers extends Context.Service<
   SessionMarkers,
-  Pick<Sessions["Service"], "close"> &
-    Pick<Base, "putMarker" | "removeMarkerIf"> &
-    Record<"recordedMarker", Base["recordedSeal"]>
+  SessionMarkersService
 >()("directorate/SessionMarkers") {}
 
 /** A tool result; while the seal is open, it ends with the caller's budget line (the Liaison's for unknown callers). */
