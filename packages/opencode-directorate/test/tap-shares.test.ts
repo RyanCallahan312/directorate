@@ -33,7 +33,7 @@ import {
 } from "../src/feature/dispatch/dispatch.ts";
 import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
-import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
+import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   AskTimedOut,
@@ -63,7 +63,6 @@ import {
   ReviewDoor,
   ReviewReconciliation,
   SessionRouting,
-  Sessions,
 } from "../src/seal/seal.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import {
@@ -78,6 +77,8 @@ import {
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -87,8 +88,8 @@ const shipOf = (sessionID: string) =>
   );
 
 /** Runs `effect` on the process-wide Claims table, as another activation would. */
-const onClaims = <A>(effect: (claims: Claims["Service"]) => Effect.Effect<A>) =>
-  runPromise(Claims.use(effect).pipe(Effect.provide(Claims.layer)));
+const onClaims = <A>(effect: (claims: ProcessClaims) => Effect.Effect<A>) =>
+  runPromise(useProcessClaims(effect).pipe(Effect.provide(writerCapabilities)));
 
 /** Whether `promise` settles within `millis` of real time. */
 const settlesWithin = (promise: Promise<unknown>, millis = 500) =>
@@ -136,9 +137,7 @@ const onTestClock = (
  * Takes `key` from its holder for another activation, which keeps it until `handOver` is called and then gives it back:
  * whoever asks for the key meanwhile waits for that activation.
  */
-const holdElsewhere = async (
-  key: Parameters<Claims["Service"]["yield"]>[0]
-) => {
+const holdElsewhere = async (key: Parameters<ProcessClaims["yield"]>[0]) => {
   const handover = Promise.withResolvers<null>();
 
   await onClaims((claims) => claims.yield(key));
@@ -342,7 +341,7 @@ const childRouting = {
 } satisfies Pick<SessionRouting["Service"], "active" | "hintedSeal">;
 
 /**
- * Sessions over one review, `SEAL`, to which the child is bound: its door fails as `door` says, and the reviews marked
+ * Ports over one review, `SEAL`, to which the child is bound: its door fails as `door` says, and the reviews marked
  * to reconcile are recorded.
  */
 const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
@@ -372,12 +371,6 @@ const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
     });
 
   const sessions = Layer.mergeAll(
-    Layer.mock(Sessions, {
-      active: childRouting.active,
-      boundTo: childRouting.hintedSeal,
-      post,
-      reconcile,
-    }),
     Layer.mock(ReviewDoor, { post }),
     Layer.succeed(ReviewReconciliation, { reconcile }),
     Layer.mock(SessionRouting, childRouting),
@@ -407,7 +400,7 @@ const share = (sessions: ReturnType<typeof sessionsOver>["sessions"]) =>
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
         Layer.succeed(Records, Object.create(null) as Records["Service"]),
-        Claims.layer
+        writerCapabilities
       )
     )
   );
@@ -440,8 +433,8 @@ for (const failure of failures) {
           "its event is owed again to its Location's tap: the write never reached its review"
         );
         assert.equal(
-          yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-            Effect.provide(Claims.layer)
+          yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+            Effect.provide(writerCapabilities)
           ),
           true,
           "and its review is owed a reconciliation, should that tap never come back"
@@ -477,8 +470,8 @@ test("a review write interrupted before it was answered (its activation closed f
         "its event is owed again to its Location's tap"
       );
       assert.equal(
-        yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-          Effect.provide(Claims.layer)
+        yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+          Effect.provide(writerCapabilities)
         ),
         true,
         "and its review is owed a reconciliation"
@@ -491,9 +484,9 @@ test("the process keeps 512 owed events: the 513th evicts the oldest, and the re
     Effect.gen(function* evicted() {
       const others = "loc-tap-shares-others";
 
-      const takeMark = Claims.use((claims) => claims.takeReconcile(key)).pipe(
-        Effect.provide(Claims.layer)
-      );
+      const takeMark = useProcessClaims((claims) =>
+        claims.takeReconcile(key)
+      ).pipe(Effect.provide(writerCapabilities));
 
       yield* owedAt(TAPPED);
       yield* takeMark;
@@ -642,7 +635,7 @@ test("a review write the tap stopped waiting for that never reached its review o
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
         Layer.succeed(Records, Object.create(null) as Records["Service"]),
-        Claims.layer
+        writerCapabilities
       );
 
       const scope = yield* Scope.make();
@@ -650,7 +643,7 @@ test("a review write the tap stopped waiting for that never reached its review o
       const built = yield* Layer.buildWithScope(
         Station.layerAt(location).pipe(
           Layer.provideMerge(Mailroom.layer),
-          Layer.provideMerge(Claims.layer)
+          Layer.provideMerge(writerCapabilities)
         ),
         scope
       );
@@ -705,8 +698,8 @@ test("a review write the tap stopped waiting for that never reached its review o
 
       assert.equal(posts, 2, "the owed event was applied again");
       assert.deepEqual(yield* owedAt(location), [], "and is owed no more");
-      yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-        Effect.provide(Claims.layer)
+      yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+        Effect.provide(writerCapabilities)
       );
       yield* Scope.close(scope, Exit.void);
     }).pipe(Effect.provide(TestClock.layer()))

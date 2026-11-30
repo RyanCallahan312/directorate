@@ -138,7 +138,7 @@ export const mailroom = [
     edits: [
       {
         file: "src/platform/mailroom.ts",
-        find: "              Effect.andThen(claims.announce(claim)),\n",
+        find: "              Effect.andThen(bulletin.announce(claim)),\n",
         replace: "",
       },
     ],

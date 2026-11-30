@@ -21,7 +21,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim } from "../../src/platform/claims.ts";
+import { reviewClaim, WriterClaims } from "../../src/platform/claims.ts";
 import { Host } from "../../src/platform/host.ts";
 import { Mailroom } from "../../src/platform/mailroom.ts";
 import {
@@ -300,7 +300,7 @@ test(
 
         const old = yield* build(a);
         const records = Context.get(a, Records);
-        const claims = Context.get(a, Claims);
+        const claims = Context.get(a, WriterClaims);
         const start = DateTime.makeUnsafe(0);
 
         const seal = bareSeal({

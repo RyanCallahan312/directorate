@@ -23,7 +23,12 @@ import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { bindingClaim, Claims, Host } from "../src/platform/platform.ts";
+import {
+  bindingClaim,
+  Host,
+  SessionHints,
+  WriterClaims,
+} from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -195,14 +200,17 @@ test("an old review's epilogue in one activation cannot erase the newer review's
       const newer = review(other);
 
       const handover = yield* Deferred.make<true>();
-      const firstClaims = yield* Claims.pipe(Effect.provide(first.services));
+
+      const firstClaims = yield* WriterClaims.pipe(
+        Effect.provide(first.services)
+      );
+
       const { claim } = firstClaims;
 
-      const observeClaim: typeof claim = (key, holder, epoch, stepDown) =>
+      const observeClaim: typeof claim = (key, holder, stepDown) =>
         claim(
           key,
           holder,
-          epoch,
           key === bindingClaim(lead)
             ? () => {
                 const stopped = stepDown();
@@ -260,7 +268,7 @@ test("an old review's epilogue in one activation cannot erase the newer review's
         "the newer review's marker stays"
       );
       assert.equal(
-        yield* Claims.use((claims) => claims.sealHint(lead)).pipe(
+        yield* SessionHints.use((hints) => hints.sealHint(lead)).pipe(
           Effect.provide(first.services)
         ),
         newer.id,
@@ -339,7 +347,7 @@ test("a session's Binding coming up with no change pending rebuilds the session'
     Effect.gen(function* rehinted() {
       const shared = sharedHost();
       const { services } = yield* activation(shared.host);
-      const claims = yield* Claims.pipe(Effect.provide(services));
+      const claims = yield* SessionHints.pipe(Effect.provide(services));
       const markers = yield* SessionMarkers.pipe(Effect.provide(services));
       const stale = SessionIdSchema.make("ses_rehint-stale");
       const live = SessionIdSchema.make("ses_rehint-live");

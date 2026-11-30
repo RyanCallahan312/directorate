@@ -18,7 +18,7 @@ import { Effect, Exit, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { reviewClaim } from "../src/platform/claims.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { isolatedEnv } from "./env.ts";
@@ -35,6 +35,7 @@ import {
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 /** Every root the server lease covers in this test file: the default root, then the state root. */
 const leaseRoots = [
@@ -196,9 +197,9 @@ test("a server that loses its lease stops every writer at once and stands by, na
 
     const holderOf = () =>
       run(
-        Effect.flatMap(Effect.service(Claims), (claims) =>
-          claims.holderOf(reviewClaim(seal))
-        ).pipe(Effect.provide(Claims.layer))
+        useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
+          Effect.provide(writerCapabilities)
+        )
       );
 
     await h.call("directorate_diff", { seal });
@@ -230,9 +231,9 @@ test("a server whose lease vanished stops every writer and stands by until its n
 
     const holderOf = () =>
       run(
-        Effect.flatMap(Effect.service(Claims), (claims) =>
-          claims.holderOf(reviewClaim(seal))
-        ).pipe(Effect.provide(Claims.layer))
+        useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
+          Effect.provide(writerCapabilities)
+        )
       );
 
     await h.call("directorate_diff", { seal });
@@ -307,9 +308,9 @@ test("a dropped subscription resubscribes after 5 seconds and settles the runs t
 /** Who holds `seal`'s review writer now, if anyone. */
 const reviewHolder = (seal: string) =>
   runPromise(
-    Effect.flatMap(Effect.service(Claims), (claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 /** Seals a review on `h` and brings its writer up there. */

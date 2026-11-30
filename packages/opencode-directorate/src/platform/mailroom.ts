@@ -64,7 +64,9 @@ import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
 import { ActivationIdSchema } from "./activation-id.ts";
 import {
-  Claims,
+  ChangeBulletin,
+  ClaimHolder,
+  WriterClaims,
   ClaimFamilySchema,
   ClaimKeySchema,
   ClaimResultSchema,
@@ -1019,7 +1021,8 @@ type ActivationSnapshot = ReturnType<
 >;
 
 const make = Effect.gen(function* make() {
-  const claims = yield* Claims;
+  const claims = yield* WriterClaims;
+  const bulletin = yield* ChangeBulletin;
   const context = yield* Effect.context<never>();
   const run = Effect.runPromiseWith(context);
   /** This activation's fencing token: claims it holds name it, and closing fences it. */
@@ -1303,7 +1306,11 @@ const make = Effect.gen(function* make() {
                 return "refused" as const;
               }
 
-              const result = yield* claims.claim(claim, token, epoch, thunk);
+              const result = yield* claims.claim(
+                claim,
+                ClaimHolder.make({ epoch, holder: token }),
+                thunk
+              );
 
               return yield* ClaimResultSchema.match(result, {
                 Fenced: () =>
@@ -1523,7 +1530,7 @@ const make = Effect.gen(function* make() {
           stop: (token) =>
             Scope.close(handle.resource, Exit.void).pipe(
               Effect.andThen(claims.release(claim, token)),
-              Effect.andThen(claims.announce(claim)),
+              Effect.andThen(bulletin.announce(claim)),
               Effect.andThen(
                 Effect.sync(() => {
                   if (pumps.get(claim) === handle) {
@@ -1536,7 +1543,7 @@ const make = Effect.gen(function* make() {
             ),
           wait: () =>
             claims
-              .yield(claim)
+              .requestHandover(claim)
               .pipe(Effect.timeoutOption(CLOSE_DEADLINE), Effect.asVoid),
         });
       };

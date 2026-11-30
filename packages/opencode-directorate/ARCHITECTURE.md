@@ -40,17 +40,39 @@ src/
 │   ├── process-identity.ts
 │   ├── host-record.ts           activity · turns · locationKey · createdAt
 │   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
-│   ├── claims.ts                the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, each activation's fence, bounded session and launch hints, what a stopped writer left owed, and the change bulletin
+│   ├── claims.ts                WriterClaims: authority, fencing, release and native handover; one process layer supplies all four capabilities
+│   ├── claims-table.ts          native process slot for claims and session hints
+│   ├── change-bulletin.ts       lazy process-wide change invalidation; native subscriber thunks
+│   ├── session-hints.ts         non-authoritative session parent and seal hints
+│   ├── writer-carryover.ts      native process slot for consumable launch hints, handover bodies and reconciliation marks
+│   ├── retained-entries.ts      bounded insertion-recency updates for hints and carryover
 │   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
 │   ├── hook-deadline.ts         a hook's one deadline (asHook, beforeHookDeadline)
 │   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened
 │   ├── pump/
 │   │   └── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
-│   ├── station.ts               Station: the activation's lease, boot scan, and backpressured event tap with bounded shares and the events owed again; the Gate tools, commands, and hooks pass
+│   ├── station.ts               Station installation and the admission gate for tools, commands and hooks
+│   ├── station/
+│   │   ├── duties.ts            lease, boot and tap ports, composed from host/workflow duties
+│   │   ├── protocol.ts          lease outcomes, standby reason, tap verdict, and machine contracts
+│   │   ├── lease-scope.ts       held grant scope owned under the Mailroom drain
+│   │   ├── lease-effect.ts      acquire, watch, depose and drain an activation's lease
+│   │   ├── boot-effect.ts       boot only after Mailroom reopens
+│   │   ├── events-effect.ts     open a host pull and gate each item
+│   │   ├── mark-effect.ts       mark the subscription gap before replay
+│   │   ├── route-effect.ts      route a leased Location's next event
+│   │   ├── replay.ts            bounded ordered replay of a Location's owed Review events
+│   │   ├── stream-items.ts      activation-local event envelopes and pull gates
+│   │   ├── tap-shares.ts        bounded Ship and Review shares with detached reconciliation on failure
+│   │   ├── machine/
+│   │   │   ├── machine.ts       Station activation lifecycle and composition of its three active regions
+│   │   │   ├── boot.ts          Station boot region
+│   │   │   ├── lease.ts         Station lease holding region
+│   │   │   ├── tap.ts           Station stream region
+│   │   │   └── selectors.ts     tool/hook dispositions and Station quiescence
+│   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
 │   ├── heard.ts                 process-wide ring of heard host event ids
 │   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap
-│   ├── station/
-│   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
 │   └── tool.ts                  adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
 ├── records/                     review records: where they live, how long they stay, how they leave
 │   ├── records.ts               entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command

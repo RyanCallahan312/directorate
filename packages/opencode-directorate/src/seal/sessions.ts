@@ -21,7 +21,7 @@ import { SessionIdSchema } from "../platform/host-id.ts";
 import type { CallId, SessionId } from "../platform/host-id.ts";
 import {
   beforeHookDeadline,
-  Claims,
+  SessionHints,
   Host,
   ToolCatalog,
 } from "../platform/platform.ts";
@@ -82,12 +82,12 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
    * child's parent (the Station hints it on `session.created`). Hints only: the persisted seal and the Liaison's
    * `directorate-seal` instruction entry are the authority, read when a hint does not hold.
    */
-  const claims = yield* Claims;
+  const sessionHints = yield* SessionHints;
 
-  const boundTo = (sessionID: SessionId) => claims.sealHint(sessionID);
+  const boundTo = (sessionID: SessionId) => sessionHints.sealHint(sessionID);
 
   const bind = (sessionID: SessionId, sealId: SealId) =>
-    claims.hintSeal(sessionID, sealId);
+    sessionHints.hintSeal(sessionID, sealId);
 
   const interrupt = (sessionID: SessionId) =>
     host.session
@@ -146,7 +146,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
 
       // A hint that no longer holds goes, unless the session was hinted to another review while the seal loaded.
       if (cached) {
-        yield* claims.dropSealHint(sessionID, cached);
+        yield* sessionHints.dropSealHint(sessionID, cached);
       }
 
       // The marker is the durable record, read from the host when the hint does not hold.
@@ -156,13 +156,13 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
 
       if (!seal) {
         const parentID =
-          (yield* claims.parentHint(sessionID)) ??
+          (yield* sessionHints.parentHint(sessionID)) ??
           (yield* read(`the record of ${sessionID}`, info(sessionID)))
             ?.parentID;
 
         if (parentID) {
           seal =
-            (yield* loadActive(yield* claims.sealHint(parentID))) ??
+            (yield* loadActive(yield* sessionHints.sealHint(parentID))) ??
             (yield* loadActive(
               yield* read(`the marker of ${parentID}`, recordedSeal(parentID))
             ));
@@ -387,9 +387,9 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
       { concurrency: "unbounded", discard: true }
     );
 
-    for (const [session, hintedTo] of yield* claims.sealHints) {
+    for (const [session, hintedTo] of yield* sessionHints.sealHints) {
       if (hintedTo === seal.id) {
-        yield* claims.dropSealHint(session, seal.id);
+        yield* sessionHints.dropSealHint(session, seal.id);
       }
     }
   });
@@ -403,7 +403,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     attend,
     bind,
     /** Seal ids some session of the process is hinted to. */
-    boundSeals: claims.sealHints.pipe(
+    boundSeals: sessionHints.sealHints.pipe(
       Effect.map((hints) => new Set(hints.values()))
     ),
     boundTo,
@@ -425,10 +425,10 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
       }
 
       if (previousOwner) {
-        yield* claims.dropSealHint(previousOwner, seal.id);
+        yield* sessionHints.dropSealHint(previousOwner, seal.id);
       }
 
-      yield* claims.hintSeal(seal.ownerSession, seal.id);
+      yield* sessionHints.hintSeal(seal.ownerSession, seal.id);
     }),
     /**
      * Tells the seal's owner session something without starting a turn. With `id`, the host admits it once: a notice

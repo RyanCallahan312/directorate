@@ -24,12 +24,7 @@ import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { finished } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import {
-  Claims,
-  Host,
-  Mailroom,
-  reviewClaim,
-} from "../src/platform/platform.ts";
+import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -42,6 +37,7 @@ import {
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { processClaims } from "./process-claims.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
@@ -114,7 +110,7 @@ test("a waiter spanning a handover between two activations wakes only once its r
       const here = yield* Layer.build(activation());
       const there = yield* Layer.build(activation());
       const store = yield* Records.pipe(Effect.provide(here));
-      const claims = yield* Claims.pipe(Effect.provide(here));
+      const claims = yield* processClaims.pipe(Effect.provide(here));
       const thereEpoch = (yield* Mailroom.pipe(Effect.provide(there))).epoch;
       const id = SealIdSchema.make("directorate-20260505090000-0b5e17");
 
@@ -236,7 +232,7 @@ test("an observer in one activation wakes on a commit another activation's write
       const here = yield* Layer.build(activation());
       const there = yield* Layer.build(activation());
       const store = yield* Records.pipe(Effect.provide(here));
-      const claims = yield* Claims.pipe(Effect.provide(here));
+      const claims = yield* processClaims.pipe(Effect.provide(here));
       const thereEpoch = (yield* Mailroom.pipe(Effect.provide(there))).epoch;
       const id = SealIdSchema.make("directorate-20260505090000-a11ced");
 
@@ -325,7 +321,7 @@ test("after a handover, the activation that gave the review up never reaches the
       const here = yield* Layer.build(activation());
       const there = yield* Layer.build(activation());
       const store = yield* Records.pipe(Effect.provide(here));
-      const claims = yield* Claims.pipe(Effect.provide(here));
+      const claims = yield* processClaims.pipe(Effect.provide(here));
       const hereEpoch = (yield* Mailroom.pipe(Effect.provide(here))).epoch;
       const thereEpoch = (yield* Mailroom.pipe(Effect.provide(there))).epoch;
       const id = SealIdSchema.make("directorate-20260505090000-d1ec70");

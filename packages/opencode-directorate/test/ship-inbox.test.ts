@@ -26,7 +26,7 @@ import {
 } from "xstate";
 import type { InputFrom, StateNode, StateValue } from "xstate";
 
-import { Claims, shipClaim } from "../src/platform/claims.ts";
+import { shipClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { inspection } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
@@ -55,6 +55,7 @@ import {
 import { harness, present, repo, settled, storage } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 let lettersBefore = 0;
 
@@ -77,9 +78,9 @@ const shipOf = (sessionID: string) =>
 
 const holderOf = (sessionID: string) =>
   runPromise(
-    Claims.use((claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(shipClaim(SessionIdSchema.make(sessionID)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 /** Whether `promise` settles within `millis` of real time. */

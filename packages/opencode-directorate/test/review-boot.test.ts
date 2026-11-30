@@ -22,17 +22,13 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../src/index.ts";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import {
-  Claims,
-  Host,
-  Mailroom,
-  reviewClaim,
-} from "../src/platform/platform.ts";
+import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { processClaims } from "./process-claims.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
@@ -72,7 +68,7 @@ test("a boot whose adoptions the standing-down activation refused fails, and ado
       const bureau = yield* ReviewBureau;
       const mailroom = yield* Mailroom;
       const store = yield* Records;
-      const claims = yield* Claims;
+      const claims = yield* processClaims;
       const id = SealIdSchema.make("directorate-20260909090000-b00700");
 
       yield* store.create(
@@ -118,7 +114,7 @@ test("the gap marks every home review without waiting for one another activation
     Effect.gen(function* gap() {
       const bureau = yield* ReviewBureau;
       const store = yield* Records;
-      const claims = yield* Claims;
+      const claims = yield* processClaims;
 
       const ids = ["b00701", "b00702", "b00703"].map((tail) =>
         SealIdSchema.make(`directorate-20260909090000-${tail}`)

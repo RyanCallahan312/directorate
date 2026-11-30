@@ -33,7 +33,7 @@ import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   bindingClaim,
-  Claims,
+  SessionHints,
   Host,
   locationKey,
   Mailroom,
@@ -673,7 +673,7 @@ const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
       const bureau = yield* ReviewBureau;
-      const claims = yield* Claims;
+      const hints = yield* SessionHints;
       const desk = yield* BindingDesk;
       const routing = yield* SessionRouting;
       const markers = yield* SessionMarkers;
@@ -689,7 +689,7 @@ const markLogic = createEffectLogic({
         yield* bureau.markers.moveBinding(seal, previousOwner);
 
         if (previousOwner && previousOwner !== session) {
-          yield* claims.dropSealHint(previousOwner, seal.id);
+          yield* hints.dropSealHint(previousOwner, seal.id);
           yield* desk.clearMarker(previousOwner, seal.id);
         }
       } else {
@@ -697,7 +697,7 @@ const markLogic = createEffectLogic({
       }
 
       // The process-wide hint first, then the durable marker: every activation routes the session to the review.
-      yield* claims.hintSeal(session, seal.id);
+      yield* hints.hintSeal(session, seal.id);
 
       return yield* markers.putMarker(session, seal).pipe(
         Effect.timeoutOption(MARKER_TIMEOUT),
@@ -722,12 +722,12 @@ const clearLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* clear() {
       const markers = yield* SessionMarkers;
-      const claims = yield* Claims;
+      const hints = yield* SessionHints;
 
       yield* Effect.forEach(
         input.clears,
         (seal) =>
-          claims
+          hints
             .dropSealHint(input.session, seal)
             .pipe(
               Effect.andThen(
@@ -871,7 +871,7 @@ const RecoveredSchema = Schema.Struct({
  * close cut off, say).
  */
 const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
-  const claims = yield* Claims;
+  const hints = yield* SessionHints;
   const markers = yield* SessionMarkers;
   const store = yield* Records;
 
@@ -895,7 +895,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
     ? yield* found(marked.value)
     : Option.none();
 
-  const hinted = Option.fromNullishOr(yield* claims.sealHint(session));
+  const hinted = Option.fromNullishOr(yield* hints.sealHint(session));
 
   const reported = Option.isSome(hinted)
     ? yield* found(hinted.value)
@@ -905,7 +905,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
     Option.isSome(hinted) &&
     Option.exists(reported, (seal) => seal.reportedAt !== undefined)
   ) {
-    yield* claims.dropSealHint(session, hinted.value);
+    yield* hints.dropSealHint(session, hinted.value);
   }
 
   const stale = named.pipe(
@@ -918,7 +918,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
 
   for (const seal of Option.toArray(named)) {
     if (seal.ownerSession === session) {
-      yield* claims.hintSeal(session, seal.id);
+      yield* hints.hintSeal(session, seal.id);
     }
   }
 
