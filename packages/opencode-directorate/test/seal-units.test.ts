@@ -19,7 +19,6 @@ import {
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
-import { pageRegionBodies } from "../src/seal/region-page.ts";
 import { Changes, readerOf } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import {
@@ -443,69 +442,4 @@ test("content: binary bytes, and paths inside the repository root", () => {
     Option.some("..x"),
     "a name starting with two dots stays inside"
   );
-});
-
-const seed = 1_926_075_377;
-
-const pageInputs = function* pageInputs() {
-  let state = seed;
-
-  const choose = (limit: number) => {
-    state = (state * 48_271) % 2_147_483_647;
-
-    return state % limit;
-  };
-
-  const wide = ["λ", "€", "🙂"].map((c) => c.repeat(17_500));
-  const tight = "λ".repeat(10_500);
-  const many = Array.from({ length: 1505 }, (_, i) => `${i}`);
-
-  const bodies = [
-    [],
-    ["", "plain", "🙂\0λ", "↪ tail"],
-    ["small", ...wide, ""],
-    [tight, tight, "does not fit"],
-    many,
-    ["a", "b", "c"],
-    ...wide.map((line) => [line]),
-  ];
-
-  for (let trial = 0; trial < 10_000; trial += 1) {
-    const regions = Array.from({ length: choose(7) }, (_, i) => {
-      const choice = choose(bodies.length);
-
-      const body =
-        choice === 4 && trial % 32 ? ["near", "short"] : (bodies[choice] ?? []);
-
-      return {
-        body,
-        id: `R${i}`,
-        missing: choose(7) === 0,
-        offset: choose(2) ? choose(body.length + 2) : 0,
-        title: choose(13) ? `### R${i} λ` : (wide[choose(wide.length)] ?? ""),
-      };
-    });
-
-    yield {
-      regions,
-      reported: choose(2) === 0,
-      start: choose(3) ? undefined : choose(5),
-    };
-  }
-};
-
-test("the original and proposed region paginator present the same 10,000 pages", () => {
-  let count = 0;
-
-  for (const { regions, start, reported } of pageInputs()) {
-    const original = pageRegions(regions, start, reported);
-    const proposed = pageRegionBodies(regions, start, reported);
-    const context = `seed ${seed}, case ${count}`;
-
-    assert.deepEqual(proposed.shown, original.shown, context);
-    assert.ok(proposed.text === original.text, `rendered bytes: ${context}`);
-    count += 1;
-  }
-
-  assert.equal(count, 10_000);
 });

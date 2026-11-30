@@ -1442,9 +1442,9 @@
       {
         "sources": [
           "src/seal/coverage.ts",
+          "src/seal/region-page.ts",
           "src/seal/region.ts",
-          "src/seal/tools.ts",
-          "src/seal/views.ts"
+          "src/seal/tools.ts"
         ],
         "usedBy": ["src/statecharts/19-region-coverage.mmd"]
       },
@@ -1949,9 +1949,14 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/file-page.ts",
           "src/seal/freshness.ts",
+          "src/seal/history.ts",
+          "src/seal/page-budget.ts",
           "src/seal/raw-diff.ts",
           "src/seal/record.ts",
+          "src/seal/region-page.ts",
+          "src/seal/region-selection.ts",
           "src/seal/region.ts",
           "src/seal/repo-path.ts",
           "src/seal/resolved-ends.ts",
@@ -2210,8 +2215,6 @@
           "layout/workflow/review.json",
           "layout/workflow/ship.json",
           "package.json",
-          "src/seal/page-budget.ts",
-          "src/seal/region-page.ts",
           "test/arbitraries/boundaries.ts",
           "test/arbitraries/private.ts",
           "test/arbitraries/wire.ts",
@@ -2346,8 +2349,13 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/file-page.ts",
           "src/seal/freshness.ts",
+          "src/seal/history.ts",
+          "src/seal/page-budget.ts",
           "src/seal/raw-diff.ts",
+          "src/seal/region-page.ts",
+          "src/seal/region-selection.ts",
           "src/seal/repo-path.ts",
           "src/seal/resolved-ends.ts",
           "src/seal/seal.ts",
@@ -5709,8 +5717,12 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/file-page.ts",
           "src/seal/freshness.ts",
+          "src/seal/history.ts",
+          "src/seal/page-budget.ts",
           "src/seal/raw-diff.ts",
+          "src/seal/region-page.ts",
           "src/seal/resolved-ends.ts",
           "src/seal/target-resolution.ts",
           "src/seal/views.ts"
@@ -5953,6 +5965,7 @@
         "sources": [
           "src/seal/capture-paths.ts",
           "src/seal/capture.ts",
+          "src/seal/region-selection.ts",
           "src/seal/seal.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts",
@@ -6046,19 +6059,6 @@
           "test/surface.test.ts",
           "test/tap-shares.test.ts",
           "test/tool-name.test.ts"
-        ]
-      },
-      {
-        "sources": ["src/seal/page-budget.ts", "src/seal/region-page.ts"],
-        "usedBy": [
-          "test/arbitraries.test.ts",
-          "test/architecture-semantic-completion.test.ts",
-          "test/architecture-semantic-seal.test.ts",
-          "test/architecture-semantic-snapshots.test.ts",
-          "test/architecture-semantic.test.ts",
-          "test/architecture.test.ts",
-          "test/seal-units.test.ts",
-          "test/statecharts-conformance.test.ts"
         ]
       },
       {
@@ -7624,11 +7624,14 @@
     "src/seal/diff.ts": "W1-e",
     "src/seal/door.ts": "W1-e",
     "src/seal/ends.ts": "W1-e",
+    "src/seal/file-page.ts": "W1-e",
     "src/seal/freshness.ts": "W1-e",
+    "src/seal/history.ts": "W1-e",
     "src/seal/page-budget.ts": "W1-e",
     "src/seal/raw-diff.ts": "W1-e",
     "src/seal/record.ts": "W1-e",
     "src/seal/region-page.ts": "W1-e",
+    "src/seal/region-selection.ts": "W1-e",
     "src/seal/region.ts": "W1-e",
     "src/seal/repo-path.ts": "W1-e",
     "src/seal/resolved-ends.ts": "W1-e",
