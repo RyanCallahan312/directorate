@@ -343,6 +343,9 @@ test("the live reverse index includes real runtime reads, subprocesses and reloa
     ["test/stored/ledger.json", "test/records-fixes.test.ts"],
     ["test/stored/ledger.json", "test/records-journal.test.ts"],
     ["test/stored/surface.json", "test/surface.test.ts"],
+    ["test/stored/surface.json", "test/contracts.test.ts"],
+    ["test/wire/worker.ts", "test/contracts.test.ts"],
+    ["test/wire/v0.2.0-bindings.ts.txt", "test/contracts.test.ts"],
     ["test/stored/directorate.sparse.expected.json", "test/contracts.test.ts"],
     ["test/stored/epilogue.owed", "test/contracts.test.ts"],
     ["test/controls/run.ts", "test/controls/harness.test.ts"],
@@ -371,7 +374,7 @@ test("the live reverse index includes real runtime reads, subprocesses and reloa
 
   assert.ok(
     !usedBy(live, "tests", "test/stored/surface.json").includes(
-      "test/contracts.test.ts"
+      "test/records-fixes.test.ts"
     )
   );
   assert.ok(

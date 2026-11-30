@@ -5424,8 +5424,14 @@
       {
         "sources": [
           "test/arbitraries.ts",
-          "test/arbitraries/boundaries.ts",
           "test/arbitraries/machines.ts",
+          "test/stored/ship.json"
+        ],
+        "usedBy": ["test/arbitraries.test.ts", "test/contracts.test.ts"]
+      },
+      {
+        "sources": [
+          "test/arbitraries/boundaries.ts",
           "test/arbitraries/private.ts",
           "test/arbitraries/wire.ts"
         ],
@@ -6012,7 +6018,21 @@
           "test/stored/ship-attach.json",
           "test/stored/ship.complete.json",
           "test/stored/ship.paused.json",
-          "test/stored/ship.waiting.json"
+          "test/stored/ship.waiting.json",
+          "test/wire/archive.ts",
+          "test/wire/bindings.ts",
+          "test/wire/cases.ts",
+          "test/wire/codecs.ts",
+          "test/wire/export.ts",
+          "test/wire/generated.ts",
+          "test/wire/lease.ts",
+          "test/wire/pair.ts",
+          "test/wire/protocol.ts",
+          "test/wire/revision.ts",
+          "test/wire/revisions.ts",
+          "test/wire/suite.ts",
+          "test/wire/v0.2.0-bindings.ts.txt",
+          "test/wire/worker.ts"
         ],
         "usedBy": ["test/contracts.test.ts"]
       },
@@ -6025,11 +6045,11 @@
         ]
       },
       {
-        "sources": ["test/stored/ship.json"],
-        "usedBy": ["test/arbitraries.test.ts", "test/contracts.test.ts"]
+        "sources": ["test/stored/surface.json"],
+        "usedBy": ["test/contracts.test.ts", "test/surface.test.ts"]
       },
       {
-        "sources": ["test/stored/surface.json", "test/surface.ts"],
+        "sources": ["test/surface.ts"],
         "usedBy": ["test/surface.test.ts"]
       },
       {
@@ -6428,7 +6448,21 @@
     "test/tap-shares.test.ts": "W1-b",
     "test/tool-name.test.ts": "orchestrator",
     "test/wall-sleep.ts": "orchestrator",
+    "test/wire/admission.ts": "orchestrator",
+    "test/wire/archive.ts": "orchestrator",
+    "test/wire/bindings.ts": "orchestrator",
+    "test/wire/cases.ts": "orchestrator",
+    "test/wire/codecs.ts": "orchestrator",
+    "test/wire/export.ts": "orchestrator",
+    "test/wire/generated.ts": "orchestrator",
+    "test/wire/lease.ts": "orchestrator",
+    "test/wire/pair.ts": "orchestrator",
+    "test/wire/protocol.ts": "orchestrator",
     "test/wire/revision.ts": "orchestrator",
+    "test/wire/revisions.ts": "orchestrator",
+    "test/wire/suite.ts": "orchestrator",
+    "test/wire/v0.2.0-bindings.ts.txt": "orchestrator",
+    "test/wire/worker.ts": "orchestrator",
     "test/xstate-effect-lifecycle.test.ts": "W1-a",
     "test/xstate-effect-requirements.test.ts": "W1-a",
     "test/xstate-effect-shutdown.test.ts": "W1-a",
