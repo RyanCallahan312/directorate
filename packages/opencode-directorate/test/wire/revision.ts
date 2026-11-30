@@ -1,10 +1,40 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const packagePath = "packages/opencode-directorate";
+
+const validateBunCache = (cache: string) => {
+  if (
+    !path.isAbsolute(cache) ||
+    cache.includes("\n") ||
+    cache.includes("\r") ||
+    cache.includes("\0") ||
+    !statSync(cache, { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    throw new Error(`Invalid Bun cache directory: ${JSON.stringify(cache)}`);
+  }
+
+  return cache;
+};
+
+export const resolveBunCache = (cwd: string) => {
+  const result = spawnSync("bun", ["pm", "cache"], {
+    cwd,
+    encoding: "utf-8",
+  });
+
+  if (result.error || result.status !== 0 || result.stderr !== "") {
+    throw new Error(`bun pm cache failed: ${result.stderr ?? ""}`, {
+      cause: result.error,
+    });
+  }
+
+  return validateBunCache(result.stdout);
+};
 
 type Options = {
   readonly repoRoot: string;
@@ -25,13 +55,15 @@ const command = (
   cwd: string,
   executable: string,
   args: readonly string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  env?: NodeJS.ProcessEnv
 ) => {
   signal?.throwIfAborted();
 
   const child = spawn(executable, args, {
     cwd,
     detached: true,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -168,6 +200,16 @@ export const withRevision = async <T>(
     }
 
     const checkout = path.join(scratch, "worktree");
+    const configuredCache = process.env.BUN_INSTALL_CACHE_DIR;
+
+    const cache =
+      configuredCache === undefined
+        ? resolveBunCache(repoRoot)
+        : validateBunCache(configuredCache);
+
+    const home = path.join(scratch, "home");
+
+    await mkdir(home);
 
     try {
       await git(
@@ -175,7 +217,12 @@ export const withRevision = async <T>(
         ["worktree", "add", "--detach", checkout, commit],
         signal
       );
-      await command(checkout, "bun", ["install", "--frozen-lockfile"], signal);
+      await command(checkout, "bun", ["install", "--frozen-lockfile"], signal, {
+        BUN_INSTALL_CACHE_DIR: cache,
+        HOME: home,
+        PATH: process.env.PATH,
+        TMPDIR: scratch,
+      });
       const packageRoot = path.join(checkout, packagePath);
 
       return await deliver(
