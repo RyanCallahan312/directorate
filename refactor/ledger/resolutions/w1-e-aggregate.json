@@ -1,0 +1,227 @@
+[
+  {
+    "id": "A1-15ed94d4c20ec715",
+    "destination": "discard",
+    "reason": "The existing composed-record and field-group protocols in ARCHITECTURE.md assign each owner one rebuild method called without a value import of Seal. The flat Seal root rebuilds through its checked constructor and SealJson is the record boundary; the new rebuild guard proves validation is not bypassed.",
+    "proof": {
+      "digest": "56d9156b87ae61087c2b9315240d3dc75a37dc24d76b3314bd96cd3143ffb8e7",
+      "name": "Seal"
+    }
+  },
+  {
+    "id": "A1-757a9e26002f26e5",
+    "destination": "property",
+    "reason": "Seal.open receives the identity, target, fixed base and head, and request separately from captured results; the opening guard compares the full set of saved pins.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-57febff6dfb15490",
+    "destination": "property",
+    "reason": "The opening guard retains lensesOff from the supplied pins. Review sealing chooses it from effective settings; rechecking inherits it from the prior seal.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-8cf15407f2da5f93",
+    "destination": "property",
+    "reason": "The opening guard keeps the ordered panel model list; Review sealing de-duplicates it before passing pins, and panel dispatch reads one model per seat from the list.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-d265a2429a04f563",
+    "destination": "property",
+    "reason": "The opening guard keeps the prior reported seal ID. Review rechecking assigns that ID to recheckOf and carries the earlier ledger findings for re-decision, as exercised by plugin-review-recovery.test.ts.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-57c81d6c774100f7",
+    "destination": "property",
+    "reason": "Even with nonempty capture data in the source fixture, an opening from its pins has empty files, regions, deleted paths and fingerprint, no signatures, and generation and refresh count zero. Capture installs the complete captured group.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-3d1416468a1c95b0",
+    "destination": "property",
+    "reason": "Rebuilding a Seal with its existing clock encodes exactly the original fixture, including alphabetic flat key order across groups.",
+    "proof": {
+      "digest": "2bf8892956f0a1c8cbe5fa973a6cb3e447a5647f5e28cbcea45cf36160e718ec",
+      "name": "Seal rebuilds without changing its source and still rejects a reversed window"
+    }
+  },
+  {
+    "id": "A1-7bc396bc26916195",
+    "destination": "discard",
+    "reason": "The existing Review recovery admission rules exclude every stamped seal, not just one owned by a currently running ship. The Ship link protocol in ARCHITECTURE.md describes exclusive continuation; Ship attaching stamps before linking, and stopping or replacing its own record does not clear the seal stamp.",
+    "proof": {
+      "digest": "9c96734a723b724f4d8865152f6e2d98e5a5ed9ca6ea5f0d3732d59ebe0309fa",
+      "name": "recoverable"
+    }
+  },
+  {
+    "id": "A1-7949de1afae0fb48",
+    "destination": "regression",
+    "reason": "A corrupted Window instance passed to withWindow still fails at the resulting root; the existing seal.json decoding regression separately guards the stored ingress. Both rely on reapplying windowCheck after spreading StoredWindow.fields.",
+    "proof": {
+      "digest": "2bf8892956f0a1c8cbe5fa973a6cb3e447a5647f5e28cbcea45cf36160e718ec",
+      "name": "Seal rebuilds without changing its source and still rejects a reversed window"
+    }
+  },
+  {
+    "id": "A1-427288a439088a67",
+    "destination": "property",
+    "reason": "Opening keeps the supplied clock and custody and starts with generation and refresh count zero, no captured artifacts or child dispatches, and an empty Gates value.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-6710e51a89ccf904",
+    "destination": "property",
+    "reason": "The same Target can be paired with either PostImage; pinsCommit follows the post-image alone. Capture snapshots worktree post-images and reads commit post-images from their pinned commit.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-0b7bfd7298502ca7",
+    "destination": "discard",
+    "reason": "The existing getter constructs Window from the three stored clock fields. The rebuild guard reuses that projection and recovers the original bytes.",
+    "proof": {
+      "digest": "75587a27eca724ff245be71a6f3cbbc31c9c6672acad79dadef36a4200647357",
+      "name": "window"
+    }
+  },
+  {
+    "id": "A1-b4920fc00f3152a6",
+    "destination": "discard",
+    "reason": "The existing Field groups table and G4 reserve withWindow for workflow/review/window.ts. restarted rebuilds with a Window on resume or takeover.",
+    "proof": {
+      "digest": "2e75fe8d16801786deded0f4f145563157ae3d77ff1744ecc6b90928c847b4a3",
+      "name": "G4 rejects field-group writes or raw writer escapes outside their owners"
+    }
+  },
+  {
+    "id": "A1-6db8fbb03fc89962",
+    "destination": "discard",
+    "reason": "The existing Field groups table and G4 reserve withCustody for workflow/review/custody.ts: resumedBy, halted, abandoned, waking, and woken.",
+    "proof": {
+      "digest": "2e75fe8d16801786deded0f4f145563157ae3d77ff1744ecc6b90928c847b4a3",
+      "name": "G4 rejects field-group writes or raw writer escapes outside their owners"
+    }
+  },
+  {
+    "id": "A1-91a3f01b38cc762b",
+    "destination": "discard",
+    "reason": "The existing Field groups table and G4 reserve withProtocol for feature/report/directive.ts. Filing, gate memory, freshness and drift clearing use those transitions.",
+    "proof": {
+      "digest": "2e75fe8d16801786deded0f4f145563157ae3d77ff1744ecc6b90928c847b4a3",
+      "name": "G4 rejects field-group writes or raw writer escapes outside their owners"
+    }
+  },
+  {
+    "id": "A1-2584e5249e87f7e8",
+    "destination": "discard",
+    "reason": "The existing Field groups table and G4 reserve withDispatches for feature/dispatch/settlement.ts, which replaces the stored children array after changing a dispatch.",
+    "proof": {
+      "digest": "2e75fe8d16801786deded0f4f145563157ae3d77ff1744ecc6b90928c847b4a3",
+      "name": "G4 rejects field-group writes or raw writer escapes outside their owners"
+    }
+  },
+  {
+    "id": "A1-ba4309f33d2426d3",
+    "destination": "discard",
+    "reason": "The existing Field groups and Ship link protocols and G4 reserve withShip for workflow/review/ship-link.ts. Ship supplies its ID, but only Review stamps the Seal via shipStamp and shipped.",
+    "proof": {
+      "digest": "2e75fe8d16801786deded0f4f145563157ae3d77ff1744ecc6b90928c847b4a3",
+      "name": "G4 rejects field-group writes or raw writer escapes outside their owners"
+    }
+  },
+  {
+    "id": "A1-373cbdf9522f4e5d",
+    "destination": "discard",
+    "reason": "The literal inventory already defines all six stored target kinds; the Target class uses this inventory for its kind field.",
+    "proof": {
+      "digest": "47c9ae21d663e083f638383ba37c225f1748e239b3949e19876b6cd23a02a248",
+      "name": "TargetKindSchema"
+    }
+  },
+  {
+    "id": "A1-c37696e91561a247",
+    "destination": "property",
+    "reason": "The guard varies the worktree and commit post-image independently of the same target. The existing capture protocol takes a worktree snapshot at sealing, never for a commit image.",
+    "proof": {
+      "digest": "66c34a2d2fdc557eaaad4dd731ccf2f27e686bd7da3796cbea472732d535799b",
+      "name": "opening a seal pins the request and starts an empty generation, with its window and custody"
+    }
+  },
+  {
+    "id": "A1-396b7ab2621c5627",
+    "destination": "discard",
+    "reason": "The existing typed predicate tests only the commit variant of PostImageSchema, not the target kind.",
+    "proof": {
+      "digest": "ef1bf27a8eeaa08602adcea3f670490e5b309fb88a61bdffc71c085619576bbf",
+      "name": "isCommitImage"
+    }
+  },
+  {
+    "id": "A1-79e634ee51537ba2",
+    "destination": "property",
+    "reason": "The stored schema admits explicit undefined separately from absent and rejects null. SealInputSchema uses optionalKey and accepts omission but rejects explicit undefined; the unchanged frozen host fixture independently pins the model JSON Schema.",
+    "proof": {
+      "digest": "f585dffa74045ab055d20830e12a62dda1492d63f2916d9c21dc18d5320878a0",
+      "name": "stored Target keeps legacy optional keys distinct from the model's missing keys"
+    }
+  },
+  {
+    "id": "A1-7cf37962626598df",
+    "destination": "property",
+    "reason": "Only paths selects wholeFiles. Capture uses it to take the whole file instead of patch hunks.",
+    "proof": {
+      "digest": "f585dffa74045ab055d20830e12a62dda1492d63f2916d9c21dc18d5320878a0",
+      "name": "stored Target keeps legacy optional keys distinct from the model's missing keys"
+    }
+  },
+  {
+    "id": "A1-96b6cd168009b0c4",
+    "destination": "property",
+    "reason": "Only the commit target reports isCommit. In freshness.currentEnds a commit does not re-resolve named ends; it keeps the fixed snapshot, unlike PR or range.",
+    "proof": {
+      "digest": "f585dffa74045ab055d20830e12a62dda1492d63f2916d9c21dc18d5320878a0",
+      "name": "stored Target keeps legacy optional keys distinct from the model's missing keys"
+    }
+  },
+  {
+    "id": "A1-a926a5dcc2bdd585",
+    "destination": "property",
+    "reason": "Only pr reports isPullRequest. target-resolution.prEnds and freshness.currentPullRequest use the PR selector for GitHub’s independently observed head and base.",
+    "proof": {
+      "digest": "f585dffa74045ab055d20830e12a62dda1492d63f2916d9c21dc18d5320878a0",
+      "name": "stored Target keeps legacy optional keys distinct from the model's missing keys"
+    }
+  },
+  {
+    "id": "A1-6b1cf0232c8cace5",
+    "destination": "discard",
+    "reason": "This existing integration guard moves the saved base ref to head and requires refresh to rebuild an empty diff. The target predicate guard separately checks that only range selects re-resolution of saved refs.",
+    "proof": {
+      "digest": "260a03d003900a1af020b9b9187dbda51d634a0cc2c6a175a8ba5041e4bcce99",
+      "name": "range: base moved to head is stale; refresh rebuilds the empty target diff and reopens findings outside it"
+    }
+  }
+]
