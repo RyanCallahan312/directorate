@@ -1385,6 +1385,7 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
         })
       : [];
 
+    yield* judge(world, "scenario complete", {});
     yield* world.plugin.close;
 
     return { reads, rows: world.rows, world };
