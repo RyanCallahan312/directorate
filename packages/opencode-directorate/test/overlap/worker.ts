@@ -3,7 +3,10 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+const supervisor = fileURLToPath(new URL("supervise.ts", import.meta.url));
 
 const signalProcess = (pid: number, signal: "SIGKILL" | 0) => {
   try {
@@ -78,7 +81,8 @@ export const withWorkerRoot = async <A>(use: (root: string) => Promise<A>) => {
 export const runWorker = async (
   root: string,
   args: readonly string[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  onOutput?: (stdout: string, stderr: string) => void
 ) => {
   signal.throwIfAborted();
 
@@ -98,7 +102,7 @@ export const runWorker = async (
 
   Reflect.deleteProperty(env, "NODE_TEST_CONTEXT");
 
-  const child = spawn(process.execPath, args, {
+  const child = spawn(process.execPath, [supervisor, ...args], {
     cwd: root,
     detached: true,
     env,
@@ -137,9 +141,11 @@ export const runWorker = async (
 
   child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
     stdout += chunk;
+    onOutput?.(stdout, stderr);
   });
   child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
     stderr += chunk;
+    onOutput?.(stdout, stderr);
   });
   child.once("error", (error) => {
     failure = error;
