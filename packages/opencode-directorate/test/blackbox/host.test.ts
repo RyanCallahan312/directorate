@@ -266,6 +266,10 @@ test("public Ship sends only after visible exact-ID intent and answers after ack
   assert.ok(attempt, "Ship reached the manual prompt wire");
 
   const id = field(attempt.data, "id");
+  assert.deepEqual(
+    trace.freshIds.filter(({ kind }) => kind === "ship-message"),
+    [{ kind: "ship-message", origin: "prompt:ses_lead:0", value: id }]
+  );
   const intent = field(attempt.data, "visibleShip");
   assert.ok(intent, "manual prompt must see its exact intent before admission");
   assert.equal(field(intent, "status"), "paused");
@@ -345,18 +349,30 @@ test("public filing reload attempts the same raw derived notice twice and admits
     1
   );
   assert.ok(!trace.freshIds.some(({ value }) => value === first.id));
+  assert.ok(!trace.freshIds.some(({ value }) => value === first.seal));
   assert.equal(trace.deadLetters, 0);
 });
 
 test("an explicit intent-write fault never admits an input and a later world is clean", async () => {
-  const script = generateCorpus(42, 20).find((item) =>
-    item.steps.some((step) => step.op === "fault" && step.kind === "intent")
-  );
-
+  const script = generateCorpus(41_041, 16).at(5);
   assert.ok(script);
+  assert.ok(
+    script.steps.some((step) => step.op === "fault" && step.kind === "intent")
+  );
 
   const failed = await runScript(entry, script);
   assert.ok(failed.events.some((event) => event.kind === "storage.error"));
+
+  const storageError = failed.events.find(
+    (event) => event.kind === "storage.error"
+  );
+
+  const id = field(field(field(storageError?.data, "value"), "inbox"), "id");
+  assert.match(String(id), /^msg_/u);
+  assert.deepEqual(
+    failed.freshIds.filter(({ kind }) => kind === "ship-message"),
+    [{ kind: "ship-message", origin: "prompt:ses_lead:0", value: id }]
+  );
   assert.ok(!failed.events.some((event) => event.kind === "inbox.attempt"));
   assert.ok(
     failed.events.some(
@@ -405,6 +421,12 @@ test("public unattended filing records successful on-disk publication in order",
   };
 
   const trace = await runScript(entry, script);
+  const seals = trace.freshIds.filter(({ kind }) => kind === "seal");
+  assert.equal(seals.length, 2);
+  assert.deepEqual(
+    seals.map(({ origin }) => origin),
+    [`capture:${owner}:0`, `capture:${owner}:1`]
+  );
   const mutations = trace.events.filter((event) => event.kind === "fs.write");
 
   const owed = mutations.find(

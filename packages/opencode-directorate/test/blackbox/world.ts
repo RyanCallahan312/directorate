@@ -15,6 +15,7 @@ import {
 } from "effect";
 import type { Types } from "effect";
 
+import { generatedMessage } from "./recording.ts";
 import type { Causal, FilingNotice, Recording, Roots } from "./recording.ts";
 
 type Context = Plugin.Context;
@@ -69,13 +70,43 @@ interface RecordState {
 export const field = <A>(data: A, key: string) =>
   Predicate.hasProperty(data, key) ? data[key] : undefined;
 
-const inboxId = (value: Schema.Json) => field(field(value, "inbox"), "id");
+const inboxId = (value: Schema.Json | undefined) =>
+  field(field(value, "inbox"), "id");
+
 const shipSession = (key: string) => key.replace(/^ship(?:-attach)?:/u, "");
 
 const shipLane = (key: string) =>
   key.startsWith("ship-attach:") ? `ship:${shipSession(key)}` : key;
 
 const correlation = (session: string, id: string) => `inbox:${session}:${id}`;
+
+const shipIdentity = Schema.is(
+  Schema.Struct({
+    boot: Schema.String.check(Schema.isUUID()),
+    id: Schema.String.check(Schema.isUUID()),
+    startedAt: Schema.Finite,
+  })
+);
+
+const isSubmissionIntent = (value: Schema.Json | undefined) => {
+  if (!shipIdentity(value)) {
+    return false;
+  }
+
+  const continuation = field(field(value, "inbox"), "continuation");
+
+  if (continuation === true) {
+    return (
+      field(value, "admitting") === true && field(value, "status") === "waiting"
+    );
+  }
+
+  return (
+    continuation === false &&
+    field(value, "status") === "paused" &&
+    field(value, "reason") === "Could not send the ship prompt."
+  );
+};
 
 class Refused extends Data.TaggedError("Refused")<{ message: string }> {}
 
@@ -285,24 +316,10 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         const ship = input.metadata?.source === "directorate-ship";
         const { filing, lane } = reportRoute(input, ship);
 
-        const wake = text.startsWith(
-          "Continue the existing Directorate review "
-        );
-
         const key = correlation(sessionID, id);
 
         const filingEvent = (phase: FilingNotice["phase"]) =>
           filing ? { filing: { ...filing, id, phase } } : undefined;
-
-        if (input.id && (ship || wake)) {
-          const count = promptCounts.get(sessionID) ?? 0;
-          promptCounts.set(sessionID, count + 1);
-          trace.fresh(
-            ship ? "ship-message" : "review-wake",
-            id,
-            `prompt:${sessionID}:${count}`
-          );
-        }
 
         if (ship && type === "prompt") {
           attempts.set(sessionID, id);
@@ -659,6 +676,18 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
                 const session = shipSession(key);
                 const id = inboxId(value);
                 const intent = Predicate.isString(id) && !inbox.has(id);
+
+                // The intent can fail before admission exposes the generated ID.
+                if (
+                  key.startsWith("ship:") &&
+                  generatedMessage(id) &&
+                  isSubmissionIntent(value) &&
+                  !(isSubmissionIntent(before) && inboxId(before) === id)
+                ) {
+                  const count = promptCounts.get(session) ?? 0;
+                  promptCounts.set(session, count + 1);
+                  trace.fresh("ship-message", id, `prompt:${session}:${count}`);
+                }
 
                 const commit =
                   Predicate.isString(id) &&
