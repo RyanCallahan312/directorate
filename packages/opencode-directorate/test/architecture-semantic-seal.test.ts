@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withArchitectureProject } from "./architecture-graph.ts";
 import {
   importedFrom,
   packageRoot,
@@ -9,17 +10,14 @@ import {
   substitute,
   withFixtures,
 } from "./architecture-semantic-fixtures.ts";
-import {
-  semanticFiles,
-  withSemanticProject,
-} from "./architecture-semantic-project.ts";
+import { semanticFiles } from "./architecture-semantic-project.ts";
 import { sealWrites } from "./architecture-semantic-seal.ts";
 
 const record = "seal/record.ts";
 const owner = "workflow/review/window.ts";
 
 test("G4 rejects field-group writes or raw writer escapes outside their owners", () => {
-  const rows = withSemanticProject(packageRoot, (project) =>
+  const rows = withArchitectureProject(packageRoot, (project) =>
     sealWrites(project, sourceRoot, semanticFiles(project, sourceRoot))
   );
 
