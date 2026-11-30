@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-9b138f54d6b21475",
+    "destination": "regression",
+    "reason": "The actual successful link makes the holding ready and produces both grants. Replacing the successful placement evidence with LeaseUnplaced fails at readiness despite the link succeeding.",
+    "proof": {
+      "digest": "dbdc8f6bab55268174e09da0d2cd98f5d28503a0a21b3386b61c0176b3445c2a",
+      "name": "pending placement shares one native holding and readiness waits for the actual link"
+    }
+  },
+  {
+    "id": "A1-a587dcd563e5d33e",
+    "destination": "regression",
+    "reason": "Real placement links within the supplied root and writes the very token returned by the machine's grant. Substituting a different token at actor input forwarding fails against the canonical payload.",
+    "proof": {
+      "digest": "dbdc8f6bab55268174e09da0d2cd98f5d28503a0a21b3386b61c0176b3445c2a",
+      "name": "pending placement shares one native holding and readiness waits for the actual link"
+    }
+  },
+  {
     "id": "A1-201d84c4cd9fe9b1",
     "destination": "regression",
     "reason": "The real holding observes the removed lease at heartbeat and notifies only its remaining listeners. A late registration fires immediately. Disabling unsubscribe or late delivery fails independently.",
@@ -40,7 +58,7 @@
     "destination": "regression",
     "reason": "The native ready thunk stays pending while the link is blocked, returns true after placement and false after the holding terminates. Reporting ready unconditionally fails.",
     "proof": {
-      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "digest": "dbdc8f6bab55268174e09da0d2cd98f5d28503a0a21b3386b61c0176b3445c2a",
       "name": "pending placement shares one native holding and readiness waits for the actual link"
     }
   },
@@ -49,7 +67,7 @@
     "destination": "regression",
     "reason": "A real blocked link exposes the registry entry before placement completes. A second activation shares that exact holding and token, with only one link. Withholding the entry during placement fails. Independent scope ownership is exercised by the admitted cross-copy creator-close test.",
     "proof": {
-      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "digest": "dbdc8f6bab55268174e09da0d2cd98f5d28503a0a21b3386b61c0176b3445c2a",
       "name": "pending placement shares one native holding and readiness waits for the actual link"
     }
   },
@@ -58,7 +76,7 @@
     "destination": "regression",
     "reason": "Two live acquisitions at the same root share one holding; releasing only one does not vacate it. Withholding the pending shared entry fails. The separate matched refusal case pins the alternative of returning the incumbent rather than a grant.",
     "proof": {
-      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "digest": "dbdc8f6bab55268174e09da0d2cd98f5d28503a0a21b3386b61c0176b3445c2a",
       "name": "pending placement shares one native holding and readiness waits for the actual link"
     }
   },

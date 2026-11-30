@@ -1243,7 +1243,7 @@ test("pending placement shares one native holding and readiness waits for the ac
   const file = join(state, LEASE_FILE);
 
   try {
-    await runPromise(
+    await withTestClock(
       Effect.gen(function* pendingPlacement() {
         const real = yield* FileSystem.FileSystem;
         const entered = yield* Deferred.make<true>();
@@ -1317,6 +1317,12 @@ test("pending placement shares one native holding and readiness waits for the ac
         assert.equal(a.outcome.token, b.outcome.token);
         assert.equal(holdingAt(state, pid), holding);
         assert.equal(links, 1);
+        assert.deepEqual(JSON.parse(readFileSync(file, "utf-8")), {
+          acquiredAt: 0,
+          host: hostname(),
+          pid,
+          token: a.outcome.token,
+        });
         yield* a.release;
         assert.equal(holderPid(state), pid);
         yield* b.release;

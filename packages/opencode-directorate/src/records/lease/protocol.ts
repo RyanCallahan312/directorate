@@ -35,7 +35,6 @@ export class LeaseUnplaced extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LeaseUnplaced", { message: Schema.String }) {}
 
-/** This process placed the lease. */
 export class Placed extends Schema.TaggedClass<
   Placed,
   { readonly brand: unique symbol }
@@ -67,7 +66,6 @@ export const releaseQueued = PlacementEvidence.isAnyOf([
   "ReleaseAfterPlacement",
 ]);
 
-/** One root's lease, as the holding machine names it: the root, and the token this process holds it with. */
 export const LeaseInputSchema = Schema.Struct({
   root: Schema.String,
   token: Schema.String,
