@@ -13,6 +13,7 @@ import {
   Logger,
   Predicate,
   Random,
+  Scheduler,
   Scope,
 } from "effect";
 import { WebCrypto } from "effect/crypto";
@@ -131,6 +132,55 @@ export const loadPlugin = async (entry: URL): Promise<Plugin.Plugin> => {
   return plugin;
 };
 
+const nativeWork = () => {
+  const active = new Set<Promise<null>>();
+
+  const track = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const done = Promise.withResolvers<null>();
+      active.add(done.promise);
+
+      return effect.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            active.delete(done.promise);
+            done.resolve(null);
+          })
+        )
+      );
+    });
+
+  // Let runnable fibers and their native continuations finish at this clock
+  // instant. Host holds and virtual sleeps are not native work.
+  const scheduler = new Scheduler.MixedScheduler("async", (task) => {
+    let cancelled = false;
+
+    const drain = async (): Promise<void> => {
+      await nextTurn();
+
+      if (cancelled) {
+        return;
+      }
+
+      if (active.size) {
+        await Promise.all(active);
+
+        return drain();
+      }
+
+      task();
+    };
+
+    void drain();
+
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  return { scheduler, track };
+};
+
 export const withRuntime = <A>(
   roots: Roots,
   env: Record<string, string>,
@@ -145,7 +195,8 @@ export const withRuntime = <A>(
       const context = yield* Effect.context<never>();
       const run = Effect.runPromiseWith(context);
       const runExit = Effect.runPromiseExitWith(context);
-      const fs = recordingFs(delegate, roots.world, trace);
+      const native = nativeWork();
+      const fs = recordingFs(delegate, roots.world, trace, native.track);
 
       return yield* Effect.tryPromise(() =>
         use({
@@ -159,7 +210,11 @@ export const withRuntime = <A>(
                 ),
               { signal }
             ),
-          adjust: (millis, signal) => run(TestClock.adjust(millis), { signal }),
+          adjust: (millis, signal) =>
+            run(TestClock.adjust(millis), {
+              scheduler: native.scheduler,
+              signal,
+            }),
           close: (scope, signal) =>
             run(Scope.close(scope, Exit.void), { signal }),
           now: () => clock.currentTimeMillisUnsafe(),
@@ -175,7 +230,14 @@ export const withRuntime = <A>(
           ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
           NodeFileSystem.layer,
           processLayer(roots, trace),
-          TestClock.layer(),
+          TestClock.layer().pipe(
+            Layer.provide(
+              Layer.succeed(
+                Scheduler.Scheduler,
+                new Scheduler.MixedScheduler("sync")
+              )
+            )
+          ),
           Logger.layer([]),
           WebCrypto.layer(seededCrypto())
         )
@@ -185,7 +247,7 @@ export const withRuntime = <A>(
 
 export interface Runtime {
   readonly activate: (
-    plugin: Plugin.Plugin,
+    plugin: Plugin.Plugin<Scope.Scope | FileSystem.FileSystem>,
     host: Plugin.Context,
     scope: Scope.Closeable,
     signal: AbortSignal
