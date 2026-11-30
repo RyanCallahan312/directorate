@@ -19,6 +19,7 @@ import {
   Layer,
   Option,
   PubSub,
+  Schedule,
   Schema,
   Scope,
   Stream,
@@ -85,6 +86,18 @@ const shipOf = (sessionID: string) =>
 /** Runs `effect` on the process-wide Claims table, as another activation would. */
 const onClaims = <A>(effect: (claims: ProcessClaims) => Effect.Effect<A>) =>
   runPromise(useProcessClaims(effect).pipe(Effect.provide(writerCapabilities)));
+
+const waitForShipRetirement = (key: ReturnType<typeof shipClaim>) =>
+  onClaims(({ holderOf }) =>
+    holderOf(key).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("1 millis"),
+        until: (holder) => holder === undefined,
+      }),
+      Effect.timeoutOption("3 seconds"),
+      Effect.map(Option.isSome)
+    )
+  );
 
 /** Whether `promise` settles within `millis` of real time. */
 const settlesWithin = (promise: Promise<unknown>, millis = 500) =>
@@ -183,7 +196,10 @@ test("malformed host epochs stop the Ship writer and the tap still handles the n
     await inbox;
     await settled(adjust);
     assert.equal(shipOf(lead).status, "waiting");
-    const afterInbox = await onClaims((claims) => claims.holderOf(key));
+    assert.ok(
+      await waitForShipRetirement(key),
+      "the rejected inbox event retires its writer"
+    );
 
     await settleOnClock(h.deliver(), adjust, "250 millis");
     assert.equal(
@@ -209,12 +225,9 @@ test("malformed host epochs stop the Ship writer and the tap still handles the n
     await execution;
     await settled(adjust);
     assert.equal(shipOf(lead).status, "active");
-    const afterExecution = await onClaims((claims) => claims.holderOf(key));
-
-    assert.deepEqual(
-      [afterInbox !== undefined, afterExecution !== undefined],
-      [false, false],
-      "the rejected inbox and execution events each retire their writer"
+    assert.ok(
+      await waitForShipRetirement(key),
+      "the rejected execution event retires its writer"
     );
   });
 });

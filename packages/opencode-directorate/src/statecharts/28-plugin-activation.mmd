@@ -24,7 +24,7 @@ stateDiagram-v2
         state boot {
             [*] --> scanning
             scanning --> ready: once the activation takes commands (a stand-down still draining is waited for, 30 s at most), adopt home reviews and ships, repair bindings, clean old seals
-            scanning --> failed: the scan failed, a stand-down still drained after 30 s, or the activation refused an adoption (it stood down or closes) / warn; tools are refused, naming it
+            scanning --> failed: the scan failed, a stand-down still drained after 30 s, or the activation refused an adoption (it stood down or closes) / warn and refuse tools with the reason
             failed --> scanning: after 15 s
         }
         --
@@ -36,9 +36,9 @@ stateDiagram-v2
                 state "idle" as tIdle
                 [*] --> opening
                 opening --> marking: SUBSCRIBED records reopen for this grant / pass the token and this opening's first-or-reopen decision to marking
-                marking --> tIdle: first-open or reopen gap starts before replay; keep the window and settle the completed token to allow another pull
+                marking --> tIdle: first-open or reopen gap starts before replay / keep the window and settle the completed token to allow another pull
                 tIdle --> handling: ITEM makes its token the handling input
-                handling --> tIdle: local owed replay within the live window or a fresh window; each live share bounded, failed share marked for recovery / settle the receipt; DrainLocation raises SHUTDOWN
+                handling --> tIdle: replay local owed events within the live or fresh window, bound each live share and mark failures for recovery / settle the receipt and raise SHUTDOWN for DrainLocation
             }
         }
         --
@@ -47,12 +47,12 @@ stateDiagram-v2
         }
     }
     [*] --> leasing
-    leasing --> active: grant enters holding with its token, starting boot and tap in parallel / resume the Mailroom; reset tap to first-open
+    leasing --> active: grant enters holding with its token, starting boot and tap in parallel / resume the Mailroom and reset tap to first-open
     leasing --> standby: another server holds it, or it cannot be taken / log the holder
     standby --> leasing: after 15 s
     active --> deposing: the guard finds the lease lost
-    deposing --> standby: the Mailroom stands down (every actor stops, a commit in flight first); waits 30 s at most, the lease goes once the last writer stopped; standing names the new holder
+    deposing --> standby: the Mailroom stands down (every actor stops, a commit in flight first), Station waits at most 30 s, the lease goes once the last writer stops, and standing names the new holder
     active --> draining: SHUTDOWN, the host's location.shutdown for this Location
-    draining --> closed: fence the epoch, every Pump stops; waits 30 s at most
+    draining --> closed: fence the epoch and wait at most 30 s for every Pump to stop
     active --> [*]: the activation's scope closes / tap stops, epoch fenced, Mailroom drains, lease released after the last writer stops
     closed --> [*]
