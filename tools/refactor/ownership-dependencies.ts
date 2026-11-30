@@ -18,6 +18,7 @@ export const packageInputs = [
   "directorate.example.json",
   "package.json",
   "skills",
+  "tsconfig.json",
   "vite.config.ts",
 ];
 

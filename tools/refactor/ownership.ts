@@ -105,8 +105,13 @@ const runtimeReads = (
   const modules = files.filter((file) => isSource(file) && isModule(file));
   const charts = files.filter(isChart);
 
-  return new Map([
+  const semantic = files.filter((file) =>
+    /^test\/architecture-semantic\.test\.(?:[cm]?ts|tsx)$/u.test(file)
+  );
+
+  return new Map<string, readonly string[]>([
     ["test/architecture.test.ts", modules],
+    ...semantic.map((file) => [file, [...modules, "tsconfig.json"]] as const),
     [
       "test/statecharts-conformance.test.ts",
       [...modules, ...charts, `${chartDir}README.md`],
