@@ -816,7 +816,10 @@ const portOf = (capability: ReturnType<typeof registeredCapability>) => {
     return `binding.${name}`;
   }
 
-  if (destination === "station" && ["apply", "gap", "hear"].includes(name)) {
+  if (
+    destination === "station" &&
+    ["apply", "gap", "hear", "missed"].includes(name)
+  ) {
     return `station.${name}`;
   }
 
@@ -911,7 +914,15 @@ const sequenceEffects = (
   name: string,
   get: (node: Expression | undefined) => Value,
   args: readonly Expression[]
-) => {
+): Value | undefined => {
+  if (name === "forkIn") {
+    const [first, scope] = args;
+
+    return scope
+      ? detached(get(first))
+      : { invoke: ([input = empty]) => detached(input) };
+  }
+
   if (name === "as") {
     return dualEffect(args, get, (left, result) => effect(runOf(left), result));
   }

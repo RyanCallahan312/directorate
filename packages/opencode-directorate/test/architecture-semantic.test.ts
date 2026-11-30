@@ -60,7 +60,10 @@ const assertVariantCoverage = (project: Project) => {
       row.allowed,
       row.line,
     ]),
-    [[file, false, 7]]
+    [
+      [file, false, 7],
+      [file, false, 12],
+    ]
   );
 };
 
@@ -90,6 +93,7 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
       .toSorted(),
     [
       ["platform/snapshot-probe.ts", 2, false],
+      ["platform/snapshot-probe.ts", 3, false],
       ["workflow/review/machine/selectors.ts", 3, true],
       ["workflow/review/observer/machine/snapshot-probe.ts", 4, false],
       ["workflow/ship/snapshot-probe.ts", 11, false],
@@ -186,6 +190,28 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(match("index.ts", "station", "ship", "notify", "tell"));
   assert.ok(match("index.ts", "station", "review", "notify", "tell"));
   assert.ok(
+    match("workflow/ship/office.ts", "external", "ship", "wait", "observe")
+  );
+  assert.ok(
+    match(
+      "feature/dispatch/launch.ts",
+      "dispatch",
+      "review",
+      "wait",
+      "takeOrigin"
+    )
+  );
+  assert.deepEqual(
+    rows
+      .filter(({ wire }) => wire === "station.missed")
+      .map(({ caller, destination, mode }) => [caller, destination, mode])
+      .toSorted(),
+    [
+      ["station", "review", "notify"],
+      ["station", "ship", "notify"],
+    ]
+  );
+  assert.ok(
     match("feature/dispatch/events.ts", "dispatch", "review", "wait", "post")
   );
   assert.ok(
@@ -197,6 +223,23 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(
     match("workflow/review/logic.ts", "review", "review", "inline", "mutate")
   );
+
+  const denied = rows.filter(({ allowed }) => !allowed);
+  const [reconciliation] = denied;
+
+  assert.equal(denied.length, 1);
+  assert.ok(reconciliation);
+  assert.equal(reconciliation.file, "workflow/review/logic.ts");
+  assert.equal(reconciliation.caller, "review");
+  assert.equal(reconciliation.destination, "review");
+  assert.equal(reconciliation.insideActor, true);
+  assert.equal(reconciliation.mode, "wait");
+  assert.equal(reconciliation.operation, "mutate");
+  assert.match(
+    source(reconciliation.file).split("\n")[reconciliation.line - 2] ?? "",
+    /export const reconcileLogic =/u
+  );
+
   assert.deepEqual(askCycles(), []);
   const cyclic = new Map([...askDag, ["review", ["binding"]]] as const);
   assert.equal(askCycles(cyclic).length, 1);
@@ -210,8 +253,11 @@ test("G5 requires a registry update after relocation and only exempts proven inl
   const member =
     "  readonly reconcile: (sealId: SealId) => Effect.Effect<void>;";
 
+  const origin =
+    "  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;";
+
   const body = substitute(
-    substitute(source(sessions), member, ""),
+    substitute(substitute(source(sessions), member, ""), origin, ""),
     "interface LiveSessions {",
     "interface LiveSessions extends ReconcilePort {"
   );
@@ -219,9 +265,11 @@ test("G5 requires a registry update after relocation and only exempts proven inl
   const overrides = {
     [sessions]: `import type { ReconcilePort } from "./reconcile-port.mts";\n${body}`,
     [relocated]: `import type { Effect } from "effect";
+import type { CallId } from "../platform/host-id.ts";
 import type { SealId } from "./seal-id.ts";
 export interface ReconcilePort {
 ${member}
+${origin}
 }`,
     [logic]: `${source(logic)}
 const probeMutate = (id: SealId) => Sessions.use((sessions) =>
@@ -246,14 +294,30 @@ export const probeSameHolder = createEffectLogic({
 
   withFixtures(overrides, (project) => {
     const files = semanticFiles(project, sourceRoot);
-    const observed = new Set(["feature/dispatch/events.ts", logic]);
+
+    const observed = new Set([
+      "feature/dispatch/events.ts",
+      "feature/dispatch/launch.ts",
+      logic,
+    ]);
 
     assert.throws(
       () => actorWaits(project, sourceRoot, files, observed),
+      /Missing capability declaration seal\/sessions\.ts#takeOrigin/u
+    );
+
+    const relocatedOrigin = capabilityAnchors.map((anchor) =>
+      anchor.names.includes("takeOrigin")
+        ? { ...anchor, paths: [relocated] }
+        : anchor
+    );
+
+    assert.throws(
+      () => actorWaits(project, sourceRoot, files, observed, relocatedOrigin),
       /Missing capability declaration seal\/sessions\.ts#reconcile/u
     );
 
-    const updated = capabilityAnchors.map((anchor) =>
+    const updated = relocatedOrigin.map((anchor) =>
       anchor.names.includes("reconcile")
         ? { ...anchor, paths: [relocated] }
         : anchor
@@ -268,6 +332,16 @@ export const probeSameHolder = createEffectLogic({
           row.operation === "reconcile" &&
           row.destination === "review" &&
           row.mode === "notify"
+      )
+    );
+    assert.ok(
+      rows.some(
+        (row) =>
+          row.file === "feature/dispatch/launch.ts" &&
+          row.operation === "takeOrigin" &&
+          row.destination === "review" &&
+          row.mode === "wait" &&
+          row.allowed
       )
     );
     const probes = overrides[logic].split("\n");

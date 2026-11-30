@@ -9,9 +9,11 @@ import {
   isObjectLiteralExpression,
   isPropertyAssignment,
   isReturnStatement,
+  isStringLiteral,
+  isVariableDeclaration,
   isYieldExpression,
 } from "typescript/unstable/ast";
-import type { Expression, Node } from "typescript/unstable/ast";
+import type { CallExpression, Expression, Node } from "typescript/unstable/ast";
 import type { Project } from "typescript/unstable/sync";
 
 import {
@@ -99,6 +101,7 @@ const installations = new Map<string, ReadonlyMap<string, number>>([
       ["station.gap", 3],
       ["station.hear", 5],
       ["station.apply", 6],
+      ["station.missed", 8],
     ]),
   ],
   [
@@ -110,7 +113,133 @@ const installations = new Map<string, ReadonlyMap<string, number>>([
   ],
 ]);
 
+const hostHooks = new Map([
+  ["experimental.idle", "host.shipIdle"],
+  ["context", "host.shipContext"],
+]);
+
+type Flow = ReturnType<typeof analyzeFlow>;
+
+const hostWire = (flow: Flow, node: CallExpression, caller: Family) => {
+  const [event] = node.arguments;
+  const symbol = flow.symbolOf(node.expression);
+
+  if (
+    caller === "ship" &&
+    isYieldExpression(node.parent) &&
+    event &&
+    isStringLiteral(event) &&
+    symbol?.name === "hook" &&
+    declarationIn(
+      symbol,
+      /\/@opencode\/plugin\/dist\/effect\/session\.d\.ts$/iu
+    )
+  ) {
+    return hostHooks.get(event.text);
+  }
+};
+
+const missedConsumer = (flow: Flow, node: CallExpression) => {
+  for (let current = node.parent; current; current = current.parent) {
+    if (isVariableDeclaration(current)) {
+      const symbol = flow.symbolOf(current.name);
+      const target: Expression | undefined = current.initializer;
+
+      if (symbol && target) {
+        return { id: symbol.id, target };
+      }
+
+      return;
+    }
+  }
+};
+
+const installWires = (
+  flow: Flow,
+  files: readonly SemanticFile[],
+  root: string
+) => {
+  const called = new Set<number>();
+  const missed = new Map<number, Expression>();
+
+  const bind = (port: string, target: Expression | undefined) => {
+    assert.ok(target, `Missing G5 wire argument: ${port}`);
+    assert.ok(!flow.ports.has(port), `Ambiguous G5 wire installation: ${port}`);
+    flow.ports.set(port, target);
+  };
+
+  // shortcut: register new installers when a family adds or replaces a wire.
+  for (const { nodes, source } of files) {
+    const caller = familyOf(path.relative(root, source.fileName));
+
+    for (const node of nodes) {
+      if (!isCallExpression(node)) {
+        continue;
+      }
+
+      const symbol = flow.symbolOf(node.expression);
+      const cap = flow.registered(symbol);
+      const slots = cap && installations.get(cap.name);
+
+      if (symbol) {
+        called.add(symbol.id);
+      }
+
+      for (const [port, index] of slots ?? []) {
+        bind(port, node.arguments[index]);
+      }
+
+      const hook = hostWire(flow, node, caller);
+
+      if (hook) {
+        bind(hook, node.arguments[1]);
+      }
+
+      if (
+        cap?.name === "missed" &&
+        cap.destination === "station" &&
+        caller === "station"
+      ) {
+        const consumer = missedConsumer(flow, node);
+        assert.ok(consumer, "Missing G5 callback execution for station.missed");
+        missed.set(consumer.id, consumer.target);
+      }
+    }
+  }
+
+  const required = [
+    ...[...installations.values()].flatMap((slots) => [...slots.keys()]),
+    ...hostHooks.values(),
+  ];
+
+  for (const port of required) {
+    assert.ok(
+      flow.ports.has(port),
+      `Missing G5 wire installation: ${port}; update the capability registry`
+    );
+  }
+
+  const consumers = [...missed].flatMap(([id, target]) =>
+    called.has(id) ? [target] : []
+  );
+
+  assert.equal(
+    consumers.length,
+    1,
+    "Expected one executed G5 consumer for station.missed"
+  );
+
+  const [consumer] = consumers;
+  assert.ok(consumer);
+
+  return consumer;
+};
+
 const portCaller = (port: string): Family => {
+  if (port.startsWith("host.")) {
+    return "external";
+  }
+
   if (port.startsWith("station.")) {
     return "station";
   }
@@ -177,52 +306,25 @@ export const actorWaits = (
     for (const edge of edges) {
       const row = observation(at, caller, edge, wire, insideActor);
       observations.set(
-        `${at.file}:${at.line}:${caller}:${edge.destination}:${edge.operation}:${edge.mode}:${wire ?? ""}:${insideActor}`,
+        `${at.file}:${at.line}:${at.column}:${caller}:${edge.destination}:${edge.operation}:${edge.mode}:${wire ?? ""}:${insideActor}`,
         row
       );
     }
   };
 
-  // shortcut: these ports have explicit installers; register new installers when a family adds or moves a wire.
-  for (const { nodes } of files) {
-    for (const node of nodes) {
-      if (!isCallExpression(node)) {
-        continue;
-      }
-
-      const capability = flow.registered(flow.symbolOf(node.expression));
-      const slots = capability && installations.get(capability.name);
-
-      for (const [port, index] of slots ?? []) {
-        const target = node.arguments[index];
-        assert.ok(target, `Missing G5 wire argument: ${port}`);
-        assert.ok(
-          !flow.ports.has(port),
-          `Ambiguous G5 wire installation: ${port}`
-        );
-        flow.ports.set(port, target);
-      }
-    }
-  }
-
-  for (const slots of installations.values()) {
-    for (const port of slots.keys()) {
-      assert.ok(
-        flow.ports.has(port),
-        `Missing G5 wire installation: ${port}; update the capability registry`
-      );
-    }
-  }
+  const missed = installWires(flow, files, root);
 
   for (const [port, target] of flow.ports) {
-    const value = flow.read(target);
+    const value = flow.read(port === "station.missed" ? missed : target);
     const edges = reached(port === "station.boot" ? value : apply(value, []));
     assert.ok(
       edges.length > 0,
       `No actor operation resolved from G5 wire ${port}; update its tracing or registry`
     );
 
-    remember(target, portCaller(port), edges, port, true);
+    const caller = portCaller(port);
+
+    remember(target, caller, edges, port, caller !== "external");
   }
 
   for (const { nodes, source } of files) {
