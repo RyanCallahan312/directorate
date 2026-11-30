@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  createEffectActor,
+  createEffectEventStreamLogic,
+  createEffectLogic,
+  waitFor,
+} from "@xstate/effect";
+import { Arbitrary, Deferred, Effect, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { types } from "xstate";
+
+import {
+  Leased,
+  Refused,
+  STANDBY_RECHECK,
+  stationMachine,
+  TAP_BACKOFF,
+} from "../../src/platform/station.ts";
+import { machineSchemaRoots, stationSubscription } from "../arbitraries.ts";
+import { runPromise } from "../logs.ts";
+import { checkInput, coverage, observe } from "../machine-routing.ts";
+
+const StreamEvent = Schema.Struct({
+  item: Schema.Finite,
+  type: Schema.Literals(["SUBSCRIBED", "ITEM"]),
+});
+
+test("routing: Station gates subscription items, retries, deposes and then drains on host shutdown", () =>
+  runPromise(
+    Effect.gen(function* stationRouting() {
+      const witness = coverage(stationMachine);
+      const lease = yield* Deferred.make<undefined>();
+      const loss = yield* Deferred.make<undefined>();
+      const marking = yield* Deferred.make<undefined>();
+      const handling = yield* Deferred.make<undefined>();
+
+      const [batch] = yield* Arbitrary.sampleEffect(stationSubscription, {
+        count: 1,
+        seed: "routing:station",
+        size: 4,
+      });
+
+      assert.ok(batch);
+      const [firstItem] = batch.items;
+      const lastItem = batch.items.at(-1);
+      assert.ok(firstItem && lastItem);
+
+      const reopened = StreamEvent.make({
+        item: lastItem.item + 1,
+        type: "SUBSCRIBED",
+      });
+
+      const afterLoss = StreamEvent.make({
+        item: lastItem.item + 2,
+        type: "SUBSCRIBED",
+      });
+
+      const shutdown = StreamEvent.make({
+        item: lastItem.item + 3,
+        type: "ITEM",
+      });
+
+      const first = [batch.opened, ...batch.items];
+      const events = [...first, reopened, afterLoss, shutdown];
+
+      const gates = new Map<number, Deferred.Deferred<undefined>>();
+
+      for (const { item } of events) {
+        gates.set(item, yield* Deferred.make<undefined>());
+      }
+
+      const emitted: number[] = [];
+      const settled: number[] = [];
+      const routes: number[] = [];
+      let subscriptions = 0;
+      let claims = 0;
+      let boots = 0;
+
+      const stream = (
+        items: readonly (typeof StreamEvent.Type)[],
+        end: boolean
+      ) =>
+        Stream.unfold(0, (index) =>
+          Effect.gen(function* nextItem() {
+            const previous = items[index - 1];
+
+            if (previous) {
+              const gate = gates.get(previous.item);
+              assert.ok(gate);
+              yield* Deferred.await(gate);
+            }
+
+            const next = items[index];
+
+            if (!next) {
+              return end ? undefined : yield* Effect.never;
+            }
+
+            emitted.push(next.item);
+
+            return [next, index + 1] as const;
+          })
+        );
+
+      const markOutput = machineSchemaRoots(stationMachine).roots.find(
+        ({ name }) => name === "station.logic.mark.output"
+      );
+
+      assert.ok(markOutput);
+
+      const machine = stationMachine.provide({
+        actions: {
+          settle: ({ item }) =>
+            Effect.gen(function* settle() {
+              assert.equal(item, events[settled.length]?.item);
+              settled.push(item);
+              const gate = gates.get(item);
+              assert.ok(gate);
+              yield* Deferred.completeWith(gate, Effect.undefined);
+            }),
+          standby: () => Effect.void,
+        },
+        actors: {
+          acquire: createEffectLogic(
+            Effect.suspend<Leased | Refused, never, never>(() => {
+              claims += 1;
+
+              return claims === 1
+                ? Deferred.await(lease).pipe(
+                    Effect.as(Refused.make({ pid: 101 }))
+                  )
+                : Effect.succeed(Leased.make({ token: `lease-${claims}` }));
+            })
+          ),
+          boot: createEffectLogic(
+            Effect.suspend(() => {
+              boots += 1;
+
+              return boots === 1
+                ? Effect.die(new Error("boot refused"))
+                : Effect.undefined;
+            })
+          ),
+          depose: createEffectLogic(Effect.succeed(Refused.make({ pid: 101 }))),
+          drain: createEffectLogic(Effect.void),
+          events: createEffectEventStreamLogic(
+            Stream.suspend(() => {
+              subscriptions += 1;
+
+              if (subscriptions === 1) {
+                return stream(first, true);
+              }
+
+              if (subscriptions === 2) {
+                return stream([reopened], false);
+              }
+
+              return stream([afterLoss, shutdown], false);
+            })
+          ),
+          guard: createEffectLogic({
+            effect: ({ input }) =>
+              input.lease === "lease-2" ? Deferred.await(loss) : Effect.never,
+            schemas: { input: types<{ lease: string }>() },
+          }),
+          mark: createEffectLogic({
+            effect: ({ input }) =>
+              input.resubscribed
+                ? Effect.succeed(789)
+                : Deferred.await(marking).pipe(Effect.as(456)),
+            schemas: { input: types<{ resubscribed: boolean }>() },
+          }),
+          route: createEffectLogic({
+            effect: ({ input }) =>
+              Effect.gen(function* route() {
+                routes.push(input.item);
+                assert.equal(
+                  input.window,
+                  input.item === firstItem.item || input.item === shutdown.item
+                    ? 456
+                    : undefined
+                );
+
+                if (input.item === firstItem.item) {
+                  yield* Deferred.await(handling);
+                }
+
+                return input.item === shutdown.item;
+              }),
+            schemas: {
+              input: types<{ item: number; window: number | undefined }>(),
+            },
+          }),
+        },
+      });
+
+      // Shutdown is produced by routing the host item, not an externally injected internal event.
+      const input = { activation: "routing", location: "/routing" };
+      checkInput(stationMachine, input);
+      const actor = yield* createEffectActor(machine, { input });
+      const trace = observe(actor, witness);
+      yield* Effect.addFinalizer(() => Effect.sync(trace.close));
+
+      const inTap = (state: "handling" | "idle" | "marking") =>
+        waitFor(actor, (s) =>
+          s.matches({ active: { tap: { subscribing: state } } })
+        );
+
+      yield* Deferred.completeWith(lease, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("standby"));
+      yield* TestClock.adjust(STANDBY_RECHECK);
+      yield* inTap("marking");
+      assert.deepEqual(emitted, [batch.opened.item]);
+      yield* Deferred.completeWith(marking, Effect.undefined);
+      yield* inTap("handling");
+      assert.deepEqual(emitted, [batch.opened.item, firstItem.item]);
+      yield* Deferred.completeWith(handling, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches({ active: { tap: "backoff" } }));
+      assert.deepEqual(
+        settled,
+        first.map(({ item }) => item)
+      );
+      yield* TestClock.adjust(TAP_BACKOFF);
+      yield* inTap("idle");
+      const restarted = gates.get(reopened.item);
+      assert.ok(restarted);
+      yield* Deferred.await(restarted);
+      assert.ok(
+        Schema.is(Schema.toType(markOutput.schema))(
+          actor.getSnapshot().context.window
+        )
+      );
+      assert.equal(actor.getSnapshot().context.window, 789);
+      yield* Deferred.completeWith(loss, Effect.undefined);
+      yield* waitFor(actor, (s) => s.matches("standby"));
+      yield* TestClock.adjust(STANDBY_RECHECK);
+      yield* waitFor(actor, (s) => s.matches("closed"));
+      assert.deepEqual(
+        emitted,
+        events.map(({ item }) => item)
+      );
+      assert.deepEqual(settled, emitted);
+      assert.deepEqual(
+        routes,
+        [...batch.items, shutdown].map(({ item }) => item)
+      );
+      trace.assertNoRejections();
+      witness.assertComplete();
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
