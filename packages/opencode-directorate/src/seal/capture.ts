@@ -16,10 +16,11 @@ import type { LiveEntry } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { Records } from "../records/records.ts";
 import { linesOf, looksBinary } from "./content.ts";
-import { assemble, buildRegions, RawDiff, shown } from "./diff.ts";
-import type { Piece } from "./diff.ts";
+import { assemble, buildRegions, shown } from "./diff.ts";
 import { endsFingerprint } from "./ends.ts";
 import type { Current } from "./ends.ts";
+import { RawDiff } from "./raw-diff.ts";
+import type { Piece } from "./raw-diff.ts";
 import type { Seal } from "./record.ts";
 import { Changes, FileEntry, Region } from "./region.ts";
 

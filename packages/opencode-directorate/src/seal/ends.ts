@@ -1,6 +1,6 @@
 // Directorate targets: what a review compares (a base and a post-image), resolved from the user's target and re-resolved later
 // to tell whether the sealed code moved.
-import { Effect, Match, Schema } from "effect";
+import { Duration, Effect, Match, Schema } from "effect";
 
 import { scopeOf } from "../exclusions.ts";
 import { Git, sha256, Worktree } from "../platform/platform.ts";
@@ -364,14 +364,15 @@ const currentEnds = Effect.fn("Directorate.currentEnds")(function* currentEnds(
   });
 });
 
-/** The sealed target's current ends, bounded in time. */
-export const currentFingerprint = (seal: Seal, timeoutMs = 20_000) =>
+const FRESHNESS_DEADLINE = Duration.seconds(20);
+
+export const currentFingerprint = (seal: Seal, timeout = FRESHNESS_DEADLINE) =>
   Effect.timeoutOrElse(currentEnds(seal), {
-    duration: timeoutMs,
+    duration: timeout,
     orElse: () =>
       Effect.fail(
         new FreshnessUnchecked({
-          message: `freshness check timed out after ${timeoutMs / 1000}s`,
+          message: `freshness check timed out after ${Duration.toSeconds(timeout)}s`,
         })
       ),
   });

@@ -20,7 +20,8 @@ import {
   linesOf,
   readable,
 } from "../src/seal/content.ts";
-import { assemble, RawDiff } from "../src/seal/diff.ts";
+import { assemble } from "../src/seal/diff.ts";
+import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Anchor } from "../src/seal/region.ts";
 import { history, listFiles, readLines } from "../src/seal/views.ts";
 import { createSeal } from "./fixtures.ts";

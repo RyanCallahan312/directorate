@@ -1948,6 +1948,7 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/raw-diff.ts",
           "src/seal/record.ts",
           "src/seal/region.ts",
           "src/seal/repo-path.ts",
@@ -2337,6 +2338,7 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/raw-diff.ts",
           "src/seal/repo-path.ts",
           "src/seal/seal.ts",
           "src/seal/sessions.ts",
@@ -5695,6 +5697,7 @@
           "src/seal/diff.ts",
           "src/seal/door.ts",
           "src/seal/ends.ts",
+          "src/seal/raw-diff.ts",
           "src/seal/views.ts"
         ],
         "usedBy": [
@@ -7590,6 +7593,7 @@
     "src/seal/diff.ts": "W1-e",
     "src/seal/door.ts": "W1-e",
     "src/seal/ends.ts": "W1-e",
+    "src/seal/raw-diff.ts": "W1-e",
     "src/seal/record.ts": "W1-e",
     "src/seal/region.ts": "W1-e",
     "src/seal/repo-path.ts": "W1-e",

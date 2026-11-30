@@ -13,6 +13,7 @@
     "capture.ts": "",
     "ends.ts": "",
     "diff.ts": "",
+    "raw-diff.ts": "decode Git raw records and their ordered patch sections",
     "content.ts": "",
     "views.ts": "",
     "tools.ts": "",

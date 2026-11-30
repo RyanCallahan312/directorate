@@ -7,5 +7,14 @@
       "digest": "ce8494db6496271bcc6b32acc73577e1016a0013a1a695fb8b177afd887aca74",
       "name": "capture retries: the final failure carries the last attempt's reason"
     }
+  },
+  {
+    "id": "A1-3cf3eca82241bef7",
+    "destination": "duration",
+    "reason": "FRESHNESS_DEADLINE names the 20-second budget on the current ends read. The adjacent application uses it as the timeout and projects seconds only for the exact refusal text. The virtual-clock and early-timeout mutation are recorded under Baseline freshness deadline evidence.",
+    "proof": {
+      "digest": "d9f91bd43423cc050892fd725b8b5239ede39e9e58b0a2017e88f151c427acf4",
+      "name": "FRESHNESS_DEADLINE"
+    }
   }
 ]

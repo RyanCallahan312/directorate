@@ -10,8 +10,9 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { command } from "../src/platform/command.ts";
 import { Git } from "../src/platform/git.ts";
 import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
-import { assemble, buildRegions, RawDiff } from "../src/seal/diff.ts";
+import { assemble, buildRegions } from "../src/seal/diff.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
+import { RawDiff } from "../src/seal/raw-diff.ts";
 import {
   grepSealed,
   history,

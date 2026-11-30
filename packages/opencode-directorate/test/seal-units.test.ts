@@ -16,9 +16,9 @@ import {
   onNewSide,
   onOldSide,
   patchLine,
-  RawDiff,
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
+import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Changes, readerOf } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
