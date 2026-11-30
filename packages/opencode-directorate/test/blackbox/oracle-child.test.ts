@@ -135,67 +135,74 @@ test("a trace is not published if its worker fails on exit", async () => {
   );
 });
 
-test("reload racing a tool preserves the shared session's reads and permission in each scheduled order", async () => {
-  const { traces } = await runBatch(pluginEntry, competingReloadScripts);
+const initial = [
+  "history.read",
+  "session.read",
+  "session.wait",
+  "session.read",
+  "history.read",
+];
 
-  const initial = [
-    "history.read",
-    "session.read",
-    "session.wait",
-    "session.read",
-    "history.read",
-  ];
+const reloadOrders = [
+  ["history.read", "session.read", "permission.assert"],
+  ["permission.assert", "history.read", "session.read"],
+  ["history.read", "permission.assert", "session.read"],
+];
 
-  const tails = [
-    ["history.read", "session.read", "permission.assert"],
-    ["permission.assert", "history.read", "session.read"],
-    ["history.read", "permission.assert", "session.read"],
-  ];
+assert.equal(competingReloadScripts.length, reloadOrders.length);
 
-  for (const [index, trace] of traces.entries()) {
-    const reload = competingReloadScripts[index]?.steps.findIndex(
-      ({ op }) => op === "reload"
-    );
+for (const [index, tail] of reloadOrders.entries()) {
+  test(
+    `reload racing a tool preserves the shared session order: ${tail.join(" → ")}`,
+    { timeout: 5000 },
+    async () => {
+      const script = competingReloadScripts[index];
+      assert.ok(script);
 
-    assert.ok(reload !== undefined && reload >= 0);
+      const {
+        traces: [trace],
+      } = await runBatch(pluginEntry, [script]);
 
-    const lane = trace.events.filter(
-      ({ kind, step, subject }) =>
-        step >= reload &&
-        subject === "ses_auditor" &&
-        (initial.includes(kind) || kind === "permission.assert")
-    );
+      assert.ok(trace);
+      const reload = script.steps.findIndex(({ op }) => op === "reload");
+      assert.notEqual(reload, -1);
 
-    const tail = tails[index];
-    assert.ok(tail);
-    assert.deepEqual(
-      lane.map(({ kind }) => kind),
-      [...initial, ...tail]
-    );
+      const lane = trace.events.filter(
+        ({ kind, step, subject }) =>
+          step >= reload &&
+          subject === "ses_auditor" &&
+          (initial.includes(kind) || kind === "permission.assert")
+      );
 
-    const permission = lane.find(({ kind }) => kind === "permission.assert");
+      assert.deepEqual(
+        lane.map(({ kind }) => kind),
+        [...initial, ...tail]
+      );
 
-    const reply = trace.events.find(
-      ({ data, kind }) =>
-        kind === "reply" && field(data, "name") === "directorate_diff"
-    );
+      const permission = lane.find(({ kind }) => kind === "permission.assert");
 
-    assert.ok(permission && reply);
-    assert.ok(field(reply.data, "value"));
-    assert.deepEqual(permission.data, {
-      action: "directorate_diff",
-      agent: "directorate_auditor",
-      resources: [reply.subject.replace(/^review:/u, "")],
-      save: [],
-      sessionID: "ses_auditor",
-      source: {
-        id: `oracle-call-${reply.step}`,
-        messageID: `msg_oracle_call_${reply.step}`,
-        type: "tool",
-      },
-    });
-  }
-});
+      const reply = trace.events.find(
+        ({ data, kind }) =>
+          kind === "reply" && field(data, "name") === "directorate_diff"
+      );
+
+      assert.ok(permission && reply);
+      assert.ok(field(reply.data, "value"));
+      assert.deepEqual(permission.data, {
+        action: "directorate_diff",
+        agent: "directorate_auditor",
+        resources: [reply.subject.replace(/^review:/u, "")],
+        save: [],
+        sessionID: "ses_auditor",
+        source: {
+          id: `oracle-call-${reply.step}`,
+          messageID: `msg_oracle_call_${reply.step}`,
+          type: "tool",
+        },
+      });
+    }
+  );
+}
 
 const seal = (session: string) =>
   ({
