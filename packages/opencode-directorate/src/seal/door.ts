@@ -207,6 +207,31 @@ export const writes = Schema.is(AdmissionSchema.pick(["write"]));
 
 export const skips = Schema.is(AdmissionSchema.pick(["skip"]));
 
+class RunAndCommit extends Schema.TaggedClass<
+  RunAndCommit,
+  { readonly brand: unique symbol }
+>()("RunAndCommit", {}) {}
+
+class RunReadOnly extends Schema.TaggedClass<
+  RunReadOnly,
+  { readonly brand: unique symbol }
+>()("RunReadOnly", {}) {}
+
+class SkipBody extends Schema.TaggedClass<
+  SkipBody,
+  { readonly brand: unique symbol }
+>()("SkipBody", {}) {}
+
+export const AdmissionDecisionSchema = Schema.Union([
+  RunAndCommit,
+  RunReadOnly,
+  SkipBody,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+const runAndCommit = RunAndCommit.make({});
+const runReadOnly = RunReadOnly.make({});
+const skipBody = SkipBody.make({});
+
 /**
  * What the door has worked out before it admits a writer: whether the caller's agent keeps the tool at lockdown (by the
  * ToolCatalog; only a ToolCall reads it), and the seal's budget phase now.
@@ -271,4 +296,56 @@ export const admit = (
     Takeover: () =>
       Result.succeed(AdmissionSchema.make(seal.reportedAt ? "read" : "write")),
     ToolCall: (call) => called(seal, call, facts),
+  });
+
+const decideToolAdmission = (
+  seal: Seal,
+  call: ToolCall,
+  facts: typeof AdmissionFactsSchema.Type
+) => {
+  if (seal.reportedAt) {
+    return call.showsReported
+      ? Result.succeed(runReadOnly)
+      : Result.fail(
+          new SealReported({
+            autoReported: seal.autoReported === true,
+            seal: seal.id,
+          })
+        );
+  }
+
+  if (call.ownerOnly && seal.ownerSession !== call.actor.session) {
+    return Result.fail(new NotOwner({ seal: seal.id, tool: call.tool }));
+  }
+
+  if (call.catalogChecked && !facts.keeps && isLocked(facts.phase)) {
+    return Result.fail(
+      new Lockdown({
+        agent: call.actor.agent,
+        seal: seal.id,
+        tool: call.tool,
+      })
+    );
+  }
+
+  return Result.succeed(runAndCommit);
+};
+
+export const decideAdmission = (
+  seal: Seal,
+  writer: Writer,
+  facts: typeof AdmissionFactsSchema.Type
+): Result.Result<
+  typeof AdmissionDecisionSchema.Type,
+  SealReported | NotOwner | Lockdown
+> =>
+  WriterSchema.match(writer, {
+    BackgroundWrite: () =>
+      Result.succeed(seal.reportedAt ? skipBody : runAndCommit),
+    RecoveryWake: () =>
+      Result.succeed(seal.reportedAt ? skipBody : runAndCommit),
+    ShipLink: () => Result.succeed(runAndCommit),
+    Takeover: () =>
+      Result.succeed(seal.reportedAt ? runReadOnly : runAndCommit),
+    ToolCall: (call) => decideToolAdmission(seal, call, facts),
   });

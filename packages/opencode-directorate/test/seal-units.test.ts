@@ -3,7 +3,15 @@ import { afterEach, test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, Option, Path, Schema } from "effect";
+import {
+  Arbitrary,
+  DateTime,
+  Effect,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { encodeUtf8 } from "../src/platform/utf8.ts";
@@ -17,16 +25,70 @@ import {
   onOldSide,
   patchLine,
 } from "../src/seal/diff.ts";
+import {
+  admit,
+  AdmissionDecisionSchema,
+  AdmissionFactsSchema,
+  decideAdmission,
+  isToolCall,
+  WriterSchema,
+} from "../src/seal/door.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Changes, readerOf } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
+import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
 const decodeRaw = Schema.decodeSync(RawDiff);
+
+test("named admission outcomes preserve the old writer, phase, and refusal policy", async () => {
+  const input = Schema.Struct({
+    autoReported: Schema.optional(Schema.Boolean),
+    facts: AdmissionFactsSchema,
+    owns: Schema.Boolean,
+    reported: Schema.Boolean,
+    writer: WriterSchema,
+  });
+
+  const reportedAt = DateTime.makeUnsafe("2020-01-01T00:00:00.000Z");
+
+  const result = await runPromise(
+    Arbitrary.checkEffect(
+      Arbitrary.schema(input),
+      ({ autoReported, facts, owns, reported, writer }) => {
+        const seal = bareSeal({
+          autoReported,
+          ownerSession:
+            owns && isToolCall(writer) ? writer.actor.session : undefined,
+          reportedAt: reported ? reportedAt : undefined,
+        });
+
+        const old = admit(seal, writer, facts);
+
+        const current = decideAdmission(seal, writer, facts).pipe(
+          Result.map((outcome) =>
+            AdmissionDecisionSchema.match(outcome, {
+              RunAndCommit: () => "write",
+              RunReadOnly: () => "read",
+              SkipBody: () => "skip",
+            })
+          )
+        );
+
+        assert.deepEqual(current, old);
+
+        return true;
+      },
+      { runs: 10_000, seed: "w1-e/door-admission-v1" }
+    )
+  );
+
+  assert.equal(Arbitrary.formatCheckFailure(result), undefined);
+});
 
 test("Git raw-and-patch transport refuses encoding even an empty file list", () => {
   assert.deepEqual(decodeRaw(""), []);
