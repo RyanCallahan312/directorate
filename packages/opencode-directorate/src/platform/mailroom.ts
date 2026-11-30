@@ -1148,7 +1148,9 @@ const make = Effect.gen(function* make() {
               yield* channel.forget(requestId);
               yield* then(Exit.fail(closed));
 
-              return { settled: Effect.fail(closed) };
+              const afterHandled = Effect.fail(closed);
+
+              return { afterHandled, settled: afterHandled };
             }
 
             const fiber = yield* Effect.forkIn(delivered, root);
@@ -1156,7 +1158,9 @@ const make = Effect.gen(function* make() {
             posting.add(fiber);
             fiber.addObserver(() => posting.delete(fiber));
 
-            return { settled: Fiber.join(fiber) };
+            const afterHandled = Fiber.join(fiber);
+
+            return { afterHandled, settled: afterHandled };
           }),
         /**
          * Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer; claiming,

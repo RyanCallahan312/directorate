@@ -306,7 +306,9 @@ const sessionsOver = (door: Effect.Effect<never, MailroomError>) => {
           Effect.forkDetach
         );
 
-        return { settled: Deferred.await(outcome) };
+        const afterHandled = Deferred.await(outcome);
+
+        return { afterHandled, settled: afterHandled };
       }),
     reconcile: (seal) =>
       Effect.sync(() => {
@@ -584,7 +586,9 @@ test("a review write the tap stopped waiting for that never reached its review o
               Effect.forkDetach
             );
 
-            return { settled: Deferred.await(outcome) };
+            const afterHandled = Deferred.await(outcome);
+
+            return { afterHandled, settled: afterHandled };
           }),
         reconcile: () => Effect.void,
       });

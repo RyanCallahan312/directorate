@@ -84,6 +84,28 @@ const effect = (run: readonly Reach[], result: Value = empty): Value => ({
   run,
 });
 
+const invokeCapability = (
+  { destination, mode, name }: NonNullable<ReturnType<typeof operation>>,
+  seal?: string
+): Value => {
+  const edge = { destination, operation: name };
+
+  if (mode === "post") {
+    const completion = effect([{ ...edge, mode: "wait" }]);
+
+    return effect([{ ...edge, mode: "notify" }], {
+      fields: new Map([
+        ["afterHandled", completion],
+        ["settled", completion],
+      ]),
+    });
+  }
+
+  return effect([
+    mode === "door" ? { ...edge, mode: "wait", seal } : { ...edge, mode },
+  ]);
+};
+
 export const apply = (fn: Value, args: readonly Value[]) =>
   fn.invoke?.(args) ?? empty;
 
@@ -180,7 +202,7 @@ const bindingValue = (
   }
 };
 
-const observedCallbacks = new Set(["map", "tap", "catchTag"]);
+const observedCallbacks = new Set(["map", "tap", "catchTag", "forEach"]);
 
 const effectReference = (symbol: TsSymbol | undefined): Value | undefined => {
   if (!symbol) {
@@ -293,6 +315,14 @@ const evaluator = (
       familyOf(path.relative(root, source.fileName)),
     ])
   );
+
+  // A local Office operation keeps its family when its function travels to a different caller.
+  const operationOf = (site: Expression) =>
+    operation(
+      symbolOf(site),
+      families.get(site.getSourceFile().fileName) ?? "external",
+      operations
+    );
 
   const declarations = new Map<number, Node | undefined>();
 
@@ -446,25 +476,13 @@ const evaluator = (
         arg ? engine.read(arg, scope, stack) : empty;
 
       const symbol = symbolOf(callee);
-      const caller = families.get(node.getSourceFile().fileName) ?? "external";
-      const cap = operation(symbol, caller, operations);
+      const cap = operationOf(callee);
 
       if (cap) {
-        const edge = { destination: cap.destination, operation: cap.name };
-
-        if (cap.mode === "post") {
-          return effect([{ ...edge, mode: "notify" }], {
-            fields: new Map([["settled", effect([{ ...edge, mode: "wait" }])]]),
-          });
-        }
-
-        return effect([
-          {
-            ...edge,
-            mode: cap.mode === "door" ? "wait" : cap.mode,
-            seal: cap.mode === "door" ? get(node.arguments[0]).key : undefined,
-          },
-        ]);
+        return invokeCapability(
+          cap,
+          cap.mode === "door" ? get(node.arguments[0]).key : undefined
+        );
       }
 
       const port = rules.portOf(registered(symbol));
@@ -663,6 +681,12 @@ const evaluator = (
 
       if (builtin) {
         return builtin;
+      }
+
+      const cap = operationOf(node);
+
+      if (cap) {
+        return { invoke: ([target]) => invokeCapability(cap, target?.key) };
       }
 
       const value = symbol ? engine.resolve(symbol, scope, stack) : empty;

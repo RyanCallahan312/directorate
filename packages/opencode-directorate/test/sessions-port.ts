@@ -15,6 +15,7 @@ import {
   Deferred,
   Effect,
   Fiber,
+  Latch,
   Queue,
   Ref,
   Stream,
@@ -303,6 +304,41 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
           .pipe(Effect.flip);
 
         assert.ok(failure instanceof LoadFailed);
+      })
+    ));
+
+  test(`${name}: a posted write's completion waits for its callback to exit`, () =>
+    run(
+      Effect.gen(function* posted() {
+        const door = yield* Sessions;
+        const seal = yield* storeSeal(T0, 60);
+        const entered = yield* Latch.make();
+        const release = yield* Latch.make();
+
+        const { afterHandled } = yield* door.post(
+          seal.id,
+          BackgroundWrite.make({}),
+          () => Effect.succeed({ out: "written" }),
+          () => entered.open.pipe(Effect.andThen(release.await))
+        );
+
+        try {
+          yield* entered.await;
+
+          const waiter = yield* Effect.forkChild(afterHandled, {
+            startImmediately: true,
+          });
+
+          assert.equal(
+            waiter.pollUnsafe(),
+            undefined,
+            "callback is still held"
+          );
+          yield* release.open;
+          assert.equal(yield* Fiber.join(waiter), "written");
+        } finally {
+          yield* release.open;
+        }
       })
     ));
 

@@ -435,6 +435,7 @@ test("G5 rejects joining a detached marker fiber under a deadline", () => {
 test("G5 recognizes waits and notifications through the existing post and Ship wrappers", () => {
   const post = "workflow/review/observer/post-probe.ts";
   const ship = "workflow/review/ask-probe.ts";
+  const office = "workflow/ship/office.ts";
 
   const posted = `import { Effect } from "effect";
 import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/events.ts")}";
@@ -464,10 +465,36 @@ export const wait = (ship: Ship, seal: Seal) => Effect.gen(function* () {
   const room = yield* Mailroom;
   yield* room.detach(Effect.void);
   yield* ship.sealed(seal);
+  yield* Effect.flatMap(Effect.succeed(seal), ship.sealed); // callback
 });`;
 
-  const rows = withFixtures({ [post]: posted, [ship]: sealed }, (project) =>
-    proofWaits(project, post, ship)
+  const rows = withFixtures(
+    {
+      [post]: posted,
+      [ship]: sealed,
+      [office]: substitute(
+        source(office),
+        "      yield* office.ask(replies.events, parentID, (requestId) => ({",
+        "      const ask = office.ask;\n      yield* ask(replies.events, parentID, (requestId) => ({"
+      ),
+    },
+    (project) => proofWaits(project, post, ship)
+  );
+
+  const callback =
+    sealed.split("\n").findIndex((line) => line.endsWith("// callback")) + 1;
+
+  assert.deepEqual(
+    rows
+      .filter((row) => row.file === ship && row.line === callback)
+      .map(({ allowed, caller, destination, mode, operation }) => [
+        allowed,
+        caller,
+        destination,
+        mode,
+        operation,
+      ]),
+    [[false, "review", "ship", "wait", "ask"]]
   );
 
   for (const [file, destination] of [
