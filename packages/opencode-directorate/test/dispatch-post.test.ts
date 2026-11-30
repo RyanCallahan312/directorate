@@ -10,6 +10,7 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   ClaimContested,
   Claims,
+  WriterCarryover,
   reviewClaim,
   TappedAt,
 } from "../src/platform/platform.ts";
@@ -34,13 +35,13 @@ const event = Object.assign(Object.create(null) as SessionEvent, {
 test("a tap deadline cannot take failure ownership back from the posted callback", () =>
   runPromise(
     Effect.gen(function* callbackWins() {
-      const claims = yield* Claims;
+      const carryover = yield* WriterCarryover;
       const failure = new ClaimContested({ holder: "elsewhere", key });
       const callbackHeard = yield* Deferred.make<true>();
       const allowReceipt = yield* Deferred.make<true>();
       const receipt = yield* Deferred.make<never, ClaimContested>();
 
-      yield* Effect.addFinalizer(() => claims.takeReconcile(key));
+      yield* Effect.addFinalizer(() => carryover.takeReconcile(key));
 
       const sessions = Sessions.of({
         // SAFETY: the direct tap write reaches only these two methods.

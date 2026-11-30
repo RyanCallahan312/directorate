@@ -12,12 +12,12 @@ import {
   AskTimedOut,
   beforeHookDeadline,
   ClaimContested,
-  Claims,
   MailroomClosed,
   NotAdmitted,
   oweEvent,
   reviewClaim,
   TappedAt,
+  WriterCarryover,
   WriterStopped,
 } from "../../platform/platform.ts";
 import type { Revision } from "../../seal/door.ts";
@@ -141,7 +141,7 @@ export const tapWrite = <T extends Revision<unknown>, E>(
 ) =>
   Effect.gen(function* tapped() {
     const answers = yield* Deferred.make<TapFailureRace>();
-    const carryover = yield* Claims;
+    const carryover = yield* WriterCarryover;
     const tappedAt = yield* TappedAt;
 
     const owe = carryover.oweReconcile(reviewClaim(sealId)).pipe(

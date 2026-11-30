@@ -21,7 +21,9 @@ export {
   HeldBy,
   isGranted,
   reviewClaim,
+  SessionHints,
   shipClaim,
+  WriterCarryover,
 } from "./claims.ts";
 
 export type {

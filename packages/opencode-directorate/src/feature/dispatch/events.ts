@@ -4,7 +4,7 @@ import type { Stream } from "effect";
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import { Claims } from "../../platform/platform.ts";
+import { SessionHints } from "../../platform/platform.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -139,14 +139,12 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
 });
 
 const forgetDeletedSession = (sessionID: SessionId) =>
-  Claims.use((claims) =>
-    claims
+  SessionHints.use((hints) =>
+    hints
       .sealHint(sessionID)
       .pipe(
         Effect.flatMap((seal) =>
-          seal === undefined
-            ? Effect.void
-            : claims.dropSealHint(sessionID, seal)
+          seal === undefined ? Effect.void : hints.dropSealHint(sessionID, seal)
         )
       )
   );

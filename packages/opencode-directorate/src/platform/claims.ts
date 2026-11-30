@@ -490,10 +490,39 @@ const claimsOver = (table: Table) => {
   };
 };
 
+export class SessionHints extends Context.Service<
+  SessionHints,
+  Pick<
+    ReturnType<typeof claimsOver>,
+    | "dropParentHint"
+    | "dropSealHint"
+    | "hintParent"
+    | "hintSeal"
+    | "parentHint"
+    | "rehintSeal"
+    | "sealHint"
+    | "sealHints"
+  >
+>()("directorate/SessionHints") {}
+
+export class WriterCarryover extends Context.Service<
+  WriterCarryover,
+  ReturnType<typeof owedOver>
+>()("directorate/WriterCarryover") {}
+
 /** The process-wide claims table, shared by every activation and module copy of the plugin in this process. */
 export class Claims extends Context.Service<
   Claims,
   ReturnType<typeof claimsOver>
 >()("directorate/Claims") {
-  static readonly layer = Layer.sync(Claims, () => claimsOver(shared()));
+  static readonly layer = Layer.effectContext(
+    Effect.sync(() => {
+      const claims = claimsOver(shared());
+
+      return Context.make(Claims, claims).pipe(
+        Context.add(SessionHints, claims),
+        Context.add(WriterCarryover, claims)
+      );
+    })
+  );
 }
