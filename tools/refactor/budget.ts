@@ -15,6 +15,7 @@ import {
   withArchitectureProject,
 } from "../../packages/opencode-directorate/test/architecture-graph.ts";
 import { observePackageArchitecture } from "../../packages/opencode-directorate/test/architecture-semantic.ts";
+import { budgetFile, git, readBudgetHistory } from "./budget-history.ts";
 import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { lintGates, observeLintGates } from "./lint-gates.ts";
 import type { LintObservation } from "./lint-gates.ts";
@@ -23,7 +24,9 @@ import type { Owner } from "./ownership-rules.ts";
 import { observeSize, sizeGates, sourcePoint, unalias } from "./size.ts";
 
 const packageDir = "packages/opencode-directorate";
-const budgetFile = "refactor/budget.json";
+
+// Integration pins the final foundation seed after admitting all guard updates.
+const foundationSeed: string | undefined = undefined;
 
 const gateSchema = Schema.Literals([
   "G1",
@@ -161,6 +164,30 @@ export const aggregateBudget = (reports: readonly GuardObservations[]) => {
   return { counts, sites };
 };
 
+const promisedIncrease = (
+  gate: Gate,
+  owner: Owner,
+  promised: number,
+  committed: number
+) =>
+  promised > committed
+    ? `${gate} ${owner}: budget increased from ${committed} (committed) to ${promised}`
+    : undefined;
+
+const budgetIncreases = (candidate: Budget, committed: Budget) =>
+  gates.flatMap((gate) =>
+    owners.flatMap((owner) => {
+      const increase = promisedIncrease(
+        gate,
+        owner,
+        candidate[gate][owner],
+        committed[gate][owner]
+      );
+
+      return increase === undefined ? [] : [increase];
+    })
+  );
+
 export const compareBudget = (
   actual: ReturnType<typeof aggregateBudget>,
   candidate: Budget,
@@ -176,10 +203,10 @@ export const compareBudget = (
       const allowance = Math.min(promised, committed);
       const label = `${gate} ${owner}`;
 
-      if (promised > committed) {
-        failures.push(
-          `${label}: budget increased from ${committed} (committed) to ${promised}`
-        );
+      const increase = promisedIncrease(gate, owner, promised, committed);
+
+      if (increase !== undefined) {
+        failures.push(increase);
       }
 
       if (observed > allowance) {
@@ -198,22 +225,48 @@ export const compareBudget = (
   return failures;
 };
 
-const git = (cwd: string, args: readonly string[]) =>
-  execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
+export const verifyBudgetPromises = (
+  worktree: string,
+  seed: string,
+  against?: string
+) => {
+  const { committed, staged } = readBudgetHistory(worktree, seed, against, {
+    increases: budgetIncreases,
+    parse: parseBudget,
   });
 
-export const readCommittedBudget = (worktree: string, reference: string) => {
-  const commit = git(worktree, [
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    `${reference}^{commit}`,
-  ]).trim();
+  const authoritative = decodeBudgetObject(
+    Object.fromEntries(
+      gates.map((gate) => [
+        gate,
+        Object.fromEntries(
+          owners.map((owner) => [
+            owner,
+            Math.min(...committed.map((budget) => budget[gate][owner])),
+          ])
+        ),
+      ])
+    )
+  );
 
-  return parseBudget(git(worktree, ["show", `${commit}:${budgetFile}`]));
+  const candidate = parseBudget(
+    readFileSync(path.join(worktree, budgetFile), "utf-8")
+  );
+
+  for (const [location, promise] of [
+    ["staged", staged],
+    ["worktree", candidate],
+  ] as const) {
+    const increases = budgetIncreases(promise, authoritative);
+
+    if (increases.length > 0) {
+      throw new Error(
+        `${location} budget exceeds committed limits:\n${increases.join("\n")}`
+      );
+    }
+  }
+
+  return { authoritative, candidate };
 };
 
 const lint = (
@@ -414,12 +467,12 @@ export const measureBudget = (
 interface BudgetRun {
   readonly against?: string | undefined;
   readonly mode: "check" | "write" | "init";
+  readonly seed?: string | undefined;
   readonly worktree: string;
 }
 
-/** An independent caller must supply the authority; never default to the candidate's HEAD. */
 export const runBudget = (
-  { mode, against, worktree }: BudgetRun,
+  { mode, against, seed, worktree }: BudgetRun,
   observeGuards: ProjectGuards
 ) => {
   const destination = path.join(worktree, budgetFile);
@@ -427,7 +480,13 @@ export const runBudget = (
   if (mode === "init") {
     const tracked = git(worktree, ["ls-tree", "HEAD", "--", budgetFile]);
 
-    if (against !== undefined || existsSync(destination) || tracked !== "") {
+    if (
+      foundationSeed !== undefined ||
+      seed !== undefined ||
+      against !== undefined ||
+      existsSync(destination) ||
+      tracked !== ""
+    ) {
       throw new Error("Budget initialization requires a tree without a budget");
     }
 
@@ -440,16 +499,22 @@ export const runBudget = (
     return;
   }
 
-  if (!against) {
+  const anchor = seed ?? foundationSeed;
+
+  if (!anchor) {
     throw new Error(
-      "Budget verification requires an authoritative committed ref (--against or SEM_BUDGET_BASE)"
+      "No foundation budget seed pinned yet; supply the trusted full seed SHA with --seed"
     );
   }
 
-  const committed = readCommittedBudget(worktree, against);
-  const candidate = parseBudget(readFileSync(destination, "utf-8"));
+  const { authoritative, candidate } = verifyBudgetPromises(
+    worktree,
+    anchor,
+    against
+  );
+
   const actual = measureBudget(worktree, observeGuards);
-  const problems = compareBudget(actual, candidate, committed);
+  const problems = compareBudget(actual, candidate, authoritative);
 
   if (problems.length > 0) {
     throw new Error(problems.join("\n"));
@@ -523,6 +588,7 @@ if (import.meta.main) {
       against: { type: "string" },
       check: { type: "boolean" },
       init: { type: "boolean" },
+      seed: { type: "string" },
       worktree: { type: "string" },
       write: { type: "boolean" },
     },
@@ -530,6 +596,14 @@ if (import.meta.main) {
 
   if ([values.check, values.init, values.write].filter(Boolean).length > 1) {
     throw new Error("Choose at most one of --init, --check, and --write");
+  }
+
+  if (
+    foundationSeed !== undefined &&
+    values.seed !== undefined &&
+    values.seed !== foundationSeed
+  ) {
+    throw new Error("Cannot override the pinned foundation budget seed");
   }
 
   let mode: BudgetRun["mode"] = "check";
@@ -544,9 +618,8 @@ if (import.meta.main) {
     values.worktree ?? fileURLToPath(new URL("../..", import.meta.url))
   );
 
-  const against =
-    values.against ??
-    (mode === "init" ? undefined : process.env.SEM_BUDGET_BASE);
-
-  runBudget({ against, mode, worktree }, observeTypeGuards);
+  runBudget(
+    { against: values.against, mode, seed: values.seed, worktree },
+    observeTypeGuards
+  );
 }

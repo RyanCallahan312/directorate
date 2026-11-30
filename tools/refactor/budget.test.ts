@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 
 import {
   aggregateBudget,
   compareBudget,
   gates,
   parseBudget,
-  readCommittedBudget,
   runBudget,
+  verifyBudgetPromises,
 } from "./budget.ts";
-import type { Observation } from "./budget.ts";
+import type { Budget, Observation } from "./budget.ts";
 
 const site = (gate: Observation["gate"], file: string): Observation => ({
   column: 4,
@@ -90,7 +91,7 @@ test("missing guards, unowned sources, missing counts and unknown owners are not
   );
 });
 
-test("a candidate commit cannot raise its promise together with the observed code", (t) => {
+const repository = (t: TestContext, baseline: Budget) => {
   const worktree = mkdtempSync(path.join(tmpdir(), "directorate-budget-"));
 
   t.after(() => rmSync(worktree, { force: true, recursive: true }));
@@ -102,57 +103,219 @@ test("a candidate commit cannot raise its promise together with the observed cod
       stdio: ["ignore", "pipe", "pipe"],
     });
 
-  git("init", "--quiet");
+  git("init", "--quiet", "-b", "main");
   git("config", "user.email", "checks@example.invalid");
   git("config", "user.name", "Ratchet Test");
   git("config", "commit.gpgsign", "false");
   mkdirSync(path.join(worktree, "refactor"));
 
   const file = path.join(worktree, "refactor/budget.json");
-  const base = actual(site("G1", mailroom)).counts;
-  writeFileSync(file, JSON.stringify(base));
-  git("add", ".");
-  git("commit", "--quiet", "-m", "authoritative");
+  const put = (budget: Budget) => writeFileSync(file, JSON.stringify(budget));
 
-  const authoritative = git("rev-parse", "HEAD").trim();
+  const commit = (message: string) => {
+    git("add", ".");
+    git("commit", "--quiet", "-m", message);
+
+    return git("rev-parse", "HEAD").trim();
+  };
+
+  put(baseline);
+
+  const seed = commit("foundation seed");
+
+  return { commit, file, git, put, seed, worktree };
+};
+
+test("inflation in an earlier commit still fails at an unrelated tip, with or without an extra ref", (t) => {
+  const base = actual(site("G1", mailroom)).counts;
+  const { commit, git, put, seed, worktree } = repository(t, base);
 
   const increased = actual(site("G1", mailroom), {
     ...site("G1", pump),
     line: 24,
   });
 
-  writeFileSync(file, JSON.stringify(increased.counts));
+  put(increased.counts);
   writeFileSync(
     path.join(worktree, "candidate.ts"),
     "export const newViolation = 1;"
   );
-  git("add", ".");
-  git("commit", "--quiet", "-m", "candidate raises budget");
+  const inflation = commit("candidate raises budget alongside code");
+  git("commit", "--quiet", "--allow-empty", "-m", "unrelated tip");
 
-  assert.throws(
-    () => runBudget({ mode: "check", worktree }, unexpectedProvider),
-    /requires an authoritative committed ref/u
-  );
   assert.throws(
     () => runBudget({ mode: "init", worktree }, unexpectedProvider),
     /initialization requires a tree without a budget/u
   );
 
-  assert.deepEqual(
-    compareBudget(
-      increased,
-      readCommittedBudget(worktree, "HEAD"),
-      readCommittedBudget(worktree, authoritative)
-    ),
-    [
-      "G1 W1-a: budget increased from 1 (committed) to 2",
-      "G1 W1-a: 2 observations exceed 1",
-      `  ${mailroom}:23:4: fixture violation`,
-      `  ${pump}:24:4: fixture violation`,
-    ]
+  const rejectsInflation = (error: Error) => {
+    assert.match(error.message, /Committed budget inflation/u);
+    assert.ok(error.message.includes(inflation));
+    assert.match(
+      error.message,
+      /G1 W1-a: budget increased from 1 \(committed\) to 2/u
+    );
+
+    return true;
+  };
+
+  assert.throws(() => verifyBudgetPromises(worktree, seed), rejectsInflation);
+  assert.throws(
+    () =>
+      runBudget(
+        { against: "HEAD", mode: "check", seed, worktree },
+        unexpectedProvider
+      ),
+    rejectsInflation
   );
+
+  const moduleUrl = new URL("budget.ts", import.meta.url).href;
+
+  const cli = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `import { runBudget } from ${JSON.stringify(moduleUrl)};
+       const [, seed, worktree] = process.argv;
+       runBudget({ mode: "check", seed, worktree }, () => { throw new Error("unexpected collection"); });`,
+      seed,
+      worktree,
+    ],
+    {
+      encoding: "utf-8",
+      env: { ...process.env, SEM_BUDGET_BASE: "HEAD" },
+    }
+  );
+
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /Committed budget inflation/u);
+
+  // A repair at a later tip also does not turn the inflated commit into history we trust.
+  put(base);
+  commit("restore budget");
+  assert.throws(() => verifyBudgetPromises(worktree, seed), rejectsInflation);
+
+  assert.deepEqual(compareBudget(increased, increased.counts, base), [
+    "G1 W1-a: budget increased from 1 (committed) to 2",
+    "G1 W1-a: 2 observations exceed 1",
+    `  ${mailroom}:23:4: fixture violation`,
+    `  ${pump}:24:4: fixture violation`,
+  ]);
 
   assert.deepEqual(compareBudget(actual(), increased.counts, base), [
     "G1 W1-a: budget increased from 1 (committed) to 2",
   ]);
+});
+
+test("decreases ratchet without configuration, and staging cannot hide an increase", (t) => {
+  const base = actual(site("G1", mailroom), site("G1", pump)).counts;
+  const lower = actual(site("G1", mailroom)).counts;
+  const { commit, git, put, seed, worktree } = repository(t, base);
+
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).authoritative, base);
+  put(lower);
+  git("add", ".");
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).candidate, lower);
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).authoritative, base);
+
+  commit("tighten budget");
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).authoritative, lower);
+  assert.deepEqual(
+    verifyBudgetPromises(worktree, seed, seed).authoritative,
+    lower
+  );
+
+  put(base);
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed),
+    /worktree budget exceeds committed limits/u
+  );
+  git("add", ".");
+  put(lower);
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed),
+    /staged budget exceeds committed limits/u
+  );
+});
+
+test("a merge and an independent extra cap honor both lane decreases", (t) => {
+  const first = site("G1", mailroom);
+  const second = site("G1", station);
+  const base = actual(first, second).counts;
+  const keptFirst = actual(first).counts;
+  const keptSecond = actual(second).counts;
+  const both = actual().counts;
+  const { commit, git, put, seed, worktree } = repository(t, base);
+
+  git("switch", "-c", "other");
+  put(keptSecond);
+  const other = commit("other lane decreases its unit");
+
+  git("switch", "main");
+  put(keptFirst);
+  const main = commit("main lane decreases its unit");
+
+  assert.deepEqual(
+    verifyBudgetPromises(worktree, seed).authoritative,
+    keptFirst
+  );
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed, other),
+    /staged budget exceeds committed limits/u
+  );
+  assert.throws(() => git("merge", "--no-commit", "--no-ff", "other"));
+
+  put(keptFirst);
+  git("add", ".");
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed),
+    /staged budget exceeds committed limits/u
+  );
+
+  put(both);
+  git("add", ".");
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).authoritative, both);
+  const merged = commit("merge both lane decreases");
+  assert.equal(
+    git("rev-list", "--parents", "-1", merged).trim(),
+    `${merged} ${main} ${other}`
+  );
+  assert.deepEqual(verifyBudgetPromises(worktree, seed).authoritative, both);
+});
+
+test("missing or malformed history and non-immutable or unrelated seeds fail", (t) => {
+  const base = actual().counts;
+  const { commit, file, git, put, seed, worktree } = repository(t, base);
+
+  assert.throws(() => verifyBudgetPromises(worktree, "HEAD"), /full SHA/u);
+  assert.throws(
+    () => verifyBudgetPromises(worktree, "0".repeat(40)),
+    /missing from Git/u
+  );
+
+  git("switch", "--orphan", "unseeded");
+  mkdirSync(path.dirname(file));
+  put(base);
+  commit("unrelated budget");
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed),
+    /Incomplete budget history/u
+  );
+  git("switch", "main");
+
+  git("rm", "--cached", "refactor/budget.json");
+  assert.throws(
+    () => verifyBudgetPromises(worktree, seed),
+    /Missing or non-file budget at :0:/u
+  );
+  git("add", ".");
+
+  writeFileSync(file, "{}");
+  const damaged = commit("malformed budget");
+  put(base);
+  commit("correct the budget");
+  assert.throws(() => verifyBudgetPromises(worktree, seed), {
+    message: `Invalid budget at ${damaged}`,
+  });
 });
