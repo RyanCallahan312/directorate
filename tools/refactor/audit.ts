@@ -1,16 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  globSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +14,8 @@ import * as ast from "typescript/unstable/ast/is";
 import { createScanner } from "typescript/unstable/ast/scanner";
 import { API, SymbolFlags } from "typescript/unstable/sync";
 import type { Checker, Project } from "typescript/unstable/sync";
+
+import { resolveSemBase, withPinnedTree } from "./pinned.ts";
 
 // A1 is stored only in `comments`; the ledger independently tracks dispositions.
 // Ranges are one-based UTF-16 line/column pairs, with an exclusive end. Offsets are zero-based.
@@ -1420,35 +1411,6 @@ const scan = (root: string) => {
   );
 };
 
-const scanBaseline = (root: string, baseline: string) => {
-  // Physical snapshot keeps package configuration and all source imports on the same Git revision.
-  const snapshot = realpathSync(
-    mkdtempSync(path.join(tmpdir(), "directorate-audit-base-"))
-  );
-
-  try {
-    const archive = execFileSync("git", ["archive", baseline], {
-      cwd: root,
-      maxBuffer: 32 * 1024 * 1024,
-    });
-
-    execFileSync("tar", ["-xf", "-", "-C", snapshot], { input: archive });
-
-    // Keep the checkout's frozen install; never install into the disposable snapshot.
-    for (const directory of ["node_modules", `${packagePath}/node_modules`]) {
-      const installed = path.join(root, directory);
-
-      if (existsSync(installed)) {
-        symlinkSync(installed, path.join(snapshot, directory), "dir");
-      }
-    }
-
-    return scan(snapshot);
-  } finally {
-    rmSync(snapshot, { force: true, recursive: true });
-  }
-};
-
 export const runAudit = async (root: string, args: readonly string[]) => {
   const [mode] = args;
 
@@ -1460,16 +1422,8 @@ export const runAudit = async (root: string, args: readonly string[]) => {
     return auditJson(scan(root));
   }
 
-  const baseline = execFileSync(
-    "git",
-    ["rev-parse", "--verify", "refs/tags/sem-base^{commit}"],
-    {
-      cwd: root,
-      encoding: "utf-8",
-    }
-  ).trim();
-
-  const report = scanBaseline(root, baseline);
+  const baseline = resolveSemBase(root);
+  const report = await withPinnedTree(root, baseline, scan);
   const actual = await auditJson(report, baseline);
   const destination = path.resolve(root, outputPath);
 
