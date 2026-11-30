@@ -18,6 +18,8 @@
     "raw-diff.ts": "decode Git raw records and their ordered patch sections",
     "content.ts": "",
     "views.ts": "",
+    "page-budget.ts": "UTF-8 byte and line accounting for displayed pages",
+    "region-page.ts": "present region bodies within one page",
     "tools.ts": "",
     "repo-path.ts*": ""
   }
