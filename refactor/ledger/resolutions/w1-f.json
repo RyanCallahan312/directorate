@@ -1051,5 +1051,23 @@
       "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
       "name": "Agent roles and launch access"
     }
+  },
+  {
+    "id": "A1-468eff33fb4bb094",
+    "destination": "protocol",
+    "reason": "Assignments decode exactly the three child roles, with a session ID distinguishing continuation.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-08cd8f080c12d804",
+    "destination": "protocol",
+    "reason": "Continuations retain the prior child's session, model and description defaults while creating a new follow-up run.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
   }
 ]
