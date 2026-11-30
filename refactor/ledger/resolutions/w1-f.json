@@ -772,5 +772,284 @@
       "digest": "b830a6d441d1486788ca8e88bbfe3fa8dd0249cd5f292ab91a3200a9f09e2235",
       "name": "Panel coverage and model references"
     }
+  },
+  {
+    "id": "A1-a40556fad217ac79",
+    "destination": "protocol",
+    "reason": "Documents the role rules for review tools and named child dispatch, with the request prefix policy kept separate.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-31fa4e094999c199",
+    "destination": "protocol",
+    "reason": "The named LIAISON_ONLY refusal still directs nonparticipants to dispatch the Liaison and relay or re-check its Directive; the hook denies rather than granting access.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-c188dd60233b3e55",
+    "destination": "protocol",
+    "reason": "Pruning is selective within an existing tool list: the catalog chooses removals rather than supplying grants.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-af6e507cf534a791",
+    "destination": "protocol",
+    "reason": "Outside-role shaping removes only the catalog's harness tools, not every tool except configure and export.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-81432f92ffbd5a0b",
+    "destination": "protocol",
+    "reason": "The other host tools, including configure and export, are not removed merely because the role is outside the Directorate.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-cce35fba8e1cc328",
+    "destination": "protocol",
+    "reason": "The lockdown selection only retains the present tools that the existing role-specific catalog marks as kept.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-589ef8d5472aeb67",
+    "destination": "protocol",
+    "reason": "Confirmed lock appends the phase notice and prunes that request's tools only when the phase is locked.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-7e406583e9267399",
+    "destination": "protocol",
+    "reason": "When this shaping hook is called without a known role, the static lock notice uses Liaison wording.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-4d72011b55f2355b",
+    "destination": "protocol",
+    "reason": "Unconfirmed review uses conservative tools without claiming lock, only for this request, with later requests governed by what their read can confirm.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-c0b3a4f311adcb47",
+    "destination": "protocol",
+    "reason": "An unresolved caller fails covered tool or named child role checks. Liaison as target and non-harness tools are outside that role rule.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-a92d29c9576cb0d6",
+    "destination": "protocol",
+    "reason": "The session identity fallback uses the shared hook deadline. Its timeout denies only when the role rule applies.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-4d6a7259efe54eb8",
+    "destination": "protocol",
+    "reason": "Distinguishes named child launch authority from named child launch phase, including Compliance remaining available in drain.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-99260779fcd0b7a5",
+    "destination": "protocol",
+    "reason": "An explicit request agent, including a nonparticipant, takes precedence; only a missing agent on a relevant action asks the session record.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-be2576cfffc86262",
+    "destination": "protocol",
+    "reason": "A known role or named child requires a confirmed review lookup; budget is not waived because the hook ran out of time.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-946bb30cc52c9827",
+    "destination": "protocol",
+    "reason": "Successfully finding no review leaves the host's result untouched, distinct from an unconfirmed read.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-9bee7b9de4f0295b",
+    "destination": "protocol",
+    "reason": "Normal-only generic subagent launch applies when an actual review was found.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-76f3bb13ca3f0f99",
+    "destination": "protocol",
+    "reason": "Agents owns the role registry, actor identity and phase policy, rather than writing review state.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-6cfbad665d967729",
+    "destination": "protocol",
+    "reason": "One schema defines all four roles and their exact registration order.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-c8f885aea59821e1",
+    "destination": "protocol",
+    "reason": "There are exactly three named child roles; dispatch of a Liaison is outside the covered child set.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-e132e6f97279075d",
+    "destination": "protocol",
+    "reason": "The rules belong to the role: whom it dispatches, when it may launch, and what instructions it reads.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-9eec9f3c8f82420a",
+    "destination": "protocol",
+    "reason": "Launch phase clearance does not replace right to dispatch the target; named launches need both.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-e2d10e307923339b",
+    "destination": "protocol",
+    "reason": "Role-specific instructions are selected per phase for both notices and tool feedback.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-8265b5cd5e8e9dff",
+    "destination": "protocol",
+    "reason": "An exact trusted registry ID denotes the corresponding role and a different, missing or unknown name does not.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-3ba0d1b85a560cc9",
+    "destination": "protocol",
+    "reason": "Registry lookup finds only exact known IDs and leaves other agent names unresolved.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-a10c148f3e411161",
+    "destination": "protocol",
+    "reason": "Resolving any known role is different from resolving one of the three named dispatchable children.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-10f727bff228a815",
+    "destination": "protocol",
+    "reason": "The stored actor carries session identity and the exact arbitrary historic agent string, not only the four registered roles.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-6c76e1ccc94253ec",
+    "destination": "protocol",
+    "reason": "Actor.role may be absent without invalidating the actor or its persisted name.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
+  },
+  {
+    "id": "A1-38605159d245ed04",
+    "destination": "protocol",
+    "reason": "Both feedback formats retain phase header, contextual middle and phase-selected agent order.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-717d86d46a744f6e",
+    "destination": "protocol",
+    "reason": "The time-varying minute countdown belongs in the tool footer, not the system prompt.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-9fb75e7802ad47c0",
+    "destination": "protocol",
+    "reason": "The static phase notice is stable at two clock readings within the same phase.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-f0cb0afc2dc27288",
+    "destination": "protocol",
+    "reason": "The slice registers bundled assets and exposes permission evaluation separately from request prefix shaping.",
+    "proof": {
+      "digest": "5cb5d88810be06c3b836062104370775e2427a3a58ea2d39f5f74c62bd0cfd77",
+      "name": "Agent roles and launch access"
+    }
   }
 ]

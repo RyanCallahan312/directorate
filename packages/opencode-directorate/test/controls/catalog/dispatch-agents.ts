@@ -126,8 +126,8 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: '        if (directorate) {\n          event.effect = "deny";',
-        replace: '        if (false) {\n          event.effect = "deny";',
+        find: /^ {6}RefuseUnconfirmed: \(\) => \{\n[\s\S]*?^ {6}\},\n/mu,
+        replace: "      RefuseUnconfirmed: () => null,\n",
       },
     ],
     guards: [
@@ -151,9 +151,9 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: "        child !== undefined || agentNamed(caller) !== undefined;",
+        find: "        const mustConfirm = mustConfirmLaunch(decision.child, role);",
         replace:
-          "        child !== undefined || agentNamed(event.agent) !== undefined;",
+          "        const mustConfirm = mustConfirmLaunch(decision.child, agentNamed(event.agent));",
       },
     ],
     guards: [
