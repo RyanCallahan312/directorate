@@ -334,7 +334,7 @@ const program = (
 
         if (task === undefined) {
           if (work instanceof Promise) {
-            await wait(work, signal);
+            await wait<unknown>(work, signal);
           }
         } else {
           tasks.set(
