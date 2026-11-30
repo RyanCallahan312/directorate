@@ -4,8 +4,12 @@ stateDiagram-v2
     %% Owns: Each reader tracks an offset and a completion receipt; each region also stores `ownerRead`, disposition, and note.
     %% Rule: Never award a completion receipt for missing or partial content. Refresh may carry matching receipts and dispositions, never partial read cursors.
     %% Question: Should an explicit region ID remembered before a refresh still be accepted after the new generation renumbers regions?
-    %% Source: seal/region.ts#L52-L81@"const OwnerMarkSchema" seal/coverage.ts#L64-L190@"export const nextRegions =" seal/tools.ts#L248-L303@"Record a disposition with a reason" seal/views.ts#L216-L276@"export const pageRegions ="
-    %% Tests: review-render.test.ts#L78-L158@"coverage: size-charged chunks" plugin-review-session.test.ts#L746-L808@"a reported seal pages a long region through from"
+    %% Source: const OwnerMarkSchema
+    %% Source: export const nextRegions =
+    %% Source: Record a disposition with a reason
+    %% Source: export const pageRegions =
+    %% Tests: coverage: size-charged chunks
+    %% Tests: a reported seal pages a long region through from
     state Coverage {
         state "One reader" as Reader {
             [*] --> Unread

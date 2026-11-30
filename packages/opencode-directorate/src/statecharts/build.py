@@ -1,13 +1,14 @@
 """Render the ranked Mermaid sources into the offline walkthrough."""
 
+import json
+import re
+import subprocess
+import sys
 from base64 import b64encode
 from html import escape
 from pathlib import Path
-import re
-import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
-import sys
 
 
 HERE = Path(__file__).resolve().parent
@@ -62,52 +63,24 @@ def rich(text):
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
 
 
-# One citation: `path#L10-L40@anchor`, or `path#L10-L40@"an anchor with spaces"`. The anchor is text that must occur
-# inside the cited lines (a symbol, a state key, or a fragment of a test's title), so a range that drifts off what it
-# cites fails the build instead of pointing at other code. `test/statecharts-citations.test.ts` applies the same rule.
-CITATION = re.compile(
-    r'(?P<path>[^\s#@"]+)#L(?P<start>\d+)-L(?P<end>\d+)@(?:"(?P<quoted>[^"]+)"|(?P<bare>[^\s"]+))'
-)
-
-
-def citations(entries):
-    """The citations of one `%% Source:` or `%% Tests:` field; anything else in it is an error."""
-    found = list(CITATION.finditer(entries))
-    rest = CITATION.sub("", entries)
-    if rest.strip() or not found:
-        raise ValueError(
-            f"Not a citation (want path#L10-L40@anchor or path#L10-L40@\"some anchor\"): {rest.strip() or entries}"
-        )
-    return [
-        (m["path"], int(m["start"]), int(m["end"]), m["quoted"] or m["bare"])
-        for m in found
-    ]
-
-
-def references(entries, folder, chart_name):
+def references(entries, folder):
     links = []
-    for name, start, end, anchor in citations(entries):
-        cited = f"{name}#L{start}-L{end}"
-        lines = (HERE / folder / name).read_text().splitlines()
-        if not 0 < start <= end <= len(lines):
-            raise ValueError(f"{chart_name}: {cited} is outside the file ({len(lines)} lines)")
-        if not any(anchor in line for line in lines[start - 1 : end]):
-            now = [str(i) for i, line in enumerate(lines, 1) if anchor in line]
-            where = f"it is on line {', '.join(now)} now" if now else "it is nowhere in the file"
-            raise ValueError(f"{chart_name}: {cited} does not contain its anchor {anchor!r}: {where}")
-        href = escape(f"{folder}/{cited}", quote=True)
-        links.append(f'<a href="{href}">{escape(name)}:{start}–{end}</a>')
+    for entry in entries:
+        name = entry["file"].split("/", 1)[1]
+        line = entry["line"]
+        href = escape(f"{folder}/{name}#L{line}", quote=True)
+        links.append(f'<a href="{href}">{escape(name)}:{line}</a>')
     return ", ".join(links)
 
 
-def chart(source, renderer, scratch, rank, unit):
+def chart(source, renderer, scratch, rank, unit, citations):
     raw = source.read_text()
     if not source.name.startswith(f"{rank:02}-"):
         raise ValueError(f"Missing chart {rank:02} before {source.name}")
-    fields = dict(re.findall(r"^\s*%% (\w+): (.+)$", raw, re.M))
+    fields = dict(re.findall(r"^[ \t]*%% (Title|See|Owns|Rule|Question): (.+)$", raw, re.M))
     code = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("%%"))
-    cited = references(fields["Source"], "..", source.name)
-    tested = references(fields["Tests"], "../../test", source.name)
+    cited = references(citations["Source"], "..")
+    tested = references(citations["Tests"], "../../test")
     svg = scratch / source.with_suffix(".svg").name
     subprocess.run(
         ["sh", str(renderer), "render", str(source), "--out", str(svg)],
@@ -171,7 +144,7 @@ def chart(source, renderer, scratch, rank, unit):
     )
 
 
-def main(renderer, explain, check):
+def main(renderer, explain, mode):
     with TemporaryDirectory(prefix="directorate-charts-") as temporary:
         scratch = Path(temporary)
         sources = sorted(HERE.glob("[0-9][0-9]-*.mmd"))
@@ -187,13 +160,13 @@ def main(renderer, explain, check):
                 unit_by_rank[r] = unit
 
         # Every chart's citations first, so a stale one fails before anything is rendered.
-        for source in sources:
-            fields = dict(re.findall(r"^\s*%% (\w+): (.+)$", source.read_text(), re.M))
-            references(fields["Source"], "..", source.name)
-            references(fields["Tests"], "../../test", source.name)
+        citations = json.loads(subprocess.check_output(
+            ["node", str(HERE / "../../test/ci/atlas-citations.ts")],
+            text=True,
+        ))
 
         charts = [
-            chart(source, renderer, scratch, rank, unit_by_rank[rank])
+            chart(source, renderer, scratch, rank, unit_by_rank[rank], citations[source.name])
             for rank, source in enumerate(sources, 1)
         ]
 
@@ -236,7 +209,7 @@ def main(renderer, explain, check):
             .replace("@CHARTS@", "\n".join(groups))
         )
         published = HERE / "index.html"
-        output = scratch / "index.html" if check else published
+        output = scratch / "index.html" if mode else published
         subprocess.run(
             [
                 sys.executable,
@@ -251,13 +224,14 @@ def main(renderer, explain, check):
             ["bun", "run", "oxfmt", "--config", "oxfmt.config.ts", str(output)],
             cwd=HERE.parents[3], check=True
         )
-        if check and (not published.is_file() or published.read_bytes() != output.read_bytes()):
+        if mode == "--check" and (not published.is_file() or published.read_bytes() != output.read_bytes()):
             sys.exit(f"Stale {published}: rebuild the statechart atlas")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 and not (len(sys.argv) == 4 and sys.argv[3] == "--check"):
+    if len(sys.argv) != 3 and not (len(sys.argv) == 4 and sys.argv[3] in ("--check", "--validate")):
         sys.exit(
-            "Usage: python3 build.py PATH/TO/stately-check PATH/TO/explain-domain [--check]"
+            "Usage: python3 build.py PATH/TO/stately-check PATH/TO/explain-domain [--check|--validate]"
         )
-    main(*(Path(arg).expanduser().resolve() for arg in sys.argv[1:3]), len(sys.argv) == 4)
+    renderer, explain = (Path(arg).expanduser().resolve() for arg in sys.argv[1:3])
+    main(renderer, explain, sys.argv[3] if len(sys.argv) == 4 else None)

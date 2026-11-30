@@ -4,8 +4,12 @@ stateDiagram-v2
     %% Owns: Records owns the review directory. `ActiveSeal.claimed` (any activation in the process holds the review's claim in `Claims`, its actor runs here, or a session is bound to it) is asked right before removal. A retention pass's time and initial mtime are transient observations, not persisted statuses.
     %% Rule: Never delete a review a live writer holds, or one that became current before the recheck.
     %% Question: `claimed` is asked just before removal, and a review may gain a writer just after. Should retention claim `review:<sealId>` itself while it removes the directory?
-    %% Source: records/retention.ts#L23-L89@"export const retentionOf" records/repository.ts#L44-L44@"const retentionFiles" workflow/review/bureau.ts#L1603-L1613@"const claimed = (sealId" index.ts#L131-L139@store.gc().pipe
-    %% Tests: records-fixes.test.ts#L253-L443@"retention removes an aged review" review-actor.test.ts#L325-L361@"retention keeps an aged review whose actor runs"
+    %% Source: export const retentionOf
+    %% Source: const retentionFiles
+    %% Source: const claimed = (sealId
+    %% Source: store.gc().pipe(ignore("old seal cleanup failed", "Warn")),
+    %% Tests: retention removes an aged review
+    %% Tests: test("retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one", () =>
     state "Observe directory age" as Observe
     state "Ask for a live writer" as Claimed
     state "Check canonical files and journal" as Check

@@ -4437,6 +4437,7 @@
     "test/binding.test.ts": "W2-c",
     "test/changed.ts": "orchestrator",
     "test/chaos.test.ts": "orchestrator",
+    "test/ci/atlas-citations.ts": "orchestrator",
     "test/ci/dispatch.ts": "orchestrator",
     "test/ci/git-path.ts": "orchestrator",
     "test/ci/node-diagnostic.ts": "orchestrator",

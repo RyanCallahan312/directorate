@@ -4,8 +4,19 @@ stateDiagram-v2
     %% Owns: The Review actor keeps what is due in context (`fresh`, `overdue`, `reconcile`, `vigil`) and the activation's load time on its desk. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
     %% Rule: Adopt an external change before acting on the seal. Check the deadline again at filing. Save the wake's intent before sending it, bound its admission to 20 s, and never send an uncertain wake again.
     %% Question: Once a wake is acknowledged, its absence from visible context keeps suppressing another wake in the same boot. Should a wake the host cancelled or compacted away allow one more?
-    %% Source: workflow/review/actor.ts#L46-L52@"const LINGER =" workflow/review/actor.ts#L98-L112@"const dueOnStart =" workflow/review/actor.ts#L677-L704@"watch: {" workflow/review/actor.ts#L773-L1047@"work: {" workflow/review/logic.ts#L279-L313@"export const freshLogic = createEffectLogic" workflow/review/logic.ts#L355-L588@"export const reconcileLogic = createEffectLogic" workflow/review/bureau.ts#L1805-L1844@"boot: Effect.all([home, owed])"
-    %% Tests: review-actor.test.ts#L181-L312@"the budget clock files an overdue review once, past the deadline" review-actor.test.ts#L363-L457@"boot finishes a filing whose epilogue" review-rehydrate.test.ts#L135-L185@"a review brought up again settles a run" review-wake-bound.test.ts#L106-L167@"a host read that never answers during a recovery wake" plugin-review-recovery.test.ts#L327-L373@"standalone review recovery never sends again a wake" station.test.ts#L272-L305@"a dropped subscription resubscribes after 5 seconds"
+    %% Source: const LINGER =
+    %% Source: const dueOnStart =
+    %% Source: vigil: due.vigil || recoverable(seal, loadedAt),
+    %% Source: work: {
+    %% Source: export const freshLogic = createEffectLogic
+    %% Source: export const reconcileLogic = createEffectLogic
+    %% Source: boot: Effect.all([home, owed])
+    %% Tests: the budget clock files an overdue review once, past the deadline
+    %% Tests: test("boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes", () => {
+    %% Tests: test("a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still", () =>
+    %% Tests: test("a host read that never answers during a recovery wake does not keep the writer alive past its activation's close", () =>
+    %% Tests: "a recovery wake whose admission is uncertain is never sent again"
+    %% Tests: a dropped subscription resubscribes after 5 seconds
     state open {
         state work {
             state "idle" as wIdle

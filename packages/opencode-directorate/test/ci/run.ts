@@ -245,8 +245,15 @@ const charts = Effect.gen(function* checkAtlas() {
     )
   );
 
+  const lane = yield* Config.String("SEM_LANE").pipe(Config.withDefault(""));
+
   yield* stage("Statechart atlas", {
-    args: ["build.py", renderer, explain, "--check"],
+    args: [
+      "build.py",
+      renderer,
+      explain,
+      lane === "1" ? "--validate" : "--check",
+    ],
     command: "python3",
     cwd: atlas,
     quietStderr: true,

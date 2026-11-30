@@ -4,8 +4,16 @@ stateDiagram-v2
     %% Owns: The region holds the frozen line and the requests waiting for it; concurrent requests share one load. The bureau's settings Channel holds each request's reply. `SettingsStore` reads the files. The session prefix hook (`workflow/review/prefix.ts`) pushes the line on each Liaison request, and reads its settings unfrozen (from the disk, within what is left of the hook's deadline, past which the request goes without the line) when no actor runs the review here or the review did not serve the line.
     %% Rule: A later request reuses the first successful result, even no line, for as long as the review is open; a failed read answers the requests waiting on it with what failed and is not kept. `capturing` and `closing` answer "not served", and entering `closing` answers anyone still waiting.
     %% Question: A request that times out at the 10 s hook deadline reads its settings unfrozen, and its answer, if it comes later, is dropped. Can a slow first load make one Liaison request show a line the frozen one later disagrees with?
-    %% Source: workflow/review/prefix.ts#L25-L136@"export const sessionPrefix" workflow/review/actor.ts#L275-L279@"const unserved = (" workflow/review/actor.ts#L405-L429@"capturing: {" workflow/review/actor.ts#L605-L674@"settings: {" workflow/review/bureau.ts#L1516-L1555@"const lineOf = (sealId" workflow/review/logic.ts#L670-L693@"export const settingsLogic = createEffectLogic" feature/settings/store.ts#L164-L177@"const load ="
-    %% Tests: settings-prefix.test.ts#L191-L333@"an unreadable settings file is shown for one request" hook-bounds.test.ts#L417-L506@"a Directorate agent's request for" hook-bounds.test.ts#L643-L671@"the Liaison's settings line read from a disk"
+    %% Source: export const sessionPrefix
+    %% Source: const unserved = (
+    %% Source: capturing: {
+    %% Source: initial: "unloaded",
+    %% Source: const lineOf = (sealId
+    %% Source: export const settingsLogic = createEffectLogic
+    %% Source: const load = Effect.fn("Settings.load")(function* load(directory: string) {
+    %% Tests: an unreadable settings file is shown for one request
+    %% Tests: test(`a Directorate agent's request for ${which} review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown`, () =>
+    %% Tests: test("the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line", () =>
     state "settings.unloaded" as unloaded
     state "settings.loading" as loading
     state "settings.frozen" as frozen
