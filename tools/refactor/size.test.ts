@@ -198,50 +198,220 @@ export const Nested = { key: (Context["Service"]<"nested">())("nested", { make }
   });
 });
 
-test("L3 resolves region factories from separate files, not inline states or reused region modules", (t) => {
+const regionImport = 'import type { EffectSetupReturn } from "@xstate/effect";';
+
+const writeShipRoot = (
+  write: ReturnType<typeof fixture>["write"],
+  slice: string
+) =>
+  write(
+    `src/${slice}/machine/machine.ts`,
+    `import { setupEffect as prepare } from "@xstate/effect";
+
+import { progress } from "./progress.ts";
+import { watch } from "./watch.ts";
+
+const setup = prepare().extend({});
+export const machine = setup.createMachine({
+  initial: "live",
+  states: {
+    gone: { type: "final" },
+    live: {
+      states: { progress: progress(setup), watch: watch(setup) },
+      type: "parallel",
+    },
+    yielded: { type: "final" },
+  },
+});`
+  );
+
+test("a formatted declarative region counts toward L1, but its imperative callbacks count toward L2", (t) => {
   const { root, files, write } = fixture();
 
   t.after(() => rmSync(root, { force: true, recursive: true }));
+  write(
+    "src/size/machine/progress.ts",
+    `${regionImport}
 
-  const region = `
-import type { EffectSetupReturn } from "@xstate/effect";
+export const progress = (setup: EffectSetupReturn) =>
+  setup.createStateConfig({
+    initial: "state0",
+    states: {
+${Array.from({ length: 410 }, (_, index) => `      state${index}: {},`).join("\n")}
+    },
+  });`
+  );
+  write(
+    "src/size/machine/watch.ts",
+    `${regionImport}
 
-export const child = (setup: EffectSetupReturn) => setup.createStateConfig({
-  initial: "state0",
-  states: {
-${Array.from({ length: 70 }, (_, index) => `    state${index}: {},`).join("\n")}
-  },
+export const watch = (setup: EffectSetupReturn) =>
+  setup.createStateConfig({
+    initial: "armed",
+    states: {
+      armed: {
+        entry: () => {
+          let result = 0;
+${Array.from({ length: 58 }, (_, index) => `          result += ${index};`).join("\n")}
+          return { context: { result } };
+        },
+      },
+    },
+  });`
+  );
+  writeShipRoot(write, "size");
+
+  withArchitectureProject(root, (project) => {
+    assert.deepEqual(project.program.getSemanticDiagnostics(), []);
+    assert.deepEqual(
+      observeSize(project, root, files).map(({ file, gate, line, message }) => [
+        file,
+        gate,
+        line,
+        message,
+      ]),
+      [
+        ["src/size/machine/progress.ts", "L1", 401, "418 lines (limit 400)"],
+        [
+          "src/size/machine/watch.ts",
+          "L2",
+          8,
+          "62 nonblank function lines (limit 60)",
+        ],
+      ]
+    );
+  });
 });
 
-export const second = (setup: EffectSetupReturn) => setup.createStateConfig({});
-`;
+test("L3 accepts flat states, compound regions, and Ship's inline parallel shell", (t) => {
+  const { root, files, write } = fixture();
 
-  write("src/good/machine/child.ts", region);
+  t.after(() => rmSync(root, { force: true, recursive: true }));
   write(
-    "src/good/machine/machine.ts",
-    `
-import { setupEffect as prepare } from "@xstate/effect";
-import { child } from "./child.ts";
+    "src/ship/machine/progress.ts",
+    `${regionImport}
 
-const setup = prepare();
-export const machine = setup.createMachine({ initial: "child", states: { child: child(setup) } });
-`
+type Progress = {
+  readonly initial: "idle";
+  readonly states: { readonly done: { readonly type: "final" }; readonly idle: {} };
+};
+
+export function progress(setup: EffectSetupReturn): Progress {
+  return (setup.createStateConfig({
+    initial: "idle",
+    states: { done: { type: "final" }, idle: {} },
+  }) satisfies Progress);
+}`
   );
-  write("src/bad/machine/child.ts", region);
   write(
-    "src/bad/machine/machine.ts",
-    `
-import { setupEffect } from "@xstate/effect";
-import { child, second } from "./child.ts";
-import { child as foreignChild } from "../../good/machine/child.ts";
+    "src/ship/machine/watch.ts",
+    `${regionImport}
+
+export const watch = (setup: EffectSetupReturn) =>
+  (setup.createStateConfig({}) satisfies {});`
+  );
+  writeShipRoot(write, "ship");
+  write(
+    "src/flat/machine/machine.ts",
+    `import { createMachine } from "xstate";
+
+export const machine = createMachine({
+  initial: "ready",
+  states: {
+    done: { type: "final" },
+    ready: { on: { FINISH: { target: "done" } } },
+  },
+});`
+  );
+  write(
+    "src/compound/machine/machine.ts",
+    `import { setupEffect } from "@xstate/effect";
+
+import { progress } from "./progress.ts";
 
 const setup = setupEffect();
-export const policy = (checked: boolean) => checked;
 export const machine = setup.createMachine({
-  initial: "child",
-  states: { child: child(setup), alias: second(setup), inline: {}, foreign: foreignChild(setup) },
+  initial: "progress",
+  states: { done: { type: "final" }, progress: progress(setup) },
+});`
+  );
+  write(
+    "src/compound/machine/progress.ts",
+    `${regionImport}
+
+export const progress = (setup: EffectSetupReturn) =>
+  setup.createStateConfig({ initial: "idle", states: { idle: {} } });`
+  );
+
+  withArchitectureProject(root, (project) => {
+    assert.deepEqual(project.program.getSemanticDiagnostics(), []);
+    assert.deepEqual(observeSize(project, root, files), []);
+  });
 });
-`
+
+test("L3 checks parallel children inside extracted regions once, at their own file", (t) => {
+  const { root, files, write } = fixture();
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  write(
+    "src/bad/machine/progress.ts",
+    `${regionImport}
+
+import { pair, sibling } from "./pair.ts";
+import { foreign } from "../foreign.ts";
+
+export const progress = (setup: EffectSetupReturn) =>
+  setup.createStateConfig({
+    initial: "live",
+    states: {
+      live: {
+        type: "parallel",
+        states: {
+          ...{},
+          one: pair(setup),
+          two: sibling(setup),
+          inline: setup.createStateConfig({}),
+          foreign: foreign(setup),
+        },
+      },
+    },
+  });`
+  );
+  write(
+    "src/bad/machine/pair.ts",
+    `${regionImport}
+
+export const pair = (setup: EffectSetupReturn) => setup.createStateConfig({});
+export const sibling = (setup: EffectSetupReturn) => setup.createStateConfig({});`
+  );
+  write(
+    "src/bad/foreign.ts",
+    `${regionImport}
+
+export const foreign = (setup: EffectSetupReturn) => setup.createStateConfig({});`
+  );
+  write(
+    "src/bad/machine/machine.ts",
+    `import { progress } from "./progress.ts";
+import { base, fake } from "./setup.ts";
+
+const setup = base.extend({});
+const invalid = fake.extend({});
+export const machine = setup.createMachine({
+  initial: "work",
+  states: {
+    work: progress(setup),
+    repeated: progress(setup),
+    compound: { initial: "active", states: { active: {} } },
+  },
+});`
+  );
+  write(
+    "src/bad/machine/setup.ts",
+    `import { setupEffect } from "@xstate/effect";
+
+export const fake = { extend: (_config: {}) => ({}) };
+export const base = setupEffect();`
   );
   write(
     "src/misplaced.ts",
@@ -261,6 +431,31 @@ export const machine = setupEffect().createMachine({});
       ]),
       [
         [
+          "src/bad/machine/progress.ts",
+          "L3",
+          "list state fields explicitly; spreads or dynamic keys can hide regions",
+        ],
+        [
+          "src/bad/machine/progress.ts",
+          "L3",
+          "two shares region module pair.ts",
+        ],
+        [
+          "src/bad/machine/progress.ts",
+          "L3",
+          "inline must use createStateConfig from its own sibling module",
+        ],
+        [
+          "src/bad/machine/progress.ts",
+          "L3",
+          "foreign must use createStateConfig from its own sibling module",
+        ],
+        [
+          "src/bad/machine/machine.ts",
+          "L3",
+          "machine setup belongs beside its root in machine.ts",
+        ],
+        [
           "src/bad/machine/machine.ts",
           "L3",
           "move non-setup/root declarations out of machine.ts",
@@ -268,17 +463,12 @@ export const machine = setupEffect().createMachine({});
         [
           "src/bad/machine/machine.ts",
           "L3",
-          "alias shares region module child.ts",
+          "repeated shares region module progress.ts",
         ],
         [
           "src/bad/machine/machine.ts",
           "L3",
-          "inline must use createStateConfig from its own sibling module",
-        ],
-        [
-          "src/bad/machine/machine.ts",
-          "L3",
-          "foreign must use createStateConfig from its own sibling module",
+          "compound must use createStateConfig from its own sibling module",
         ],
         [
           "src/misplaced.ts",

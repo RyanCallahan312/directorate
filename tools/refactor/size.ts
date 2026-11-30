@@ -77,6 +77,10 @@ const originMatches = (symbol: TsSymbol, pattern: RegExp) =>
   symbol.declarations.some(({ path: source }) => pattern.test(source));
 
 const xstate = /\/node_modules\/(?:xstate|@xstate\/effect)\//u;
+
+const xstateSetup =
+  /\/node_modules\/(?:xstate\/.*\/setup|@xstate\/effect\/.*\/setupEffect)\.d\.ts$/iu;
+
 const context = /\/node_modules\/effect\/(?:dist|src)\/Context\.[\w.]+$/iu;
 
 const effect =
@@ -89,6 +93,7 @@ const machineNames = new Set([
   "setupEffect",
   "createMachine",
   "createStateConfig",
+  "extend",
 ]);
 
 const importedMachineNames = (source: SourceFile) =>
@@ -110,6 +115,9 @@ const walk = (node: Node, visit: (node: Node) => void): void => {
   visit(node);
   node.forEachChild((child) => walk(child, visit));
 };
+
+const isSetupExtension = (symbol: TsSymbol) =>
+  symbol.name === "extend" && originMatches(symbol, xstateSetup);
 
 const inspect = (project: Project, source: SourceFile) => {
   const candidates = new Set([
@@ -143,7 +151,11 @@ const inspect = (project: Project, source: SourceFile) => {
       machines.push(node);
     } else if (symbol.name === "createStateConfig") {
       regions.push(node);
-    } else if (symbol.name === "setup" || symbol.name === "setupEffect") {
+    } else if (
+      symbol.name === "setup" ||
+      symbol.name === "setupEffect" ||
+      isSetupExtension(symbol)
+    ) {
       setups.push(node);
     }
   });
@@ -184,169 +196,302 @@ const expressionOf = (node: Node | undefined): Expression | undefined => {
       ? node.initializer
       : undefined;
   }
-
-  return ast.isShorthandPropertyAssignment(node) && ast.isIdentifier(node.name)
-    ? node.name
-    : undefined;
 };
 
-const resolvedValue = (
-  project: Project,
-  value: Expression
-): Expression | undefined => {
-  const expression = unwrap(value);
-
-  if (
-    ast.isIdentifier(expression) ||
-    ast.isPropertyAccessExpression(expression)
-  ) {
-    const binding = binder(project, tokenOf(expression));
-
-    return expressionOf(binding);
-  }
-
-  return expression;
-};
-
-const regionBinding = (project: Project, property: Node) => {
+const propertyExpression = (project: Project, property: Node) => {
   if (ast.isShorthandPropertyAssignment(property)) {
     const symbol = project.checker.getShorthandAssignmentValueSymbol(property);
     const resolved = unalias(project, symbol);
 
-    return (resolved?.valueDeclaration ?? resolved?.declarations[0])?.resolve(
-      project
+    return expressionOf(
+      (resolved?.valueDeclaration ?? resolved?.declarations[0])?.resolve(
+        project
+      )
     );
   }
 
-  const value = expressionOf(property);
+  return expressionOf(property);
+};
 
-  if (!value) {
+const returnedExpression = (binding: Node | undefined) => {
+  const initializer = expressionOf(binding);
+  const value = initializer ? unwrap(initializer) : binding;
+
+  if (!value || !isFunction(value) || !value.body) {
     return;
   }
 
-  const expression = unwrap(value);
+  const { body } = value;
 
-  const referenced = ast.isCallExpression(expression)
-    ? expression.expression
-    : expression;
+  if (ast.isBlock(body)) {
+    return body.statements.length === 1
+      ? body.statements.find(ast.isReturnStatement)?.expression
+      : undefined;
+  }
 
-  return ast.isIdentifier(referenced) ||
-    ast.isPropertyAccessExpression(referenced)
-    ? binder(project, tokenOf(referenced))
+  return body;
+};
+
+const unwrapConfig = (expression: Expression): Expression => {
+  const value = unwrap(expression);
+
+  return ast.isTypeAssertion(value) ? unwrapConfig(value.expression) : value;
+};
+
+const literalConfig = (argument: Expression | undefined) => {
+  const value = argument && unwrapConfig(argument);
+
+  return value && ast.isObjectLiteralExpression(value) ? value : undefined;
+};
+
+const resolveState = (
+  project: Project,
+  value: Expression | undefined,
+  regions: ReadonlySet<CallExpression>,
+  seen = new Set<Node>()
+): { config: ObjectLiteralExpression; file?: string } | undefined => {
+  const expression = value && unwrapConfig(value);
+
+  if (!expression || seen.has(expression)) {
+    return;
+  }
+
+  seen.add(expression);
+
+  if (ast.isObjectLiteralExpression(expression)) {
+    return { config: expression };
+  }
+
+  if (ast.isCallExpression(expression)) {
+    if (regions.has(expression)) {
+      const config = literalConfig(expression.arguments.at(-1));
+
+      return config && { config, file: expression.getSourceFile().fileName };
+    }
+
+    const returned = returnedExpression(
+      binder(project, tokenOf(expression.expression))
+    );
+
+    const call = returned && unwrapConfig(returned);
+
+    return call && ast.isCallExpression(call) && regions.has(call)
+      ? resolveState(project, call, regions, seen)
+      : undefined;
+  }
+
+  return ast.isIdentifier(expression) ||
+    ast.isPropertyAccessExpression(expression) ||
+    ast.isElementAccessExpression(expression)
+    ? resolveState(
+        project,
+        expressionOf(binder(project, tokenOf(expression))),
+        regions,
+        seen
+      )
     : undefined;
 };
 
-const isRegion = (binding: Node, registered: readonly CallExpression[]) => {
-  const initializer = expressionOf(binding);
-  const value = initializer ? unwrap(initializer) : binding;
-  const body = isFunction(value) ? value.body : value;
+const checkStateFields = (
+  config: ObjectLiteralExpression,
+  add: (node: Node, message: string) => void
+) => {
+  const seen = new Set<string>();
 
-  const returned =
-    body && ast.isBlock(body) && body.statements.length === 1
-      ? body.statements.find(ast.isReturnStatement)?.expression
-      : body;
+  for (const property of config.properties) {
+    const name = propertyName(property);
 
-  return (
-    returned &&
-    registered.some((call) => {
-      const config = call.arguments.at(-1);
-
-      return (
-        call.pos === returned.pos &&
-        call.end === returned.end &&
-        config &&
-        ast.isObjectLiteralExpression(unwrap(config))
+    if (name === undefined) {
+      add(
+        property,
+        "list state fields explicitly; spreads or dynamic keys can hide regions"
       );
-    })
-  );
+    } else if (seen.has(name)) {
+      add(property, `duplicate state field ${name} can hide regions`);
+    } else {
+      seen.add(name);
+    }
+  }
 };
 
-const regionFile = (
-  project: Project,
-  root: string,
-  property: Node,
-  sources: ReadonlyMap<string, ReturnType<typeof inspect>>
-) => {
-  const binding = regionBinding(project, property);
-  const file = binding?.getSourceFile().fileName;
+const isParallel = (project: Project, config: ObjectLiteralExpression) => {
+  const property = propertyValue(config, "type");
 
-  if (
-    !binding ||
-    !file ||
-    file === root ||
-    path.dirname(file) !== path.dirname(root)
-  ) {
-    return;
+  if (!property) {
+    return false;
   }
 
-  const registered = sources.get(file);
+  const value = propertyExpression(project, property);
+  const type = value && unwrapConfig(value);
 
-  return registered && isRegion(binding, registered.regions) ? file : undefined;
+  return type &&
+    (ast.isStringLiteral(type) || ast.isNoSubstitutionTemplateLiteral(type))
+    ? type.text === "parallel"
+    : undefined;
+};
+
+const checkRegionFile = (
+  parent: ObjectLiteralExpression,
+  property: Node,
+  name: string,
+  file: string | undefined,
+  used: Set<string>,
+  add: (node: Node, message: string) => void
+) => {
+  const container = parent.getSourceFile().fileName;
+
+  if (
+    !file ||
+    file === container ||
+    path.dirname(file) !== path.dirname(container)
+  ) {
+    add(
+      property,
+      `${name} must use createStateConfig from its own sibling module`
+    );
+  } else if (used.has(file)) {
+    add(property, `${name} shares region module ${path.basename(file)}`);
+  } else {
+    used.add(file);
+  }
 };
 
 const checkRegions = (
   project: Project,
   machine: CallExpression,
-  sources: ReadonlyMap<string, ReturnType<typeof inspect>>,
+  regions: ReadonlySet<CallExpression>,
   add: (node: Node, message: string) => void
 ) => {
-  const [argument] = machine.arguments;
-  const config = argument && unwrap(argument);
+  const root = literalConfig(machine.arguments[0]);
 
-  if (!config || !ast.isObjectLiteralExpression(config)) {
+  if (!root) {
     add(machine, "machine root must be a createMachine object literal");
 
     return;
   }
 
-  for (const property of config.properties) {
-    if (propertyName(property) === undefined) {
-      add(
-        property,
-        "list machine root fields explicitly; a spread or dynamic key can hide inline regions"
-      );
-    }
-  }
-
-  const statesProperty = propertyValue(config, "states");
-
-  if (!statesProperty) {
-    return;
-  }
-
-  const states = expressionOf(statesProperty);
-  const table = states && unwrap(states);
-
-  if (!table || !ast.isObjectLiteralExpression(table)) {
-    add(statesProperty, "list each region explicitly in the root states table");
-
-    return;
-  }
-
-  const root = machine.getSourceFile().fileName;
   const used = new Set<string>();
+  const seen = new Set<ObjectLiteralExpression>();
 
-  for (const property of table.properties) {
-    const name = propertyName(property);
-    const file = regionFile(project, root, property, sources);
-
-    if (!name || !file) {
-      add(
-        property,
-        `${name ?? "region"} must use createStateConfig from its own sibling module`
-      );
-    } else if (used.has(file)) {
-      add(property, `${name} shares region module ${path.basename(file)}`);
-    } else {
-      used.add(file);
+  const visit = (config: ObjectLiteralExpression) => {
+    if (seen.has(config)) {
+      return;
     }
+
+    seen.add(config);
+    checkStateFields(config, add);
+
+    const parallel = isParallel(project, config);
+
+    if (parallel === undefined) {
+      add(
+        propertyValue(config, "type") ?? config,
+        "list the state type as a literal so parallel regions are visible"
+      );
+    }
+
+    const states = propertyValue(config, "states");
+
+    if (!states) {
+      return;
+    }
+
+    const table = literalConfig(propertyExpression(project, states));
+
+    if (!table || table.getSourceFile() !== config.getSourceFile()) {
+      add(states, "list each child explicitly in the states table");
+
+      return;
+    }
+
+    checkStateFields(table, add);
+
+    for (const property of table.properties) {
+      const name = propertyName(property);
+
+      if (name === undefined) {
+        continue;
+      }
+
+      const resolved = resolveState(
+        project,
+        propertyExpression(project, property),
+        regions
+      );
+
+      const child =
+        resolved &&
+        (resolved.file ||
+          resolved.config.getSourceFile() === table.getSourceFile())
+          ? resolved
+          : undefined;
+
+      // A root parallel shell can stay inline; its children are the regions.
+      if (
+        parallel ||
+        (config === root &&
+          child &&
+          propertyValue(child.config, "states") &&
+          isParallel(project, child.config) === false)
+      ) {
+        checkRegionFile(config, property, name, child?.file, used, add);
+      } else if (!child) {
+        add(property, `${name} must have an inspectable state config`);
+      }
+
+      if (child) {
+        visit(child.config);
+      }
+    }
+  };
+
+  visit(root);
+};
+
+const setupOutside = (
+  project: Project,
+  value: Expression,
+  file: string,
+  seen = new Set<Node>()
+): boolean => {
+  const expression = unwrap(value);
+
+  if (seen.has(expression)) {
+    return false;
   }
+
+  seen.add(expression);
+
+  if (expression.getSourceFile().fileName !== file) {
+    return true;
+  }
+
+  if (ast.isCallExpression(expression)) {
+    const callee = unwrap(expression.expression);
+
+    const symbol = unalias(
+      project,
+      project.checker.getSymbolAtLocation(tokenOf(callee))
+    );
+
+    return (
+      !!symbol &&
+      isSetupExtension(symbol) &&
+      (ast.isPropertyAccessExpression(callee) ||
+        ast.isElementAccessExpression(callee)) &&
+      setupOutside(project, callee.expression, file, seen)
+    );
+  }
+
+  const next = expressionOf(binder(project, tokenOf(expression)));
+
+  return !!next && setupOutside(project, next, file, seen);
 };
 
 const checkRoot = (
   project: Project,
   source: SourceFile,
-  { machines, regions, setups }: ReturnType<typeof inspect>,
+  { machines, setups }: ReturnType<typeof inspect>,
   add: (node: Node, message: string) => void
 ) => {
   const file = source.fileName;
@@ -364,25 +509,16 @@ const checkRoot = (
 
     const callee = unwrap(machine.expression);
 
-    const setup =
-      ast.isPropertyAccessExpression(callee) ||
-      ast.isElementAccessExpression(callee)
-        ? resolvedValue(project, callee.expression)
-        : undefined;
-
-    if (setup && setup.getSourceFile().fileName !== file) {
+    if (
+      (ast.isPropertyAccessExpression(callee) ||
+        ast.isElementAccessExpression(callee)) &&
+      setupOutside(project, callee.expression, file)
+    ) {
       add(machine, "machine setup belongs beside its root in machine.ts");
     }
   }
 
   if (rootFile) {
-    for (const region of regions) {
-      add(
-        region,
-        "machine.ts holds the setup and root, not region definitions"
-      );
-    }
-
     const allowed = [...machines, ...setups];
 
     for (const statement of source.statements) {
@@ -622,14 +758,33 @@ export const observeSize = (
       throw new Error(`${file}: missing from the TypeScript project`);
     }
 
-    return { file, source };
+    return { calls: inspect(project, source), file, source };
   });
 
-  const machines = new Map(
-    sources.map(({ source }) => [source.fileName, inspect(project, source)])
-  );
+  const regions = new Set(sources.flatMap(({ calls }) => calls.regions));
 
-  return sources.flatMap(({ file, source }) => {
+  const structural = new Map<
+    string,
+    Map<string, { node: Node; message: string }>
+  >();
+
+  const addMachine = (node: Node, message: string) => {
+    const file = node.getSourceFile().fileName;
+    const findings = structural.get(file) ?? new Map();
+
+    findings.set(`${node.pos}:${node.end}:${message}`, { message, node });
+    structural.set(file, findings);
+  };
+
+  for (const { calls, source } of sources) {
+    checkRoot(project, source, calls, addMachine);
+
+    for (const machine of calls.machines) {
+      checkRegions(project, machine, regions, addMachine);
+    }
+  }
+
+  return sources.flatMap(({ calls, file, source }) => {
     const findings: {
       file: string;
       gate: SizeGate;
@@ -656,29 +811,14 @@ export const observeSize = (
       });
     }
 
-    const calls = machines.get(source.fileName);
+    const declarative = [
+      ...calls.machines.map((call) => literalConfig(call.arguments[0])),
+      ...calls.regions.map((call) => literalConfig(call.arguments.at(-1))),
+    ].filter((config) => config !== undefined);
 
-    if (!calls) {
-      throw new Error(`${file}: missing machine inspection`);
-    }
-
-    const addMachine = (node: Node, message: string) =>
+    for (const { node, message } of structural.get(source.fileName)?.values() ??
+      []) {
       add("L3", node, message);
-
-    const declarative = [...calls.machines, ...calls.regions].flatMap(
-      (call) => {
-        const config = call.arguments.at(-1);
-
-        return config && ast.isObjectLiteralExpression(unwrap(config))
-          ? [unwrap(config)]
-          : [];
-      }
-    );
-
-    checkRoot(project, source, calls, addMachine);
-
-    for (const machine of calls.machines) {
-      checkRegions(project, machine, machines, addMachine);
     }
 
     // CI checks oxfmt before the size gate, so these are the formatted source lines.
