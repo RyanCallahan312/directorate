@@ -94,7 +94,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-b",
-    /^(?:review-(?:actor-port|boot|launches|observe-handover|reads|recheck|rehydrate)|settings-prefix)\.test\.ts$/u,
+    /^(?:review-(?:actor-port|boot|launches|observe-handover|reads|recheck|reconcile-key|rehydrate)|settings-prefix)\.test\.ts$/u,
   ],
   ["W2-c", /^binding(?:-markers)?\.test\.ts$/u],
   [
