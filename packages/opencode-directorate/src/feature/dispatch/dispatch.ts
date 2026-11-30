@@ -5,7 +5,6 @@ export {
   isSessionEvent,
   sealsTouched,
   SessionEventTypeSchema,
-  settleChildren,
   subscribeSessionEvents,
 } from "./events.ts";
 
@@ -13,5 +12,7 @@ export type { SessionEvent } from "./events.ts";
 
 /** The subagent hooks; the launches in flight are Sessions'. */
 export { registerLaunches as registerDispatch } from "./launch.ts";
+
+export { settleChildren } from "./reconciliation.ts";
 
 export { waitTool } from "./wait.ts";

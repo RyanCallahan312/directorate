@@ -1069,5 +1069,50 @@
       "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
       "name": "Launch registration, return, and origin"
     }
+  },
+  {
+    "id": "A1-7e196720b389aa40",
+    "destination": "protocol",
+    "reason": "A gap across reload uses actual host records to settle eligible outstanding runs rather than assuming Station replay can reconstruct all history.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-2d2950b2efba7706",
+    "destination": "protocol",
+    "reason": "Read history before record so a later turn's appended message remains available to disprove a same-millisecond snapshot.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-8cf2aa3d7d94432e",
+    "destination": "protocol",
+    "reason": "After probing the live process, an idle result rereads history; an orphan keeps the first history, since it has no end to read.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-7e885c51b6b08488",
+    "destination": "protocol",
+    "reason": "A purported orphan with no busy stamp never began and cannot be settled as a failed turn.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-da57f28672629cf2",
+    "destination": "protocol",
+    "reason": "Repeat history and record reads inside the door; apply exact promoted-turn evidence independently of the last session outcome.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
   }
 ]

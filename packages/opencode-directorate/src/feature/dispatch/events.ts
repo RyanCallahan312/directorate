@@ -8,120 +8,21 @@ import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
-  activity,
   Claims,
-  Host,
-  idleAt,
-  isIdle,
-  isOrphaned,
-  isRunning,
   isShutdown,
-  isSucceeded,
   isUserInput,
   isUserStop,
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
-import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
+import { Sessions } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
-import {
-  mayBeFollowUp,
-  outstandingDispatches,
-  perSession,
-} from "./lifecycle.ts";
+import { mayBeFollowUp } from "./lifecycle.ts";
 import type { TerminalStatus } from "./lifecycle.ts";
 import { tapWrite } from "./post.ts";
-import {
-  claimed,
-  enqueued,
-  finished,
-  inboxSettled,
-  reconciled,
-  sighted,
-} from "./settlement.ts";
+import { claimed, enqueued, finished, inboxSettled } from "./settlement.ts";
 import type { EndMarker } from "./settlement.ts";
-
-/** Events missed across a reload leave a finished run recorded as running: settle it from the host's own record. */
-export const settleChildren = Effect.fn("Directorate.settleChildren")(
-  function* settleChildren(seal: Seal) {
-    const host = yield* Host;
-    const sessions = yield* Sessions;
-
-    /**
-     * A session's history, then its record: an execution that begins after the history was read leaves a message there
-     * that a later read shows, even if it began within the record's millisecond. None if the host has no such session.
-     */
-    const history = (sessionID: SessionId) =>
-      host.session
-        .context({ sessionID })
-        .pipe(Effect.asSome, Effect.orElseSucceed(Option.none));
-
-    for (const { session } of perSession(outstandingDispatches(seal))) {
-      const before = session ? yield* history(session) : Option.none();
-
-      const info =
-        session && Option.isSome(before)
-          ? yield* sessions.info(session)
-          : undefined;
-
-      const act = info ? yield* activity(host, info) : undefined;
-
-      // A settled session's record was read again after the wait: read its history again too, which ends with that turn
-      // unless another began since. An orphaned turn has no end to show, so its history stays the one read first.
-      const messages =
-        act && isIdle(act.state) ? yield* history(act.session.id) : before;
-
-      // A run that never began has not been orphaned; one that began and will never end has failed.
-      if (
-        !session ||
-        Option.isNone(messages) ||
-        !info ||
-        !act ||
-        isRunning(act.state) ||
-        (isOrphaned(act.state) && !act.session.time.busy)
-      ) {
-        continue;
-      }
-
-      const idle = idleAt(act);
-
-      const completed = Option.isSome(idle) && isSucceeded(act.session.outcome);
-
-      const endedAt = Option.isSome(idle)
-        ? DateTime.makeUnsafe(idle.value)
-        : yield* DateTime.now;
-
-      // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
-      // inside the door: an end the run resumed after, or any turn since, no longer settles it.
-      yield* sessions.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
-        Effect.gen(function* reconcile() {
-          const later = yield* history(session);
-          const now = yield* sessions.info(session);
-
-          return {
-            out: undefined,
-            seal: reconciled(
-              s,
-              session,
-              messages.value,
-              completed ? "completed" : "failed",
-              endedAt,
-              {
-                again:
-                  now && Option.isSome(later)
-                    ? sighted(now, later.value)
-                    : undefined,
-                orphaned: isOrphaned(act.state),
-                read: sighted(act.session, messages.value),
-              }
-            ),
-          };
-        })
-      );
-    }
-  }
-);
 
 /** The host's session events the tap reads: every one a review's runs or the ship loop act on. */
 export const SessionEventTypeSchema = Schema.Literals([
