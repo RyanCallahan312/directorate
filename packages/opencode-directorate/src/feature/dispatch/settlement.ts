@@ -159,7 +159,7 @@ export const resumed = (seal: Seal, session: SessionId) => {
 export const returned = (
   seal: Seal,
   call: CallId,
-  session: SessionId | undefined,
+  sessionFromReturnMetadata: SessionId | undefined,
   outcome: typeof ReturnStatusSchema.Type,
   endedAt: DateTime.Utc,
   errored: boolean
@@ -169,7 +169,7 @@ export const returned = (
     endedAt,
     errored,
     outcome,
-    session,
+    session: sessionFromReturnMetadata,
     type: "return",
   }));
 

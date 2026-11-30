@@ -103,7 +103,7 @@
     "destination": "discard",
     "reason": "Redundant with sighted: A sighting joins facts from the host record and its history rather than taking activity or outcome from either alone.",
     "proof": {
-      "digest": "dc491d4fb02615cd907b9c4b143a6adf5def1f543642fe6454ce2fb7930d7888",
+      "digest": "a8797109a15bf083a032803074aab749bda1ff0a23572071748ff39f535b3a06",
       "name": "sighted"
     }
   },
@@ -1543,7 +1543,7 @@
     "destination": "branch",
     "reason": "A matching return can supply the missing child session even when no creation event reached this activation.",
     "proof": {
-      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "digest": "c7b96d8a513f29322fbf4ca44fa6ecf867962644f11b05b3135640fd77fc418e",
       "name": "recordReturn"
     }
   },
@@ -1561,7 +1561,7 @@
     "destination": "branch",
     "reason": "An unconfirmed current Review leaves result recovery with the known launching Review, if any.",
     "proof": {
-      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "digest": "c7b96d8a513f29322fbf4ca44fa6ecf867962644f11b05b3135640fd77fc418e",
       "name": "recordReturn"
     }
   },
@@ -1570,7 +1570,7 @@
     "destination": "branch",
     "reason": "When the call's origin isn't the currently found Review, stop only a corresponding late reported child rather than recording against the new review.",
     "proof": {
-      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "digest": "c7b96d8a513f29322fbf4ca44fa6ecf867962644f11b05b3135640fd77fc418e",
       "name": "recordReturn"
     }
   },

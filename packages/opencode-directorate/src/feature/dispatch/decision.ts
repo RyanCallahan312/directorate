@@ -5,9 +5,9 @@ import { DateTime, Equal } from "effect";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
   createdAt,
+  hostIdleMessages,
   isSucceeded,
   isUserInput,
-  turns,
 } from "../../platform/platform.ts";
 import {
   Dispatch,
@@ -30,7 +30,7 @@ export const sighted = (
   messages: readonly SessionMessage.Info[]
 ) => ({
   busy: info.time.busy,
-  ended: turns(messages.slice(-1)).length > 0,
+  ended: hostIdleMessages(messages.slice(-1)).length > 0,
   idle: info.time.idle,
   last: messages.at(-1)?.id,
 });
@@ -79,14 +79,14 @@ export const promotedInput = (
     return;
   }
 
-  const [turn] = turns(messages.slice(input + 1));
+  const [firstEnding] = hostIdleMessages(messages.slice(input + 1));
 
   return {
     ended:
-      turn &&
+      firstEnding &&
       RunEndSchema.make({
-        endedAt: turn.time.created,
-        status: isSucceeded(turn.outcome) ? "completed" : "failed",
+        endedAt: firstEnding.time.created,
+        status: isSucceeded(firstEnding.outcome) ? "completed" : "failed",
       }),
     inbox: found.id,
   };

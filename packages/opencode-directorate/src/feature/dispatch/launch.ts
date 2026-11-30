@@ -278,7 +278,7 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
 ) {
   const { errored, result } = callResult(ev);
 
-  const { sessionID: returnedSession, status } = Option.getOrElse(
+  const returnMetadata = Option.getOrElse(
     decodeChildMeta(result?.metadata?.metadata ?? result?.metadata),
     () => ({ sessionID: undefined, status: undefined })
   );
@@ -301,13 +301,13 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
       store,
       ev.id,
       launchedFor,
-      returnedSession
+      returnMetadata.sessionID
     );
   }
 
   const outcome = subagentOutcome(
     errored,
-    status,
+    returnMetadata.status,
     JSON.stringify(result?.content ?? "")
   );
 
@@ -322,7 +322,7 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
         const settled = returned(
           s,
           ev.id,
-          returnedSession,
+          returnMetadata.sessionID,
           outcome,
           endedAt,
           errored
