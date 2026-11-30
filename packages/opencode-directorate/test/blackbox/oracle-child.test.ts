@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { Predicate } from "effect";
+
 import { compareTraces } from "./compare.ts";
 import type { ChildRow } from "./oracle-child.ts";
 import type { Script } from "./script.ts";
@@ -141,7 +143,7 @@ const seal = (session: string) =>
   }) as const;
 
 test("an earlier review cannot leak its session binding into an independent review with the same seal ID", async () => {
-  const entry = new URL("../../src/index.ts", import.meta.url);
+  const entry = new URL(import.meta.resolve("@rc312/opencode-directorate"));
 
   const predecessor: Script = {
     steps: [
@@ -179,16 +181,20 @@ test("an earlier review cannot leak its session binding into an independent revi
   const [before, after] = candidate.traces;
   assert.ok(alone && before && after);
 
-  const sealAnswer = ({ events }: typeof alone) =>
-    events
-      .find(
-        ({ kind, data }) =>
-          kind === "reply" && field(data, "name") === "directorate_seal"
-      )
-      ?.causal?.at(0)?.key;
+  const sealAnswer = ({ events }: typeof alone) => {
+    const reply = events.find(
+      ({ kind, data }) =>
+        kind === "reply" && field(data, "name") === "directorate_seal"
+    );
+
+    const content = field(field(reply?.data, "value"), "content");
+    assert.ok(Predicate.isString(content));
+
+    return /`(?<id>directorate-\d{14}-[\da-f]{6})`/u.exec(content)?.groups?.id;
+  };
 
   const id = sealAnswer(before);
-  assert.match(id ?? "", /^seal:directorate-/u);
+  assert.ok(id, "expected a new seal ID in the tool reply");
   assert.equal(sealAnswer(alone), id);
   assert.equal(sealAnswer(after), id);
 
