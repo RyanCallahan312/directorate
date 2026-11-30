@@ -42,7 +42,7 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget } from "../src/workflow/review/window.ts";
-import { bareSeal, emptyLedger } from "./fixtures.ts";
+import { bareSeal, emptyLedger, stubToolContext } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -244,7 +244,7 @@ const setup = (
           agent: Agent.ID.make("directorate_liaison"),
           id: Tool.CallID.make("c-wait"),
           messageID: SessionMessage.ID.make("msg_wait"),
-          progress: () => Effect.void,
+          ...stubToolContext,
           sessionID: Session.ID.make(LEAD),
         }
       )

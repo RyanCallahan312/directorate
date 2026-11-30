@@ -1,6 +1,7 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
+import type { Tool } from "@opencode/schema/tool";
 import { DateTime, Effect, Layer } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -13,6 +14,14 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { openReview } from "../src/seal/seal.ts";
 import { Target } from "../src/seal/target.ts";
 import { rechecking, sealing } from "../src/workflow/review/lifecycle.ts";
+
+export const stubToolContext = {
+  progress: () => Effect.void,
+  tool: {
+    call: (name) =>
+      Effect.die(new Error(`Unexpected nested tool call to ${name}`)),
+  },
+} satisfies Pick<Tool.Context, "progress" | "tool">;
 
 /**
  * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that

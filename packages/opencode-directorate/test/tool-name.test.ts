@@ -27,6 +27,7 @@ import { ActiveSeal, exportTools } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
 import { readTools, Sessions } from "../src/seal/seal.ts";
 import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
+import { stubToolContext } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -187,8 +188,8 @@ test("every door-guarded tool hands the door the name it registered under", asyn
             agent: Agent.ID.make("directorate_liaison"),
             id: Tool.CallID.make("c"),
             messageID: SessionMessage.ID.make("msg_m"),
-            progress: () => Effect.void,
             sessionID: Session.ID.make("ses_lead"),
+            ...stubToolContext,
           })
           .pipe(Effect.exit, Effect.forkChild);
 
@@ -269,8 +270,8 @@ test("the tool transform registers once and adds the same tools, in order, to ev
               agent: Agent.ID.make("build"),
               id: Tool.CallID.make("c"),
               messageID: SessionMessage.ID.make("msg_m"),
-              progress: () => Effect.void,
               sessionID: Session.ID.make("ses_lead"),
+              ...stubToolContext,
             }
           )
           .pipe(Effect.map((reply) => String(reply.content)))
