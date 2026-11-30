@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -119,7 +120,6 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "test/architecture-semantic.ts": "orchestrator",
     "test/blackbox/host.ts": "orchestrator",
     "test/controls/catalog/records.cts": "W1-d",
-    "test/layout/platform.json": "orchestrator",
     "test/machine-protocol.test.ts": "orchestrator",
     "test/machine-protocol.ts": "orchestrator",
     "test/machine-protocol/recording.ts": "orchestrator",
@@ -142,6 +142,7 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "test/architecture-semantics.ts",
     "test/architecture-semantic.ts.bak",
     "test/architecture-semantic/unknown.ts",
+    "test/layout/platform.json",
     "test/machines/unknown.ts",
     "test/records-lease.test.tsx.bak",
     "test/unknown.test.cts",
@@ -306,6 +307,21 @@ test("package exports, Vite entry and OpenCode registration follow the tracked p
 
 test("the live reverse index includes real runtime reads, subprocesses and reloads", () => {
   const live = getLiveOwnership();
+
+  const layout = globSync("layout/**/*.json", {
+    cwd: path.join(root, packageDir),
+  }).toSorted();
+
+  const architectureInputs = live.dependents.tests
+    .filter(({ usedBy: users }) => users.includes("test/architecture.test.ts"))
+    .flatMap(({ sources }) =>
+      sources.filter((source) => source.startsWith("layout/"))
+    )
+    .toSorted();
+
+  assert.ok(layout.includes("layout/root.json"));
+  assert.deepEqual(architectureInputs, layout);
+  assert.ok(layout.every((file) => !Object.hasOwn(live.owners, file)));
 
   const edges = [
     ["dist/gui-experimental.cjs", "test/plugin-settings.test.ts"],

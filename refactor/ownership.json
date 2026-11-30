@@ -2854,6 +2854,29 @@
         "usedBy": ["test/architecture.test.ts", "test/plugin-settings.test.ts"]
       },
       {
+        "sources": [
+          "layout/feature/agents.json",
+          "layout/feature/dispatch.json",
+          "layout/feature/ledger.json",
+          "layout/feature/report.json",
+          "layout/feature/settings.json",
+          "layout/platform.json",
+          "layout/records.json",
+          "layout/root.json",
+          "layout/seal.json",
+          "layout/workflow/review.json",
+          "layout/workflow/ship.json",
+          "test/architecture-graph.ts"
+        ],
+        "usedBy": [
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts"
+        ]
+      },
+      {
         "sources": ["package.json"],
         "usedBy": [
           "test/architecture-semantic-completion.test.ts",
@@ -5189,16 +5212,6 @@
       {
         "sources": ["test/architecture-fixtures/semantic/outside-machine.mts"],
         "usedBy": ["test/architecture-semantic.test.ts"]
-      },
-      {
-        "sources": ["test/architecture-graph.ts"],
-        "usedBy": [
-          "test/architecture-semantic-completion.test.ts",
-          "test/architecture-semantic-seal.test.ts",
-          "test/architecture-semantic-snapshots.test.ts",
-          "test/architecture-semantic.test.ts",
-          "test/architecture.test.ts"
-        ]
       },
       {
         "sources": [
