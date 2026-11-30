@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { Deferred, Effect, Exit, Fiber, Option, Ref } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Predicate, Ref } from "effect";
 
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import {
@@ -476,5 +476,37 @@ test("late settlement of a released writer's handover leaves its successor's nat
       yield* Fiber.join(successor);
       assert.equal(successorRequests, 1);
       assert.equal(yield* claims.release(key, "next"), true);
+    })
+  ));
+
+test("the native authority slot distinguishes an empty holder token from absence and falls back for a missing epoch", () =>
+  withClaims((claims) =>
+    Effect.gen(function* missingEpoch() {
+      const key = reviewClaim(freshSeal());
+      const epoch = activation("fixture:ᚠ");
+      yield* claims.claim(key, "", epoch, noYield);
+
+      const slot: unknown = Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("@rc312/opencode-directorate/claims@1")
+      )?.value;
+
+      assert.ok(Predicate.hasProperty(slot, "epochs"));
+      assert.ok(slot.epochs instanceof Map);
+      assert.equal(slot.epochs.delete(key), true);
+
+      const kept = yield* claims.holderOf(key);
+
+      assert.deepEqual(
+        [kept?.epoch, kept?.holder],
+        ["", ""],
+        "missing epoch falls back to the historical empty value"
+      );
+
+      const incumbent = yield* claims.claim(key, "next", epoch, noYield);
+      assert.ok(ClaimResultSchema.guards.HeldBy(incumbent));
+      assert.deepEqual([incumbent.holder, incumbent.epoch], ["", ""]);
+      assert.deepEqual(yield* claims.releaseAll(activation("")), []);
+      assert.equal(yield* claims.release(key, ""), true);
     })
   ));

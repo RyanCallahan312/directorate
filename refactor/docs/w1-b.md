@@ -19,11 +19,19 @@ All three slots use an own property descriptor and install with `Object.definePr
 
 No slot contains an actor, Effect value, or class instance. The scopes of waiting fibers are not the lifetimes of the claims or of shared Promises. Process death removes all these slots; overlapping activation/module reload does not.
 
+The regression `the native authority slot distinguishes an empty holder token from absence and falls back for a missing epoch` passed on `sem-base` with then-unbranded epoch arguments. Changing the first missing-epoch fallback from `""` to `"default"` made the assertion fail with `["default", ""]` instead of `["", ""]`.
+
 ## Writer authority is independent of session routing
 
 `ClaimKey` is `<family>:<id>`: `review` uses a seal ID, `ship` and `binding` use host session IDs. The parser can answer whether arbitrary colon-prefixed text names a known family. `ClaimHolder` names both the activation and a particular writer within it. The claim door grants an unfenced free key, or refreshes the incumbent's thunk when the same writer claims again. Another writer receives the incumbent identity; a fenced activation receives a refusal even for its own held key. Lists by family report only live writers; the seal list is used by retention to keep their records. A release reports whether it found the exact writer. Drained-epoch cleanup returns the removed keys, preserves claims from other epochs, and clears its own fence only after that activation has stopped for good.
 
 A session lookup hint carries no writer authority: it may be refreshed, evicted, or rebuilt from boot evidence. Snapshotting the hint map does not consume it. The parent entry represents the host's child-creation event, not lineage established by a writer. Launch hints are separately consumable by the named tool call, and unreconciled work is carried by the next writer for the named claim key, not any writer that sees it at startup.
+
+## Change signals and carryover
+
+A writer announces after a commit or a relevant phase move. Observers answer the invalidation by re-reading authoritative state, rather than trusting a snapshot from a different module copy or polling the store. A stop announcement follows claim release. Announcements execute every independently registered subscriber even when an earlier listener throws. The unsubscribe thunk applies to one registration, not all subscriptions with that callback.
+
+When a queued hook or tap write never ran before the writer stopped, the next writer for that claim takes the reconciliation mark and recovers from the host record. The family which writes a handover body also interprets its opaque text; this slot does not retain a live writer or any actor state. Claim authority, these deferred duties, and the process event queue have independent lifetimes.
 
 ## Station activation and admission
 
@@ -54,5 +62,7 @@ One 30-second opening window is shared by gap marking and replay; the first live
 `heard@1` has a native set and FIFO order of up to 512 different, present event IDs. A duplicate does not refresh order; the first eligible activation that records the ID gets both live shares, even over different Locations. An absent ID does not touch the ring. This is deduplication, not proof of a commit.
 
 `owed-events@2` keeps exact host event references, Location keys, and native epoch numbers. Its global cap is 512. Append and take prune age at least 10 minutes, with no coercion of old numeric values. Only the owing Location can take its rows, in order; other kept rows stay queued. Review replay bypasses both live dedupe and Ship. Putting unfinished rows back prepends their original rows and trims to the newest 512; it never refreshes their ages. The independent reconciliation mark is not removed by payload eviction or expiry.
+
+The owed queue is for Review work which did not run during drain, stand-down, or handover. A host-record scan cannot recover every callback's input (for example, inbox queueing, delivery or cancellation); the raw event survives because reapplying the Review share is safe if it turns out the write already ran. Replaying a foreign Location's row could start a writer no local demand requested. The queue is distinct from live deduplication and from the claim-key reconciliation mark.
 
 `taps@1` stores registration order of native activation strings per Location. Registration of an existing epoch retains its place. Unregister removes only the named epoch and drops its empty bucket. The newest eligible tap is checked before starting replay, not held as a lock across any await. These three slots are lazy and install once with frozen descriptor flags; their layout checks alone determine acceptance.

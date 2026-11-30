@@ -1,0 +1,164 @@
+[
+  {
+    "id": "A1-0c3e8df0cb98be4f",
+    "destination": "protocol",
+    "reason": "Documents the 512-entry process-wide FIFO window for live ID deduplication and explicitly distinguishes it from a commit receipt.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-423e1569b71ed3b5",
+    "destination": "protocol",
+    "reason": "Names the heard@1 native layout, its scope across module copies, and its descriptor-based lazy installation.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-19eaf54839985634",
+    "destination": "protocol",
+    "reason": "Records the frozen slot lifetime: first use installs the process ring, not import or activation startup, and no later copy replaces it.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-a00a2c6ec05692ca",
+    "destination": "protocol",
+    "reason": "Explains that recording a live ID selects one receiver for both shares across Locations and that duplicates do not refresh the FIFO.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-e56cd2af0e67a77b",
+    "destination": "protocol",
+    "reason": "Records the versioned owed-events@2 native slot and its shared lazy lifetime.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-5356ef2cbe942704",
+    "destination": "protocol",
+    "reason": "States the cap of 512 across all Locations and that eviction removes oldest payloads rather than reconciliation marks.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-217a07f26e02f7ef",
+    "destination": "protocol",
+    "reason": "Preserves the 10-minute expiry and the separate claim-key mark which tells the next writer to reconcile even if the payload went away.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-887d7b2002770cc6",
+    "destination": "protocol",
+    "reason": "States that native rows keep the exact event references, Location keys, and epoch numbers from their first append.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-0e8181c486dffa9d",
+    "destination": "protocol",
+    "reason": "Explains why the queue preserves raw callbacks through writer loss instead of relying only on a host scan, and why foreign replay could improperly start a writer.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-16eadd89b96930d2",
+    "destination": "protocol",
+    "reason": "Records that append and take prune at age greater than or equal to 10 minutes, without coercing the historical numbers.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-3a0865b82dd7270f",
+    "destination": "protocol",
+    "reason": "Specifies which unheard Review work is owed, why replay remains safe if its write already ran, and the shared age and capacity limits.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-29a202c48555e6f7",
+    "destination": "protocol",
+    "reason": "Specifies the destructive ordered take by owing Location after expiry, leaving other kept rows queued.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-c17ab736ed7ecc86",
+    "destination": "protocol",
+    "reason": "Specifies the put-back order and preserves the original row, location, clock sample and global newest-512 trim.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-683e240350d2f8e4",
+    "destination": "protocol",
+    "reason": "Names the versioned taps@1 slot and the ordered epoch strings keyed by the Location shared across copies.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-cd986bd752c5e3e6",
+    "destination": "protocol",
+    "reason": "States how a newer tap supersedes an older registration and clarifies that this is a point-in-time check, not an async lock.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-737c17eb32b52dd7",
+    "destination": "protocol",
+    "reason": "Preserves first-registration precedence: a resubscription does not append a currently registered epoch again.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-49d3d749ac842375",
+    "destination": "protocol",
+    "reason": "States that unregister removes exactly the named activation and drops the Location bucket only when empty.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  },
+  {
+    "id": "A1-69247cca40995949",
+    "destination": "protocol",
+    "reason": "Records when the newest eligible activation is selected and that the check does not hold across replay or share awaits.",
+    "proof": {
+      "digest": "d835026b39533eca1e545c6da5c8f87cb6519c147a26c464693f111d6ba5beac",
+      "name": "Native tap slots"
+    }
+  }
+]
