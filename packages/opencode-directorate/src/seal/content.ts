@@ -1,5 +1,5 @@
 // Directorate sealed content: a file as the seal pinned it, and the checks that tie quotes and evidence to that content.
-import { Effect, FileSystem, Option, Path, Schema } from "effect";
+import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
@@ -69,6 +69,65 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   }
 
   return yield* git.blob(seal.repo, seal.baseSha, p);
+});
+
+const CapturedSourceSchema = Schema.Literals([
+  "base",
+  "head",
+  "snapshot",
+  "unavailable",
+]);
+
+const capturedSource = (seal: Seal, path: string, side: Side) => {
+  if (isBaseSide(side)) {
+    return CapturedSourceSchema.make("base");
+  }
+
+  if (isWithheld(seal, path)) {
+    return CapturedSourceSchema.make("unavailable");
+  }
+
+  if (seal.pinsCommit) {
+    return CapturedSourceSchema.make("head");
+  }
+
+  return CapturedSourceSchema.make(
+    seal.deleted.includes(path) ? "unavailable" : "snapshot"
+  );
+};
+
+const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
+  git: Git["Service"],
+  seal: Seal,
+  path: string
+) {
+  const snapshot = yield* (yield* Records).readSnapshot(seal, path);
+
+  if (snapshot !== undefined) {
+    return snapshot;
+  }
+
+  if (seal.sigs && path in seal.sigs) {
+    return;
+  }
+
+  return yield* git.blob(seal.repo, seal.baseSha, path);
+});
+
+export const capturedBytes = Effect.fnUntraced(function* capturedBytes(
+  seal: Seal,
+  p: string,
+  side: Side = "new"
+) {
+  const git = yield* Git;
+
+  return yield* Match.value(capturedSource(seal, p, side)).pipe(
+    Match.when("base", () => git.blob(seal.repo, seal.baseSha, p)),
+    Match.when("head", () => git.blob(seal.repo, seal.headSha, p)),
+    Match.when("snapshot", () => capturedWorktree(git, seal, p)),
+    Match.when("unavailable", () => Effect.undefined),
+    Match.exhaustive
+  );
 });
 
 /** A file's lines: a final newline ends the last line rather than starting another. */
