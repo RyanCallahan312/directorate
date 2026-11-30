@@ -1,4 +1,3 @@
-// Directorate coverage: which regions the Liaison and each reader have read, and the dispositions recorded for the rest.
 import { Schema } from "effect";
 
 import { Count } from "../platform/stored.ts";
@@ -12,25 +11,19 @@ const isSkimmed = Schema.is(DispositionSchema.pick(["skimmed"]));
 
 const isSkipped = Schema.is(DispositionSchema.pick(["skipped"]));
 
-/** How a region was shown to a reader: complete, or where the next call continues. */
 export class Shown extends Schema.Class<
   Shown,
   { readonly brand: unique symbol }
 >("directorate/Shown")({
   complete: Schema.Boolean,
   id: Schema.String,
-  /** Its content was unavailable at the seal: it is not counted as read. */
   missing: Schema.optionalKey(Schema.Boolean),
   next: Count,
-}) {}
-
-const regionSize = (r: Region) =>
-  r.patchStart === 0
-    ? r.newEnd - r.newStart + 1
-    : r.patchEnd - r.patchStart + 1;
-
-/** Neither read by the lead nor disposed of: the region still needs the Liaison's attention. */
-const awaitsOwner = (r: Region) => !r.disposition && !r.ownerRead;
+}) {
+  get canRecordProgress() {
+    return !this.missing;
+  }
+}
 
 export const coverageSummary = (seal: Seal) => {
   const total = seal.regions.length;
@@ -42,7 +35,7 @@ export const coverageSummary = (seal: Seal) => {
   );
 
   const read = seal.regions.filter((r) => r.isRead);
-  const unread = seal.regions.filter(awaitsOwner);
+  const unread = seal.regions.filter((r) => r.awaitsOwnerReview);
 
   return {
     assessed: assessed.length,
@@ -54,44 +47,51 @@ export const coverageSummary = (seal: Seal) => {
   };
 };
 
-/** Which regions a reader asks for: these ids, this file, or (neither) what it has not read yet. */
 const RegionRequestSchema = Schema.Struct({
   file: Schema.optional(Schema.String),
   ids: Schema.optional(Schema.Array(Schema.String)),
 });
 
-/** The next chunk for `reader`: the requested regions, else what that reader has not read, within CHUNK_MAX_LINES. */
+const requestedRegionPool = (
+  regions: readonly Region[],
+  reader: Reader,
+  { ids, file }: typeof RegionRequestSchema.Type
+) => {
+  if (ids?.length) {
+    return regions.filter((r) => ids.includes(r.id));
+  }
+
+  if (file) {
+    return regions.filter((r) => r.file === file);
+  }
+
+  return regions.filter((r) => r.awaitsReader(reader));
+};
+
+const firstRegionChunk = (pool: readonly Region[]) => {
+  const picked: Region[] = [];
+  let lines = 0;
+
+  for (const r of pool) {
+    if (picked.length && lines + r.chunkLines > CHUNK_MAX_LINES) {
+      break;
+    }
+
+    picked.push(r);
+    lines += r.chunkLines;
+  }
+
+  return picked;
+};
+
 export const nextRegions = (
   seal: Seal,
   reader: Reader,
   request: typeof RegionRequestSchema.Type
 ) => {
-  const { ids, file } = request;
-  const explicit = Boolean(ids?.length || file);
-
-  const pool = seal.regions.filter((r) => {
-    if (ids?.length) {
-      return ids.includes(r.id);
-    }
-
-    if (file) {
-      return r.file === file;
-    }
-
-    return reader.owner ? awaitsOwner(r) : !r.readBy.includes(reader.key);
-  });
-
-  const picked: Region[] = [];
-  let size = 0;
-
-  for (const r of pool) {
-    if (picked.length && size + regionSize(r) > CHUNK_MAX_LINES) {
-      break;
-    }
-
-    picked.push(r);
-    size += regionSize(r);
-  }
+  const explicit = Boolean(request.ids?.length || request.file);
+  const pool = requestedRegionPool(seal.regions, reader, request);
+  const picked = firstRegionChunk(pool);
 
   return {
     omitted: explicit ? pool.slice(picked.length).map((r) => r.id) : [],
@@ -99,14 +99,13 @@ export const nextRegions = (
   };
 };
 
-/** Records what a reader was shown: where it continues in each region, and which regions it read completely. */
 export const markShown = (
   seal: Seal,
   shown: readonly Shown[],
   reader: Reader
 ) => {
   const byId = new Map(
-    shown.flatMap((s) => (s.missing ? [] : [[s.id, s] as const]))
+    shown.flatMap((s) => (s.canRecordProgress ? [[s.id, s] as const] : []))
   );
 
   const regions = seal.regions.map((r) => {
@@ -118,7 +117,6 @@ export const markShown = (
   return seal.withContainment(seal.containment.withRegions(regions));
 };
 
-/** Records a disposition for regions; "reviewed" needs someone to have read the region through directorate_diff, else it is skimmed. */
 export const dispose = (
   seal: Seal,
   ids: readonly string[],
@@ -132,13 +130,13 @@ export const dispose = (
       return r;
     }
 
-    const unread = isReviewed(disposition) && !r.readBy.length;
+    const mustSkim = r.mustSkim(disposition);
 
-    if (unread) {
+    if (mustSkim) {
       coerced.push(r.id);
     }
 
-    return r.disposed(unread ? "skimmed" : disposition, note);
+    return r.disposed(mustSkim ? "skimmed" : disposition, note);
   });
 
   return {
@@ -147,33 +145,35 @@ export const dispose = (
   };
 };
 
-/**
- * Regions just captured, carrying the receipts and dispositions of the `from` regions (those `keep` accepts) whose content
- * they repeat.
- */
+const pairEqualKeyOccurrences = (
+  before: readonly Region[],
+  after: readonly Region[]
+) => {
+  const byKey = Map.groupBy(before, (r) => r.key);
+
+  return [...Map.groupBy(after, (r) => r.key)].flatMap(([key, captured]) => {
+    const earlier = key ? byKey.get(key) : undefined;
+
+    if (earlier?.length !== captured.length) {
+      return [];
+    }
+
+    return captured.flatMap((region, i) => {
+      const prior = earlier[i];
+
+      return prior ? [[region, prior] as const] : [];
+    });
+  });
+};
+
 const carryRegions = (
   from: readonly Region[],
   onto: readonly Region[],
   keep: (r: Region) => boolean = () => true
 ) => {
-  const byKey = Map.groupBy(from, (r) => r.key);
-  const matches = new Map<Region, Region>();
-
-  for (const [key, regions] of Map.groupBy(onto, (r) => r.key)) {
-    const previous = key ? byKey.get(key) : undefined;
-
-    // Identical chunks have the same key. Pair occurrences in order, including unread ones;
-    // if their counts changed, none can be matched unambiguously.
-    if (previous?.length === regions.length) {
-      for (const [i, r] of regions.entries()) {
-        const p = previous[i];
-
-        if (p && keep(p)) {
-          matches.set(r, p);
-        }
-      }
-    }
-  }
+  const matches = new Map(
+    pairEqualKeyOccurrences(from, onto).filter(([, prior]) => keep(prior))
+  );
 
   return onto.map((r) => {
     const p = matches.get(r);
@@ -182,7 +182,6 @@ const carryRegions = (
   });
 };
 
-/** A fresh capture of `seal`, carrying the coverage marks of `earlier`'s regions (those `keep` accepts) onto it. */
 export const carryMarks = (
   seal: Seal,
   earlier: Seal,
