@@ -391,36 +391,6 @@ interface SessionRoutingService extends Record<
   ) => Effect.Effect<void>;
 }
 
-type LiveSessions = Pick<
-  ReviewDoorService,
-  "autoReport" | "post" | "read" | "report"
-> &
-  ReviewObservationService &
-  ReviewReconciliationService &
-  LaunchOriginsService &
-  Pick<SessionMarkersService, "close">;
-
-export class Sessions extends Context.Service<
-  Sessions,
-  Pick<
-    Base,
-    | "active"
-    | "agent"
-    | "bind"
-    | "boundSeals"
-    | "boundTo"
-    | "directory"
-    | "hinted"
-    | "info"
-    | "interrupt"
-    | "notify"
-    | "recordedSeal"
-    | "sealFor"
-  > &
-    LiveSessions &
-    Record<"mutate", Mutate>
->()("directorate/Sessions") {}
-
 export class ReviewDoor extends Context.Service<
   ReviewDoor,
   ReviewDoorService

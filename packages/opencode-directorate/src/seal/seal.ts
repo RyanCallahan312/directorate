@@ -44,7 +44,6 @@ export {
   ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
-  Sessions,
   sessionsBase,
   takesPart,
   withBudgetFooter,
