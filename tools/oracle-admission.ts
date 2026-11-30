@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import type { Control } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 import { decodeCatalog } from "../packages/opencode-directorate/tools/oracle-schema.ts";
+import type { Difference } from "./oracle-run.ts";
 
 export const freshReplayControl = {
   edits: [
@@ -18,6 +19,40 @@ export const freshReplayControl = {
   guards: [],
   id: "fresh-on-replay",
 } satisfies Control;
+
+export const assertFreshReplayKilled = (witness: Difference | undefined) => {
+  const { base = [], candidate = [] } = witness?.filing ?? {};
+  const [first, , replay] = candidate;
+  const literal = "msg_b76daa800001pbHBJnQZD8kspC";
+
+  if (
+    witness?.difference.reason !==
+      "candidate: filing replay requires two raw attempts with the same ID and one admission" ||
+    base.map(({ phase }) => phase).join(",") !== "attempt,admitted,attempt" ||
+    base.some(({ id }) => id !== literal) ||
+    candidate.map(({ phase }) => phase).join(",") !==
+      "attempt,admitted,attempt,admitted" ||
+    first === undefined ||
+    replay === undefined ||
+    first.id === replay.id ||
+    !first.id ||
+    !replay.id ||
+    candidate[1]?.id !== first.id ||
+    candidate[3]?.id !== replay.id ||
+    [...base, ...candidate].some(
+      ({ at, seal }) =>
+        at !== "2026-01-01T00:00:00.000Z" ||
+        seal !== "directorate-20260101000000-c0c0c0"
+    )
+  ) {
+    throw new Error(
+      "Fresh-on-replay mutant did not fail the raw filing witness",
+      {
+        cause: witness,
+      }
+    );
+  }
+};
 
 export const originalControls = async (packageRoot: string) => {
   const catalog = pathToFileURL(
@@ -48,11 +83,45 @@ const occurrences = (text: string, find: string | RegExp) => {
   return text.split(find).length - 1;
 };
 
+export class RestorationError extends Error {
+  override readonly name = "RestorationError";
+}
+
+const restoreOriginals = async (
+  id: string,
+  originals: ReadonlyMap<string, Buffer>
+) => {
+  const writes = await Promise.allSettled(
+    Array.from(originals, ([file, bytes]) => writeFile(file, bytes))
+  );
+
+  const checks = await Promise.allSettled(
+    Array.from(originals, async ([file, bytes]) => {
+      const restored = await readFile(file);
+
+      if (!restored.equals(bytes)) {
+        throw new Error(`Restored bytes differ: ${file}`);
+      }
+    })
+  );
+
+  const failure = [...writes, ...checks].find(
+    (result) => result.status === "rejected"
+  );
+
+  if (failure !== undefined) {
+    throw new RestorationError(`${id}: could not restore original bytes`, {
+      cause: failure.reason,
+    });
+  }
+};
+
 /** Mutate only a private installed worktree. Restore original bytes after the child has been reaped. */
 export const withMutation = async <A>(
   packageRoot: string,
   control: Control,
-  use: () => Promise<A>
+  use: () => Promise<A>,
+  restored?: () => void
 ): Promise<A> => {
   const files = new Set(
     control.edits.map(({ file }) => path.join(packageRoot, file))
@@ -60,10 +129,7 @@ export const withMutation = async <A>(
 
   const originals = new Map(
     await Promise.all(
-      Array.from(
-        files,
-        async (file) => [file, await readFile(file, "utf-8")] as const
-      )
+      Array.from(files, async (file) => [file, await readFile(file)] as const)
     )
   );
 
@@ -71,7 +137,9 @@ export const withMutation = async <A>(
 
   for (const edit of control.edits) {
     const file = path.join(packageRoot, edit.file);
-    const input = replacements.get(file) ?? originals.get(file);
+
+    const input =
+      replacements.get(file) ?? originals.get(file)?.toString("utf-8");
 
     if (input === undefined) {
       throw new Error(`${control.id}: missing mutation source ${edit.file}`);
@@ -103,9 +171,8 @@ export const withMutation = async <A>(
 
     return await use();
   } finally {
-    await Promise.all(
-      Array.from(originals, ([file, text]) => writeFile(file, text))
-    );
+    await restoreOriginals(control.id, originals);
+    restored?.();
   }
 };
 

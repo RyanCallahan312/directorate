@@ -189,11 +189,21 @@ const firstDifference = (
   request,
 });
 
+const requireNoDeadLetters = (trace: RawTrace, scriptHash: string) => {
+  if (trace.deadLetters !== 0) {
+    throw new Error(
+      `Invalid baseline for ${scriptHash}: ${trace.deadLetters} dead letters`
+    );
+  }
+};
+
 const compareObserved = (
   request: RunRequest,
   old: RawTrace,
   next: RawTrace
 ) => {
+  requireNoDeadLetters(old, request.scriptHash);
+
   const found = compareTraces(old, next);
 
   if (found === undefined) {
@@ -203,9 +213,15 @@ const compareObserved = (
   const baseIssue = compareTraces(old, old);
   const candidateIdentities = identity(next);
 
-  if (baseIssue !== undefined || "error" in candidateIdentities) {
+  if (baseIssue !== undefined) {
     throw new Error(
-      `Invalid baseline or identity evidence for ${request.scriptHash}: ${baseIssue?.reason ?? found.reason}`
+      `Invalid baseline for ${request.scriptHash}: ${baseIssue.reason}`
+    );
+  }
+
+  if ("error" in candidateIdentities) {
+    throw new Error(
+      `Invalid candidate identity evidence for ${request.scriptHash}: ${candidateIdentities.error}`
     );
   }
 
@@ -274,6 +290,13 @@ export const runPair = async (
       const trace = verifyTrace("candidate", predecessor, first.value.trace);
 
       verifyRoots(trace, homes[1], roots);
+      requireNoDeadLetters(trace, first.value.scriptHash);
+
+      const issue = compareTraces(trace, trace);
+
+      if (issue !== undefined) {
+        throw new Error(`Invalid isolation predecessor: ${issue.reason}`);
+      }
     }
 
     let difference: Difference | undefined;
