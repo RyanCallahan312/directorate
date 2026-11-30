@@ -18,13 +18,13 @@ import {
 } from "../../platform/platform.ts";
 import type { ToolCatalog } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
-import { Sessions } from "../../seal/seal.ts";
+import { SessionRouting } from "../../seal/seal.ts";
 import { ReviewBureau } from "./bureau.ts";
 
 /** The session prefix hooks: the Liaison's `[directorate settings]` line for its active seal, then the lockdown. */
 export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const host = yield* Host;
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
   const settings = yield* SettingsStore;
   const bureau = yield* ReviewBureau;
   const { hook } = yield* adapter<ToolCatalog>();
@@ -39,7 +39,7 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   ) {
     const named =
       seal?.repo === undefined
-        ? yield* sessions
+        ? yield* routing
             .directory(event.sessionID)
             .pipe(
               beforeHookDeadline(`the record of ${event.sessionID}`),
@@ -105,7 +105,7 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
 
         // A Directorate agent's review the hook could not tell within its deadline (no live review here answered, and the
         // host or the disk did not in time): the request is built conservatively, as at lockdown, for this request only.
-        const found = yield* sessions
+        const found = yield* routing
           .hinted(event.sessionID)
           .pipe(
             Effect.asSome,
