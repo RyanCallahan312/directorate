@@ -18,8 +18,8 @@ import { decodeUtf8, encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
 import { Records } from "../src/records/records.ts";
 import {
-  capturedBytes,
   insideRoot,
+  legacySealedBytes,
   looksBinary,
   sealedFile,
 } from "../src/seal/content.ts";
@@ -284,11 +284,11 @@ test("captured content chooses the same bytes and reads in the same order", asyn
         const reads: string[][] = [];
 
         return Effect.gen(function* compareContentSources() {
-          const old = yield* sealedFile(seal, input.path, input.side);
+          const old = yield* legacySealedBytes(seal, input.path, input.side);
           const oldReads = reads.splice(0);
-          const bytes = yield* capturedBytes(seal, input.path, input.side);
+          const current = yield* sealedFile(seal, input.path, input.side);
 
-          assert.equal(bytes && decodeUtf8(bytes), old);
+          assert.equal(current, old && decodeUtf8(old));
           assert.deepEqual(reads, oldReads);
 
           return true;

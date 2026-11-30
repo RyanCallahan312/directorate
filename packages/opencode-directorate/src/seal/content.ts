@@ -34,7 +34,7 @@ export const isWithheld = (
 ) => isSecret(p) || (isSealedSide(side) && copied.has(p));
 
 /** A path's bytes on one side of the seal. Paths arrive in repository form, checked by RepoPath at the tool boundary. */
-const sealedBytes = Effect.fnUntraced(function* sealedBytes(
+export const legacySealedBytes = Effect.fnUntraced(function* legacySealedBytes(
   seal: Seal,
   p: string,
   side: Side = "new"
@@ -114,7 +114,7 @@ const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
   return yield* git.blob(seal.repo, seal.baseSha, path);
 });
 
-export const capturedBytes = Effect.fnUntraced(function* capturedBytes(
+const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   seal: Seal,
   p: string,
   side: Side = "new"
