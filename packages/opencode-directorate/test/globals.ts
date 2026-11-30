@@ -12,6 +12,34 @@ import { Predicate } from "effect";
 /** One collection field of a table: a Map, a Set, or an array. */
 type Collection = Map<unknown, unknown> | Set<unknown> | unknown[];
 
+export const readInspection = () => {
+  const value: unknown = Object.getOwnPropertyDescriptor(
+    globalThis,
+    Symbol.for("@rc312/opencode-directorate/inspect@1")
+  )?.value;
+
+  const deadLetters =
+    Predicate.hasProperty(value, "deadLetters") &&
+    Predicate.isNumber(value.deadLetters)
+      ? value.deadLetters
+      : 0;
+
+  const probes: ReadonlyMap<unknown, unknown> =
+    Predicate.hasProperty(value, "settled") && value.settled instanceof Map
+      ? value.settled
+      : new Map();
+
+  const settled = new Map(
+    [...probes].flatMap(([epoch, probe]) =>
+      Predicate.isString(epoch) && Predicate.isFunction(probe)
+        ? [[epoch, () => probe() === true] as const]
+        : []
+    )
+  );
+
+  return { deadLetters, settled };
+};
+
 const isCollection = (value: unknown): value is Collection =>
   value instanceof Map || value instanceof Set || Array.isArray(value);
 

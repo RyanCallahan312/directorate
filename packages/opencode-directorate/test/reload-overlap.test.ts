@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
-import { Predicate } from "effect";
-
+import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
 import { withRevision } from "./wire/revision.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -37,31 +37,10 @@ for (const order of ["reference first", "candidate first"] as const) {
           signal,
         },
         async ({ entry }) => {
-          const [first, second] =
-            order === "reference first"
-              ? [entry, candidate]
-              : [candidate, entry];
+          const stdout = await withWorkerRoot((root) =>
+            runWorker(root, [worker, candidate.href, entry.href, order], signal)
+          );
 
-          const env = { ...process.env };
-          Reflect.deleteProperty(env, "NODE_TEST_CONTEXT");
-
-          const { stdout, stderr } = await promisify(execFile)(
-            process.execPath,
-            [worker, first.href, second.href],
-            { env, signal }
-          ).catch((error) => {
-            if (
-              error instanceof Error &&
-              "stdout" in error &&
-              Predicate.isString(error.stdout)
-            ) {
-              throw new Error(error.stdout || error.message, { cause: error });
-            }
-
-            throw error;
-          });
-
-          assert.equal(stderr, "", "overlap worker diagnostics");
           assert.match(
             stdout,
             /(?:ℹ|#) pass 1\b/u,
@@ -72,3 +51,92 @@ for (const order of ["reference first", "candidate first"] as const) {
     }
   );
 }
+
+const ready = async (file: string, signal: AbortSignal): Promise<string> => {
+  try {
+    return await readFile(file, "utf-8");
+  } catch (error) {
+    if (
+      !(error instanceof Error && "code" in error && error.code === "ENOENT")
+    ) {
+      throw error;
+    }
+
+    await delay(10, undefined, { signal });
+
+    return ready(file, signal);
+  }
+};
+
+test(
+  "overlap abort reaps a stuck worker group before removing its roots and source",
+  { timeout: 10_000 },
+  async ({ signal }) => {
+    const abort = new AbortController();
+    const childSignal = AbortSignal.any([signal, abort.signal]);
+
+    const fixture = fileURLToPath(
+      new URL("overlap/stuck-worker.ts", import.meta.url)
+    );
+
+    let workerRoot: string | undefined;
+    let revisionPath: string | undefined;
+
+    await assert.rejects(
+      withRevision(
+        {
+          candidatePackageRoot,
+          mode: "overlap",
+          ref: reference(),
+          repoRoot,
+          signal: childSignal,
+        },
+        async ({ entry }) => {
+          revisionPath = fileURLToPath(new URL(".", entry));
+
+          await withWorkerRoot(async (root) => {
+            workerRoot = root;
+
+            const stopped = Promise.allSettled([
+              runWorker(root, [fixture], childSignal),
+            ]);
+
+            try {
+              const record = await ready(path.join(root, "ready"), signal);
+              const [workerPid, childPid] = record.split(" ").map(Number);
+              assert.ok(workerPid && childPid);
+              abort.abort();
+              const [outcome] = await stopped;
+              assert.ok(
+                outcome?.status === "rejected",
+                "abort rejected the worker"
+              );
+              assert.throws(() => process.kill(-workerPid, 0), {
+                code: "ESRCH",
+              });
+              assert.throws(() => process.kill(childPid, 0), { code: "ESRCH" });
+
+              const [roots, source] = await Promise.all([
+                stat(root),
+                stat(entry),
+              ]);
+
+              assert.ok(
+                roots.isDirectory() && source.isFile(),
+                "cleanup has not run before reap"
+              );
+              throw outcome.reason;
+            } finally {
+              abort.abort();
+              await stopped;
+            }
+          });
+        }
+      ),
+      /overlap worker aborted[\s\S]*stdout:\nstuck stdout[\s\S]*stderr:\nstuck stderr/u
+    );
+    assert.ok(workerRoot && revisionPath);
+    await assert.rejects(stat(workerRoot), { code: "ENOENT" });
+    await assert.rejects(stat(revisionPath), { code: "ENOENT" });
+  }
+);

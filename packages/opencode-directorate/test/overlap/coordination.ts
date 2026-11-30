@@ -31,8 +31,8 @@ export const claimsOf = (copy: Copy) =>
 export const queuedPermit = (a: Copy, b: Copy) =>
   Effect.runPromise(
     Effect.gen(function* queue() {
-      const first = yield* a.locks.processLock("overlap");
-      const second = yield* b.locks.processLock("overlap");
+      const first = yield* a.processLock("overlap");
+      const second = yield* b.processLock("overlap");
       const release = Promise.withResolvers<true>();
       const order: string[] = [];
       const key = "overlap:shared";
@@ -102,11 +102,13 @@ export const sharedYield = (
       const services = yield* Effect.context<never>();
       const run = Effect.runPromiseWith(services);
       let requests = 0;
+      let completions = 0;
       yield* a.claim(key, "overlap holder", "overlap epoch", async () => {
         requests += 1;
         called.resolve(true);
         await release.promise;
         await run(a.release(key, "overlap holder"));
+        completions += 1;
       });
 
       try {
@@ -125,12 +127,18 @@ export const sharedYield = (
           startImmediately: true,
         });
 
+        yield* Fiber.interrupt(one);
         yield* Effect.promise(() => turn());
         assert.equal((yield* b.holderOf(key))?.holder, "overlap holder");
         assert.equal(requests, 1, "two askers invoke the old thunk only once");
+        assert.equal(completions, 0);
         release.resolve(true);
-        yield* Fiber.join(one);
         yield* Fiber.join(two);
+        assert.equal(
+          completions,
+          1,
+          "interrupting one waiter did not cancel the incumbent's thunk"
+        );
         assert.equal(
           yield* b.holderOf(key),
           undefined,

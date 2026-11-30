@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 import { SessionEvent } from "@opencode/schema/session-event";
-import { Effect, Exit, Predicate, Schema, Scope } from "effect";
+import { Effect, Exit, Fiber, Predicate, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -18,16 +18,19 @@ import {
   slotMap,
 } from "./slots.ts";
 
-const [first, second] = process.argv.slice(2);
+const [candidate, reference, order] = process.argv.slice(2);
 
-assert.ok(first && second, "worker requires two plugin entry URLs");
+assert.ok(candidate && reference, "worker requires two plugin entry URLs");
+
+assert.ok(order === "reference first" || order === "candidate first");
 
 assertUninstalled();
 
-const [a, b] = await loadCopies(new URL(first), new URL(second));
-
-// The host fixture checks quiescence through its own import of Mailroom. Give the first copy the first lookup.
-const telemetry = a.mailroom.inspection();
+const [a, b] = await loadCopies(
+  new URL(candidate),
+  new URL(reference),
+  order === "reference first"
+);
 
 const {
   harness,
@@ -44,6 +47,7 @@ const { expectWarnings, runPromise } = await import("../logs.ts");
 const { sealJson, shipState } = await import("../plugin-support.ts");
 
 const close = (h: Harness) => h.built.run(Scope.close(h.scope, Exit.void));
+const probes = () => slotMap("inspect@1", "settled");
 
 test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
   runPromise(
@@ -106,7 +110,22 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "auditor",
             "running"
           );
+          await present(old.hooks["tool.execute.before"])({
+            agent: "directorate_liaison",
+            id: "return-after-reload",
+            input: {
+              agent: "directorate_auditor",
+              description: "late",
+              prompt: "q",
+            },
+            sessionID: old.S("lead"),
+            tool: "subagent",
+          });
           assert.equal(slotMap("owed@1", "launches").get("owed-launch"), seal);
+          assert.equal(
+            slotMap("owed@1", "launches").get("return-after-reload"),
+            seal
+          );
 
           const child = () =>
             present(
@@ -142,8 +161,10 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
           const owner = await run(left.holderOf(ship));
           assert.ok(owner, "old activation has a live Ship writer");
           const initial = shipState(shipSession);
+          let oldWrites = 0;
           old.beforeSet(async (key) => {
             if (key === storageKey) {
+              oldWrites += 1;
               writing.resolve(true);
               await releaseWrite.promise;
             }
@@ -177,7 +198,7 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "no write landed yet"
           );
           // Replay on B has to carry the payload; the fake host never projected this outcome.
-          await run(a.station.oweEvent(location, owed));
+          await run(a.oweEvent(location, owed));
           const foreign = await start(b.activate, repo(), "other location");
           await foreign.bus.emit({
             data: { sessionID: foreign.S("untouched") },
@@ -228,22 +249,13 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "both copies subscribed to the same Location",
             signal
           );
-          assert.equal(
-            telemetry,
-            b.mailroom.inspection(),
-            "same process inspection"
-          );
-          assert.equal(
-            telemetry.settled.size,
-            2,
-            "inspection sees both active probes"
-          );
+          assert.equal(probes().size, 2, "inspection sees both active probes");
 
-          const successorEpoch = [...telemetry.settled.keys()].find(
+          const successorEpoch = [...probes().keys()].find(
             (epoch) => epoch !== owner.epoch
           );
 
-          assert.ok(successorEpoch && telemetry.settled.has(owner.epoch));
+          assert.ok(successorEpoch && probes().has(owner.epoch));
 
           const sharedOwner = await run(right.holderOf(ship));
           assert.equal(
@@ -285,7 +297,7 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
           );
           unsubscribe();
           assert.deepEqual(
-            await run(b.station.takeOwed(location)),
+            await run(b.takeOwed(location)),
             [],
             "the successor consumed the owed event"
           );
@@ -372,12 +384,32 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "successor asked the live writer to yield",
             signal
           );
-          assert.equal(
-            adoptedFrom.length,
-            0,
-            "successor did not hydrate before the write landed"
+          await run(
+            Effect.gen(function* waitAcrossCopies() {
+              const cancelled = yield* Effect.forkChild(right.yield(ship), {
+                startImmediately: true,
+              });
+
+              const waiting = yield* Effect.forkChild(right.yield(ship), {
+                startImmediately: true,
+              });
+
+              yield* Fiber.interrupt(cancelled);
+              assert.equal(
+                yield* right
+                  .holderOf(ship)
+                  .pipe(Effect.map((claim) => claim?.holder)),
+                owner.holder
+              );
+              assert.equal(
+                adoptedFrom.length,
+                0,
+                "successor did not hydrate before the write landed"
+              );
+              releaseWrite.resolve(true);
+              yield* Fiber.join(waiting);
+            })
           );
-          releaseWrite.resolve(true);
 
           const [stopped] = await takeover;
           assert.equal(
@@ -403,16 +435,21 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "the successor hydrated from the landed write"
           );
           assert.equal(
+            oldWrites,
+            1,
+            "the incumbent made exactly one pending write"
+          );
+          assert.equal(
             storage.has(storageKey),
             false,
             "successor stopped the landed Ship"
           );
           await until(
-            () => !telemetry.settled.has(owner.epoch),
+            () => !probes().has(owner.epoch),
             "old close left only the successor's inspection probe",
             signal
           );
-          assert.deepEqual([...telemetry.settled.keys()], [successorEpoch]);
+          assert.deepEqual([...probes().keys()], [successorEpoch]);
           const newOwner = await run(right.holderOf(ship));
           assert.notEqual(
             newOwner?.holder,
@@ -427,13 +464,48 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
           );
           lease.stillHeld();
           unchangedInstallations();
+
+          // The current session no longer names the origin: only the real before-hook's hint identifies the late child.
+          await assert.rejects(
+            successor.call("directorate_report", { seal }),
+            /Protocol hold \(Coverage\)/u
+          );
+          await assert.rejects(
+            successor.call("directorate_report", { seal }),
+            /Protocol hold \(Active Personnel\)/u
+          );
+          await successor.call("directorate_report", { seal });
+          assert.ok(sealJson(seal).reportedAt);
+
+          const replacement = await successor.call("directorate_seal", {
+            target: { kind: "local" },
+          });
+
+          // A copy already hosting the filed review can restore the origin from its actor; receive without adopting it.
+          const returning = await start(b.activate, repo());
+          const late = successor.S("late-return");
+          await present(returning.hooks["tool.execute.after"])({
+            id: "return-after-reload",
+            result: { metadata: { sessionID: late, status: "running" } },
+            sessionID: successor.S("lead"),
+            status: "completed",
+            tool: "subagent",
+          });
+          assert.deepEqual(
+            returning.interrupted,
+            [late],
+            "the other copy stopped the child belonging to the filed review"
+          );
+          assert.deepEqual(sealJson(sealOf(replacement.content)).children, []);
+          assert.equal(
+            slotMap("owed@1", "launches").has("return-after-reload"),
+            false
+          );
+          await close(returning);
+
           vacate.arm();
           await lease.vacate(close(successor));
-          assert.equal(
-            telemetry.settled.size,
-            0,
-            "last close removed the final probe"
-          );
+          assert.equal(probes().size, 0, "last close removed the final probe");
         } finally {
           unsubscribe?.();
           releaseWrite.resolve(true);
