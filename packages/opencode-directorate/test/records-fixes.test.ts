@@ -446,10 +446,13 @@ test("retention uses the directory's age when no record files exist", async () =
 test("retention observes directory age, then the writer, then write evidence before removal", async () => {
   const { run, state } = fresh();
   const review = join(state, ID);
+  const unrelated = join(state, "not-a-seal");
   const old = new Date(0);
   const observed: string[] = [];
 
   sealed(state);
+  mkdirSync(unrelated);
+  utimesSync(unrelated, old, old);
   utimesSync(review, old, old);
 
   await run(
@@ -534,6 +537,7 @@ test("retention observes directory age, then the writer, then write evidence bef
   );
 
   assert.equal(existsSync(review), false);
+  assert.equal(existsSync(unrelated), true);
 });
 
 test("retention keeps write evidence with an unreported mtime or at the exact cutoff", async () => {
@@ -892,6 +896,12 @@ test("writing the current generation diff leaves the earlier capture at its orig
       const artifacts = yield* CaptureArtifacts;
       yield* artifacts.writeDiff(original, "first");
       yield* artifacts.writeDiff(current, "current");
+      yield* artifacts.writeSnapshot(
+        original,
+        "src/file",
+        Buffer.from("before")
+      );
+      yield* artifacts.writeSnapshot(current, "src/file", Buffer.from("after"));
       assert.equal(artifacts.diffFile(current), join(review, "diff.g1.patch"));
       assert.equal(yield* artifacts.readDiff(current), "current");
       assert.equal(yield* artifacts.readDiff(original), "first");
@@ -900,6 +910,14 @@ test("writing the current generation diff leaves the earlier capture at its orig
 
   assert.equal(readFileSync(join(review, "diff.patch"), "utf-8"), "first");
   assert.equal(readFileSync(join(review, "diff.g1.patch"), "utf-8"), "current");
+  assert.equal(
+    readFileSync(join(review, "snapshot/src/file"), "utf-8"),
+    "before"
+  );
+  assert.equal(
+    readFileSync(join(review, "snapshot.g1/src/file"), "utf-8"),
+    "after"
+  );
 });
 
 test("export reads numbered generations by the names the repository writes", async () => {

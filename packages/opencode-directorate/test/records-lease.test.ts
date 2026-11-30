@@ -1551,50 +1551,111 @@ test("a module copy that found the shared holding just before its last user let 
     await runPromise(
       Effect.gen(function* letGo() {
         alive.add(1001);
+        const file = join(state, LEASE_FILE);
+        const real = yield* FileSystem.FileSystem;
+        const firstStep = Promise.withResolvers<string>();
+        const allowVacate = Promise.withResolvers<true>();
+        const events: string[] = [];
+        let leaseAtFreshPlacement: boolean | undefined;
 
-        const placing = yield* server(state, 1001);
+        const placing = yield* Effect.service(ServerLease).pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(fakeProcess(1001)),
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...real,
+              rename: (from, to) =>
+                from === file
+                  ? Effect.promise(() => allowVacate.promise).pipe(
+                      Effect.andThen(real.rename(from, to)),
+                      Effect.tap(() =>
+                        Effect.sync(() => events.push("vacated"))
+                      )
+                    )
+                  : real.rename(from, to),
+            })
+          )
+        );
 
         const joining = yield* Effect.service(copy.ServerLease).pipe(
-          Effect.provide(
-            copy.ServerLease.layer.pipe(
-              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
-              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
-                )
-              )
-            )
+          Effect.provide(copy.ServerLease.layer),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(fakeProcess(1001)),
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...real,
+              makeDirectory: (path, options) =>
+                Effect.sync(() => {
+                  leaseAtFreshPlacement = existsSync(file);
+                  events.push("placing");
+                  firstStep.resolve("placing");
+                }).pipe(Effect.andThen(real.makeDirectory(path, options))),
+            })
           )
         );
 
         const a = yield* acquireIn(placing);
-
         assert.ok(isGranted(a.outcome));
-
-        // The other copy finds the holding in the registry, as its `take` does first...
+        const holding = holdingAt(state, 1001);
         const retain = Option.getOrThrow(registered(state, 1001));
+        assert.ok(
+          Predicate.hasProperty(holding, "released") &&
+            Predicate.isFunction(holding.released)
+        );
+        const { released } = holding;
+        const runRelease = Effect.runForkWith(yield* Effect.context<never>());
 
-        // ...then the last user lets it go, before the other copy's `retain`, its next step, runs.
-        const releasing = yield* Effect.forkChild(a.release, {
-          startImmediately: true,
+        Object.defineProperties(holding, {
+          released: {
+            value: () => {
+              firstStep.resolve("waiting");
+
+              return released();
+            },
+          },
+          retain: {
+            value: () => {
+              runRelease(a.release);
+              const accepted = retain();
+
+              if (accepted) {
+                firstStep.resolve("retained");
+              }
+
+              return accepted;
+            },
+          },
         });
 
-        assert.equal(
-          retain(),
-          false,
-          "a holding its last user let go is not retained: its lease is being vacated"
+        const acquiring = yield* acquireScopedIn(joining).pipe(
+          Effect.forkChild
         );
 
-        yield* Fiber.join(releasing);
+        const step = yield* Effect.promise(() => firstStep.promise).pipe(
+          Effect.ensuring(Effect.sync(() => allowVacate.resolve(true)))
+        );
+
+        assert.notEqual(
+          step,
+          "retained",
+          "a holding its last user let go is not retained: its lease is being vacated"
+        );
         assert.equal(
-          existsSync(join(state, LEASE_FILE)),
+          step,
+          "waiting",
+          "the joining copy waits before fresh placement"
+        );
+
+        const b = yield* Fiber.join(acquiring);
+        assert.deepEqual(events, ["vacated", "placing"]);
+        assert.equal(
+          leaseAtFreshPlacement,
           false,
           "the last release vacated it"
         );
-
-        // The other copy takes the lease afresh: a holding of its own, under a new token.
-        const b = yield* acquireIn(joining);
 
         assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
         assert.notEqual(
@@ -1606,7 +1667,17 @@ test("a module copy that found the shared holding just before its last user let 
 
         yield* b.release;
         assert.equal(existsSync(join(state, LEASE_FILE)), false);
-      })
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            NodePath.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+          )
+        ),
+        Effect.timeout("5 seconds")
+      )
     );
   } finally {
     cleanup();

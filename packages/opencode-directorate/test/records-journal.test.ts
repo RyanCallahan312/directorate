@@ -324,6 +324,11 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
       );
 
       yield* st.saveLedger(ID, emptyLedger);
+      assert.deepEqual(
+        yield* st.loadLedger(ID),
+        emptyLedger,
+        "the new standalone ledger is visible before any later replay"
+      );
       // A later settle finds no journal to replay over the ledger just saved.
       yield* st.settle(ID);
 

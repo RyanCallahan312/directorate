@@ -211,7 +211,7 @@
     "destination": "regression",
     "reason": "Actual writes at generation zero and one preserve both exact file paths and payloads, and the current diff selects generation one. Using generation zero's path for both writes fails.",
     "proof": {
-      "digest": "e6101169a54d4360cddf739806555f579d6dbf031d49924f65e33b564a1cbfc3",
+      "digest": "4e784dd5fe315428bd06ad621534c95a47845220cad73c237f3c979125c82779",
       "name": "writing the current generation diff leaves the earlier capture at its original path"
     }
   },
@@ -373,7 +373,7 @@
     "destination": "regression",
     "reason": "The owned oldDirectory predicate preserves the useful legacy result: unreported mtime and read failure do not qualify a directory for deletion. The injected order test catches treating unknown age as old.",
     "proof": {
-      "digest": "6dbe9f74d5331afbc5c879c973606bee7df56c5d43559a1b01b3017adf9195cf",
+      "digest": "c1f65bb89b8920ae0366b68b78cb57f76e7d724813b8eda78a6df6af084c6412",
       "name": "retention observes directory age, then the writer, then write evidence before removal"
     }
   },
@@ -382,7 +382,7 @@
     "destination": "regression",
     "reason": "The writer query takes place after the directory age check and before any canonical write-evidence stat or removal. Skipping the query causes the injected trace to show premature eviction and fails.",
     "proof": {
-      "digest": "6dbe9f74d5331afbc5c879c973606bee7df56c5d43559a1b01b3017adf9195cf",
+      "digest": "c1f65bb89b8920ae0366b68b78cb57f76e7d724813b8eda78a6df6af084c6412",
       "name": "retention observes directory age, then the writer, then write evidence before removal"
     }
   },
@@ -757,11 +757,11 @@
   },
   {
     "id": "A1-dd44d5de8466c73a",
-    "destination": "protocol",
-    "reason": "The loser of a cross-copy retain waits for completed vacate before fresh placement.",
+    "destination": "regression",
+    "reason": "A real joining module reaches retain on the old object as its last scope closes. It must enter the old released thunk, wait for the blocked vacate, then place in the empty path under a fresh token. Skipping the wait reaches fresh placement first; omitting let-go accepts retain.",
     "proof": {
-      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
-      "name": "Holding protocol and native thunks"
+      "digest": "445bcb925cb45f45648dc61cce7899d2bc35dd6b859709792c518d2edba47fa5",
+      "name": "a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one"
     }
   },
   {
@@ -838,8 +838,8 @@
   },
   {
     "id": "A1-a55dedc13d320d99",
-    "destination": "branch",
-    "reason": "Single union makes the possible placement evidence explicit and exhaustively matched.",
+    "destination": "mode",
+    "reason": "A tagged context value distinguishes pending intent (AwaitingPlacement or ReleaseAfterPlacement) from settled evidence (Placed, HeldElsewhere, or LeaseUnplaced). The machine consumes the settled modes exhaustively.",
     "proof": {
       "digest": "002c5503731d75a84e42e418e96211c0f265282a2220f4d3bff93b28f7ff34bf",
       "name": "PlacementEvidence"
@@ -874,20 +874,20 @@
   },
   {
     "id": "A1-a90def96ac6a7cf0",
-    "destination": "mode",
-    "reason": "Enumeration filters to valid seal IDs and explicitly sorts newest first.",
+    "destination": "regression",
+    "reason": "Five persisted seal IDs are returned newest first, regardless of creation order. Removing the descending reversal on sem-base fails the exact order assertion.",
     "proof": {
-      "digest": "caa1da1715fb4ed23be6e8ce430669d0f644cb66e7c9cbedba69af633dd24386",
-      "name": "knownReviewIds"
+      "digest": "e422516d4f1bad67d9566e85d40f68c599b3db7a9dfdc432cf5791dadf295462",
+      "name": "discovery orders newest first, filters repository before limit, and quietly skips unusable open records"
     }
   },
   {
     "id": "A1-c82fcfeafaca7735",
-    "destination": "mode",
-    "reason": "Diff and snapshot generation operations are a dedicated capability, not methods scattered through the repository.",
+    "destination": "regression",
+    "reason": "Actual diff and worktree snapshot writes preserve the exact path and bytes for generations zero and one. Collapsing either diff or snapshot generations overwrites the earlier capture and fails.",
     "proof": {
-      "digest": "1477c30065695335041ee2cb305200cebe6231b7d0026d512237109842bb60e4",
-      "name": "CaptureArtifacts"
+      "digest": "4e784dd5fe315428bd06ad621534c95a47845220cad73c237f3c979125c82779",
+      "name": "writing the current generation diff leaves the earlier capture at its original path"
     }
   },
   {
@@ -901,11 +901,11 @@
   },
   {
     "id": "A1-3b87866368d74627",
-    "destination": "branch",
-    "reason": "Sequencing explicitly prevents the previous committed journal from shadowing a new single-file write.",
+    "destination": "regression",
+    "reason": "After an interrupted pair, an immediate read sees the standalone ledger, and a later replay cannot undo it. Skipping or reversing the pre-write replay each makes that immediate read see the old pair. The separate three-cut test pins standalone seal writes.",
     "proof": {
-      "digest": "5b81b857bec5be509a8295b133deb3a9b1d49aca710649b9073c19e779f3bc01",
-      "name": "afterJournalApplied"
+      "digest": "13f0a0ffda38bab5d7f44450a7595687376c810d98a66f180629ba7a9e140c24",
+      "name": "a ledger saved alone after an unsettled journal is neither shadowed nor undone by it"
     }
   },
   {
@@ -937,11 +937,11 @@
   },
   {
     "id": "A1-939c031314d371a6",
-    "destination": "mode",
-    "reason": "Retention receives review enumeration and the exact names representing store write evidence.",
+    "destination": "regression",
+    "reason": "Real retention sweeps the valid review directory and leaves an unrelated aged sibling alone, checking exactly the four write-evidence paths before removing it. Feeding retention raw directory names or omitting the pending journal independently fails.",
     "proof": {
-      "digest": "2c5e006800d7d1de406a0ce3903238dc5e0dc8b86ba6dd77f18e2ff9c6ca07b5",
-      "name": "retentionOf"
+      "digest": "c1f65bb89b8920ae0366b68b78cb57f76e7d724813b8eda78a6df6af084c6412",
+      "name": "retention observes directory age, then the writer, then write evidence before removal"
     }
   },
   {
