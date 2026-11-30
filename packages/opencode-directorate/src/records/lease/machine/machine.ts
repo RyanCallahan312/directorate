@@ -60,7 +60,6 @@ export const holdingMachine = setup.createMachine({
   id: "holding",
   initial: "placing",
   states: {
-    // A heartbeat: one that finds the lease still this holding's (or cannot tell) holds it HEARTBEAT_MS more.
     beating: {
       invoke: {
         input: ({ context }) => ({ root: context.root, token: context.token }),

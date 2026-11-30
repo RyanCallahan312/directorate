@@ -348,24 +348,25 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
         );
       });
 
-      const nextBeat = Effect.gen(function* beat() {
-        yield* TestClock.adjust(HEARTBEAT_MS);
+      const beatAt = (expectedMtime?: number) =>
+        Effect.gen(function* beat() {
+          yield* TestClock.adjust(HEARTBEAT_MS);
 
-        const now = yield* Clock.currentTimeMillis;
-        const deadline = yield* armed;
-        const file = join(state, LEASE_FILE);
+          const now = yield* Clock.currentTimeMillis;
+          const deadline = yield* armed;
+          const file = join(state, LEASE_FILE);
 
-        assert.equal(
-          existsSync(file) ? statSync(file).mtimeMs : undefined,
-          now,
-          `the heartbeat at ${now} ms refreshed the lease`
-        );
-        assert.equal(
-          Option.getOrUndefined(deadline),
-          now + HEARTBEAT_MS,
-          "the next heartbeat is armed before advancing time"
-        );
-      });
+          assert.equal(
+            existsSync(file) ? statSync(file).mtimeMs : undefined,
+            expectedMtime ?? now,
+            `the heartbeat at ${now} ms refreshed the lease`
+          );
+          assert.equal(
+            Option.getOrUndefined(deadline),
+            now + HEARTBEAT_MS,
+            "the next heartbeat is armed before advancing time"
+          );
+        });
 
       // The placing holder captures this clock; neither contenders nor test deadlines use it.
       const acquire = acquireScopedIn(lease).pipe(
@@ -387,7 +388,7 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
         })
       );
 
-      return { acquire, firstBeatArmed, nextBeat };
+      return { acquire, beatAt, firstBeatArmed, nextBeat: beatAt() };
     })
   );
 
@@ -784,6 +785,91 @@ test("an existing lease with unreported mtime is fresh, not absent or as old as 
 
         yield* fs.remove(file);
         assert.ok(Option.isNone(yield* lease.holder));
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("heartbeat read and write faults keep the owner until a stale takeover is observed", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* interruptedRefresh() {
+        alive.add(1001);
+        const real = yield* FileSystem.FileSystem;
+
+        const fault = badArgument({
+          description: "cannot refresh lease",
+          method: "utimes",
+          module: "FileSystem",
+        });
+
+        let failing: "read" | "write" | undefined;
+
+        const unreliable = FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            failing === "read" && path === file
+              ? Effect.fail(fault)
+              : real.readFileString(path, encoding),
+          utimes: (path, atime, mtime) =>
+            failing === "write" && path === file
+              ? Effect.fail(fault)
+              : real.utimes(path, atime, mtime),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, unreliable),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(1001),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const beats = yield* heartbeatsIn(state, lease);
+        const active = yield* beats.acquire;
+        assert.ok(isGranted(active.outcome));
+        const waiting = yield* Effect.forkChild(lease.lost(active.outcome));
+        yield* beats.firstBeatArmed;
+
+        failing = "read";
+        yield* beats.beatAt(0);
+        failing = "write";
+
+        for (let beat = 1; beat <= 5; beat += 1) {
+          yield* beats.beatAt(0);
+          assert.equal(
+            waiting.pollUnsafe(),
+            undefined,
+            "a fault did not report loss"
+          );
+        }
+
+        const contender = yield* server(state, 2002);
+        assert.ok(Option.exists(yield* contender.holder, isHeldElsewhere));
+        yield* TestClock.adjust(1);
+        const replacement = yield* acquireScopedIn(contender);
+        assert.ok(isGranted(replacement.outcome));
+        assert.equal(holderPid(state), 2002);
+        assert.equal(waiting.pollUnsafe(), undefined);
+
+        failing = undefined;
+        yield* TestClock.adjust(HEARTBEAT_MS - 1);
+        yield* Fiber.join(waiting);
+        yield* active.release;
+        assert.equal(holderPid(state), 2002);
+        yield* replacement.release;
       }).pipe(
         Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
         Effect.scoped

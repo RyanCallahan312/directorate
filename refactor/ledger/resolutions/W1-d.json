@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-4813479281189c38",
+    "destination": "regression",
+    "reason": "The live holder keeps scheduling after both read and write failures without refreshing its mtime. A contender takes over only after the stale boundary; once the old holder can read the new token it reports loss. Treating a refresh fault as immediate loss fails.",
+    "proof": {
+      "digest": "1d3f8955df162aa0f0d0595756a03219233220bf9358ea33c73b22bc53d95b1c",
+      "name": "heartbeat read and write faults keep the owner until a stale takeover is observed"
+    }
+  },
+  {
+    "id": "A1-92af523f89ef57c1",
+    "destination": "regression",
+    "reason": "After a heartbeat cannot determine ownership, the real actor still arms the next deadline one heartbeat interval later. Routing the fault to loss prevents that deadline. The successful refresh timing is independently guarded by Q8.",
+    "proof": {
+      "digest": "1d3f8955df162aa0f0d0595756a03219233220bf9358ea33c73b22bc53d95b1c",
+      "name": "heartbeat read and write faults keep the owner until a stale takeover is observed"
+    }
+  },
+  {
+    "id": "A1-ba3b631b3cbbcc3b",
+    "destination": "regression",
+    "reason": "The heartbeat witness pins no successful refresh on injected faults and a loss notification when a later beat finds the new token. The matched freshness witness checks the owned refresh and the seeded beat comparison also pins the named outcomes and exact utimes arguments.",
+    "proof": {
+      "digest": "1d3f8955df162aa0f0d0595756a03219233220bf9358ea33c73b22bc53d95b1c",
+      "name": "heartbeat read and write faults keep the owner until a stale takeover is observed"
+    }
+  },
+  {
     "id": "A1-be084422172a5e33",
     "destination": "regression",
     "reason": "Three distinct link errors are injected at the real claim boundary. The resulting failure carries only the final link's message; replacing it with a generic reason fails.",

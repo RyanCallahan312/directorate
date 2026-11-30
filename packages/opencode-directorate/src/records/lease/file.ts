@@ -283,8 +283,6 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
 
       return BeatOutputSchema.cases.LeaseKept.make({});
     },
-    // An unreadable or unwritable lease is still ours: if it stays that way, another holder reclaims it and the next
-    // heartbeat that reads it finds the lease lost.
     (effect, file) =>
       effect.pipe(
         Effect.tapError((failure) =>
