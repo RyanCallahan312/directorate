@@ -16,18 +16,29 @@ import {
 } from "./machine/selectors.ts";
 import { LeaseUnplaced, PlacementEvidence } from "./protocol.ts";
 import { holdingKey, leaseRegistry } from "./registry.ts";
-import type { LeaseHolding } from "./registry.ts";
+import type { SharedHolding } from "./registry.ts";
 
 type HoldingActor = EffectActor<typeof holdingMachine>;
+
+const sendReleaseAndClose = (actor: HoldingActor, close: Effect.Effect<void>) =>
+  Effect.suspend(() =>
+    holdingIsLive(actor.getSnapshot())
+      ? sendAndAwait(actor, { type: "RELEASE" }).pipe(
+          Effect.ignore,
+          Effect.andThen(waitFor(actor, holdingStopped)),
+          Effect.ignore
+        )
+      : Effect.void
+  ).pipe(Effect.andThen(close));
 
 const holdingUsers = (
   actor: HoldingActor,
   run: <A>(effect: Effect.Effect<A>) => Promise<A>,
   close: Effect.Effect<void>,
-  onLost: LeaseHolding["onLost"],
+  onLost: SharedHolding["onLost"],
   forget: () => void,
   token: string
-): LeaseHolding => {
+): SharedHolding => {
   let retainedUsers = 0;
   let retainsFenced = false;
 
@@ -36,31 +47,26 @@ const holdingUsers = (
     Effect.orElseSucceed(() => false)
   );
 
+  const fenceAndForgetIfLastUser = () => {
+    retainedUsers -= 1;
+
+    if (retainedUsers > 0) {
+      return false;
+    }
+
+    retainsFenced = true;
+    forget();
+
+    return true;
+  };
+
   return {
     onLost,
     ready: () => run(ready),
-    release: () => {
-      retainedUsers -= 1;
-
-      if (retainedUsers > 0) {
-        return Promise.resolve();
-      }
-
-      retainsFenced = true;
-      forget();
-
-      return run(
-        Effect.suspend(() =>
-          holdingIsLive(actor.getSnapshot())
-            ? sendAndAwait(actor, { type: "RELEASE" }).pipe(
-                Effect.ignore,
-                Effect.andThen(waitFor(actor, holdingStopped)),
-                Effect.ignore
-              )
-            : Effect.void
-        ).pipe(Effect.andThen(close))
-      );
-    },
+    release: () =>
+      fenceAndForgetIfLastUser()
+        ? run(sendReleaseAndClose(actor, close))
+        : Promise.resolve(),
     released: () => run(waitFor(actor, holdingStopped).pipe(Effect.ignore)),
     retain: () => {
       if (retainsFenced || !holdingAcceptsUsers(actor.getSnapshot())) {
@@ -96,7 +102,7 @@ const holdingLossListeners = (forget: () => void) => {
     };
   };
 
-  const notify = Effect.sync(() => {
+  const notifyLeaseLost = Effect.sync(() => {
     forget();
 
     for (const listener of listeners.splice(0)) {
@@ -104,7 +110,7 @@ const holdingLossListeners = (forget: () => void) => {
     }
   });
 
-  return { notify, register };
+  return { notifyLeaseLost, register };
 };
 
 export const openHolding = Effect.fnUntraced(function* openHolding(
@@ -117,7 +123,7 @@ export const openHolding = Effect.fnUntraced(function* openHolding(
   const run = Effect.runPromiseWith(context);
   const token = `${pid}-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 0x7f_ff_ff_ff)}`;
   const holdingScope = yield* Scope.make();
-  const registered = Array.of<LeaseHolding>();
+  const registered = Array.of<SharedHolding>();
 
   const forget = () => {
     const holdings = leaseRegistry();
@@ -135,7 +141,7 @@ export const openHolding = Effect.fnUntraced(function* openHolding(
     input: { root, token },
   }).pipe(
     Effect.provideService(LeaseFile, file),
-    Effect.provideService(HoldingLoss, loss.notify),
+    Effect.provideService(HoldingLoss, loss.notifyLeaseLost),
     Effect.provideService(Scope.Scope, holdingScope)
   );
 

@@ -5,7 +5,7 @@ import type { Seal } from "../seal/record.ts";
 import { isOwnerMark } from "../seal/region.ts";
 import type { SealId } from "../seal/seal-id.ts";
 import { ActiveSeal } from "./active-seal.ts";
-import { ExportFailed } from "./archive.ts";
+import { ExportFailed, lstatRegularFileOrDirectory } from "./archive.ts";
 import {
   diffName,
   generationOf,
@@ -21,16 +21,10 @@ const copyArtifact: (
   Effect.fnUntraced(function* copyEntry(source, dest) {
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
-    const { type } = yield* fs.lstat(source);
+    const { type } = yield* lstatRegularFileOrDirectory(fs, source, source);
 
     if (isFile(type)) {
       return yield* fs.copyFile(source, dest);
-    }
-
-    if (!isDirectory(type)) {
-      return yield* new ExportFailed({
-        message: `Not a regular export artifact: ${source}`,
-      });
     }
 
     yield* fs.makeDirectory(dest);
