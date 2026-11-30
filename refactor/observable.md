@@ -16,3 +16,8 @@ No divergence is authorized. A suspected defect is a finding, not permission to 
 | O-W1e-01–06 | Admission precedence, filename and lineage handling, scoped reads, reverted drift, and forced first lines in paged output. | [Seal](audit/W1-e.md#observables) |
 | W1-f/O1–O3 | A withdrawn launch does not wake an existing wait; return evidence has precedence; remote and local origin takes are distinct. | [Dispatch](audit/W1-f.md#observables) |
 | W1-g-O1–O3 | A stale removal can succeed, only the latest drift hold is retained, and replay does not guarantee delivery. | [Settings, ledger, report](audit/W1-g.md#observables) |
+| W2a-O1–O3 | Same-deadline adoption may retain the old drain timer; not every launch retimes linger; quiet start does not disable later timers. | [Review machine](audit/W2-a.md#observables) |
+| W2-b | Checkpoint-only write vs live view; observer check/use races; transferable remote ownership; bounded stamp retries; quiet and unarmed lifetimes. | [Review Bureau](audit/W2-b.md#observables) |
+| W2C-O01–O06 | Intent vs publication order, permissive v1 intent, asymmetric recovery, link replay, millisecond tie, marker-clear and latch teardown. | [Binding](audit/W2-c.md#observables) |
+| W2-d/O1–O2 | Ship can end after a failed drop; after certain partial link failures, rehydration may be needed to retry. | [Ship machine](audit/W2-d.md#observables) |
+| W2-e | A delayed read without a write number may install an older view after a newer render write. | [Ship effects](audit/W2-e.md#observables) |
