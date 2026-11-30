@@ -43,7 +43,11 @@ const Hook = Schema.Literals([
 ]);
 
 const task = Schema.optionalKey(Key);
-const session = Key;
+
+const session = Schema.String.check(
+  Schema.isPattern(/^ses_[A-Za-z0-9_-]{1,80}$/u)
+);
+
 const notification = Schema.Literals(["emit", "miss", "repeat"]);
 
 const HoldPointSchema = Schema.Union([
@@ -101,8 +105,13 @@ const StepSchema = Schema.Union([
     task,
   }),
   Schema.Struct({
+    method: Schema.Literal("settings"),
+    op: Schema.Literal("rpc"),
+    task,
+  }),
+  Schema.Struct({
     input: Schema.JsonObject,
-    method: Schema.Literals(["settings", "write"]),
+    method: Schema.Literal("write"),
     op: Schema.Literal("rpc"),
     task,
   }),
@@ -113,6 +122,7 @@ const StepSchema = Schema.Union([
     parent: Schema.optionalKey(Key),
     session,
     task,
+    titleFromCall: Schema.optionalKey(Key),
   }),
   Schema.Struct({
     notification,
@@ -149,7 +159,11 @@ const StepSchema = Schema.Union([
     session,
     task,
   }),
-  Schema.Struct({ op: Schema.Literal("edit"), path: Key, text: Schema.String }),
+  Schema.Struct({
+    op: Schema.Literal("edit"),
+    path: Schema.Literals(["src/a.ts", "src/b.ts"]),
+    text: Schema.String,
+  }),
   Schema.Struct({
     kind: Schema.Literals([
       "intent",
