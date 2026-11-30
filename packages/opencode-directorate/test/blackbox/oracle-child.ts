@@ -1,8 +1,9 @@
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { Worker } from "node:worker_threads";
 
-import { runScript } from "./host.ts";
 import { decodeRunRequest } from "./script.ts";
+import type { Script } from "./script.ts";
 import type { RawTrace, TraceValue } from "./trace.ts";
 
 declare global {
@@ -11,7 +12,7 @@ declare global {
   }
 }
 
-type ChildRow =
+export type ChildRow =
   | { readonly op: "hello"; readonly pid: number; readonly version: 1 }
   | {
       readonly op: "result";
@@ -39,6 +40,40 @@ if (entryArgument === undefined || !entryArgument.startsWith("file://")) {
 
 const entry = new URL(entryArgument);
 
+const runInWorld = (script: Script) => {
+  // A fresh realm resets both process-wide JavaScript tables and the module cache.
+  // Publish only after it exits, so no work can carry over to the next script.
+  const worker = new Worker(new URL("oracle-worker.ts", import.meta.url), {
+    argv: [entry.href],
+    workerData: script,
+  });
+
+  const { promise, reject, resolve } = Promise.withResolvers<RawTrace>();
+
+  let trace: RawTrace | undefined;
+  let failure: Error | undefined;
+
+  worker.once("message", (result: RawTrace) => {
+    trace = result;
+  });
+  worker.once("error", (error) => {
+    failure = error;
+  });
+  worker.once("exit", (code) => {
+    if (code === 0 && trace !== undefined && failure === undefined) {
+      resolve(trace);
+    } else {
+      reject(
+        new Error(`Oracle world exited ${code} without a clean trace`, {
+          cause: failure,
+        })
+      );
+    }
+  });
+
+  return promise;
+};
+
 const lines = createInterface({ crlfDelay: Infinity, input: process.stdin });
 
 let count = 0;
@@ -52,7 +87,7 @@ for await (const line of lines) {
     throw new Error(`Expected request ${count}, got ${request.seq}`);
   }
 
-  const trace = await runScript(entry, request.script);
+  const trace = await runInWorld(request.script);
 
   await write({
     op: "result",
