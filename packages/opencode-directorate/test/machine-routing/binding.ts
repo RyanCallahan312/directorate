@@ -16,7 +16,8 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
   runPromise(
     Effect.gen(function* bindingRouting() {
       const witness = coverage(bindingMachine);
-      const validate = yield* Deferred.make<undefined>();
+      const committing = yield* Deferred.make<true>();
+      const commit = yield* Deferred.make<true>();
       const clearing = yield* Deferred.make<undefined>();
       const reply = yield* Deferred.make<string | undefined>();
       const tripped = yield* Deferred.make<string>();
@@ -40,6 +41,7 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       const plan = { proposed: seal.id };
       const opened = { seal, takeover: false, text: "opened" };
       const seam = types<unknown>();
+      const commits: string[] = [];
 
       const acquire = (conflict: boolean) =>
         createEffectActor(
@@ -67,8 +69,20 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
               }),
               finish: createEffectLogic({
                 effect: ({ input }) =>
-                  Deferred.succeed(reply, input.requestId).pipe(Effect.asVoid),
-                schemas: { input: types<{ requestId: string | undefined }>() },
+                  Effect.gen(function* finish() {
+                    assert.equal(
+                      input.opened?.seal.id,
+                      seal.id,
+                      "Binding must finish the committed seal"
+                    );
+                    yield* Deferred.succeed(reply, input.requestId);
+                  }),
+                schemas: {
+                  input: types<{
+                    opened: typeof opened | undefined;
+                    requestId: string | undefined;
+                  }>(),
+                },
               }),
               link: createEffectLogic({
                 effect: Effect.void,
@@ -79,8 +93,22 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
                 schemas: { input: seam },
               }),
               open: createEffectLogic({
-                effect: Effect.succeed(opened),
-                schemas: { input: seam },
+                effect: ({ input }) =>
+                  Effect.gen(function* openOrTake() {
+                    assert.equal(input.requestId, requestId);
+                    assert.equal(input.plan.proposed, seal.id);
+                    yield* Deferred.succeed(committing, true);
+                    yield* Deferred.await(commit);
+                    commits.push(seal.id);
+
+                    return opened;
+                  }),
+                schemas: {
+                  input: types<{
+                    plan: { proposed?: string | undefined };
+                    requestId: string | undefined;
+                  }>(),
+                },
               }),
               recover: createEffectLogic({
                 effect: Effect.succeed({
@@ -103,7 +131,7 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
                 effect: ({ input }) => {
                   assert.equal(input.requestId, requestId);
 
-                  return Deferred.await(validate).pipe(Effect.as(plan));
+                  return Effect.succeed(plan);
                 },
                 schemas: { input: types<{ requestId: string | undefined }>() },
               }),
@@ -130,18 +158,34 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
 
       assert.ok(accepted.matches("changing.validate"));
       assert.equal(accepted.context.accepted, requestId);
+      yield* Deferred.await(committing);
       assert.ok(
         (yield* trace.send({ requestId, type: "cancel" })).matches(
-          "changing.validate"
-        )
+          "changing.openOrTake"
+        ),
+        "Binding cancel must not exit openOrTake during commit"
       );
       assert.equal(yield* Deferred.await(tripped), requestId);
       yield* trace.send({ sealId: seal.id, type: "CLEAR_MARKER_IF" });
-      yield* Deferred.completeWith(validate, Effect.undefined);
+      assert.deepEqual(
+        commits,
+        [],
+        "the held Binding commit has not completed"
+      );
+      assert.ok(actor.getSnapshot().matches("changing.openOrTake"));
+      yield* Deferred.succeed(commit, true);
       yield* waitFor(actor, (s) => s.matches("clearing"));
+      assert.deepEqual(
+        commits,
+        [seal.id],
+        "Binding adopts one committed change"
+      );
       assert.equal(yield* Deferred.await(reply), requestId);
       assert.equal(yield* Deferred.await(released), requestId);
-      assert.ok((yield* trace.send({ type: "YIELD" })).matches("clearing"));
+      assert.ok(
+        (yield* trace.send({ type: "YIELD" })).matches("clearing"),
+        "Binding must finish the marker clear before yielding"
+      );
       yield* Deferred.completeWith(clearing, Effect.undefined);
       yield* waitFor(actor, (s) => s.matches("released"));
       trace.assertNoRejections();

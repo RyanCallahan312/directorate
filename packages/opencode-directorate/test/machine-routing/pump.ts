@@ -152,7 +152,8 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
           [queued.cancel.id, "cancelled"],
           [requeue, "requeue"],
           [watched, "delivered"],
-        ])
+        ]),
+        "Pump must settle each correlated envelope with its own FIFO outcome"
       );
       trace.assertNoRejections();
 

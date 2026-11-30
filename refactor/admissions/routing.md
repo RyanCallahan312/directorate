@@ -29,7 +29,7 @@ Node `24.11.0`, Effect `4.1.0`, `@xstate/effect` `1.0.0-beta.3`, and XState `6.0
 ```sh
 candidate=$PWD/packages/opencode-directorate
 baseline=$(mktemp -d)
-git archive sem-base packages/opencode-directorate/src | tar -x -C "$baseline"
+git archive sem-base packages/opencode-directorate/{src,agents,skills} | tar -x -C "$baseline"
 pkg=$baseline/packages/opencode-directorate
 cp -R "$candidate/test" "$pkg/test"
 cp "$candidate/package.json" "$pkg/package.json"
@@ -60,8 +60,37 @@ The probe script and logs are retained in the task's `sem-routing.m6YL3Q` scratc
 | N4b | Review | Change `open.work.idle`'s `REPORT` target from `filing` to `transacting` | `REPORT must enter open.work.filing, not the generic door` |
 | N4c | Review | Change `open.work.idle`'s `AUTO_REPORT` target from `filing` to `transacting` | `AUTO_REPORT must enter open.work.filing, not the generic door` |
 | CANCEL | Review | Add `target: "#review.open.work.idle"` to root `cancel`'s returned transition | `cancel must not exit an in-flight transaction` |
-| STATION | Station | `platform/station.ts`: on `SUBSCRIBED`, keep rather than increment `context.subscriptions` | The second mark used 456 (opening), expected 789 (resubscription) |
+| STATION | Station | `platform/station.ts`: on `SUBSCRIBED`, keep rather than increment `context.subscriptions` | `the first retry can mark with no window` (456 instead of `undefined`) |
 | SCHEMA | Station | In `ItemSchema`, change `Schema.Finite` to `Schema.Finite.check(Schema.isLessThan(0))` | `station SUBSCRIBED`: the actual positive token failed the declared schema independently of runtime rejection |
 | P7 | Ship | `workflow/ship/actor.ts`: in `abandoning.always`, return `{ ...restored(context), target: "resting.absent" }` instead of `restored(context)` | `missing microstep: live.progress.abandoning → live.progress.restore`; the live destination and both reply assertions, which run first, still passed |
 
 Failures were assertions, not module-load errors, timeouts or unresolved fixtures. The mutants do not imply exhaustive transition, interleaving or end-to-end host coverage.
+
+## Hardened baseline
+
+The follow-up retains `01b630a` as the original routing witness. The staged pilot is not included.
+
+The hardened routing and matrix run passed **23 tests** on `sem-base`. The earlier eight mutations were rerun; Review selectors now use `Review preserves` and Ship uses `Ship follows` to select the same deterministic tests.
+
+**Deterministic coverage:** 118 leaves require live snapshots; seven named transient leaves require a resolved pure edge paired with an independent live outcome. Intermediate snapshots are validated but cannot satisfy the live-leaf assertion. The associated 38 external event types are unchanged. Holding checks the one real `RELEASE` leaving `holding`, its receipt and vacate result, and no error or rejection. The positive path never generates private `Placed` itself. Station validates finite and `undefined` mark outputs against the real declared schema, and retries both normal stream completion and typed failure only after the last token settles. Binding's real filesystem test holds the actual `commit.json` rename, cancels the tool call, observes that Binding stays in `openOrTake`, then verifies one journal publication, the persisted seal owner, and the marker. Ship separately checks cancellation while the `committed` invoke is held, followed by a single write and FIFO replies.
+
+**Sampled schedules, not added to the leaf count:** size 6, 32 complete live runs for each fixed seed. `routing:review-schedules` produced 29 distinct ordered choices among settings, origin register/take, store-change notification, refresh, and transaction. `routing:ship-schedules` produced 27 distinct external-event words, varying idle observations and correlated enqueue/settlement pairs, then pause, failed execution, queued-input cancellation, deletion, or yield. Request/inbox identifiers are correlated within their own schedule; IDs and timestamps alone do not add to these counts. These samples do not enumerate all timings or interleavings.
+
+The additional negatives used the same extraction and runner, changing the `--import` script to `$scratch/routing-hardening.mjs`. Run each with its `routing: <selector>` test-name prefix and the listed `ROUTING_MUTANT`. The two driver controls mutate only the miniature driver fixture; the rest each edit one production definition in the scratch loader. All exited 1 with the named assertion.
+
+| ID | Selector | Single-site change | Failed assertion |
+| --- | --- | --- | --- |
+| ACT | activation | Standing-down `RESUME` keeps `resume: false` | `activation must remember a resume requested during drain` |
+| PUMP | Pump | A yielding Pump settles a newly arrived envelope as `cancelled`, not `requeue` | `Pump must settle each correlated envelope with its own FIFO outcome` |
+| BIND_CANCEL | Binding keeps | Matching root cancel trips the latch **and** targets `.idle` | `Binding cancel must not exit the real openOrTake commit` |
+| BIND_CLEAR | Binding admits | `clearing.YIELD` exits early to `released` | `Binding must finish the marker clear before yielding` |
+| SHIP_CANCEL | Ship follows | Root `cancel` prematurely targets paused rest | `Ship cancel must not exit committing before the write completes` |
+| HOLD | real lease | Remove the `holding.RELEASE` handler | `Holding silently dropped RELEASE` |
+| OBS | observer | Replace the remote holder token from locate with `"wrong-holder"` | `observer must follow the resolved remote holder` |
+| DISPATCH | pure Dispatch | Claim any nonempty title instead of the matching launch title | `Dispatch must not claim a child with an unmatched launch title` |
+| CONTEXT | activation | Initialize `resume` as a string | `activation context` |
+| LIVE_INPUT | Ship follows | Require a new token in the active `committing` input without sending it | `ship.live.progress.committing input` |
+| STATE_INPUT | Ship follows | Require a new token in transient `refusing` input without sending it | `ship.live.progress.refusing input` |
+| REJECT | driver | Inject an external `INTERNAL` before the valid driver sends | `routing-driver rejected events` (`internalEvent`) |
+| MISSED_LEAF | driver | Keep the pure edge into `working`, but omit the matching live delivery | `routing-driver: unwitnessed live leaves` (`working`) |
+| STATION_DROP | Station | Remove `idle.ITEM` but keep the subscribed stream and schema | `station silently dropped ITEM` before waiting on `handling` |

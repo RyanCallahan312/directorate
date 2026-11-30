@@ -57,54 +57,74 @@ const leaves = (node: StateNode): readonly string[] => {
     : children.flatMap(leaves);
 };
 
-export const coverage = (machine: AnyStateMachine) => {
-  const seen = new Set<string>();
+export const coverage = (
+  machine: AnyStateMachine,
+  transient: readonly string[] = []
+) => {
+  const liveSeen = new Set<string>();
+  const edgeSeen = new Set<string>();
   const received = new Set<string>();
   const snapshots = new Set<AnyMachineSnapshot>();
+  const expected = leaves(machine.root);
 
-  return {
-    assertComplete: () => {
-      assert.ok(
+  const assertSchemas = () => {
+    assert.ok(
+      machine.schemas?.context,
+      `${machine.id} has no root context schema`
+    );
+
+    for (const snapshot of snapshots) {
+      checkSchema(
         machine.schemas?.context,
-        `${machine.id} has no root context schema`
+        snapshot.context,
+        `${machine.id} context`
       );
 
-      for (const snapshot of snapshots) {
+      for (const node of snapshot.nodes) {
         checkSchema(
-          machine.schemas?.context,
+          node.schemas?.context,
           snapshot.context,
-          `${machine.id} context`
+          `${node.id} context`
         );
 
-        for (const node of snapshot.nodes) {
+        if (node.path.length > 0) {
           checkSchema(
-            node.schemas?.context,
-            snapshot.context,
-            `${node.id} context`
-          );
-
-          if (node.path.length > 0) {
-            checkSchema(
-              node.schemas?.input,
-              snapshot.getInputs()[node.id],
-              `${node.id} input`
-            );
-          }
-        }
-
-        if (snapshot.status === "done") {
-          checkSchema(
-            machine.schemas?.output,
-            snapshot.output,
-            `${machine.id} output`
+            node.schemas?.input,
+            snapshot.getInputs()[node.id],
+            `${node.id} input`
           );
         }
       }
 
+      if (snapshot.status === "done") {
+        checkSchema(
+          machine.schemas?.output,
+          snapshot.output,
+          `${machine.id} output`
+        );
+      }
+    }
+  };
+
+  return {
+    assertComplete: () => {
+      assertSchemas();
       assert.deepEqual(
-        leaves(machine.root).filter((leaf) => !seen.has(leaf)),
+        transient.filter((leaf) => !expected.includes(leaf)),
         [],
-        `${machine.id}: unwitnessed leaves`
+        `${machine.id}: unknown transient leaves`
+      );
+      assert.deepEqual(
+        expected.filter(
+          (leaf) => !transient.includes(leaf) && !liveSeen.has(leaf)
+        ),
+        [],
+        `${machine.id}: unwitnessed live leaves`
+      );
+      assert.deepEqual(
+        transient.filter((leaf) => !edgeSeen.has(leaf)),
+        [],
+        `${machine.id}: unwitnessed transient leaves`
       );
       assert.deepEqual(
         Object.keys(machine.schemas?.events ?? {}).filter(
@@ -114,10 +134,11 @@ export const coverage = (machine: AnyStateMachine) => {
         `${machine.id}: unwitnessed external event types`
       );
     },
+    assertSchemas,
     /** Call only alongside a witness for the independent live outcome. */
     edge: (
       steps: readonly (readonly [
-        unknown,
+        AnyMachineSnapshot,
         unknown,
         readonly AnyTransitionDefinition[],
       ])[],
@@ -134,14 +155,18 @@ export const coverage = (machine: AnyStateMachine) => {
         ),
         `missing microstep: ${source} → ${target}`
       );
-      seen.add(source);
-      seen.add(target);
+      edgeSeen.add(source);
+      edgeSeen.add(target);
+
+      for (const [snapshot] of steps) {
+        snapshots.add(snapshot);
+      }
     },
     record: (snapshot: AnyMachineSnapshot) => {
       snapshots.add(snapshot);
 
       for (const node of snapshot.nodes) {
-        seen.add(node.path.join("."));
+        liveSeen.add(node.path.join("."));
       }
     },
     recordEvent: (event: EventObject) => {
@@ -165,6 +190,7 @@ export const observe = <M extends AnyStateMachine>(
   const letters: EventRejection[] = [];
   const trace: TransitionInspectionEvent[] = [];
   const initial = actor.getSnapshot();
+  const listeners = new Set<() => void>();
 
   const inspection = actor.inspect((item) => {
     if (
@@ -173,6 +199,10 @@ export const observe = <M extends AnyStateMachine>(
       item.actorRef.address === actor.address
     ) {
       trace.push(item);
+
+      for (const listener of listeners) {
+        listener();
+      }
     }
   });
 
@@ -180,22 +210,31 @@ export const observe = <M extends AnyStateMachine>(
     letters.push(letter)
   );
 
+  const handled = (item: TransitionInspectionEvent, index: number) => {
+    const previous = trace[index - 1]?.snapshot ?? initial;
+
+    assert.ok(
+      item.snapshot !== previous || item.actions.length > 0,
+      `${actor.logic.id} silently dropped ${item.event.type}`
+    );
+  };
+
   return {
     assertNoRejections: () => {
-      assert.deepEqual(letters, [], `${actor.logic.id} rejected events`);
+      assert.deepEqual(
+        letters.map(({ event, reason }) => ({ reason, type: event.type })),
+        [],
+        `${actor.logic.id} rejected events`
+      );
       witness.record(initial);
-      let previous: unknown = initial;
 
-      for (const item of trace) {
+      for (const [index, item] of trace.entries()) {
         const { type } = item.event;
         const schema = actor.logic.schemas?.events?.[type];
 
         if (schema !== undefined) {
           witness.recordEvent(item.event);
-          assert.ok(
-            item.snapshot !== previous || item.actions.length > 0,
-            `${actor.logic.id} silently dropped ${type}`
-          );
+          handled(item, index);
         }
 
         assert.ok(isMachineSnapshot(item.snapshot));
@@ -204,10 +243,46 @@ export const observe = <M extends AnyStateMachine>(
           "error",
           `${actor.logic.id} errored`
         );
-        previous = item.snapshot;
         witness.record(item.snapshot);
       }
     },
+    /** Check a relayed event at receipt, before waiting for a state it might never reach. */
+    awaitHandled: (type: EventFromLogic<M>["type"], ordinal = 0) =>
+      Effect.callback<TransitionInspectionEvent>((resume) => {
+        const listener = () => {
+          let matched = 0;
+
+          const index = trace.findIndex(({ event }) => {
+            if (event.type !== type) {
+              return false;
+            }
+
+            matched += 1;
+
+            return matched === ordinal + 1;
+          });
+
+          const item = trace[index];
+
+          if (item) {
+            listeners.delete(listener);
+            resume(
+              Effect.sync(() => {
+                handled(item, index);
+
+                return item;
+              })
+            );
+          }
+        };
+
+        listeners.add(listener);
+        listener();
+
+        return Effect.sync(() => {
+          listeners.delete(listener);
+        });
+      }),
     close: () => {
       inspection.unsubscribe();
       rejected.unsubscribe();

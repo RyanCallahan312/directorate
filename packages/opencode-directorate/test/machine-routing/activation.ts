@@ -40,7 +40,8 @@ test("routing: activation remembers a resume during drain and fences permanently
       );
       assert.equal(
         (yield* trace.send({ type: "RESUME" })).context.resume,
-        true
+        true,
+        "activation must remember a resume requested during drain"
       );
       yield* Deferred.completeWith(first, Effect.undefined);
       yield* waitFor(actor, (snapshot) => snapshot.matches("open"));
@@ -49,7 +50,10 @@ test("routing: activation remembers a resume during drain and fences permanently
       yield* Deferred.completeWith(second, Effect.undefined);
       yield* waitFor(actor, (snapshot) => snapshot.matches("suspended"));
       assert.ok((yield* trace.send({ type: "FENCE" })).matches("fenced"));
-      assert.ok((yield* trace.send({ type: "RESUME" })).matches("fenced"));
+      assert.ok(
+        (yield* trace.send({ type: "RESUME" })).matches("fenced"),
+        "a fenced activation must ignore resume"
+      );
       yield* Deferred.completeWith(last, Effect.undefined);
       yield* waitFor(actor, (snapshot) => snapshot.matches("drained"));
       trace.assertNoRejections();

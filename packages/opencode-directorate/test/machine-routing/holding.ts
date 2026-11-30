@@ -19,6 +19,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Schema,
   Scope,
@@ -82,6 +83,14 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
     await runPromise(
       Effect.gen(function* holdingRouting() {
         const refreshed = yield* Deferred.make<undefined>();
+
+        const releasing = yield* Deferred.make<{
+          before: Snapshot;
+          after: Snapshot;
+          actions: number;
+        }>();
+
+        let releases = 0;
         const letters: EventRejection[] = [];
         const listeners: (() => void)[] = [];
         const { transition } = holdingMachine;
@@ -93,7 +102,7 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
           (...args: Parameters<typeof transition>) => {
             const result = transition.apply(holdingMachine, args);
             const [before, event, scope] = args;
-            const [after] = result;
+            const [after, effects] = result;
             const trace = traces.get(before.context.root);
 
             if (trace) {
@@ -111,6 +120,14 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
 
               trace.push(after);
               events.push(event);
+
+              if (event.type === "RELEASE") {
+                releases += 1;
+                Deferred.doneUnsafe(
+                  releasing,
+                  Effect.succeed({ actions: effects.length, after, before })
+                );
+              }
 
               if (
                 before.context.root === normal &&
@@ -143,8 +160,36 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
         yield* TestClock.adjust(HEARTBEAT_MS);
         yield* Deferred.await(refreshed);
         assert.ok(statSync(file).mtimeMs > mtime);
-        yield* Scope.close(scope, Exit.void);
-        assert.equal(existsSync(file), false);
+
+        // The producer is the last scope closing after an actual heartbeat restored holding.
+        const closed = yield* Scope.close(scope, Exit.void).pipe(
+          Effect.forkChild
+        );
+
+        const release = yield* Deferred.await(releasing);
+        const handled = release.before !== release.after || release.actions > 0;
+
+        if (!handled) {
+          // If release was dropped, let the real heartbeat retire the holding before asserting.
+          rmSync(file);
+          yield* TestClock.adjust(HEARTBEAT_MS);
+        }
+
+        yield* Fiber.join(closed);
+        assert.ok(
+          release.before.matches("holding"),
+          "RELEASE originates in holding in this schedule"
+        );
+        assert.ok(handled, "Holding silently dropped RELEASE");
+        assert.ok(
+          release.after.matches("releasing"),
+          "RELEASE enters the real vacate invoke"
+        );
+        assert.equal(
+          existsSync(file),
+          false,
+          "last lease release must vacate its file"
+        );
 
         const other = yield* server(lost);
         const owned = yield* Scope.fork(yield* Effect.scope);
@@ -175,7 +220,13 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
         writeFileSync(blocked, "not a directory");
         const failure = yield* Effect.flip((yield* server(blocked)).acquire);
         assert.ok(Schema.is(LeaseUnplaced)(failure));
-        assert.deepEqual(letters, []);
+        assert.deepEqual(
+          letters.map(({ event, reason }) => ({ reason, type: event.type })),
+          [],
+          "Holding rejected events"
+        );
+
+        assert.equal(releases, 1, "exactly one external RELEASE");
 
         assert.deepEqual(
           traces.get(normal)?.map((s) => s.value),
@@ -203,6 +254,11 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
           assert.equal(snapshots.at(-1)?.status, "done");
 
           for (const snapshot of snapshots) {
+            assert.notEqual(
+              snapshot.status,
+              "error",
+              `Holding errored for ${root}`
+            );
             assert.equal(snapshot.context.token, first.context.token);
             witness.record(snapshot);
           }

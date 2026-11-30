@@ -42,7 +42,11 @@ test("routing: observer follows a local writer, a remote holder, then adopts aft
           ),
           remote: createEffectLogic({
             effect: ({ input }) => {
-              assert.equal(input.holder, "elsewhere");
+              assert.equal(
+                input.holder,
+                "elsewhere",
+                "remote invoke must use the located holder token"
+              );
 
               return Deferred.await(remote);
             },
@@ -57,7 +61,16 @@ test("routing: observer follows a local writer, a remote holder, then adopts aft
 
       yield* waitFor(actor, (snapshot) => snapshot.matches("following.local"));
       yield* Deferred.succeed(local, "moved");
-      yield* waitFor(actor, (snapshot) => snapshot.matches("following.remote"));
+
+      const following = yield* waitFor(actor, (snapshot) =>
+        snapshot.matches("following.remote")
+      );
+
+      assert.equal(
+        following.context.holder,
+        "elsewhere",
+        "observer must follow the resolved remote holder"
+      );
       yield* Deferred.succeed(remote, "moved");
       yield* waitFor(actor, (snapshot) => snapshot.matches("unheld"));
       yield* TestClock.adjust("1 minute");

@@ -63,7 +63,13 @@ const replay = (
 test("routing: Ship follows host, command, render and recovery producers through each leaf", () =>
   runPromise(
     Effect.gen(function* shipRouting() {
-      const witness = coverage(shipMachine);
+      const witness = coverage(shipMachine, [
+        "live.progress.restore",
+        "live.progress.abandoning",
+        "live.progress.aborting",
+        "live.progress.answering",
+        "live.progress.refusing",
+      ]);
 
       const begin = Effect.fnUntraced(function* begin(
         scenario: Parameters<typeof setupShip>[0] = {}
@@ -349,7 +355,8 @@ test("routing: Ship follows host, command, render and recovery producers through
         (yield* writing.trace.send({
           requestId: pauseActive.requestId,
           type: "cancel",
-        })).matches("live.progress.committing")
+        })).matches("live.progress.committing"),
+        "Ship cancel must not exit committing before the write completes"
       );
 
       const enqueued = request("enqueue-during-commit");

@@ -27,6 +27,13 @@ const StreamEvent = Schema.Struct({
   type: Schema.Literals(["SUBSCRIBED", "ITEM"]),
 });
 
+class TapFailed extends Schema.TaggedError<
+  TapFailed,
+  { readonly brand: unique symbol }
+>()("TapFailed", {
+  message: Schema.String,
+}) {}
+
 test("routing: Station gates subscription items, retries, deposes and then drains on host shutdown", () =>
   runPromise(
     Effect.gen(function* stationRouting() {
@@ -52,18 +59,23 @@ test("routing: Station gates subscription items, retries, deposes and then drain
         type: "SUBSCRIBED",
       });
 
-      const afterLoss = StreamEvent.make({
+      const afterFailure = StreamEvent.make({
         item: lastItem.item + 2,
         type: "SUBSCRIBED",
       });
 
-      const shutdown = StreamEvent.make({
+      const afterLoss = StreamEvent.make({
         item: lastItem.item + 3,
+        type: "SUBSCRIBED",
+      });
+
+      const shutdown = StreamEvent.make({
+        item: lastItem.item + 4,
         type: "ITEM",
       });
 
       const first = [batch.opened, ...batch.items];
-      const events = [...first, reopened, afterLoss, shutdown];
+      const events = [...first, reopened, afterFailure, afterLoss, shutdown];
 
       const gates = new Map<number, Deferred.Deferred<undefined>>();
 
@@ -74,13 +86,14 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const emitted: number[] = [];
       const settled: number[] = [];
       const routes: number[] = [];
+      const marks: (number | undefined)[] = [];
       let subscriptions = 0;
       let claims = 0;
       let boots = 0;
 
       const stream = (
         items: readonly (typeof StreamEvent.Type)[],
-        end: boolean
+        end: "done" | "failed" | "hold"
       ) =>
         Stream.unfold(0, (index) =>
           Effect.gen(function* nextItem() {
@@ -95,7 +108,13 @@ test("routing: Station gates subscription items, retries, deposes and then drain
             const next = items[index];
 
             if (!next) {
-              return end ? undefined : yield* Effect.never;
+              if (end === "failed") {
+                return yield* TapFailed.make({
+                  message: "host subscription failed",
+                });
+              }
+
+              return end === "done" ? undefined : yield* Effect.never;
             }
 
             emitted.push(next.item);
@@ -150,14 +169,18 @@ test("routing: Station gates subscription items, retries, deposes and then drain
               subscriptions += 1;
 
               if (subscriptions === 1) {
-                return stream(first, true);
+                return stream(first, "done");
               }
 
               if (subscriptions === 2) {
-                return stream([reopened], false);
+                return stream([reopened], "failed");
               }
 
-              return stream([afterLoss, shutdown], false);
+              if (subscriptions === 3) {
+                return stream([afterFailure], "hold");
+              }
+
+              return stream([afterLoss, shutdown], "hold");
             })
           ),
           guard: createEffectLogic({
@@ -167,9 +190,25 @@ test("routing: Station gates subscription items, retries, deposes and then drain
           }),
           mark: createEffectLogic({
             effect: ({ input }) =>
-              input.resubscribed
-                ? Effect.succeed(789)
-                : Deferred.await(marking).pipe(Effect.as(456)),
+              Effect.gen(function* mark() {
+                if (!input.resubscribed) {
+                  yield* Deferred.await(marking);
+                }
+
+                let result: number | undefined = 456;
+
+                if (input.resubscribed) {
+                  result = marks.length === 1 ? undefined : 789;
+                }
+
+                assert.ok(
+                  Schema.is(Schema.toType(markOutput.schema))(result),
+                  "Station mark output matches its declared schema"
+                );
+                marks.push(result);
+
+                return result;
+              }),
             schemas: { input: types<{ resubscribed: boolean }>() },
           }),
           route: createEffectLogic({
@@ -214,6 +253,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       yield* inTap("marking");
       assert.deepEqual(emitted, [batch.opened.item]);
       yield* Deferred.completeWith(marking, Effect.undefined);
+      yield* trace.awaitHandled("ITEM");
       yield* inTap("handling");
       assert.deepEqual(emitted, [batch.opened.item, firstItem.item]);
       yield* Deferred.completeWith(handling, Effect.undefined);
@@ -223,8 +263,17 @@ test("routing: Station gates subscription items, retries, deposes and then drain
         first.map(({ item }) => item)
       );
       yield* TestClock.adjust(TAP_BACKOFF);
+      yield* trace.awaitHandled("SUBSCRIBED", 1);
+      yield* waitFor(actor, (s) => s.matches({ active: { tap: "backoff" } }));
+      assert.deepEqual(
+        marks,
+        [456, undefined],
+        "the first retry can mark with no window"
+      );
+      yield* TestClock.adjust(TAP_BACKOFF);
+      yield* trace.awaitHandled("SUBSCRIBED", 2);
       yield* inTap("idle");
-      const restarted = gates.get(reopened.item);
+      const restarted = gates.get(afterFailure.item);
       assert.ok(restarted);
       yield* Deferred.await(restarted);
       assert.ok(
@@ -232,7 +281,11 @@ test("routing: Station gates subscription items, retries, deposes and then drain
           actor.getSnapshot().context.window
         )
       );
-      assert.equal(actor.getSnapshot().context.window, 789);
+      assert.equal(
+        actor.getSnapshot().context.window,
+        789,
+        "Station must recognize a resubscription after stream failure"
+      );
       yield* Deferred.completeWith(loss, Effect.undefined);
       yield* waitFor(actor, (s) => s.matches("standby"));
       yield* TestClock.adjust(STANDBY_RECHECK);
@@ -242,11 +295,27 @@ test("routing: Station gates subscription items, retries, deposes and then drain
         events.map(({ item }) => item)
       );
       assert.deepEqual(settled, emitted);
+      assert.deepEqual(marks, [456, undefined, 789, 456]);
       assert.deepEqual(
         routes,
         [...batch.items, shutdown].map(({ item }) => item)
       );
       trace.assertNoRejections();
+
+      const subscriptionEnds = trace
+        .transitions()
+        .flatMap(({ event }) =>
+          Schema.is(Schema.String)(event.actorId) &&
+          event.actorId.includes(".tap.subscribing:")
+            ? [event.type]
+            : []
+        );
+
+      assert.deepEqual(
+        subscriptionEnds,
+        ["xstate.done.actor", "xstate.error.actor"],
+        "Station retries distinct normal and failed stream completions"
+      );
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));

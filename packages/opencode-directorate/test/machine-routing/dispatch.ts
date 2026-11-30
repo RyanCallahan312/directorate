@@ -35,7 +35,8 @@ test("routing: pure Dispatch settlement correlates title, return and execution e
   assert.ok(pending);
   assert.equal(
     claimed(pending, session, run.agent, "another title"),
-    undefined
+    undefined,
+    "Dispatch must not claim a child with an unmatched launch title"
   );
   assert.equal(
     returned(
@@ -59,7 +60,11 @@ test("routing: pure Dispatch settlement correlates title, return and execution e
   ).seal;
 
   assert.ok(withdrawn);
-  assert.deepEqual(withdrawn.children, []);
+  assert.deepEqual(
+    withdrawn.children,
+    [],
+    "the matching failed launch must withdraw the pending run"
+  );
 
   const running = claimed(pending, session, run.agent, launchTitle(run));
   assert.ok(running);

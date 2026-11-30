@@ -65,7 +65,11 @@ const workIdle = (snapshot: {
 test("routing: Review preserves commit, admits dedicated commands, and witnesses each leaf", () =>
   runPromise(
     Effect.gen(function* reviewRouting() {
-      const witness = coverage(reviewMachine);
+      const witness = coverage(reviewMachine, [
+        "restore",
+        "open.window.classify",
+      ]);
+
       const captured = yield* Deferred.make<true>();
       const epilogue = yield* Deferred.make<true>();
       const settings = yield* Deferred.make<true>();
