@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { Arbitrary, Effect, Option, Schema } from "effect";
-import { initialTransition, StateMachine } from "xstate";
+import { initialTransition, StateMachine, transition } from "xstate";
 
 import {
   ModelRef,
@@ -13,7 +13,7 @@ import {
 import { SettingsJson } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { pumpMachine } from "../src/platform/mailroom.ts";
+import { pumpMachine, RequestIdSchema } from "../src/platform/mailroom.ts";
 import { stationMachine } from "../src/platform/station.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
@@ -23,17 +23,15 @@ import {
   SealInputSchema,
 } from "../src/workflow/review/binding.ts";
 import { Window } from "../src/workflow/review/window.ts";
-import {
-  handover,
-  HandoverSchema,
-  shipMachine,
-} from "../src/workflow/ship/actor.ts";
 import { parseShipCommand } from "../src/workflow/ship/command.ts";
 import {
   CommandTrigger,
-  DeletedTrigger,
   JobSchema,
+  MovedTrigger,
 } from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import { handover } from "../src/workflow/ship/machine/selectors.ts";
+import { HandoverSchema } from "../src/workflow/ship/protocol.ts";
 import { ShipState, StepFromStored } from "../src/workflow/ship/state.ts";
 import {
   bindingStart,
@@ -254,7 +252,7 @@ const rootCounts = new Map(
     observer: 3,
     pump: 18,
     review: 28,
-    ship: 57,
+    ship: 59,
     station: 11,
   })
 );
@@ -406,21 +404,21 @@ test("Ship handover retains hook jobs, not the raw command shape the wire reject
 
   const command = CommandTrigger.make({
     attachments: false,
-    command: parseShipCommand("status"),
+    command: parseShipCommand("pause"),
   });
 
   const job = JobSchema.make({
     inquired: false,
     kind: "command",
-    label: "status",
+    label: "pause",
     trigger: command,
   });
 
   const hook = JobSchema.make({
     inquired: false,
     kind: "hook",
-    label: "deleted",
-    trigger: DeletedTrigger.make({}),
+    label: "could not pause ship after moving session",
+    trigger: MovedTrigger.make({}),
   });
 
   const empty = HandoverSchema.make({ inbox: [], kinds: {} });
@@ -429,13 +427,26 @@ test("Ship handover retains hook jobs, not the raw command shape the wire reject
     attaching: false,
     handed: empty,
     owed: false,
-    owned: true,
+    owned: false,
     run: { boot: "boot", location: '["/work",""]', pid: 1 },
     sessionID: SessionIdSchema.make("ses_handover"),
   });
 
-  const actual = handover({ ...snapshot.context, inbox: [job, hook] }, false);
+  const [loading] = transition(shipMachine, snapshot, {
+    attachments: command.attachments,
+    command: command.command,
+    requestId: RequestIdSchema.make("ask-pause"),
+    type: "COMMAND",
+  });
 
+  const [queued] = transition(shipMachine, loading, {
+    requestId: RequestIdSchema.make("host-moved"),
+    type: "MOVED",
+  });
+
+  const { payload: actual, owesReconcile } = handover(queued);
+
+  assert.equal(owesReconcile, false);
   assert.deepEqual(actual.inbox, [hook]);
   assert.ok(Option.isSome(decode(encode(actual))));
   assert.ok(

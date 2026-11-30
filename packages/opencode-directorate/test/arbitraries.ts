@@ -25,7 +25,6 @@ import {
 } from "../src/workflow/review/binding.ts";
 import type { bindingMachine } from "../src/workflow/review/binding.ts";
 import { Window } from "../src/workflow/review/window.ts";
-import { HandoverSchema } from "../src/workflow/ship/actor.ts";
 import { InboxKindSchema } from "../src/workflow/ship/handoff.ts";
 import {
   DeletedTrigger,
@@ -36,6 +35,7 @@ import {
   SettledTrigger,
   TerminalTrigger,
 } from "../src/workflow/ship/logic.ts";
+import { HandoverSchema } from "../src/workflow/ship/protocol.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import { AttachIntent } from "../src/workflow/ship/storage.ts";
 
