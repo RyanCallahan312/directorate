@@ -9,12 +9,10 @@ import { seatsFallback, unset } from "./wizard-draft.ts";
 import type { FlowContext } from "./wizard-draft.ts";
 import type { Dialogs } from "./wizard-ports.ts";
 
-/** What can be done to one seat. */
 const SeatActionSchema = Schema.Literals(["variant", "up", "remove"]);
 
 type SeatAction = typeof SeatActionSchema.Type;
 
-/** The seats menu's commands besides picking a seat. */
 const SeatsCommandSchema = Schema.Literals(["add", "clear"]);
 
 type SeatsCommand = typeof SeatsCommandSchema.Type;
@@ -23,12 +21,10 @@ const isAddSeat = Schema.is(SeatsCommandSchema.pick(["add"]));
 
 const isClearSeats = Schema.is(SeatsCommandSchema.pick(["clear"]));
 
-/** The thinking-level menu's choice to use the model's default: the seat is saved with no variant. */
 const ModelDefaultSchema = Schema.Literal("(model default)");
 
 const isModelDefault = Schema.is(ModelDefaultSchema);
 
-/** A chat model a Directorate Seat can use, as the settings RPC lists it. */
 type Choice = SettingsView["models"][number];
 
 const pickVariant = Effect.fnUntraced(function* pickVariant(

@@ -8,7 +8,6 @@ import { failedAuditorQuestions, questionText } from "../dispatch/lifecycle.ts";
 import { isAnswered, Note, NoteKindSchema } from "./entry.ts";
 import type { DefineLedgerTool } from "./tools.ts";
 
-/** A note the caller may not record: an answered question only the Liaison records, for a question a failed Auditor asked. */
 class NoteRefused extends Schema.TaggedError<
   NoteRefused,
   { readonly brand: unique symbol }

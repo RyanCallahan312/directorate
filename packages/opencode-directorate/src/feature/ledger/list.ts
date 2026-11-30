@@ -28,7 +28,6 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
           (yield* sessions.directory(c.sessionID)) ??
           (yield* Host).location.directory;
 
-        // Not a repository: no seals. Any other git failure fails the tool rather than claiming there are none.
         const repo = yield* (yield* Git).rootOption(dir);
 
         return {

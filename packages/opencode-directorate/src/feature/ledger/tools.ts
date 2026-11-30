@@ -1,4 +1,3 @@
-// Directorate dossier (ledger) tools: candidate findings filed as they are found, verdicts from a different session, and notes.
 import type { FileSystem, Path } from "effect";
 
 import type { DefineTool, Git, Host } from "../../platform/platform.ts";

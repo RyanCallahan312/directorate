@@ -149,3 +149,43 @@ test("resolution of a new self-raised entry refuses missing carry before session
     "F1 is new in this review; resolved applies only to findings carried from the review this one re-checks. Refute it instead if it does not hold."
   );
 });
+
+test("recording a verdict clears stale text while a supplied verified anchor and quote replace only the active pin", () => {
+  const prior = entry("F1");
+
+  const confirmed = Verdict.make({
+    at: T0,
+    by: compliance,
+    evidence: ["src/b.ts:2"],
+    rationale: "verified",
+    severity: "important",
+    verdict: "confirmed",
+  });
+
+  const stale = new Entry({
+    ...prior,
+    history: [confirmed],
+    staleReason: "source moved",
+    status: "open",
+  });
+
+  const pin = {
+    anchor: Anchor.make({ endLine: 2, line: 2, path: "src/b.ts", side: "new" }),
+    quote: "new pin",
+  };
+
+  const next = stale.decided(confirmed, pin);
+  assert.equal(next.staleReason, undefined);
+  assert.deepEqual(next.anchor, pin.anchor);
+  assert.equal(next.quote, pin.quote);
+  assert.deepEqual(next.history, [confirmed]);
+  assert.deepEqual(next.verdicts, [confirmed]);
+
+  const refuted = stale.decided(
+    Verdict.make({ ...confirmed, evidence: ["src/a.ts:1"], verdict: "refuted" })
+  );
+
+  assert.equal(refuted.staleReason, undefined);
+  assert.equal(refuted.anchor, prior.anchor);
+  assert.equal(refuted.quote, prior.quote);
+});

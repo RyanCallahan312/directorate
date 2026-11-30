@@ -1,5 +1,3 @@
-// The protocol gates' memory and the filed Directive: the Protocol & Directive field group of seal.json, and the
-// Directive's status and reasons.
 import { Schema } from "effect";
 import type { DateTime } from "effect";
 
@@ -24,7 +22,6 @@ import type { DirectiveMarkdown } from "./directive-markdown.ts";
 const list = Schema.Array;
 const opt = Schema.optional;
 
-/** The gates that remember each gap (by id) they pushed back on; Containment Drift remembers a fingerprint instead. */
 export const GapGateSchema = Schema.Literals([
   "children",
   "coverage",
@@ -42,10 +39,8 @@ const gatesFields = {
   panel: opt(list(Schema.String)),
 } satisfies Record<GapGate | "freshness", Schema.Top>;
 
-/** What the gates remember: a gap gate's ids, or Containment Drift's fingerprint. */
 export type Remembered = Partial<Schema.Struct.Type<typeof gatesFields>>;
 
-/** Each gate remembers what it already pushed back on; it fires again only for something new. */
 export class Gates extends Schema.Class<
   Gates,
   { readonly brand: unique symbol }
@@ -62,13 +57,11 @@ export class Gates extends Schema.Class<
     return this.freshness === fingerprint;
   }
 
-  /** These gates, also remembering `remembered`. */
   remembering(remembered: Remembered) {
     return new Gates({ ...this, ...remembered });
   }
 }
 
-/** A Directive's status: complete, partial (something went unreviewed or undecided), or stale (the code moved). */
 export const DirectiveStatusSchema = Schema.Literals([
   "complete",
   "partial",
@@ -89,7 +82,6 @@ const VERDICT_BY_SEVERITY = Schema.Record(SeveritySchema, Schema.String).make({
   minor: "<Minor Revisions/Tolerated with Notes>",
 });
 
-/** Stale when the code moved, whatever else went missing; otherwise partial when anything did. */
 const directiveStatus = (fresh: Freshness, partial: boolean) => {
   if (fresh.stale) {
     return "stale";
@@ -98,7 +90,6 @@ const directiveStatus = (fresh: Freshness, partial: boolean) => {
   return partial ? "partial" : "complete";
 };
 
-/** A Directive's status and the reasons for it: assessed at filing, and stored on the reported seal. */
 export class Directive extends Schema.Class<
   Directive,
   { readonly brand: unique symbol }
@@ -119,7 +110,6 @@ export class Directive extends Schema.Class<
     const leads = unresolved(ledger).length;
     const seatless = missingSeats(seal);
 
-    /** Each reason, and whether it makes the Directive partial. */
     const found = [
       [cov.unread.length > 0, `${cov.unread.length} regions unread`, true],
       [cov.skipped.length > 0, `${cov.skipped.length} regions skipped`, true],
@@ -195,10 +185,8 @@ export class Directive extends Schema.Class<
   }
 }
 
-/** The Protocol & Directive field group of seal.json. */
 export const Protocol = Schema.Struct({
   autoReported: opt(Schema.Boolean),
-  /** What the reported Directive stated, so a ship reads it from the seal; set when the seal is reported. */
   directive: opt(Directive),
   freshnessUnverified: opt(Schema.String),
   gates: Gates,
@@ -206,7 +194,6 @@ export const Protocol = Schema.Struct({
   staleFiles: opt(list(Schema.String)),
 });
 
-/** What the freshness check at filing found: the files that changed since the seal, or why it could not tell. */
 const FreshnessSchema = Schema.Struct({
   stale: opt(list(Schema.String)),
   unverified: opt(Schema.String),
@@ -214,22 +201,18 @@ const FreshnessSchema = Schema.Struct({
 
 export type Freshness = typeof FreshnessSchema.Type;
 
-/** A gate pushed back: it remembers what it pushed back on, so it fires again only for something new. */
 export const pushedBack = (seal: Seal, remembered: Remembered) =>
   seal.withProtocol({ gates: seal.gates.remembering(remembered) });
 
-/** A refreshed seal: the gates start over and the drift is gone. */
 export const driftCleared = (seal: Seal) =>
   seal.withProtocol({ gates: Gates.make({}), staleFiles: undefined });
 
-/** What the freshness check at filing found. */
 export const freshnessChecked = (seal: Seal, fresh: Freshness) =>
   seal.withProtocol({
     freshnessUnverified: fresh.unverified,
     staleFiles: fresh.stale,
   });
 
-/** The filed Directive: the seal is reported from then on. */
 export const directiveFiled = (
   seal: Seal,
   directive: Directive,
@@ -242,7 +225,6 @@ export const directiveFiled = (
     reportedAt: at,
   });
 
-/** The Directive from everything except gates: its status, and the reasons in the order they are read. */
 export const assess = (
   seal: Seal,
   ledger: Ledger,

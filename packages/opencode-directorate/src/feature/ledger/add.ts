@@ -24,7 +24,6 @@ import { nearby } from "./decide.ts";
 import { Entry, KindSchema, LensSchema, SeveritySchema } from "./entry.ts";
 import type { DefineLedgerTool } from "./tools.ts";
 
-/** A candidate the dossier does not take: a disabled lens, or an anchor or quote that does not tie to the sealed code. */
 class EntryRejected extends Schema.TaggedError<
   EntryRejected,
   { readonly brand: unique symbol }
@@ -123,7 +122,6 @@ const executeLedgerAdd = function* executeLedgerAdd(
 
         const evidence = yield* checkEvidence(seal, input.evidence);
         const ledger = yield* review.ledger;
-        // Seats operate under memetic isolation: never reveal other entries' titles or ids.
         const near = by.role === Seat ? [] : nearby(ledger, anchor);
 
         const entry = Entry.make({

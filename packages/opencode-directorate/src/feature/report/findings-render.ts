@@ -20,10 +20,6 @@ const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
   minor: "Minor",
 });
 
-/**
- * Each entry's root (itself, or the entry a duplicate finally points at; undefined for a cycle or a missing target), and
- * each root's duplicates by the root's id, in ledger order.
- */
 export const rootsOf = (ledger: Ledger) => {
   const root = new Map(
     ledger.entries.map((e) => [e, resolvedTarget(ledger, e)] as const)
@@ -39,7 +35,6 @@ export const rootsOf = (ledger: Ledger) => {
 
 type Roots = ReturnType<typeof rootsOf>;
 
-/** For each confirmed entry, the panel seats that raised it or a duplicate of it. */
 export const seatsRaising = (seal: Seal, ledger: Ledger, roots: Roots) => {
   const seats = panelSeats(seal);
 
@@ -81,17 +76,14 @@ const origin = (entry: Entry, recheckOf: string | undefined): string => {
   return ` · ${label} (${entry.carried.id} in \`${recheckOf}\`)`;
 };
 
-/** A confirmed entry and the severity it was confirmed at. */
 export const finding = (e: Entry) => ({ e, sev: currentSeverity(e) });
 
 type Finding = ReturnType<typeof finding>;
 
 type Panel = ReturnType<typeof seatsRaising>;
 
-/** How the report names whoever raised or decided an entry. */
 type Who = (actor: Actor) => string;
 
-/** Who decided an entry and on what: "<who>: <rationale> <evidence>", or "?" for who when no verdict decided it. */
 const decision = (who: Who, v: Verdict | undefined) =>
   `${v ? who(v.by) : "?"}: ${v?.rationale ?? ""} ${v?.evidence.map((x) => `\`${x}\``).join(", ") ?? ""}`.trimEnd();
 
@@ -233,7 +225,6 @@ export const renderSeats = (
   const out: string[] = [];
 
   if (panel) {
-    // Per seat: what it raised, how much of that was confirmed, and the confirmed findings no other seat raised.
     out.push(
       "",
       "### Directorate Seats",

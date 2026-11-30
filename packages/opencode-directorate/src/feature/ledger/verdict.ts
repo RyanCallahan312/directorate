@@ -31,7 +31,6 @@ import {
 import type { Entry, Ledger } from "./entry.ts";
 import type { DefineLedgerTool } from "./tools.ts";
 
-/** No entry by that id in the dossier. */
 class NoEntry extends Schema.TaggedError<
   NoEntry,
   { readonly brand: unique symbol }
@@ -41,7 +40,6 @@ class NoEntry extends Schema.TaggedError<
   }
 }
 
-/** The entry a tool input names: the one place its id becomes an EntryId. A malformed id is no entry. */
 const entryOf = (ledger: Ledger, id: string) =>
   Effect.fromOption(
     Option.flatMap(asEntryId(id), (entryId) =>
@@ -77,7 +75,6 @@ const confirmationAnchor = Effect.fnUntraced(function* confirmationAnchor(
   entry: Entry,
   input: typeof VerdictInput.Type
 ) {
-  // A confirmation pins the entry to the sealed code, re-anchored if the verdict names a new place.
   const want =
     input.path || input.line || input.side
       ? {
@@ -120,7 +117,6 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
         const { seal } = review;
         const ledger = yield* review.ledger;
         const entry = yield* entryOf(ledger, input.id);
-        // A malformed id names no entry, so a duplicate of it has no target.
         const of = Option.getOrUndefined(asEntryId(input.of));
 
         yield* Effect.fromResult(

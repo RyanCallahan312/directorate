@@ -1,4 +1,3 @@
-// What directorate_ledger_list shows: a seal's dossier entries under its header, or the repository's recent seals.
 import { DateTime } from "effect";
 
 import { coverageSummary } from "../../seal/coverage.ts";
@@ -7,10 +6,8 @@ import { actorName } from "../dispatch/lifecycle.ts";
 import { currentSeverity } from "./decide.ts";
 import type { Entry, Ledger } from "./entry.ts";
 
-/** How many recent seals the index lists. */
 const SEALS_LISTED = 10;
 
-/** The repository's seals, newest first, as the index lists them: the latest reported one, then the most recent ones. */
 export const sealIndex = (seals: readonly Seal[]) => {
   const recent = seals.slice(0, SEALS_LISTED);
 
@@ -26,7 +23,6 @@ export const sealIndex = (seals: readonly Seal[]) => {
         (a.reportedAt?.epochMilliseconds ?? 0)
     );
 
-  // Recent seals can all be unreported, so the latest reported one is named on its own.
   return [
     latest
       ? `Latest reported seal (re-check this one): \`${latest.id}\`, reported ${DateTime.formatIso(latest.reportedAt ?? latest.createdAt)}.`
@@ -39,13 +35,11 @@ export const sealIndex = (seals: readonly Seal[]) => {
   ].join("\n");
 };
 
-/** A re-check's carried entry: what it was in the earlier review. */
 const carried = (seal: Seal, e: Entry) =>
   e.carried
     ? ` · carried: ${e.carried.status} as ${e.carried.id} in ${seal.recheckOf}`
     : "";
 
-/** One entry: a single line when `brief`, else its anchor, quote, claim, verdicts, and earlier verdicts. */
 export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
   brief
     ? `- ${e.id} [${e.status}] ${currentSeverity(e)} · ${e.title} — ${e.anchor.path}:${e.anchor.line} · by ${actorName(seal, e.raisedBy)}${carried(seal, e)}`
@@ -68,14 +62,12 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
         .filter(Boolean)
         .join("\n");
 
-/** The seal's header: its SHAs, coverage, notes, and whether it is reported. */
 export const sealHeader = (seal: Seal, ledger: Ledger) => {
   const cov = coverageSummary(seal);
 
   return `seal ${seal.id} · ${seal.mode} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length}${seal.reportedAt ? " · REPORTED" : ""}`;
 };
 
-/** The seal's header over the picked entries, or "No entries." when none is picked. */
 export const ledgerShown = (
   seal: Seal,
   ledger: Ledger,

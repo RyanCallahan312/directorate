@@ -13,14 +13,12 @@ import type { Settings, SettingsScope } from "./file.ts";
 import type { SettingsView, WriteInput } from "./rpc.ts";
 import type { Backend, Dialogs } from "./wizard-ports.ts";
 
-/** The panel's choices. */
 const PanelChoiceSchema = Schema.Literals(["on", "off", "unset"]);
 
 export type PanelChoice = typeof PanelChoiceSchema.Type;
 
 export const isPanelOn = Schema.is(PanelChoiceSchema.pick(["on"]));
 
-/** How a key that is not set reads, in its editor and in the menu: what it falls back to. */
 export const unset = (fallback: string) => `unset: ${fallback}`;
 
 export const scopeFallback = (base: Settings) =>
@@ -60,10 +58,6 @@ export const panelDescription = (base: Settings, draft: Settings): string => {
   return draft.panel.enabled ? "on" : "off";
 };
 
-/**
- * The walk's context: the dialogs, the settings RPC, both files as read, the scope being edited, and what its unset keys
- * fall back to: the global file under a project's, then Directorate defaults.
- */
 export const flowContext = (
   dialog: Dialogs,
   directorate: Backend,
@@ -79,7 +73,6 @@ export const flowContext = (
 
 export type FlowContext = ReturnType<typeof flowContext>;
 
-/** The settings menu's items, in menu order. */
 const MenuItemSchema = Schema.Literals([
   "review-scope",
   "mode",

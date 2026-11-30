@@ -1,17 +1,8 @@
-// /directorate-configure's dialog walk over one directorate.json, shared by the TUI part (tui.ts) and the GUI part (gui.ts): each
-// adapts its host's dialogs to Dialogs and binds the settings RPC (rpc.ts) to a location as Backend. The server checks
-// models and thinking levels and writes the file. The flow only orchestrates dialogs and the settings RPC.
-
 import { Effect, Match, Result, Schema } from "effect";
 
 import { DEFAULT_BUDGET, ModeSchema } from "../../workflow/review/request.ts";
 import { seatRef } from "../dispatch/seat.ts";
-import {
-  isSettingsChanged,
-  normalizeSettings,
-  sameSettings,
-  SettingsScopeSchema,
-} from "./file.ts";
+import { isSettingsChanged, SettingsScopeSchema } from "./file.ts";
 import type { Settings, SettingsScope } from "./file.ts";
 import type { SettingsView } from "./rpc.ts";
 import {
@@ -41,16 +32,13 @@ export { backend, isWarning, SettingsError } from "./wizard-ports.ts";
 
 export type { Backend, DialogChoice, Dialogs } from "./wizard-ports.ts";
 
-/** Each scope's name in the menu's title. */
 const SCOPE_TITLES = Schema.Record(SettingsScopeSchema, Schema.String).make({
   global: "Global Charter",
   project: "Local Jurisdiction",
 });
 
-/** Where a settings file is shown and there is none: no global config directory. */
 export const NO_GLOBAL_FILE = "(no global config directory)";
 
-/** Where a settings file is shown and there is none: the project directory holds the global file. */
 export const NO_PROJECT_FILE =
   "none here: this project's .opencode/directorate.json is the global file";
 
@@ -138,7 +126,6 @@ const menuOptions = (ctx: FlowContext, draft: Settings, changed: boolean) =>
     },
   ] satisfies readonly DialogChoice<MenuItem>[];
 
-/** The editor behind a menu item other than Save. */
 const menuAction = (item: Exclude<MenuItem, "save">) =>
   Match.value(item).pipe(
     Match.when("review-scope", () => editReviewScope),
@@ -171,94 +158,6 @@ const confirmDiscard = Effect.fnUntraced(function* confirmDiscard(
   });
 
   return Boolean(discard);
-});
-
-const runMenu = Effect.fnUntraced(function* runMenu(start: FlowContext) {
-  let ctx = start;
-  let draft = normalizeSettings(ctx.now[ctx.scope]);
-  let at: MenuItem | undefined;
-
-  while (true) {
-    const changed = !sameSettings(draft, ctx.now[ctx.scope]);
-
-    const item = yield* ctx.dialog.select<MenuItem>({
-      current: at,
-      options: menuOptions(ctx, draft, changed),
-      title: `The Directorate // ${SCOPE_TITLES[ctx.scope]}${changed ? " (unsaved)" : ""}`,
-    });
-
-    if (item === undefined) {
-      if (yield* confirmDiscard(ctx.dialog, changed)) {
-        return;
-      }
-
-      continue;
-    }
-
-    at = item;
-
-    if (isSave(item)) {
-      if (!changed) {
-        return;
-      }
-
-      const result = yield* ctx.directorate
-        .write({
-          previous: ctx.now[ctx.scope],
-          scope: ctx.scope,
-          settings: draft,
-        })
-        .pipe(Effect.result);
-
-      if (Result.isSuccess(result)) {
-        const out = result.success;
-        yield* ctx.dialog.toast({
-          description: `${out.removed ? "Revoked" : "<Filed/Saved>"} ${ctx.dialog.path(out.path)}. Effective: ${out.effective}.`,
-          title: "The Directorate",
-          variant: "success",
-        });
-
-        return;
-      }
-
-      const conflict = isSettingsChanged(result.failure.reason);
-      yield* ctx.dialog.alert({
-        description: conflict
-          ? `${ctx.dialog.path(ctx.now.files[ctx.scope] ?? "")} changed since it was read. It is shown as it is now: reapply your changes and save again.`
-          : result.failure.message,
-        title: "Directorate settings <rejected/not saved>",
-      });
-
-      if (conflict) {
-        ctx = flowContext(
-          ctx.dialog,
-          ctx.directorate,
-          yield* ctx.directorate.settings,
-          ctx.scope
-        );
-        draft = normalizeSettings(ctx.now[ctx.scope]);
-      }
-
-      continue;
-    }
-
-    draft = yield* menuAction(item)(ctx, draft);
-  }
-});
-
-/** /directorate-configure: pick a scope, change its settings, save. Escape goes back a step; nothing is written until Save. */
-export const configure = Effect.fnUntraced(function* configure(
-  dialog: Dialogs,
-  directorate: Backend
-) {
-  const now = yield* directorate.settings;
-  const scope = yield* selectScope(dialog, now);
-
-  if (!scope) {
-    return;
-  }
-
-  yield* runMenu(flowContext(dialog, directorate, now, scope));
 });
 
 const saveDraft = Effect.fnUntraced(function* saveDraft(
@@ -318,7 +217,7 @@ const draftMenuStep = Effect.fnUntraced(function* draftMenuStep(
   return draft.staged(yield* menuAction(item)(ctx, draft.settings), item);
 });
 
-export const configureWizard = Effect.fnUntraced(function* configureWizard(
+export const configure = Effect.fnUntraced(function* configure(
   dialog: Dialogs,
   directorate: Backend
 ) {

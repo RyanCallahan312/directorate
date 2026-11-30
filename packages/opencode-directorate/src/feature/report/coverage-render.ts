@@ -26,10 +26,8 @@ const group = (rs: readonly Region[]) =>
       ] as const
   );
 
-/** How many files one coverage line lists before the rest are counted. */
 const FILES_PER_NOTE = 20;
 
-/** One line per distinct note: a bulk disposition's note once, then the files and line ranges it covers. */
 const byNote = (label: string, rs: readonly Region[]) =>
   [...Map.groupBy(rs, (r) => r.note ?? "")].map(([note, regions]) => {
     const files = group(regions);
@@ -46,7 +44,6 @@ const byNote = (label: string, rs: readonly Region[]) =>
 const personnelOutsideContainment = (seal: Seal, ledger: Ledger) => {
   const lines: string[] = [];
 
-  // A failed Seat is reported once, as its seat.
   const seatless = missingSeats(seal);
 
   for (const c of [

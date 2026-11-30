@@ -1,7 +1,3 @@
-// Directorate configuration: show and write directorate.json, for /directorate-configure (through the RPC in rpc.ts)
-// and for the directorate_configure tool. Settings are checked before they are written: unknown lenses and values fail
-// to decode, and each panel model and thinking level must be one OpenCode can run. A hand-edited file with an unknown
-// key is rejected when read; tool input drops unknown keys, so the tool's result shows exactly what was stored.
 import type { Tool } from "@opencode/schema/tool";
 import { Effect, Match, Predicate, Schema } from "effect";
 
@@ -31,13 +27,11 @@ import { DirectorateRpc } from "./rpc.ts";
 import { settingsUnavailable, SettingsStore } from "./store.ts";
 import type { SettingsChanged, SettingsUnavailable } from "./store.ts";
 
-/** A settings change the tool refuses: a review agent's, an incomplete write, or models the host does not have. */
 class SettingsRejected extends Schema.TaggedError<
   SettingsRejected,
   { readonly brand: unique symbol }
 >()("SettingsRejected", { message: Schema.String }) {}
 
-/** Why a settings read or write was refused, as the settings RPC reports it. */
 const failureOf = Match.type<
   SettingsChanged | SettingsRejected | SettingsUnavailable
 >().pipe(
@@ -51,7 +45,6 @@ const failureOf = Match.type<
 
 type SettingsFailure = typeof SettingsFailureSchema.Type;
 
-/** A server on standby, or an activation closing, cannot read or write settings now; the message says why. */
 const STANDBY = SettingsFailureSchema.make("unavailable");
 
 const show = (label: string, file: string, s: Settings) =>
@@ -59,16 +52,13 @@ const show = (label: string, file: string, s: Settings) =>
 
 const MAX_LISTED = 40;
 
-/** What directorate_configure does: show the settings, or write one scope's file. */
 const ConfigureActionSchema = Schema.Literals(["show", "write"]);
 
 const isWrite = Schema.is(ConfigureActionSchema.pick(["write"]));
 
-/** Both settings files and what they add up to. */
 const load = (directory: string) =>
   SettingsStore.use((store) => store.load(directory));
 
-/** Available chat models, as "providerID/modelID" with their thinking levels. */
 const models = Effect.fn("Directorate.models")(function* models(
   directory: string
 ) {
@@ -92,7 +82,6 @@ const models = Effect.fn("Directorate.models")(function* models(
     }));
 });
 
-/** Writes one scope's file once every panel seat names an available model and one of its thinking levels. */
 const save = Effect.fn("Directorate.saveSettings")(function* save(
   scope: SettingsScope,
   directory: string,
@@ -263,12 +252,6 @@ export const configureTool = (
   });
 };
 
-/**
- * The RPC behind /directorate-configure, for this plugin instance's location; registered for the plugin's lifetime.
- * Reviews do not depend on it, so a failed registration only costs the UI command. Like every tool and command, both
- * methods pass the activation's Gate first: a server on standby (or an activation closing) refuses them, naming the
- * server that holds the lease, so it neither writes the shared settings nor opens a dialog it could not save.
- */
 export const configureRpc = Effect.fn("Directorate.configureRpc")(
   function* configureRpc() {
     const host = yield* Host;
@@ -276,7 +259,6 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
     const services = yield* Effect.context<Host | SettingsStore>();
     const { directory } = host.location;
 
-    /** Runs a method once the Gate admits it; its refusal becomes the dialog's rejection, naming the lease's holder. */
     const admitted = <A, E extends Error, F>(
       method: Effect.Effect<A, E>,
       reject: (error: Error, reason: SettingsFailure) => F,

@@ -343,3 +343,27 @@ test("two activations saving one settings file from the same read take turns: on
   );
   assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
 });
+
+test("revoking an already-absent settings file is a no-op even with a nonempty previous snapshot", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const project = join(dir, "repo");
+  mkdirSync(project);
+
+  const result = await run(
+    Effect.result(
+      SettingsStore.use((store) =>
+        store.write("project", project, {}, { mode: "full" })
+      )
+    )
+  );
+
+  assert.ok(
+    Result.isSuccess(result),
+    "the absent target bypasses snapshot comparison"
+  );
+  assert.equal(result.success.removed, true);
+  assert.equal(existsSync(join(project, ".opencode")), false);
+});

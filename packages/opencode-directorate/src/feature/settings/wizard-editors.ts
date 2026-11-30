@@ -24,10 +24,8 @@ import {
 import type { FlowContext, PanelChoice } from "./wizard-draft.ts";
 import type { DialogChoice, Dialogs } from "./wizard-ports.ts";
 
-/** The lenses menu's choice to drop this file's lenses and use the global setting. */
 const isInherit = Schema.is(Schema.Literal("inherit"));
 
-/** The Unset choice each key's menu offers: the key is dropped and falls back to the base. */
 const isUnsetChoice = Schema.is(Schema.Literal("unset"));
 
 const MODE_HINT = Schema.Record(ModeSchema, Schema.String).make({
@@ -42,7 +40,6 @@ const SCOPE_HINT = Schema.Record(ReviewScopeSchema, Schema.String).make({
   repository: "whole repository, including unchanged files",
 });
 
-/** The budgets a review may be given, as the dialog's copy shows them. */
 const budgetRange = `${BUDGET_RANGE.min}–${BUDGET_RANGE.max}`;
 
 const choose = <V>(
@@ -52,7 +49,6 @@ const choose = <V>(
   options: readonly DialogChoice<V>[]
 ) => dialog.select<V>({ current, options, title });
 
-/** The settings with one mode's budget set, or unset when minutes is undefined. */
 const withBudget = (s: Settings, mode: Mode, minutes: number | undefined) => {
   const { [mode]: _, ...others } = s.budget_minutes ?? {};
 
@@ -63,7 +59,6 @@ const withBudget = (s: Settings, mode: Mode, minutes: number | undefined) => {
   });
 };
 
-/** Each mode's budget as the budgets menu lists it. */
 const budgetChoices = (base: Settings, s: Settings) =>
   ModeSchema.literals.map((m) => {
     const minutes = budgetOf(s, m);
@@ -180,13 +175,11 @@ export const editLenses = Effect.fnUntraced(function* editLenses(
   }
 });
 
-/** A key's select: its title, and what the key falls back to when unset. */
 const KeyEditorSchema = Schema.Struct({
   fallback: Schema.String,
   title: Schema.String,
 });
 
-/** A key holding one of a set of literals: each in order with its hint, its current value, and how to set it. */
 type LiteralEditor<L extends string> = typeof KeyEditorSchema.Type & {
   readonly current: L | undefined;
   readonly hints: Readonly<Record<L, string>>;
@@ -194,7 +187,6 @@ type LiteralEditor<L extends string> = typeof KeyEditorSchema.Type & {
   readonly set: (value: L | undefined) => Settings;
 };
 
-/** Picks one of a key's literals, or Unset to drop the key; backing out keeps the draft. */
 const editLiteral = Effect.fnUntraced(function* editLiteral<L extends string>(
   ctx: FlowContext,
   draft: Settings,
