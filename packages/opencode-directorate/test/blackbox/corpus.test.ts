@@ -63,8 +63,8 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
 
     dispatches += 1;
 
-    const [created, returned, boundary, enqueued, settled, started] =
-      steps.slice(launchAt + 1, launchAt + 7);
+    const [created, returned, boundary, enqueued, settled, ...ordinary] =
+      steps.slice(launchAt + 1);
 
     assert.equal(created?.op, "sessionCreate");
     assert.equal(created.parent, launch.session);
@@ -78,13 +78,24 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
     assert.equal(settled?.op, "inboxSettle");
     assert.equal(settled.session, created.session);
     assert.equal(settled.message, enqueued.message);
+
+    if (settled.action === "cancel") {
+      const [replacement, delivery] = ordinary;
+
+      assert.equal(replacement?.op, "inboxEnqueue");
+      assert.equal(delivery?.op, "inboxSettle");
+      assert.equal(delivery.action, "deliver");
+      assert.equal(delivery.message, replacement.message);
+      assert.equal(delivery.session, created.session);
+    }
+
+    const [started, first, repeat] = ordinary.filter(
+      (s) => s.op === "execution"
+    );
+
     assert.equal(started?.op, "execution");
     assert.equal(started.outcome, "started");
     assert.equal(started.session, created.session);
-
-    const [first, repeat] = steps
-      .slice(launchAt + 7)
-      .filter((s) => s.op === "execution");
 
     assert.ok(first && first.outcome !== "started");
     assert.equal(first.session, created.session);

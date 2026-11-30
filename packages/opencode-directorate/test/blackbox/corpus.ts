@@ -264,6 +264,12 @@ const userInput = {
   text: "Check whether zero is handled.",
 } as const;
 
+const replacementInput = {
+  ...userInput,
+  message: "msg_000000000002OracleInput002",
+  text: "Instead, check the integer division contract.",
+} as const;
+
 const variant = (index: number): Script => {
   const pick = (bit: number) => Math.floor(index / 2 ** bit) % 2 === 1;
   const path = pick(0) ? "src/a.ts" : "src/b.ts";
@@ -309,6 +315,18 @@ const variant = (index: number): Script => {
         op: "inboxSettle",
         session: child,
       },
+      ...(pick(8)
+        ? []
+        : [
+            replacementInput,
+            {
+              action: "deliver",
+              message: replacementInput.message,
+              notification: "emit",
+              op: "inboxSettle",
+              session: child,
+            } as const,
+          ]),
       {
         notification: "miss",
         op: "execution",
@@ -316,6 +334,16 @@ const variant = (index: number): Script => {
         session: child,
       },
       ...(pick(6) ? [context, read] : [read, context]),
+      {
+        ...look,
+        input: {
+          fixed: true,
+          paths: [path],
+          pattern: "export const ratio",
+          seal,
+        },
+        name: "directorate_grep",
+      },
       {
         ...read,
         input: { seal },
@@ -325,7 +353,11 @@ const variant = (index: number): Script => {
       ...(pick(10) ? [{ ...ending, notification: "repeat" } as const] : []),
       barrier,
       ...(pick(11) ? [reload] : []),
-      { ...context, session: child },
+      {
+        ...context,
+        payload: { ...context.payload, agent: auditor },
+        session: child,
+      },
       { ...read, input: { file: path, seal }, name: "directorate_diff" },
       ...(pick(12)
         ? [
