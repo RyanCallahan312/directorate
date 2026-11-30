@@ -369,6 +369,58 @@ const scenario = <A, E>(
   body: (world: World) => Effect.Effect<A, E, Scope.Scope>
 ) => runPromise(makeWorld.pipe(Effect.flatMap(body), Effect.scoped));
 
+test("reply channels isolate requests, preserve first exits, and forget only their own entry", () =>
+  scenario((world) =>
+    Effect.gen(function* replies() {
+      const { adds, mailroom } = yield* Effect.acquireRelease(
+        activate(world),
+        (activation) => activation.close
+      );
+
+      const other = yield* mailroom.channel<number, Refused>();
+      const shared = RequestIdSchema.make("shared");
+      const dropped = RequestIdSchema.make("dropped");
+      const retained = RequestIdSchema.make("retained");
+      const success = Exit.succeed(2);
+      const failure = Exit.fail(new Refused({ n: 7 }));
+
+      const first = yield* adds.open(shared);
+      const second = yield* other.open(shared);
+      const forgotten = yield* adds.open(dropped);
+      const sibling = yield* adds.open(retained);
+
+      assert.equal(yield* adds.reply(shared, success), true, "first reply");
+      assert.equal(
+        yield* adds.reply(shared, failure),
+        false,
+        "duplicate reply"
+      );
+      const completed = yield* Deferred.poll(first);
+      assert.ok(Option.isSome(completed));
+      assert.equal(yield* completed.value, success, "exact first success Exit");
+
+      yield* adds.forget(shared);
+      yield* adds.forget(dropped);
+      assert.equal(yield* adds.reply(shared, failure), false, "late duplicate");
+      assert.equal(
+        yield* adds.reply(dropped, success),
+        false,
+        "late first reply"
+      );
+      assert.ok(
+        Option.isNone(yield* Deferred.poll(forgotten)),
+        "forget does not complete the Deferred"
+      );
+
+      assert.equal(yield* adds.reply(retained, success), true, "other request");
+      assert.ok(yield* Deferred.isDone(sibling));
+      assert.equal(yield* other.reply(shared, failure), true, "other channel");
+      const refused = yield* Deferred.poll(second);
+      assert.ok(Option.isSome(refused));
+      assert.equal(yield* refused.value, failure, "exact first failure Exit");
+    })
+  ));
+
 test("ask answers with the command's typed success or failure, after the actor admitted it", () =>
   scenario((world) =>
     Effect.gen(function* typed() {
