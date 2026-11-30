@@ -69,3 +69,36 @@ test("panel seats require one completed reader of every region and allocate in c
   assert.equal(openSeat(full), second);
   assert.deepEqual(missingSeats(bareSeal(shared)), []);
 });
+
+test("an outstanding latest run reserves its seat, and the first free seat follows configuration order", () => {
+  const regions = [region("one", [b])];
+
+  const running = Dispatch.make({
+    ...finished(a),
+    call: CallIdSchema.make("new-reader"),
+    endedAt: undefined,
+    status: "running",
+  });
+
+  const reserved = bareSeal({
+    children: [finished(a), running],
+    panel: [first, second],
+    regions,
+  });
+
+  assert.equal(
+    openSeat(reserved),
+    second,
+    "the latest live run reserves its seat"
+  );
+  assert.equal(panelSeats(reserved)[0]?.status, "running");
+
+  const free = bareSeal({ panel: [second, first], regions });
+
+  assert.equal(openSeat(free), second, "configuration order wins over sorting");
+  assert.equal(
+    openSeat(bareSeal({ panel: [second, first] })),
+    undefined,
+    "a review without regions has nothing to allocate"
+  );
+});

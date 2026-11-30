@@ -54,3 +54,19 @@ Submission to the Review door and completion after its outcome callback are diff
 `directorate_wait` stays in the Liaison turn rather than handing an unfinished review to the caller. Subagent handoffs follow as messages. The first admitted read fixes the watched calls and phase. The observer then emits the current committed seal, including a commit made between that read and subscription. Handover by itself and disappearance of a watched launch are not finishes; only a still-present watched call with no outstanding run of that call is. A report or phase move can also wake the tool. The tool does not become a writer or stop subagents.
 
 The watch policy pre-switch proof is `457a3d2` (10,000 fixed-seed child lists). Independent tests exercise withdrawal, initial observation catching an earlier commit, and handover. The pure summary projects current and historical verdicts at or after the particular run's start, so a follow-up reports its own round, not earlier rounds of the same child session.
+
+## Comment ledger admission
+
+The lane manifest closes 177 W1-f rows. The repository-wide count of 184 also includes three platform-entry, two workflow-entry, one Ship pilot, and one W1-e resolution. Protocol destinations are reserved for agreements across the host hook, Station, Review door, or other components. A named field or branch that already expressed the old comment on `sem-base` is evidence for discarding that redundant comment, not a new transfer.
+
+The following focused additions ran against untouched `sem-base` before being used as ledger evidence. Each negative changes one baseline decision and fails at the indicated assertion:
+
+| Witness | Baseline mutation | Failed assertion |
+| --- | --- | --- |
+| Reported late child | Replace `sessions.interrupt(sessionID)` with `Effect.void`. | `the exact late child is stopped` |
+| Reported late child | Drop `claimed(reported, sessionID, agent, title)` from reported-origin matching. | `a different launch is not stopped` |
+| Available panel seat | Replace `going` with `false`, ignoring the latest outstanding run. | `the latest live run reserves its seat` |
+| Available panel seat | Sort the missing model references before selecting the first. | `configuration order wins over sorting` |
+| Available panel seat | Remove the empty-region guard from `missingSeats`. | `a review without regions has nothing to allocate` |
+
+W1-f's measured G1–G8 counts fell from `216,4,4,0,0,0,0,5` to all zero. L1–L4 fell from `3,9,2,0` to all zero. The lane budget records those measured values without changing another owner's allowance.

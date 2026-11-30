@@ -491,9 +491,20 @@ test("a child that appears after its review was reported is stopped, not adopted
 
       assert.equal(yield* sessions.lingering(seal), true);
 
+      yield* emit(
+        "session.created",
+        childCreated("ses_other", "probe · not-this-call")
+      );
+
+      assert.deepEqual(interrupted, [], "a different launch is not stopped");
+
       yield* emit("session.created", childCreated("ses_late", "probe · c-1"));
 
-      assert.deepEqual(interrupted, ["ses_late"]);
+      assert.deepEqual(
+        interrupted,
+        ["ses_late"],
+        "the exact late child is stopped"
+      );
       assert.equal(
         yield* sessions.boundTo(SessionIdSchema.make("ses_late")),
         undefined
