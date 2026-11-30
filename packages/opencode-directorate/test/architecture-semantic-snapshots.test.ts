@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
 import {
@@ -19,6 +21,13 @@ const lease = "records/lease.ts";
 const bureau = "workflow/review/bureau.ts";
 
 test("G3 follows machine creation and detects snapshot inspection through resolved types", () => {
+  const pilotSelectors = `import type { Pilot } from "${importedFrom(selectors, review)}";
+export const pilotValue = (snapshot: Pilot) => snapshot.context.value; // allow
+export const raw = (snapshot: Pilot) => snapshot; // allow
+const privateProjection = (_snapshot: Pilot) => 42;
+export const wrapped = (snapshot: Pilot) => privateProjection(snapshot); // allow
+`;
+
   const fixtures = {
     [review]: `import { setupEffect } from "@xstate/effect";
 import { Schema } from "effect";
@@ -32,12 +41,7 @@ export type Pilot = SnapshotFrom<typeof pilotMachine>;
 const copiedObserver = nestedMachine.provide({}).provide({});
 export const lookAtObserver = (snapshot: SnapshotFrom<typeof copiedObserver>) => snapshot.value; // deny
 `,
-    [selectors]: `import type { Pilot } from "${importedFrom(selectors, review)}";
-export const pilotValue = (snapshot: Pilot) => snapshot.context.value; // allow
-export const raw = (snapshot: Pilot) => snapshot; // allow
-const privateProjection = (_snapshot: Pilot) => 42;
-export const wrapped = (snapshot: Pilot) => privateProjection(snapshot); // allow
-`,
+    [selectors]: `${pilotSelectors}${existsSync(path.join(sourceRoot, selectors)) ? source(selectors) : ""}`,
     [observer]: `import { createMachine as makeMachine } from "xstate";
 import type { SnapshotFrom } from "xstate";
 import { pilotMachine } from "${importedFrom(observer, review)}";
@@ -112,7 +116,11 @@ export const match = (record: { matches: (s: string) => boolean }) => record.mat
     [
       ...new Set(
         snapshotReads(project, sourceRoot, semanticFiles(project, sourceRoot))
-          .filter(({ file }) => probes.some((probe) => probe === file))
+          .filter(
+            ({ file, line }) =>
+              probes.some((probe) => probe === file) &&
+              (file !== selectors || line < pilotSelectors.split("\n").length)
+          )
           .map(({ file, line, allowed }) => `${file}:${line}:${allowed}`)
       ),
     ].toSorted()

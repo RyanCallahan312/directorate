@@ -15,7 +15,8 @@ const loadCandidate = async (entry: URL) => {
   const { processClaims, writerCapabilities } =
     await import("../process-claims.ts");
 
-  const { processLock } = await import("../../src/platform/keyed-lock.ts");
+  const { processLock } =
+    await import("../../src/platform/mailroom/permits.ts");
 
   const { oweEvent, takeOwed } =
     await import("../../src/platform/owed-events.ts");

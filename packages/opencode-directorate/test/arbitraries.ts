@@ -11,7 +11,7 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import type { pumpMachine } from "../src/platform/mailroom.ts";
+import type { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { stationMachine } from "../src/platform/station.ts";
 import { EpochMillis } from "../src/platform/stored.ts";

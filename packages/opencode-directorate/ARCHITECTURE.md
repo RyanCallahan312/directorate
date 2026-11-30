@@ -33,12 +33,12 @@ src/
 │   ├── hash.ts
 │   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
 │   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
-│   ├── git.ts                   Git capability layers wired over one GitCommands service
 │   ├── git-command.ts           bounded Git invocation and exit interpretation
 │   ├── git-history.ts           GitHistory: roots, refs, ancestry and merge bases
 │   ├── git-listing.ts           GitListing: tracked, untracked and hidden changes
 │   ├── github.ts                GitHub: pull request metadata and fetched-state probes
 │   ├── hook.ts                  hook serving, bound services and supervision
+│   ├── git.ts                   Git capability layers wired over one GitCommands service
 │   ├── command.ts
 │   ├── worktree.ts
 │   ├── host.ts
@@ -53,9 +53,55 @@ src/
 │   ├── retained-entries.ts      bounded insertion-recency updates for hints and carryover
 │   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
 │   ├── hook-deadline.ts         a hook's one deadline (asHook, beforeHookDeadline)
-│   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened
+│   ├── mailroom.ts              one activation's Mailroom, KeyedActorFamily registration, and local telemetry
+│   ├── activation/
+│   │   ├── desk.ts              the activation actor's family drain capability
+│   │   ├── effect/
+│   │   │   └── drain.ts         join the registered family drains
+│   │   ├── machine/
+│   │   │   ├── machine.ts       the activation's command admission and drain lifecycle
+│   │   │   ├── selectors.ts     activation readiness, quiescence, and drain completion
+│   │   │   └── standing-down.ts stand-down drain and the latest reopen or suspend intent
+│   │   ├── protocol.ts          activation command, internal drain-completion, and effect schemas
+│   │   └── registration.ts      family drains, quiet probes, active submissions, and ingress closers
+│   ├── mailroom/
+│   │   ├── command-paths.ts     ask, tell, and root-owned post: command deadline, actual reply, and completion wait
+│   │   ├── deadlines.ts         command, close, and writer flush budgets
+│   │   ├── inspect.ts           process-native inspect@1 telemetry and quiescence probes
+│   │   ├── keyed-actor-family.ts family protocol and per-key Pump registration, lookup, and drain
+│   │   ├── local-family.ts      lookup, direct receipt, and eviction without starting a writer
+│   │   ├── permits.ts           native process-wide keyed permit chains and registered-user counts
+│   │   ├── posted-work.ts       activation-owned posted fibers, callback entry, and callback joins
+│   │   └── request-failures.ts  typed request deadline, admission, writer stop, and contention failures
 │   ├── pump/
-│   │   └── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
+│   │   ├── desk.ts              Pump runtime capability bindings
+│   │   ├── delivery.ts          refresh, offer, cancellation, and settlement through a registered writer
+│   │   ├── effect/
+│   │   │   ├── answer.ts        race the admitted request's actual reply against writer stop
+│   │   │   ├── attempt.ts       attempt to acquire the process claim
+│   │   │   ├── flush.ts         tell a yielding writer, then bound its flush
+│   │   │   ├── fresh.ts         check whether the writer needs to adopt authoritative evidence
+│   │   │   ├── hydrate.ts       build and publish an aggregate after acquiring its claim
+│   │   │   ├── idle.ts          wait for the aggregate's next admissible turn
+│   │   │   ├── offer.ts         offer one envelope and observe delivery or admission
+│   │   │   ├── stop.ts          close the actor resource and release its writer claim
+│   │   │   └── wait.ts          wait for the incumbent holder's bounded handover
+│   │   ├── envelopes.ts         one Pump's queued envelope bodies and attempt settlement handles
+│   │   ├── handle.ts            one Pump's owner, resource scope, aggregate reference, and stop signal
+│   │   ├── machine/
+│   │   │   ├── claiming.ts      claim attempt and bounded handover retry routing
+│   │   │   ├── hydrating.ts     publish the writer or settle startup failure
+│   │   │   ├── live.ts          watcher delivery, FIFO admission, cancellation, and reply routing
+│   │   │   ├── machine.ts       Pump root and setup
+│   │   │   ├── queue.ts         queued request membership and removal
+│   │   │   ├── selectors.ts     whether a Pump accepts, serves, or is quiet
+│   │   │   ├── stopping.ts      requeue unserved envelopes and stop the writer
+│   │   │   └── yielding.ts      requeue unserved envelopes and flush the old writer
+│   │   ├── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
+│   │   ├── pumps.ts             one family activation's registered Pump handles
+│   │   ├── release.ts           resource closure, claim release, bulletin, unregister, then stop signal
+│   │   ├── runtime.ts           the per-key writer and delivery operations invoked by a Pump
+│   │   └── submit.ts            install, cancel, and retry independent per-envelope attempt budgets
 │   ├── station.ts               Station installation and the admission gate for tools, commands and hooks
 │   ├── station/
 │   │   ├── duties.ts            lease, boot and tap ports, composed from host/workflow duties
@@ -147,6 +193,8 @@ src/
     │   ├── request.ts*
     │   ├── ship-link.ts*
     │   ├── actor.ts
+    │   ├── machine/
+    │   │   └── selectors.ts     Review writer receipt, liveness, and committed-seal projections
     │   ├── logic.ts
     │   ├── bureau.ts
     │   ├── observer/
@@ -155,6 +203,8 @@ src/
     │   │       └── machine.ts
     │   ├── binding.ts
     │   ├── binding/
+    │   │   ├── machine/
+    │   │   │   └── selectors.ts Binding writer receipt and liveness projections
     │   │   ├── intent.ts
     │   │   └── summary.ts
     │   ├── lifecycle.ts

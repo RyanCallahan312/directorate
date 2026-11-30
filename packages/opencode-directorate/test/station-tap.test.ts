@@ -34,7 +34,7 @@ import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { locationKey } from "../src/platform/host-record.ts";
-import { Mailroom } from "../src/platform/mailroom.ts";
+import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
   isShipShare,
@@ -56,6 +56,7 @@ import {
 } from "../src/platform/station/protocol.ts";
 import { Gate } from "../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { readersFor } from "./machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
@@ -154,6 +155,7 @@ const activate = (location: string, given: ReturnType<typeof duties>) =>
 
     return {
       close: Scope.close(scope, Exit.void),
+      family: Context.get(services, KeyedActorFamily),
       gate: Context.get(services, Gate),
       mailroom: Context.get(services, Mailroom),
     };
@@ -1036,11 +1038,16 @@ const still = setupEffect({
  * An Office of `still` writers on `mailroom`, each of whose stops waits for `landed` (as a ship's waits for a storage
  * write still on its way); `up` brings key `key`'s writer up.
  */
-const officeOf = (mailroom: Mailroom["Service"], landed: Effect.Effect<void>) =>
-  mailroom
-    .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: () => false,
+const officeOf = (
+  family: KeyedActorFamily["Service"],
+  landed: Effect.Effect<void>
+) =>
+  family
+    .register({
+      ...readersFor<typeof still>(
+        (snapshot) => snapshot.context.accepted,
+        () => false
+      ),
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: (key: string) => claimKey("ship", key),
       hydrate: () =>
@@ -1094,7 +1101,7 @@ test("a lease taken again while the last stand-down still drains boots only once
       assert.deepEqual(yield* Ref.get(boots), [true]);
 
       // A writer whose stop waits for a write still on its way.
-      const { up } = yield* officeOf(a.mailroom, Deferred.await(landed));
+      const { up } = yield* officeOf(a.family, Deferred.await(landed));
       yield* up("ses_relet");
 
       // The lease is lost: the writer cannot stop yet, and the Station stops waiting for it after 30 seconds.
@@ -1155,7 +1162,7 @@ test("a boot waiting for a stand-down that never finishes gives up after 30 seco
       yield* a.gate.admit();
 
       // A writer whose stop waits for a write that does not land; the lease is lost, then taken again 45 seconds on.
-      const { up } = yield* officeOf(a.mailroom, Deferred.await(landed));
+      const { up } = yield* officeOf(a.family, Deferred.await(landed));
       yield* up("ses_wedged-stop");
       yield* Deferred.succeed(lose, true);
       yield* flush;
