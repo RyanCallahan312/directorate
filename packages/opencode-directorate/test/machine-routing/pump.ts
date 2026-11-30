@@ -6,7 +6,8 @@ import { Arbitrary, Deferred, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
-import { pumpMachine, RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { pumpMachine } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { pumpAsk } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";

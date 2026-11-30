@@ -10,7 +10,7 @@ import type { InputFrom } from "xstate";
 import { Actor } from "../../src/feature/agents/agent.ts";
 import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
-import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";

@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 import { getInitialMicrosteps, getMicrosteps } from "xstate";
 import type { AnyMachineSnapshot, AnyStateMachine, EventObject } from "xstate";
 
-import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import { WATCH_MS } from "../../src/workflow/ship/protocol.ts";

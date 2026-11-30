@@ -20,7 +20,7 @@ pattern='^reply channels isolate requests'
 for side in positive negative; do
   mkdir "$scratch/$side"
   git archive sem-base package.json "$pkg" | tar -x -C "$scratch/$side"
-  cp "$pkg/test/mailroom.test.ts" "$scratch/$side/$pkg/test/mailroom.test.ts"
+  git show "cd78a1b:$pkg/test/mailroom.test.ts" > "$scratch/$side/$pkg/test/mailroom.test.ts"
   ln -s "$PWD/node_modules" "$scratch/$side/node_modules"
   ln -s "$PWD/$pkg/node_modules" "$scratch/$side/$pkg/node_modules"
 done

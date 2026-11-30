@@ -1314,6 +1314,10 @@
         ]
       },
       {
+        "sources": ["src/platform/reply-channel.ts"],
+        "usedBy": ["src/statecharts/32-mailroom-ask.mmd"]
+      },
+      {
         "sources": ["src/platform/station.ts"],
         "usedBy": [
           "src/statecharts/02-mutation-lock.mmd",
@@ -1848,6 +1852,7 @@
           "src/platform/mailroom.ts",
           "src/platform/platform.ts",
           "src/platform/process-identity.ts",
+          "src/platform/reply-channel.ts",
           "src/platform/station.ts",
           "src/platform/stored.ts",
           "src/platform/tool.ts",
@@ -2807,7 +2812,11 @@
         ]
       },
       {
-        "sources": ["src/platform/keyed-lock.ts", "src/platform/mailroom.ts"],
+        "sources": [
+          "src/platform/keyed-lock.ts",
+          "src/platform/mailroom.ts",
+          "src/platform/reply-channel.ts"
+        ],
         "usedBy": [
           "A1",
           "A2",
@@ -5029,7 +5038,10 @@
         ]
       },
       {
-        "sources": ["src/platform/mailroom.ts"],
+        "sources": [
+          "src/platform/mailroom.ts",
+          "src/platform/reply-channel.ts"
+        ],
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
@@ -7118,6 +7130,7 @@
     "src/platform/mailroom.ts": "W1-a",
     "src/platform/platform.ts": "orchestrator",
     "src/platform/process-identity.ts": "W1-c",
+    "src/platform/reply-channel.ts": "W1-a",
     "src/platform/station.ts": "W1-b",
     "src/platform/stored.ts": "W1-c",
     "src/platform/tool.ts": "W1-c",

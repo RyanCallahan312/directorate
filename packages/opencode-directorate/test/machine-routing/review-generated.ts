@@ -9,7 +9,7 @@ import type { InputFrom } from "xstate";
 
 import { Actor } from "../../src/feature/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
-import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";

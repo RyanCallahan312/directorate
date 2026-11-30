@@ -40,11 +40,11 @@ import {
   Mailroom,
   MailroomClosed,
   NotAdmitted,
-  RequestIdSchema,
   WriterStopped,
 } from "../src/platform/mailroom.ts";
 import type { MailroomError } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
   Leased,
   oweEvent,

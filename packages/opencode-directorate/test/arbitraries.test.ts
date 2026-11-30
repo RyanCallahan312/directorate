@@ -13,7 +13,8 @@ import {
 import { SettingsJson } from "../src/feature/settings/file.ts";
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { pumpMachine, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { pumpMachine } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { stationMachine } from "../src/platform/station.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";

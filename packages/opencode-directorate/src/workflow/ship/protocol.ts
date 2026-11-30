@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
-import { RequestIdSchema } from "../../platform/platform.ts";
+import { RequestIdSchema } from "../../platform/reply-channel.ts";
 import { EntrySchema, InboxKindSchema, SettledSchema } from "./handoff.ts";
 import {
   AdvanceMode,

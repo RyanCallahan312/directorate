@@ -28,7 +28,8 @@ import type { InputFrom, StateNode, StateValue } from "xstate";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { inspection, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { inspection } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import {
   parseShipCommand,

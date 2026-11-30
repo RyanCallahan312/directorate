@@ -6,7 +6,7 @@ import { Arbitrary, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { MessageIdSchema } from "../../src/platform/host-id.ts";
-import { RequestIdSchema } from "../../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import { ids } from "../arbitraries.ts";

@@ -32,12 +32,9 @@ import { TestClock } from "effect/testing";
 
 import { Claims, claimKey, reviewClaim } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
-import {
-  AskTimedOut,
-  Mailroom,
-  RequestIdSchema,
-} from "../src/platform/mailroom.ts";
-import type { Channel } from "../src/platform/mailroom.ts";
+import { AskTimedOut, Mailroom } from "../src/platform/mailroom.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
+import type { Channel } from "../src/platform/reply-channel.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import {
