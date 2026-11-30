@@ -9,6 +9,8 @@ import {
   ciScripts,
   filingReplayScript,
   generateCorpus,
+  sensitivityCount,
+  sensitivitySeed,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
 import {
   decodeRunRequest,
@@ -181,12 +183,12 @@ const admission = async (base: Side, mutant: Side) => {
     predecessorHash: hashScript(predecessor),
   });
 
-  const seed = 41_041;
+  const seed = sensitivitySeed;
 
   const scripts =
     only === freshReplayControl.id
       ? [filingReplayScript]
-      : generateCorpus(seed, 16);
+      : generateCorpus(seed, sensitivityCount);
 
   const clean = await runPair(base, mutant, scripts, signal);
 

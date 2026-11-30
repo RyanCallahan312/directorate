@@ -360,6 +360,10 @@ const probes = [
   ...competingReloadScripts,
 ];
 
+export const sensitivitySeed = 41_041;
+
+export const sensitivityCount = 1 + probes.length + 5;
+
 type Execution = Extract<Step, { op: "execution" }>;
 
 const isHostEnd = HostStepSchema.isAnyOf(["HostEnd"]);

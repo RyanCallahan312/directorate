@@ -6,6 +6,7 @@ import {
   ciScripts,
   filingReplayScript,
   generateCorpus,
+  sensitivityCount,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
 import { hashScript } from "../packages/opencode-directorate/test/blackbox/script.ts";
 import { sensitivityReport } from "./oracle-sensitivity.ts";
@@ -15,7 +16,7 @@ const corpusHash = (hashes: readonly string[]) =>
 
 const base = "fixture-base";
 const seed = 123;
-const count = 16;
+const count = sensitivityCount;
 const corpus = corpusHash(generateCorpus(seed, count).map(hashScript));
 const filingHash = hashScript(filingReplayScript);
 const predecessor = ciScripts.find((script) => script !== filingReplayScript);
@@ -124,9 +125,10 @@ test("reports a survivor's actual corpus and named guard without counting the ex
     rendered,
     /killed \*\*0\/1\*\* original controls; \*\*1\*\* survived/u
   );
-  assert.match(
-    rendered,
-    /T1 \| 123 \| 16 \| \*\*survived\*\* \| No transcript difference/u
+  assert.ok(
+    rendered.includes(
+      `T1 | 123 | ${count} | **survived** | No transcript difference`
+    )
   );
   assert.match(
     rendered,
@@ -339,7 +341,7 @@ test("rejects missing, invalid, duplicate, unknown, or incomplete trial evidence
     /Unknown trial T2/u
   );
   assert.throws(
-    () => report({ ...survivor, count: 15 }, filing, complete),
+    () => report({ ...survivor, count: count - 1 }, filing, complete),
     /Incomplete trial T1/u
   );
   assert.throws(
