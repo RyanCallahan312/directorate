@@ -33,6 +33,7 @@ import { ShipState, toStored } from "../src/workflow/ship/state.ts";
 import { AttachIntent } from "../src/workflow/ship/storage.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise } from "./logs.ts";
+import "./wire/suite.ts";
 // ---------- end stored codecs ----------
 
 /** The host's plugin storage holds ship state as a JSON value under `ship:<sessionID>`; it is stored as this text. */
