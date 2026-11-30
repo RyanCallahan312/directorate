@@ -316,7 +316,9 @@ const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
         Effect.forkDetach
       );
 
-      return { settled: Deferred.await(outcome) };
+      const afterHandled = Deferred.await(outcome);
+
+      return { afterHandled, settled: afterHandled };
     });
 
   const sessions = Layer.mergeAll(
