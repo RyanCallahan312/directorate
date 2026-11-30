@@ -14,25 +14,21 @@ Instead of trusting a single model's unverified pass, The Directorate enforces c
 
 Requires OpenCode 2.4.2 (matching `@opencode/plugin` `2.4.2`).
 
-Install the package globally and print its path:
-
 ```sh
-npm install --global @rc312/opencode-directorate
-echo "$(npm root --global)/@rc312/opencode-directorate"
+opencode plugin add @rc312/opencode-directorate
 ```
 
-Add that absolute path to `~/.config/opencode/opencode.jsonc` and set `experimental.subagent_depth` to at least `2` so the lead reviewer can dispatch investigators and verifiers (`3` is a recommended cap so nested subagents don't spin out of control):
+This installs the plugin and adds it to your global OpenCode config. Next, set `experimental.subagent_depth` to at least `2` in that config file (default `~/.config/opencode/opencode.json` or `opencode.jsonc`) so the lead reviewer can dispatch investigators and verifiers (`3` is a recommended cap so nested subagents don't spin out of control):
 
 ```json
 {
-  "plugins": ["/absolute/path/to/node_modules/@rc312/opencode-directorate"],
   "experimental": { "subagent_depth": 3 }
 }
 ```
 
 Restart OpenCode (or run `/reload`) to load the plugin's commands, agents, and review lenses, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required.
 
-> **One OpenCode server at a time:** Only one OpenCode server runs The Directorate actively; in additional servers, the plugin stands by (commands point to the active server) until that server exits. Upgrading from `0.1.x`? Stop older servers first (see [CHANGELOG.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/CHANGELOG.md)).
+> **One OpenCode server at a time:** Only one OpenCode server runs The Directorate actively; in additional servers, the plugin stands by (commands point to the active server) until that server exits.
 
 ## Usage
 
