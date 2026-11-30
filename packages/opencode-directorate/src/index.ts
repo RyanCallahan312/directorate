@@ -50,12 +50,11 @@ import {
   StateRoot,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools, Sessions } from "./seal/seal.ts";
+import { readTools, ReviewReconciliation, Sessions } from "./seal/seal.ts";
 import type {
   LaunchOrigins,
   ReviewDoor,
   ReviewObservation,
-  ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
 } from "./seal/seal.ts";
@@ -80,6 +79,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const station = yield* Station;
   const store = yield* Records;
   const sessions = yield* Sessions;
+  const recovery = yield* ReviewReconciliation;
   const services = yield* Effect.context<Services>();
   const { command, tools } = yield* adapter<Services>();
 
@@ -178,7 +178,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
               })
             : sealsTouched(event).pipe(
                 Effect.flatMap((seals) =>
-                  Effect.forEach(seals, bureau.reconcile, { discard: true })
+                  Effect.forEach(seals, recovery.reconcile, { discard: true })
                 ),
                 Effect.provideService(Sessions, sessions),
                 ignore("could not mark a review to reconcile", "Warn")

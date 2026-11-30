@@ -84,3 +84,23 @@ Closing the old activation's actual Layer scope at the held rename gave a separa
 With A's first evidence read held, a real post to A returned its receipt with both files unchanged and before either the transition or its callback entered. On mismatch the transition waited for B's writer and saw B's completed bytes on entry. On equal keys the posted transition and its callback finished while unrelated B stayed held. In both cases the settlement returned A's description only after the callback returned. An ordering mechanism that blocks the ownership receipt as well as admission breaks this distinction.
 
 The two schedules and a caller-side mutant that waits for settlement before exposing the receipt are preserved at `2c425bd1af8331ae672a04a8c5b721d1dd0becf0` on the same evidence ref (`refactor/review-post-probe.md`). Independent replay reproduced both schedules and the mutant's early-receipt assertion failure, without a timeout. This probe does not specify ordering among multiple posts.
+
+## An older ordinary offer keeps its place across a handover
+
+With B held, the old Pump offered an ordinary command to A and got a busy, non-admitting receipt. Only then did an armed successor request A's claim. At 29,999 ms both callers were pending, both holders and files unchanged. At 30,000 ms the successor began another claim wait; the old claim still held. The probe releases B before either ordinary request's 120-second deadline.
+
+After B was released, the old A transition entered **under the old claim**, with A's original bytes and B's dispatch committed. The successor's transition subsequently entered under its own A claim and saw the same bytes. Moving the old offer behind the handover instead let the successor acquire A while B remained held. A candidate cannot move an already-offered ordinary command outside its queue and let step-down overtake it, or replay it under a different holder. This does not order the old caller's return against claim transfer, or establish what a prequeued activation close does.
+
+`sem/evidence-recovery-unload` at `a8c740bc48c54fa623ca48e19aba1235bcb33097` retains the fixture and traces in `refactor/review-queued-handover-probe.md`. Production matches `sem-base`. Independent replay verified all four hashes, the original schedule and the changed-offer fixture's custody assertion failure. The changed fixture is not a production mutation.
+
+## Returning from close does not imply that the claims were released
+
+With A's ordinary request already offered but not admitted, closing the activation's actual Layer scope fenced it and started the drain. Both old holders and both original files were still present just before the 30-second close cap. What happened next depended on when B became available:
+
+| Release B | What the caller and the store observed |
+| --- | --- |
+| Just before the cap | A entered once under its old claim, with A unchanged and B's run committed. Close returned with neither claim held. |
+| Just after the cap | Close returned first, with both original holders and files and no A entry. Releasing B then allowed the same old A request to enter under its old claim and succeed. |
+| After A's original 120-second request deadline | A timed out under its original request ID without entering. Its claim released while B remained held and unchanged; the foreign B request was interrupted without an offer. B's own work later completed its run. |
+
+Changing the schedule so that close preceded the ordinary offer released A while B was still held; the late request received `MailroomClosed`. No successor was involved. These cuts do not specify a total order among unrelated timers. The test, diagnostic traces and replay commands are at `f8f29788876d6d76c730d4936b13edb604d18944:refactor/review-queued-close-probe.md` on the evidence branch. Independent replay reproduced all three outcomes and the changed-order custody assertion failure.
