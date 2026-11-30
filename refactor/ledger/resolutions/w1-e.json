@@ -16,5 +16,50 @@
       "digest": "d9f91bd43423cc050892fd725b8b5239ede39e9e58b0a2017e88f151c427acf4",
       "name": "FRESHNESS_DEADLINE"
     }
+  },
+  {
+    "id": "A1-08bf06127c67a8b9",
+    "destination": "protocol",
+    "reason": "The decision meanings and the difference between a successful read-only admission and a refusal are defined by the door protocol; the real-store stage test checks observable behavior.",
+    "proof": {
+      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
+      "name": "Door admission and commit"
+    }
+  },
+  {
+    "id": "A1-0571e5bd697b6406",
+    "destination": "property",
+    "reason": "The reported quiet writer is exercised on disk and the witness verifies its body never ran. RecoveryWake shares the same table rule, checked by the retained W1e-P1 matrix.",
+    "proof": {
+      "digest": "58f6679ffcaaf99ad799b1ad3d5aec931934a82ac0b91ece36ea24738e86b77a",
+      "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
+    }
+  },
+  {
+    "id": "A1-a1e7cb55d702be54",
+    "destination": "protocol",
+    "reason": "The door protocol records the report, owner and lockdown priority independently of the facts-gathering effects; the exhaustive matrix retains its assertions after projecting the new decision.",
+    "proof": {
+      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
+      "name": "Door admission and commit"
+    }
+  },
+  {
+    "id": "A1-9e8610e665c610dd",
+    "destination": "protocol",
+    "reason": "The protocol names admission as the budget sampling boundary, so a tool that started before lockdown can be refused after queuing.",
+    "proof": {
+      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
+      "name": "Door admission and commit"
+    }
+  },
+  {
+    "id": "A1-7331461e5d3fe5d8",
+    "destination": "protocol",
+    "reason": "The protocol defines each admission decision and keeps a typed refusal separate from those decisions. The original and replacement policy agreed over 10,000 cases at 11dd2dc.",
+    "proof": {
+      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
+      "name": "Door admission and commit"
+    }
   }
 ]

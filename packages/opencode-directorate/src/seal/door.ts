@@ -195,14 +195,6 @@ export type Revision<A> = (
 
 // ---------- admission ----------
 
-/**
- * How the door admits a writer: "write" runs the transition and saves what it hands back, "read" runs it and saves
- * nothing, "skip" does not run it.
- */
-export const AdmissionSchema = Schema.Literals(["write", "read", "skip"]);
-
-export type Admission = typeof AdmissionSchema.Type;
-
 class RunAndCommit extends Schema.TaggedClass<
   RunAndCommit,
   { readonly brand: unique symbol }
@@ -240,63 +232,6 @@ export const AdmissionFactsSchema = Schema.Struct({
   keeps: Schema.Boolean,
   phase: PhaseSchema,
 });
-
-/** How a writer that leaves a reported seal alone is admitted. */
-const quietly = (seal: Seal) =>
-  Result.succeed(AdmissionSchema.make(seal.reportedAt ? "skip" : "write"));
-
-/** A tool call's guards: what a reported seal does to it, then owner-only, then lockdown. */
-const called = (
-  seal: Seal,
-  call: ToolCall,
-  facts: typeof AdmissionFactsSchema.Type
-) => {
-  if (seal.reportedAt) {
-    return call.showsReported
-      ? Result.succeed(AdmissionSchema.make("read"))
-      : Result.fail(
-          new SealReported({
-            autoReported: seal.autoReported === true,
-            seal: seal.id,
-          })
-        );
-  }
-
-  if (call.ownerOnly && seal.ownerSession !== call.actor.session) {
-    return Result.fail(new NotOwner({ seal: seal.id, tool: call.tool }));
-  }
-
-  // A model step that began before the deadline still sees the tools stripped at lockdown: the door checks at admission.
-  if (call.catalogChecked && !facts.keeps && isLocked(facts.phase)) {
-    return Result.fail(
-      new Lockdown({
-        agent: call.actor.agent,
-        seal: seal.id,
-        tool: call.tool,
-      })
-    );
-  }
-
-  return Result.succeed(AdmissionSchema.make("write"));
-};
-
-/**
- * Whether `writer` may change `seal`, given `facts`: "write" runs the transition and saves what it hands back, "read" runs
- * it on a reported seal and saves nothing, "skip" leaves a reported seal alone without running it; or why it may not.
- */
-export const legacyAdmit = (
-  seal: Seal,
-  writer: Writer,
-  facts: typeof AdmissionFactsSchema.Type
-): Result.Result<Admission, SealReported | NotOwner | Lockdown> =>
-  WriterSchema.match(writer, {
-    BackgroundWrite: () => quietly(seal),
-    RecoveryWake: () => quietly(seal),
-    ShipLink: () => Result.succeed(AdmissionSchema.make("write")),
-    Takeover: () =>
-      Result.succeed(AdmissionSchema.make(seal.reportedAt ? "read" : "write")),
-    ToolCall: (call) => called(seal, call, facts),
-  });
 
 const decideToolAdmission = (
   seal: Seal,

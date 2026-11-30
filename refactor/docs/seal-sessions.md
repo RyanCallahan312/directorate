@@ -19,7 +19,9 @@ Temporary scratch files for a comparison of file versions belong to the scoped c
 
 ## Door admission and commit
 
-Admission of a tool call handles a reported seal first, then an owner-only restriction, then lockdown. Attendance hints an open participant, but it is not an admission check. Reported takeover may run without writing, quiet writers skip, and a Ship link may still write.
+Admission of a tool call handles a reported seal first, then an owner-only restriction, then lockdown. Attendance hints an open participant, but it is not an admission check. The door samples phase at admission, not when the tool started or when its command was offered: a queued tool can reach the door after the deadline. Reported takeover may run without writing, quiet writers skip, and a Ship link may still write.
+
+The admission decision is one of `RunAndCommit` (run the body and save its admitted writes), `RunReadOnly` (run it without saving), and `SkipBody` (do not run it). An admission failure is a typed refusal rather than an outcome.
 
 Loading and admission precede a transition. Its ledger read is lazy, and write admission enables checkpoints. Read admission runs the body but disables both checkpoints and the final write; skip admission does not call the body. A write-admitted empty revision still asks Records for the version. The Review provider owns cancellation and replies; the Seal steps do not move that authority or register a new request.
 
@@ -69,3 +71,7 @@ These fixed test bodies ran against `sem-base` using `bun run --cwd packages/ope
 | `the reported door skips` in `test/review-targets.test.ts` | A quiet writer leaves the body uncalled; a reported takeover runs, but its checkpoint and final seal never reach storage. An empty Ship revision returns a store version. | Letting the checkpoint callback always call `persist` failed the in-body read (`description: checkpoint`, expected `d`). Separately allowing any revision through the final `commit` returned `description: final` and a version when the test expected `d` and no version. |
 | `evidence reports the sealed side` in `test/review-render.test.ts` | A reference to line 3 misses both the one-line sealed image and two-line base. Error text retains `line outside file (1 lines)`. | Only returning the old failure from the `orBase` handler's `NotInSeal` arm changed the error to `2 lines`. |
 | `charges UTF-8 bytes` in `test/seal-units.test.ts` | The first 22,000-byte line fits and the second does not. The receipt has `complete: false`, `next: 1`; the reported tool response names `from 2`. | Charging `line.length + 1` produced `complete: true`, `next: 0` and no continuation. |
+
+## Admission equivalence
+
+`11dd2dc9122f57df5c68ea311aae1534c3fc3ab0` keeps the pre-switch policy and the replacement side by side. The driver at `test/seal-units.test.ts` compares all projected admission decisions and typed refusal payloads on 10,000 cases with seed `w1-e/door-admission-v1`. The original W1e-P1 matrix still asserts the same priorities after mapping the decision back to its old string. Changing the switched reported Takeover branch from `RunReadOnly` to `SkipBody` made that matrix fail at `Door Takeover` with `skip !== read`.
