@@ -44,15 +44,14 @@ import {
   WriterStopped,
 } from "../src/platform/mailroom.ts";
 import type { MailroomError } from "../src/platform/mailroom.ts";
+import { oweEvent, takeOwed } from "../src/platform/owed-events.ts";
 import { Host } from "../src/platform/platform.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
   Leased,
-  oweEvent,
   Station,
   StationDuties,
   stationDuties,
-  takeOwed,
   TappedAt,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";

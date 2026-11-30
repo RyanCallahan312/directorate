@@ -7,7 +7,9 @@ const loadCandidate = async (entry: URL) => {
   const plugin: typeof Entry = await import(entry.href);
   const { Claims, claimKey } = await import("../../src/platform/claims.ts");
   const { processLock } = await import("../../src/platform/keyed-lock.ts");
-  const { oweEvent, takeOwed } = await import("../../src/platform/station.ts");
+
+  const { oweEvent, takeOwed } =
+    await import("../../src/platform/owed-events.ts");
 
   return {
     activate: plugin.default.effect,
@@ -102,6 +104,8 @@ export const loadCopies = async (
       : loadReference(second));
 
     assert.notEqual(a.activate, b.activate, "two real plugin entrypoints");
+    assert.notEqual(a.oweEvent, b.oweEvent, "two real owed-event writers");
+    assert.notEqual(a.takeOwed, b.takeOwed, "two real owed-event readers");
 
     for (const specifier of [
       "effect",
