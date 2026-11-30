@@ -12,7 +12,7 @@
     "format": "ultracite fix",
     "typecheck": "turbo run typecheck && bun run check:refactor",
     "test": "turbo run test && bun run test:refactor",
-    "test:refactor": "node --test --test-timeout=60000 'tools/refactor/**/*.test.ts'",
+    "test:refactor": "node --test --test-timeout=60000 'tools/refactor/**/*.test.ts' 'tools/*.test.ts' 'packages/opencode-directorate/test/blackbox/*.test.ts'",
     "controls": "bun run --cwd packages/opencode-directorate controls",
     "check": "turbo run lint typecheck test --continue=dependencies-successful && bun run check:refactor && bun run test:refactor && bun run controls --applies",
     "check:refactor": "tsc -p tools/refactor/tsconfig.json && tsc -p tools/oxlint/directorate/tsconfig.json",
