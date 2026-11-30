@@ -1516,7 +1516,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
     if (owner) {
       yield* Option.match(yield* Ref.get(clearer), {
-        onNone: () => Effect.void,
+        onNone: () => base.removeMarkerIf(owner, seal.id),
         onSome: (clear) => clear(owner, seal.id),
       });
     }
