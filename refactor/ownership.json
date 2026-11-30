@@ -5696,6 +5696,8 @@
     "test/architecture-fixtures/export-collisions/index.ts": "orchestrator",
     "test/architecture-fixtures/export-collisions/platform/platform.ts": "orchestrator",
     "test/architecture-fixtures/export-collisions/platform/shared.ts": "orchestrator",
+    "test/architecture-fixtures/machine-aliases.mts": "orchestrator",
+    "test/architecture-fixtures/machine-factory.cts": "orchestrator",
     "test/architecture-fixtures/noisy.mjs": "orchestrator",
     "test/architecture-graph.ts": "orchestrator",
     "test/architecture.test.ts": "orchestrator",
