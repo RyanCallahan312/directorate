@@ -15,17 +15,47 @@ import type { Revision, Writer } from "./door.ts";
 import type { Seal } from "./record.ts";
 import type { SealId } from "./seal-id.ts";
 
-export const doorSteps = (
-  store: Pick<Records["Service"], "commit" | "load" | "loadLedger">,
-  catalog: Pick<ToolCatalog["Service"], "keeps">,
-  attend: (sessionID: SessionId, seal: Seal) => Effect.Effect<Seal>
-) => {
+type DoorRecords = Pick<Records["Service"], "commit" | "load" | "loadLedger">;
+
+type Attend = (sessionID: SessionId, seal: Seal) => Effect.Effect<Seal>;
+
+const doorLoads = (store: Pick<DoorRecords, "load">, attend: Attend) => {
   const sealFor = Effect.fn("Sessions.sealFor")(function* sealFor(
     sessionID: SessionId,
     sealId: SealId
   ) {
     return yield* attend(sessionID, yield* store.load(sealId));
   });
+
+  const loaded = (sealId: SealId, writer: Writer) =>
+    isToolCall(writer)
+      ? sealFor(writer.actor.session, sealId)
+      : store.load(sealId);
+
+  return { loaded, sealFor };
+};
+
+const reviewOf = (
+  store: Pick<DoorRecords, "loadLedger">,
+  seal: Seal,
+  save: (
+    revision: Revision<undefined>
+  ) => Effect.Effect<unknown, Effect.Error<ReturnType<DoorRecords["commit"]>>>
+) => ({
+  checkpoint: (next: Seal) =>
+    save({ out: undefined, seal: next }).pipe(Effect.asVoid),
+  ledger: store.loadLedger(seal.id),
+  seal,
+});
+
+type Review = ReturnType<typeof reviewOf>;
+
+export const doorSteps = (
+  store: DoorRecords,
+  catalog: Pick<ToolCatalog["Service"], "keeps">,
+  attend: Attend
+) => {
+  const { loaded, sealFor } = doorLoads(store, attend);
 
   const admitted = Effect.fnUntraced(function* admitted(
     seal: Seal,
@@ -44,25 +74,6 @@ export const doorSteps = (
   const persist = (sealId: SealId, revision: Revision<unknown>) =>
     store.commit(sealId, revision);
 
-  const loaded = (sealId: SealId, writer: Writer) =>
-    isToolCall(writer)
-      ? sealFor(writer.actor.session, sealId)
-      : store.load(sealId);
-
-  const reviewOf = (
-    seal: Seal,
-    save: (
-      revision: Revision<undefined>
-    ) => Effect.Effect<unknown, Effect.Error<ReturnType<typeof persist>>>
-  ) => ({
-    checkpoint: (next: Seal) =>
-      save({ out: undefined, seal: next }).pipe(Effect.asVoid),
-    ledger: store.loadLedger(seal.id),
-    seal,
-  });
-
-  type Review = ReturnType<typeof reviewOf>;
-
   const stage = Effect.fnUntraced(function* stage<
     T extends Revision<unknown>,
     E,
@@ -80,7 +91,7 @@ export const doorSteps = (
     }
 
     const revision = yield* transition(
-      reviewOf(seal, (r) =>
+      reviewOf(store, seal, (r) =>
         runsAndCommits(admission) ? persist(sealId, r) : Effect.void
       )
     );

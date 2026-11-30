@@ -71,8 +71,8 @@ export const seal = [
     edits: [
       {
         file: "src/seal/session-routing.ts",
-        find: / {10}\? read\(`the seal \$\{id\}`, records\.find\(id\)\)\.pipe\(/u,
-        replace: "          ? records.find(id).pipe(",
+        find: / {6}\? read\(`the seal \$\{id\}`, records\.find\(id\)\)\.pipe\(/u,
+        replace: "      ? records.find(id).pipe(",
       },
     ],
     guards: [

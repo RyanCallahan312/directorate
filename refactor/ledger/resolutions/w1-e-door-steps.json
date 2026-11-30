@@ -22,7 +22,7 @@
     "destination": "discard",
     "reason": "The named module and factory supersede the divider.",
     "proof": {
-      "digest": "a724003d4d853b3ea4b8237a755e3e7fdd6d1d3b4b30c16d5f42444d98e3731b",
+      "digest": "2cca42838d27abfe4d4bee218526a62335294c42557133c2fc383fcddf05f4ec",
       "name": "doorSteps"
     }
   },
@@ -58,7 +58,7 @@
     "destination": "discard",
     "reason": "The loaded seal, unevaluated ledger, and checkpoint are the returned fields.",
     "proof": {
-      "digest": "499bb063792e7297373d196371ddb512463bb0e6a3155c7aa10db0e135e8bf84",
+      "digest": "e4fd6b1137edfe6eea490f0f635eaf689493a0b661c7199cf6aff9753e6815ac",
       "name": "reviewOf"
     }
   },

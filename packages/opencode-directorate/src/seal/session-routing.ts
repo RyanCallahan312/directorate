@@ -17,20 +17,19 @@ export const takesPart = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||
   s.children.some((ch) => ch.session === sessionID);
 
-export const sessionRouting = (
-  host: Host["Service"],
-  claims: SessionHints["Service"],
-  records: {
-    readonly find: (sealId: SealId) => Effect.Effect<Seal | undefined>;
-    readonly list: () => Effect.Effect<Seal[]>;
-  },
-  recordedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>
-) => {
-  const boundTo = (sessionID: SessionId) => claims.sealHint(sessionID);
+interface RoutingRecords {
+  readonly find: (sealId: SealId) => Effect.Effect<Seal | undefined>;
+  readonly list: () => Effect.Effect<Seal[]>;
+}
 
-  const bind = (sessionID: SessionId, sealId: SealId) =>
-    claims.hintSeal(sessionID, sealId);
+type RecordedSeal = (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
 
+type RoutingRead<E> = <A, X>(
+  waited: string,
+  wait: Effect.Effect<A, X>
+) => Effect.Effect<A, X | E>;
+
+const sessionHost = (host: Host["Service"]) => {
   const interrupt = (sessionID: SessionId) =>
     host.session
       .interrupt({ resume: false, sessionID })
@@ -42,25 +41,43 @@ export const sessionRouting = (
     );
   });
 
-  const lookup = <E, F>(
+  return {
+    agent: (sessionID: SessionId) =>
+      info(sessionID).pipe(Effect.map((i) => i?.agent)),
+    directory: (sessionID: SessionId) =>
+      info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
+    info,
+    interrupt,
+  };
+};
+
+const activeSealReader =
+  <E>(records: RoutingRecords, sessionID: SessionId, read: RoutingRead<E>) =>
+  (id: SealId | undefined) =>
+    id
+      ? read(`the seal ${id}`, records.find(id)).pipe(
+          Effect.map((s) =>
+            s && !s.reportedAt && takesPart(s, sessionID) ? s : undefined
+          )
+        )
+      : Effect.undefined;
+
+const sessionLookup =
+  (
+    claims: SessionHints["Service"],
+    records: RoutingRecords,
+    recordedSeal: RecordedSeal,
+    info: ReturnType<typeof sessionHost>["info"]
+  ) =>
+  <E, F>(
     sessionID: SessionId,
-    read: <A, X>(
-      waited: string,
-      wait: Effect.Effect<A, X>
-    ) => Effect.Effect<A, X | E>,
+    read: RoutingRead<E>,
     takenOver?: Effect.Effect<Seal | undefined, F>
   ) =>
     Effect.gen(function* lookingUp() {
-      const cached = yield* boundTo(sessionID);
+      const cached = yield* claims.sealHint(sessionID);
 
-      const loadActive = (id: SealId | undefined) =>
-        id
-          ? read(`the seal ${id}`, records.find(id)).pipe(
-              Effect.map((s) =>
-                s && !s.reportedAt && takesPart(s, sessionID) ? s : undefined
-              )
-            )
-          : Effect.undefined;
+      const loadActive = activeSealReader(records, sessionID, read);
 
       const bound = yield* loadActive(cached);
 
@@ -103,12 +120,16 @@ export const sessionRouting = (
       }
 
       if (seal) {
-        yield* bind(sessionID, seal.id);
+        yield* claims.hintSeal(sessionID, seal.id);
       }
 
       return seal;
     });
 
+const sessionQueries = (
+  records: RoutingRecords,
+  lookup: ReturnType<typeof sessionLookup>
+) => {
   const active = Effect.fn("Sessions.active")(function* active(
     sessionID: SessionId
   ) {
@@ -136,6 +157,18 @@ export const sessionRouting = (
       wait.pipe(beforeHookDeadline(waited))
     );
   });
+
+  return { active, hinted };
+};
+
+const sessionBindings = (
+  claims: SessionHints["Service"],
+  interrupt: ReturnType<typeof sessionHost>["interrupt"]
+) => {
+  const boundTo = (sessionID: SessionId) => claims.sealHint(sessionID);
+
+  const bind = (sessionID: SessionId, sealId: SealId) =>
+    claims.hintSeal(sessionID, sealId);
 
   const attend = Effect.fnUntraced(function* attend(
     sessionID: SessionId,
@@ -165,20 +198,12 @@ export const sessionRouting = (
   });
 
   return {
-    active,
-    agent: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.agent)),
     attend,
     bind,
     boundSeals: claims.sealHints.pipe(
       Effect.map((hints) => new Set(hints.values()))
     ),
     boundTo,
-    directory: (sessionID: SessionId) =>
-      info(sessionID).pipe(Effect.map((i) => i?.location.directory)),
-    hinted,
-    info,
-    interrupt,
     moveBinding: Effect.fnUntraced(function* moveBinding(
       seal: Seal,
       previousOwner: SessionId | undefined
@@ -194,5 +219,23 @@ export const sessionRouting = (
       yield* claims.hintSeal(seal.ownerSession, seal.id);
     }),
     release,
+  };
+};
+
+export const sessionRouting = (
+  host: Host["Service"],
+  claims: SessionHints["Service"],
+  records: RoutingRecords,
+  recordedSeal: RecordedSeal
+) => {
+  const session = sessionHost(host);
+
+  return {
+    ...session,
+    ...sessionBindings(claims, session.interrupt),
+    ...sessionQueries(
+      records,
+      sessionLookup(claims, records, recordedSeal, session.info)
+    ),
   };
 };
