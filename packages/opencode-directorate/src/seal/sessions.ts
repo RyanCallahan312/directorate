@@ -623,6 +623,11 @@ export class ReviewObservation extends Context.Service<
   Pick<Sessions["Service"], "observe">
 >()("directorate/ReviewObservation") {}
 
+export class ReviewReconciliation extends Context.Service<
+  ReviewReconciliation,
+  Pick<Sessions["Service"], "reconcile">
+>()("directorate/ReviewReconciliation") {}
+
 export class LaunchOrigins extends Context.Service<
   LaunchOrigins,
   Pick<
