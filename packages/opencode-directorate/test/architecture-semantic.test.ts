@@ -60,7 +60,7 @@ const assertVariantCoverage = (project: Project) => {
       row.allowed,
       row.line,
     ]),
-    [[file, false, 7]]
+    [[file, false, 7], [file, false, 12]]
   );
 };
 
@@ -90,6 +90,7 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
       .toSorted(),
     [
       ["platform/snapshot-probe.ts", 2, false],
+      ["platform/snapshot-probe.ts", 3, false],
       ["workflow/review/machine/selectors.ts", 3, true],
       ["workflow/review/observer/machine/snapshot-probe.ts", 4, false],
       ["workflow/ship/snapshot-probe.ts", 11, false],
