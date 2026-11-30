@@ -12,6 +12,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
+import { ownershipCitations } from "./ownership-citations.ts";
 import { chartOwner } from "./ownership-rules.ts";
 import {
   buildOwnership,
@@ -180,11 +181,40 @@ test("the Git index drives path additions, and the check rejects drift without a
   assert.throws(generate, /src\/unknown\.ts: expected one owner, found none/u);
 });
 
-test("anchor-only citations reject an ambiguous source, and a control cannot lose its named guard file", () => {
+test("anchor resolution uses the inventory of its own build, even with the same reader", () => {
+  const chart = "src/statecharts/example.mmd";
+  const source = "src/seal/target.ts";
+  const duplicate = "src/seal/record.ts";
+
+  const contents = new Map([
+    [chart, "%% Source: const cited =\n"],
+    [source, "export const cited = 1;\n"],
+    [duplicate, "export const cited = 2;\n"],
+  ]);
+
+  const readFixture = (file: string) => contents.get(file) ?? "";
+
+  const first = ownershipCitations(new Set([chart, source]), readFixture);
+
+  assert.deepEqual(first("Source", chart), [
+    { anchor: "const cited =", file: source },
+  ]);
+
+  const second = ownershipCitations(
+    new Set([chart, source, duplicate]),
+    readFixture
+  );
+
+  assert.throws(
+    () => second("Source", chart),
+    /must name exactly one line.*src\/seal\/record\.ts:1.*src\/seal\/target\.ts:1/u
+  );
+});
+
+test("ownership reads current source for every build, retaining all repeated citations", () => {
   const chart = "src/statecharts/example.mmd";
   const src = "src/seal/target.ts";
   const second = "src/seal/diff.ts";
-  const duplicate = "src/seal/record.ts";
   const guard = "test/seal-units.test.ts";
   const anotherGuard = "test/seal-fixes.test.ts";
 
@@ -199,12 +229,10 @@ test("anchor-only citations reject an ambiguous source, and a control cannot los
     [anotherGuard, 'test("a second title", () => {});\n'],
   ]);
 
-  const generate = () =>
-    buildOwnership(
-      [...files.keys()].toSorted(),
-      (file) => files.get(file) ?? "",
-      []
-    );
+  const readFixture = (file: string) => files.get(file) ?? "";
+  const inventory = [...files.keys()].toSorted();
+
+  const generate = () => buildOwnership(inventory, readFixture, []);
 
   const resolved = generate();
 
@@ -213,12 +241,14 @@ test("anchor-only citations reject an ambiguous source, and a control cannot los
   assert.deepEqual(resolved.dependents.charts, [
     { sources: [second, src], usedBy: [chart] },
   ]);
-  files.set(duplicate, "export const uniqueAnchor = 2;\n");
+  files.set(second, "export const uniqueAnchor = 2;\n");
   assert.throws(
     generate,
-    /must name exactly one line.*src\/seal\/record\.ts:1.*src\/seal\/target\.ts:1/u
+    /must name exactly one line.*src\/seal\/diff\.ts:1.*src\/seal\/target\.ts:1/u
   );
+});
 
+test("a control cannot lose its named guard file", () => {
   const d1 = controls.find(({ id }) => id === "D1");
 
   assert.ok(d1);
