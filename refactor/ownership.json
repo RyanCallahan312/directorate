@@ -6428,6 +6428,7 @@
     "test/tap-shares.test.ts": "W1-b",
     "test/tool-name.test.ts": "orchestrator",
     "test/wall-sleep.ts": "orchestrator",
+    "test/wire/revision.ts": "orchestrator",
     "test/xstate-effect-lifecycle.test.ts": "W1-a",
     "test/xstate-effect-requirements.test.ts": "W1-a",
     "test/xstate-effect-shutdown.test.ts": "W1-a",
