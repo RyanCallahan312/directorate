@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { SyntaxKind } from "typescript/unstable/ast";
 import type {
   CallExpression,
   Expression,
@@ -37,12 +38,22 @@ export const sourcePoint = (source: SourceFile, node: Node) => {
   return { column: character + 1, line: line + 1 };
 };
 
-const staticName = (name: Node) =>
-  ast.isIdentifier(name) ||
-  ast.isStringLiteral(name) ||
-  ast.isNumericLiteral(name)
-    ? name.text
-    : undefined;
+const staticName = (name: Node) => {
+  if (
+    ast.isIdentifier(name) ||
+    ast.isStringLiteral(name) ||
+    ast.isNumericLiteral(name)
+  ) {
+    return name.text;
+  }
+
+  if (
+    ast.isComputedPropertyName(name) &&
+    ast.isStringLiteral(name.expression)
+  ) {
+    return name.expression.text;
+  }
+};
 
 const tokenOf = (expression: Expression) => {
   const value = unwrap(expression);
@@ -288,11 +299,13 @@ const checkRegions = (
     return;
   }
 
-  for (const spread of config.properties.filter(ast.isSpreadAssignment)) {
-    add(
-      spread,
-      "list machine root fields explicitly; a spread can hide inline regions"
-    );
+  for (const property of config.properties) {
+    if (propertyName(property) === undefined) {
+      add(
+        property,
+        "list machine root fields explicitly; a spread or dynamic key can hide inline regions"
+      );
+    }
   }
 
   const statesProperty = propertyValue(config, "states");
@@ -431,6 +444,25 @@ const isEffectOperation = (symbol: TsSymbol | undefined) =>
   (symbol.name === "Effect" || symbol.name === "Stream") &&
   originMatches(symbol, effect);
 
+const hiddenMember = (member: TsSymbol) =>
+  member.name.startsWith("#") ||
+  member.declarations.some((handle) => {
+    const node = handle.resolve();
+
+    return (
+      node &&
+      (ast.isPropertyDeclaration(node) ||
+        ast.isMethodDeclaration(node) ||
+        ast.isGetAccessorDeclaration(node) ||
+        ast.isSetAccessorDeclaration(node)) &&
+      node.modifiers?.some(
+        (modifier) =>
+          modifier.kind === SyntaxKind.PrivateKeyword ||
+          modifier.kind === SyntaxKind.ProtectedKeyword
+      )
+    );
+  });
+
 const operations = (
   checker: Checker,
   type: Type,
@@ -474,10 +506,11 @@ const operations = (
 
   return checker.getPropertiesOfType(value).flatMap((member) => {
     if (
-      member.declarations.length > 0 &&
-      member.declarations.every(({ path: source }) =>
-        source.includes("/node_modules/")
-      )
+      (nominal?.flags === SymbolFlags.Class && hiddenMember(member)) ||
+      (member.declarations.length > 0 &&
+        member.declarations.every(({ path: source }) =>
+          source.includes("/node_modules/")
+        ))
     ) {
       return [];
     }

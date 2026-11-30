@@ -11,6 +11,7 @@ import {
   gates,
   parseBudget,
   readCommittedBudget,
+  runBudget,
 } from "./budget.ts";
 import type { Observation } from "./budget.ts";
 
@@ -28,6 +29,7 @@ const actual = (...observations: Observation[]) =>
 const mailroom = "src/platform/mailroom.ts";
 const pump = "src/platform/mailroom/pump.ts";
 const station = "src/platform/station.ts";
+const unexpectedProvider = () => assert.fail("entered gate collection");
 
 test("the ratchet counts within a gate and owner, regardless of file moves", () => {
   const baseline = actual(site("G1", mailroom), site("L2", station)).counts;
@@ -126,6 +128,15 @@ test("a candidate commit cannot raise its promise together with the observed cod
   );
   git("add", ".");
   git("commit", "--quiet", "-m", "candidate raises budget");
+
+  assert.throws(
+    () => runBudget({ mode: "check", worktree }, unexpectedProvider),
+    /requires an authoritative committed ref/u
+  );
+  assert.throws(
+    () => runBudget({ mode: "init", worktree }, unexpectedProvider),
+    /initialization requires a tree without a budget/u
+  );
 
   assert.deepEqual(
     compareBudget(

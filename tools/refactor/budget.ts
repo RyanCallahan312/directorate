@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { Schema } from "effect";
 import type { Project } from "typescript/unstable/sync";
@@ -12,7 +14,10 @@ import {
   scanTree,
   withArchitectureProject,
 } from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import { observePackageArchitecture } from "../../packages/opencode-directorate/test/architecture-semantic.ts";
+import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { lintGates, observeLintGates } from "./lint-gates.ts";
+import type { LintObservation } from "./lint-gates.ts";
 import { fileOwner } from "./ownership-rules.ts";
 import type { Owner } from "./ownership-rules.ts";
 import { observeSize, sizeGates, sourcePoint, unalias } from "./size.ts";
@@ -75,11 +80,11 @@ export const parseBudget = (json: string) =>
 
 const positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
+const sourcePath = /^src\/(?:[\w.-]+\/)*[\w.-]+\.(?:[cm]?ts|tsx)$/u;
+
 const findingSchema = Schema.Struct({
   column: positive,
-  file: Schema.String.check(
-    Schema.isPattern(/^src\/(?:[\w.-]+\/)*[\w.-]+\.ts$/u)
-  ),
+  file: Schema.String.check(Schema.isPattern(sourcePath)),
   gate: gateSchema,
   line: positive,
   message: Schema.NonEmptyString,
@@ -212,10 +217,9 @@ export const readCommittedBudget = (worktree: string, reference: string) => {
 };
 
 const lint = (
-  worktree: string,
+  rows: readonly LintObservation[],
   files: ReadonlySet<string>
 ): GuardObservations => {
-  const rows = observeLintGates(worktree);
   const listed = new Set<string>();
   const observations: Observation[] = [];
 
@@ -226,8 +230,8 @@ const lint = (
 
     listed.add(row.file);
 
-    for (const finding of row.findings) {
-      observations.push({ ...finding, file: row.file });
+    for (const { column, gate, line, message } of row.findings) {
+      observations.push({ column, file: row.file, gate, line, message });
     }
 
     for (const gate of lintGates) {
@@ -304,6 +308,34 @@ const exportSites = (
   });
 };
 
+export const verifyProjectSources = (
+  project: Project,
+  packageRoot: string,
+  actual: readonly string[]
+) => {
+  const expected = new Set(actual);
+
+  const typed = new Set(
+    project.program
+      .getSourceFileNames()
+      .map((file) => path.relative(packageRoot, file).split(path.sep).join("/"))
+      .filter((file) => sourcePath.test(file))
+  );
+
+  const missing = actual.filter((file) => !typed.has(file));
+  const unexpected = [...typed].filter((file) => !expected.has(file));
+
+  if (missing.length > 0 || unexpected.length > 0) {
+    throw new Error(
+      [
+        "TS7 project source inventory differs from the production tree:",
+        ...missing.map((file) => `  ${file}: missing from the project`),
+        ...unexpected.map((file) => `  ${file}: missing from the tree`),
+      ].join("\n")
+    );
+  }
+};
+
 export const observeProjectBudget = (
   project: Project,
   packageRoot: string,
@@ -311,6 +343,8 @@ export const observeProjectBudget = (
   observeGuards: ProjectGuards
 ): readonly GuardObservations[] => {
   const files = graph.map((module) => `src/${module.path}`);
+
+  verifyProjectSources(project, packageRoot, files);
 
   return [
     {
@@ -323,9 +357,10 @@ export const observeProjectBudget = (
 };
 
 export const measureBudget = (
-  worktree: string,
+  directory: string,
   observeGuards: ProjectGuards
 ) => {
+  const worktree = path.resolve(directory);
   const packageRoot = path.join(worktree, packageDir);
   const graph = scanTree(path.join(packageRoot, "src"));
   const files = new Set(graph.map((module) => `src/${module.path}`));
@@ -338,27 +373,46 @@ export const measureBudget = (
     fileOwner(file);
   }
 
-  const lintReport = lint(worktree, files);
-
-  const compilerReports = withArchitectureProject(packageRoot, (project) =>
-    observeProjectBudget(project, packageRoot, graph, observeGuards)
+  execFileSync(
+    "bun",
+    ["run", "--silent", "oxfmt", "--check", `${packageDir}/src`],
+    {
+      cwd: worktree,
+      stdio: ["ignore", "pipe", "pipe"],
+    }
   );
 
-  for (const { observations } of compilerReports) {
+  const syntax = observeLintGates(worktree);
+
+  const reports = withArchitectureProject(packageRoot, (project) => {
+    const compilerReports = observeProjectBudget(
+      project,
+      packageRoot,
+      graph,
+      observeGuards
+    );
+
+    return [
+      lint(observeTypedRawTime(project, syntax, worktree), files),
+      ...compilerReports,
+    ];
+  });
+
+  for (const { observations } of reports) {
     for (const { file } of observations) {
       if (!files.has(file)) {
         throw new Error(
-          `Compiler guard reported a file outside the source inventory: ${file}`
+          `Guard reported a file outside the source inventory: ${file}`
         );
       }
     }
   }
 
-  return aggregateBudget([lintReport, ...compilerReports]);
+  return aggregateBudget(reports);
 };
 
 interface BudgetRun {
-  readonly against?: string;
+  readonly against?: string | undefined;
   readonly mode: "check" | "write" | "init";
   readonly worktree: string;
 }
@@ -405,3 +459,94 @@ export const runBudget = (
     writeFileSync(destination, `${JSON.stringify(actual.counts, null, 2)}\n`);
   }
 };
+
+const denied = <
+  T extends { allowed: boolean; column: number; file: string; line: number },
+>(
+  gate: Gate,
+  rows: readonly T[],
+  message: (row: T) => string
+) =>
+  rows.flatMap((row) =>
+    row.allowed
+      ? []
+      : [
+          {
+            column: row.column,
+            file: `src/${row.file}`,
+            gate,
+            line: row.line,
+            message: message(row),
+          },
+        ]
+  );
+
+const observeTypes: ProjectGuards = (project, packageRoot) => {
+  const { askCycles, asks, sealWrites, snapshots } = observePackageArchitecture(
+    project,
+    packageRoot
+  );
+
+  if (askCycles.length > 0) {
+    throw new Error(
+      `G5 declared ask DAG contains a cycle: ${askCycles.map((cycle) => cycle.join(" -> ")).join("; ")}`
+    );
+  }
+
+  return {
+    gates: ["G3", "G4", "G5"],
+    observations: [
+      ...denied(
+        "G3",
+        snapshots,
+        ({ snapshotOwners }) =>
+          `snapshot read outside its owning machine directory (${snapshotOwners.join(", ") || "unresolved owner"})`
+      ),
+      ...denied(
+        "G4",
+        sealWrites,
+        ({ operation }) => `${operation} outside its owning modules`
+      ),
+      ...denied(
+        "G5",
+        asks,
+        ({ caller, destination, mode, operation, wire }) =>
+          `${caller} -> ${destination} ${mode} via ${operation}${wire ? ` (${wire})` : ""} is not in the ask DAG`
+      ),
+    ],
+  };
+};
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      against: { type: "string" },
+      check: { type: "boolean" },
+      init: { type: "boolean" },
+      worktree: { type: "string" },
+      write: { type: "boolean" },
+    },
+  });
+
+  if ([values.check, values.init, values.write].filter(Boolean).length > 1) {
+    throw new Error("Choose at most one of --init, --check, and --write");
+  }
+
+  let mode: BudgetRun["mode"] = "check";
+
+  if (values.init) {
+    mode = "init";
+  } else if (values.write) {
+    mode = "write";
+  }
+
+  const worktree = path.resolve(
+    values.worktree ?? fileURLToPath(new URL("../..", import.meta.url))
+  );
+
+  const against =
+    values.against ??
+    (mode === "init" ? undefined : process.env.SEM_BUDGET_BASE);
+
+  runBudget({ against, mode, worktree }, observeTypes);
+}

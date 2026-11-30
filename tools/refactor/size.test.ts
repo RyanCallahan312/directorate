@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { withArchitectureProject } from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import { verifyProjectSources } from "./budget.ts";
 import { observeSize } from "./size.ts";
 
 const sourceDependencies = fileURLToPath(
@@ -64,6 +65,26 @@ const serviceMethods = (count: number) =>
     (_, index) => `  op${index}: () => ${index},`
   ).join("\n");
 
+test("all production TypeScript must appear in the shared compiler inventory", (t) => {
+  const { root, files, write } = fixture();
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  write("src/included.ts", "export const included = true;");
+  write("src/excluded.mts", "export const excluded = true;");
+
+  withArchitectureProject(root, (project) => {
+    verifyProjectSources(project, root, ["src/included.ts"]);
+    assert.throws(
+      () => verifyProjectSources(project, root, files),
+      /src\/excluded\.mts: missing from the project/u
+    );
+    assert.throws(
+      () => verifyProjectSources(project, root, []),
+      /src\/included\.ts: missing from the tree/u
+    );
+  });
+});
+
 test("size compares formatted line thresholds and resolved service operations, not fields", (t) => {
   const { root, files, write } = fixture();
 
@@ -91,6 +112,12 @@ export class Host extends Context.Service<Host, Plugin.Context>()("host") {}
 
 type Names = ${Array.from({ length: 13 }, (_, index) => `"op${index}"`).join(" | ")};
 export const Mapped = Context.Service<Record<Names, () => void>>("mapped");
+
+class ClassCapabilities {
+${Array.from({ length: 12 }, (_, index) => `  op${index}() { return ${index}; }`).join("\n")}
+  private hidden() { return 0; }
+}
+export const ClassCap = Context.Service<ClassCapabilities>("class-cap");
 `
   );
 
@@ -147,11 +174,13 @@ export const machine = setup.createMachine({ initial: "child", states: { child: 
     `
 import { setupEffect } from "@xstate/effect";
 import { child, second } from "./child.ts";
+import { child as foreignChild } from "../../good/machine/child.ts";
 
 const setup = setupEffect();
+export const policy = (checked: boolean) => checked;
 export const machine = setup.createMachine({
   initial: "child",
-  states: { child: child(setup), alias: second(setup), inline: {} },
+  states: { child: child(setup), alias: second(setup), inline: {}, foreign: foreignChild(setup) },
 });
 `
   );
@@ -175,12 +204,22 @@ export const machine = setupEffect().createMachine({});
         [
           "src/bad/machine/machine.ts",
           "L3",
+          "move non-setup/root declarations out of machine.ts",
+        ],
+        [
+          "src/bad/machine/machine.ts",
+          "L3",
           "alias shares region module child.ts",
         ],
         [
           "src/bad/machine/machine.ts",
           "L3",
           "inline must use createStateConfig from its own sibling module",
+        ],
+        [
+          "src/bad/machine/machine.ts",
+          "L3",
+          "foreign must use createStateConfig from its own sibling module",
         ],
         [
           "src/misplaced.ts",
