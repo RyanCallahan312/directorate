@@ -1178,6 +1178,65 @@ const registered = (state: string, pid: number) => {
     : Option.none<() => boolean>();
 };
 
+test(
+  "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release",
+  { timeout: 10_000 },
+  async () => {
+    const { cleanup, state } = fresh();
+    const pid = 1001;
+    const file = join(state, LEASE_FILE);
+    const calls: string[] = [];
+
+    try {
+      await withTestClock(
+        Effect.gen(function* listen() {
+          const lease = yield* server(state, pid);
+          const beats = yield* heartbeatsIn(state, lease);
+          const active = yield* beats.acquire;
+          assert.ok(isGranted(active.outcome));
+          const holding = holdingAt(state, pid);
+          assert.ok(
+            Predicate.hasProperty(holding, "onLost") &&
+              Predicate.isFunction(holding.onLost)
+          );
+          const unsubscribe = holding.onLost(() => calls.push("removed"));
+          assert.ok(Predicate.isFunction(unsubscribe));
+          unsubscribe();
+          holding.onLost(() => calls.push("lost"));
+
+          const waiting = yield* Effect.forkChild(lease.lost(active.outcome), {
+            startImmediately: true,
+          });
+
+          yield* beats.firstBeatArmed;
+          rmSync(file);
+          yield* TestClock.adjust(HEARTBEAT_MS);
+          yield* Fiber.join(waiting);
+          assert.deepEqual(calls, ["lost"]);
+          holding.onLost(() => calls.push("late"));
+          assert.deepEqual(calls, ["lost", "late"]);
+          yield* active.release;
+          assert.deepEqual(calls, ["lost", "late"]);
+
+          const ordinary = yield* acquireScopedIn(lease);
+          assert.ok(isGranted(ordinary.outcome));
+          const current = holdingAt(state, pid);
+          assert.ok(
+            Predicate.hasProperty(current, "onLost") &&
+              Predicate.isFunction(current.onLost)
+          );
+          current.onLost(() => calls.push("ordinary release"));
+          yield* ordinary.release;
+          assert.deepEqual(calls, ["lost", "late"]);
+          yield* lease.lost(ordinary.outcome);
+        }).pipe(Effect.scoped)
+      );
+    } finally {
+      cleanup();
+    }
+  }
+);
+
 test("pending placement shares one native holding and readiness waits for the actual link", async () => {
   const { cleanup, state } = fresh();
   const pid = 1001;

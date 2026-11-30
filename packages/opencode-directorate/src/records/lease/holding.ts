@@ -76,7 +76,6 @@ const holdingUsers = (
   };
 };
 
-/** The holding machine's desk over `root`'s lease file; `lose` tells the holding's listeners it was lost. */
 const holdingLossListeners = (forget: () => void) => {
   const listeners: (() => void)[] = [];
 

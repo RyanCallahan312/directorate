@@ -84,7 +84,6 @@ const rootAcquisition = (pid: number, files: LeaseFile["Service"]) =>
     });
   });
 
-/** Completes once `grant` no longer holds the lease: a heartbeat found it gone or another holder's, or it was released. */
 const grantLoss =
   (pid: number, roots: readonly string[]) => (grant: LeaseGranted) =>
     Effect.callback<undefined>((resume) => {

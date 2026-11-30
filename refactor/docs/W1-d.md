@@ -238,3 +238,5 @@ The fixture blocks the actual hard link and starts a second acquisition on the s
 ## Last release and refusal cleanup
 
 The last-release witness holds the real rename. A nonlast close does not start vacate. The last close synchronously forgets the entry and refuses a retain, then waits while the file still exists, and finally removes it exactly once. Omitting either synchronous step fails independently on `sem-base`. The existing covered-root refusal test also passes on `sem-base` and catches omitting the scope close when a later root refuses. See `w1d-closure-release-order-admission.log` and `w1d-closure-root-refusal-admission.log`.
+
+The listener witness removes the actual file, advances the real holding through its heartbeat, and checks unsubscribe, once-only callbacks, late delivery, and the grant waiter. Ordinary release does not notify an existing native listener, but a new `lost` call against the old token completes. That distinction is baseline behavior, not a new release policy. On `sem-base`, removing unsubscribe or late delivery fails independently. See `w1d-closure-loss-listener-admission.log`.

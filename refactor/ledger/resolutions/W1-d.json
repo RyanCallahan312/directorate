@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-201d84c4cd9fe9b1",
+    "destination": "regression",
+    "reason": "The real holding observes the removed lease at heartbeat and notifies only its remaining listeners. A late registration fires immediately. Disabling unsubscribe or late delivery fails independently.",
+    "proof": {
+      "digest": "2ef6cb70da8222961351f01c569b688ef0fa480c864e72175bebcdee86e6e496",
+      "name": "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release"
+    }
+  },
+  {
+    "id": "A1-c97c4cec42cdbe44",
+    "destination": "regression",
+    "reason": "The grant's waiter completes on a real heartbeat loss and a new call returns after ordinary release. An already registered native listener is not notified by ordinary release; this distinguishes the measured baseline from the broader original wording. The existing token-replacement schedule also checks loss.",
+    "proof": {
+      "digest": "2ef6cb70da8222961351f01c569b688ef0fa480c864e72175bebcdee86e6e496",
+      "name": "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release"
+    }
+  },
+  {
     "id": "A1-52fbaf8aac1976f4",
     "destination": "regression",
     "reason": "A nonlast release does not vacate. The last synchronously fences and forgets the holding, then waits for the blocked vacate and leaves no file. Removing either fence operation fails. The separate lost-holding test checks close without vacating a replacement.",
