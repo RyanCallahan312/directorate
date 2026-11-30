@@ -24,11 +24,6 @@ class FileStamp extends Schema.Class<
   }
 }
 
-/**
- * A review's store version: the stamps of seal.json, commit.json and ledger.json (null for a missing file). Every
- * committed write replaces one of them through a renamed temporary file, so any change to the review's committed
- * content changes the version; comparing two versions is how a live writer notices an edit made outside it.
- */
 export class StoreVersion extends Schema.Class<
   StoreVersion,
   { readonly brand: unique symbol }
@@ -38,7 +33,6 @@ export class StoreVersion extends Schema.Class<
   seal: Schema.NullOr(FileStamp),
 }) {}
 
-/** Whether two store versions name the same committed state of a review. */
 export const sameVersion = (a: StoreVersion, b: StoreVersion) =>
   Equal.equals(a, b);
 

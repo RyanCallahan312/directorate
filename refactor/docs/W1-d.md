@@ -190,3 +190,7 @@ One injected filesystem records successful replacements during a real publicatio
 ## Retention observation order
 
 One fresh filesystem records directory stat, writer query, each write-evidence stat, and removal. Missing mtime and stat failure end the scan before the query; a live writer ends it before the record stats; an unclaimed eligible directory is deleted only after those checks. The same witness passed on `sem-base`; assuming unknown age was old and skipping the writer query each failed at the observed sequence. See `w1d-closure-retention-order-admission.log`.
+
+## Version observation and stable open
+
+The version witness forbids record-byte reads, verifies the three canonical stat requests, and varies each file's inode independently. Equality holds for a resample of the same observations and fails symmetrically when any one changes. Neither the test nor the comparator claims that every external edit changes metadata. The stable open trace verifies that one successful attempt reads the optional ledger eagerly between two observations; the separate racing and pending-journal cases continue to pin exhaustion and journal authority. Both new witnesses passed on `sem-base`; negatives ignored a stamp for equality, omitted its stat, repeated an already stable attempt, or skipped the ledger read. See `w1d-closure-version-admission.log`.

@@ -101,11 +101,6 @@ export const readsOf = (
       };
     });
 
-    /**
-     * One consistent read of a review: its seal, its ledger (read eagerly; a missing ledger is an empty dossier, as the
-     * door reads it), and the store version both came from. An unsettled pair is taken from commit.json, as every read
-     * takes it. The version is taken before and after the read, and the read is retried when a write landed between them.
-     */
     const open = Effect.fn("Records.open")(function* open(id: SealId) {
       const {
         ledger,

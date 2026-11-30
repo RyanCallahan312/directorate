@@ -595,6 +595,98 @@ test("version distinguishes a missing file, unreported mtime and other stat fail
   );
 });
 
+test("store version compares all three stat stamps by equality without reading record bytes", async () => {
+  const { run, state } = fresh();
+  const names = ["commit.json", "ledger.json", "seal.json"];
+
+  await run(
+    Effect.gen(function* stampEquality() {
+      const real = yield* FileSystem.FileSystem;
+      yield* real.makeDirectory(state, { recursive: true });
+      const sample = yield* real.stat(state);
+      const requests: string[] = [];
+      let changed = "";
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: () => Effect.die("version must not read a record"),
+          stat: (path) =>
+            Effect.sync(() => {
+              const name = nodePath.basename(path);
+              requests.push(name);
+
+              return {
+                ...sample,
+                ino: Option.some(name === changed ? 17n : 9n),
+                mtime: Option.some(new Date(1234)),
+              };
+            }),
+        })
+      );
+
+      const original = yield* observed.version(ID);
+      assert.deepEqual(requests.splice(0).toSorted(), names);
+      assert.ok(sameVersion(original, yield* observed.version(ID)));
+
+      for (const name of names) {
+        changed = name;
+        const different = yield* observed.version(ID);
+        assert.equal(sameVersion(original, different), false, name);
+        assert.equal(sameVersion(different, original), false, name);
+      }
+    })
+  );
+});
+
+test("open stops at the first agreeing stamps and reads the optional ledger eagerly", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+  const ledgerPath = join(review, "ledger.json");
+  const sampled: string[] = [];
+
+  await run(
+    Effect.gen(function* stable() {
+      const st = yield* Records;
+      yield* st.create(ID, st.save(g0));
+      const real = yield* FileSystem.FileSystem;
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            Effect.suspend(() => {
+              if (path === sealPath || path === ledgerPath) {
+                sampled.push(nodePath.basename(path));
+              }
+
+              return real.readFileString(path, encoding);
+            }),
+          stat: (path) =>
+            Effect.suspend(() => {
+              if (path === sealPath) {
+                sampled.push("version");
+              }
+
+              return real.stat(path);
+            }),
+        })
+      );
+
+      const opened = yield* observed.open(ID);
+      assert.deepEqual(sampled, [
+        "version",
+        "seal.json",
+        "ledger.json",
+        "version",
+      ]);
+      assert.deepEqual(opened.ledger, emptyLedger);
+      assert.equal(opened.seal.id, ID);
+      assert.ok(sameVersion(opened.version, yield* observed.version(ID)));
+    })
+  );
+});
+
 test("open returns the third read and its after-stamps when every attempt races a write", async () => {
   const { review, run } = fresh();
   const sealPath = join(review, "seal.json");

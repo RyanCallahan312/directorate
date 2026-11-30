@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-40ee3551dc0ad3da",
+    "destination": "property",
+    "reason": "The real version method samples the three exact record paths without reading payloads; omitting the journal stat fails. The separate missing-file fixture pins null stamps. Equality is of observations, not a guarantee that all external edits change them.",
+    "proof": {
+      "digest": "1f908084b9227e46b942c0f643bac88df4668e433925376c0d8ed91d0a60dbe6",
+      "name": "store version compares all three stat stamps by equality without reading record bytes"
+    }
+  },
+  {
+    "id": "A1-7586bbbea9dc83fb",
+    "destination": "property",
+    "reason": "Two equal observations agree; each changed stamp makes both comparison directions false. Comparing only the seal stamp fails on a changed journal.",
+    "proof": {
+      "digest": "1f908084b9227e46b942c0f643bac88df4668e433925376c0d8ed91d0a60dbe6",
+      "name": "store version compares all three stat stamps by equality without reading record bytes"
+    }
+  },
+  {
+    "id": "A1-b8bad522711be8ce",
+    "destination": "property",
+    "reason": "The real trace is before-stamps, seal read, eager optional-ledger read, after-stamps; equality stops the retry. Suppressing that read or repeating a stable open fails. Independent admitted fixtures pin journal preference and the last after-version on retry exhaustion, not a consistency guarantee.",
+    "proof": {
+      "digest": "d374a0203506becf9416993f3412338ce65c95a76b571c7cdbfb44b9020d0ca3",
+      "name": "open stops at the first agreeing stamps and reads the optional ledger eagerly"
+    }
+  },
+  {
     "id": "A1-f4df4033a8ef6aba",
     "destination": "regression",
     "reason": "The owned oldDirectory predicate preserves the useful legacy result: unreported mtime and read failure do not qualify a directory for deletion. The injected order test catches treating unknown age as old.",
