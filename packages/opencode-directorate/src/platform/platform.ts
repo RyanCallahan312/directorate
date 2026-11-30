@@ -1,6 +1,3 @@
-// Platform: process and host capabilities with no review policy, and the OpenCode adapter. The slice's entry: the Node
-// layer, Git, Worktree, Host, ProcessIdentity, the host-record readers, the keyed lock, the process-wide Claims, the
-// Mailroom that fronts each activation's actors, the Station that runs each activation, and the tool adapter.
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -141,7 +138,6 @@ export {
 
 export type { LiveEntry } from "./worktree.ts";
 
-/** The ambient `service` when one is provided, else `fallback`'s. */
 const ambientOr = <I, S, E, R>(
   service: Context.Key<I, S>,
   fallback: Layer.Layer<I, E, R>
@@ -164,7 +160,6 @@ const processLayer = ambientOr(
 
 const fileSystemLayer = ambientOr(FileSystem.FileSystem, NodeFileSystem.layer);
 
-/** Node's process, filesystem, path, and crypto services, and this process's identity. */
 export const nodeLayer = Layer.mergeAll(
   processLayer,
   NodeCrypto.layer,
