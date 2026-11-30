@@ -12,11 +12,12 @@ import {
   Worktree,
 } from "../platform/platform.ts";
 import { Records } from "../records/records.ts";
-import { capturePaths } from "./capture-paths.ts";
+import { captureWholeFiles } from "./capture-paths.ts";
 import { assemble, buildRegions } from "./diff.ts";
 import { endsFingerprint } from "./ends.ts";
 import type { Current } from "./ends.ts";
 import { RawDiff } from "./raw-diff.ts";
+import type { Piece } from "./raw-diff.ts";
 import type { Seal } from "./record.ts";
 import { Changes } from "./region.ts";
 import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
@@ -69,10 +70,43 @@ export const retryCaptureOnDrift =
 
 export { retryCaptureOnDrift as settled };
 
-/**
- * Diff targets: the base→post-image diff (untracked files as additions, and `unwatched` files git's diff cannot see from
- * their captured bytes), with withheld files reduced to stubs.
- */
+const readTrackedPatch = Effect.fnUntraced(function* readTrackedPatch(
+  git: typeof Git.Service,
+  seal: Seal,
+  scope: readonly string[] | undefined
+) {
+  return yield* decodeRawDiff(
+    yield* git.run(
+      seal.repo,
+      seal.pinsCommit
+        ? [...RAW_DIFF, seal.baseSha, seal.headSha]
+        : [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
+    )
+  ).pipe(
+    Effect.mapError((e) =>
+      seal.pinsCommit
+        ? new CaptureFailed({
+            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
+          })
+        : new CaptureDrift({
+            reason: `git listed different files than it diffed: ${e.message}`,
+          })
+    )
+  );
+});
+
+const pathsGitReadDifferently = (
+  tracked: readonly Piece[],
+  unwatched: readonly string[],
+  sigs: Readonly<Record<string, string>> | undefined
+) =>
+  new Set([
+    ...unwatched,
+    ...tracked.flatMap((p) =>
+      !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]) ? [p.path] : []
+    ),
+  ]);
+
 const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -80,29 +114,12 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   sigs: Readonly<Record<string, string>> | undefined
 ) {
   const git = yield* Git;
-  const worktree = !seal.pinsCommit;
+  const tracked = yield* readTrackedPatch(git, seal, scope);
 
-  const tracked = yield* decodeRawDiff(
-    yield* git.run(
-      seal.repo,
-      worktree
-        ? [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
-        : [...RAW_DIFF, seal.baseSha, seal.headSha]
-    )
-  ).pipe(
-    // A worktree can change between git's two passes; a commit pair cannot, so a mismatch there is git's, and final.
-    Effect.mapError((e) =>
-      worktree
-        ? new CaptureDrift({
-            reason: `git listed different files than it diffed: ${e.message}`,
-          })
-        : new CaptureFailed({
-            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
-          })
-    )
-  );
+  const untracked = seal.pinsCommit
+    ? []
+    : yield* git.untracked(seal.repo, scope);
 
-  const untracked = worktree ? yield* git.untracked(seal.repo, scope) : [];
   const untrackedNames = new Set(untracked);
 
   const replacements = new Map(
@@ -117,14 +134,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     { concurrency: IO_CONCURRENCY }
   );
 
-  // Rediff paths Git reads differently from the snapshot, including files below a directory junction.
-  const rediffNames = new Set([
-    ...unwatched,
-    ...tracked
-      .filter((p) => !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]))
-      .map((p) => p.path),
-  ]);
-
+  const rediffNames = pathsGitReadDifferently(tracked, unwatched, sigs);
   const misread = tracked.filter((p) => rediffNames.has(p.path));
 
   const rediffed = yield* Effect.forEach(
@@ -164,6 +174,27 @@ export const repinned = (
   ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
 ) => seal.withContainment(seal.containment.repinned(ends));
 
+const signAndSnapshot = (
+  store: typeof Records.Service,
+  wt: typeof Worktree.Service,
+  seal: Seal,
+  changed: readonly string[],
+  gone: ReadonlySet<string>
+) =>
+  Effect.forEach(
+    changed,
+    Effect.fnUntraced(function* signed(path) {
+      const { entry, sig } = yield* wt.signature(seal.repo, path, gone);
+
+      if (entry?.buf !== undefined && !exclusionReason(path)) {
+        yield* store.writeSnapshot(seal, path, entry.buf);
+      }
+
+      return [path, sig] as const;
+    }),
+    { concurrency: IO_CONCURRENCY }
+  );
+
 /**
  * The seal's ends captured into its current generation: signatures and snapshot, then the diff, file list, regions, and
  * tombstones. Worktree files are read twice: once to sign and snapshot them, once for the closing fingerprint. Any edit
@@ -188,20 +219,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     ? yield* (yield* Git).changes(top, seal.baseSha, scope)
     : { gone: new Set<string>(), hidden: [], names: [] };
 
-  // Sign every changed path (see Worktree.signature), snapshotting the bytes read for those not excluded from the diff.
-  const signed = yield* Effect.forEach(
-    changed,
-    Effect.fnUntraced(function* signed(f) {
-      const { entry, sig } = yield* wt.signature(top, f, gone);
-
-      if (entry?.buf !== undefined && !exclusionReason(f)) {
-        yield* store.writeSnapshot(seal, f, entry.buf);
-      }
-
-      return [f, sig] as const;
-    }),
-    { concurrency: IO_CONCURRENCY }
-  );
+  const signed = yield* signAndSnapshot(store, wt, seal, changed, gone);
 
   if (beforeCapture) {
     yield* beforeCapture();
@@ -210,7 +228,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   const sigs = worktree ? Object.fromEntries(signed) : undefined;
 
   const { text, files, regions } = seal.target.wholeFiles
-    ? yield* capturePaths(top, scope, new Set(changed))
+    ? yield* captureWholeFiles(top, scope, new Set(changed))
     : yield* captureDiff(seal, scope, hidden, sigs);
 
   // A file renamed from a withheld path is withheld too: its content came from there.
