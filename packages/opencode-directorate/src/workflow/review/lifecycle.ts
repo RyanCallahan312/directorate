@@ -39,7 +39,7 @@ import {
   repinned,
   resolveEnds,
   retryCaptureOnDrift,
-  Sessions,
+  ReviewDoor,
   ShipLink,
   withBudgetFooter,
 } from "../../seal/seal.ts";
@@ -544,10 +544,10 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
  * once the review ran it, which the review's door orders after every stamp asked before it: an authoritative answer.
  */
 export const shipStamp = Effect.gen(function* shipStamp() {
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
 
   return (sealID: SealId, shipID: ShipId) =>
-    sessions.mutate(sealID, ShipLink.make({}), ({ seal }) =>
+    door.mutate(sealID, ShipLink.make({}), ({ seal }) =>
       Effect.succeed(
         seal.ship === undefined
           ? { out: shipID, seal: shipped(seal, shipID) }
