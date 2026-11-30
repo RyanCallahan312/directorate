@@ -14,6 +14,17 @@ For a preservation check, use the new **test driver** with `sem-base` production
 
 For a structural check, use a valid and an invalid candidate fixture. If the check uses resolved types, first establish that the fixture compiles; for a compile-time control, record the expected diagnostic code and location and the compiling positive twin. Record oracle survivors alongside their actual guarding test in `refactor/oracle-sensitivity.md`.
 
+### Preservation evidence
+
+| Question | Baseline and matched negative runs |
+| --- | --- |
+| Can the old and new releases read what the other writes, including interrupted journals and exports? | [Schema generators](admissions/arbitraries.md) · [Both storage directions, recovery and ZIPs](admissions/wire.md) |
+| Is an event handled, and what does its caller actually observe? | [Reachable and transient state witnesses](admissions/routing.md) · [Real commits, adoption, and replies](admissions/protocol.md) |
+| Which decisions can change an aggregate? | [Pure policy and transitions](admissions/policy.md) |
+| What survives interruption, concurrent work, or reload? | [Single-version schedules](admissions/schedules.md) · [Both live activation orders](admissions/overlap.md) · [Competing commands on mismatched stored keys](admissions/reconcile-key.md) |
+
+The [whole-plugin oracle evidence](admissions/oracle-runner.md) is separate. A successful fixed replay or a partial deep run does not admit the oracle.
+
 ### Baseline rows
 
 | Ownership unit | Draft rows | Evidence |
