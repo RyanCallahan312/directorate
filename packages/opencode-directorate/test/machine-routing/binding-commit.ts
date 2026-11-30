@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { Deferred, Effect, FileSystem, Schema } from "effect";
+import type { SnapshotFrom } from "xstate";
+
+import { SealJson } from "../../src/seal/record.ts";
+import { bindingMachine } from "../../src/workflow/review/binding.ts";
+import { entries, harness, repo, settled, state } from "../harness.ts";
+import { runPromise } from "../logs.ts";
+
+type BindingSnapshot = SnapshotFrom<typeof bindingMachine>;
+
+test("routing: Binding keeps the real pair commit in flight after caller cancellation", async ({
+  mock,
+  signal,
+}) => {
+  const real = await runPromise(
+    Effect.service(FileSystem.FileSystem).pipe(
+      Effect.provide(NodeFileSystem.layer)
+    )
+  );
+
+  const beforeRename = Deferred.makeUnsafe<string>();
+  const release = Deferred.makeUnsafe<true>();
+
+  const cancelled =
+    Deferred.makeUnsafe<readonly [BindingSnapshot, BindingSnapshot]>();
+
+  const journals: string[] = [];
+
+  const disk = FileSystem.FileSystem.of({
+    ...real,
+    rename: (from, to) => {
+      if (
+        !to.startsWith(`${state}${path.sep}`) ||
+        path.basename(to) !== "commit.json"
+      ) {
+        return real.rename(from, to);
+      }
+
+      return Deferred.succeed(beforeRename, to).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.andThen(real.rename(from, to)),
+        Effect.tap(() => Effect.sync(() => journals.push(to)))
+      );
+    },
+  });
+
+  const withDisk = <A, E>(
+    effect: Effect.Effect<A, E>,
+    options?: Effect.RunOptions
+  ) =>
+    runPromise(
+      effect.pipe(Effect.provideService(FileSystem.FileSystem, disk)),
+      options
+    );
+
+  const h = await harness(repo(), undefined, withDisk);
+  const session = h.S("lead");
+  const { transition } = bindingMachine;
+  mock.method(
+    bindingMachine,
+    "transition",
+    (...args: Parameters<typeof transition>) => {
+      const [before, event] = args;
+      const result = transition.apply(bindingMachine, args);
+      const [after] = result;
+
+      if (before.context.session === session && event.type === "cancel") {
+        Deferred.doneUnsafe(
+          cancelled,
+          Effect.succeed([before, after] as const)
+        );
+      }
+
+      return result;
+    }
+  );
+
+  const caller = new AbortController();
+
+  const start = async () => {
+    try {
+      await h.call(
+        "directorate_seal",
+        { target: { kind: "local" } },
+        "directorate_liaison",
+        "lead",
+        (effect) => withDisk(effect, { signal: caller.signal })
+      );
+
+      return "answered";
+    } catch {
+      return caller.signal.aborted ? "cancelled" : "failed before cancellation";
+    }
+  };
+
+  const starting = start();
+
+  try {
+    const journal = await runPromise(Deferred.await(beforeRename), { signal });
+    assert.equal(
+      existsSync(journal),
+      false,
+      "the journal rename is still held"
+    );
+    caller.abort();
+
+    const [before, after] = await runPromise(Deferred.await(cancelled), {
+      signal,
+    });
+
+    assert.ok(
+      before.matches("changing.openOrTake"),
+      "caller cancellation reaches the real openOrTake invoke"
+    );
+    assert.ok(
+      after.matches("changing.openOrTake"),
+      "Binding cancel must not exit the real openOrTake commit"
+    );
+    assert.deepEqual(journals, [], "no publish before release");
+
+    await runPromise(Deferred.succeed(release, true));
+    assert.equal(await starting, "cancelled");
+    await settled(undefined, signal);
+    assert.deepEqual(
+      journals,
+      [journal],
+      "the cancelled caller's uncancellable journal publishes exactly once"
+    );
+
+    const written = path.join(path.dirname(journal), "seal.json");
+    const seal = Schema.decodeSync(SealJson)(readFileSync(written, "utf-8"));
+    assert.equal(seal.ownerSession, session);
+    assert.ok(
+      entries.get(session)?.get("directorate-seal")?.includes(seal.id),
+      "Binding finishes the committed seal's marker"
+    );
+  } finally {
+    await runPromise(Deferred.succeed(release, true));
+    await starting;
+  }
+});
