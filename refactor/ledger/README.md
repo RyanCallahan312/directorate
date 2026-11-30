@@ -31,15 +31,17 @@ Baseline sample reviewed: `A1-69d8d45386f24087` (machine), `A1-9946462d0cc9c5e0`
 | `mode` | State key, state input, field, or named code declaration |
 | `property` | Static title of the test that checks the invariant |
 | `branch` | Named guard, decision member, or tagged outcome declaration |
-| `duration` | Binding or named property initialized by a `Duration` call, including a chained `.pipe(…)` |
+| `duration` | Binding or named property initialized by an Effect `Duration` value; `.pipe(…)` and Effect `pipe(…)` support known Duration-returning steps such as `Duration.abs` and `Duration.times(2)` |
 | `value` | Named value object or typed declaration replacing the constant |
 | `protocol` | Nonempty ATX Markdown section, including its subheadings, in the package's `ARCHITECTURE.md` or `refactor/docs/` |
-| `regression` | Static test title or ID in a `control({ id: … })` call |
+| `regression` | Static test title or static ID in a call to the package's imported `control` helper |
 | `discard` | Actual code or test that shows why the comment was redundant or false |
 
 The proof fingerprints the destination's parsed code (including a test's body), or its Markdown section. Code fingerprints ignore whitespace between tokens and comments. A `{ "digest", "name" }` proof survives a move while it still has one live match. A collision proof with `path` stays pinned to that file so it cannot silently switch to the other copy; regenerate it if the selected witness moves. Re-run `--proof` when changing the destination.
 
-Test witnesses use direct `node:test` registrations with static titles and inline callbacks, including tests inside suites and awaited or returned `TestContext.test` subtests. Skipped, todo, only, or unregistered tests are not evidence. Package root tests and the `test/ci/`, `test/controls/`, `tools/refactor/`, and `tools/oxlint/directorate/` test globs are already run by check or CI. For a property under `test/blackbox/`, run the existing explicit runner and record the result with the audit:
+Duration and control proofs resolve the actual value imports, including aliased and namespace imports. Local lookalikes, Duration conversions and predicates, and unrecognized pipeline steps are not Duration evidence.
+
+Test witnesses use direct `node:test` registrations with static titles and inline callbacks, including tests inside suites and awaited or returned `TestContext.test` subtests. Skipped, todo, only, or unregistered tests are not evidence. Package root tests, `test/ci/*.test.ts`, `test/controls/*.test.ts`, and `tools/oxlint/directorate/**/*.test.ts` are check or CI targets. The recursive refactor target can be run directly with `node --test 'tools/refactor/**/*.test.ts'`. For a property under `test/blackbox/`, run the existing explicit runner and record the result with the audit:
 
 ```sh
 bun run --cwd packages/opencode-directorate test:file 'test/blackbox/**/*.test.ts'
