@@ -85,30 +85,34 @@ export const restoresDue = (
 export const deleting = (context: Context) =>
   context.inbox.some((job) => isDeletedTrigger(job.trigger));
 
-/**
- * A job still reading the host's or the review's record gives way to the session's deletion at once: it writes nothing
- * it would have to finish, and its caller hears that the ship is gone.
- */
-export const giveWay = (context: Context) =>
-  deleting(context) ? ({ context, target: "abandoning" } as const) : undefined;
-
 /** Back to rest: the job's effect already answered it. */
 export const restored = (context: Context) =>
-  ({ context: { ...context, job: undefined }, target: "restore" }) as const;
+  ({
+    context: { ...context, job: undefined },
+    target: "#ship.live.progress.restore",
+  }) as const;
 
 /** The job ends without a write: its caller hears success. */
 export const finished = (context: Context) =>
-  ({ context, target: "answering" }) as const;
+  ({ context, target: "#ship.live.progress.answering" }) as const;
 
 /** The command is refused: its caller hears why. */
 export const refused = (context: Context, refusal: typeof RefusalSchema.Type) =>
-  ({ context, input: { refusal }, target: "refusing" }) as const;
+  ({
+    context,
+    input: { refusal },
+    target: "#ship.live.progress.refusing",
+  }) as const;
 
 /** Stores `write`; a manual command then answers with `status` instead of success. A pending deletion wins instead. */
 export const commit = (context: Context, write: ShipState, status?: string) =>
   deleting(context)
-    ? ({ context, target: "abandoning" } as const)
-    : ({ context, input: { status, write }, target: "committing" } as const);
+    ? ({ context, target: "#ship.live.progress.abandoning" } as const)
+    : ({
+        context,
+        input: { status, write },
+        target: "#ship.live.progress.committing",
+      } as const);
 
 /** Stores `write`, if the job decided one; else the job ends. */
 export const settleWith = (context: Context, write: ShipState | undefined) =>
@@ -163,4 +167,7 @@ export const queue = (
 
 /** An effect died outside its own handling: the job's caller hears a defect, and the ship rests. */
 export const aborted = (context: Context) =>
-  ({ context: { ...context, sending: false }, target: "aborting" }) as const;
+  ({
+    context: { ...context, sending: false },
+    target: "#ship.live.progress.aborting",
+  }) as const;

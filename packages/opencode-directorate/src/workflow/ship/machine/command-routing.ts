@@ -18,6 +18,7 @@ import type { ShipCommand } from "../command.ts";
 import type { CommandTrigger } from "../logic.ts";
 import { AdvanceMode, StartMode } from "../logic.ts";
 import type { Context } from "../protocol.ts";
+import { CommandReadingSchema } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
 import { isActive, isPaused, paused, queued, resumed } from "../state.ts";
 import {
@@ -46,7 +47,10 @@ const cleared = (
     );
   }
 
-  return { context: { ...context, kinds: {} }, target: "dropping" } as const;
+  return {
+    context: { ...context, kinds: {} },
+    target: "#ship.live.progress.dropping",
+  } as const;
 };
 
 /** Resume: a paused ship of this location, whose attachments were delivered, decides its next step anew. */
@@ -153,22 +157,20 @@ export const commanded = (
   const { ship } = context;
 
   if (isStatus(command)) {
-    return refused(
-      context,
-      ShipStatus.make({
+    return CommandReadingSchema.cases.Refuse.make({
+      refusal: ShipStatus.make({
         message: ship ? describe(ship) : "No Directorate ship in this session.",
-      })
-    );
+      }),
+    });
   }
 
   if (elsewhere) {
-    return refused(
-      context,
-      ShipElsewhere.make({
+    return CommandReadingSchema.cases.Refuse.make({
+      refusal: ShipElsewhere.make({
         message:
           "Run this command from the session's current OpenCode location.",
-      })
-    );
+      }),
+    });
   }
 
   // Forget discards exactly the input the user names, as Ship last recorded it.
@@ -178,10 +180,6 @@ export const commanded = (
       : undefined;
 
   return id && ship
-    ? ({
-        context,
-        input: { at: context.now, id, ship },
-        target: "inquiring",
-      } as const)
-    : act(context, command, attachments);
+    ? CommandReadingSchema.cases.Inquire.make({ at: context.now, id, ship })
+    : CommandReadingSchema.cases.Act.make({ attachments, command });
 };

@@ -21,7 +21,7 @@ export const deliveredOwn = (context: Context, ship: ShipState, at: Settled) =>
     ? ({
         context,
         input: { at: at.at, id: at.id, plan: ship.plan, ship },
-        target: "checkpointing",
+        target: "#ship.live.progress.checkpointing",
       } as const)
     : commit(context, delivered(ship, at.id, at.at));
 
@@ -30,7 +30,7 @@ export const advance = (context: Context, mode: AdvanceMode | StartMode) =>
   ({
     context,
     input: { base: context.ship, mode },
-    target: "deciding",
+    target: "#ship.live.progress.deciding",
   }) as const;
 
 /** The input's turn succeeded and is used up; a delivered plan never rendered did not drive it. */
@@ -65,12 +65,12 @@ export const prove = (
     ? ({
         context,
         input: { at, failed, ship, terminal: false, write },
-        target: "attributing",
+        target: "#ship.live.progress.attributing",
       } as const)
     : ({
         context,
         input: { failed, ship, write },
-        target: "proving",
+        target: "#ship.live.progress.proving",
       } as const);
 
 /** What the history proves about a prior instance's ship: unproven waits, untraced or a reason stops, else blockers. */
@@ -92,6 +92,6 @@ export const recovered = (context: Context, ship: ShipState, proof: Proof) => {
     : ({
         context,
         input: { known, origin: proof.origin, ship },
-        target: "blocking",
+        target: "#ship.live.progress.blocking",
       } as const);
 };

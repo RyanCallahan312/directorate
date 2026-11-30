@@ -15,7 +15,6 @@ import {
   adopt,
   commit,
   finished,
-  giveWay,
   jobOf,
   restored,
   settleWith,
@@ -24,14 +23,13 @@ import type { ShipSetup } from "./machine.ts";
 import { prove, recovered, succeeded } from "./recovery-routing.ts";
 
 export const attachingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.attaching", {
+  setup.createStateConfig("live.progress.preemptible.attaching", {
     /**
      * Records the attach of the new seal, then asks its review to stamp it for the ship, interruptibly and
      * within a deadline. A stamp known to have landed is added to the chain; otherwise the review's own record
      * says what happened.
      */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         job: jobOf(context),
@@ -46,22 +44,21 @@ export const attachingState = (setup: ShipSetup) =>
           ? ({
               context: { ...context, attachPending: false },
               input: { write: input.write },
-              target: "linking",
+              target: "#ship.live.progress.linking",
             } as const)
           : ({
               context,
               input: { seal: input.seal, why: failure },
-              target: "repairing",
+              target: "#ship.live.progress.repairing",
             } as const);
       },
       onError: ({ context }) => aborted(context),
       src: "attached",
     },
-    tags: ["busy"],
   });
 
 export const attributingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.attributing", {
+  setup.createStateConfig("live.progress.preemptible.attributing", {
     /**
      * What the history proves about the input of a ship this instance drives. A proven delivery counts even
      * when its callback was missed, and a turn since it that failed, or a user's input, stops the ship even
@@ -69,7 +66,6 @@ export const attributingState = (setup: ShipSetup) =>
      * its turn; nothing else does.
      */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -104,14 +100,12 @@ export const attributingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "attribution",
     },
-    tags: ["busy"],
   });
 
 export const provingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.proving", {
+  setup.createStateConfig("live.progress.preemptible.proving", {
     /** What the host recorded since a prior instance's input: anything unproven waits. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -136,14 +130,12 @@ export const provingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "recovery",
     },
-    tags: ["busy"],
   });
 
 export const reconcilingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.reconciling", {
+  setup.createStateConfig("live.progress.preemptible.reconciling", {
     /** The host's session record, before anything a prior instance left, or a callback missed, is trusted. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -178,18 +170,17 @@ export const reconcilingState = (setup: ShipSetup) =>
           ? ({
               context,
               input: { at: input.at, failed: input.failed, ship },
-              target: "confirming",
+              target: "#ship.live.progress.confirming",
             } as const)
           : prove(context, ship, input.at, input.failed);
       },
       onError: ({ context }) => aborted(context),
       src: "probed",
     },
-    tags: ["busy"],
   });
 
 export const repairingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.repairing", {
+  setup.createStateConfig("live.progress.preemptible.repairing", {
     /**
      * What an attach left unfinished, decided by the seal's review: asked again to stamp the seal for this ship
      * unless it names a ship already, ordered after any stamp still on its way. A seal that names this ship
@@ -198,7 +189,6 @@ export const repairingState = (setup: ShipSetup) =>
      * reconciles again, so a stamp that lands late still joins the chain.
      */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         job: jobOf(context),
@@ -224,11 +214,10 @@ export const repairingState = (setup: ShipSetup) =>
         return {
           context: { ...context, attachPending: false },
           input: { failure, write },
-          target: "linking",
+          target: "#ship.live.progress.linking",
         } as const;
       },
       onError: ({ context }) => aborted(context),
       src: "repaired",
     },
-    tags: ["busy"],
   });

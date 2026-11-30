@@ -92,6 +92,23 @@ export const ContextSchema = Schema.Struct({
 
 export type Context = typeof ContextSchema.Type;
 
+export const JobInputSchema = Schema.Struct({
+  job: JobSchema,
+  sessionID: SessionID,
+});
+
+export const LoadOutputSchema = Schema.Option(
+  Schema.Struct({
+    attaching: Schema.UndefinedOr(TriggerFields.sealed.seal),
+    now: ContextSchema.fields.now,
+    owned: Schema.Boolean,
+    session: Schema.UndefinedOr(
+      Schema.Struct({ elsewhere: Schema.Boolean, fromAgent: Schema.Boolean })
+    ),
+    ship: Schema.UndefinedOr(Ship),
+  })
+);
+
 /**
  * What a stopping ship hands its next writer in the process: the host events and hooks its inbox admitted and never took
  * up, oldest first, and what each queued input is. Commands and new seals are not handed over: their callers hear the
@@ -164,3 +181,141 @@ export const Inputs = {
     text: Schema.String,
   }),
 };
+
+export const CommandReadingSchema = Schema.TaggedUnion({
+  Act: TriggerFields.command,
+  Inquire: Inputs.inquiring.fields,
+  Refuse: Inputs.refusing.fields,
+});
+
+export const isCommandReading = Schema.is(CommandReadingSchema);
+
+const Leaf = {};
+
+export const ShipStates = {
+  gone: Leaf,
+  live: {
+    states: {
+      context: {
+        states: {
+          checking: { schemas: { input: RenderRequestSchema } },
+          committingRender: {
+            schemas: {
+              input: Schema.Struct({
+                ...Requested,
+                base: Ship,
+                render: Schema.Boolean,
+                text: Schema.optional(Schema.String),
+              }),
+            },
+          },
+          idle: Leaf,
+          replanning: {
+            schemas: {
+              input: Schema.Struct({
+                ...Requested,
+                base: Ship,
+                userTurn: Schema.Boolean,
+              }),
+            },
+          },
+        },
+      },
+      progress: {
+        states: {
+          abandoning: { id: "ship.live.progress.abandoning", schemas: {} },
+          aborting: { id: "ship.live.progress.aborting", schemas: {} },
+          answering: { id: "ship.live.progress.answering", schemas: {} },
+          committing: {
+            id: "ship.live.progress.committing",
+            schemas: { input: Inputs.committing },
+          },
+          dropping: { id: "ship.live.progress.dropping", schemas: {} },
+          linking: {
+            id: "ship.live.progress.linking",
+            schemas: { input: Inputs.linking },
+          },
+          preemptible: {
+            states: {
+              attaching: {
+                id: "ship.live.progress.attaching",
+                schemas: { input: Inputs.attaching },
+              },
+              attributing: {
+                id: "ship.live.progress.attributing",
+                schemas: { input: Inputs.attributing },
+              },
+              blocking: {
+                id: "ship.live.progress.blocking",
+                schemas: { input: Inputs.blocking },
+              },
+              checkpointing: {
+                id: "ship.live.progress.checkpointing",
+                schemas: { input: Inputs.checkpointing },
+              },
+              classifying: {
+                id: "ship.live.progress.classifying",
+                schemas: { input: Inputs.classifying },
+              },
+              confirming: {
+                id: "ship.live.progress.confirming",
+                schemas: { input: Inputs.confirming },
+              },
+              deciding: {
+                id: "ship.live.progress.deciding",
+                schemas: { input: Inputs.deciding },
+              },
+              inquiring: {
+                id: "ship.live.progress.inquiring",
+                schemas: { input: Inputs.inquiring },
+              },
+              loading: { id: "ship.live.progress.loading", schemas: {} },
+              proving: {
+                id: "ship.live.progress.proving",
+                schemas: { input: Inputs.proving },
+              },
+              reconciling: {
+                id: "ship.live.progress.reconciling",
+                schemas: { input: Inputs.reconciling },
+              },
+              repairing: {
+                id: "ship.live.progress.repairing",
+                schemas: { input: Inputs.repairing },
+              },
+            },
+          },
+          refusing: {
+            id: "ship.live.progress.refusing",
+            schemas: { input: Inputs.refusing },
+          },
+          resting: {
+            states: {
+              absent: Leaf,
+              complete: Leaf,
+              driving: {
+                states: {
+                  active: {
+                    states: {
+                      executing: Leaf,
+                      parkedForChildren: Leaf,
+                      wokenByNotice: Leaf,
+                    },
+                  },
+                  waiting: Leaf,
+                },
+              },
+              paused: { states: { clear: Leaf, pending: Leaf } },
+            },
+          },
+          restore: { id: "ship.live.progress.restore", schemas: {} },
+          submitting: {
+            id: "ship.live.progress.submitting",
+            schemas: { input: Inputs.submitting },
+          },
+        },
+      },
+      watch: { states: { armed: Leaf } },
+    },
+  },
+  yielded: Leaf,
+} as const;

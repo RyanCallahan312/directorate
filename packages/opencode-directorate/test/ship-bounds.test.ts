@@ -28,7 +28,7 @@ import type { Context } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   Host,
   processLock,
@@ -41,10 +41,11 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import {
   paused,
+  planned,
   ReviewStep,
   ShipState,
   started,
@@ -235,6 +236,63 @@ const pausedShip = (location: string, boot: string, pid: number) =>
     }),
     "Paused by the user."
   );
+
+test("Ship deletion cannot remove a record while the render holds its write permit", () => {
+  const fake = fakeHost();
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(fake.host, review.sessions, (services) =>
+    Effect.gen(function* renderBeforeDrop() {
+      const desk = yield* ShipDesk;
+
+      const ship = planned(
+        started({
+          boot: desk.boot,
+          id: SHIP,
+          location: desk.location,
+          pid: desk.pid,
+          request: "",
+          startedAt: 0,
+          step: ReviewStep.make({}),
+        }),
+        {
+          id: MessageIdSchema.make("msg_render"),
+          origin: MessageIdSchema.make("msg_origin"),
+          rendered: false,
+          text: "Review",
+        }
+      );
+
+      fake.values.set(SHIP_KEY, toStored(ship));
+
+      const release = fake.hold(SHIP_KEY);
+
+      const rendering = yield* Effect.forkChild(
+        desk.commitRender(LEAD, ship, true)
+      );
+
+      yield* Deferred.await(fake.entered);
+
+      const deleting = yield* Effect.forkChild(desk.drop(LEAD), {
+        startImmediately: true,
+      });
+
+      yield* TestClock.adjust("1 millis");
+
+      const beforeRelease = fake.values.has(SHIP_KEY);
+
+      yield* Deferred.succeed(release, true);
+      assert.equal((yield* Fiber.join(rendering)).applied, true);
+      yield* Fiber.join(deleting);
+      assert.equal(
+        beforeRelease,
+        true,
+        "the held render still owns the record"
+      );
+      assert.equal(fake.values.has(SHIP_KEY), false, "the later removal wins");
+    }).pipe(Effect.scoped, Effect.provideContext(services))
+  );
+});
 
 /** Starts a Ship actor for the stored ship in a Scope of its own, as the Office would, and that Scope. */
 const startActor = (services: Services, values: Map<string, Schema.Json>) =>

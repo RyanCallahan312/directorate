@@ -54,7 +54,7 @@ const settledInbox = (context: Context, event: Settled) => {
         return {
           context: current,
           input: { ...event, ship },
-          target: "classifying",
+          target: "#ship.live.progress.classifying",
         } as const;
       }
 
@@ -95,7 +95,7 @@ export const terminal = (
     return {
       context,
       input: { at: context.now, failed: reason, ship },
-      target: "reconciling",
+      target: "#ship.live.progress.reconciling",
     } as const;
   }
 
@@ -111,7 +111,7 @@ export const terminal = (
         ship,
         terminal: true,
       },
-      target: "attributing",
+      target: "#ship.live.progress.attributing",
     } as const;
   }
 
@@ -127,7 +127,7 @@ export const terminal = (
   return {
     context,
     input: { at, ship, terminal: true },
-    target: "attributing",
+    target: "#ship.live.progress.attributing",
   } as const;
 };
 
@@ -172,7 +172,7 @@ const sealedFor = (context: Context, trigger: SealedTrigger) => {
   return {
     context,
     input: { seal: trigger.seal, write: joined(state, trigger.seal) },
-    target: "attaching",
+    target: "#ship.live.progress.attaching",
   } as const;
 };
 
@@ -242,7 +242,7 @@ export const route = (
             due: { reconcile: context.due.reconcile || running !== undefined },
           },
           input: { seal: attaching },
-          target: "repairing",
+          target: "#ship.live.progress.repairing",
         } as const;
       }
 
@@ -250,7 +250,7 @@ export const route = (
         ? ({
             context,
             input: { at: context.now, failed, ship: running },
-            target: "reconciling",
+            target: "#ship.live.progress.reconciling",
           } as const)
         : finished(context);
     },

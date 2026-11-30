@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
-import { Equal } from "effect";
+import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+  setupEffect,
+  waitFor,
+} from "@xstate/effect";
+import { Context, Deferred, Effect, Equal, Schema } from "effect";
+import { standardSchemaValidator } from "xstate/validation";
 
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -32,6 +40,174 @@ import {
   unqueued,
   woken,
 } from "../src/workflow/ship/state.ts";
+import { runPromise, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+const Evidence = Schema.Struct({
+  id: Schema.String.check(Schema.isNonEmpty()),
+});
+
+const Ready = Schema.Struct({
+  source: Schema.String.check(Schema.isNonEmpty()),
+});
+
+export class ReadEvidence extends Context.Service<
+  ReadEvidence,
+  {
+    readonly read: (id: string) => Effect.Effect<string>;
+  }
+>()("test/ship/ReadEvidence") {}
+
+export class NoteEvidence extends Context.Service<
+  NoteEvidence,
+  {
+    readonly note: (id: string) => Effect.Effect<void>;
+  }
+>()("test/ship/NoteEvidence") {}
+
+const setup = setupEffect({
+  actions: {
+    note: ({ id }) => NoteEvidence.use((port) => port.note(id)),
+  },
+  actors: {
+    read: createEffectLogic({
+      effect: ({ input }) => ReadEvidence.use((port) => port.read(input.id)),
+      schemas: { input: Evidence, output: Schema.String },
+    }),
+  },
+  schemas: {
+    actions: { note: { params: Evidence } },
+    context: Schema.Struct({ source: Schema.NullOr(Schema.String) }),
+    events: { GO: Schema.Struct({ id: Schema.String, source: Schema.String }) },
+  },
+  states: {
+    live: {
+      states: {
+        idle: {},
+        ready: {
+          schemas: { context: Ready },
+          states: {
+            done: {},
+            loading: { schemas: { input: Evidence } },
+          },
+        },
+      },
+    },
+  },
+  validator: standardSchemaValidator(),
+});
+
+const loading = setup.createStateConfig("live.ready.loading", {
+  entry: ({ actions, context, input, self }, enq) => {
+    enq(actions.note, { id: context.source.toUpperCase() + input.id, self });
+  },
+  invoke: {
+    input: ({ input }) => input,
+    onDone: ({ event }) => ({
+      context: { source: event.output },
+      target: "done",
+    }),
+    src: "read",
+  },
+});
+
+export const extracted = setup.createMachine({
+  context: { source: null },
+  initial: "live",
+  states: {
+    live: {
+      initial: "idle",
+      states: {
+        idle: {
+          on: {
+            GO: ({ event }) => ({
+              context: { source: event.source },
+              input: { id: event.id },
+              target: "ready.loading",
+            }),
+          },
+        },
+        ready: {
+          initial: { input: { id: "initial" }, target: "loading" },
+          states: { done: {}, loading },
+        },
+      },
+    },
+  },
+});
+
+test("a nested path-literal config runs its registered Effect action and named invoke", () =>
+  runPromise(
+    Effect.gen(function* nestedSources() {
+      const noted = yield* Deferred.make<string>();
+      const release = yield* Deferred.make<true>();
+
+      const actor = yield* createEffectActor(extracted).pipe(
+        Effect.provideService(NoteEvidence, {
+          note: (id) => Deferred.succeed(noted, id).pipe(Effect.asVoid),
+        }),
+        Effect.provideService(ReadEvidence, {
+          read: (id) => Deferred.await(release).pipe(Effect.as(id)),
+        })
+      );
+
+      const active = yield* sendAndAwait(actor, {
+        id: "queued",
+        source: "history:",
+        type: "GO",
+      });
+
+      assert.deepEqual(Object.values(active.getInputs()), [{ id: "queued" }]);
+      assert.equal(yield* Deferred.await(noted), "HISTORY:queued");
+      yield* Deferred.succeed(release, true);
+
+      const done = yield* waitFor(actor, (snapshot) =>
+        snapshot.matches({ live: { ready: "done" } })
+      );
+
+      assert.equal(done.context.source, "queued");
+      assert.deepEqual(done.getInputs(), {});
+    }).pipe(Effect.scoped)
+  ));
+
+test("Effect validation checks nested state input and ancestor context before their effects run", () =>
+  runPromise(
+    Effect.gen(function* stateValidation() {
+      for (const [id, source, field] of [
+        ["", "known", "input"],
+        ["queued", "", "context"],
+      ] as const) {
+        yield* Effect.scoped(
+          Effect.gen(function* rejectsInvalidStateData() {
+            let calls = 0;
+
+            const reached = Effect.sync(() => {
+              calls += 1;
+            });
+
+            const actor = yield* createEffectActor(extracted).pipe(
+              Effect.provideService(NoteEvidence, { note: () => reached }),
+              Effect.provideService(ReadEvidence, {
+                read: () => reached.pipe(Effect.as("wrong")),
+              })
+            );
+
+            yield* sendAndAwait(actor, { id, source, type: "GO" });
+
+            const failed = yield* waitFor(
+              actor,
+              (snapshot) => snapshot.status === "error"
+            );
+
+            assert.ok(failed.error instanceof Error);
+            assert.match(failed.error.message, new RegExp(field, "iu"));
+            assert.equal(calls, 0);
+          })
+        );
+      }
+    })
+  ));
 
 const SEAL = SealIdSchema.make("directorate-20260101000000-aaaaaa");
 

@@ -12,6 +12,8 @@
 import { setupEffect } from "@xstate/effect";
 import { Effect, Exit, Option, Schema } from "effect";
 
+import { dropped } from "../effect/drop.ts";
+import { load } from "../effect/load.ts";
 import {
   attached,
   attribution,
@@ -23,13 +25,11 @@ import {
   confirmed,
   decided,
   DeletedTrigger,
-  dropped,
   EnqueuedTrigger,
   IdleTrigger,
   inquired,
   JobSchema,
   linked,
-  load,
   MovedTrigger,
   probed,
   promoted,
@@ -48,20 +48,18 @@ import {
 import {
   ContextSchema,
   HandoverSchema,
-  Inputs,
   RenderRequestSchema,
   Requested,
   RunSchema,
   SessionID,
   Ship,
+  ShipStates,
   WATCH_MS,
 } from "../protocol.ts";
 import { contextRegion } from "./context.ts";
 import { queue, restoresDue } from "./job-routing.ts";
 import { progressRegion } from "./progress.ts";
 import { watchRegion } from "./watch.ts";
-
-const Leaf = {};
 
 const setup = setupEffect({
   actions: {
@@ -145,84 +143,7 @@ const setup = setupEffect({
     }),
     internalEvents: { GONE: Schema.Struct({}) },
   },
-  states: {
-    gone: Leaf,
-    live: {
-      states: {
-        context: {
-          states: {
-            checking: { schemas: { input: RenderRequestSchema } },
-            committingRender: {
-              schemas: {
-                input: Schema.Struct({
-                  ...Requested,
-                  base: Ship,
-                  render: Schema.Boolean,
-                  text: Schema.optional(Schema.String),
-                }),
-              },
-            },
-            idle: Leaf,
-            replanning: {
-              schemas: {
-                input: Schema.Struct({
-                  ...Requested,
-                  base: Ship,
-                  userTurn: Schema.Boolean,
-                }),
-              },
-            },
-          },
-        },
-        progress: {
-          states: {
-            abandoning: Leaf,
-            aborting: Leaf,
-            answering: Leaf,
-            attaching: { schemas: { input: Inputs.attaching } },
-            attributing: { schemas: { input: Inputs.attributing } },
-            blocking: { schemas: { input: Inputs.blocking } },
-            checkpointing: { schemas: { input: Inputs.checkpointing } },
-            classifying: { schemas: { input: Inputs.classifying } },
-            committing: { schemas: { input: Inputs.committing } },
-            confirming: { schemas: { input: Inputs.confirming } },
-            deciding: { schemas: { input: Inputs.deciding } },
-            dropping: Leaf,
-            inquiring: { schemas: { input: Inputs.inquiring } },
-            linking: { schemas: { input: Inputs.linking } },
-            loading: Leaf,
-            proving: { schemas: { input: Inputs.proving } },
-            reconciling: { schemas: { input: Inputs.reconciling } },
-            refusing: { schemas: { input: Inputs.refusing } },
-            repairing: { schemas: { input: Inputs.repairing } },
-            resting: {
-              states: {
-                absent: Leaf,
-                complete: Leaf,
-                driving: {
-                  states: {
-                    active: {
-                      states: {
-                        executing: Leaf,
-                        parkedForChildren: Leaf,
-                        wokenByNotice: Leaf,
-                      },
-                    },
-                    waiting: Leaf,
-                  },
-                },
-                paused: { states: { clear: Leaf, pending: Leaf } },
-              },
-            },
-            restore: Leaf,
-            submitting: { schemas: { input: Inputs.submitting } },
-          },
-        },
-        watch: { states: { armed: Leaf } },
-      },
-    },
-    yielded: Leaf,
-  },
+  states: ShipStates,
 });
 
 export type ShipSetup = typeof setup;

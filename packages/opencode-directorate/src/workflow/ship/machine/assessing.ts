@@ -14,13 +14,13 @@ import {
   unconfirmed,
 } from "../handoff.ts";
 import { AdvanceMode, TriggerSchema } from "../logic.ts";
+import { CommandReadingSchema, isCommandReading } from "../protocol.ts";
 import { admitted, delivered, paused, unplanned, unqueued } from "../state.ts";
 import { act } from "./command-routing.ts";
 import {
   aborted,
   commit,
   finished,
-  giveWay,
   jobOf,
   restored,
   settleWith,
@@ -30,10 +30,9 @@ import { advance, deliveredOwn, prove } from "./recovery-routing.ts";
 import { route } from "./route.ts";
 
 export const blockingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.blocking", {
+  setup.createStateConfig("live.progress.preemptible.blocking", {
     /** The proven turn succeeded: an awaited subagent or the review's Liaison may still hold the next step back. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -69,14 +68,12 @@ export const blockingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "blocked",
     },
-    tags: ["busy"],
   });
 
 export const checkpointingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.checkpointing", {
+  setup.createStateConfig("live.progress.preemptible.checkpointing", {
     /** The ship's own marker was delivered: a checkpoint may already hide it. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -100,14 +97,12 @@ export const checkpointingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "checkpointed",
     },
-    tags: ["busy"],
   });
 
 export const classifyingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.classifying", {
+  setup.createStateConfig("live.progress.preemptible.classifying", {
     /** A delivered input of unknown kind: the user's hands control back, a notice may wake the ship. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -142,14 +137,12 @@ export const classifyingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "classified",
     },
-    tags: ["busy"],
   });
 
 export const confirmingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.confirming", {
+  setup.createStateConfig("live.progress.preemptible.confirming", {
     /** Recover a proven admission, but never reissue an input that may have been cancelled. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -190,14 +183,12 @@ export const confirmingState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "confirmed",
     },
-    tags: ["busy"],
   });
 
 export const inquiringState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.inquiring", {
+  setup.createStateConfig("live.progress.preemptible.inquiring", {
     /** A command checks first whether the input it still names as queued was delivered unseen. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -227,14 +218,12 @@ export const inquiringState = (setup: ShipSetup) =>
       onError: ({ context }) => aborted(context),
       src: "inquired",
     },
-    tags: ["busy"],
   });
 
 export const loadingState = (setup: ShipSetup) =>
-  setup.createStateConfig("live.progress.loading", {
+  setup.createStateConfig("live.progress.preemptible.loading", {
     /** Reads the stored ship for the job just admitted, then routes it. */
 
-    always: ({ context }) => giveWay(context),
     invoke: {
       input: ({ context }) => ({
         job: jobOf(context),
@@ -242,25 +231,48 @@ export const loadingState = (setup: ShipSetup) =>
       }),
       onDone: ({ context, event }) => {
         if (Option.isNone(event.output)) {
-          return restored(context);
+          return {
+            context: { ...context, job: undefined },
+            target: "#ship.live.progress.restore",
+          } as const;
         }
 
         const loaded = event.output.value;
 
-        return route(
-          {
-            ...context,
-            fromAgent: loaded.session?.fromAgent ?? false,
-            now: loaded.now,
-            owned: loaded.owned,
-            ship: loaded.ship,
-          },
+        const current = {
+          ...context,
+          fromAgent: loaded.session?.fromAgent ?? false,
+          now: loaded.now,
+          owned: loaded.owned,
+          ship: loaded.ship,
+        };
+
+        const reading = route(
+          current,
           loaded.session?.elsewhere ?? false,
           loaded.attaching
         );
+
+        return isCommandReading(reading)
+          ? CommandReadingSchema.match(reading, {
+              Act: ({ attachments, command }) =>
+                act(current, command, attachments),
+              Inquire: ({ at, id, ship }) =>
+                ({
+                  context: current,
+                  input: { at, id, ship },
+                  target: "#ship.live.progress.inquiring",
+                }) as const,
+              Refuse: ({ refusal }) =>
+                ({
+                  context: current,
+                  input: { refusal },
+                  target: "#ship.live.progress.refusing",
+                }) as const,
+            })
+          : reading;
       },
       onError: ({ context }) => aborted(context),
       src: "load",
     },
-    tags: ["busy"],
   });

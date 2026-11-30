@@ -24,7 +24,6 @@ import {
   commit,
   deleting,
   finished,
-  giveWay,
   inquiring,
   jobOf,
   rested,
@@ -65,11 +64,6 @@ export const progressRegion = (setup: ShipSetup) =>
           enq(actions.done, { job: jobOf(context), self });
         },
       },
-      attaching: attachingState(setup),
-      attributing: attributingState(setup),
-      blocking: blockingState(setup),
-      checkpointing: checkpointingState(setup),
-      classifying: classifyingState(setup),
       /** Stores what the job decided; then the job ends, or a command goes on to act. */
       committing: {
         invoke: {
@@ -98,66 +92,6 @@ export const progressRegion = (setup: ShipSetup) =>
         },
         tags: ["busy"],
       },
-      confirming: confirmingState(setup),
-      /** The next step, from the seal and the tree as they are now. */
-      deciding: {
-        always: ({ context }) => giveWay(context),
-        invoke: {
-          input: ({ context, input }) => ({
-            ...input,
-            job: jobOf(context),
-            sessionID: context.sessionID,
-          }),
-          onDone: ({ actions, context, event, self }, enq) => {
-            const { input, value } = event.output;
-
-            return DecisionSchema.match(value, {
-              // Advancing a consumed turn died: an active ship stops rather than leave a turn without a next step.
-              Fault: ({ message }) =>
-                input.base && isActive(input.base)
-                  ? commit(context, paused(input.base, message))
-                  : finished(context),
-              None: () => restored(context),
-              // Its caller cancelled: the latch stops it here, before an intent is written or anything is sent.
-              Submit: (decision) => {
-                if (deleting(context)) {
-                  return { context, target: "abandoning" } as const;
-                }
-
-                if (callerCancelled(context)) {
-                  return finished(context);
-                }
-
-                // A render's verdict left for a plan this submission replaces is moot: its request goes on now.
-                for (const ruling of context.rulings) {
-                  if (ruling.requestId) {
-                    enq(actions.unrendered, {
-                      requestId: ruling.requestId,
-                      self,
-                    });
-                  }
-                }
-
-                return {
-                  context: { ...context, rulings: [], sending: true },
-                  input: {
-                    id: decision.id,
-                    intent: decision.intent,
-                    manual: decision.manual,
-                    submitted: decision.submitted,
-                    text: decision.text,
-                  },
-                  target: "submitting",
-                } as const;
-              },
-              Write: ({ ship, status }) => commit(context, ship, status),
-            });
-          },
-          onError: ({ context }) => aborted(context),
-          src: "decided",
-        },
-        tags: ["busy"],
-      },
       /** Removes the ship's record; the actor ends. */
       dropping: {
         invoke: {
@@ -175,7 +109,6 @@ export const progressRegion = (setup: ShipSetup) =>
         },
         tags: ["busy"],
       },
-      inquiring: inquiringState(setup),
       /** Stores the chain with its new seal, or the ship stopped, and removes the attach in flight. */
       linking: {
         invoke: {
@@ -191,9 +124,87 @@ export const progressRegion = (setup: ShipSetup) =>
         },
         tags: ["busy"],
       },
-      loading: loadingState(setup),
-      proving: provingState(setup),
-      reconciling: reconcilingState(setup),
+      preemptible: {
+        always: ({ context }) =>
+          deleting(context)
+            ? { target: "#ship.live.progress.abandoning" }
+            : undefined,
+        initial: "loading",
+        states: {
+          attaching: attachingState(setup),
+          attributing: attributingState(setup),
+          blocking: blockingState(setup),
+          checkpointing: checkpointingState(setup),
+          classifying: classifyingState(setup),
+          confirming: confirmingState(setup),
+          /** The next step, from the seal and the tree as they are now. */
+          deciding: {
+            invoke: {
+              input: ({ context, input }) => ({
+                ...input,
+                job: jobOf(context),
+                sessionID: context.sessionID,
+              }),
+              onDone: ({ actions, context, event, self }, enq) => {
+                const { input, value } = event.output;
+
+                return DecisionSchema.match(value, {
+                  // Advancing a consumed turn died: an active ship stops rather than leave a turn without a next step.
+                  Fault: ({ message }) =>
+                    input.base && isActive(input.base)
+                      ? commit(context, paused(input.base, message))
+                      : finished(context),
+                  None: () => restored(context),
+                  // Its caller cancelled: the latch stops it here, before an intent is written or anything is sent.
+                  Submit: (decision) => {
+                    if (deleting(context)) {
+                      return {
+                        context,
+                        target: "#ship.live.progress.abandoning",
+                      } as const;
+                    }
+
+                    if (callerCancelled(context)) {
+                      return finished(context);
+                    }
+
+                    // A render's verdict left for a plan this submission replaces is moot: its request goes on now.
+                    for (const ruling of context.rulings) {
+                      if (ruling.requestId) {
+                        enq(actions.unrendered, {
+                          requestId: ruling.requestId,
+                          self,
+                        });
+                      }
+                    }
+
+                    return {
+                      context: { ...context, rulings: [], sending: true },
+                      input: {
+                        id: decision.id,
+                        intent: decision.intent,
+                        manual: decision.manual,
+                        submitted: decision.submitted,
+                        text: decision.text,
+                      },
+                      target: "#ship.live.progress.submitting",
+                    } as const;
+                  },
+                  Write: ({ ship, status }) => commit(context, ship, status),
+                });
+              },
+              onError: ({ context }) => aborted(context),
+              src: "decided",
+            },
+          },
+          inquiring: inquiringState(setup),
+          loading: loadingState(setup),
+          proving: provingState(setup),
+          reconciling: reconcilingState(setup),
+          repairing: repairingState(setup),
+        },
+        tags: ["busy"],
+      },
       /** The command is refused: its caller hears why, and nothing is written. */
       refusing: {
         always: ({ context }) => restored(context),
@@ -205,7 +216,6 @@ export const progressRegion = (setup: ShipSetup) =>
           });
         },
       },
-      repairing: repairingState(setup),
       /**
        * The ship waits for its next job here; each job reads the stored ship first. The inbox is taken up in order:
        * a session's deletion before anything (the rest of the inbox, and every render's verdict, are answered as
@@ -243,7 +253,7 @@ export const progressRegion = (setup: ShipSetup) =>
                 kinds: {},
                 rulings: [],
               },
-              target: "dropping",
+              target: "#ship.live.progress.dropping",
             };
           }
 
@@ -253,7 +263,7 @@ export const progressRegion = (setup: ShipSetup) =>
           if (ruling) {
             return {
               context: { ...context, job: ruling, rulings },
-              target: "loading",
+              target: "#ship.live.progress.loading",
             };
           }
 
@@ -262,7 +272,7 @@ export const progressRegion = (setup: ShipSetup) =>
           if (next) {
             return {
               context: { ...context, inbox, job: next },
-              target: "loading",
+              target: "#ship.live.progress.loading",
             };
           }
 
@@ -278,7 +288,7 @@ export const progressRegion = (setup: ShipSetup) =>
                     trigger: ReconcileTrigger.make({}),
                   }),
                 },
-                target: "loading",
+                target: "#ship.live.progress.loading",
               }
             : undefined;
         },

@@ -1,0 +1,11 @@
+[
+  {
+    "id": "A1-e49e6fdc1327e2d9",
+    "destination": "protocol",
+    "reason": "The preemptible parent now replaces the duplicated give-way transitions. The protocol section preserves immediate exit and answer ordering and corrects the old read-only generalization: a guarded write already started still lands before deletion.",
+    "proof": {
+      "digest": "e1213c62d11b7ef6c6da91e54a673b0676159b4c4fcef659d4ae66970c0e16cb",
+      "name": "Deletion before the next job"
+    }
+  }
+]
