@@ -233,7 +233,7 @@ test("the package project includes the .mts reader and G5 observes the real wire
     ]
   );
   assert.ok(
-    match("feature/dispatch/events.ts", "dispatch", "review", "wait", "post")
+    match("feature/dispatch/post.ts", "dispatch", "review", "wait", "post")
   );
   assert.ok(
     match("feature/dispatch/launch.ts", "dispatch", "review", "wait", "post")
@@ -278,9 +278,13 @@ test("G5 requires a registry update after relocation and only exempts proven inl
     "  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;";
 
   const body = substitute(
-    substitute(substitute(source(sessions), member, ""), origin, ""),
-    "interface LiveSessions {",
-    "interface LiveSessions extends ReconcilePort {"
+    substitute(
+      substitute(substitute(source(sessions), member, ""), origin, ""),
+      "interface LaunchOriginsService {",
+      'interface LaunchOriginsService extends Pick<ReconcilePort, "takeOrigin"> {'
+    ),
+    "interface ReviewReconciliationService {",
+    'interface ReviewReconciliationService extends Pick<ReconcilePort, "reconcile"> {'
   );
 
   const overrides = {
@@ -319,6 +323,7 @@ export const probeSameHolder = createEffectLogic({
     const observed = new Set([
       "feature/dispatch/events.ts",
       "feature/dispatch/launch.ts",
+      "feature/dispatch/post.ts",
       logic,
     ]);
 
@@ -349,7 +354,7 @@ export const probeSameHolder = createEffectLogic({
     assert.ok(
       rows.some(
         (row) =>
-          row.file === "feature/dispatch/events.ts" &&
+          row.file === "feature/dispatch/post.ts" &&
           row.operation === "reconcile" &&
           row.destination === "review" &&
           row.mode === "notify"
@@ -452,18 +457,20 @@ test("G5 recognizes waits and notifications through the existing post and Ship w
   const office = "workflow/ship/office.ts";
 
   const posted = `import { Effect } from "effect";
-import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/events.ts")}";
+import { awaitPostedWrite, hookWrite } from "${importedFrom(post, "feature/dispatch/post.ts")}";
 import type { SealId } from "${importedFrom(post, "seal/seal-id.ts")}";
-import { Sessions } from "${importedFrom(post, "seal/sessions.ts")}";
+import { ReviewDoor, ReviewReconciliation } from "${importedFrom(post, "seal/sessions.ts")}";
 export const discarded = (id: SealId) => Effect.gen(function* () {
-  const sessions = yield* Sessions;
-  yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
+  const door = yield* ReviewDoor;
+  const recovery = yield* ReviewReconciliation;
+  yield* hookWrite({ post: door.post, reconcile: recovery.reconcile }, id, "proof", () => Effect.succeed({ out: undefined }));
 });
 export const waiting = (id: SealId) => Effect.gen(function* () {
-  const sessions = yield* Sessions;
-  const { settled: write } = yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
+  const door = yield* ReviewDoor;
+  const recovery = yield* ReviewReconciliation;
+  const { afterHandled: write } = yield* hookWrite({ post: door.post, reconcile: recovery.reconcile }, id, "proof", () => Effect.succeed({ out: undefined }));
   const completion = write;
-  yield* answered(completion).pipe(Effect.timeoutOption("1 second"));
+  yield* awaitPostedWrite(completion).pipe(Effect.timeoutOption("1 second"));
 });`;
 
   const sealed = `import { Effect } from "effect";

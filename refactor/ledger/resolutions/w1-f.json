@@ -1,0 +1,1595 @@
+[
+  {
+    "id": "A1-d402bd7ff4edec5f",
+    "destination": "protocol",
+    "reason": "The tool keeps the Liaison in its turn while child runs finish; the protocol still tells the caller when handoffs reach it and why returning the turn is different.",
+    "proof": {
+      "digest": "898988b01e10d77db7b744c585f3f804a18221aa8588ee2283cf09087e7a909e",
+      "name": "Waiting inside the Liaison turn"
+    }
+  },
+  {
+    "id": "A1-133889518213f373",
+    "destination": "branch",
+    "reason": "The observe port starts from the current committed seal, not the initial read. The documented boundary and the admitted observation and withdrawal tests distinguish an intervening commit and an actionable finish.",
+    "proof": {
+      "digest": "bae6fe069c97818f8c9695bb3702e81ce398adedbb6c73ed087cf9caf5d7a806",
+      "name": "waitTool"
+    }
+  },
+  {
+    "id": "A1-8d9c489e92e49347",
+    "destination": "branch",
+    "reason": "The named run-round projection checks both author session and the individual run's inclusive start time in the guards for raising a finding or recording a verdict.",
+    "proof": {
+      "digest": "518cfc114aab277078d6acd6aa5528b53a2f061b3430e0980d4b41265db3ed68",
+      "name": "recordedInRound"
+    }
+  },
+  {
+    "id": "A1-0fe05132e6f6d6bf",
+    "destination": "protocol",
+    "reason": "The pure restore-and-step path treats every observation as input; the Review door alone owns admission and commits the resulting run update.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-fa29007b96f4b205",
+    "destination": "mode",
+    "reason": "The evidence variants separate an idle observation, live execution end, and record evidence; recovery still cannot supply a follow-up's own outcome.",
+    "proof": {
+      "digest": "d585a42ebba2c22036ce25c6b232bf67a63c45740f7b8f236494d713f0320259",
+      "name": "EndEvidenceSchema"
+    }
+  },
+  {
+    "id": "A1-07c79b2d8402b35d",
+    "destination": "branch",
+    "reason": "A live execution ending—not idle—can close a follow-up whose prompt was delivered. Record-level evidence follows a different rule.",
+    "proof": {
+      "digest": "e61dcdf011067b76b7e7dd90b47a6343a22511a33b1d70fc2b4aaa4164e9162a",
+      "name": "endsRun"
+    }
+  },
+  {
+    "id": "A1-01c060ff05798adf",
+    "destination": "mode",
+    "reason": "The record evidence is separately identified and carries a required reread.",
+    "proof": {
+      "digest": "ab74b04a460ec37d9f5d9ccf1f1379157126a0150779bb45d82df7fc06ab3e4e",
+      "name": "Record"
+    }
+  },
+  {
+    "id": "A1-8c0c3c67d5f1dbd2",
+    "destination": "discard",
+    "reason": "The unchanged RunEndSchema already declares terminal status and endedAt together. The comment repeats those two fields.",
+    "proof": {
+      "digest": "e89179746c1aa69aa3ab8b4a1f2ac19f7ba90b4bd5d9237359641affa8fe608f",
+      "name": "RunEndSchema"
+    }
+  },
+  {
+    "id": "A1-bd5a46d74ac985ee",
+    "destination": "discard",
+    "reason": "The removed divider only labels the following reread declarations. RereadSchema names the before and inside-door observations.",
+    "proof": {
+      "digest": "5db850cfd617db55384790b09076c67546bb7a5f1276fe7805487d3aa45c643a",
+      "name": "RereadSchema"
+    }
+  },
+  {
+    "id": "A1-208b4fa7ea805adb",
+    "destination": "discard",
+    "reason": "The sighting names busy, idle, the opaque last-message comparison key, and ended; P3a guards that the key cannot be omitted from the equality comparison.",
+    "proof": {
+      "digest": "821f0b712839b97491d6e6902ad5ef85d2b52adc199b51a03d966cbda3a5efc2",
+      "name": "SightingSchema"
+    }
+  },
+  {
+    "id": "A1-3ffb53b8012a426f",
+    "destination": "discard",
+    "reason": "RereadSchema already names read, optional again, and orphaned. Missing again does not stand; P3a separately guards the stale-read rule.",
+    "proof": {
+      "digest": "5db850cfd617db55384790b09076c67546bb7a5f1276fe7805487d3aa45c643a",
+      "name": "RereadSchema"
+    }
+  },
+  {
+    "id": "A1-d1fa7110bace873b",
+    "destination": "discard",
+    "reason": "Redundant with sighted: A sighting joins facts from the host record and its history rather than taking activity or outcome from either alone.",
+    "proof": {
+      "digest": "dc491d4fb02615cd907b9c4b143a6adf5def1f543642fe6454ce2fb7930d7888",
+      "name": "sighted"
+    }
+  },
+  {
+    "id": "A1-be5e7ad5083d7f91",
+    "destination": "regression",
+    "reason": "A credible standing reread needs the same last-message ID as well as the same times; same-millisecond execution can move history.",
+    "proof": {
+      "digest": "f1fb1c398e8ee2c6a67c4266e02d2e418ae661c9bd97700ab7c51d49cbd5e698",
+      "name": "P3a"
+    }
+  },
+  {
+    "id": "A1-16dfbb8d2a806949",
+    "destination": "discard",
+    "reason": "The removed divider only labels the follow-up declarations. FollowUpSchema owns explicit inbox and delivery evidence independent of stored status.",
+    "proof": {
+      "digest": "98d0c68cca43e6b8f82a6a3af4b2d55b89cc6b3b425b1948a69e14c41e46696c",
+      "name": "FollowUpSchema"
+    }
+  },
+  {
+    "id": "A1-42df837d2beaf1dd",
+    "destination": "branch",
+    "reason": "Only a follow-up that has no saved inbox ID can claim an enqueue by exact marked text.",
+    "proof": {
+      "digest": "effafd09666770e307cd8c9bfa4d3f84f3aa064deb80cd958497944ce77ca786",
+      "name": "matchesEnqueue"
+    }
+  },
+  {
+    "id": "A1-c9c876f7cd5699fe",
+    "destination": "discard",
+    "reason": "Redundant with queuedAs: Queued means that exact inbox ID and not yet delivered.",
+    "proof": {
+      "digest": "e553f05d29ad9377b52dad1015b3dea5ffdb80289d36a16b9bf29a521bcadb02",
+      "name": "queuedAs"
+    }
+  },
+  {
+    "id": "A1-c563a84f1b2a6e18",
+    "destination": "discard",
+    "reason": "Redundant with delivered: A delivery receipt is an explicit inbox fact; it cannot be inferred from the run being marked running.",
+    "proof": {
+      "digest": "5c10d05ed9084491a1b7fae860c394465c6300a6188700dc06deed821578ae8f",
+      "name": "delivered"
+    }
+  },
+  {
+    "id": "A1-baba12fb1fe70ac6",
+    "destination": "branch",
+    "reason": "End eligibility requires the exact session and inclusive start cutoff for an ordinary run, or matching delivery plus a live execution end for follow-ups.",
+    "proof": {
+      "digest": "e61dcdf011067b76b7e7dd90b47a6343a22511a33b1d70fc2b4aaa4164e9162a",
+      "name": "endsRun"
+    }
+  },
+  {
+    "id": "A1-c4ece655e2639336",
+    "destination": "branch",
+    "reason": "An exact known inbox ID takes precedence over text; only with no ID may the exact marked text prove promotion, at or after run start.",
+    "proof": {
+      "digest": "802307e28631a16eb480f064992f300c64b25855a43159205e104b64df6c20e3",
+      "name": "recover"
+    }
+  },
+  {
+    "id": "A1-3aa79932c0119a07",
+    "destination": "branch",
+    "reason": "The first terminal marker after the exact promoted input gives the follow-up's own end, not the session's latest marker.",
+    "proof": {
+      "digest": "818c60fba347fbac784fed3c6ff5b312385a98a3eb5b8acc8bb623c2f6132725",
+      "name": "recover"
+    }
+  },
+  {
+    "id": "A1-947c593e7da175ee",
+    "destination": "mode",
+    "reason": "Restore chooses a state from the existing run, and incoming transitions patch a replacement run as they enter its state.",
+    "proof": {
+      "digest": "5a810a3f7b0b5b5e20d7fe2ca5a63864d3e892a42fa4ff40c0b8c5e8069781ff",
+      "name": "restoring"
+    }
+  },
+  {
+    "id": "A1-4666d259eeed00c3",
+    "destination": "branch",
+    "reason": "The changed run keeps the terminal outcome and its authoritative end timestamp together.",
+    "proof": {
+      "digest": "b3b2b50830167e2d0c62e9ade12c3d3a8094aaf5769fe8838c260e40a6ceb797",
+      "name": "endedRun"
+    }
+  },
+  {
+    "id": "A1-f2c22ad4d4757c26",
+    "destination": "mode",
+    "reason": "Only an exact matching error while launching withdraws; an already running child remains recorded as a failed run.",
+    "proof": {
+      "digest": "85270e355a60a19f893b22c62fa7bea2bd3f2cd0aaaf3c9e17c8d5a2a8865770",
+      "name": "withdrawn"
+    }
+  },
+  {
+    "id": "A1-38941bf3957d9770",
+    "destination": "branch",
+    "reason": "A same-session running return cannot erase terminal evidence; failed return wins while a changed session uses its own times.",
+    "proof": {
+      "digest": "b56ab7c43944db52eede05cdb2b5a9c0c19e91a1c6137a67615fad21741a32d9",
+      "name": "returnedRun"
+    }
+  },
+  {
+    "id": "A1-cdcec6dd9dc05207",
+    "destination": "mode",
+    "reason": "Inbox cancellation is matched to the session and exact inbox and records failure before delivery.",
+    "proof": {
+      "digest": "6f3976421501377710c8995dda3075d3551a64a4186e3b48273d9ffead37fa6a",
+      "name": "cancel"
+    }
+  },
+  {
+    "id": "A1-0d68d89b93cb8232",
+    "destination": "branch",
+    "reason": "The claim prechecks ownership across the whole seal before attempting the first exact launch transition. The machine guard separately tests agent and full title.",
+    "proof": {
+      "digest": "7575018c3149aea91c524a360759671bbe6f1728a9880ea7f545d8463cff88ca",
+      "name": "claimed"
+    }
+  },
+  {
+    "id": "A1-6a2a513d726badc1",
+    "destination": "mode",
+    "reason": "The delivery observation has the child's session and exact inbox identity.",
+    "proof": {
+      "digest": "dbe691b0d5b2f1173cd2fe04edf5d9d92181bbab7e0469540e3f4b13d1d55dc7",
+      "name": "deliver"
+    }
+  },
+  {
+    "id": "A1-e24fa65ede2c20af",
+    "destination": "mode",
+    "reason": "An end from the host record carries a required comparison; ordinary live ends do not reuse that mode.",
+    "proof": {
+      "digest": "0bdce212a33dd3440f42592ebb7d3769c233a573f5489bbda52d068abf36a0a1",
+      "name": "end"
+    }
+  },
+  {
+    "id": "A1-dfe44a153c4ad8d9",
+    "destination": "mode",
+    "reason": "Enqueue associates the child's exact marked prompt with the observed inbox ID.",
+    "proof": {
+      "digest": "5bf6ee935bb3a1f00a1e49d0298933ddec6d7489e7fc9b1f6f49c8658298a527",
+      "name": "enqueue"
+    }
+  },
+  {
+    "id": "A1-4c32aec21072d309",
+    "destination": "mode",
+    "reason": "Promoted-input recovery combines exact input identity, any own-turn end, and evidence that still stands.",
+    "proof": {
+      "digest": "802307e28631a16eb480f064992f300c64b25855a43159205e104b64df6c20e3",
+      "name": "recover"
+    }
+  },
+  {
+    "id": "A1-9b865f030362c532",
+    "destination": "discard",
+    "reason": "Redundant with resume: A child tool call resumes only the actual latest run of its session, if it is completed.",
+    "proof": {
+      "digest": "f4bc80a41e33814f2d353d7ba5914d052a91d5ace4efe581d12567781c6cf6ff",
+      "name": "resume"
+    }
+  },
+  {
+    "id": "A1-0436265ccc7e20e3",
+    "destination": "branch",
+    "reason": "Later failure can revise only the latest eligible ordinary completion and only when a live event supplies it.",
+    "proof": {
+      "digest": "3564a56c7806c8e2bad430c4239e070e0a0912d855b0d9cf45ddf6b0c77b6134",
+      "name": "end"
+    }
+  },
+  {
+    "id": "A1-5d8c81833514b9d9",
+    "destination": "branch",
+    "reason": "Resume keeps the start and clears the end, making the same completed run running again.",
+    "proof": {
+      "digest": "d2a60397b859e29135af7d0a066534f28736df2e4a8ba878273c3d21153822da",
+      "name": "resume"
+    }
+  },
+  {
+    "id": "A1-0edf3abbdad39029",
+    "destination": "branch",
+    "reason": "A stored host end closes only an outstanding ordinary run when the reread still agrees; reusing start on resume makes that guard necessary.",
+    "proof": {
+      "digest": "9c0932c7db39ec049069d2375587cbed7391e10be9e1a203150a63c25050cf5a",
+      "name": "end"
+    }
+  },
+  {
+    "id": "A1-6986da00d2fcd80e",
+    "destination": "branch",
+    "reason": "A promoted follow-up with no later terminal marker supplies delivery but no outcome; the session's own outcome is not substituted.",
+    "proof": {
+      "digest": "818c60fba347fbac784fed3c6ff5b312385a98a3eb5b8acc8bb623c2f6132725",
+      "name": "recover"
+    }
+  },
+  {
+    "id": "A1-f67296e2a25cf6c8",
+    "destination": "branch",
+    "reason": "Claiming requires the exact generated title with call suffix, not just human-readable description.",
+    "proof": {
+      "digest": "69e1b74e629f1a81c55d05b8defbb0761495897a8614eec443c5bbae88693de5",
+      "name": "matchesClaim"
+    }
+  },
+  {
+    "id": "A1-383788b41f26286c",
+    "destination": "mode",
+    "reason": "A rejected match while launching is withdrawn rather than manufacturing a failed child; not all rejection is necessarily permission failure.",
+    "proof": {
+      "digest": "85270e355a60a19f893b22c62fa7bea2bd3f2cd0aaaf3c9e17c8d5a2a8865770",
+      "name": "withdrawn"
+    }
+  },
+  {
+    "id": "A1-045bcd80e8aab81e",
+    "destination": "branch",
+    "reason": "The pure selector exposes the original run, a rebuilt run, or absence after withdrawal, never a mutable snapshot.",
+    "proof": {
+      "digest": "68e240de9140a91ee0d6c3c4577ea476021089af0f7d5f43fbddf19a9fd681ee",
+      "name": "stepRun"
+    }
+  },
+  {
+    "id": "A1-2d5d4722fd8b5129",
+    "destination": "branch",
+    "reason": "The ordered fold leaves unchanged children identical and makes no seal revision when all children are unchanged.",
+    "proof": {
+      "digest": "59f3a8eb3d8c38435a525de981c8169b36577c9470ff67649e5dde8c5967ee8a",
+      "name": "settle"
+    }
+  },
+  {
+    "id": "A1-0f25496add813e05",
+    "destination": "branch",
+    "reason": "Only a restored launch joins the seal's ordered list.",
+    "proof": {
+      "digest": "78d7d02435daaf7f5165cad2ed2510ebd3c906af8572384de67d2573a597aaf2",
+      "name": "launched"
+    }
+  },
+  {
+    "id": "A1-922008c173aa2e16",
+    "destination": "branch",
+    "reason": "A new child links only to the first exact candidate if this seal does not already hold that session.",
+    "proof": {
+      "digest": "7575018c3149aea91c524a360759671bbe6f1728a9880ea7f545d8463cff88ca",
+      "name": "claimed"
+    }
+  },
+  {
+    "id": "A1-675153a5bb70daf5",
+    "destination": "property",
+    "reason": "The second exact launch stays unlinked and an owner later in seal order blocks even the first match. The baseline mutants independently remove each veto.",
+    "proof": {
+      "digest": "f2a4b00db2e6218f358c6ca1650c9150a3f47dcd9c2f461a5987a6d01e6366f4",
+      "name": "a child claims the first exact duplicate only when no run already owns its session"
+    }
+  },
+  {
+    "id": "A1-7718ec0042dab02a",
+    "destination": "mode",
+    "reason": "Delivery and cancellation target the same inbox/session identity but are separate observations with different outcomes.",
+    "proof": {
+      "digest": "7e53aaacf5a5f385c5f3d5fabeefd1faf75486f99d8221b9b269514a105c9ed3",
+      "name": "InboxSchema"
+    }
+  },
+  {
+    "id": "A1-960442b0f2e6324b",
+    "destination": "mode",
+    "reason": "Live idle/end and record observations differ; real record ending evidence carries the mandatory reread.",
+    "proof": {
+      "digest": "d585a42ebba2c22036ce25c6b232bf67a63c45740f7b8f236494d713f0320259",
+      "name": "EndEvidenceSchema"
+    }
+  },
+  {
+    "id": "A1-41fbca260b223709",
+    "destination": "branch",
+    "reason": "Resume identifies the latest run before checking whether it was completed, rather than searching backward for any completion.",
+    "proof": {
+      "digest": "d2a60397b859e29135af7d0a066534f28736df2e4a8ba878273c3d21153822da",
+      "name": "resume"
+    }
+  },
+  {
+    "id": "A1-be6bf896776619c2",
+    "destination": "branch",
+    "reason": "The tool result projection can name an already saved child even if it creates no revision; withdrawal has no child.",
+    "proof": {
+      "digest": "d3a40ad43b6e92472e27a7039df8728ceae2514aee5bea309b81a057547b1918",
+      "name": "bindReturnedChild"
+    }
+  },
+  {
+    "id": "A1-76c92cb68617f7a1",
+    "destination": "branch",
+    "reason": "Recovery first attributes exact follow-up promotions and their own turns, then applies still-current ordinary end evidence separately.",
+    "proof": {
+      "digest": "17176c7ed730da0609f46a9c7000fdfc82942aa85c39dacbc05983b8a74bd636",
+      "name": "reconciled"
+    }
+  },
+  {
+    "id": "A1-a0b25ad84b7484ed",
+    "destination": "discard",
+    "reason": "Redundant with BundledFileInvalid: Every read, YAML parse or field decode failure carries the asset-specific path and aborts installation.",
+    "proof": {
+      "digest": "4df4378becccd2070c06489981500ebda0a9548cc2a3b7f3f8c0b0f51dacc80e",
+      "name": "BundledFileInvalid"
+    }
+  },
+  {
+    "id": "A1-81bd10ecf2710e79",
+    "destination": "discard",
+    "reason": "Redundant with parseMarkdown: The asset loading protocol parses YAML frontmatter and uses the trimmed Markdown body before editor installation.",
+    "proof": {
+      "digest": "3cf75a75034984198089ef68335cba89b260d9c9bf6e8e2bd9b568899d780f53",
+      "name": "parseMarkdown"
+    }
+  },
+  {
+    "id": "A1-8ccb1681be0aec01",
+    "destination": "branch",
+    "reason": "The transform uses the host's upsert to install a missing ID while preserving an existing override.",
+    "proof": {
+      "digest": "7bffb375b462711692310fdbf8ae5a1ce1d2162b183de9a6787e9f6e2e534fbe",
+      "name": "installAgentsIfMissing"
+    }
+  },
+  {
+    "id": "A1-b4ac7172e04edc1a",
+    "destination": "mode",
+    "reason": "Separates stored child status and projections from the pure settlement transitions.",
+    "proof": {
+      "digest": "2cdc2b1f679b04678f33288d0a8b1478c6e5fc7b1ba6007e9cad72ca44aacee5",
+      "name": "SettlementStates"
+    }
+  },
+  {
+    "id": "A1-19712c7c2be840f7",
+    "destination": "discard",
+    "reason": "The unchanged FollowUpSchema already names the optional inbox ID and explicit optional delivered flag separately. The old comment repeats these fields; requiring either would reject previously accepted stored runs.",
+    "proof": {
+      "digest": "98d0c68cca43e6b8f82a6a3af4b2d55b89cc6b3b425b1948a69e14c41e46696c",
+      "name": "FollowUpSchema"
+    }
+  },
+  {
+    "id": "A1-00a2f900da7bfbd0",
+    "destination": "discard",
+    "reason": "The unchanged DispatchStatusSchema already enumerates all four exact stored status strings. A second state vocabulary would duplicate the wire schema.",
+    "proof": {
+      "digest": "b3a9dd1bf75b3f0bc7d6c080ce26c9d9e65f5aec494e90eac7c5267fb97a0c42",
+      "name": "DispatchStatusSchema"
+    }
+  },
+  {
+    "id": "A1-56409fbced07bcfa",
+    "destination": "discard",
+    "reason": "The unchanged ReturnStatusSchema already picks running, completed and failed. The comment merely paraphrases the declared subset; launching is not a return status.",
+    "proof": {
+      "digest": "408571de7d30780a0924283f6006e76f79272151c536859ece3c2d3906ea19a7",
+      "name": "ReturnStatusSchema"
+    }
+  },
+  {
+    "id": "A1-fe1837d5d9bd8d19",
+    "destination": "discard",
+    "reason": "Redundant with Dispatch: Preserve the common wire shape across all statuses and historic optional-field combinations, even terminal runs without a linked session.",
+    "proof": {
+      "digest": "ff34f27b17ea7cfaee243a43fa3e74f17b612f90424f2ecd4ffe4cfb7ed578dd",
+      "name": "Dispatch"
+    }
+  },
+  {
+    "id": "A1-d20138698e221fe2",
+    "destination": "discard",
+    "reason": "Redundant with DispatchableIdSchema: The stored run's agent is one of three dispatchable roles, not an arbitrary Actor string.",
+    "proof": {
+      "digest": "d36967b0ea74ccc7c2e192ffc51834d0fca37dc949542833a006bce9a41f9e38",
+      "name": "DispatchableIdSchema"
+    }
+  },
+  {
+    "id": "A1-bc5607c4982cfebc",
+    "destination": "discard",
+    "reason": "Redundant with launchTitle: The stored description retains the human-readable title portion before call correlation is added.",
+    "proof": {
+      "digest": "f3ff68b235b1f1c904272ba8769ecb2f7526a419fd00ebcc25b4ce330514fd83",
+      "name": "launchTitle"
+    }
+  },
+  {
+    "id": "A1-4689b758b1adbf64",
+    "destination": "branch",
+    "reason": "Terminal transitions can stamp end, and wire decoding still preserves optional historical values without inferring status from a timestamp.",
+    "proof": {
+      "digest": "b56ab7c43944db52eede05cdb2b5a9c0c19e91a1c6137a67615fad21741a32d9",
+      "name": "returnedRun"
+    }
+  },
+  {
+    "id": "A1-72ebf9af15838474",
+    "destination": "branch",
+    "reason": "Continuing the same session remains a new run, even when the follow-up joined the running child.",
+    "proof": {
+      "digest": "9e39a0ff7f87c942a7b9d40ce2b02247773e804531f32ffa9aa4c807904b9daa",
+      "name": "registeredRun"
+    }
+  },
+  {
+    "id": "A1-08af977770230716",
+    "destination": "discard",
+    "reason": "Redundant with panelSeats: A Seat's model reference names its assigned panel seat; other dispatches may still record the model their launch supplied.",
+    "proof": {
+      "digest": "e86844eb94bd1cc2c323e61546475adebfe8214aa3782b8c5d825f0d5b151aa1",
+      "name": "panelSeats"
+    }
+  },
+  {
+    "id": "A1-9f853a2909feffe6",
+    "destination": "discard",
+    "reason": "Redundant with perSession: Use the latest run per session or call for per-session projections; a shared child is not counted once per follow-up.",
+    "proof": {
+      "digest": "76b5b25e09d5b516fa70f8d6aec13b98da7ee0ac0c3bb7e891947a7601eea410",
+      "name": "perSession"
+    }
+  },
+  {
+    "id": "A1-7baf95bd72eb63ae",
+    "destination": "discard",
+    "reason": "Redundant with seatName: A seat's reader-facing name removes the provider portion of the model reference.",
+    "proof": {
+      "digest": "2403a572f3f2fd811e849de18b5f1d05696fdefb73ee6e73eb206e70e8127ccc",
+      "name": "seatName"
+    }
+  },
+  {
+    "id": "A1-813c0528d57217dd",
+    "destination": "discard",
+    "reason": "Redundant with dispatchName: Seat runs with a model display its seat name, others display the original role ID.",
+    "proof": {
+      "digest": "606e3cbb6d3e0664b7dd37f1743571559a8a8c0a973472254ff5195a1ebf0048",
+      "name": "dispatchName"
+    }
+  },
+  {
+    "id": "A1-ba8006c95e02fdb0",
+    "destination": "discard",
+    "reason": "Redundant with actorName: Use the found session's run label for ledger actors; retain their original agent name when no run matches.",
+    "proof": {
+      "digest": "3ef2e9b1e7c0791bf72c8415a6caf6d4711e9f6d35c7fcb458cfe951a43d072f",
+      "name": "actorName"
+    }
+  },
+  {
+    "id": "A1-dba283ab39957d9f",
+    "destination": "discard",
+    "reason": "Redundant with SeatStatusSchema: Panel projection extends run statuses with the partial-coverage and not-launched labels without persisting a parallel status.",
+    "proof": {
+      "digest": "4b564856ff9e7941fee9cd8531b532bad8f702f4f456f27a36937d91b048d48f",
+      "name": "SeatStatusSchema"
+    }
+  },
+  {
+    "id": "A1-e6a1cdec918535c9",
+    "destination": "discard",
+    "reason": "The unchanged isPartialSeat is the report consumer’s predicate for the partial literal. The determination that partial requires incomplete coverage without a latest outstanding run is covered by the reservation property.",
+    "proof": {
+      "digest": "a80496321e1529b46c45fa5540c1ba681270a1428a2d5787dea911d49509340b",
+      "name": "isPartialSeat"
+    }
+  },
+  {
+    "id": "A1-30c5f7f868534ba9",
+    "destination": "property",
+    "reason": "A seat can be complete only if one completed session covers every current region.",
+    "proof": {
+      "digest": "ced1acbad5e953910ecb19bf12d427ece5ca04f135b2d4a0b250a3ffc8b878d9",
+      "name": "panel seats require one completed reader of every region and allocate in configured order"
+    }
+  },
+  {
+    "id": "A1-4aaf7f758e2099b4",
+    "destination": "discard",
+    "reason": "Redundant with seatStatus: Projection precedence is complete, then partial, then latest run status or not launched.",
+    "proof": {
+      "digest": "c20817e11c323c16c5d34a51c083bf469de89a74043d2adebf8df3e7becd14f5",
+      "name": "seatStatus"
+    }
+  },
+  {
+    "id": "A1-d10cd398e8f37b4c",
+    "destination": "property",
+    "reason": "The split-reader witness catches coverage pooled across two sessions. The separate outstanding-seat property pins reservation by a still-running latest run.",
+    "proof": {
+      "digest": "ced1acbad5e953910ecb19bf12d427ece5ca04f135b2d4a0b250a3ffc8b878d9",
+      "name": "panel seats require one completed reader of every region and allocate in configured order"
+    }
+  },
+  {
+    "id": "A1-616ca5077b5d15d6",
+    "destination": "property",
+    "reason": "The admitted seat witness pins reservation by the latest outstanding run, first free model in configuration order rather than sorted order, and no allocation when the review has no regions.",
+    "proof": {
+      "digest": "8dc5a48e87918bd57f308fb3076ea0de0848eb904eb9dc2e379b72a39ed4b7c0",
+      "name": "an outstanding latest run reserves its seat, and the first free seat follows configuration order"
+    }
+  },
+  {
+    "id": "A1-e01f2e1b89926f07",
+    "destination": "discard",
+    "reason": "Redundant with a failed Compliance batch is answered once narrowed retries decide every entry on it: A Compliance run's listed entries are answered only when every named entry is found and no longer open, whichever run decided them.",
+    "proof": {
+      "digest": "6ca59c7af534b41ffec152d66f4e81cdb0a8d0e832a99146086c5dbcc3c8e100",
+      "name": "a failed Compliance batch is answered once narrowed retries decide every entry on it"
+    }
+  },
+  {
+    "id": "A1-00255a0d60882482",
+    "destination": "discard",
+    "reason": "Redundant with questionText: Match answered notes against the question after normalizing an optional label and surrounding whitespace.",
+    "proof": {
+      "digest": "6565d8296d7e5e7d735d7422b279770aa0e59939303961806674fa875765be95",
+      "name": "questionText"
+    }
+  },
+  {
+    "id": "A1-b129d4399a2ede52",
+    "destination": "branch",
+    "reason": "The Liaison can answer an Auditor question with an exact matching recorded note.",
+    "proof": {
+      "digest": "a93b9f55226f174e38af59ac3ebe86be1fc1c87cb27521e62405cb22120647f5",
+      "name": "auditorQuestionAnswered"
+    }
+  },
+  {
+    "id": "A1-fad50f56b7b2185d",
+    "destination": "branch",
+    "reason": "Preserve failed runs whose role/model/question was not completed by a later run and whose concern remains unresolved.",
+    "proof": {
+      "digest": "391bc55dd975e71e925c9fbda03764bd7e04c756a4fc430988de5d731ce46f58",
+      "name": "failedDispatches"
+    }
+  },
+  {
+    "id": "A1-ba5a35ff8054040c",
+    "destination": "discard",
+    "reason": "Redundant with auditorQuestions: Only Auditor runs contribute questions, not every failed child role.",
+    "proof": {
+      "digest": "ce8ab9c3eed122d75ec54f7f73be95641f3429a521df4b2ee56519ce4160675f",
+      "name": "auditorQuestions"
+    }
+  },
+  {
+    "id": "A1-fb7d6fc2eb376ed5",
+    "destination": "discard",
+    "reason": "Redundant with failedAuditorQuestions: Failed Auditor questions are the surviving failed-dispatch projection after later completion and answered notes are considered.",
+    "proof": {
+      "digest": "b558b7d1b0a516b67382b580041cd2e069ec5dbcf7032e506a640302425012fc",
+      "name": "failedAuditorQuestions"
+    }
+  },
+  {
+    "id": "A1-2d008781327488e3",
+    "destination": "discard",
+    "reason": "Redundant with unansweredQuestions: Unanswered combines outstanding and surviving failed Auditor questions, deduplicating the exact question text.",
+    "proof": {
+      "digest": "2fffe4c78f6efc2ceb53020e169ccf6a85ff5c61b17ece143fc0408b40697317",
+      "name": "unansweredQuestions"
+    }
+  },
+  {
+    "id": "A1-1282727cff23a768",
+    "destination": "protocol",
+    "reason": "The host carries the prompt but not the parent call ID, so the marked prompt must carry the exact correlation.",
+    "proof": {
+      "digest": "d4912f3f0fbd23a61ade886d0343eeb6ac7c2bb7b828f95b33a3e0a01bf0cf83",
+      "name": "Stored run and roster"
+    }
+  },
+  {
+    "id": "A1-a3149155d19eb958",
+    "destination": "discard",
+    "reason": "Redundant with mayBeFollowUp: Marker presence is a prefilter; it is not enough to match a follow-up's exact prompt.",
+    "proof": {
+      "digest": "b5b5afbb6de70b017ca3e71397d9be45914769912698a1ed8ea8c39d87c79119",
+      "name": "mayBeFollowUp"
+    }
+  },
+  {
+    "id": "A1-91ed3cb550630a6c",
+    "destination": "discard",
+    "reason": "Redundant with PanelSeat: A configured seat is one chosen model and optional variant rather than an agent identity.",
+    "proof": {
+      "digest": "0630705cdb80c6d8ea7e1e28a3704f48537bf92c6b1ec448b72a5a5aaadf4829",
+      "name": "PanelSeat"
+    }
+  },
+  {
+    "id": "A1-3fb9a8b3eddcb625",
+    "destination": "discard",
+    "reason": "Redundant with ModelRef: ModelRef validates launch syntax without determining host availability or changing the settings ingress grammar.",
+    "proof": {
+      "digest": "1bab783ff55a6eae003912ccf550a9cede783ebb7fc375eefb27da860a4e374f",
+      "name": "ModelRef"
+    }
+  },
+  {
+    "id": "A1-3f701a2eec457105",
+    "destination": "discard",
+    "reason": "Redundant with SeatSpecSchema: The model-facing settings/RPC/tool representation stays a plain model/variant struct to keep the same displayed schema and wire values.",
+    "proof": {
+      "digest": "e84b1f33a3a941b4c1b544eda3c7f174b2407c145a460ea816150db90b6dabec",
+      "name": "SeatSpecSchema"
+    }
+  },
+  {
+    "id": "A1-3942e0fad0d763a9",
+    "destination": "discard",
+    "reason": "Redundant with seatRef: Project the optional separately configured thinking level to the existing #variant launch-ref suffix.",
+    "proof": {
+      "digest": "71db62856a5588f0e88403babe30a4502eb60af016d1a5194e327d88901cc602",
+      "name": "seatRef"
+    }
+  },
+  {
+    "id": "A1-f6737a0675aa2c41",
+    "destination": "mode",
+    "reason": "The configured seat class owns the model/variant reference, distinct from the Seat agent singleton.",
+    "proof": {
+      "digest": "0630705cdb80c6d8ea7e1e28a3704f48537bf92c6b1ec448b72a5a5aaadf4829",
+      "name": "PanelSeat"
+    }
+  },
+  {
+    "id": "A1-f17b448970bb50ac",
+    "destination": "value",
+    "reason": "Preserve the current configured defaults and order when no models are named.",
+    "proof": {
+      "digest": "a7373e230e28683c9f876608116213d8bf5796a2f95253be9978eac45ef33eed",
+      "name": "DEFAULT_SEATS"
+    }
+  },
+  {
+    "id": "A1-f6340998df928ff3",
+    "destination": "discard",
+    "reason": "Redundant with DEFAULT_PANEL: Keep default panel strings shaped like launch references, not the model-only settings validator.",
+    "proof": {
+      "digest": "5606064ff11c8b661b7ebe12056a2a176485adc65df155753cd97db789f4a5cc",
+      "name": "DEFAULT_PANEL"
+    }
+  },
+  {
+    "id": "A1-a40556fad217ac79",
+    "destination": "discard",
+    "reason": "The module banner adds no rule beyond registerAccess, which resolves caller capability before using the separate budget policy.",
+    "proof": {
+      "digest": "02d084866eb3d94c2e6eb17b40abf3ba4be17cc13784f36fb9ff9c6595cb88eb",
+      "name": "registerAccess"
+    }
+  },
+  {
+    "id": "A1-31fa4e094999c199",
+    "destination": "discard",
+    "reason": "Redundant with LIAISON_ONLY: The named LIAISON_ONLY refusal still directs nonparticipants to dispatch the Liaison and relay or re-check its Directive; the hook denies rather than granting access.",
+    "proof": {
+      "digest": "9c591b839f669a464c2025d77924f78fcd8a256e74d65883ffc01baa083bf220",
+      "name": "LIAISON_ONLY"
+    }
+  },
+  {
+    "id": "A1-c188dd60233b3e55",
+    "destination": "discard",
+    "reason": "Redundant with dropTools: Pruning is selective within an existing tool list: the catalog chooses removals rather than supplying grants.",
+    "proof": {
+      "digest": "0417188e26ed6edab58a984cc7ef88bef28c52ffbddb960a6ddab8d4768d44f1",
+      "name": "dropTools"
+    }
+  },
+  {
+    "id": "A1-af6e507cf534a791",
+    "destination": "discard",
+    "reason": "The comment incorrectly implies only configure and export survive. withholdHarness already drops only tools in the harness catalog, leaving unrelated tools alone.",
+    "proof": {
+      "digest": "4853007e4ab72b80fc7021a5b6d2d4dba645d506ad52dd1ba475c055fd1158dd",
+      "name": "withholdHarness"
+    }
+  },
+  {
+    "id": "A1-81432f92ffbd5a0b",
+    "destination": "discard",
+    "reason": "Redundant with withholdHarness: The other host tools, including configure and export, are not removed merely because the role is outside the Directorate.",
+    "proof": {
+      "digest": "4853007e4ab72b80fc7021a5b6d2d4dba645d506ad52dd1ba475c055fd1158dd",
+      "name": "withholdHarness"
+    }
+  },
+  {
+    "id": "A1-cce35fba8e1cc328",
+    "destination": "discard",
+    "reason": "Redundant with keepAtLockdown: The lockdown selection only retains the present tools that the existing role-specific catalog marks as kept.",
+    "proof": {
+      "digest": "22a2f3acf4796f70316a9ff571d0494704871a8ef51247663aa892de1d32a845",
+      "name": "keepAtLockdown"
+    }
+  },
+  {
+    "id": "A1-589ef8d5472aeb67",
+    "destination": "discard",
+    "reason": "Redundant with lockdown: Confirmed lock appends the phase notice and prunes that request's tools only when the phase is locked.",
+    "proof": {
+      "digest": "777c5ddb9ccefc825f6c1dc508566f69574935d646ec11e6a3c178c45396091d",
+      "name": "lockdown"
+    }
+  },
+  {
+    "id": "A1-7e406583e9267399",
+    "destination": "discard",
+    "reason": "Redundant with lockdown: When this shaping hook is called without a known role, the static lock notice uses Liaison wording.",
+    "proof": {
+      "digest": "777c5ddb9ccefc825f6c1dc508566f69574935d646ec11e6a3c178c45396091d",
+      "name": "lockdown"
+    }
+  },
+  {
+    "id": "A1-4d72011b55f2355b",
+    "destination": "protocol",
+    "reason": "Unconfirmed review uses conservative tools without claiming lock, only for this request, with later requests governed by what their read can confirm.",
+    "proof": {
+      "digest": "9d727775204dc64c6ec2fac7baef8a520a2d7607a250f6e8880b523c80c252ab",
+      "name": "Request prefix and budget feedback"
+    }
+  },
+  {
+    "id": "A1-c0b3a4f311adcb47",
+    "destination": "branch",
+    "reason": "An unresolved caller fails covered tool or named child role checks. Liaison as target and non-harness tools are outside that role rule.",
+    "proof": {
+      "digest": "733f332692e236c2bbcaddb981a60ebf42768b95599de93a53aaed96ad975928",
+      "name": "accessDecision"
+    }
+  },
+  {
+    "id": "A1-a92d29c9576cb0d6",
+    "destination": "discard",
+    "reason": "H2c already removes only the bounded session record read and catches the hook not replying by ten seconds. W3 separately guards using the resolved identity rather than the request field; no second deadline declaration is needed.",
+    "proof": {
+      "digest": "9076b3e47c723ba0afc0bb9ce4d871ba0ecd93121164f4b725b5cb417a8190b5",
+      "name": "H2c"
+    }
+  },
+  {
+    "id": "A1-4d6a7259efe54eb8",
+    "destination": "branch",
+    "reason": "Distinguishes named child launch authority from named child launch phase, including Compliance remaining available in drain.",
+    "proof": {
+      "digest": "e1b257a6017648b6f6053bc0ff86aea2c46fb869fb6d4f64e338a76fe7c58e43",
+      "name": "launchBudgetDecision"
+    }
+  },
+  {
+    "id": "A1-99260779fcd0b7a5",
+    "destination": "regression",
+    "reason": "An explicit request agent, including a nonparticipant, takes precedence; only a missing agent on a relevant action asks the session record.",
+    "proof": {
+      "digest": "879c4b7625e75d67285cf31d7dba4bb7413b10dbd44bef7bd42480c50ae53694",
+      "name": "W3"
+    }
+  },
+  {
+    "id": "A1-be2576cfffc86262",
+    "destination": "regression",
+    "reason": "A known role or named child requires a confirmed review lookup; budget is not waived because the hook ran out of time.",
+    "proof": {
+      "digest": "f340ad06c36d1f7240346b5a579133a7d7ad7bd611b3c22f7f318ba7fed0c07b",
+      "name": "Q4"
+    }
+  },
+  {
+    "id": "A1-946bb30cc52c9827",
+    "destination": "branch",
+    "reason": "Successfully finding no review leaves the host's result untouched, distinct from an unconfirmed read.",
+    "proof": {
+      "digest": "e1b257a6017648b6f6053bc0ff86aea2c46fb869fb6d4f64e338a76fe7c58e43",
+      "name": "launchBudgetDecision"
+    }
+  },
+  {
+    "id": "A1-9bee7b9de4f0295b",
+    "destination": "branch",
+    "reason": "Normal-only generic subagent launch applies when an actual review was found.",
+    "proof": {
+      "digest": "45c2c433db5b57b151b58ec097515b56c4e5f81234326302be93f7e367d940b8",
+      "name": "mayLaunch"
+    }
+  },
+  {
+    "id": "A1-76f3bb13ca3f0f99",
+    "destination": "discard",
+    "reason": "Redundant with Agent: Agents owns the role registry, actor identity and phase policy, rather than writing review state.",
+    "proof": {
+      "digest": "2bcbfc2b9760ca83db1bb35d390d1427c918267a44460a0c09864e6220167255",
+      "name": "Agent"
+    }
+  },
+  {
+    "id": "A1-6cfbad665d967729",
+    "destination": "discard",
+    "reason": "Redundant with AgentIdSchema: One schema defines all four roles and their exact registration order.",
+    "proof": {
+      "digest": "2aa01359da48f1a7717c1f4b45b218f34cf7deff3cf040bcc09956a7e488e4b7",
+      "name": "AgentIdSchema"
+    }
+  },
+  {
+    "id": "A1-c8f885aea59821e1",
+    "destination": "discard",
+    "reason": "Redundant with DispatchableIdSchema: There are exactly three named child roles; dispatch of a Liaison is outside the covered child set.",
+    "proof": {
+      "digest": "d36967b0ea74ccc7c2e192ffc51834d0fca37dc949542833a006bce9a41f9e38",
+      "name": "DispatchableIdSchema"
+    }
+  },
+  {
+    "id": "A1-e132e6f97279075d",
+    "destination": "mode",
+    "reason": "The rules belong to the role: whom it dispatches, when it may launch, and what instructions it reads.",
+    "proof": {
+      "digest": "2bcbfc2b9760ca83db1bb35d390d1427c918267a44460a0c09864e6220167255",
+      "name": "Agent"
+    }
+  },
+  {
+    "id": "A1-9eec9f3c8f82420a",
+    "destination": "branch",
+    "reason": "Launch phase clearance does not replace right to dispatch the target; named launches need both.",
+    "proof": {
+      "digest": "45c2c433db5b57b151b58ec097515b56c4e5f81234326302be93f7e367d940b8",
+      "name": "mayLaunch"
+    }
+  },
+  {
+    "id": "A1-e2d10e307923339b",
+    "destination": "discard",
+    "reason": "Redundant with orderFor: Role-specific instructions are selected per phase for both notices and tool feedback.",
+    "proof": {
+      "digest": "c25275465d5cae3e45df6fbe427951e7ad6699bfb149b05a15124382362fd32c",
+      "name": "orderFor"
+    }
+  },
+  {
+    "id": "A1-8265b5cd5e8e9dff",
+    "destination": "discard",
+    "reason": "Redundant with Agent.is: true only for the agent's own id; false for another agent's, an unknown name, or none: An exact trusted registry ID denotes the corresponding role and a different, missing or unknown name does not.",
+    "proof": {
+      "digest": "3e5792108cf0d8c93fe0d508befdbf9b95b713291e2bc829e9a8823826f4d827",
+      "name": "Agent.is: true only for the agent's own id; false for another agent's, an unknown name, or none"
+    }
+  },
+  {
+    "id": "A1-3ba0d1b85a560cc9",
+    "destination": "discard",
+    "reason": "Redundant with agentNamed: Registry lookup finds only exact known IDs and leaves other agent names unresolved.",
+    "proof": {
+      "digest": "bddc56d0091c797e4913bab0fa02c21d0dc7c6496e6e3932164a86e77eafdf2c",
+      "name": "agentNamed"
+    }
+  },
+  {
+    "id": "A1-a10c148f3e411161",
+    "destination": "discard",
+    "reason": "Redundant with dispatchableNamed: Resolving any known role is different from resolving one of the three named dispatchable children.",
+    "proof": {
+      "digest": "de47402a6dc0da092d2c70d5164fc34190edf0b7f6319c90ceeda2837da6fd15",
+      "name": "dispatchableNamed"
+    }
+  },
+  {
+    "id": "A1-10f727bff228a815",
+    "destination": "discard",
+    "reason": "Redundant with Actor: The stored actor carries session identity and the exact arbitrary historic agent string, not only the four registered roles.",
+    "proof": {
+      "digest": "0c27d374468900b802238136fab6d80ef90385ac95e706fa0cab3c64d8800fc5",
+      "name": "Actor"
+    }
+  },
+  {
+    "id": "A1-6c76e1ccc94253ec",
+    "destination": "discard",
+    "reason": "Redundant with role: Actor.role may be absent without invalidating the actor or its persisted name.",
+    "proof": {
+      "digest": "2792e03dd8821deabdc5fc2031781b04a25053d22aae9442f73e6ef882819d0e",
+      "name": "role"
+    }
+  },
+  {
+    "id": "A1-38605159d245ed04",
+    "destination": "discard",
+    "reason": "Redundant with phaseLine: Both feedback formats retain phase header, contextual middle and phase-selected agent order.",
+    "proof": {
+      "digest": "b1af50308f8f49089fa147017756ffa81313dc6f1db7d66d93338140ee817cb5",
+      "name": "phaseLine"
+    }
+  },
+  {
+    "id": "A1-717d86d46a744f6e",
+    "destination": "discard",
+    "reason": "Redundant with budgetLine: The time-varying minute countdown belongs in the tool footer, not the system prompt.",
+    "proof": {
+      "digest": "87c9127691cfcb51015dd40ca9f9dbc5d2bf91d8357b3b36e6e20a74066ed01d",
+      "name": "budgetLine"
+    }
+  },
+  {
+    "id": "A1-9fb75e7802ad47c0",
+    "destination": "discard",
+    "reason": "Redundant with budgetNotice: The static phase notice is stable at two clock readings within the same phase.",
+    "proof": {
+      "digest": "08bd4758a532e1101e503b6fd54892554c76acf47bf78470b87aeafa25849766",
+      "name": "budgetNotice"
+    }
+  },
+  {
+    "id": "A1-f0cb0afc2dc27288",
+    "destination": "discard",
+    "reason": "Redundant with registerBundled: The slice registers bundled assets and exposes permission evaluation separately from request prefix shaping.",
+    "proof": {
+      "digest": "400d22e8195d293299246401be7a47e9f9b352a56dd924de9c02acdf83295689",
+      "name": "registerBundled"
+    }
+  },
+  {
+    "id": "A1-468eff33fb4bb094",
+    "destination": "mode",
+    "reason": "AssignmentSchema names Fresh and Continue. Both use the dispatchable role fields, and only Continue requires the sessionID of the existing child.",
+    "proof": {
+      "digest": "5f0d6627fc5d75c21f1968f7ff81dbf0d4d22a3b9f7ee2c6f8e07763703f1984",
+      "name": "AssignmentSchema"
+    }
+  },
+  {
+    "id": "A1-08cd8f080c12d804",
+    "destination": "branch",
+    "reason": "Continuations retain the prior child's session, model and description defaults while creating a new follow-up run.",
+    "proof": {
+      "digest": "9e39a0ff7f87c942a7b9d40ce2b02247773e804531f32ffa9aa4c807904b9daa",
+      "name": "registeredRun"
+    }
+  },
+  {
+    "id": "A1-7e196720b389aa40",
+    "destination": "protocol",
+    "reason": "A gap across reload uses actual host records to settle eligible outstanding runs rather than assuming Station replay can reconstruct all history.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-2d2950b2efba7706",
+    "destination": "property",
+    "reason": "The host trace checks history before info outside and inside the door, including the activity wait and fresh record between the two observations. Swapping either read pair independently fails it.",
+    "proof": {
+      "digest": "ac772e40e57ec1e90648faaa763bbe37dcd06a37e13ba4858f750279e774fbb2",
+      "name": "same-key reconciliation and A's competing command finish while B stays held"
+    }
+  },
+  {
+    "id": "A1-8cf2aa3d7d94432e",
+    "destination": "branch",
+    "reason": "After probing the live process, an idle result rereads history; an orphan keeps the first history, since it has no end to read.",
+    "proof": {
+      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
+      "name": "observeEnding"
+    }
+  },
+  {
+    "id": "A1-7e885c51b6b08488",
+    "destination": "branch",
+    "reason": "A purported orphan with no busy stamp never began and cannot be settled as a failed turn.",
+    "proof": {
+      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
+      "name": "observeEnding"
+    }
+  },
+  {
+    "id": "A1-da57f28672629cf2",
+    "destination": "protocol",
+    "reason": "Repeat history and record reads inside the door; apply exact promoted-turn evidence independently of the last session outcome.",
+    "proof": {
+      "digest": "0fdb029207547fec398703015ce927f06aa9b792296367bca8170d6d5c74d111",
+      "name": "Recovering a missed event"
+    }
+  },
+  {
+    "id": "A1-01e1a5f13d395d9d",
+    "destination": "property",
+    "reason": "Owner shutdown leaves the seal unchanged. A child user stop settles that run as failed without halting; only the owner user stop halts the seal.",
+    "proof": {
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
+      "name": "an owner session shutdown is not a custody halt, but a user stop is"
+    }
+  },
+  {
+    "id": "A1-1be73e0a19695f58",
+    "destination": "regression",
+    "reason": "Only a user interruption of the owner sets halted custody, once, so later owner-like work cannot pretend that halt did not occur.",
+    "proof": {
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
+      "name": "an owner session shutdown is not a custody halt, but a user stop is"
+    }
+  },
+  {
+    "id": "A1-05cb8b95b69d95f0",
+    "destination": "discard",
+    "reason": "Redundant with applySessionEvent: Each forwarded host event is classified once into one Review share operation or an explicit no-op.",
+    "proof": {
+      "digest": "8bd1e240be679cdd4dbf56e168781341175d937797f9d9178f1138d44468155a",
+      "name": "applySessionEvent"
+    }
+  },
+  {
+    "id": "A1-785840548c83423c",
+    "destination": "regression",
+    "reason": "Host shutdown means suspended work can later restore, so it is not an execution ending or custody halt.",
+    "proof": {
+      "digest": "57e810e2775000676b2a242859f655509775aed50421dd12aa2c22ee783a91b6",
+      "name": "an owner session shutdown is not a custody halt, but a user stop is"
+    }
+  },
+  {
+    "id": "A1-44a6c4385f61047d",
+    "destination": "discard",
+    "reason": "Redundant with registerLaunches: The Dispatch entry exposes hooks, ordered session evidence, wait, and across-gap settlement, but does not own the Review writer.",
+    "proof": {
+      "digest": "825c1420e80ccf332546296b5504bd3b5163c311d50017a11cc8d563dbba6200",
+      "name": "registerLaunches"
+    }
+  },
+  {
+    "id": "A1-d3b6e26e7e6eca15",
+    "destination": "protocol",
+    "reason": "The subagent hook uses the Review's launch-origin port; it does not track a second registry.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-06d129f9acbfe738",
+    "destination": "discard",
+    "reason": "Redundant with settleChildren: Dispatch supplies the Review side of the Station share and interprets event evidence separately from recovery records.",
+    "proof": {
+      "digest": "43b90979d75ebcc9e65632ed1788d41904d67692ed2525ecc158a8f9f14b1919",
+      "name": "settleChildren"
+    }
+  },
+  {
+    "id": "A1-ff3b6a120b213f34",
+    "destination": "discard",
+    "reason": "The unchanged isMailroomFailure union already names the typed failure reasons; the comment repeats their classification. F3b separately guards the owed-event consequence.",
+    "proof": {
+      "digest": "ca7474176cfd9b301d6b981e5dbe11df08437dfa42c2d6700aa87ff90a013200",
+      "name": "isMailroomFailure"
+    }
+  },
+  {
+    "id": "A1-1da61603707cc97f",
+    "destination": "regression",
+    "reason": "F3b removes the owed-event path for a typed undelivered failure after the tap stops waiting. The next-tap witness requires the exact event to be replayed first.",
+    "proof": {
+      "digest": "e02add1f43abe86af9f09989f0b08637efd7a8ae4c9b29ba9dac5bd5a5e68588",
+      "name": "F3b"
+    }
+  },
+  {
+    "id": "A1-4fa119e9b013e95e",
+    "destination": "discard",
+    "reason": "nothingAfter makes the default no-op explicit. Timing of a supplied callback belongs to the posted-receipt protocol, not a second rule for this default.",
+    "proof": {
+      "digest": "2461b5d7d4a0a3d19a24ba9b6bdf061f73f737bb04b8768002525d47cb10de52",
+      "name": "nothingAfter"
+    }
+  },
+  {
+    "id": "A1-a0ea5cc282b2f70f",
+    "destination": "protocol",
+    "reason": "This is the host hook to Review door and Pump ownership agreement: registration is not completion after the callback, timeout leaves accepted FIFO work in place, and failure is logged and marks recovery. A1 guards the caller bound; the posted completion is afterHandled.",
+    "proof": {
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-926daff9769e5932",
+    "destination": "branch",
+    "reason": "awaitPostedWrite observes the real completion up to the hook deadline and maps failures to None. Success stays Some even if the completed write has no value.",
+    "proof": {
+      "digest": "0b037ebc5d2494d3d9488e8fc32278b36e6e2d006869a788195479393a8814be",
+      "name": "awaitPostedWrite"
+    }
+  },
+  {
+    "id": "A1-89eb073c559e5856",
+    "destination": "mode",
+    "reason": "TapFailureRaceSchema names failureObserved and deadlineElapsed, the exclusive winners of the per-share reporting race, not owners of the posted write.",
+    "proof": {
+      "digest": "70c94ebdb396a63c17f82a592e6658f239c4730d74913e2ae1177b8fcb68a4ea",
+      "name": "TapFailureRaceSchema"
+    }
+  },
+  {
+    "id": "A1-41481bb68c48edea",
+    "destination": "discard",
+    "reason": "Redundant with TapWriteFailed: The tap may return a typed TapWriteFailed to Station, which then marks the exact Review.",
+    "proof": {
+      "digest": "fa517fffae834a80c08ac65ec77d4e2159b66330aa487211c5f88d22ae56de6e",
+      "name": "TapWriteFailed"
+    }
+  },
+  {
+    "id": "A1-57501bbcac7f413e",
+    "destination": "protocol",
+    "reason": "The tap deadline releases only the waiter, leaves the queued writer under activation ownership, and arbitrates late errors and missed-event replay.",
+    "proof": {
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-50afbbe5c63f04e4",
+    "destination": "protocol",
+    "reason": "The Review key's debt and replay of the original Location event are distinct; the next writer should reconcile even if there is never a tap there again.",
+    "proof": {
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-65b9a6bb35dd80e2",
+    "destination": "regression",
+    "reason": "Interruption-only close can cut off a post before its outcome, which owes the evidence rather than giving a false completed receipt.",
+    "proof": {
+      "digest": "f54361d85492c1efa562a3133bf18e31a0722ee97cd6eacb8af20fe19d6b03a9",
+      "name": "Q6b"
+    }
+  },
+  {
+    "id": "A1-1a18372e19e7c65a",
+    "destination": "branch",
+    "reason": "When the relative tap deadline wins, a later failure belongs to the posted callback, not the caller already released.",
+    "proof": {
+      "digest": "4b4f57e8678c3b62756dc5ae0b968163d0433f44e8333249b2a4cac788dec611",
+      "name": "failedTap"
+    }
+  },
+  {
+    "id": "A1-426e3fb7bf5de8e0",
+    "destination": "regression",
+    "reason": "A fired timer cannot take failure ownership back once the callback already won; join the completion receipt and expose that failure.",
+    "proof": {
+      "digest": "0cea279bbd42d173f126c94a5f23a6767783c4821fbfc3c12e38fc7dba70317b",
+      "name": "a tap deadline cannot take failure ownership back from the posted callback"
+    }
+  },
+  {
+    "id": "A1-18cb01bbfb18f35f",
+    "destination": "discard",
+    "reason": "Redundant with SessionEventTypeSchema: Keep the subscription's event subset and order shared with Ship.",
+    "proof": {
+      "digest": "300e82ba22a439a771ac68c265ad1c465cbe93df477b6194983ab7108bc9ba2e",
+      "name": "SessionEventTypeSchema"
+    }
+  },
+  {
+    "id": "A1-17b253ee9b300a52",
+    "destination": "discard",
+    "reason": "Redundant with subscribeSessionEvents: The event stream subscribes to the exact declared host types; Station supplies ordering in production.",
+    "proof": {
+      "digest": "be364c21fe6809c3667a2078ce24ce5afe365df7113e539a98b2312592f02a0d",
+      "name": "subscribeSessionEvents"
+    }
+  },
+  {
+    "id": "A1-4930984ac4998da1",
+    "destination": "discard",
+    "reason": "Redundant with SessionEvent: Each delivered observation retains its original host event for ordered processing and owed replay.",
+    "proof": {
+      "digest": "23b1fa09ac3da13b076ce22d3bec3d336380b8c26ecc60cc2cb186e5960fecd6",
+      "name": "SessionEvent"
+    }
+  },
+  {
+    "id": "A1-1de9160cd41f915e",
+    "destination": "discard",
+    "reason": "Redundant with isSessionEventType: Membership in the host-event literal set gives the subscription and consumer the same admitted surface.",
+    "proof": {
+      "digest": "2d2e225cdce89f28d4f2925ce6e61b32549d332ea5330a61d02c0c4463b1d09e",
+      "name": "isSessionEventType"
+    }
+  },
+  {
+    "id": "A1-1af5570ffe0eac70",
+    "destination": "protocol",
+    "reason": "Creation links the launched child before later events need to locate its Review, guarded by the exact parent and role.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-9aa6fde4be8d015a",
+    "destination": "regression",
+    "reason": "The reported-launch witness sends an unrelated title before the exact late child. Removing the interrupt or accepting any reported launch fails distinct baseline assertions.",
+    "proof": {
+      "digest": "321feb5f03bd9fb97d1c78578f13633f2921a6c51d6a7f3f6c42a66d3cd43eb6",
+      "name": "a child that appears after its review was reported is stopped, not adopted, and its launch is let go"
+    }
+  },
+  {
+    "id": "A1-f1479fd76bbc878a",
+    "destination": "protocol",
+    "reason": "Creation only installs the child hint after saved or already-existing linkage, regardless of whether the tap is still waiting.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-2246a662772ce2d6",
+    "destination": "duration",
+    "reason": "The tap waits only up to its relative deadline unless the failure won; releasing a queued post does not remove it from FIFO.",
+    "proof": {
+      "digest": "400c1dd8f12ce34eca5708d31e665e123b88184ead4cfb8542d51dbe80354fce",
+      "name": "TAP_WRITE_WAIT"
+    }
+  },
+  {
+    "id": "A1-15c2c961e6e628ec",
+    "destination": "protocol",
+    "reason": "Deletion clears the session's matching seal hint rather than touching the saved run; Station prunes its parent hint separately.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-66dfd6096f535064",
+    "destination": "protocol",
+    "reason": "Applying a share is committed work or activation-owned recoverable work, with failed delivery marking exact keys; Station preserves the event order.",
+    "proof": {
+      "digest": "ce8bb527b38f080eada24a466d5e9b6b4a0e1aeedfe60cd29965eb17f3f95fd1",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-df6b2d23fff293b5",
+    "destination": "discard",
+    "reason": "Redundant with decodeNamed: Find affected reviews using the named session and optional parent.",
+    "proof": {
+      "digest": "2ffe6fa0a36db71094dd3ad495332022ca3d7fb19bee2d46b3a52f322d164948",
+      "name": "decodeNamed"
+    }
+  },
+  {
+    "id": "A1-2422c24e95dd3136",
+    "destination": "branch",
+    "reason": "Each touched lookup prefers a hint over active lookup and returns deduplicated review IDs for failure reconciliation.",
+    "proof": {
+      "digest": "f4037825446612990f9d44dd6c26aeba9e89a4153adfa2fe913bb61c4392f95c",
+      "name": "sealsTouched"
+    }
+  },
+  {
+    "id": "A1-bb1ac3d8ffc91e07",
+    "destination": "protocol",
+    "reason": "Before-hook registration precedes fast child linking; a return can settle its run even if creation was missed.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-35e73abc5418ed68",
+    "destination": "mode",
+    "reason": "RegistrationRaceSchema names seatSelectionStarted and hookMovedOn. The call-local Deferred can acquire exactly one of those outcomes; an admitted write is not cancelled by either outcome.",
+    "proof": {
+      "digest": "2f6d88476bf55259d5eb3b9a66ddef2c4b389fab631cd4a5bff395e56ffad5fe",
+      "name": "RegistrationRaceSchema"
+    }
+  },
+  {
+    "id": "A1-76e73b2bb681cd92",
+    "destination": "discard",
+    "reason": "Redundant with decodeChildMeta: Child session and completion metadata are optional host evidence and decode without changing host shape.",
+    "proof": {
+      "digest": "e2cec3357ba25a10221f67e64907cb4a5ee097963faccc9ab4f02d7e4bfc1289",
+      "name": "decodeChildMeta"
+    }
+  },
+  {
+    "id": "A1-697b0da8cd49afc9",
+    "destination": "discard",
+    "reason": "Redundant with ChildStatusSchema: Returned child metadata and text supply status with preserved precedence, not a changed model protocol.",
+    "proof": {
+      "digest": "97a09f2d8bbfb81902f05566a25dc8ed15488d3ebeaafa992f160fffc6a10b35",
+      "name": "ChildStatusSchema"
+    }
+  },
+  {
+    "id": "A1-15de48d018e3b074",
+    "destination": "discard",
+    "reason": "Redundant with callResult: Distinguish an errored hook from one that returned result content and optional nested metadata.",
+    "proof": {
+      "digest": "3120fac949736fe4616609d60c1e0a555209776ce47e8ffaa85d4170e209a2ac",
+      "name": "callResult"
+    }
+  },
+  {
+    "id": "A1-c3c90bf2811f6d6e",
+    "destination": "regression",
+    "reason": "Return error precedes completion; completed status/text precedes failure; no evidence leaves the child running.",
+    "proof": {
+      "digest": "47f9493f79795cd8d9bf2c27e9e7f3b842ffcb7741d6982e55e8f767d2639e51",
+      "name": "a successful subagent hook records completion text ahead of conflicting child failure metadata"
+    }
+  },
+  {
+    "id": "A1-fa0d289221776be2",
+    "destination": "protocol",
+    "reason": "Launch origins are recorded only after save; a late reported child may need to be stopped by either hook/event path.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-17e0c8c3569e464e",
+    "destination": "branch",
+    "reason": "Separate ordinary child tool resume from before-hook launch, pre-checking an inexpensive read before posting a likely no-op.",
+    "proof": {
+      "digest": "5a3fb330611feaaff1f1967360984a8f402a7dc6912f4243f9edaaa26110592f",
+      "name": "resumeOnToolCall"
+    }
+  },
+  {
+    "id": "A1-8d3f350e5f239b4d",
+    "destination": "regression",
+    "reason": "A bounded pre-read may leave work to a later child tool call rather than holding the hook past its deadline.",
+    "proof": {
+      "digest": "8d2959d7b05050a2ff5acd763d1f2f16f520b375313becb1f1012d421c5bc769",
+      "name": "Q3c"
+    }
+  },
+  {
+    "id": "A1-39217dcb174b7f10",
+    "destination": "regression",
+    "reason": "An unanswered hook write keeps its queue position and applies in its turn.",
+    "proof": {
+      "digest": "248ed96b87724b024f84f45f0b48d8e8ff3334d8d6f4cc4c05577f06ade18c84",
+      "name": "A1"
+    }
+  },
+  {
+    "id": "A1-37b5df24463c8d35",
+    "destination": "branch",
+    "reason": "The hook leaves input untouched when no Review is found or the bounded lookup fails.",
+    "proof": {
+      "digest": "f1e5e7e6a4ebac0375626c7c0d45b42a841211769d42c362ff3eab6ac249f5cc",
+      "name": "recordLaunch"
+    }
+  },
+  {
+    "id": "A1-97b120aebe408231",
+    "destination": "protocol",
+    "reason": "Seat allocation reads the admitted record; if the hook wins the timeout latch the pending post uses input without automatic model assignment.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-f5478d148e3d68ed",
+    "destination": "protocol",
+    "reason": "The launch-origin notification follows saved registration and is not made for a failed save.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-c30fa03db7566b67",
+    "destination": "branch",
+    "reason": "An unassigned timeout fallback correlates its title with the queued registration; the hook cannot pretend it assigned nothing if registration won.",
+    "proof": {
+      "digest": "10c436583ec34122fe08099d86489b551d7999f2837b192b778f6d007086400b",
+      "name": "unassignedRun"
+    }
+  },
+  {
+    "id": "A1-adece534bb2c77b0",
+    "destination": "branch",
+    "reason": "The late-return stop path interrupts only a matching reported origin's still-launching child.",
+    "proof": {
+      "digest": "d42d1a36e968908f159741a780413382d0b673789b8d254d31a480f2908f9ee3",
+      "name": "stopUnowned"
+    }
+  },
+  {
+    "id": "A1-687014b763d25345",
+    "destination": "branch",
+    "reason": "When the reported seal read misses the hook deadline the return path does not attempt a late stop.",
+    "proof": {
+      "digest": "d42d1a36e968908f159741a780413382d0b673789b8d254d31a480f2908f9ee3",
+      "name": "stopUnowned"
+    }
+  },
+  {
+    "id": "A1-cca2a8e637b661c7",
+    "destination": "branch",
+    "reason": "A matching return can supply the missing child session even when no creation event reached this activation.",
+    "proof": {
+      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "name": "recordReturn"
+    }
+  },
+  {
+    "id": "A1-13a87dcf35ff63a1",
+    "destination": "discard",
+    "reason": "Redundant with a subagent result whose launch hint was evicted takes the same way: back within 10 seconds, no writer taken, no scan of the store, and the result recorded on the session's review: Origin take does not hydrate a review, claim its writer, or scan records; the bounded return can fall back to matching the current review.",
+    "proof": {
+      "digest": "a50cceeb6a4054832c588f5d31e1cfa0138bb65d92b6439ee8ef38b1449d9ae4",
+      "name": "a subagent result whose launch hint was evicted takes the same way: back within 10 seconds, no writer taken, no scan of the store, and the result recorded on the session's review"
+    }
+  },
+  {
+    "id": "A1-45c363621a2c3b1a",
+    "destination": "branch",
+    "reason": "An unconfirmed current Review leaves result recovery with the known launching Review, if any.",
+    "proof": {
+      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "name": "recordReturn"
+    }
+  },
+  {
+    "id": "A1-7850f6ea4b649c23",
+    "destination": "branch",
+    "reason": "When the call's origin isn't the currently found Review, stop only a corresponding late reported child rather than recording against the new review.",
+    "proof": {
+      "digest": "44d7bf8f58fb3dac1ecba1b2b9e5c073a82aaf2c94d570737eb1d3ff1d6d1869",
+      "name": "recordReturn"
+    }
+  },
+  {
+    "id": "A1-2ca47512bccbaff5",
+    "destination": "protocol",
+    "reason": "The posted return supplies the surviving child's session, if any; a queued post may complete after the hook moves on, and a failed one owes reconciliation.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-4b964ef664f63bb8",
+    "destination": "protocol",
+    "reason": "The success callback may bind the saved child and take this activation's remaining actor origin, distinct from the earlier process hint.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  }
+]

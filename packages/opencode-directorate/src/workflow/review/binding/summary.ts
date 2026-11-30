@@ -1,6 +1,6 @@
 import type { Effect } from "effect";
 
-import { Compliance, Seat } from "../../../feature/agents/agent.ts";
+import { Compliance, SeatAgent } from "../../../feature/agents/agent.ts";
 import { seatName } from "../../../feature/dispatch/lifecycle.ts";
 import { currentSeverity } from "../../../feature/ledger/decide.ts";
 import type { EntryId } from "../../../feature/ledger/entry.ts";
@@ -42,7 +42,7 @@ export const sealSummary = (seal: Seal) => {
     `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
     lensesOffLine(seal),
     seal.panel && seal.regions.length
-      ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${Seat.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
+      ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
       : undefined,
     "",
     "| File | Status | Lines | Regions | Excluded |",

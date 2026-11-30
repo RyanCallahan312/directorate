@@ -289,7 +289,7 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/prefix.ts",
-        find: "          yield* unconfirmed(event);\n",
+        find: "          yield* restrictUnconfirmedRequest(event);\n",
         replace: "",
       },
     ],

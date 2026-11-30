@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DateTime } from "effect";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { DateTime, Effect, Layer, Result } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { Entry, EntryIdSchema, Ledger } from "../src/feature/ledger/entry.ts";
-import { Gates } from "../src/feature/report/directive.ts";
+import {
+  driftCleared,
+  Gates,
+  pushedBack,
+} from "../src/feature/report/directive.ts";
+import { issueDirective } from "../src/feature/report/filing.ts";
 import {
   coverageGate,
   dossierGate,
@@ -19,6 +25,14 @@ import {
   seatsGate,
 } from "../src/feature/report/gates.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
+import {
+  GitCommands,
+  GitHistory,
+  GitHub,
+  GitListing,
+  Worktree,
+} from "../src/platform/platform.ts";
+import { CaptureArtifacts, ReportPublication } from "../src/records/records.ts";
 import { Anchor, Region } from "../src/seal/region.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 
@@ -68,6 +82,106 @@ const openEntry = Entry.make({
 const openLedger = Ledger.make({ entries: [openEntry], notes: [] });
 
 const coverageHold = Hold.make({ ids: ["R1"], key: "coverage", message: "m" });
+
+test("a reported seal returns stored Markdown without loading the ledger or running gates", async () => {
+  const seal = bareSeal({ regions: [region("R1")], reportedAt: T0 });
+  const reads: string[] = [];
+
+  const artifacts = Layer.mock(CaptureArtifacts, {
+    diffFile: () => assert.fail("readback must not compute a diff path"),
+  });
+
+  const reports = Layer.mock(ReportPublication, {
+    readReport: (id) =>
+      Effect.sync(() => {
+        reads.push(id);
+
+        return "saved\n";
+      }),
+  });
+
+  const result = await Effect.runPromise(
+    issueDirective(
+      {
+        ledger: Effect.sync(() =>
+          assert.fail("reported filing loaded the ledger")
+        ),
+        seal,
+      },
+      { approach: "ignored", synthesis: undefined }
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          artifacts,
+          reports,
+          Layer.mock(GitCommands, {}),
+          Layer.mock(GitHistory, {}),
+          Layer.mock(GitHub, {}),
+          Layer.mock(GitListing, {}),
+          Layer.mock(Worktree, {}),
+          NodeCrypto.layer
+        )
+      )
+    )
+  );
+
+  assert.deepEqual(reads, [seal.id]);
+  assert.deepEqual(result, {
+    out: Result.succeed({ md: "saved\n", seal: undefined }),
+  });
+});
+
+test("refresh resets gate memory and stale paths without claiming a second freshness verification", () => {
+  const seal = bareSeal({
+    freshnessUnverified: "missing PR head",
+    gates: Gates.make({ coverage: ["R1"], freshness: "held" }),
+    staleFiles: ["src/a.ts"],
+  });
+
+  const refreshed = driftCleared(seal);
+  assert.deepEqual(refreshed.gates, Gates.make({}));
+  assert.equal(refreshed.staleFiles, undefined);
+  assert.equal(refreshed.freshnessUnverified, "missing PR head");
+});
+
+test("gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier", () => {
+  let seal = bareSeal({});
+
+  for (const fingerprint of ["A", "B", "A"]) {
+    const held = heldAfterFreshness(seal, openLedger, "normal", {
+      fingerprint,
+    });
+
+    assert.ok(held);
+    assert.match(held.message, /^Protocol hold \(Containment Drift\):/u);
+    assert.deepEqual(held.remembered, { freshness: fingerprint });
+    seal = pushedBack(seal, held.remembered);
+  }
+
+  assert.deepEqual(
+    heldAfterFreshness(seal, openLedger, "normal", { fingerprint: "A" })
+      ?.remembered,
+    { open: ["F1:open:0:0"] }
+  );
+
+  const unread = bareSeal({ regions: [region("R1")] });
+  const firstGap = heldBeforeFreshness(unread, "normal");
+  assert.deepEqual(firstGap?.remembered, { coverage: ["R1"] });
+  assert.ok(firstGap);
+
+  const remembered = pushedBack(unread, firstGap.remembered);
+  assert.equal(heldBeforeFreshness(remembered, "normal"), undefined);
+  assert.deepEqual(
+    heldBeforeFreshness(
+      bareSeal({
+        gates: remembered.gates,
+        regions: [region("R1"), region("R2")],
+      }),
+      "normal"
+    )?.remembered,
+    { coverage: ["R1", "R2"] }
+  );
+});
 
 test("pushesBack: locked never pushes back; only newly seen ids push", () => {
   const cases = [

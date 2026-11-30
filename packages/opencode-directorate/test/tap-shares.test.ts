@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Plugin } from "@opencode/plugin/effect";
+import { Execution } from "@opencode/schema/session-event";
 import {
   Cause,
   Context,
@@ -65,6 +65,7 @@ import {
   SessionRouting,
 } from "../src/seal/seal.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
+import { makeHost } from "./dispatch-property-support.ts";
 import {
   harness,
   present,
@@ -326,14 +327,13 @@ const SEAL = SealIdSchema.make("directorate-20261128100000-7a95e5");
 const CHILD = SessionIdSchema.make("ses_tap-child");
 
 /** A child's execution ended, as the tap hears it and the review's share takes it. */
-const childSucceeded =
-  // SAFETY: the review's share of a child's ending reads only its type, creation time, and session.
-  Object.assign(Object.create(null) as SessionEvent, {
-    created: 0,
-    data: { sessionID: CHILD },
-    id: "evt-tap-child",
-    type: "session.execution.succeeded",
-  });
+const childSucceeded = Schema.decodeSync(Execution.Succeeded)({
+  created: 0,
+  data: { sessionID: CHILD },
+  durable: { aggregateID: CHILD, seq: 1, version: 1 },
+  id: "evt-tap-child",
+  type: "session.execution.succeeded",
+});
 
 const childRouting = {
   active: () => Effect.undefined,
@@ -389,6 +389,11 @@ const owedAt = (location: string) =>
     entries.map(({ event }) => event)
   );
 
+const shareHost = Layer.effect(
+  Host,
+  makeHost.pipe(Effect.map(({ host }) => host))
+);
+
 /** Runs the review's share with `sessions`, as Location TAPPED's tap; the other services it names are not reached. */
 const share = (sessions: ReturnType<typeof sessionsOver>["sessions"]) =>
   applySessionEvent(childSucceeded).pipe(
@@ -396,10 +401,8 @@ const share = (sessions: ReturnType<typeof sessionsOver>["sessions"]) =>
     Effect.provide(
       Layer.mergeAll(
         sessions,
-        // SAFETY: a child's ending reaches neither the host nor the records directly.
-        Layer.succeed(Host, Object.create(null) as Plugin.Context),
-        // SAFETY: as above, the records are never reached.
-        Layer.succeed(Records, Object.create(null) as Records["Service"]),
+        shareHost,
+        Layer.mock(Records, { root: "/test" }),
         writerCapabilities
       )
     )
@@ -631,10 +634,8 @@ test("a review write the tap stopped waiting for that never reached its review o
 
       const services = Layer.mergeAll(
         sessions,
-        // SAFETY: a child's ending reaches neither the host nor the records directly.
-        Layer.succeed(Host, Object.create(null) as Plugin.Context),
-        // SAFETY: as above, the records are never reached.
-        Layer.succeed(Records, Object.create(null) as Records["Service"]),
+        shareHost,
+        Layer.mock(Records, { root: "/test" }),
         writerCapabilities
       );
 

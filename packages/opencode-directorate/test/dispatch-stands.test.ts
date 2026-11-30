@@ -68,3 +68,25 @@ test("a recovery read whose history moved on within the same millisecond leaves 
     "a run whose history moved on within the same millisecond stays running"
   );
 });
+
+test("pure recovery compares sighting identities without decoding them as host messages", () => {
+  const seen = reread("msg_end");
+
+  const read = {
+    ...seen.read,
+    last: MessageIdSchema.make("opaque-end", { disableChecks: true }),
+  };
+
+  assert.equal(settle({ ...seen, again: read, read }), "completed");
+  assert.equal(
+    settle({
+      ...seen,
+      again: {
+        ...read,
+        last: MessageIdSchema.make("opaque-next", { disableChecks: true }),
+      },
+      read,
+    }),
+    undefined
+  );
+});

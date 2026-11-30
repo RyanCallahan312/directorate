@@ -11,6 +11,20 @@
 | Review's live closures | One Review family in the activation. The write door, observation, and origins use that same family; a different port does not start a second family. | The activation drains posted work and actors. Launch lookups consume the existing origin once; observer shutdown ends its own stream, not the family. |
 | Output page | One rendered tool response, with independent byte and line counters. | Discard on return; the saved continuation is the body offset in a region, not either counter. A reported seal names the continuation in the response without changing the record. |
 
+## Session routing order and authority
+
+`SessionRouting` consults process-wide Claims for session → seal and child → parent hints. Binding hints the Liaison, Review and Dispatch hint participating sessions, and Station records the host's parent link. These are not ownership records. A candidate seal must be unreported and name the session as its Liaison or as a dispatched child. `attend` only hints such sessions and returns the same seal even when it writes no hint.
+
+The fallback starts with the session's own seal hint. If stale, it is dropped only if it still names the rejected seal. Then routing reads the session's persisted host marker. If that does not identify a participating seal, routing takes the parent from the parent hint or the host record and checks the parent's seal hint and marker. Takeover does not change the host's parent link. Only `active` can finally scan Records for a dispatched session still unaccounted for after takeover; `hinted` instead bounds each host and store read by the hook's deadline and never scans. Boot adoption restores hints for open home reviews. A successful fallback records a hint for the caller.
+
+The route methods return the host's record, directory, agent (including the fallback for an unnamed permission request), or no value when unavailable. `hintedSeals` enumerates the distinct seal IDs currently hinted in the process; it is not an inventory of persisted seals. On takeover `moveBinding` drops the former owner's hint only for the moved seal, then hints the new owner. On close, release interrupts outstanding children without resuming their turns and conditionally frees only hints naming the closed seal.
+
+## Session marker authority
+
+The host persists the `directorate-seal` instruction entry and exposes it to the model. Routing reads it, but only the session's Binding writes it. `putMarker` reports host failure to Binding, which owns repair. `removeMarkerIf` reads and compares the stored ID before removal; the host has no atomic compare-and-remove. Binding serializes these operations per session across activations, so a close for an older seal cannot erase a newer seal's marker. The Review actor's close asks Binding to remove the marker without waiting behind Binding's work; routing cleanup never removes it directly.
+
+`sessionsBase` still receives the existing Host, Records, ToolCatalog and Claims capabilities from the activation. The extracted marker operations capture only Host; routing takes the marker reader, not either writer. Neither module installs a new process table, starts an actor or owns a finalizer. Review still provides the door, observations, origins, reconciliation and close from one family; notices use the same Host without resuming a turn.
+
 ## Capture replay
 
 An attempt owns no reviewer claim. It resets the generation's snapshot, signs changed paths and writes eligible snapshot bytes, then constructs the patch and regions. It removes snapshots that came from excluded rename sources before publishing the patch. The closing fingerprint is compared only after that write. Only capture drift is retried, at most twice; any other error is returned unchanged. The last drift contributes the final failure reason.

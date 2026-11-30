@@ -26,7 +26,7 @@ import {
 import { ToolCall } from "./door.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
-import { Sessions, withBudgetFooter } from "./sessions.ts";
+import { ReviewDoor, withBudgetFooter } from "./sessions.ts";
 import {
   grepSealed,
   history,
@@ -39,7 +39,7 @@ import {
 
 export const readTools = (
   tool: DefineTool<
-    | Sessions
+    | ReviewDoor
     | CaptureArtifacts
     | GitCommands
     | GitHistory
@@ -54,7 +54,7 @@ export const readTools = (
       const a = actorFromToolContext(c);
 
       // A step that began before lockdown must not record reads after it; a reported seal stays readable.
-      return yield* (yield* Sessions).mutate(
+      return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: a,
@@ -164,7 +164,7 @@ export const readTools = (
     description:
       "Read a file as sealed (new side = reviewed post-image, old side = base), with line numbers. Unchanged files come from the base; installed dependencies (gitignored node_modules, vendor, venv) from disk. Secret-like paths and .git are withheld.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -196,7 +196,7 @@ export const readTools = (
     description:
       "List file names at the seal (the head tree for commit, range, and PR seals; the base tree plus the changes captured at sealing for local and paths seals), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -215,7 +215,7 @@ export const readTools = (
     description:
       "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Commit, range, and PR seals search the sealed head; local and paths seals search the live tree, so confirm deciding lines with directorate_read.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -244,7 +244,7 @@ export const readTools = (
     description:
       "Git history with fixed arguments: log (commits, optionally for a path), blame (a file's lines), or show (a commit's message and file list; with a file path, that file's patch). Paths are literal; secret-like paths are withheld.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -272,7 +272,7 @@ export const readTools = (
     description:
       "Record a disposition with a reason for regions you did not read through directorate_diff: reviewed (an Auditor or Seat read it and you assessed it), skimmed, or skipped. Skimmed and skipped regions make the report partial and are listed under Outside Containment (Not Reviewed).",
     *execute(input, c, name) {
-      return yield* (yield* Sessions).mutate(
+      return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: actorFromToolContext(c),

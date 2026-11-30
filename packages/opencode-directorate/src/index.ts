@@ -61,7 +61,6 @@ import type {
   ReviewDoor,
   ReviewObservation,
   SessionMarkers,
-  Sessions,
 } from "./seal/seal.ts";
 import {
   armedBureauLayer,
@@ -214,7 +213,6 @@ export type Platform = Layer.Success<typeof platformLayer>;
 type Services =
   | Platform
   | Host
-  | Sessions
   | ActiveSeal
   | ReviewDoor
   | LaunchOrigins

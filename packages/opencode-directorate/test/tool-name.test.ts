@@ -31,7 +31,6 @@ import {
   ReviewObservation,
   SessionMarkers,
   SessionRouting,
-  Sessions,
 } from "../src/seal/seal.ts";
 import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -114,32 +113,29 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     permission: { assert: () => Effect.void },
   });
 
+  const activeSeal = ActiveSeal.of({
+    active: () => Effect.undefined,
+    claimed: () => Effect.succeed(false),
+    directory: () => Effect.undefined,
+    quiesced: (_seal, body) => body,
+  });
+
   const layer = Layer.mergeAll(
-    Layer.mock(Sessions, { ...toolDoor, recordedSeal: () => Effect.undefined }),
     Layer.mock(ReviewDoor, toolDoor),
     Layer.mock(ReviewObservation, {}),
     Layer.mock(SessionMarkers, { recordedMarker: () => Effect.undefined }),
     Layer.mock(SessionRouting, { directory: () => Effect.undefined }),
     Layer.succeed(Host, host),
-    // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at; the
-    // session bindings only hand it their marker clearer as they are built.
-    Layer.succeed(
-      ReviewBureau,
-      Object.assign(Object.create(null) as ReviewBureau["Service"], {
-        markers: { clearWith: () => Effect.void },
-        // directorate_refresh is a command to the review's `refreshing` state.
-        refresh: door,
-      })
-    ),
-    Layer.succeed(
-      ActiveSeal,
-      ActiveSeal.of({
-        active: () => Effect.undefined,
-        claimed: () => Effect.succeed(false),
-        directory: () => Effect.undefined,
-        quiesced: (_seal, body) => body,
-      })
-    )
+    Layer.mock(ReviewBureau, {
+      activeSeal,
+      markers: {
+        clearWith: () => Effect.void,
+        moveBinding: () => Effect.die("this fixture does not move a Binding"),
+      },
+      // directorate_refresh is a command to the review's `refreshing` state.
+      refresh: door,
+    }),
+    Layer.succeed(ActiveSeal, activeSeal)
   ).pipe(
     Layer.provideMerge(
       platformLayer.pipe(
