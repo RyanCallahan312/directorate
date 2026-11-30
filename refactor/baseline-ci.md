@@ -6,6 +6,7 @@
 | Source inventory | 139 tracked files in `packages/opencode-directorate/src`, including 98 TypeScript modules |
 | Runtime | Node 24.11.0, Bun 1.3.14 |
 | Resolved at the plugin package | `effect@4.1.0`, `xstate@6.0.0-beta.5`, `@xstate/effect@1.0.0-beta.3`, `typescript@7.0.2` |
+| Resolved at the repository root | `effect@4.1.2`; comparison drivers exchange data, never Effect instances, between dependency installs |
 | Verification | `bun run ci`, no `SEM_LANE` switch; 39.20 seconds |
 
 ```text
