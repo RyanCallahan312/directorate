@@ -1,0 +1,2047 @@
+[
+  {
+    "id": "A1-a735bd06f6426470",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship actor regions: progress serializes jobs, context serves reentrant model requests, watch compensates for missed callbacks."
+  },
+  {
+    "id": "A1-bb2eea9d94a4edfc",
+    "destination": "duration",
+    "proposal": "SHIP_WATCH_INTERVAL: periodic reconciliation cadence while driving."
+  },
+  {
+    "id": "A1-4a823613a30f17bd",
+    "destination": "value",
+    "proposal": "RenderRequest: request ID paired with the model-message projection used in rendering."
+  },
+  {
+    "id": "A1-7d2aca385e77daee",
+    "destination": "mode",
+    "proposal": "PendingAttachRepair: unknown stamp remains eligible for watch retries."
+  },
+  {
+    "id": "A1-5021675205300771",
+    "destination": "mode",
+    "proposal": "CancelledCommandRequest: distinguish suppressed reply from permission to abandon a commit."
+  },
+  {
+    "id": "A1-37411ab45606ceba",
+    "destination": "mode",
+    "proposal": "ReconciliationDue: one coalesced obligation set by watch, stream gap or restore."
+  },
+  {
+    "id": "A1-996bc9ee25bf7f2b",
+    "destination": "branch",
+    "proposal": "IsDirectorateAgentSession: refuse a ship-driving command from an internal agent."
+  },
+  {
+    "id": "A1-e73906c9bed3a7f1",
+    "destination": "property",
+    "proposal": "Busy actors accept job starters in every live region; dequeue FIFO except deletion preemption."
+  },
+  {
+    "id": "A1-0b2bbd6bddd7f5ac",
+    "destination": "value",
+    "proposal": "TransientInboxKinds: inbox ID keyed classification cleared on restore and retired at settlement."
+  },
+  {
+    "id": "A1-74364672985b52c8",
+    "destination": "value",
+    "proposal": "JobReadAt: timestamp of the job's storage observation, not event time."
+  },
+  {
+    "id": "A1-2ed51547212758a6",
+    "destination": "mode",
+    "proposal": "LocallyDrivenShip: only the owning location handles its lifecycle events."
+  },
+  {
+    "id": "A1-96b8e7fc09027c6f",
+    "destination": "value",
+    "proposal": "PendingRenderRequests: ordered queue consumed by context."
+  },
+  {
+    "id": "A1-c7259da581985e6f",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship render verdicts: context delegates non-render writes to progress and progress releases the request."
+  },
+  {
+    "id": "A1-d9f6130325bc29f8",
+    "destination": "mode",
+    "proposal": "SubmissionInProgress: context may persist a render but cannot apply verdicts during admission."
+  },
+  {
+    "id": "A1-1548d23916d0c121",
+    "destination": "value",
+    "proposal": "LastStoredShip: stored record even if it belongs to another location."
+  },
+  {
+    "id": "A1-adc1572cb5f93057",
+    "destination": "value",
+    "proposal": "AdoptedWriteSequence: monotone watermark for transition adoption."
+  },
+  {
+    "id": "A1-f3d7ce0956613405",
+    "destination": "mode",
+    "proposal": "DrainingShip: finishes current work before exporting pending inputs, never starts another job."
+  },
+  {
+    "id": "A1-7b0fe4a2dbaf1e64",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship handover payload: transfers host/hook work and kinds, not command or seal callers."
+  },
+  {
+    "id": "A1-e12b5282e2d28052",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship rehydration: replay callerless events with an unstarted pre-write job prepended."
+  },
+  {
+    "id": "A1-59d3b3f787743d21",
+    "destination": "value",
+    "proposal": "ShipWriteReceipt: record, location authority and write sequence returned together."
+  },
+  {
+    "id": "A1-34dc6ff578ae5e76",
+    "destination": "mode",
+    "proposal": "ProgressStateInputs: each working state requires the data specific to its probe or commit."
+  },
+  {
+    "id": "A1-f79059d58b134743",
+    "destination": "discard",
+    "proposal": "Remove routing divider; neighboring declarations already delineate job routing."
+  },
+  {
+    "id": "A1-9693a708b8a7cbde",
+    "destination": "mode",
+    "proposal": "CurrentShipJob: an explicit internal job when no external request is in hand."
+  },
+  {
+    "id": "A1-9f74cef0b2ab1321",
+    "destination": "property",
+    "proposal": "Adopting a stale write receipt cannot replace a newer adopted ship."
+  },
+  {
+    "id": "A1-605487f0f3097f3f",
+    "destination": "branch",
+    "proposal": "RestingStateForStoredShip: derive resting branch from the adopted record."
+  },
+  {
+    "id": "A1-b97f37e40351517b",
+    "destination": "regression",
+    "proposal": "Restore reconciles a prior boot's running ship immediately but gives uncertain admission one watch interval to appear."
+  },
+  {
+    "id": "A1-8ca7ffcdf9d331e0",
+    "destination": "branch",
+    "proposal": "HasPendingSessionDeletion: checked before any other resting job."
+  },
+  {
+    "id": "A1-e49e6fdc1327e2d9",
+    "destination": "property",
+    "proposal": "Deletion preempts a read-only job and returns ship-gone to its caller without that job writing."
+  },
+  {
+    "id": "A1-2fe8600325eeb04d",
+    "destination": "branch",
+    "proposal": "AlreadyAnswered: return to rest without answering the job a second time."
+  },
+  {
+    "id": "A1-8c0dd33448b00c7a",
+    "destination": "branch",
+    "proposal": "NoWriteSuccess: complete the job with success and no write."
+  },
+  {
+    "id": "A1-54fea0fdd4d19bcd",
+    "destination": "branch",
+    "proposal": "CommandRefused: reply with the typed refusal."
+  },
+  {
+    "id": "A1-23be1fd43f38bc42",
+    "destination": "branch",
+    "proposal": "StoreOrDelete: deletion overrides write; manual terminal writes reply with status."
+  },
+  {
+    "id": "A1-ab2e45cdd48e2a89",
+    "destination": "branch",
+    "proposal": "StoreIfChanged: choose commit when there is a write, otherwise finish."
+  },
+  {
+    "id": "A1-896e5a1ba668edfb",
+    "destination": "property",
+    "proposal": "An answering effect's committed write receipt is adopted without re-answering the caller."
+  },
+  {
+    "id": "A1-f4169713d6ff2fad",
+    "destination": "property",
+    "proposal": "Only cancelled commands stop at the pre-intent latch; hook and event evidence still takes effect."
+  },
+  {
+    "id": "A1-9d83ef69665bb747",
+    "destination": "mode",
+    "proposal": "CommandInquiryPending: intervening evidence writes do not complete the command."
+  },
+  {
+    "id": "A1-0000ff2081d0e6d8",
+    "destination": "regression",
+    "proposal": "Exact queued delivery found in history is recognized before checkpoint masking of the marker."
+  },
+  {
+    "id": "A1-d73fc388cd8f5ccb",
+    "destination": "branch",
+    "proposal": "DecideKickoffOrAfterConsumedTurn: separate kickoff and advancement inputs."
+  },
+  {
+    "id": "A1-1ce2d675adc3d7f7",
+    "destination": "branch",
+    "proposal": "UnrenderedPlanDidNotDriveTurn: do not credit delivery alone with executing the plan."
+  },
+  {
+    "id": "A1-7323f2690b9c82ce",
+    "destination": "property",
+    "proposal": "Commit successful turn consumption before waiting on a child or deciding the next step."
+  },
+  {
+    "id": "A1-52f8095705749069",
+    "destination": "branch",
+    "proposal": "LiveOrRecoveredInputProof: route by writer boot after persisting preceding evidence."
+  },
+  {
+    "id": "A1-98c696b97d2064d8",
+    "destination": "branch",
+    "proposal": "RecoveredInputDisposition: wait on unproven, stop on untraced/reason, otherwise check blockers."
+  },
+  {
+    "id": "A1-77ba5125b2fcee93",
+    "destination": "branch",
+    "proposal": "RemovalBlockedByPossiblyQueuedInput: stop and forget cannot silently remove a record with unresolved input."
+  },
+  {
+    "id": "A1-9c0d3e5356f7ffd0",
+    "destination": "mode",
+    "proposal": "EligibleToResume: local paused ship with delivered attachments may recompute its next step."
+  },
+  {
+    "id": "A1-587683e5294352e0",
+    "destination": "property",
+    "proposal": "Inquiry writes survive cancellation of the command that triggered them; no subsequent command mutation occurs."
+  },
+  {
+    "id": "A1-d9ff5f9d98b6a1ce",
+    "destination": "branch",
+    "proposal": "RefuseBeforeQueuedInputInquiry: check immediate command refusals without probing history."
+  },
+  {
+    "id": "A1-30bfb8e1c3bb6164",
+    "destination": "property",
+    "proposal": "Forget matches the exact last-recorded pending input ID, never an arbitrary or stale ID."
+  },
+  {
+    "id": "A1-33dbb778dc6f925e",
+    "destination": "branch",
+    "proposal": "SettledOwnInputOrOtherHandoff: own settlement always handled; other settlement may hand control back."
+  },
+  {
+    "id": "A1-474db115792a25c1",
+    "destination": "regression",
+    "proposal": "Primary hook before promotion stream proof does not treat a marker as delivered."
+  },
+  {
+    "id": "A1-b1f1ea4e69cdbc1f",
+    "destination": "value",
+    "proposal": "TurnSettledEvidence: settlement time with optional failure reason."
+  },
+  {
+    "id": "A1-7fcf1c0b55dc02e9",
+    "destination": "branch",
+    "proposal": "TurnNeedsRecoveredProof: history, not current callback, decides a turn not fully observed locally."
+  },
+  {
+    "id": "A1-4c127413d2771cac",
+    "destination": "branch",
+    "proposal": "TerminalWithoutAttribution: use promotion and turn history to attribute or record only the outcome."
+  },
+  {
+    "id": "A1-a28e0204a6c25708",
+    "destination": "property",
+    "proposal": "A later success does not hide an intervening failed turn or newer user input when attributing success."
+  },
+  {
+    "id": "A1-56e99ae626ad5eb6",
+    "destination": "mode",
+    "proposal": "SealAttachmentCandidate: distinguish kickoff seal from exact-tip recheck."
+  },
+  {
+    "id": "A1-084113b541f7dbad",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship seal attachment: review stamps ownership before Ship extends its chain, independent of later stop or replacement."
+  },
+  {
+    "id": "A1-5bf5c8539217a44f",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Render verdict handoff: submitting discards the verdict and answers inert; otherwise progress writes it and answers."
+  },
+  {
+    "id": "A1-46d1634307db626c",
+    "destination": "property",
+    "proposal": "Delayed verdict cannot replace a newer plan or undo a concurrently persisted render."
+  },
+  {
+    "id": "A1-636c7b026bafb55c",
+    "destination": "branch",
+    "proposal": "RepairAttachmentBeforeReconcile: repair pending attach first and follow with reconciliation for a running ship."
+  },
+  {
+    "id": "A1-577b70076bdbfc4a",
+    "destination": "property",
+    "proposal": "Session deletion is selected at rest and never enters ordinary job routing."
+  },
+  {
+    "id": "A1-dc6d6039f6276f7c",
+    "destination": "regression",
+    "proposal": "A completion-notice cancellation after reload still pauses the ship waiting for it."
+  },
+  {
+    "id": "A1-4de471842f5bca33",
+    "destination": "property",
+    "proposal": "Admit events even during work; enqueue them before waking resting progress and run them in order."
+  },
+  {
+    "id": "A1-f91512a33c564483",
+    "destination": "branch",
+    "proposal": "UnhandledJobDefect: answer defect then return to rest."
+  },
+  {
+    "id": "A1-3b3158f2f5f86721",
+    "destination": "mode",
+    "proposal": "RestoredWithPendingAttach: make attach repair the first reconciliation work."
+  },
+  {
+    "id": "A1-4f844835fc5c5d5e",
+    "destination": "value",
+    "proposal": "TransferredInbox: ordered host/hook jobs with input-kind evidence from the preceding writer."
+  },
+  {
+    "id": "A1-6a24675a4b44c205",
+    "destination": "mode",
+    "proposal": "RestoreWithReconciliationOwed: interrupted prior writer requires a fresh host read."
+  },
+  {
+    "id": "A1-5e174a89213cbbc1",
+    "destination": "property",
+    "proposal": "Repeated stream gaps coalesce into one reconciliation obligation served after current work."
+  },
+  {
+    "id": "A1-cb6780e71ac51473",
+    "destination": "property",
+    "proposal": "Caller cancellation suppresses the answer without abandoning already-admitted work."
+  },
+  {
+    "id": "A1-5b18663d60169611",
+    "destination": "mode",
+    "proposal": "RemovedShip: terminal actor state for session deletion or removal command."
+  },
+  {
+    "id": "A1-9d67fb1c13292960",
+    "destination": "property",
+    "proposal": "Each external job event is admitted while progress is busy and is later taken from the inbox."
+  },
+  {
+    "id": "A1-f71379e4e18f1450",
+    "destination": "mode",
+    "proposal": "StopAtRest: close admission to new work and retain queued transferable work for the next writer."
+  },
+  {
+    "id": "A1-b8403c25b49ae0c0",
+    "destination": "property",
+    "proposal": "Context drains simultaneous model requests in order."
+  },
+  {
+    "id": "A1-c94aac08fc39724b",
+    "destination": "branch",
+    "proposal": "CheckStoredPlanAndPromotionBeforeRender: require host evidence and the applicable stored plan."
+  },
+  {
+    "id": "A1-395a6d68b868a297",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Context sends render verdict to progress; progress completes the waiting model request."
+  },
+  {
+    "id": "A1-f7ca3747410641cd",
+    "destination": "regression",
+    "proposal": "A speculative compaction request does not count as a completed checkpoint."
+  },
+  {
+    "id": "A1-a039f835ed156ed8",
+    "destination": "branch",
+    "proposal": "RevalidateUnrenderedPriorBootPlan: compare against current seal and tree."
+  },
+  {
+    "id": "A1-dc77f0dfb1d28847",
+    "destination": "property",
+    "proposal": "First render changes only the plan's render evidence; does not prove turn execution."
+  },
+  {
+    "id": "A1-bff9788b1120c695",
+    "destination": "property",
+    "proposal": "A render answer with replacement follows the applicable durable render write."
+  },
+  {
+    "id": "A1-de3f02112622f6b6",
+    "destination": "branch",
+    "proposal": "ReassessStalePlanTurn: keep marker inert and drop the stale plan before reassessment."
+  },
+  {
+    "id": "A1-3819611879326e2d",
+    "destination": "branch",
+    "proposal": "DeletedDuringProbe: stopped read-only job gets ship-gone."
+  },
+  {
+    "id": "A1-80c070d5d050ff80",
+    "destination": "branch",
+    "proposal": "JobEffectDefected: answer failure and return to rest."
+  },
+  {
+    "id": "A1-4592179dc26c0e7d",
+    "destination": "discard",
+    "proposal": "Success-without-write state and its reply already state the outcome."
+  },
+  {
+    "id": "A1-6a80c59f239387d4",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Attach first persists a repair record, asks review under a bounded interruptible wait, then reads the review's answer or record."
+  },
+  {
+    "id": "A1-443446b0b4729bb4",
+    "destination": "branch",
+    "proposal": "LiveHistoryAttribution: distinguish proved delivery, interruption, newer input and callback-only fallback."
+  },
+  {
+    "id": "A1-69aec51e8cad8227",
+    "destination": "branch",
+    "proposal": "BlockNextStepOnSubagentOrLiaison: successful turn still needs blocker evidence."
+  },
+  {
+    "id": "A1-9178fef33e38c113",
+    "destination": "property",
+    "proposal": "Advancing recomputes from the current seal and fingerprint, never cached prompt text."
+  },
+  {
+    "id": "A1-cbbaa9c7a1f87ec6",
+    "destination": "regression",
+    "proposal": "A delivered marker already hidden by a checkpoint cannot be treated as still queued."
+  },
+  {
+    "id": "A1-61bc96f828cc289e",
+    "destination": "branch",
+    "proposal": "ClassifyUnknownDelivery: user delivery yields; matching notice may wake."
+  },
+  {
+    "id": "A1-491c987642798442",
+    "destination": "branch",
+    "proposal": "CommitThenContinueInquiryOrAnswer: command inquiry continues only after its prerequisite write."
+  },
+  {
+    "id": "A1-e54bc99fababf8a9",
+    "destination": "property",
+    "proposal": "Restore may confirm a proven admission but never reissues an uncertain input."
+  },
+  {
+    "id": "A1-2c7eb193c76d22d8",
+    "destination": "discard",
+    "proposal": "Next-step decision state already names the work; input freshness is witnessed by its policy effect."
+  },
+  {
+    "id": "A1-eb33f8161c5cfb42",
+    "destination": "regression",
+    "proposal": "A defect after consuming a turn pauses the running ship instead of leaving it active without a next step."
+  },
+  {
+    "id": "A1-b814d77d68a34c24",
+    "destination": "property",
+    "proposal": "Cancellation latch prevents both intent persistence and host send for the cancelled command."
+  },
+  {
+    "id": "A1-c66d15ee6c53d4a2",
+    "destination": "regression",
+    "proposal": "A runnable render request is released inert when the plan its queued verdict targets is replaced."
+  },
+  {
+    "id": "A1-e32e4a60fd03b854",
+    "destination": "mode",
+    "proposal": "RemoveThenEnd: actor termination follows stored-record removal."
+  },
+  {
+    "id": "A1-b8207f143cd0be40",
+    "destination": "branch",
+    "proposal": "CheckExactQueuedInputBeforeCommand: probe history for unseen promotion before acting."
+  },
+  {
+    "id": "A1-3cead249cb00676b",
+    "destination": "property",
+    "proposal": "Completing attachment stores chain or stop state before clearing the repair record."
+  },
+  {
+    "id": "A1-1f9adb9fc5379e09",
+    "destination": "mode",
+    "proposal": "ReadBeforeRoutingJob: every ordinary job enters with a fresh storage snapshot."
+  },
+  {
+    "id": "A1-a97f4b58a4ef1fc1",
+    "destination": "branch",
+    "proposal": "PriorBootUnprovenWaits: recovery does not advance without host history proof."
+  },
+  {
+    "id": "A1-a0f772dfee1ca159",
+    "destination": "mode",
+    "proposal": "ReadSessionBeforeReconciliationProof: host session status precedes input attribution."
+  },
+  {
+    "id": "A1-a2e80e82270e4a36",
+    "destination": "discard",
+    "proposal": "Refusal state and typed reply already show no commit."
+  },
+  {
+    "id": "A1-95fccccad25f2848",
+    "destination": "branch",
+    "proposal": "RepairAttachDisposition: same owner joins, other/gone stops only running ship, unknown retains repair record."
+  },
+  {
+    "id": "A1-6a1e36d815ccaf04",
+    "destination": "property",
+    "proposal": "Resting priority after stand-down is deletion, render verdicts, inbox FIFO, reconciliation; deletion invalidates pending work."
+  },
+  {
+    "id": "A1-f863d84bdf777c92",
+    "destination": "branch",
+    "proposal": "StopBeforeTakingNextJob: hand over rather than dequeue when stopping."
+  },
+  {
+    "id": "A1-8e2a8824e04d3200",
+    "destination": "property",
+    "proposal": "Pending render verdicts are prioritized over ordinary FIFO jobs while their model request waits."
+  },
+  {
+    "id": "A1-8b451ce29f11b30a",
+    "destination": "mode",
+    "proposal": "RunningShip: queued, in turn, or waiting on background work."
+  },
+  {
+    "id": "A1-1f27ef8833d32698",
+    "destination": "mode",
+    "proposal": "OwnTurn: input delivered or submission imminent; distinct from awaiting children."
+  },
+  {
+    "id": "A1-2a8fed4e2c711c84",
+    "destination": "mode",
+    "proposal": "AwaitingBackground: consumed turn still awaits named completion notices."
+  },
+  {
+    "id": "A1-0b5c1c8faac2263e",
+    "destination": "mode",
+    "proposal": "NoticeWokeTurn: delivered awaited notice supplies next settlement attribution boundary."
+  },
+  {
+    "id": "A1-556d4fcbb3fe1416",
+    "destination": "mode",
+    "proposal": "PausedWithNoQueuedInput: eligible for ordinary stop or resume."
+  },
+  {
+    "id": "A1-7d426be393d78f67",
+    "destination": "mode",
+    "proposal": "PausedWithPossiblyQueuedInput: resolve or explicitly forget exact input; no resend."
+  },
+  {
+    "id": "A1-d066422bb99c1222",
+    "destination": "discard",
+    "proposal": "Resting-state selector already derives state from the stored ship."
+  },
+  {
+    "id": "A1-0f9d0ac6439ca346",
+    "destination": "property",
+    "proposal": "Submit's effect owns intent-before-send-before-admission storage ordering."
+  },
+  {
+    "id": "A1-ca3466c82dae8439",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE A handed-over actor stops; its successor rehydrates from durable storage."
+  },
+  {
+    "id": "A1-886eea9e4477f07f",
+    "destination": "discard",
+    "proposal": "Module overview repeats command parser, error types and status view exports."
+  },
+  {
+    "id": "A1-c2c76721b725c8c2",
+    "destination": "value",
+    "proposal": "CommandStatusView: project stored ship's user-facing status separately from storage shape."
+  },
+  {
+    "id": "A1-6075678a812c161e",
+    "destination": "branch",
+    "proposal": "WrongShipCommandLocation: internal agent, another worktree/location or another live server."
+  },
+  {
+    "id": "A1-0b06c0765481e992",
+    "destination": "discard",
+    "proposal": "Typed command refusal already represents state/input rejection."
+  },
+  {
+    "id": "A1-fab6d2f15e3f048f",
+    "destination": "branch",
+    "proposal": "ReturnStatusInsteadOfSubmitting: explicit status or manual run ending without continuation."
+  },
+  {
+    "id": "A1-e51d86031ce66826",
+    "destination": "mode",
+    "proposal": "ParsedForgetCommand: carries the optional exact pending-input ID."
+  },
+  {
+    "id": "A1-7a34049a948aa913",
+    "destination": "value",
+    "proposal": "NormalizedShipVerb: trim and lowercase command text for verb recognition."
+  },
+  {
+    "id": "A1-4b9e51dcca1fe210",
+    "destination": "discard",
+    "proposal": "Status command tag already names the read-only command; no-write tested at Office boundary."
+  },
+  {
+    "id": "A1-0ea293b6d38660a2",
+    "destination": "discard",
+    "proposal": "Pause command tag already names the action."
+  },
+  {
+    "id": "A1-3465662dfb6d3d47",
+    "destination": "discard",
+    "proposal": "Resume command tag already names the action."
+  },
+  {
+    "id": "A1-d5f33793f618c8af",
+    "destination": "branch",
+    "proposal": "StopRequestsRecordRemoval: route stop to clear rather than pause."
+  },
+  {
+    "id": "A1-40ff75f31b7dfb8b",
+    "destination": "property",
+    "proposal": "Forget parser supplies an ID only when exactly one argument follows."
+  },
+  {
+    "id": "A1-3325ac8a66e04ec8",
+    "destination": "branch",
+    "proposal": "RefuseExplicitRecheckAtKickoff: a ship starts its own review."
+  },
+  {
+    "id": "A1-51120f6bbcafb0c3",
+    "destination": "property",
+    "proposal": "Fallback start preserves the original request text, not normalized verb text."
+  },
+  {
+    "id": "A1-5908389faa9d96b6",
+    "destination": "branch",
+    "proposal": "ParseShipText: exact normalized verb, prohibited recheck option, or new request."
+  },
+  {
+    "id": "A1-c8d8d3e5cc94cf0c",
+    "destination": "branch",
+    "proposal": "RefusesAttachments: status, pause, stop and forget reject prompt attachments at the Office boundary."
+  },
+  {
+    "id": "A1-3b6b0b2aece6e39f",
+    "destination": "branch",
+    "proposal": "IsRecordRemovalCommand: stop and forget share removal classification."
+  },
+  {
+    "id": "A1-11daaca1af61d115",
+    "destination": "discard",
+    "proposal": "Named Directorate-agent refusal already carries its message."
+  },
+  {
+    "id": "A1-b498c25815d91a11",
+    "destination": "discard",
+    "proposal": "Evidence module overview repeats its provenance and history functions."
+  },
+  {
+    "id": "A1-a3c1e2f7a5fba9ed",
+    "destination": "duration",
+    "proposal": "COMPLETION_NOTICE_GRACE: wait for finished child's notice before recovery stops."
+  },
+  {
+    "id": "A1-dd4a4e741c2c9d2a",
+    "destination": "value",
+    "proposal": "ShipInputStamp: source discriminator plus originating Ship ID."
+  },
+  {
+    "id": "A1-0fd2647a927ceaa3",
+    "destination": "branch",
+    "proposal": "IsFromAnyShip: any Ship provenance excludes classifying an input as the user's."
+  },
+  {
+    "id": "A1-dbd5cb64fd9f78a0",
+    "destination": "discard",
+    "proposal": "Stamp constructor directly shows `id` assignment."
+  },
+  {
+    "id": "A1-564c4246a75875c8",
+    "destination": "value",
+    "proposal": "CompletionNoticeStamp: completion metadata carries the child session ID."
+  },
+  {
+    "id": "A1-438e1e2c85c2c4bd",
+    "destination": "branch",
+    "proposal": "IsSessionSubagentWork: exclude non-subagent background work from blockers."
+  },
+  {
+    "id": "A1-62e7f3e37d5bfe14",
+    "destination": "branch",
+    "proposal": "IsUserRequestMessage: distinguish user input entries in request history."
+  },
+  {
+    "id": "A1-dc79d5b8e69a5fb7",
+    "destination": "property",
+    "proposal": "A user-typed message carrying Ship metadata is not attributed to the user."
+  },
+  {
+    "id": "A1-04f0495d2008e364",
+    "destination": "branch",
+    "proposal": "SyntheticInputWithCompletionStamp: require both synthetic type and recognized child metadata."
+  },
+  {
+    "id": "A1-cc5988b6ec4be188",
+    "destination": "value",
+    "proposal": "QueuedInputKind: type/metadata projection appropriate to an inbox item."
+  },
+  {
+    "id": "A1-5dfc2c4f5bcf7e2c",
+    "destination": "value",
+    "proposal": "DeliveredInputKind: classify from message type and metadata, not from transient queued kinds."
+  },
+  {
+    "id": "A1-5a7699628f11b246",
+    "destination": "value",
+    "proposal": "CompletedCheckpoint: persisted completed compaction cutoff."
+  },
+  {
+    "id": "A1-b60b763a7a5d15a3",
+    "destination": "branch",
+    "proposal": "PlanLeadLossReason: missing origin, newer user, or unpromoted marker."
+  },
+  {
+    "id": "A1-279b905d4a3f9474",
+    "destination": "branch",
+    "proposal": "CheckpointCoversPlanEvidence: compare checkpoint against plan and marker/origin."
+  },
+  {
+    "id": "A1-54f25f13ea6a7d5b",
+    "destination": "branch",
+    "proposal": "BlockerDisposition: busy waits; missing or expired notice stops."
+  },
+  {
+    "id": "A1-7957263101f6f20f",
+    "destination": "mode",
+    "proposal": "AwaitingChildNotice: child running or within its delivery grace."
+  },
+  {
+    "id": "A1-dd5bd4bc085bb143",
+    "destination": "branch",
+    "proposal": "RecoveryChildStopReason: identify orphaned, missing, or overdue blocker."
+  },
+  {
+    "id": "A1-4689433555355d1c",
+    "destination": "branch",
+    "proposal": "InputHistoryProof: unproven, untraceable with reason, or traced suffix with stop evidence."
+  },
+  {
+    "id": "A1-2201dbf3108075f6",
+    "destination": "regression",
+    "proposal": "History absence retains uncertain queued input but treats a known compacted delivery as untraceable."
+  },
+  {
+    "id": "A1-8957da8467da32b4",
+    "destination": "regression",
+    "proposal": "Host idle without a settled turn after Ship's input does not justify advancement."
+  },
+  {
+    "id": "A1-10eb2b37ef2a8219",
+    "destination": "regression",
+    "proposal": "Later success cannot mask an earlier failed turn in recovered history."
+  },
+  {
+    "id": "A1-ee97c5834063d200",
+    "destination": "branch",
+    "proposal": "OrphanedChildCannotNotify: recovery stops rather than waiting forever."
+  },
+  {
+    "id": "A1-1c07fe9ce0e7216b",
+    "destination": "duration",
+    "proposal": "COMPLETION_NOTICE_GRACE starts at observed child settlement, not when recovery runs."
+  },
+  {
+    "id": "A1-987f266b93001665",
+    "destination": "branch",
+    "proposal": "MissingChildSessionBlocker: removed child cannot report or emit completion notice."
+  },
+  {
+    "id": "A1-dd26bb9b79fd255a",
+    "destination": "branch",
+    "proposal": "FreshAwaitedNotice: match child and arrival after latest observed start."
+  },
+  {
+    "id": "A1-6afc7731f00f7199",
+    "destination": "discard",
+    "proposal": "Module header repeats that handoff policy is pure and called by the actor."
+  },
+  {
+    "id": "A1-e2f84cbee217db78",
+    "destination": "value",
+    "proposal": "NonNoticeInputKind: user versus other classification excludes child notices."
+  },
+  {
+    "id": "A1-73ffec6f7c1d9fc2",
+    "destination": "value",
+    "proposal": "ShipInputKind: user, completion notice with child identity, or other."
+  },
+  {
+    "id": "A1-40892f61f280ae69",
+    "destination": "discard",
+    "proposal": "Named unknown-input reason already states why the ship yielded."
+  },
+  {
+    "id": "A1-45113b3566a306d7",
+    "destination": "value",
+    "proposal": "InboxSettlement: exact inbox ID, delivered/cancelled discriminator and time."
+  },
+  {
+    "id": "A1-064aae63a957427e",
+    "destination": "value",
+    "proposal": "MarkerPlacement: evidence for presence, preceding origin and renderable position."
+  },
+  {
+    "id": "A1-b81c05770b0832ac",
+    "destination": "mode",
+    "proposal": "MarkerPresentInRequest: presence carries the matching request entry."
+  },
+  {
+    "id": "A1-badc07725729b960",
+    "destination": "branch",
+    "proposal": "OriginPrecedesMarker: a later origin does not establish provenance."
+  },
+  {
+    "id": "A1-eec3fdd00f540a8e",
+    "destination": "branch",
+    "proposal": "MarkerIsRenderableUserEntry: only user-role marker may be replaced."
+  },
+  {
+    "id": "A1-0fbc39eca786e81a",
+    "destination": "value",
+    "proposal": "RenderMessageEntry: ID and user-role projection only."
+  },
+  {
+    "id": "A1-ebe395930de6617e",
+    "destination": "branch",
+    "proposal": "InspectPlanMarkerPlacement: locate matching marker and preceding origin in one request."
+  },
+  {
+    "id": "A1-ab5dbef10d363047",
+    "destination": "discard",
+    "proposal": "Remove history divider; immediately following proof outcomes group the declarations."
+  },
+  {
+    "id": "A1-dda11761216b6819",
+    "destination": "mode",
+    "proposal": "InputUnproven: missing input or no later settled turn."
+  },
+  {
+    "id": "A1-ccbbfa124dfff7cd",
+    "destination": "mode",
+    "proposal": "InputUntraceable: required explanation when history cannot trace known input."
+  },
+  {
+    "id": "A1-b32fcab51f6e75d0",
+    "destination": "mode",
+    "proposal": "InputTraced: origin and settled-turn evidence carry optional stop reason."
+  },
+  {
+    "id": "A1-0dfcb0703f2b4252",
+    "destination": "duration",
+    "proposal": "LIVE_CALLBACK_GRACE: allow local callbacks after recorded settlement."
+  },
+  {
+    "id": "A1-74259d45719cb031",
+    "destination": "branch",
+    "proposal": "WithinLiveCallbackGrace: defer reconciliation of a just-settled turn."
+  },
+  {
+    "id": "A1-4edae647f814f579",
+    "destination": "value",
+    "proposal": "ReconciliationSessionObservation: moved, settlement status and settled-at cutoff."
+  },
+  {
+    "id": "A1-538a14e56f5b022e",
+    "destination": "branch",
+    "proposal": "ReconcileDecision: moved pauses, active/recent waits, uncertain admission confirms, otherwise prove history."
+  },
+  {
+    "id": "A1-7db75bc781bfa06e",
+    "destination": "discard",
+    "proposal": "Named reconciliation decision function already exposes its inputs."
+  },
+  {
+    "id": "A1-d28bc5a5d3dee09b",
+    "destination": "property",
+    "proposal": "Reconciliation waits for a running host turn and allows grace only for this boot's recently settled turn."
+  },
+  {
+    "id": "A1-8aa57a687cb35e84",
+    "destination": "branch",
+    "proposal": "OnOrAfterKnownBoundary: a missing boundary cannot attribute an event."
+  },
+  {
+    "id": "A1-f0228e46df4c9cf5",
+    "destination": "branch",
+    "proposal": "OtherDeliveryYieldsTurn: apply handoff only during turn or continuation wait."
+  },
+  {
+    "id": "A1-731818eb58170689",
+    "destination": "branch",
+    "proposal": "AwaitedNoticeSettled: delivery wakes; cancellation pauses."
+  },
+  {
+    "id": "A1-04444cfc7500e335",
+    "destination": "regression",
+    "proposal": "An old completion notice for a relaunched child does not satisfy the new wait."
+  },
+  {
+    "id": "A1-daf4f5939e810a6c",
+    "destination": "branch",
+    "proposal": "TurnAttributionBoundary: only own delivery or awaited notice wake can attribute settlement."
+  },
+  {
+    "id": "A1-2b685e16584137e7",
+    "destination": "value",
+    "proposal": "SubmitPreparation: intent and admitted records bound to the exact input ID/text."
+  },
+  {
+    "id": "A1-3b87d2369d43af7c",
+    "destination": "branch",
+    "proposal": "PrepareActiveSubmission: manual prompt or inert automatic marker, paused alternative, nothing for inactive ship."
+  },
+  {
+    "id": "A1-598ed1eb489003a5",
+    "destination": "mode",
+    "proposal": "PlanAwaitingPromotion: prompt payload remains unrendered while only its marker is queued."
+  },
+  {
+    "id": "A1-4c84bafe7e1ec590",
+    "destination": "property",
+    "proposal": "Manual intent is paused for user retry, automatic intent remains admitting for recovery without resend."
+  },
+  {
+    "id": "A1-fadc61a2f80ca618",
+    "destination": "branch",
+    "proposal": "CertainOrUncertainRefusal: typed refusal clears pending; unknown send outcome preserves it."
+  },
+  {
+    "id": "A1-b2f5cbecc8efe308",
+    "destination": "value",
+    "proposal": "StoredShipEquality: compare the serialized record field-for-field."
+  },
+  {
+    "id": "A1-89c3dfe4f92a51f5",
+    "destination": "property",
+    "proposal": "Progress writes preserve a render already recorded for the same plan without carrying it to another plan."
+  },
+  {
+    "id": "A1-80dcd4322acaf1f1",
+    "destination": "discard",
+    "proposal": "Named attach failure formatter already carries the supplied detail."
+  },
+  {
+    "id": "A1-13c369fd4f8ca7cd",
+    "destination": "branch",
+    "proposal": "UnstampedAttachWithoutAnswer: distinguish no recorded owner from another owner."
+  },
+  {
+    "id": "A1-e296fd055efc3e67",
+    "destination": "branch",
+    "proposal": "DecideFinishedAttach: associated candidate joins once; otherwise running ship stops with diagnostic."
+  },
+  {
+    "id": "A1-d49c521439f8223f",
+    "destination": "branch",
+    "proposal": "IntentNotStoredMeansUnsent: no queued input retained for a send that never ran."
+  },
+  {
+    "id": "A1-a601f26753e4c900",
+    "destination": "property",
+    "proposal": "Desk serializes writes, completes durable write/reply together, and adopts only effect-issued receipts."
+  },
+  {
+    "id": "A1-fba704371b3355ed",
+    "destination": "duration",
+    "proposal": "AUTOMATIC_ADMISSION_CAP: bound wait for OpenCode admission, marking outcome uncertain."
+  },
+  {
+    "id": "A1-750dcf58765240ff",
+    "destination": "duration",
+    "proposal": "SHIP_STORAGE_DEADLINE: maximum wait before a storage outcome is unknown."
+  },
+  {
+    "id": "A1-f62e21b324c1b9c3",
+    "destination": "duration",
+    "proposal": "SEAL_STAMP_DEADLINE: maximum wait before consulting review's durable stamp."
+  },
+  {
+    "id": "A1-08cf449905c30991",
+    "destination": "mode",
+    "proposal": "AutomaticAdmissionUnanswered: timed-out send might already be queued."
+  },
+  {
+    "id": "A1-b48193cd034cf9e8",
+    "destination": "mode",
+    "proposal": "ManualAdmissionInterruptedByClose: input may remain queued after activation close."
+  },
+  {
+    "id": "A1-6906a97026e843fd",
+    "destination": "branch",
+    "proposal": "MissingManualInvocationMeansNeverSent: definite unsent, not uncertain."
+  },
+  {
+    "id": "A1-0114e178cd399111",
+    "destination": "mode",
+    "proposal": "StorageOutcomeUnknown: deadline leaves operation running and next job rereads."
+  },
+  {
+    "id": "A1-c0c4eb1168305732",
+    "destination": "mode",
+    "proposal": "StampOutcomeUnknown: review record, not timeout alone, determines attachment."
+  },
+  {
+    "id": "A1-525206f1cf924c28",
+    "destination": "mode",
+    "proposal": "SealAttachFailed: stop reason carries why candidate did not join."
+  },
+  {
+    "id": "A1-c017486f49de6414",
+    "destination": "branch",
+    "proposal": "IsAdmissionWaitFailure: cap or closing wait can leave pending input."
+  },
+  {
+    "id": "A1-5aeedf1d86d0e706",
+    "destination": "property",
+    "proposal": "Typed refusal/missing prompt are definitely unsent; timeout, close, defect, interruption remain uncertain."
+  },
+  {
+    "id": "A1-11368c924bb803a8",
+    "destination": "discard",
+    "proposal": "Named ship-gone error already states deletion failure."
+  },
+  {
+    "id": "A1-b607fbf49726c270",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship reply ownership: commands, Liaison seal events, hooks, model verdicts and callerless repairs."
+  },
+  {
+    "id": "A1-59d871f3fdcf19b0",
+    "destination": "value",
+    "proposal": "JobTriggerPayload: triggering event, distinct from the reply channel."
+  },
+  {
+    "id": "A1-651e17f27fe964bf",
+    "destination": "mode",
+    "proposal": "ShipCommandJob: parsed command plus whether invocation had attachments."
+  },
+  {
+    "id": "A1-e6878cdbe6193fa0",
+    "destination": "mode",
+    "proposal": "SealReadyJob: kickoff owner/scope versus parent recheck."
+  },
+  {
+    "id": "A1-8212ebc9eb8bf11e",
+    "destination": "value",
+    "proposal": "InboxSettlementTrigger: settlement object as the event payload."
+  },
+  {
+    "id": "A1-97d968332653db58",
+    "destination": "value",
+    "proposal": "InboxAdmissionTrigger: exact inbox ID and transient input kind."
+  },
+  {
+    "id": "A1-ed585271e6b3dc61",
+    "destination": "value",
+    "proposal": "TurnSettlementTrigger: terminal timestamp and optional failure cause."
+  },
+  {
+    "id": "A1-29f7dd460f01943a",
+    "destination": "discard",
+    "proposal": "Session relocation event tag already states it moved."
+  },
+  {
+    "id": "A1-8d7e1abb9485c37a",
+    "destination": "branch",
+    "proposal": "DeletionHasPriority: removal outranks all queued jobs."
+  },
+  {
+    "id": "A1-493e6f5b6d6c585f",
+    "destination": "mode",
+    "proposal": "IdleObservedChildren: only idle supplies live-child identities with observation times."
+  },
+  {
+    "id": "A1-a9f0e5eefb93a907",
+    "destination": "branch",
+    "proposal": "VerdictPlanLostLead: pause with lost provenance or supersession reason."
+  },
+  {
+    "id": "A1-ffe0010696093298",
+    "destination": "branch",
+    "proposal": "VerdictMarkerCompacted: pause but clear pending input for known hidden promotion."
+  },
+  {
+    "id": "A1-57d2b76af7cff75b",
+    "destination": "branch",
+    "proposal": "VerdictStalePriorBootPlan: discard unrendered plan inconsistent with current step."
+  },
+  {
+    "id": "A1-373a3738311008ab",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Only progress commits non-render verdicts; context writes render evidence only."
+  },
+  {
+    "id": "A1-b9f9df2528a16402",
+    "destination": "mode",
+    "proposal": "PendingVerdictForPlan: requires exact target-plan identity and waiting request."
+  },
+  {
+    "id": "A1-30b6ed32fe2aad64",
+    "destination": "value",
+    "proposal": "ReconciliationTrigger: recover missed/prior-boot evidence and carry any unattributed host failure."
+  },
+  {
+    "id": "A1-544664c142f36e0d",
+    "destination": "value",
+    "proposal": "ShipJob: trigger, reply ownership, and failure label travel together."
+  },
+  {
+    "id": "A1-c9ccc95df35a2c91",
+    "destination": "mode",
+    "proposal": "CommandReadyAfterInquiry: inquiry has finished but command still needs its own action."
+  },
+  {
+    "id": "A1-0eaf4d37943135cf",
+    "destination": "value",
+    "proposal": "RenderReplacement: model request message ID and replacement text."
+  },
+  {
+    "id": "A1-8dcea9c224263418",
+    "destination": "discard",
+    "proposal": "Refusal union already lists typed command failures."
+  },
+  {
+    "id": "A1-cfa192190c2bb113",
+    "destination": "discard",
+    "proposal": "Remove decide-outcome divider; builders and types delineate outcomes."
+  },
+  {
+    "id": "A1-d9cbbd7cfe806223",
+    "destination": "branch",
+    "proposal": "PersistWithoutContinuation: return status to manual caller after storing the ship."
+  },
+  {
+    "id": "A1-f32eb110f1810214",
+    "destination": "branch",
+    "proposal": "DecideSubmitInput: carry exact intent, prompt and admitted record."
+  },
+  {
+    "id": "A1-ea5259cc6c823301",
+    "destination": "branch",
+    "proposal": "AdvanceDecisionDefected: pause active ship that already consumed its turn."
+  },
+  {
+    "id": "A1-01ee978b4c2dd7f5",
+    "destination": "branch",
+    "proposal": "DecideNoWork: acknowledge without commit."
+  },
+  {
+    "id": "A1-b892373f636d484d",
+    "destination": "mode",
+    "proposal": "AdvanceConsumedTurn: requires consumed record and optional manual resume identity."
+  },
+  {
+    "id": "A1-0850dabf5e000e00",
+    "destination": "mode",
+    "proposal": "StartFromInvocation: kickoff input carries original request and attachment presence."
+  },
+  {
+    "id": "A1-54cfb9c676e58d60",
+    "destination": "property",
+    "proposal": "Deadline interrupts only the bounded join, never the detached operation, even inside an uninterruptible caller."
+  },
+  {
+    "id": "A1-e42530872c2354ae",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE ShipDesk: one activation-owned capability provider shared by Ship actors."
+  },
+  {
+    "id": "A1-78b63a5bb9b15998",
+    "destination": "property",
+    "proposal": "Cross-activation session permit serializes render, progress and removal; a rechecked write cannot resurrect a removed record."
+  },
+  {
+    "id": "A1-7f95d4bcfef70c6a",
+    "destination": "regression",
+    "proposal": "Activation close releases a wedged manual send wait and durably records uncertain admission."
+  },
+  {
+    "id": "A1-aae0ebd1851432a8",
+    "destination": "value",
+    "proposal": "ManualInvocationByRequest: retain the command's unmodified prompt for its submission."
+  },
+  {
+    "id": "A1-68bf05c9ae7408e8",
+    "destination": "property",
+    "proposal": "Receipts carry strictly increasing write numbers so actor adoption never moves backward."
+  },
+  {
+    "id": "A1-313f9002d71aaa7a",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Job settlement routes command exit to the caller and logs failure on event paths."
+  },
+  {
+    "id": "A1-bc64b342753315a9",
+    "destination": "branch",
+    "proposal": "InterruptedJobOwnedByStoppingMailroom: avoid competing completion of stopped writer's caller."
+  },
+  {
+    "id": "A1-d4ab9804d9a1c8c5",
+    "destination": "branch",
+    "proposal": "AnswerVerdictWithNoReplacement: model request resumes with inert marker after progress commit."
+  },
+  {
+    "id": "A1-4ef72e4916081026",
+    "destination": "branch",
+    "proposal": "ProbeFailureAlreadyAnswered: no value on handled failure, interruption propagates."
+  },
+  {
+    "id": "A1-4b5b7b30c8d878c7",
+    "destination": "mode",
+    "proposal": "PendingStorageSteps: per-session set holds operation until detached step ends."
+  },
+  {
+    "id": "A1-232a2a288d2cd185",
+    "destination": "property",
+    "proposal": "Timed-out storage keeps the write permit; stopping waits for detached steps before releasing the writer claim."
+  },
+  {
+    "id": "A1-90565b5408870ea8",
+    "destination": "property",
+    "proposal": "Late automatic admission does not hold the writer claim and is reconciled from host history without resend."
+  },
+  {
+    "id": "A1-c52f4bbef095aa71",
+    "destination": "mode",
+    "proposal": "AwaitOutstandingStorageBeforeRelease: join each session step still running at stop."
+  },
+  {
+    "id": "A1-6e4601efbaffca3f",
+    "destination": "property",
+    "proposal": "A write reads under the permit and preserves the same plan's already committed render."
+  },
+  {
+    "id": "A1-f938ac6df9872c82",
+    "destination": "property",
+    "proposal": "Commit receipt describes the record actually written, including preserved render."
+  },
+  {
+    "id": "A1-3b60875e1ed77c9d",
+    "destination": "property",
+    "proposal": "Decision uses observed current seal and target fingerprint rather than cached inference."
+  },
+  {
+    "id": "A1-d91827895911c495",
+    "destination": "branch",
+    "proposal": "IsStillCurrentPlanStep: compare original step with current policy result."
+  },
+  {
+    "id": "A1-32c8d4ed5a0abed7",
+    "destination": "branch",
+    "proposal": "ContinuationBlocker: outstanding child notice or unreported latest review."
+  },
+  {
+    "id": "A1-79dd17922a41ec38",
+    "destination": "branch",
+    "proposal": "SealReadFailureDeferredToDecision: blocker probe does not swallow the next step's seal error."
+  },
+  {
+    "id": "A1-d8114c897ab059fc",
+    "destination": "property",
+    "proposal": "Queued automatic input contains only inert marker until exact promotion is proved."
+  },
+  {
+    "id": "A1-fa6613956ae475ba",
+    "destination": "value",
+    "proposal": "OriginalManualPrompt: invocation as supplied, including attachments."
+  },
+  {
+    "id": "A1-7325430a3497a751",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship's stamp port requires ordered asks that preserve existing ownership and return the recorded owner."
+  },
+  {
+    "id": "A1-ed70ab52226a6003",
+    "destination": "property",
+    "proposal": "Pending-attach write lands before interruptible stamp ask; cancellation cannot erase the repair obligation."
+  },
+  {
+    "id": "A1-b42997fc88b17121",
+    "destination": "regression",
+    "proposal": "Exact preboot inbox lookup can recover input kind, not infer settlement."
+  },
+  {
+    "id": "A1-641ec8c0a4df9ace",
+    "destination": "property",
+    "proposal": "Render write compares same stored plan under permit, preserves concurrent progress, and never recreates deleted record."
+  },
+  {
+    "id": "A1-a2674003f407f736",
+    "destination": "property",
+    "proposal": "Removal under the session permit clears ship and attach; concurrent render either lands earlier or not at all."
+  },
+  {
+    "id": "A1-b929c6474f3612f8",
+    "destination": "value",
+    "proposal": "HostSessionObservation: location plus turn settlement used by reconciliation."
+  },
+  {
+    "id": "A1-9f1bd3c4f650e92a",
+    "destination": "value",
+    "proposal": "PendingAttachSeal: the exact candidate seal if a repair record exists."
+  },
+  {
+    "id": "A1-370a11a1b4e85dc2",
+    "destination": "discard",
+    "proposal": "Invocation lookup by request already exposes scope and key."
+  },
+  {
+    "id": "A1-a931e1c73b0dcc0f",
+    "destination": "property",
+    "proposal": "Finalizing attach writes resolved ship before removing pending record under one permit."
+  },
+  {
+    "id": "A1-73b44a09d735d524",
+    "destination": "value",
+    "proposal": "CommandSessionObservation: current host location plus agent at command admission."
+  },
+  {
+    "id": "A1-6aed712bffedd339",
+    "destination": "branch",
+    "proposal": "RepairStampEvidence: ordered ask first; durable known owner/gone fallback; unstamped record means retry."
+  },
+  {
+    "id": "A1-83d9b74f68b2c44c",
+    "destination": "branch",
+    "proposal": "SettleDeletedJobByCaller: command gets gone; event gets acknowledgement."
+  },
+  {
+    "id": "A1-115db81f16c499da",
+    "destination": "discard",
+    "proposal": "Desk layer allocation already shows one service per activation."
+  },
+  {
+    "id": "A1-7cfa0d1017fbb4b7",
+    "destination": "value",
+    "proposal": "ProbeResult: return input and evidence together; absent result means failure already answered."
+  },
+  {
+    "id": "A1-b2a209bf323590d5",
+    "destination": "mode",
+    "proposal": "ReadJobAdmissionSnapshot: storage/time for all, session for commands, attach for reconciliation."
+  },
+  {
+    "id": "A1-812bf22b6c3ffe83",
+    "destination": "property",
+    "proposal": "Status bypasses host history and pending-attach probes."
+  },
+  {
+    "id": "A1-78d9438d179bfbd8",
+    "destination": "branch",
+    "proposal": "ReadPlanProof: establish exact input and explain loss of lead."
+  },
+  {
+    "id": "A1-40f9e1c03c761364",
+    "destination": "branch",
+    "proposal": "ProbeExactQueuedInputForCommand: detect unseen delivery before applying existing-ship verb."
+  },
+  {
+    "id": "A1-46a4ca4de3660986",
+    "destination": "branch",
+    "proposal": "QueuedInquiryHistoryUnreadable: preserve last recorded queue status."
+  },
+  {
+    "id": "A1-84e9598f063e5cb6",
+    "destination": "branch",
+    "proposal": "ConfirmPriorBootAdmissionFromExactHistory: proof only from identified input."
+  },
+  {
+    "id": "A1-da512ed7f504ec9b",
+    "destination": "discard",
+    "proposal": "Input-classification probe already names delivered ID and its history source."
+  },
+  {
+    "id": "A1-9d12a591dadd4cde",
+    "destination": "branch",
+    "proposal": "CheckpointHidesDeliveredMarker: distinguish proved promotion from renderability."
+  },
+  {
+    "id": "A1-f4c45dca2227e650",
+    "destination": "mode",
+    "proposal": "ReconciliationSessionProbe: location and execution record are read before history attribution."
+  },
+  {
+    "id": "A1-f07a8cda736358cb",
+    "destination": "property",
+    "proposal": "Preceding evidence write completes before history proof and its receipt survives the probe."
+  },
+  {
+    "id": "A1-d004a13a6b2fdef3",
+    "destination": "branch",
+    "proposal": "AttributeLocalBootHistory: same attribution restrictions as live callbacks."
+  },
+  {
+    "id": "A1-8572268a22c081d1",
+    "destination": "branch",
+    "proposal": "RecoverPriorBootHistory: use settled suffix and interruption evidence rather than local callback timing."
+  },
+  {
+    "id": "A1-87a6aa24e25c73b0",
+    "destination": "branch",
+    "proposal": "AwaitedChildProof: evaluate blockers in suffix from exact origin."
+  },
+  {
+    "id": "A1-4eeff63c4a002343",
+    "destination": "branch",
+    "proposal": "DecideNextDisposition: kickoff or advance; moved pauses; consumed-turn defect pauses."
+  },
+  {
+    "id": "A1-f7e2a7b34edf3da2",
+    "destination": "property",
+    "proposal": "Submit persists intent before send, records bounded send and post-send outcomes, and replies before receipt adoption."
+  },
+  {
+    "id": "A1-3b09d42101a74efd",
+    "destination": "branch",
+    "proposal": "FailedRecoveryWriteLogged: keep failure visible; next job rereads durable state."
+  },
+  {
+    "id": "A1-2482a65d4d914b0e",
+    "destination": "property",
+    "proposal": "Failed or unknown intent persistence is never followed by a host send."
+  },
+  {
+    "id": "A1-aaab187f1cb21ee1",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Attach probe persists pending record and asks the review, but does not mutate the ship chain."
+  },
+  {
+    "id": "A1-69d8330e7d7e5015",
+    "destination": "branch",
+    "proposal": "RepairUnknownStampAnswersFailureWithoutResolution: missing proof retains pending attach."
+  },
+  {
+    "id": "A1-cdb9db4858b85430",
+    "destination": "property",
+    "proposal": "Attach finalizer commits ship and clears pending record before answering success or failure."
+  },
+  {
+    "id": "A1-fbb16c71ab10b13a",
+    "destination": "branch",
+    "proposal": "PersistAndAnswerOrContinueInquiry: status for manual terminal result; checking command continues only on successful write."
+  },
+  {
+    "id": "A1-5971a5ea124742ad",
+    "destination": "property",
+    "proposal": "Remove effect completes durable deletion before acknowledging its job."
+  },
+  {
+    "id": "A1-3b758f139d4fd72b",
+    "destination": "branch",
+    "proposal": "RenderFailureReturnsInertMarker: log and supply no replacement."
+  },
+  {
+    "id": "A1-df81a4ef8c81e843",
+    "destination": "mode",
+    "proposal": "RenderCandidateEvidence: locally owned tracked marker plus history proof or reason to reject."
+  },
+  {
+    "id": "A1-f5fe85e69b30e591",
+    "destination": "branch",
+    "proposal": "RecomputePlanTextForCurrentTree: compare what policy would ask now to stored continuation."
+  },
+  {
+    "id": "A1-4a7dc2866dbdb82a",
+    "destination": "property",
+    "proposal": "Replace marker only when the applicable plan is durably marked rendered."
+  },
+  {
+    "id": "A1-43fc17d9649600ef",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Office claims each Ship, uses FIFO for command/seal, direct for hooks/events, and bypasses both for status."
+  },
+  {
+    "id": "A1-bb438f935ee66a89",
+    "destination": "value",
+    "proposal": "SerializedShipHandover: cross-module textual form for pending jobs and kinds."
+  },
+  {
+    "id": "A1-ed2e02cd8e6dc1cb",
+    "destination": "discard",
+    "proposal": "Empty handover construction already shows empty jobs and input kinds."
+  },
+  {
+    "id": "A1-57ed461e60fac8cf",
+    "destination": "branch",
+    "proposal": "HostEventUnheard: fail bounded delivery only if no actor admitted the event."
+  },
+  {
+    "id": "A1-4bcb3f344d31518c",
+    "destination": "discard",
+    "proposal": "Status conversion already delegates to the command status view."
+  },
+  {
+    "id": "A1-9de514716b30283e",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Direct Office send bypasses FIFO and rehydrates rather than handing out a stopped writer."
+  },
+  {
+    "id": "A1-608eb05207719155",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Process handover restores queued events and the previous writer's reconciliation obligation."
+  },
+  {
+    "id": "A1-0dbcbfcae85774c3",
+    "destination": "regression",
+    "proposal": "Unreadable handover from a different release falls back to fresh host reconciliation."
+  },
+  {
+    "id": "A1-6162d6686e6a8ed8",
+    "destination": "property",
+    "proposal": "The claim and activation lease outlive all detached storage writes started by a stopping actor."
+  },
+  {
+    "id": "A1-5b4c07f33a17f3c5",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Actor exports handover before shutdown; unstarted read replays, interrupted writer leaves reconciliation owed."
+  },
+  {
+    "id": "A1-56b91db3a01bb3b1",
+    "destination": "discard",
+    "proposal": "The actor-served lookup already names current activation ownership."
+  },
+  {
+    "id": "A1-9855ae5539286bac",
+    "destination": "branch",
+    "proposal": "ShouldServeShipEvents: existing local actor or record owned by this location."
+  },
+  {
+    "id": "A1-7e549f211d9c3222",
+    "destination": "duration",
+    "proposal": "Hook deadline bounds the Office's storage read on direct event/model paths."
+  },
+  {
+    "id": "A1-0b5b4f722f414a22",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Direct ask separates admission from reply and races reply, actor stop and remaining hook budget."
+  },
+  {
+    "id": "A1-ddc711a9dd5e4132",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Event tap considers admitted events taken; unheard events fail so the caller can schedule reconciliation."
+  },
+  {
+    "id": "A1-c271a9304c767382",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Gap marking immediately signals live actor; absent writer gets a process-owned debt and asynchronous hydration."
+  },
+  {
+    "id": "A1-e890a29c80654bde",
+    "destination": "discard",
+    "proposal": "Remove command section divider; command method gives boundary."
+  },
+  {
+    "id": "A1-1f0fc8ae3ad720a6",
+    "destination": "property",
+    "proposal": "Status reads durable state without FIFO wait or write, falling back to committed live cache on storage timeout."
+  },
+  {
+    "id": "A1-071aa759c1c01927",
+    "destination": "discard",
+    "proposal": "New-seal handler itself delineates the section."
+  },
+  {
+    "id": "A1-318de19906fd59f0",
+    "destination": "branch",
+    "proposal": "KickoffBindsExactShipId: reject sibling review just sharing the parent session."
+  },
+  {
+    "id": "A1-79b9ffebf89f9ddb",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Idle reports running children; ordered inbox settlements consume their notices."
+  },
+  {
+    "id": "A1-aa9a2ddd558aa745",
+    "destination": "branch",
+    "proposal": "IdleStorageTimeoutSkipsHook: do not fabricate child evidence; watch can reconcile."
+  },
+  {
+    "id": "A1-65dde668d4924aa1",
+    "destination": "regression",
+    "proposal": "Synthetic wake admission returns without waiting for a model request assembled by that admission."
+  },
+  {
+    "id": "A1-fde4c0c0ffc4dd43",
+    "destination": "branch",
+    "proposal": "RenderStorageTimeoutLeavesRequestUnchanged: no replacement."
+  },
+  {
+    "id": "A1-fff724eab3d59999",
+    "destination": "mode",
+    "proposal": "RestorePageCandidates: only running local ships on and after cursor."
+  },
+  {
+    "id": "A1-746ee16efc4ae5c9",
+    "destination": "branch",
+    "proposal": "SkipSettledOrRemoteAtScanTime: discover later changes in subsequent scans."
+  },
+  {
+    "id": "A1-f29b363907603cdf",
+    "destination": "property",
+    "proposal": "Restore scans all pages, including running local ships past the first."
+  },
+  {
+    "id": "A1-b06b6ae51f1f3f8e",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Boot requests actors for local running ships; activation refusal fails boot for retry, other errors log."
+  },
+  {
+    "id": "A1-e9e180668ae8b60f",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Non-replayed stream gap marks both served and stored local running ships without waiting for hydration."
+  },
+  {
+    "id": "A1-20a9b4a7a76ed488",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship event share precedes review's share, reporting admission or explicit unheard failure."
+  },
+  {
+    "id": "A1-fb6c78a2a5537ca1",
+    "destination": "regression",
+    "proposal": "Restored suspended turn or job is left to host recovery rather than replayed by Ship."
+  },
+  {
+    "id": "A1-9bdedf4c1a15fe7a",
+    "destination": "discard",
+    "proposal": "Entry re-exports and policy already show the slice boundary and loop."
+  },
+  {
+    "id": "A1-f8cb674ac755d13b",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Ship storage record, key and status families; transitions preserve the contract."
+  },
+  {
+    "id": "A1-d30b144931babbae",
+    "destination": "discard",
+    "proposal": "Remove previous-step section divider; tagged Step schema follows."
+  },
+  {
+    "id": "A1-93e571f2732a6fb4",
+    "destination": "mode",
+    "proposal": "InitialReviewStep: no prior seal required."
+  },
+  {
+    "id": "A1-d2ed8c8b94ba2c3e",
+    "destination": "mode",
+    "proposal": "FinishIncompleteReviewStep: finish by starting a recheck rather than treating it as clean."
+  },
+  {
+    "id": "A1-1a7b68cd35e1b790",
+    "destination": "mode",
+    "proposal": "ResumeLiaisonStep: requires the exact seal to finish reporting."
+  },
+  {
+    "id": "A1-2e182e95a59420ae",
+    "destination": "mode",
+    "proposal": "FixConfirmedFindingsStep: requires a seal with confirmed work."
+  },
+  {
+    "id": "A1-a3a1e4496ce5544d",
+    "destination": "mode",
+    "proposal": "RecheckTargetStep: requires seal and exact target fingerprint."
+  },
+  {
+    "id": "A1-fd518f0870520024",
+    "destination": "value",
+    "proposal": "StoredStepEncoding: preserve review/finish/resume/fix/recheck string forms."
+  },
+  {
+    "id": "A1-efe1346193a1c62d",
+    "destination": "branch",
+    "proposal": "RejectMalformedStoredStep: invalid tag or seal ID has no decoded step."
+  },
+  {
+    "id": "A1-086e6d96ae374ef9",
+    "destination": "property",
+    "proposal": "Stored step string round-trips all supported forms and rejects malformed values at decoding."
+  },
+  {
+    "id": "A1-1caaa0e32545cb37",
+    "destination": "discard",
+    "proposal": "Initial-review predicate directly tests its named tag."
+  },
+  {
+    "id": "A1-29b0156a2c989264",
+    "destination": "discard",
+    "proposal": "Finish-review predicate directly tests its named tag."
+  },
+  {
+    "id": "A1-1f139e21d678cc65",
+    "destination": "branch",
+    "proposal": "RechecksThisSealRegardlessOfFingerprint: compare seal only."
+  },
+  {
+    "id": "A1-4f87df6845a94858",
+    "destination": "mode",
+    "proposal": "DeferredContinuationPlan: actionable prompt stored separately from inert marker until promotion."
+  },
+  {
+    "id": "A1-a726e90696d09cbf",
+    "destination": "value",
+    "proposal": "PendingInboxInput: queued input ID and timing remain distinct from origin after delivery."
+  },
+  {
+    "id": "A1-b512b626f2475b51",
+    "destination": "mode",
+    "proposal": "ShipStatusOwnedData: required status-specific fields replace general optional context where possible."
+  },
+  {
+    "id": "A1-b810e877bbbc30af",
+    "destination": "mode",
+    "proposal": "AdmissionUnknown: only applicable while waiting for that automatic input."
+  },
+  {
+    "id": "A1-15b105caf1c422c3",
+    "destination": "mode",
+    "proposal": "AwaitedChildren: record child and observation time as continuation blockers."
+  },
+  {
+    "id": "A1-b2dcd433cd48de21",
+    "destination": "value",
+    "proposal": "QueuedNoticeIndex: exact inbox ID maps to notice's child."
+  },
+  {
+    "id": "A1-67d3ad55eaf95eb2",
+    "destination": "mode",
+    "proposal": "ProcessOwnedShipRun: live recorded process excludes other process takeover."
+  },
+  {
+    "id": "A1-a275f7014ba75262",
+    "destination": "value",
+    "proposal": "UserRecoveryInstruction: step policy's next action for a paused run."
+  },
+  {
+    "id": "A1-e35830fed69bfa6b",
+    "destination": "property",
+    "proposal": "A missing last step is encoded as absence of the storage key."
+  },
+  {
+    "id": "A1-da93d74fd3eac881",
+    "destination": "mode",
+    "proposal": "AwakenedByChildNotice: delivery time attributes the next terminal turn."
+  },
+  {
+    "id": "A1-748a9a02ae4ebad6",
+    "destination": "property",
+    "proposal": "Ship storage encoder preserves deterministic contract field order."
+  },
+  {
+    "id": "A1-ba500be0af09b249",
+    "destination": "mode",
+    "proposal": "DrivingShip: only waiting/active records are eligible for automatic event advancement."
+  },
+  {
+    "id": "A1-8263428367b110a4",
+    "destination": "mode",
+    "proposal": "WaitingForInput: queued prompt not yet delivered."
+  },
+  {
+    "id": "A1-2d20d5122c4f72ce",
+    "destination": "mode",
+    "proposal": "ActiveShip: own turn running or settled with children outstanding."
+  },
+  {
+    "id": "A1-cb42a18f076b5a92",
+    "destination": "mode",
+    "proposal": "PausedShip: advancement requires manual resume except evidence that resolves pending input."
+  },
+  {
+    "id": "A1-57b482438b265b37",
+    "destination": "mode",
+    "proposal": "CompleteShip: step policy found nothing left to fix."
+  },
+  {
+    "id": "A1-8210174ebdd7cd3c",
+    "destination": "property",
+    "proposal": "Runner emits step last only when present."
+  },
+  {
+    "id": "A1-21ce747ac96d69d9",
+    "destination": "value",
+    "proposal": "ExactQueuedInputId: return ID only while recorded as pending."
+  },
+  {
+    "id": "A1-1356682bdd8529ab",
+    "destination": "discard",
+    "proposal": "Remove within-state divider; transition signatures give scope."
+  },
+  {
+    "id": "A1-5878855736e672a6",
+    "destination": "property",
+    "proposal": "Adding confirmed seal extends chain once; duplicate confirmation cannot change it."
+  },
+  {
+    "id": "A1-8a4d66ab7b49dc37",
+    "destination": "value",
+    "proposal": "ReviewAllowanceBaseline: chain length observed when starting/resuming manual run."
+  },
+  {
+    "id": "A1-bd8ca100bcaf1611",
+    "destination": "value",
+    "proposal": "PrePlanRound: rewind one round without restoring a last step."
+  },
+  {
+    "id": "A1-95502ab5f890029d",
+    "destination": "mode",
+    "proposal": "PlannedAutomaticInput: waiting plan tied to promoted marker."
+  },
+  {
+    "id": "A1-79d5bfe2dd075a9c",
+    "destination": "mode",
+    "proposal": "RenderedPlan: first persisted replacement evidence."
+  },
+  {
+    "id": "A1-c0c258882a99a4dc",
+    "destination": "mode",
+    "proposal": "AdmittingAutomaticInput: durable intent prior to confirmation."
+  },
+  {
+    "id": "A1-8cdffc451a93b8f1",
+    "destination": "value",
+    "proposal": "ShipRunnerIdentity: PID and boot distinguish process ownership from activation origin."
+  },
+  {
+    "id": "A1-90d12d6c2ed4a4fa",
+    "destination": "property",
+    "proposal": "Exact history proof of origin records attachments delivered with that input."
+  },
+  {
+    "id": "A1-3eec1871d0ab25db",
+    "destination": "mode",
+    "proposal": "AwaitingObservedChildren: merge newly observed child timestamps into blockers."
+  },
+  {
+    "id": "A1-79c98f797a219356",
+    "destination": "value",
+    "proposal": "QueuedChildNotice: associate child with exact inbox ID."
+  },
+  {
+    "id": "A1-d522926094f41877",
+    "destination": "property",
+    "proposal": "Matching delivered notice removes that child and records wake time."
+  },
+  {
+    "id": "A1-2715ff62f2c93c2e",
+    "destination": "mode",
+    "proposal": "UnattributedQueuedTurnFailure: failure during pending input is observation, not ownership proof."
+  },
+  {
+    "id": "A1-feb1d20c8e109d4b",
+    "destination": "mode",
+    "proposal": "AdmissionResolved: remove uncertain-admission marker regardless of outcome."
+  },
+  {
+    "id": "A1-0209c7190da0c03a",
+    "destination": "branch",
+    "proposal": "DiscardStaleOrUnrenderedPlan: clear plan and forget the proposed step."
+  },
+  {
+    "id": "A1-ec65d2b160a5e8d4",
+    "destination": "property",
+    "proposal": "Successful consumption clears own inbox, plan and wake but preserves awaited children."
+  },
+  {
+    "id": "A1-40e78ff82fa52f66",
+    "destination": "property",
+    "proposal": "ResetForNextTurn clears pending, plan and child evidence."
+  },
+  {
+    "id": "A1-0e3aeebcc9dddff1",
+    "destination": "discard",
+    "proposal": "Remove between-state divider; transition outputs show changes."
+  },
+  {
+    "id": "A1-898ddf89f1934d10",
+    "destination": "property",
+    "proposal": "General pause preserves pending input but abandons active-turn evidence."
+  },
+  {
+    "id": "A1-0ce72d5c16045f66",
+    "destination": "property",
+    "proposal": "Definite removal of pending input also clears its unattributed outcome."
+  },
+  {
+    "id": "A1-d0d8bb5a7c172acd",
+    "destination": "property",
+    "proposal": "Recording a new submission clears preceding turn state before setting its pending input."
+  },
+  {
+    "id": "A1-d2fa1c04dda053a8",
+    "destination": "property",
+    "proposal": "Exact delivery promotes waiting to active and records origin ID/time."
+  },
+  {
+    "id": "A1-414efbda40173c2e",
+    "destination": "value",
+    "proposal": "ShipRunIdentity: activation boot, location and process."
+  },
+  {
+    "id": "A1-21660fc0882a096a",
+    "destination": "value",
+    "proposal": "NewShipInput: identity, original request, start time and first step."
+  },
+  {
+    "id": "A1-4b3350fca5c74650",
+    "destination": "property",
+    "proposal": "Fresh kickoff starts active with empty seal chain and zero round/review counters."
+  },
+  {
+    "id": "A1-4212e945cd07c627",
+    "destination": "property",
+    "proposal": "Resume resets last step and bases current-run review allowance on existing chain."
+  },
+  {
+    "id": "A1-d333595566f79811",
+    "destination": "property",
+    "proposal": "Advancing one step increments rounds exactly once before any submission."
+  },
+  {
+    "id": "A1-44cfd58d8f5ef3ae",
+    "destination": "property",
+    "proposal": "Policy pause preserves other state and includes actionable recovery instructions."
+  },
+  {
+    "id": "A1-8183f9ad51bdb43e",
+    "destination": "mode",
+    "proposal": "PolicyComplete: no additional fix prompt is produced."
+  },
+  {
+    "id": "A1-5d3e9be445605713",
+    "destination": "property",
+    "proposal": "Next-step choice uses the persisted Directive rather than model reply content."
+  },
+  {
+    "id": "A1-8e95cb01b3c3865b",
+    "destination": "value",
+    "proposal": "StepHistoryInput: request, run counts and last step."
+  },
+  {
+    "id": "A1-00bb56266caa1c5f",
+    "destination": "value",
+    "proposal": "NextStepObservation: chain, latest seal, ledger, target fingerprint or unavailable evidence."
+  },
+  {
+    "id": "A1-e0a3ab8ebdc7b8ab",
+    "destination": "branch",
+    "proposal": "ContinueWithPrompt: selected step comes with actionable prompt text."
+  },
+  {
+    "id": "A1-8ae5da9d485d31d3",
+    "destination": "branch",
+    "proposal": "PauseWithRecovery: output says why and how user can recover."
+  },
+  {
+    "id": "A1-827e7028cbed8141",
+    "destination": "branch",
+    "proposal": "CompleteWithExplanation: clean Directive yields terminal text."
+  },
+  {
+    "id": "A1-ba96d7be965041c1",
+    "destination": "discard",
+    "proposal": "Tagged NextStep union already defines the set of exclusive decisions."
+  },
+  {
+    "id": "A1-9db65a23899ac7a9",
+    "destination": "value",
+    "proposal": "ReviewsPerRunLimit: budget relative to kickoff or latest resume."
+  },
+  {
+    "id": "A1-5fa7a271640fafd6",
+    "destination": "value",
+    "proposal": "RoundsPerRunLimit: upper bound on steps in a run."
+  },
+  {
+    "id": "A1-5ca4934ee59fa12a",
+    "destination": "property",
+    "proposal": "One decision per observation; further action requires observing next state again."
+  },
+  {
+    "id": "A1-67e666b8c3945a48",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Shared Ship/attach keys, location/PID authority, and write-before-ask repair record."
+  },
+  {
+    "id": "A1-06ddc4560343af1c",
+    "destination": "mode",
+    "proposal": "AttachPending: exact seal candidate not yet finalized into its ship chain."
+  },
+  {
+    "id": "A1-115154e314a27de6",
+    "destination": "value",
+    "proposal": "LocalShipStore: bind host storage to current location for ownership decisions."
+  },
+  {
+    "id": "A1-b80b59c31a8caa93",
+    "destination": "branch",
+    "proposal": "OwnsShipLocation: unasked lifecycle events cannot mutate another location's ship."
+  },
+  {
+    "id": "A1-8426042619489743",
+    "destination": "value",
+    "proposal": "LocatedShipRead: raw stored record plus current-location ownership."
+  },
+  {
+    "id": "A1-2c70d528a7f0ec29",
+    "destination": "branch",
+    "proposal": "MissingOrUndecodableShip: read returns no record for either case."
+  },
+  {
+    "id": "A1-20793865850cf90c",
+    "destination": "discard",
+    "proposal": "Remove method's name and storage key identify the deletion."
+  },
+  {
+    "id": "A1-da6573f9e7fa7422",
+    "destination": "property",
+    "proposal": "Paginated storage scan retains cross-location valid records and skips malformed entries."
+  },
+  {
+    "id": "A1-7f3c7adce8ba4b24",
+    "destination": "branch",
+    "proposal": "MissingOrUndecodablePendingAttach: no repair candidate without a valid stored seal."
+  },
+  {
+    "id": "A1-2f10049bb003ffdf",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Persist exact attach candidate before asking review for ownership."
+  },
+  {
+    "id": "A1-55f3fdf67932ee78",
+    "destination": "protocol",
+    "proposal": "ARCHITECTURE Remove pending attachment only on finalization or explicit Ship removal."
+  }
+]
