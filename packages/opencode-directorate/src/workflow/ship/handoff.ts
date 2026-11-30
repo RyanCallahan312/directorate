@@ -1,11 +1,13 @@
 // Ship's prompt handoff policy: what an input's admission, promotion, delivery, and terminal evidence mean for the stored
 // ship. Pure helpers only; the live Ship actor (`actor.ts`) gathers the evidence in its own states and composes these.
-import { Option, Predicate, Schema } from "effect";
+import { Duration, Option, Predicate, Schema } from "effect";
 
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId } from "../../platform/host-id.ts";
+import { EpochMillis } from "../../platform/stored.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import type { ShipId } from "../review/ship-link.ts";
+import type { BootId } from "./run.ts";
 import {
   admitting,
   attached,
@@ -55,7 +57,7 @@ export const unclassified = (id: MessageId) =>
 
 /** An inbox item that settled: `id`, delivered or cancelled at `at`. */
 export const SettledSchema = Schema.Struct({
-  at: Schema.Finite,
+  at: EpochMillis,
   delivered: Schema.Boolean,
   id: MessageID,
 });
@@ -133,17 +135,21 @@ export const isTraced = ProofSchema.isAnyOf(["Traced"]);
 
 // ---------- policy ----------
 /** How long after a turn settles this plugin instance's own callbacks for it may still be on their way. */
-const CALLBACK_GRACE_MS = 10_000;
+const CALLBACK_GRACE = Duration.seconds(10);
 
 /** Whether a turn the host recorded as settled at `settledAt` is too recent, at `now`, to make up for callbacks missed. */
-export const settling = (settledAt: number | undefined, now: number) =>
-  settledAt === undefined || now - settledAt < CALLBACK_GRACE_MS;
+export const settling = (
+  settledAt: typeof EpochMillis.Type | undefined,
+  now: typeof EpochMillis.Type
+) =>
+  settledAt === undefined ||
+  now - settledAt < Duration.toMillis(CALLBACK_GRACE);
 
 /** The host's session record, as a reconciliation reads it: whether it moved, and whether its turn settled, and when. */
 export const HostSessionSchema = Schema.Struct({
   idle: Schema.Boolean,
   relocated: Schema.Boolean,
-  settledAt: Schema.optional(Schema.Finite),
+  settledAt: Schema.optional(EpochMillis),
 });
 
 /**
@@ -163,9 +169,9 @@ export type Reconciliation = typeof ReconciliationSchema.Type;
 /** The reconciliation for `ship`, by the instance in `boot`, at `at`, from the host's `session` record. */
 export const reconciliation = (
   ship: ShipState,
-  boot: string,
+  boot: BootId,
   session: typeof HostSessionSchema.Type,
-  at: number
+  at: typeof EpochMillis.Type
 ) => {
   if (session.relocated) {
     return ReconciliationSchema.make("relocated");
@@ -190,8 +196,10 @@ export const isWait = Schema.is(ReconciliationSchema.pick(["wait"]));
 export const isConfirmation = Schema.is(ReconciliationSchema.pick(["confirm"]));
 
 /** Whether `at` is at or past `boundary`, when there is one. */
-export const reached = (at: number, boundary: number | undefined) =>
-  boundary !== undefined && at >= boundary;
+export const reached = (
+  at: typeof EpochMillis.Type,
+  boundary: typeof EpochMillis.Type | undefined
+) => boundary !== undefined && at >= boundary;
 
 /** A delivered input other than the ship's own hands control back while the ship's turn runs or its continuation waits. */
 export const yieldsTo = (ship: ShipState) =>
@@ -220,7 +228,7 @@ export const noticeSettled = (
 };
 
 /** Whether the turn that ended at `at` is the one the ship's delivered input drove, or the one an awaited notice woke. */
-export const drove = (ship: ShipState, at: number) =>
+export const drove = (ship: ShipState, at: typeof EpochMillis.Type) =>
   reached(at, ship.inbox?.deliveredAt) ||
   (!ship.inbox && reached(at, ship.wokeAt));
 

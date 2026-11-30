@@ -91,7 +91,9 @@ export {
 } from "./mailroom.ts";
 
 export type { MailroomError } from "./mailroom.ts";
+
 export { RequestIdSchema } from "./reply-channel.ts";
+
 export type { Channel, RequestId } from "./reply-channel.ts";
 
 export { ProcessIdentity } from "./process-identity.ts";

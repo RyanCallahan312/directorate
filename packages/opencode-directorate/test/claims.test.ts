@@ -5,6 +5,7 @@ import { afterEach, test } from "node:test";
 
 import { Deferred, Effect, Exit, Fiber, Option, Ref } from "effect";
 
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import {
   bindingClaim,
   claimKey,
@@ -38,6 +39,8 @@ const freshSession = () => SessionIdSchema.make(`ses_claims-${(unique += 1)}`);
 
 const noYield = () => Promise.resolve();
 
+const activation = ActivationIdSchema.make;
+
 const withClaims = <A, E>(
   body: (claims: Claims["Service"]) => Effect.Effect<A, E>
 ) => runPromise(Claims.use(body).pipe(Effect.provide(Claims.layer)));
@@ -49,17 +52,22 @@ test("a claim is exclusive: another holder sees who holds it until the holder re
 
       assert.ok(
         ClaimResultSchema.guards.Granted(
-          yield* claims.claim(key, "a#1", "epoch-a", noYield)
+          yield* claims.claim(key, "a#1", activation("epoch-a"), noYield)
         )
       );
       // Claiming again is idempotent for the holder.
       assert.ok(
         ClaimResultSchema.guards.Granted(
-          yield* claims.claim(key, "a#1", "epoch-a", noYield)
+          yield* claims.claim(key, "a#1", activation("epoch-a"), noYield)
         )
       );
 
-      const held = yield* claims.claim(key, "b#1", "epoch-b", noYield);
+      const held = yield* claims.claim(
+        key,
+        "b#1",
+        activation("epoch-b"),
+        noYield
+      );
 
       assert.ok(ClaimResultSchema.guards.HeldBy(held));
       assert.deepEqual([held.holder, held.epoch], ["a#1", "epoch-a"]);
@@ -72,7 +80,7 @@ test("a claim is exclusive: another holder sees who holds it until the holder re
 
       assert.ok(
         ClaimResultSchema.guards.Granted(
-          yield* claims.claim(key, "b#1", "epoch-b", noYield)
+          yield* claims.claim(key, "b#1", activation("epoch-b"), noYield)
         )
       );
       yield* claims.release(key, "b#1");
@@ -84,9 +92,10 @@ test("claims are listed per family, and the claimed seals are the review claims'
     Effect.gen(function* listed() {
       const seal = freshSeal();
       const session = freshSession();
-      yield* claims.claim(reviewClaim(seal), "h", "epoch-l", noYield);
-      yield* claims.claim(shipClaim(session), "h", "epoch-l", noYield);
-      yield* claims.claim(bindingClaim(session), "h", "epoch-l", noYield);
+      const epoch = activation("epoch-l");
+      yield* claims.claim(reviewClaim(seal), "h", epoch, noYield);
+      yield* claims.claim(shipClaim(session), "h", epoch, noYield);
+      yield* claims.claim(bindingClaim(session), "h", epoch, noYield);
 
       assert.ok((yield* claims.claimed("review")).includes(seal));
       assert.ok(!(yield* claims.claimed("review")).includes(session));
@@ -95,7 +104,7 @@ test("claims are listed per family, and the claimed seals are the review claims'
       assert.ok((yield* claims.claimedSeals).has(seal));
       assert.equal(claimKey("review", seal), reviewClaim(seal));
 
-      yield* claims.releaseAll("epoch-l");
+      yield* claims.releaseAll(epoch);
       assert.ok(!(yield* claims.claimedSeals).has(seal));
     })
   ));
@@ -105,26 +114,23 @@ test("a fenced epoch claims nothing new, and releasing all of its claims leaves 
     Effect.gen(function* fenced() {
       const mine = reviewClaim(freshSeal());
       const theirs = reviewClaim(freshSeal());
-      yield* claims.claim(mine, "old#1", "epoch-old", noYield);
-      yield* claims.claim(theirs, "new#1", "epoch-new", noYield);
-      yield* claims.fence("epoch-old");
+      const old = activation("epoch-old");
+      const next = activation("epoch-new");
+      yield* claims.claim(mine, "old#1", old, noYield);
+      yield* claims.claim(theirs, "new#1", next, noYield);
+      yield* claims.fence(old);
 
       assert.ok(
         ClaimResultSchema.guards.Fenced(
-          yield* claims.claim(
-            reviewClaim(freshSeal()),
-            "old#2",
-            "epoch-old",
-            noYield
-          )
+          yield* claims.claim(reviewClaim(freshSeal()), "old#2", old, noYield)
         )
       );
       // A fenced activation keeps what it holds until it releases it.
       assert.equal((yield* claims.holderOf(mine))?.holder, "old#1");
-      assert.deepEqual(yield* claims.releaseAll("epoch-old"), [mine]);
+      assert.deepEqual(yield* claims.releaseAll(old), [mine]);
       assert.equal(yield* claims.holderOf(mine), undefined);
       assert.equal((yield* claims.holderOf(theirs))?.holder, "new#1");
-      yield* claims.releaseAll("epoch-new");
+      yield* claims.releaseAll(next);
     })
   ));
 
@@ -218,7 +224,7 @@ test("launch hints stay bounded: past 4096 the oldest goes, and its call's hook 
 test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", () =>
   withClaims((claims) =>
     Effect.gen(function* forgotten() {
-      const epoch = `epoch-gone-${(unique += 1)}`;
+      const epoch = activation(`epoch-gone-${(unique += 1)}`);
 
       yield* claims.fence(epoch);
       assert.equal(yield* claims.isFenced(epoch), true);
@@ -258,11 +264,13 @@ test("spike 6: two independently loaded copies of the module share one table, ex
 
   assert.ok(
     a.ClaimResultSchema.guards.Granted(
-      await runPromise(inA.claim(key, "a#1", "epoch-a", stepDown))
+      await runPromise(inA.claim(key, "a#1", activation("epoch-a"), stepDown))
     )
   );
 
-  const held = await runPromise(inB.claim(key, "b#1", "epoch-b", noYield));
+  const held = await runPromise(
+    inB.claim(key, "b#1", activation("epoch-b"), noYield)
+  );
 
   assert.ok(b.ClaimResultSchema.guards.HeldBy(held), "B sees A's claim");
   assert.equal(held.holder, "a#1");
@@ -276,7 +284,7 @@ test("spike 6: two independently loaded copies of the module share one table, ex
   assert.equal(await runPromise(inA.holderOf(key)), undefined);
   assert.ok(
     b.ClaimResultSchema.guards.Granted(
-      await runPromise(inB.claim(key, "b#1", "epoch-b", noYield))
+      await runPromise(inB.claim(key, "b#1", activation("epoch-b"), noYield))
     )
   );
   const handedOver = await runPromise(inA.holderOf(key));
@@ -300,7 +308,7 @@ test("yield waits for the holder to finish, and a free key yields at once", () =
 
       yield* claims.yield(key);
 
-      yield* claims.claim(key, "slow#1", "epoch-s", () =>
+      yield* claims.claim(key, "slow#1", activation("epoch-s"), () =>
         Effect.runPromiseWith(context)(
           Deferred.await(finish).pipe(
             Effect.andThen(claims.release(key, "slow#1")),
@@ -334,7 +342,7 @@ test("an asker that stops waiting leaves the claim with its holder: the handover
       const asked = yield* Ref.make(0);
 
       // The holder steps down only once its commit finishes, and releases its claim itself.
-      yield* claims.claim(key, "holder#1", "epoch-h", () =>
+      yield* claims.claim(key, "holder#1", activation("epoch-h"), () =>
         Effect.runPromiseWith(context)(
           Ref.update(asked, (n) => n + 1).pipe(
             Effect.andThen(Deferred.await(finish)),
@@ -371,7 +379,7 @@ test("a holder whose step-down fails keeps its claim: its writer may still commi
     Effect.gen(function* rejected() {
       const key = shipClaim(freshSession());
 
-      yield* claims.claim(key, "broken#1", "epoch-r", () =>
+      yield* claims.claim(key, "broken#1", activation("epoch-r"), () =>
         Promise.reject(new Error("could not step down"))
       );
       yield* claims.yield(key);
@@ -379,7 +387,7 @@ test("a holder whose step-down fails keeps its claim: its writer may still commi
       assert.equal((yield* claims.holderOf(key))?.holder, "broken#1");
       assert.ok(
         ClaimResultSchema.guards.HeldBy(
-          yield* claims.claim(key, "asker#1", "epoch-q", noYield)
+          yield* claims.claim(key, "asker#1", activation("epoch-q"), noYield)
         )
       );
       yield* claims.release(key, "broken#1");
@@ -393,7 +401,7 @@ test("a handover that never settles is forgotten once its holder releases the cl
       const context = yield* Effect.context<never>();
 
       // The first holder is asked to step down and never answers; its activation drains and releases the claim.
-      yield* claims.claim(key, "stuck#1", "epoch-s", () =>
+      yield* claims.claim(key, "stuck#1", activation("epoch-s"), () =>
         Effect.runPromiseWith(context)(Effect.never)
       );
 
@@ -405,7 +413,7 @@ test("a handover that never settles is forgotten once its holder releases the cl
       // A later holder steps down when asked.
       const asked = yield* Ref.make(0);
 
-      yield* claims.claim(key, "next#1", "epoch-n", () =>
+      yield* claims.claim(key, "next#1", activation("epoch-n"), () =>
         Effect.runPromiseWith(context)(
           Ref.update(asked, (n) => n + 1).pipe(
             Effect.andThen(claims.release(key, "next#1")),

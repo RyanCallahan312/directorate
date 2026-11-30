@@ -18,11 +18,13 @@ import { TestClock } from "effect/testing";
 import { Host } from "../../src/platform/host.ts";
 import { AskTimedOut, WriterStopped } from "../../src/platform/mailroom.ts";
 import { locationKey, ProcessIdentity } from "../../src/platform/platform.ts";
+import { EpochMillis } from "../../src/platform/stored.ts";
 import { bureauLayer } from "../../src/workflow/review/bureau.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import { ShipCommandRefused } from "../../src/workflow/ship/command.ts";
 import { StorageUnanswered } from "../../src/workflow/ship/logic.ts";
 import { registerShip } from "../../src/workflow/ship/office.ts";
+import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   ReviewStep,
   ShipState,
@@ -152,12 +154,12 @@ for (const cut of cuts) {
           key,
           toStored(
             started({
-              boot: "prior-boot",
+              boot: BootIdSchema.make("prior-boot"),
               id,
               location: locationKey(location),
               pid,
               request: "",
-              startedAt: 0,
+              startedAt: EpochMillis.make(0),
               step: ReviewStep.make({}),
             })
           )

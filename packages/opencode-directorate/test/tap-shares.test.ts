@@ -32,6 +32,7 @@ import {
   sealsTouched,
 } from "../src/feature/dispatch/dispatch.ts";
 import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
@@ -136,10 +137,15 @@ const holdElsewhere = async (
 
   await onClaims((claims) => claims.yield(key));
   await onClaims((claims) =>
-    claims.claim(key, "elsewhere", "elsewhere-epoch", async () => {
-      await handover.promise;
-      await onClaims((held) => held.release(key, "elsewhere"));
-    })
+    claims.claim(
+      key,
+      "elsewhere",
+      ActivationIdSchema.make("elsewhere-epoch"),
+      async () => {
+        await handover.promise;
+        await onClaims((held) => held.release(key, "elsewhere"));
+      }
+    )
   );
 
   return () => handover.resolve(null);
@@ -446,7 +452,7 @@ test(
       claims.claim(
         reviewClaim(SealIdSchema.make(id)),
         "elsewhere",
-        "elsewhere-epoch",
+        ActivationIdSchema.make("elsewhere-epoch"),
         () => Promise.reject(new Error("not handing it over"))
       )
     );

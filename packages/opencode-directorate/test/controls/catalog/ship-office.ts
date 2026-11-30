@@ -4,6 +4,25 @@ export const shipOffice = [
   control({
     edits: [
       {
+        file: "src/workflow/ship/logic.ts",
+        find: "yield* storage.write(sessionID, write);\n          written = WriteNumberSchema.make(written + 1);",
+        replace: "yield* storage.write(sessionID, write);",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-bounds.test.ts",
+        title:
+          "Ship write numbers count prompt intent and render writes, not attach intent or no-op render",
+      },
+    ],
+    id: "KRENDER",
+    mutation: "do not advance the Ship write number after a render write",
+    rule: "a successful physical render write advances the same counter as prompt writes",
+  }),
+  control({
+    edits: [
+      {
         file: "src/workflow/ship/office.ts",
         find: "        if (Option.isNone(shown)) {\n          return;\n        }\n",
         replace:

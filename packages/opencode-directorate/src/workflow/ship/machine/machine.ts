@@ -10,8 +10,9 @@
 // reconciliation, making up for callbacks the host never sent; the Station's gap in the event stream does too, in any
 // state.
 import { setupEffect } from "@xstate/effect";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Schema } from "effect";
 
+import { EpochMillis } from "../../../platform/stored.ts";
 import { dropped } from "../effect/drop.ts";
 import { load } from "../effect/load.ts";
 import {
@@ -50,12 +51,13 @@ import {
   HandoverSchema,
   RenderRequestSchema,
   Requested,
-  RunSchema,
   SessionID,
   Ship,
   ShipStates,
-  WATCH_MS,
+  WATCH_INTERVAL,
+  WriteNumberSchema,
 } from "../protocol.ts";
+import { RunSchema } from "../run.ts";
 import { contextRegion } from "./context.ts";
 import { queue, restoresDue } from "./job-routing.ts";
 import { progressRegion } from "./progress.ts";
@@ -103,7 +105,7 @@ const setup = setupEffect({
     replanned,
     submitted,
   },
-  delays: { watch: () => WATCH_MS },
+  delays: { watch: () => Duration.toMillis(WATCH_INTERVAL) },
   schemas: {
     actions: {
       abort: { params: Schema.Struct({ job: JobSchema }) },
@@ -163,7 +165,7 @@ export const shipMachine = setup.createMachine({
     inbox: input.handed.inbox,
     job: undefined,
     kinds: input.handed.kinds,
-    now: 0,
+    now: EpochMillis.make(0),
     owned: input.owned,
     renders: [],
     rulings: [],
@@ -171,7 +173,7 @@ export const shipMachine = setup.createMachine({
     sending: false,
     sessionID: input.sessionID,
     ship: input.ship,
-    version: 0,
+    version: WriteNumberSchema.make(0),
     yielding: false,
   }),
   id: "ship",

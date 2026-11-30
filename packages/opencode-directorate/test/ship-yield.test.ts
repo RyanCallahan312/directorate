@@ -14,12 +14,14 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../src/index.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { handover } from "../src/workflow/ship/machine/selectors.ts";
 import type { Handover } from "../src/workflow/ship/protocol.ts";
+import type { BootId } from "../src/workflow/ship/run.ts";
 import {
   delivered,
   enqueued,
@@ -224,7 +226,7 @@ const stored = (values: Map<string, Schema.Json>) =>
 type ShipEvent = Parameters<ShipActor["send"]>[0];
 
 /** The ship's own input, delivered: its turn runs. */
-const activeShip = (location: string, boot: string, pid: number) =>
+const activeShip = (location: string, boot: BootId, pid: number) =>
   delivered(
     enqueued(
       started({
@@ -233,18 +235,18 @@ const activeShip = (location: string, boot: string, pid: number) =>
         location,
         pid,
         request: "",
-        startedAt: 0,
+        startedAt: EpochMillis.make(0),
         step: ReviewStep.make({}),
       }),
       { continuation: false, id: INPUT },
       false
     ),
     INPUT,
-    1000
+    EpochMillis.make(1000)
   );
 
 /** The ship's own input, still queued. */
-const waitingShip = (location: string, boot: string, pid: number) =>
+const waitingShip = (location: string, boot: BootId, pid: number) =>
   enqueued(
     started({
       boot,
@@ -252,7 +254,7 @@ const waitingShip = (location: string, boot: string, pid: number) =>
       location,
       pid,
       request: "",
-      startedAt: 0,
+      startedAt: EpochMillis.make(0),
       step: ReviewStep.make({}),
     }),
     { continuation: false, id: INPUT },
@@ -278,7 +280,7 @@ const kinds: readonly {
   {
     event: {
       requestId: request("idle"),
-      seen: { [CHILD]: 2000 },
+      seen: { [CHILD]: EpochMillis.make(2000) },
       type: "IDLE",
     },
     name: "IDLE (background subagents seen)",
@@ -291,7 +293,7 @@ const kinds: readonly {
   },
   {
     event: {
-      at: 1500,
+      at: EpochMillis.make(1500),
       delivered: false,
       id: INPUT,
       requestId: request("settled"),
@@ -302,7 +304,7 @@ const kinds: readonly {
   },
   {
     event: {
-      at: 2000,
+      at: EpochMillis.make(2000),
       reason: "The session failed: the turn broke",
       requestId: request("terminal"),
       type: "TERMINAL",

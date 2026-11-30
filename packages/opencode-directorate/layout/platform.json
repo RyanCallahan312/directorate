@@ -3,11 +3,12 @@
   "description": "process and host capabilities, and the OpenCode adapter",
   "files": {
     "platform.ts": "entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter",
-    "stored.ts*": "Time · Count · sortedFields · invalid",
+    "stored.ts*": "Time · EpochMillis · Count · sortedFields · invalid",
     "error.ts*": "",
     "utf8.ts*": "",
     "hash.ts": "",
     "host-id.ts*": "SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored",
+    "activation-id.ts*": "ActivationIdSchema: the activation epoch for requests and membership",
     "git.ts": "",
     "command.ts": "",
     "worktree.ts": "",

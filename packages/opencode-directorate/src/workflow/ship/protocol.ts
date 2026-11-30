@@ -1,7 +1,8 @@
-import { Schema } from "effect";
+import { Duration, Schema } from "effect";
 
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/reply-channel.ts";
+import { EpochMillis } from "../../platform/stored.ts";
 import { EntrySchema, InboxKindSchema, SettledSchema } from "./handoff.ts";
 import {
   AdvanceMode,
@@ -10,20 +11,18 @@ import {
   StartMode,
   TriggerFields,
 } from "./logic.ts";
+import { RunSchema } from "./run.ts";
 import { PlanSchema, ShipState } from "./state.ts";
+import { WriteNumberSchema } from "./write-number.ts";
+
+export { WriteNumberSchema } from "./write-number.ts";
 
 export const Ship = Schema.toType(ShipState);
 export const MessageID = Schema.toType(MessageIdSchema);
 export const SessionID = Schema.toType(SessionIdSchema);
 
 /** How often a running ship reconciles unasked, for the callbacks it may have missed. */
-export const WATCH_MS = 30_000;
-
-export const RunSchema = Schema.Struct({
-  boot: Schema.String,
-  location: Schema.String,
-  pid: Schema.Finite,
-});
+export const WATCH_INTERVAL = Duration.seconds(30);
 
 /** One model request the `context` region answers: its request id, and its messages as the render reads them. */
 export const RenderRequestSchema = Schema.Struct({
@@ -34,7 +33,7 @@ export const RenderRequestSchema = Schema.Struct({
 export const Requested = { requestId: RequestIdSchema };
 
 const AtFields = {
-  at: Schema.Finite,
+  at: EpochMillis,
   failed: Schema.optional(Schema.String),
 };
 
@@ -64,7 +63,7 @@ export const ContextSchema = Schema.Struct({
   /** What each queued input is, by inbox ID, until it settles. A rehydrated actor forgets them. */
   kinds: Schema.Record(MessageID, InboxKindSchema),
   /** When the job's ship was read. */
-  now: Schema.Finite,
+  now: EpochMillis,
   /** This location's ship: events act on it. */
   owned: Schema.Boolean,
   /** Model requests waiting for the `context` region. */
@@ -82,7 +81,7 @@ export const ContextSchema = Schema.Struct({
   /** The ship as last stored, wherever it runs. */
   ship: Schema.optional(Ship),
   /** The number of the last write adopted: an older one never replaces it. */
-  version: Schema.Finite,
+  version: WriteNumberSchema,
   /**
    * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes, then the ship stops at rest
    * without taking up another; what its inbox still holds is handed to its next writer (`handover`).
@@ -125,7 +124,7 @@ export type Handover = typeof HandoverSchema.Type;
 const CommittedSchema = Schema.Struct({
   owned: Schema.Boolean,
   ship: Ship,
-  version: Schema.Finite,
+  version: WriteNumberSchema,
 });
 
 export type Committed = typeof CommittedSchema.Type;
@@ -142,7 +141,7 @@ export const Inputs = {
   }),
   blocking: Schema.Struct({ known: Ship, origin: MessageID, ship: Ship }),
   checkpointing: Schema.Struct({
-    at: Schema.Finite,
+    at: EpochMillis,
     id: MessageID,
     plan: Schema.toType(PlanSchema),
     ship: Ship,
@@ -157,7 +156,7 @@ export const Inputs = {
     base: Schema.optional(Ship),
     mode: Schema.Union([AdvanceMode, StartMode]),
   }),
-  inquiring: Schema.Struct({ at: Schema.Finite, id: MessageID, ship: Ship }),
+  inquiring: Schema.Struct({ at: EpochMillis, id: MessageID, ship: Ship }),
   linking: Schema.Struct({
     failure: Schema.optional(Schema.String),
     write: Schema.optional(Ship),

@@ -23,7 +23,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W1-a",
-    /^platform\/(?:mailroom(?:[./-]|$)|(?:activation|pump)\/|(?:hook-deadline|keyed-lock|office|reply-channel)\.ts$)/u,
+    /^platform\/(?:mailroom(?:[./-]|$)|(?:activation|pump)\/|(?:activation-id|hook-deadline|keyed-lock|office|reply-channel)\.ts$)/u,
   ],
   [
     "W1-b",
@@ -51,7 +51,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-d",
-    /^workflow\/ship\/(?:(?:actor|state|step|handoff|decision|job|protocol)\.ts$|machine\/)/u,
+    /^workflow\/ship\/(?:(?:actor|state|step|handoff|decision|job|protocol|run|write-number)\.ts$|machine\/)/u,
   ],
   [
     "W2-e",

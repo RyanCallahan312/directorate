@@ -62,6 +62,7 @@ import {
 } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
+import { ActivationIdSchema } from "./activation-id.ts";
 import {
   Claims,
   ClaimFamilySchema,
@@ -1194,7 +1195,7 @@ const make = Effect.gen(function* make() {
   const context = yield* Effect.context<never>();
   const run = Effect.runPromiseWith(context);
   /** This activation's fencing token: claims it holds name it, and closing fences it. */
-  const epoch = crypto.randomUUID();
+  const epoch = ActivationIdSchema.make(crypto.randomUUID());
   /** Every Pump's scope forks from here, outside the Layer's scope, so closing drains before anything stops. */
   const root = yield* Scope.make();
   /** Closed only once every writer of this activation has stopped: what must outlive them (the server lease) forks here. */

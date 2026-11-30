@@ -656,6 +656,58 @@
       ],
       "owner": "W2-b"
     },
+    "KADOPT": {
+      "edits": ["src/workflow/ship/machine/job-routing.ts"],
+      "guards": [
+        {
+          "file": "test/machine-routing.test.ts",
+          "title": "Ship adopts only strictly newer write completions even when they arrive in reverse order"
+        }
+      ],
+      "owner": "W2-d"
+    },
+    "KBOOT": {
+      "compile": {
+        "code": 2322,
+        "line": 7,
+        "negative": "test/controls/fixtures/ship-machine/kernel-boot-negative.ts.txt",
+        "positive": "test/controls/fixtures/ship-machine/kernel-boot-positive.ts.txt"
+      },
+      "edits": [],
+      "guards": [],
+      "owner": "W2-d"
+    },
+    "KEPOCH": {
+      "edits": ["src/platform/stored.ts"],
+      "guards": [
+        {
+          "file": "test/arbitraries.test.ts",
+          "title": "the epoch codec round-trips every legacy finite edge without projecting through Date"
+        }
+      ],
+      "owner": "W1-c"
+    },
+    "KRENDER": {
+      "edits": ["src/workflow/ship/logic.ts"],
+      "guards": [
+        {
+          "file": "test/ship-bounds.test.ts",
+          "title": "Ship write numbers count prompt intent and render writes, not attach intent or no-op render"
+        }
+      ],
+      "owner": "W2-e"
+    },
+    "KWRITE": {
+      "compile": {
+        "code": 2322,
+        "line": 5,
+        "negative": "test/controls/fixtures/ship-machine/kernel-write-negative.ts.txt",
+        "positive": "test/controls/fixtures/ship-machine/kernel-write-positive.ts.txt"
+      },
+      "edits": [],
+      "guards": [],
+      "owner": "W2-d"
+    },
     "L1": {
       "edits": ["src/workflow/review/binding.ts"],
       "guards": [
@@ -1840,6 +1892,7 @@
           "src/feature/settings/rpc.ts",
           "src/feature/settings/settings.ts",
           "src/feature/settings/store.ts",
+          "src/platform/activation-id.ts",
           "src/platform/claims.ts",
           "src/platform/command.ts",
           "src/platform/error.ts",
@@ -1916,10 +1969,12 @@
           "src/workflow/ship/machine/watch.ts",
           "src/workflow/ship/office.ts",
           "src/workflow/ship/protocol.ts",
+          "src/workflow/ship/run.ts",
           "src/workflow/ship/ship.ts",
           "src/workflow/ship/state.ts",
           "src/workflow/ship/step.ts",
           "src/workflow/ship/storage.ts",
+          "src/workflow/ship/write-number.ts",
           "test/blackbox/callbacks.ts",
           "test/blackbox/compare.ts",
           "test/blackbox/corpus.ts",
@@ -2023,25 +2078,13 @@
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
           "src/workflow/ship/command.ts",
-          "src/workflow/ship/effect/drop.ts",
-          "src/workflow/ship/effect/load.ts",
           "src/workflow/ship/evidence.ts",
           "src/workflow/ship/handoff.ts",
           "src/workflow/ship/logic.ts",
-          "src/workflow/ship/machine/assessing.ts",
-          "src/workflow/ship/machine/command-routing.ts",
-          "src/workflow/ship/machine/context.ts",
-          "src/workflow/ship/machine/job-routing.ts",
-          "src/workflow/ship/machine/machine.ts",
-          "src/workflow/ship/machine/progress.ts",
-          "src/workflow/ship/machine/reconciling.ts",
-          "src/workflow/ship/machine/recovery-routing.ts",
-          "src/workflow/ship/machine/render-routing.ts",
-          "src/workflow/ship/machine/route.ts",
-          "src/workflow/ship/machine/watch.ts",
           "src/workflow/ship/protocol.ts",
           "src/workflow/ship/step.ts",
-          "src/workflow/ship/storage.ts"
+          "src/workflow/ship/storage.ts",
+          "src/workflow/ship/write-number.ts"
         ],
         "usedBy": [
           "A1",
@@ -2075,6 +2118,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2112,6 +2159,35 @@
           "W4",
           "W5"
         ]
+      },
+      {
+        "sources": [
+          "layout/feature/agents.json",
+          "layout/feature/dispatch.json",
+          "layout/feature/ledger.json",
+          "layout/feature/report.json",
+          "layout/feature/settings.json",
+          "layout/platform.json",
+          "layout/records.json",
+          "layout/root.json",
+          "layout/seal.json",
+          "layout/workflow/review.json",
+          "layout/workflow/ship.json",
+          "package.json",
+          "test/arbitraries/boundaries.ts",
+          "test/arbitraries/private.ts",
+          "test/arbitraries/wire.ts",
+          "test/architecture-graph.ts",
+          "test/architecture-semantic-fixtures.ts",
+          "test/architecture-semantic-project.ts",
+          "test/ci/atlas-citations.ts",
+          "test/stored/ship.json",
+          "test/wire/cases.ts",
+          "test/wire/protocol.ts",
+          "tsconfig.base.json",
+          "tsconfig.json"
+        ],
+        "usedBy": ["KEPOCH"]
       },
       {
         "sources": [
@@ -2167,6 +2243,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2266,6 +2346,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2347,6 +2431,9 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
           "L1",
           "L2",
           "L3",
@@ -2388,8 +2475,7 @@
         "sources": [
           "src/feature/settings/configure-client.ts",
           "src/rpc.ts",
-          "src/tui.ts",
-          "test/harness.ts"
+          "src/tui.ts"
         ],
         "usedBy": [
           "A3",
@@ -2412,6 +2498,9 @@
           "I4",
           "I4b",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
           "L1",
           "L3",
           "L5b",
@@ -2446,10 +2535,10 @@
       },
       {
         "sources": ["src/gui.ts"],
-        "usedBy": ["D5"]
+        "usedBy": ["D5", "KEPOCH"]
       },
       {
-        "sources": ["src/platform/claims.ts"],
+        "sources": ["src/platform/activation-id.ts", "src/platform/claims.ts"],
         "usedBy": [
           "A1",
           "A2",
@@ -2493,6 +2582,11 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KBOOT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2586,6 +2680,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2672,6 +2770,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2761,6 +2863,11 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KBOOT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2858,6 +2965,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2906,6 +3017,173 @@
         ]
       },
       {
+        "sources": [
+          "src/workflow/ship/effect/drop.ts",
+          "src/workflow/ship/effect/load.ts",
+          "src/workflow/ship/machine/assessing.ts",
+          "src/workflow/ship/machine/command-routing.ts",
+          "src/workflow/ship/machine/context.ts",
+          "src/workflow/ship/machine/job-routing.ts",
+          "src/workflow/ship/machine/machine.ts",
+          "src/workflow/ship/machine/progress.ts",
+          "src/workflow/ship/machine/reconciling.ts",
+          "src/workflow/ship/machine/recovery-routing.ts",
+          "src/workflow/ship/machine/render-routing.ts",
+          "src/workflow/ship/machine/route.ts",
+          "src/workflow/ship/machine/watch.ts"
+        ],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": ["src/workflow/ship/run.ts"],
+        "usedBy": [
+          "A1",
+          "A3",
+          "A7",
+          "A7b",
+          "A8",
+          "B1",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2b",
+          "F3a",
+          "F3b",
+          "F4",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I5",
+          "I6",
+          "KADOPT",
+          "KBOOT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L5b",
+          "M1",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P3b",
+          "P4",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "SP1",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
         "sources": ["src/workflow/ship/state.ts"],
         "usedBy": [
           "A1",
@@ -2939,6 +3217,10 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
+          "KWRITE",
           "L1",
           "L2",
           "L3",
@@ -2983,6 +3265,10 @@
         "usedBy": ["A5", "D2", "D2b", "D3", "I2", "I3", "P5", "Q6", "V3"]
       },
       {
+        "sources": ["test/arbitraries.ts", "test/arbitraries/machines.ts"],
+        "usedBy": ["KADOPT", "KEPOCH"]
+      },
+      {
         "sources": ["test/blackbox/dispatch-scenarios.ts"],
         "usedBy": ["P3b"]
       },
@@ -2999,7 +3285,21 @@
           "test/property-dispatch-pair.ts",
           "test/property.ts"
         ],
-        "usedBy": ["P2a", "P3b", "P4"]
+        "usedBy": ["KEPOCH", "P2a", "P3b", "P4"]
+      },
+      {
+        "sources": [
+          "test/controls/fixtures/ship-machine/kernel-boot-negative.ts.txt",
+          "test/controls/fixtures/ship-machine/kernel-boot-positive.ts.txt"
+        ],
+        "usedBy": ["KBOOT"]
+      },
+      {
+        "sources": [
+          "test/controls/fixtures/ship-machine/kernel-write-negative.ts.txt",
+          "test/controls/fixtures/ship-machine/kernel-write-positive.ts.txt"
+        ],
+        "usedBy": ["KWRITE"]
       },
       {
         "sources": [
@@ -3036,6 +3336,8 @@
           "I4",
           "I4b",
           "I6",
+          "KADOPT",
+          "KRENDER",
           "L1",
           "L3",
           "L5b",
@@ -3087,6 +3389,8 @@
           "I4",
           "I4b",
           "I5",
+          "KADOPT",
+          "KRENDER",
           "L2",
           "L4",
           "L5",
@@ -3142,6 +3446,9 @@
           "I4b",
           "I5",
           "I6",
+          "KADOPT",
+          "KEPOCH",
+          "KRENDER",
           "L1",
           "L2",
           "L3",
@@ -3192,6 +3499,83 @@
         ]
       },
       {
+        "sources": ["test/harness.ts"],
+        "usedBy": [
+          "A3",
+          "A7",
+          "A7b",
+          "D10",
+          "D11",
+          "D3",
+          "D4",
+          "D5",
+          "F3a",
+          "F3b",
+          "F5",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I4",
+          "I4b",
+          "I6",
+          "KADOPT",
+          "KRENDER",
+          "L1",
+          "L3",
+          "L5b",
+          "N11",
+          "N4",
+          "N4b",
+          "N4c",
+          "N7",
+          "P1",
+          "P2a",
+          "P2b",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6b",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
+      },
+      {
+        "sources": [
+          "test/machine-routing.ts",
+          "test/machine-routing/activation.ts",
+          "test/machine-routing/binding-commit.ts",
+          "test/machine-routing/binding.ts",
+          "test/machine-routing/dispatch.ts",
+          "test/machine-routing/driver.test.ts",
+          "test/machine-routing/holding.ts",
+          "test/machine-routing/observer.ts",
+          "test/machine-routing/pump.ts",
+          "test/machine-routing/review-generated.ts",
+          "test/machine-routing/review.ts",
+          "test/machine-routing/ship-fixture.ts",
+          "test/machine-routing/ship-generated.ts",
+          "test/machine-routing/ship.ts",
+          "test/machine-routing/station.ts"
+        ],
+        "usedBy": ["KADOPT"]
+      },
+      {
         "sources": [
           "test/machines/activation.ts",
           "test/machines/binding.ts",
@@ -3204,7 +3588,7 @@
           "test/machines/ship.ts",
           "test/machines/station.ts"
         ],
-        "usedBy": ["M1"]
+        "usedBy": ["KEPOCH", "M1"]
       },
       {
         "sources": ["test/plugin-support.ts"],
@@ -3237,6 +3621,7 @@
           "I3",
           "I4",
           "I4b",
+          "KRENDER",
           "L4",
           "N11",
           "P5",
@@ -3578,7 +3963,8 @@
           "src/workflow/ship/machine/route.ts",
           "src/workflow/ship/machine/watch.ts",
           "src/workflow/ship/protocol.ts",
-          "src/workflow/ship/storage.ts"
+          "src/workflow/ship/storage.ts",
+          "src/workflow/ship/write-number.ts"
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
@@ -4506,7 +4892,7 @@
         ]
       },
       {
-        "sources": ["src/platform/claims.ts"],
+        "sources": ["src/platform/activation-id.ts", "src/platform/claims.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
@@ -6087,7 +6473,7 @@
         ]
       },
       {
-        "sources": ["src/workflow/ship/state.ts"],
+        "sources": ["src/workflow/ship/run.ts", "src/workflow/ship/state.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
@@ -7016,13 +7402,11 @@
           "test/stored/ship.waiting.json",
           "test/wire/archive.ts",
           "test/wire/bindings.ts",
-          "test/wire/cases.ts",
           "test/wire/codecs.ts",
           "test/wire/export.ts",
           "test/wire/generated.ts",
           "test/wire/lease.ts",
           "test/wire/pair.ts",
-          "test/wire/protocol.ts",
           "test/wire/revisions.ts",
           "test/wire/suite.ts",
           "test/wire/v0.2.0-bindings.ts.txt",
@@ -7039,7 +7423,11 @@
         ]
       },
       {
-        "sources": ["test/stored/ship.json"],
+        "sources": [
+          "test/stored/ship.json",
+          "test/wire/cases.ts",
+          "test/wire/protocol.ts"
+        ],
         "usedBy": ["test/arbitraries.test.ts", "test/contracts.test.ts"]
       },
       {
@@ -7118,6 +7506,7 @@
     "src/feature/settings/store.ts": "W1-g",
     "src/gui.ts": "W1-g",
     "src/index.ts": "W3-a",
+    "src/platform/activation-id.ts": "W1-a",
     "src/platform/claims.ts": "W1-b",
     "src/platform/command.ts": "W1-c",
     "src/platform/error.ts": "W1-c",
@@ -7236,10 +7625,12 @@
     "src/workflow/ship/machine/watch.ts": "W2-d",
     "src/workflow/ship/office.ts": "W2-e",
     "src/workflow/ship/protocol.ts": "W2-d",
+    "src/workflow/ship/run.ts": "W2-d",
     "src/workflow/ship/ship.ts": "orchestrator",
     "src/workflow/ship/state.ts": "W2-d",
     "src/workflow/ship/step.ts": "W2-d",
     "src/workflow/ship/storage.ts": "W2-e",
+    "src/workflow/ship/write-number.ts": "W2-d",
     "test/README.md": "orchestrator",
     "test/actors.ts": "orchestrator",
     "test/agents-access.test.ts": "W1-f",
@@ -7335,6 +7726,10 @@
     "test/controls/catalog/ship-office.ts": "W2-e",
     "test/controls/catalog/station.ts": "W1-b",
     "test/controls/control.ts": "orchestrator",
+    "test/controls/fixtures/ship-machine/kernel-boot-negative.ts.txt": "W2-d",
+    "test/controls/fixtures/ship-machine/kernel-boot-positive.ts.txt": "W2-d",
+    "test/controls/fixtures/ship-machine/kernel-write-negative.ts.txt": "W2-d",
+    "test/controls/fixtures/ship-machine/kernel-write-positive.ts.txt": "W2-d",
     "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt": "W2-d",
     "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt": "W2-d",
     "test/controls/harness.test.ts": "orchestrator",

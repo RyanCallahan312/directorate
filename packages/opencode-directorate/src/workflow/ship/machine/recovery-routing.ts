@@ -57,7 +57,7 @@ export const succeeded = (context: Context, ship: ShipState) => {
 export const prove = (
   context: Context,
   ship: ShipState,
-  at: number,
+  at: Context["now"],
   failed: string | undefined,
   write?: ShipState
 ) =>

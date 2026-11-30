@@ -30,6 +30,7 @@ import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { inspection } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import {
   parseShipCommand,
@@ -44,6 +45,7 @@ import {
   handover,
   isBusy,
 } from "../src/workflow/ship/machine/selectors.ts";
+import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import {
   enqueued,
   ReviewStep,
@@ -268,7 +270,7 @@ const input: InputFrom<typeof shipMachine> = {
   handed: { inbox: [], kinds: {} },
   owed: false,
   owned: false,
-  run: { boot: "inbox", location: "/inbox", pid: 1 },
+  run: { boot: BootIdSchema.make("inbox"), location: "/inbox", pid: 1 },
   sessionID: SessionIdSchema.make("ses_inbox"),
   ship: undefined,
 };
@@ -516,7 +518,7 @@ test("Ship routing replaces every registration and releases a held load into a t
           ...input.run,
           id: ShipIdSchema.make("4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
           request: "",
-          startedAt: 0,
+          startedAt: EpochMillis.make(0),
           step: ReviewStep.make({}),
         }),
         { continuation: false, id },
@@ -541,7 +543,7 @@ test("Ship routing replaces every registration and releases a held load into a t
               Effect.as(
                 Option.some({
                   attaching: undefined,
-                  now: 42,
+                  now: EpochMillis.make(42),
                   owned: true,
                   session: undefined,
                   ship,

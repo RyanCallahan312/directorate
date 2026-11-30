@@ -27,11 +27,12 @@ src/
 ├── exclusions.ts*               shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/                    process and host capabilities, and the OpenCode adapter
 │   ├── platform.ts              entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
-│   ├── stored.ts*               Time · Count · sortedFields · invalid
+│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · invalid
 │   ├── error.ts*
 │   ├── utf8.ts*
 │   ├── hash.ts
 │   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
+│   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
 │   ├── git.ts
 │   ├── command.ts
 │   ├── worktree.ts
@@ -123,6 +124,8 @@ src/
     └── ship/
         ├── ship.ts
         ├── state.ts*
+        ├── run.ts*              BootIdSchema and the identity of a Ship run
+        ├── write-number.ts*     WriteNumberSchema: successful writes ordered by the Desk
         ├── step.ts*
         ├── handoff.ts*
         ├── protocol.ts

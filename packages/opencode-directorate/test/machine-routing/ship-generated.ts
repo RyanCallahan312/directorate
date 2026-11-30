@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing";
 
 import { MessageIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { EpochMillis } from "../../src/platform/stored.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import { ids } from "../arbitraries.ts";
@@ -76,7 +77,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
             const requestId = id("idle", index);
             yield* trace.send({
               requestId,
-              seen: { [shipChild]: 1000 },
+              seen: { [shipChild]: EpochMillis.make(1000) },
               type: "IDLE",
             });
             yield* rest;
@@ -97,7 +98,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
             assert.equal(replies.get(queued), "done");
             const delivered = id("settle", index);
             yield* trace.send({
-              at: 2000,
+              at: EpochMillis.make(2000),
               delivered: true,
               id: item,
               requestId: delivered,
@@ -138,7 +139,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
           case "pause": {
             if (final === "cancel-queued") {
               yield* trace.send({
-                at: 2000,
+                at: EpochMillis.make(2000),
                 delivered: false,
                 id: marker,
                 requestId,
@@ -146,7 +147,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
               });
             } else if (final === "failed-turn") {
               yield* trace.send({
-                at: 2000,
+                at: EpochMillis.make(2000),
                 reason: "host failed the delivered turn",
                 requestId,
                 type: "TERMINAL",

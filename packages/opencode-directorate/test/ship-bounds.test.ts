@@ -42,6 +42,7 @@ import {
   processLock,
   RequestIdSchema,
 } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import type { Revision, Writer } from "../src/seal/door.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -54,9 +55,12 @@ import {
   JobSchema,
   ReconcileTrigger,
   ShipDesk,
+  submitted,
 } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import type { Handover } from "../src/workflow/ship/protocol.ts";
+import { BootIdSchema } from "../src/workflow/ship/run.ts";
+import type { BootId } from "../src/workflow/ship/run.ts";
 import {
   admitting as markAdmitting,
   enqueued,
@@ -90,7 +94,7 @@ const INTENT_KEY = `ship-attach:${LEAD}`;
  * A host whose plugin storage the test can hold, key by key, and read; nothing else of it is reached. `hold(key)` holds
  * every later write of `key` until `release` is called.
  */
-const fakeHost = (seen?: string) => {
+const fakeHost = (seen?: string, onSynthetic = () => {}) => {
   const values = new Map<string, Schema.Json>();
   const mutations: string[] = [];
   let held: { key: string; release: Deferred.Deferred<true> } | undefined;
@@ -106,6 +110,7 @@ const fakeHost = (seen?: string) => {
           location: { directory: stateDir },
           time: { idle: DateTime.makeUnsafe(1) },
         }),
+      synthetic: () => Effect.sync(onSynthetic),
       wait: () => Effect.void,
     },
     storage: {
@@ -252,7 +257,7 @@ const withDesk = (
   );
 
 /** A paused ship of the desk's location still at its first review, so a kickoff seal may join it. */
-const pausedShip = (location: string, boot: string, pid: number) =>
+const pausedShip = (location: string, boot: BootId, pid: number) =>
   paused(
     started({
       boot,
@@ -260,11 +265,92 @@ const pausedShip = (location: string, boot: string, pid: number) =>
       location,
       pid,
       request: "",
-      startedAt: 0,
+      startedAt: EpochMillis.make(0),
       step: ReviewStep.make({}),
     }),
     "Paused by the user."
   );
+
+const storedShip = (values: Map<string, Schema.Json>) =>
+  Schema.decodeUnknownSync(ShipState)(values.get(SHIP_KEY));
+
+test("Ship write numbers count prompt intent and render writes, not attach intent or no-op render", () => {
+  const id = MessageIdSchema.make("msg_numbered_write");
+
+  const fake = fakeHost(undefined, () => {
+    assert.equal(storedShip(fake.values).admitting, true, "intent before send");
+  });
+
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(fake.host, review.sessions, (services) =>
+    Effect.gen(function* numbered() {
+      review.over(services);
+      const desk = yield* ShipDesk;
+
+      const ship = planned(
+        enqueued(pausedShip(desk.location, desk.boot, desk.pid), { id }, false),
+        {
+          id,
+          origin: MessageIdSchema.make("msg_origin"),
+          rendered: false,
+          text: "Review",
+        }
+      );
+
+      yield* desk.attach(LEAD, SEAL, SHIP);
+      assert.equal(fake.values.has(INTENT_KEY), true);
+      const { ship: missing } = yield* desk.load(LEAD);
+      assert.equal(missing, undefined);
+      yield* desk.link(LEAD, missing);
+      assert.equal(fake.values.has(INTENT_KEY), false);
+
+      const submission = yield* createEffectActor(submitted, {
+        input: {
+          id,
+          intent: ShipState.make({ ...ship, admitting: true }),
+          job: JobSchema.make({
+            inquired: false,
+            kind: "internal",
+            label: "write number",
+            trigger: ReconcileTrigger.make({}),
+          }),
+          manual: false,
+          sessionID: LEAD,
+          submitted: ship,
+          text: "Review",
+        },
+      });
+
+      const done = yield* waitFor(
+        submission,
+        ({ status }) => status === "done"
+      );
+
+      assert.equal(done.status, "done");
+      assert.ok(Option.isSome(done.output));
+      assert.equal(done.output.value.version, 2, "both prompt writes count");
+      assert.equal(
+        (yield* desk.commitRender(LEAD, ship, false)).committed,
+        undefined
+      );
+      const rendered = yield* desk.commitRender(LEAD, ship, true);
+
+      assert.equal(
+        rendered.committed?.version,
+        3,
+        "only the physical render counts"
+      );
+      assert.deepEqual(fake.mutations, [
+        `set:${INTENT_KEY}`,
+        `remove:${INTENT_KEY}`,
+        `set:${SHIP_KEY}`,
+        `set:${SHIP_KEY}`,
+        `set:${SHIP_KEY}`,
+      ]);
+    }).pipe(Effect.scoped, Effect.provideContext(services))
+  );
+});
 
 test("Ship deletion cannot remove a record while the render holds its write permit", () => {
   const fake = fakeHost();
@@ -281,7 +367,7 @@ test("Ship deletion cannot remove a record while the render holds its write perm
           location: desk.location,
           pid: desk.pid,
           request: "",
-          startedAt: 0,
+          startedAt: EpochMillis.make(0),
           step: ReviewStep.make({}),
         }),
         {
@@ -356,9 +442,6 @@ const startActor = (
     return { actor, scope };
   }).pipe(Effect.provideContext(services));
 
-const storedShip = (values: Map<string, Schema.Json>) =>
-  Schema.decodeUnknownSync(ShipState)(values.get(SHIP_KEY));
-
 const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
   test(
     `deletion supersedes ${leaf} but its admitted write lands before the drop`,
@@ -390,12 +473,14 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
                     enqueued(
                       started({
                         boot:
-                          leaf === "attributing" ? desk.boot : "previous-boot",
+                          leaf === "attributing"
+                            ? desk.boot
+                            : BootIdSchema.make("previous-boot"),
                         id: SHIP,
                         location: desk.location,
                         pid: desk.pid,
                         request: "",
-                        startedAt: 0,
+                        startedAt: EpochMillis.make(0),
                         step: ReviewStep.make({}),
                       }),
                       { continuation: true, id: marker },

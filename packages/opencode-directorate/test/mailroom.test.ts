@@ -30,6 +30,7 @@ import {
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { Claims, claimKey, reviewClaim } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
 import { AskTimedOut, Mailroom } from "../src/platform/mailroom.ts";
@@ -827,8 +828,11 @@ test("a hydration whose claim another holder took meanwhile registers no actor: 
           .release(reviewClaim(key), token)
           .pipe(
             Effect.andThen(
-              claims.claim(reviewClaim(key), "foreign#2", "epoch-foreign", () =>
-                Effect.runPromiseWith(services)(Effect.void)
+              claims.claim(
+                reviewClaim(key),
+                "foreign#2",
+                ActivationIdSchema.make("epoch-foreign"),
+                () => Effect.runPromiseWith(services)(Effect.void)
               )
             )
           )
@@ -1125,8 +1129,11 @@ test("a tell or an observe for a key a holder never hands over gives up within a
       const services = yield* Effect.context<never>();
 
       yield* Claims.use((claims) =>
-        claims.claim(reviewClaim(key), "foreign#1", "epoch-foreign", () =>
-          Effect.runPromiseWith(services)(Effect.never)
+        claims.claim(
+          reviewClaim(key),
+          "foreign#1",
+          ActivationIdSchema.make("epoch-foreign"),
+          () => Effect.runPromiseWith(services)(Effect.never)
         )
       ).pipe(Effect.provide(Claims.layer));
 
@@ -1302,7 +1309,7 @@ test("closing waits for every posted command to be heard before the root goes: a
           yield* claims.claim(
             reviewClaim(key),
             "elsewhere",
-            "elsewhere-epoch",
+            ActivationIdSchema.make("elsewhere-epoch"),
             () => Promise.withResolvers<undefined>().promise
           );
 

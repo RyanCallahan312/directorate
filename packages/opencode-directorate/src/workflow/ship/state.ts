@@ -5,10 +5,17 @@ import { Effect, Option, Schema, SchemaGetter } from "effect";
 
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
-import { Count, invalid, sortedFields } from "../../platform/stored.ts";
+import {
+  Count,
+  EpochMillis,
+  invalid,
+  sortedFields,
+} from "../../platform/stored.ts";
 import { asSealId, SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
+import { BootIdSchema, RunSchema } from "./run.ts";
+import type { BootId } from "./run.ts";
 
 // ---------- the step the loop last took ----------
 /** The initial review, before any seal. */
@@ -138,7 +145,7 @@ export type Plan = typeof PlanSchema.Type;
 /** The ship's last input in the session's inbox: queued until the host delivers it. */
 const InboxSchema = Schema.Struct({
   continuation: Schema.optionalKey(Schema.Boolean),
-  deliveredAt: Schema.optionalKey(Schema.Finite),
+  deliveredAt: Schema.optionalKey(EpochMillis),
   id: MessageIdSchema,
 });
 
@@ -147,8 +154,8 @@ export const ShipFieldsSchema = Schema.Struct({
   /** An automatic continuation whose admission was not confirmed: set only while waiting for it. */
   admitting: Schema.optionalKey(Schema.Boolean),
   /** Background subagents the settled turn left running, and when each was seen: their notices come before the next step. */
-  awaiting: Schema.optionalKey(Schema.Record(SessionIdSchema, Schema.Finite)),
-  boot: Schema.String,
+  awaiting: Schema.optionalKey(Schema.Record(SessionIdSchema, EpochMillis)),
+  boot: BootIdSchema,
   chain: Schema.Array(SealIdSchema),
   id: ShipIdSchema,
   inbox: Schema.optionalKey(InboxSchema),
@@ -167,11 +174,11 @@ export const ShipFieldsSchema = Schema.Struct({
   request: Schema.String,
   reviewsAtResume: Count,
   rounds: Count,
-  startedAt: Schema.Finite,
+  startedAt: EpochMillis,
   /** The step the loop last took. Stored without the key when there is none. */
   step: Schema.optional(StepFromStored),
   /** When an awaited subagent's notice was delivered: the turn it woke settles next. */
-  wokeAt: Schema.optionalKey(Schema.Finite),
+  wokeAt: Schema.optionalKey(EpochMillis),
 });
 
 export type ShipFields = typeof ShipFieldsSchema.Type;
@@ -273,7 +280,7 @@ export const admitting = (state: ShipState) =>
   ShipState.make({ ...state, admitting: true });
 
 /** The server process `pid`, in plugin instance `boot`, claimed the ship's run. */
-export const claimed = (state: ShipState, boot: string, pid: number) =>
+export const claimed = (state: ShipState, boot: BootId, pid: number) =>
   ShipState.make({ ...state, boot, pid });
 
 /** The session's history holds the ship's exact input `origin`, so its attachments were delivered with it. */
@@ -283,7 +290,7 @@ export const traced = (state: ShipState, origin: MessageId) =>
 /** Background subagents seen running, each with when it was seen: the ship awaits their notices too. */
 export const awaited = (
   state: ShipState,
-  seen: Readonly<Record<SessionId, number>>
+  seen: Readonly<Record<SessionId, typeof EpochMillis.Type>>
 ) =>
   ShipState.make({
     ...state,
@@ -306,7 +313,7 @@ export const woken = (
   state: ShipState,
   id: MessageId,
   child: SessionId,
-  at: number
+  at: typeof EpochMillis.Type
 ) => {
   const { [id]: _notice, ...notices } = state.notices ?? {};
   const { [child]: _seen, ...awaiting } = state.awaiting ?? {};
@@ -394,7 +401,11 @@ export const enqueued = (
   });
 
 /** The host delivered input `id` at `at`, which is now the ship's origin: a waiting ship is active again. */
-export const delivered = (state: ShipState, id: MessageId, at: number) => {
+export const delivered = (
+  state: ShipState,
+  id: MessageId,
+  at: typeof EpochMillis.Type
+) => {
   const { lastHostFailure: _lastHostFailure, ...rest } = state;
 
   return ShipState.make({
@@ -406,19 +417,12 @@ export const delivered = (state: ShipState, id: MessageId, at: number) => {
   });
 };
 
-/** What drives a ship's run: the plugin instance's boot, its OpenCode location, and the server process. */
-const RunSchema = Schema.Struct({
-  boot: Schema.String,
-  location: Schema.String,
-  pid: Schema.Finite,
-});
-
 /** What a new ship starts from: its run, its id and request, when it started, and its first step. */
 const StartSchema = Schema.Struct({
   ...RunSchema.fields,
   id: ShipIdSchema,
   request: Schema.String,
-  startedAt: Schema.Finite,
+  startedAt: EpochMillis,
   step: StepSchema,
 });
 

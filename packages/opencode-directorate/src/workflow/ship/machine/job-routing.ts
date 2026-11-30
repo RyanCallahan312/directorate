@@ -8,7 +8,8 @@ import {
   ReconcileTrigger,
   TriggerSchema,
 } from "../logic.ts";
-import type { Committed, Context, RunSchema } from "../protocol.ts";
+import type { Committed, Context } from "../protocol.ts";
+import type { RunSchema } from "../run.ts";
 import { isActive, isPaused, isRunning, isWaiting, queued } from "../state.ts";
 import type { ShipState } from "../state.ts";
 

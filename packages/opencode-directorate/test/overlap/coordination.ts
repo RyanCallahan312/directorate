@@ -3,6 +3,7 @@ import { setImmediate as turn } from "node:timers/promises";
 
 import { Effect, Fiber } from "effect";
 
+import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import type { Copy } from "./copies.ts";
 import { slotMap } from "./slots.ts";
 
@@ -103,13 +104,18 @@ export const sharedYield = (
       const run = Effect.runPromiseWith(services);
       let requests = 0;
       let completions = 0;
-      yield* a.claim(key, "overlap holder", "overlap epoch", async () => {
-        requests += 1;
-        called.resolve(true);
-        await release.promise;
-        await run(a.release(key, "overlap holder"));
-        completions += 1;
-      });
+      yield* a.claim(
+        key,
+        "overlap holder",
+        ActivationIdSchema.make("overlap epoch"),
+        async () => {
+          requests += 1;
+          called.resolve(true);
+          await release.promise;
+          await run(a.release(key, "overlap holder"));
+          completions += 1;
+        }
+      );
 
       try {
         const one = yield* Effect.forkChild(b.yield(key), {

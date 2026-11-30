@@ -3,6 +3,75 @@ import { control } from "../control.ts";
 export const shipMachine = [
   control({
     compile: {
+      code: 2322,
+      line: 7,
+      negative:
+        "test/controls/fixtures/ship-machine/kernel-boot-negative.ts.txt",
+      positive:
+        "test/controls/fixtures/ship-machine/kernel-boot-positive.ts.txt",
+    },
+    edits: [],
+    guards: [],
+    id: "KBOOT",
+    mutation: "use an activation epoch as a Ship boot",
+    rule: "a Ship run cannot use an activation epoch as its boot",
+  }),
+  control({
+    compile: {
+      code: 2322,
+      line: 5,
+      negative:
+        "test/controls/fixtures/ship-machine/kernel-write-negative.ts.txt",
+      positive:
+        "test/controls/fixtures/ship-machine/kernel-write-positive.ts.txt",
+    },
+    edits: [],
+    guards: [],
+    id: "KWRITE",
+    mutation:
+      "use an epoch with the same numeric value as an ordered Ship write",
+    rule: "a Ship write number is neither an epoch nor a Records store version",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/platform/stored.ts",
+        find: 'Schema.Finite.pipe(Schema.brand("EpochMillis"))',
+        replace: 'Schema.Int.pipe(Schema.brand("EpochMillis"))',
+      },
+    ],
+    guards: [
+      {
+        file: "test/arbitraries.test.ts",
+        title:
+          "the epoch codec round-trips every legacy finite edge without projecting through Date",
+      },
+    ],
+    id: "KEPOCH",
+    mutation: "reject fractional and unsafe stored epochs",
+    rule: "the epoch brand preserves the legacy finite domain, not just integers",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/machine/job-routing.ts",
+        find: "write && write.version > context.version",
+        replace: "write",
+      },
+    ],
+    guards: [
+      {
+        file: "test/machine-routing.test.ts",
+        title:
+          "Ship adopts only strictly newer write completions even when they arrive in reverse order",
+      },
+    ],
+    id: "KADOPT",
+    mutation: "adopt every Ship write completion including an older one",
+    rule: "only a strictly newer Ship write replaces the adopted state",
+  }),
+  control({
+    compile: {
       code: 2344,
       line: 12,
       negative:
