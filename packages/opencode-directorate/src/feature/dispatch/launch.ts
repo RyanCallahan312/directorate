@@ -14,7 +14,7 @@ import {
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
-  adapter,
+  bindHostAdapter,
   beforeHookDeadline,
   Host,
   isSubagentTool,
@@ -114,7 +114,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const sessions = yield* Sessions;
   const store = yield* Records;
-  const { hook } = yield* adapter<never>();
+  const { hook } = yield* bindHostAdapter<never>();
 
   // ---------- Auditors, Seats, and Compliance ----------
   // Launching: registered before the child runs, so a fast child is never missed. A completed child calling tools again
@@ -150,7 +150,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
             Effect.succeed({ out: undefined, seal: resumed(s, ev.sessionID) })
         );
 
-        yield* answered(marked.settled);
+        yield* answered(marked.afterHandled);
 
         return;
       }
@@ -230,7 +230,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
         });
 
       // Only a launch the seal saved is recorded as the review's own, once it is.
-      const { settled: write } = yield* hookWrite(
+      const { afterHandled: write } = yield* hookWrite(
         sessions,
         seal.id,
         `could not register ${assignment.agent} in ${seal.id}`,
@@ -414,7 +414,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
           )
       );
 
-      yield* answered(recorded.settled);
+      yield* answered(recorded.afterHandled);
     })
   );
 });

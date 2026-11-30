@@ -14,7 +14,7 @@ import {
 } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { Git, processLock } from "../../platform/platform.ts";
+import { GitCommands, processLock } from "../../platform/platform.ts";
 import { replacer } from "../../records/records.ts";
 import {
   isGlobalScope,
@@ -63,7 +63,7 @@ const STRICT = { onExcessProperty: "error" } as const;
 const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const replace = yield* replacer;
   /**
    * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two

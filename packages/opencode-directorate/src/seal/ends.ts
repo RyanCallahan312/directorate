@@ -3,7 +3,14 @@
 import { Effect, Match, Schema } from "effect";
 
 import { scopeOf } from "../exclusions.ts";
-import { Git, sha256, Worktree } from "../platform/platform.ts";
+import {
+  GitCommands,
+  GitHistory,
+  GitHub,
+  GitListing,
+  sha256,
+  Worktree,
+} from "../platform/platform.ts";
 import type { PullRequest } from "../platform/platform.ts";
 import type { Seal } from "./record.ts";
 import {
@@ -61,7 +68,7 @@ const localEnds = Effect.fnUntraced(function* localEnds(
   target: Target,
   resolved?: string
 ) {
-  const head = resolved ?? (yield* (yield* Git).head(repo));
+  const head = resolved ?? (yield* (yield* GitHistory).head(repo));
 
   return Ends.make({
     baseSha: head,
@@ -74,12 +81,14 @@ const localEnds = Effect.fnUntraced(function* localEnds(
 });
 
 const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
-  const git = yield* Git;
+  const git = yield* GitHistory;
   const head = yield* git.head(repo);
-  const dirty = (yield* git.changedNames(repo, head)).length > 0;
+
+  const dirty =
+    (yield* (yield* GitListing).changedNames(repo, head)).length > 0;
 
   // Before the first commit, HEAD is the empty tree and nothing is ahead of anything.
-  if (!(yield* git.hasCommit(repo, head))) {
+  if (!(yield* (yield* GitCommands).hasCommit(repo, head))) {
     if (!dirty) {
       return yield* new InvalidTarget({
         message:
@@ -106,7 +115,7 @@ const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
     mb === head
       ? 0
       : Number(
-          (yield* git.run(repo, [
+          (yield* (yield* GitCommands).run(repo, [
             "rev-list",
             "--count",
             `${mb}..${head}`,
@@ -133,7 +142,7 @@ const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
 });
 
 const prMergeBase = (repo: string, m: PullRequest) =>
-  Git.use((git) =>
+  GitHistory.use((git) =>
     git.mergeBase(repo, m.baseRefOid, m.headRefOid, {
       base: m.baseRefName,
       head: m.headRefName,
@@ -150,7 +159,7 @@ const pathsEnds = Effect.fnUntraced(function* pathsEnds(
   repo: string,
   target: Target
 ) {
-  const head = yield* (yield* Git).head(repo);
+  const head = yield* (yield* GitHistory).head(repo);
   const scope = scopeOf(target.paths);
 
   return Ends.make({
@@ -167,7 +176,7 @@ const commitEnds = Effect.fnUntraced(function* commitEnds(
   repo: string,
   target: Target
 ) {
-  const git = yield* Git;
+  const git = yield* GitHistory;
   const c = yield* git.revParse(repo, target.commit || target.head || "HEAD");
   const parent = yield* git.parentOf(repo, c);
 
@@ -191,7 +200,7 @@ const rangeEnds = Effect.fnUntraced(function* rangeEnds(
     });
   }
 
-  const git = yield* Git;
+  const git = yield* GitHistory;
 
   const base =
     target.base === "@default" ? yield* git.defaultBranch(repo) : target.base;
@@ -223,7 +232,7 @@ const prEnds = Effect.fnUntraced(function* prEnds(
     });
   }
 
-  const m = yield* (yield* Git).pr(repo, target.pr);
+  const m = yield* (yield* GitHub).pr(repo, target.pr);
 
   if (!m.headFetched) {
     return yield* new InvalidTarget({
@@ -320,7 +329,7 @@ const currentEnds = Effect.fn("Directorate.currentEnds")(function* currentEnds(
   }
 
   if (t.isPullRequest && t.pr) {
-    const m = yield* (yield* Git).pr(seal.repo, t.pr);
+    const m = yield* (yield* GitHub).pr(seal.repo, t.pr);
 
     if (!m.headFetched) {
       return Current.make({

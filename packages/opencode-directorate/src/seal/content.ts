@@ -4,7 +4,11 @@ import type { PlatformError } from "effect/PlatformError";
 
 import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
 import type { Entry } from "../feature/ledger/entry.ts";
-import { Git, IO_CONCURRENCY, UnreadableFile } from "../platform/platform.ts";
+import {
+  GitCommands,
+  IO_CONCURRENCY,
+  UnreadableFile,
+} from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { Records } from "../records/records.ts";
 import type { Seal } from "./record.ts";
@@ -42,7 +46,7 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   p: string,
   side: Side = "new"
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   if (isBaseSide(side)) {
     return yield* git.blob(seal.repo, seal.baseSha, p);
@@ -179,7 +183,7 @@ export const installed = Effect.fn("Directorate.installed")(function* installed(
     return yield* new Withheld({ message: `${p} resolves to a withheld path` });
   }
 
-  if (!(yield* (yield* Git).isIgnored(seal.repo, rel))) {
+  if (!(yield* (yield* GitCommands).isIgnored(seal.repo, rel))) {
     return yield* new NotInSeal({ message: `${p} not found at the seal` });
   }
 

@@ -17,7 +17,8 @@ import {
 import type { CarriedStatus, Entry } from "../../feature/ledger/entry.ts";
 import { driftCleared } from "../../feature/report/directive.ts";
 import {
-  Git,
+  GitCommands,
+  GitHistory,
   Host,
   IO_CONCURRENCY,
   ProcessIdentity,
@@ -122,7 +123,7 @@ export const sealing = Effect.fn("Directorate.sealing")(function* sealing(
   input: typeof SealRequestSchema.Type,
   beforeCapture?: () => Effect.Effect<void>
 ) {
-  const top = yield* (yield* Git).root(input.repo);
+  const top = yield* (yield* GitCommands).root(input.repo);
   const host = yield* hostDirectory;
   const { pid } = yield* ProcessIdentity;
   const createdAt = yield* DateTime.now;
@@ -405,7 +406,7 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
           : undefined;
 
         const headSha =
-          pinned?.headSha ?? (yield* (yield* Git).head(prior.repo));
+          pinned?.headSha ?? (yield* (yield* GitHistory).head(prior.repo));
 
         const captured = yield* capture(
           Seal.open(

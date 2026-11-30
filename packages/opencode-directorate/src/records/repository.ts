@@ -15,7 +15,7 @@ import {
 } from "effect";
 
 import { Ledger, LedgerJson } from "../feature/ledger/entry.ts";
-import { orWarn, recover } from "../platform/error.ts";
+import { orWarn, warnUnlessInterrupted } from "../platform/error.ts";
 import { IO_CONCURRENCY, isDirectory } from "../platform/platform.ts";
 import type { Revision } from "../seal/door.ts";
 import { SealJson } from "../seal/record.ts";
@@ -554,7 +554,7 @@ const make = Effect.gen(function* make() {
       yield* encodePending(pair).pipe(Effect.orDie)
     );
     yield* apply(s.id, pair).pipe(
-      recover(`finishing the pair commit of ${s.id}`)
+      warnUnlessInterrupted(`finishing the pair commit of ${s.id}`)
     );
   }, Effect.uninterruptible);
 

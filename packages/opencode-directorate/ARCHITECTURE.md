@@ -26,19 +26,24 @@ src/
 ├── rpc.ts                       package entry; re-exports feature/settings/rpc.ts by name
 ├── exclusions.ts*               shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/                    process and host capabilities, and the OpenCode adapter
-│   ├── platform.ts              entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
-│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · invalid
+│   ├── platform.ts              entry: nodeLayer, Git capabilities, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
+│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · failInvalidSchemaValue
 │   ├── error.ts*
 │   ├── utf8.ts*
 │   ├── hash.ts
 │   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
 │   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
-│   ├── git.ts
+│   ├── git.ts                   Git capability layers wired over one GitCommands service
+│   ├── git-command.ts           bounded Git invocation and exit interpretation
+│   ├── git-history.ts           GitHistory: roots, refs, ancestry and merge bases
+│   ├── git-listing.ts           GitListing: tracked, untracked and hidden changes
+│   ├── github.ts                GitHub: pull request metadata and fetched-state probes
+│   ├── hook.ts                  hook serving, bound services and supervision
 │   ├── command.ts
 │   ├── worktree.ts
 │   ├── host.ts
 │   ├── process-identity.ts
-│   ├── host-record.ts           activity · turns · locationKey · createdAt
+│   ├── host-record.ts           readHostSessionActivity · hostIdleMessages · hostLocationKey · hostMessageCreatedAt
 │   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
 │   ├── claims.ts                WriterClaims: authority, fencing, release and native handover; one process layer supplies all four capabilities
 │   ├── claims-table.ts          native process slot for claims and session hints
@@ -73,7 +78,7 @@ src/
 │   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
 │   ├── heard.ts                 process-wide ring of heard host event ids
 │   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap
-│   └── tool.ts                  adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
+│   └── tool.ts                  bindHostAdapter · ActivationAdmission · DefineTool · ToolCatalog · actorFromToolContext · error → model text
 ├── records/                     review records: where they live, how long they stay, how they leave
 │   ├── records.ts               entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command
 │   ├── repository.ts            atomic replace, the commit.json pair journal, open · commit · version · settle; it takes no lock

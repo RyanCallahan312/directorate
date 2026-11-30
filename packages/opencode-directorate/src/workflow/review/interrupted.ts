@@ -2,7 +2,11 @@
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime } from "effect";
 
-import { createdAt, isInterrupted, turns } from "../../platform/platform.ts";
+import {
+  hostMessageCreatedAt,
+  isHostOutcomeInterrupted,
+  hostIdleMessages,
+} from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 
 /** On resume, ignore old interruptions, not later ones. */
@@ -16,9 +20,11 @@ export const interruptedReview = (
 
   const since = DateTime.toEpochMillis(seal.resumedAt ?? seal.createdAt);
 
-  return turns(messages).some(
+  return hostIdleMessages(messages).some(
     (turn) =>
-      isInterrupted(turn.outcome) &&
-      (seal.resumedAt ? createdAt(turn) > since : createdAt(turn) >= since)
+      isHostOutcomeInterrupted(turn.outcome) &&
+      (seal.resumedAt
+        ? DateTime.toEpochMillis(hostMessageCreatedAt(turn)) > since
+        : DateTime.toEpochMillis(hostMessageCreatedAt(turn)) >= since)
   );
 };

@@ -2,7 +2,7 @@
 // an unfinished review, and leave that agent to finish it. Their handoffs arrive as messages at the next step.
 import { DateTime, Effect, Option, Schema, Stream } from "effect";
 
-import { actor, str } from "../../platform/platform.ts";
+import { actorFromToolContext, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -26,7 +26,7 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
       const start = yield* sessions.read(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
-          actor: actor(c),
+          actor: actorFromToolContext(c),
           callers: "owner",
           lockdown: "exempt",
           tool: name,
