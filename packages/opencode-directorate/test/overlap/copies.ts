@@ -6,7 +6,9 @@ import type * as Entry from "../../src/index.ts";
 const loadCandidate = async (entry: URL) => {
   const plugin: typeof Entry = await import(entry.href);
   const { Claims, claimKey } = await import("../../src/platform/claims.ts");
-  const { processLock } = await import("../../src/platform/keyed-lock.ts");
+
+  const { processLock } =
+    await import("../../src/platform/mailroom/permits.ts");
 
   const { oweEvent, takeOwed } =
     await import("../../src/platform/owed-events.ts");

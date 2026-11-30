@@ -4,7 +4,7 @@
 
 | Capture | Where it lives | Who releases it |
 | --- | --- | --- |
-| Claims capability, activation ID, request and holder sequence | One Mailroom Layer; the same sequence interleaves holder and request allocation. `ask`, `tell`, and `observe` allocate at construction; `post` allocates on execution. | The closing activation fences its epoch, then releases only that epoch's leftover claims after every Pump and the root Scope have closed. |
+| Claims capability, activation ID, request and holder sequence | One Mailroom Layer; IDs and holder tokens use the existing `epoch:counter` spelling and the same sequence interleaves their allocation. `ask`, `tell`, and `observe` allocate at construction; `post` allocates on execution. | The closing activation fences its epoch, then releases only that epoch's leftover claims after every Pump and the root Scope have closed. |
 | Family drains, quiescence probes, ingress closers | Three separate activation registries; registration is append-only for this activation. | The activation actor invokes every family drain. The Layer finalizer joins ingress closers before fencing. Quiescence reads probes synchronously and does not join any fibers. |
 | In-flight submissions | Activation-wide count; a submission includes all of its delivery attempts. | An acquire/release pair decrements on every Exit, including cancellation. |
 | Activation actor | Independent lifetime Scope; the original process fence is set before the actor receives `FENCE`. | The background finisher closes this scope after drain (even if the close waiter returned earlier). |
@@ -22,7 +22,7 @@ A holder's handover thunk either enqueues `STEP_DOWN` and joins that handle's st
 
 ## Reply slots are not envelope bodies
 
-A typed reply channel is per command kind. A caller opens an ID's reply slot before submission. The effect actually doing the command's work replies with its `Exit`; a delivery receipt merely acknowledges the transition, and the family's accepted-ID projection is the evidence of admission. The producer completes the slot once but does not remove it. Caller cleanup removes it on ask exit, or the post owner removes it on its fiber's exit or immediate refusal. Completion of a forgotten or already answered slot returns false. A caller deadline is not proof of rollback.
+A typed reply channel is per command kind. Its answer preserves the command's success, typed failure or cause in the exact `Exit` supplied; envelope and Mailroom failures are separate from that `Exit`. A caller opens an ID's reply slot before submission. The effect actually doing the command's work replies in the same uninterruptible region as its durable write; a delivery receipt merely acknowledges the transition, and the family's accepted-ID projection is the evidence of admission. The producer completes the slot once but does not remove it. Caller cleanup removes it on ask exit, or the post owner removes it on its fiber's exit or immediate refusal. Completion of a forgotten or already answered slot returns false, and forgetting an unfilled slot does not complete it. A caller deadline is not proof of rollback.
 
 The Pump installs one envelope before sending `ENVELOPE`. It owns the body factory, reply probe, and delivery-attempt Deferred only until the attempt settles; the table entry is removed before signaling settlement. The reply slot survives safe retries under the same ID. Unserved entries may requeue up to three times and a pre-admission stop may rehydrate once; the budgets are independent and a stopped writer is never replayed after admission. If the writer stops after admission, a recorded answer can still win; otherwise the caller sees `WriterStopped`. The Pump waits for idle after an answer before serving the next command; the caller waits for the same condition only within its remaining channel budget and keeps its existing answer.
 
@@ -37,3 +37,13 @@ Close first joins ingress closers and fences. A background finisher waits for dr
 ## Keyed permits across reload
 
 The local lock registers a user before waiting on a semaphore; release counts down after success, failure, or interruption while waiting. It drops the entry only when the last user exits. The process lock shares native tails and counts under the exact `${family}:${key}` spelling in `permits@1`. Linking a new tail and registering its user are synchronous. A tail waits for its predecessor and for this user's departure, so cancellation of a middle waiter never admits a later waiter ahead of the holder. The last user deletes both entries; the descriptor and native value types are unchanged across reload.
+
+The lock's `size` observes the number of retained keys, not the number of callers. The local count covers its whole instance; the process-lock count covers the caller's family prefix. Its lazy installer reads the own descriptor and recognizes the existing layout `1`, or installs once with `Object.defineProperty`; later module copies do not replace it.
+
+## Hook deadline and fallback
+
+A top-level hook inherits the caller's Effect clock and starts one ten-second budget. A nested hook keeps that absolute deadline. `beforeHookDeadline` outside a hook uses a fresh ten-second cap; within a hook it uses only the remaining time. When no time remains it fails with `HookDeadlinePassed` without starting the work. `pastHookDeadline` recovers only that typed cutoff, warns with the named wait and fallback, and returns the safe outcome rather than renewing the budget.
+
+## Stand-down intent
+
+Only the open activation takes commands. Losing the lease sends `SUSPEND`, which stops new writers and drains the active writer families. `RESUME` while standing down changes the continuation of that drain, not its ownership or invocation. A later `SUSPEND` changes the continuation back to suspended. Once reopened the next command hydrates a writer on demand. A process fence refuses commands immediately, before its `FENCE` receipt; the fenced actor ignores suspend and resume and ends at `drained`.

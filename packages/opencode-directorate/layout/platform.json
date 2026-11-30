@@ -16,6 +16,7 @@
     "process-identity.ts": "",
     "host-record.ts": "activity · turns · locationKey · createdAt",
     "keyed-lock.ts": "keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)",
+    "mailroom/permits.ts": "native process-wide keyed permit chains and registered-user counts",
     "claims.ts": "the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, each activation's fence, bounded session and launch hints, what a stopped writer left owed, and the change bulletin",
     "reply-channel.ts*": "RequestIdSchema and each typed channel's reply table; the caller owns forget",
     "hook-deadline.ts": "a hook's one deadline (asHook, beforeHookDeadline)",

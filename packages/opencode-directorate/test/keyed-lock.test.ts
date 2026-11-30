@@ -4,16 +4,16 @@ import { afterEach, test } from "node:test";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 
 import { keyedLock, processLock } from "../src/platform/keyed-lock.ts";
-import type * as KeyedLockCopy from "../src/platform/keyed-lock.ts";
+import type * as PermitsCopy from "../src/platform/mailroom/permits.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => runPromise(effect);
 
-/** A fresh evaluation of keyed-lock.ts, as a second module revision or a second plugin copy in the process loads it. */
-const loadCopy = (copy: string): Promise<typeof KeyedLockCopy> =>
-  import(`../src/platform/keyed-lock.ts?copy=${copy}`);
+/** A fresh evaluation of permits.ts, as a second module revision or a second plugin copy in the process loads it. */
+const loadCopy = (copy: string): Promise<typeof PermitsCopy> =>
+  import(`../src/platform/mailroom/permits.ts?copy=${copy}`);
 
 let unique = 0;
 

@@ -1,0 +1,254 @@
+[
+  {
+    "id": "A1-567ffd39f980b978",
+    "destination": "protocol",
+    "reason": "Activation logic invokes one registry of drains, not family command operations. The first ownership table specifies the independent drain, quiet, and ingress registries and names their consumers.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-d1355bb453efb3c2",
+    "destination": "protocol",
+    "reason": "Completion of the activation's drain means its writer families have stopped their Pumps, and is distinct from the closer's bounded join. The scope table records which actor drives drain, and when the root and claims can be cleaned up.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  },
+  {
+    "id": "A1-6ae2248c1dc7b38f",
+    "destination": "protocol",
+    "reason": "The old mode comment describes the admission cut, pending resume while draining, and terminal fence. The stand-down protocol records those routing distinctions, now represented by the explicit child states.",
+    "proof": {
+      "digest": "859b034ad5e9d41805a7adc445f69368bd18473b6aed9bbc89889037f2f51398",
+      "name": "Stand-down intent"
+    }
+  },
+  {
+    "id": "A1-1f14a1e157dfda42",
+    "destination": "protocol",
+    "reason": "Separates per-instance semaphore exclusion from process-native tail ordering, including last-user cleanup and interruptions.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-6b9596954abeb2f8",
+    "destination": "protocol",
+    "reason": "A local entry pairs its semaphore with the count of holders and waiting fibers, not just its current holder.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-355e9fc7b81608f9",
+    "destination": "protocol",
+    "reason": "The local table's lifetime and sharing boundary is one lock instance, not the process.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-b557aea942c761d5",
+    "destination": "protocol",
+    "reason": "Local callers register before waiting; the semaphore brackets the body, and release handles success, failure, and interruption.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-91d3bab84f3e7405",
+    "destination": "protocol",
+    "reason": "The local size counts retained keys, not holder and waiter fibers.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-4638cb5190c386f4",
+    "destination": "protocol",
+    "reason": "The slot name and the recognized layout are both version 1; the protocol names the exact installer and recognizer.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-bc33faf591329dd1",
+    "destination": "protocol",
+    "reason": "The native table retains both promise tails and user counts until the last registered user leaves. Cancellation cannot skip the predecessor.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-ed38d49ef9efa744",
+    "destination": "protocol",
+    "reason": "The first caller installs a fixed native slot through its own descriptor; later module copies reuse it.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-a5fef8d6f341b749",
+    "destination": "protocol",
+    "reason": "The exact family prefix namespaces native permit chains shared across overlapping activation/module copies.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-289b34338e3aff65",
+    "destination": "protocol",
+    "reason": "The process permit admits the body only after its predecessor and retains the registration until the current user leaves.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-76af144bbf753c6d",
+    "destination": "discard",
+    "reason": "Redundant with the named interrupted-waiter test: on archived sem-base it passed normally, and changing only `await ahead` to `await Promise.resolve()` failed the assertion that no later body ran (actual `['third']`).",
+    "proof": {
+      "digest": "f3cf2864ff998ba10273808e0566d69aa57eaa837bc8dc75dbeb49e89d5b94a1",
+      "name": "a process lock's waiter interrupted in line passes its turn on without letting the next in early"
+    }
+  },
+  {
+    "id": "A1-4bfc0cf52ca56b0a",
+    "destination": "protocol",
+    "reason": "The process lock's size counts distinct keys in its family prefix, not all global lock keys or the number of waiters.",
+    "proof": {
+      "digest": "5d9c3d2780332c8c70ab347c63264fe2b55683162b0b2e196499b57232523990",
+      "name": "Keyed permits across reload"
+    }
+  },
+  {
+    "id": "A1-a3b24011efe839b9",
+    "destination": "protocol",
+    "reason": "Ten seconds bounds the whole inherited hook wait and a standalone bounded call; it is not a new budget per nested call.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-f2c92c95d54be23d",
+    "destination": "protocol",
+    "reason": "The context is absent outside hooks; once initialized it is the absolute cutoff inherited by nested hooks, not a fresh span.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-4e4908692e88339c",
+    "destination": "protocol",
+    "reason": "HookDeadlinePassed is the typed cutoff that selects the hook's safe fallback, not a generic business error.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-8fb8280b870246bb",
+    "destination": "protocol",
+    "reason": "A nested asHook shares the ancestor deadline, while a top-level call starts one new budget.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-c379577ab90836ce",
+    "destination": "protocol",
+    "reason": "A standalone wait is independently capped, while a nested wait with exhausted budget never starts.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-da6a222679ba712f",
+    "destination": "protocol",
+    "reason": "Only the typed cutoff is recovered, with a diagnostic naming both the missed wait and the intended fallback.",
+    "proof": {
+      "digest": "c1b2c09c330c3f32bb3e42e16a7e9e324ff95d6abbc733b956e1296d00bc2365",
+      "name": "Hook deadline and fallback"
+    }
+  },
+  {
+    "id": "A1-b39ba738c44a1178",
+    "destination": "protocol",
+    "reason": "Per-command-kind channel instances retain per-request reply slots and their caller budget, separate from each attempt.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-4831d9244296dc06",
+    "destination": "protocol",
+    "reason": "The slot retains the exact command Exit independently from the attempt and Mailroom's own typed errors.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-218ceab8017ff558",
+    "destination": "protocol",
+    "reason": "The requester forgets its own registration without filling the reply Deferred.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-c07aa207c39e276d",
+    "destination": "protocol",
+    "reason": "Opening a channel registers that request's reply slot before submission to the Pump.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-4eaf30edab877086",
+    "destination": "protocol",
+    "reason": "The writing effect replies during its commit; a duplicate or late answer cannot complete a forgotten or completed slot.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-7a8ca942cb5027b1",
+    "destination": "protocol",
+    "reason": "One typed channel preserves its command kind's successful output or typed failure, not the delivery attempt result.",
+    "proof": {
+      "digest": "b946a433fd451a8648dbfccf50a0e116b0af42c6becfd100e493acb7efbd67d4",
+      "name": "Reply slots are not envelope bodies"
+    }
+  },
+  {
+    "id": "A1-d025c68696f4a500",
+    "destination": "protocol",
+    "reason": "The request identity is namespaced by the activation epoch and a shared increasing clock-independent count; the allocation timing is explicit without promising distinct IDs when an already constructed Effect is run twice.",
+    "proof": {
+      "digest": "b8a7077e831891e5fc0113c791aa0b46c9f78b97c3c190f1d2e32363a5a3a1a6",
+      "name": "Activation scopes and captures"
+    }
+  }
+]

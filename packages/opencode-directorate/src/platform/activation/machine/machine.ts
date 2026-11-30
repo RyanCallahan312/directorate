@@ -21,11 +21,6 @@ const setup = setupEffect({
 
 export type ActivationSetup = typeof setup;
 
-/**
- * Whether this activation takes commands. `open` does. Standing down (the server lost its lease), every Pump stops,
- * then it is `suspended` until resumed; a resume asked while it still stands down applies once it has. Fenced (closing),
- * every Pump stops, and it ends `drained`.
- */
 export const activationMachine = setup.createMachine({
   context: {},
   id: "activation",
