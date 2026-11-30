@@ -1843,6 +1843,7 @@
           "src/workflow/ship/state.ts",
           "src/workflow/ship/step.ts",
           "src/workflow/ship/storage.ts",
+          "test/blackbox/dispatch-scenarios.ts",
           "test/ci/dispatch.ts",
           "test/dispatch-property-support.ts",
           "test/dispatch-settlement.property.test.ts",
@@ -2502,6 +2503,17 @@
         "usedBy": ["A5", "D2", "D2b", "D3", "I2", "I3", "P5", "Q6", "V3"]
       },
       {
+        "sources": ["test/blackbox/dispatch-scenarios.ts"],
+        "usedBy": ["P3b"]
+      },
+      {
+        "sources": [
+          "test/blackbox/ship-turns.ts",
+          "test/ship-property-support.ts"
+        ],
+        "usedBy": ["P2a", "P4"]
+      },
+      {
         "sources": [
           "test/ci/dispatch.ts",
           "test/property-dispatch-pair.ts",
@@ -2705,10 +2717,6 @@
       {
         "sources": ["test/records-lease-holder.ts"],
         "usedBy": ["Q5", "Q8", "Z1"]
-      },
-      {
-        "sources": ["test/ship-property-support.ts"],
-        "usedBy": ["P2a", "P4"]
       },
       {
         "sources": ["test/wall-sleep.ts"],
@@ -5350,6 +5358,24 @@
         "usedBy": ["test/blackbox/compare.test.ts"]
       },
       {
+        "sources": ["test/blackbox/corpus.ts", "test/blackbox/script.ts"],
+        "usedBy": ["test/blackbox/corpus.test.ts"]
+      },
+      {
+        "sources": ["test/blackbox/dispatch-scenarios.ts"],
+        "usedBy": [
+          "test/blackbox/corpus.test.ts",
+          "test/dispatch-settlement.property.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/ship-turns.ts"],
+        "usedBy": [
+          "test/blackbox/corpus.test.ts",
+          "test/ship-handoff.property.test.ts"
+        ]
+      },
+      {
         "sources": [
           "test/changed.ts",
           "test/ci/node-diagnostic.ts",
@@ -5976,8 +6002,13 @@
     "test/binding.test.ts": "W2-c",
     "test/blackbox/compare.test.ts": "orchestrator",
     "test/blackbox/compare.ts": "orchestrator",
+    "test/blackbox/corpus.test.ts": "orchestrator",
+    "test/blackbox/corpus.ts": "orchestrator",
+    "test/blackbox/dispatch-scenarios.ts": "orchestrator",
     "test/blackbox/divergences.ts": "orchestrator",
     "test/blackbox/identity.ts": "orchestrator",
+    "test/blackbox/script.ts": "orchestrator",
+    "test/blackbox/ship-turns.ts": "orchestrator",
     "test/blackbox/trace.ts": "orchestrator",
     "test/changed.ts": "orchestrator",
     "test/chaos.test.ts": "orchestrator",
