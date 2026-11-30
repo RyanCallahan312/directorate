@@ -1,0 +1,592 @@
+[
+  {
+    "id": "A1-6afa4171dbcd0e30",
+    "destination": "protocol",
+    "proposal": "Define ActiveSeal as the Records-facing port for session association and writer coordination."
+  },
+  {
+    "id": "A1-d8a50b36c17ce86f",
+    "destination": "branch",
+    "proposal": "Distinguish SealUnavailable from copy-body errors; retain the underlying failure message."
+  },
+  {
+    "id": "A1-c816bc641b5721c2",
+    "destination": "property",
+    "proposal": "ActiveSeal returns only unreported associations, or absence."
+  },
+  {
+    "id": "A1-0276c7db7dbc1ea8",
+    "destination": "protocol",
+    "proposal": "Document claim sampling as advisory, not a reservation."
+  },
+  {
+    "id": "A1-4b8f2b00f87498ad",
+    "destination": "branch",
+    "proposal": "Name the absent host session outcome of cwd lookup."
+  },
+  {
+    "id": "A1-cbdafae6917ea2b4",
+    "destination": "protocol",
+    "proposal": "Specify quiescence: settle first, hold writes through copy, release on interruption and propagate body errors."
+  },
+  {
+    "id": "A1-0098d24f46d579ea",
+    "destination": "branch",
+    "proposal": "Distinguish unsupported archive entries from archive-operation failures."
+  },
+  {
+    "id": "A1-970a27df831c3cca",
+    "destination": "property",
+    "proposal": "Export command prompts while tools return listing metadata or an unredacted local ZIP path."
+  },
+  {
+    "id": "A1-d8084e07c77ea769",
+    "destination": "property",
+    "proposal": "Reject symlinks and special files in copied archive trees."
+  },
+  {
+    "id": "A1-3b90e1eb021704db",
+    "destination": "protocol",
+    "proposal": "Wait only for the copy; run CLI and ZIP work after quiescence."
+  },
+  {
+    "id": "A1-56e7ffcc15d7ff8b",
+    "destination": "regression",
+    "proposal": "Leftover artifacts from an uncommitted refresh never enter a ZIP."
+  },
+  {
+    "id": "A1-70c7446521e8d127",
+    "destination": "branch",
+    "proposal": "Exclude the owner reader sentinel from session IDs; collect owner sessions separately."
+  },
+  {
+    "id": "A1-76e5dfa3509c4e23",
+    "destination": "protocol",
+    "proposal": "Record the transcript/log CLI boundary until the host exposes those reads."
+  },
+  {
+    "id": "A1-f752d439f69fbbde",
+    "destination": "protocol",
+    "proposal": "Document shared-root exclusivity, default-first ordering and portable hard-link/mtime tradeoffs."
+  },
+  {
+    "id": "A1-e5fbb31221079a17",
+    "destination": "discard",
+    "proposal": "SERVER_LEASE already names the fixed filename."
+  },
+  {
+    "id": "A1-e49198a4927e13e8",
+    "destination": "duration",
+    "proposal": "Name the 15-second delay between holding beats."
+  },
+  {
+    "id": "A1-82f4972e10eb2db8",
+    "destination": "duration",
+    "proposal": "Name the strictly-past-six-beats staleness threshold."
+  },
+  {
+    "id": "A1-fc42fea0d39afde8",
+    "destination": "value",
+    "proposal": "Name the three-attempt limit for contested placements."
+  },
+  {
+    "id": "A1-addd7f6127a3fbfa",
+    "destination": "value",
+    "proposal": "Distinguish the composite grant token matched by lost from a root holding token."
+  },
+  {
+    "id": "A1-9f2087d84e2f6433",
+    "destination": "branch",
+    "proposal": "Represent live-holder refusal with host and PID."
+  },
+  {
+    "id": "A1-81d27635e4512e84",
+    "destination": "branch",
+    "proposal": "Report standby separately from an unexpected acquisition fault."
+  },
+  {
+    "id": "A1-46eb46edb43a75e9",
+    "destination": "property",
+    "proposal": "Heartbeat changes mtime without changing the encoded payload."
+  },
+  {
+    "id": "A1-3b4ca23b0639315b",
+    "destination": "discard",
+    "proposal": "Token predicate already compares the decoded token."
+  },
+  {
+    "id": "A1-be084422172a5e33",
+    "destination": "branch",
+    "proposal": "Report contention exhaustion with the last link failure."
+  },
+  {
+    "id": "A1-b184a1cc0e2907e9",
+    "destination": "branch",
+    "proposal": "Keep non-contention placement failures separate from contention retries."
+  },
+  {
+    "id": "A1-9b138f54d6b21475",
+    "destination": "discard",
+    "proposal": "The Placed tag already identifies success."
+  },
+  {
+    "id": "A1-a55dedc13d320d99",
+    "destination": "mode",
+    "proposal": "Model placement as placed, refused or failed outcomes."
+  },
+  {
+    "id": "A1-c3c0fba877e45366",
+    "destination": "protocol",
+    "proposal": "Keep machine ports limited to place, beat, vacate and loss notification."
+  },
+  {
+    "id": "A1-caab1ce62617ea30",
+    "destination": "mode",
+    "proposal": "Select running versus terminal holding states."
+  },
+  {
+    "id": "A1-a587dcd563e5d33e",
+    "destination": "value",
+    "proposal": "Name the root/token pair as one holding identity."
+  },
+  {
+    "id": "A1-ba3b631b3cbbcc3b",
+    "destination": "branch",
+    "proposal": "Make the beat result distinguish still held from detected loss."
+  },
+  {
+    "id": "A1-fbc25d1198c84cbc",
+    "destination": "property",
+    "proposal": "Exercise placement/beat/release routes, including non-preemptive placement and preempted heartbeat."
+  },
+  {
+    "id": "A1-cef770a984b878d7",
+    "destination": "mode",
+    "proposal": "Carry placement failure reason in the failed outcome only."
+  },
+  {
+    "id": "A1-564c32edb2aceb3c",
+    "destination": "mode",
+    "proposal": "Carry the incumbent in the refused outcome only."
+  },
+  {
+    "id": "A1-f0f5a93af78ea893",
+    "destination": "mode",
+    "proposal": "Store release intent in placing; route to release after successful placement."
+  },
+  {
+    "id": "A1-92af523f89ef57c1",
+    "destination": "branch",
+    "proposal": "Beat error or matching token resumes holding; mismatch enters lost."
+  },
+  {
+    "id": "A1-492dca14eed25752",
+    "destination": "protocol",
+    "proposal": "Specify six-thunk ABI, independent scope and synchronous release fence across reloads."
+  },
+  {
+    "id": "A1-7fbc6f69ab97a63f",
+    "destination": "mode",
+    "proposal": "Name the post-placement readiness selector for holding, beating or releasing; keep the retain fence separate."
+  },
+  {
+    "id": "A1-483a27b4a67b3d34",
+    "destination": "property",
+    "proposal": "Notify already-lost registrations immediately and test deregistration."
+  },
+  {
+    "id": "A1-249f0df009449f2c",
+    "destination": "discard",
+    "proposal": "ready already waits for placement to settle."
+  },
+  {
+    "id": "A1-52fbaf8aac1976f4",
+    "destination": "property",
+    "proposal": "Nonlast release keeps heartbeat running; last release fences retain before vacating."
+  },
+  {
+    "id": "A1-321a130d2a118727",
+    "destination": "mode",
+    "proposal": "Resolve termination for released, lost, refused or failed."
+  },
+  {
+    "id": "A1-b8a935cbec08f691",
+    "destination": "branch",
+    "proposal": "Name the synchronous retain fence that rejects retiring or terminal holdings."
+  },
+  {
+    "id": "A1-9f633121b79314ef",
+    "destination": "protocol",
+    "proposal": "Preserve versioned global slot and PID/resolved-root key."
+  },
+  {
+    "id": "A1-b6d91e00bcf6d0b6",
+    "destination": "protocol",
+    "proposal": "Document slot as module-owned across copies, not activation-owned."
+  },
+  {
+    "id": "A1-7dbd1d2d279ed04a",
+    "destination": "branch",
+    "proposal": "Distinguish reuse of an object-valued slot from fresh registry installation."
+  },
+  {
+    "id": "A1-36ff730f50a7b124",
+    "destination": "branch",
+    "proposal": "Treat missing lease as absent and unreported mtime as now."
+  },
+  {
+    "id": "A1-04b2f2f821c6eca0",
+    "destination": "branch",
+    "proposal": "Name malformed, stale, same-host self and dead-PID reclaim decisions separately from keep."
+  },
+  {
+    "id": "A1-70679ffd82e0a220",
+    "destination": "regression",
+    "proposal": "Restore a replacement moved during reclaim unless a third holder has already won."
+  },
+  {
+    "id": "A1-600b5bc40d1364a2",
+    "destination": "property",
+    "proposal": "Retry only contested placement up to three attempts; report live holder immediately."
+  },
+  {
+    "id": "A1-56037770ee270557",
+    "destination": "branch",
+    "proposal": "Distinguish missing/mismatched lease from matching lease whose mtime refreshes."
+  },
+  {
+    "id": "A1-4813479281189c38",
+    "destination": "branch",
+    "proposal": "Treat heartbeat I/O faults as uncertain ownership, not proof of loss."
+  },
+  {
+    "id": "A1-42b69272eb47f106",
+    "destination": "property",
+    "proposal": "Vacate only the token-matching lease judged by the remover."
+  },
+  {
+    "id": "A1-201d84c4cd9fe9b1",
+    "destination": "protocol",
+    "proposal": "Document machine file capability and one-way detected-loss callback."
+  },
+  {
+    "id": "A1-69f50cf930c2ee0d",
+    "destination": "property",
+    "proposal": "Register an in-flight holding before awaiting placement so peers can join it."
+  },
+  {
+    "id": "A1-15169e0e54cbefd2",
+    "destination": "protocol",
+    "proposal": "Holding scope is process-wide and independent of the creator activation."
+  },
+  {
+    "id": "A1-104876819e4e0e5d",
+    "destination": "regression",
+    "proposal": "Old cleanup cannot forget a newer holding under the same key."
+  },
+  {
+    "id": "A1-492283273a2b1d8c",
+    "destination": "branch",
+    "proposal": "Separate retained/placed holding from refusal and failed placement."
+  },
+  {
+    "id": "A1-dd44d5de8466c73a",
+    "destination": "regression",
+    "proposal": "A rejected retain awaits termination before trying fresh placement."
+  },
+  {
+    "id": "A1-68fd07ab19fc5bd2",
+    "destination": "property",
+    "proposal": "Refusal or failure on a later root releases prior grants in the acquisition scope."
+  },
+  {
+    "id": "A1-20130009426b3af2",
+    "destination": "branch",
+    "proposal": "Return the first refusing holder from sequential root acquisition."
+  },
+  {
+    "id": "A1-c97c4cec42cdbe44",
+    "destination": "property",
+    "proposal": "Distinguish registration mismatch and detected loss from normal release, which does not broadcast loss."
+  },
+  {
+    "id": "A1-1780a9e014509ad7",
+    "destination": "discard",
+    "proposal": "Service and acquire already expose its root coverage."
+  },
+  {
+    "id": "A1-c18570d95b36dd55",
+    "destination": "discard",
+    "proposal": "Entry exports already enumerate the slice surface."
+  },
+  {
+    "id": "A1-a10129802853e0ce",
+    "destination": "protocol",
+    "proposal": "State that lease and per-review writer provide external serialization; Records takes no lock."
+  },
+  {
+    "id": "A1-678a6c43087a5bf4",
+    "destination": "value",
+    "proposal": "Keep canonical basenames separate from generation artifact names."
+  },
+  {
+    "id": "A1-bd8ee6fc09f62b84",
+    "destination": "protocol",
+    "proposal": "Records persists and clears the private owed marker; recovery caller performs the epilogue."
+  },
+  {
+    "id": "A1-01cd4c83e2a2ff1d",
+    "destination": "property",
+    "proposal": "An unsettled journal protects from retention but does not enter export."
+  },
+  {
+    "id": "A1-da46b8bcb09788bb",
+    "destination": "value",
+    "proposal": "Preserve diff.patch at generation zero and diff.g<N>.patch afterward."
+  },
+  {
+    "id": "A1-cb2311f2d142a08c",
+    "destination": "value",
+    "proposal": "Preserve snapshot at generation zero and snapshot.g<N> afterward."
+  },
+  {
+    "id": "A1-e6edaa5ea6cd7225",
+    "destination": "branch",
+    "proposal": "Distinguish recognized generation artifacts from other entries."
+  },
+  {
+    "id": "A1-4900dab1f11696ca",
+    "destination": "branch",
+    "proposal": "Missing optional ledger is empty; missing required ledger is damage."
+  },
+  {
+    "id": "A1-7ac8241605c77ecc",
+    "destination": "value",
+    "proposal": "Keep listing filter and maximum as separate optional inputs."
+  },
+  {
+    "id": "A1-fb37314d04edd883",
+    "destination": "property",
+    "proposal": "Whole journal rename commits both texts; readers prefer it until retirement."
+  },
+  {
+    "id": "A1-4d3701f31ae8f6c9",
+    "destination": "property",
+    "proposal": "Invalid in-memory pair data fails encoding before publication."
+  },
+  {
+    "id": "A1-5d6c6c9c8b73a09c",
+    "destination": "value",
+    "proposal": "Name a stat stamp with nullable inode, mtime and size."
+  },
+  {
+    "id": "A1-40ee3551dc0ad3da",
+    "destination": "property",
+    "proposal": "Compare all three seal/journal/ledger stamps; do not promise a revision sequence."
+  },
+  {
+    "id": "A1-7586bbbea9dc83fb",
+    "destination": "discard",
+    "proposal": "Equality helper already compares the three stamps."
+  },
+  {
+    "id": "A1-b63678d94116ef1a",
+    "destination": "discard",
+    "proposal": "Replacement settings already name prefix and mode."
+  },
+  {
+    "id": "A1-4ebadbacb9802c29",
+    "destination": "property",
+    "proposal": "Scoped sibling rename publishes whole old or new text, not partial text."
+  },
+  {
+    "id": "A1-fd6818e79f73a648",
+    "destination": "branch",
+    "proposal": "Distinguish malformed ID with hint from absent record under the searched root."
+  },
+  {
+    "id": "A1-4c0af7734b0bdf27",
+    "destination": "branch",
+    "proposal": "Expose record damage with record name and available underlying error."
+  },
+  {
+    "id": "A1-a052906ed3bfc2c3",
+    "destination": "mode",
+    "proposal": "Name door and lookup as distinct ingress uses of a seal ID."
+  },
+  {
+    "id": "A1-9d354362b273a187",
+    "destination": "branch",
+    "proposal": "Keep corrective hints specific to door versus lookup."
+  },
+  {
+    "id": "A1-2b44a8296d0e1444",
+    "destination": "property",
+    "proposal": "Reject malformed ingress IDs as not found with the matching use hint."
+  },
+  {
+    "id": "A1-a6145295b9a3d7a5",
+    "destination": "branch",
+    "proposal": "Map decode failures to record damage rather than absence."
+  },
+  {
+    "id": "A1-b924536a8a436e34",
+    "destination": "property",
+    "proposal": "Current patch reads use the saved generation without removing earlier artifacts."
+  },
+  {
+    "id": "A1-9143c2cb25620bf6",
+    "destination": "branch",
+    "proposal": "Missing record yields undefined; other read failures are unreadable damage."
+  },
+  {
+    "id": "A1-f015ba79741e7f83",
+    "destination": "mode",
+    "proposal": "Represent a pending pair as a present journal, distinct from no journal."
+  },
+  {
+    "id": "A1-450c6b31645b8c55",
+    "destination": "property",
+    "proposal": "Write canonical ledger then seal before retiring the journal."
+  },
+  {
+    "id": "A1-c765694b7f4e7855",
+    "destination": "protocol",
+    "proposal": "Settle the journal before single-file writes or a quiesced copy."
+  },
+  {
+    "id": "A1-87b3dcbaea8a719a",
+    "destination": "branch",
+    "proposal": "Optional seal query logs damage but returns absence."
+  },
+  {
+    "id": "A1-3b87866368d74627",
+    "destination": "regression",
+    "proposal": "A single-file save cannot be shadowed or undone by an older pending pair."
+  },
+  {
+    "id": "A1-9936279e21d59b7f",
+    "destination": "branch",
+    "proposal": "Only a missing file maps to null stamp; unexpected stat errors propagate."
+  },
+  {
+    "id": "A1-e032d46a24326669",
+    "destination": "property",
+    "proposal": "Version needs no content read and fails on any non-missing stat error."
+  },
+  {
+    "id": "A1-1039014030367095",
+    "destination": "value",
+    "proposal": "Name three total open attempts with a last-read fallback."
+  },
+  {
+    "id": "A1-b8bad522711be8ce",
+    "destination": "property",
+    "proposal": "Open eagerly reads optional ledger and prefers journal; persistent races can return the last read."
+  },
+  {
+    "id": "A1-71c294e06e6e046d",
+    "destination": "property",
+    "proposal": "Failed creation removes the directory only when neither seal nor journal exists."
+  },
+  {
+    "id": "A1-a90def96ac6a7cf0",
+    "destination": "property",
+    "proposal": "List recognized seal IDs in descending order."
+  },
+  {
+    "id": "A1-35af28147fb0a920",
+    "destination": "property",
+    "proposal": "List skips unavailable records and preserves newest-first order."
+  },
+  {
+    "id": "A1-dfa660516cc21fb0",
+    "destination": "branch",
+    "proposal": "Quiet open scan skips missing, damaged, unreadable and reported records."
+  },
+  {
+    "id": "A1-8cd02ad0f9e81efe",
+    "destination": "property",
+    "proposal": "Skip excluded IDs before starting record I/O."
+  },
+  {
+    "id": "A1-b7f0a53eddc4d696",
+    "destination": "discard",
+    "proposal": "The report accessor already names the saved report path."
+  },
+  {
+    "id": "A1-3e16cd5bd7ef7374",
+    "destination": "regression",
+    "proposal": "Apply or retirement failures after publication cannot expose a mixed pair."
+  },
+  {
+    "id": "A1-e2e84c0f44817fc1",
+    "destination": "discard",
+    "proposal": "Filing is ordered, not atomic report-and-seal persistence."
+  },
+  {
+    "id": "A1-6d2c91c0d557a0f5",
+    "destination": "protocol",
+    "proposal": "Settle, write owed marker, report, then seal; clear the marker after epilogue."
+  },
+  {
+    "id": "A1-13b88ac95cd68bbe",
+    "destination": "discard",
+    "proposal": "epilogueDone directly removes the owed marker."
+  },
+  {
+    "id": "A1-6c40983f3531bca3",
+    "destination": "branch",
+    "proposal": "Name the scan as marker presence only; reported status is not checked here."
+  },
+  {
+    "id": "A1-d8e148a37ee7a7ed",
+    "destination": "property",
+    "proposal": "Commit prioritizes report/pair/ledger/seal/no-write, masks interruption and returns after-version."
+  },
+  {
+    "id": "A1-c82fcfeafaca7735",
+    "destination": "value",
+    "proposal": "Group generation patch and snapshot paths under the captured artifact identity."
+  },
+  {
+    "id": "A1-5f70c8a9b4f31cd3",
+    "destination": "duration",
+    "proposal": "Name 31-day retention age and require strictly older write evidence."
+  },
+  {
+    "id": "A1-f4df4033a8ef6aba",
+    "destination": "branch",
+    "proposal": "Distinguish unavailable mtime from measured time eligible for age comparison."
+  },
+  {
+    "id": "A1-939c031314d371a6",
+    "destination": "protocol",
+    "proposal": "Retention receives directory enumeration and write-evidence names from Records."
+  },
+  {
+    "id": "A1-bfa8ecd5d299e930",
+    "destination": "protocol",
+    "proposal": "Resolve optional claim port at sweep time to avoid a layer cycle; absent port uses age alone."
+  },
+  {
+    "id": "A1-69b41d3275f36c4f",
+    "destination": "branch",
+    "proposal": "After directory age check, retain a seal with an observed live writer."
+  },
+  {
+    "id": "A1-b04e1a3f6242058c",
+    "destination": "property",
+    "proposal": "Missing write files permit removal; fresh or unknown present evidence blocks it."
+  },
+  {
+    "id": "A1-a8e421d2467bee0c",
+    "destination": "protocol",
+    "proposal": "Lease default root even when StateRoot selects custom; resolve default before custom."
+  },
+  {
+    "id": "A1-c510fbf0e72f3a95",
+    "destination": "branch",
+    "proposal": "Choose nonempty custom first; derive default or fail when unavailable."
+  }
+]
