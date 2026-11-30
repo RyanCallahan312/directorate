@@ -16,7 +16,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Location } from "@opencode/schema/location";
 import { Effect, Schema } from "effect";
 
-import { bindingClaim, Claims } from "../src/platform/claims.ts";
+import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { locationKey } from "../src/platform/platform.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -33,6 +33,7 @@ import {
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { processClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -357,7 +358,7 @@ test("boot repairs only its own Location's pending-binding intents: another Loca
   const b = await sealFor(first, "other");
 
   const claims = await runPromise(
-    Effect.service(Claims).pipe(Effect.provide(Claims.layer))
+    processClaims.pipe(Effect.provide(writerCapabilities))
   );
 
   // As a crash in Location A right after its new review committed leaves it.

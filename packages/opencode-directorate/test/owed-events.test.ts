@@ -22,7 +22,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
+import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { oweEvent, OWED_FOR, takeOwed } from "../src/platform/owed-events.ts";
@@ -37,6 +37,8 @@ import type { HostEvent } from "../src/platform/station.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { reload, repo, sealOf, settled, twoLocations } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 let unique = 0;
 
@@ -79,7 +81,7 @@ const activate = (
     const services = yield* Layer.buildWithScope(
       Station.layerAt(location).pipe(
         Layer.provideMerge(Mailroom.layer),
-        Layer.provideMerge(Claims.layer)
+        Layer.provideMerge(writerCapabilities)
       ),
       scope
     );
@@ -127,8 +129,8 @@ const keyOf = (directory: string) =>
 const appliedLog = Ref.make<readonly (readonly [id: string, at: number])[]>([]);
 
 /** Runs `effect` on the process-wide Claims table. */
-const onClaims = <A>(effect: (claims: Claims["Service"]) => Effect.Effect<A>) =>
-  runPromise(Claims.use(effect).pipe(Effect.provide(Claims.layer)));
+const onClaims = <A>(effect: (claims: ProcessClaims) => Effect.Effect<A>) =>
+  runPromise(useProcessClaims(effect).pipe(Effect.provide(writerCapabilities)));
 
 const ids = (applied: Ref.Ref<readonly (readonly [string, number])[]>) =>
   Effect.map(Ref.get(applied), (seen) => seen.map(([id]) => id));
@@ -193,6 +195,28 @@ test("an owed event whose Location never comes back is kept OWED_FOR at most", (
         "a younger one stays"
       );
     }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("owed payload expires at ten minutes while its writer reconciliation mark remains", () =>
+  runPromise(
+    Effect.gen(function* expiryAndMark() {
+      const location = `loc-expiry-${(unique += 1)}`;
+
+      const claim = reviewClaim(
+        SealIdSchema.make("directorate-20260101000000-101010")
+      );
+
+      const event = hostEvent("session.idle");
+
+      yield* useProcessClaims((carryover) => carryover.oweReconcile(claim));
+      yield* oweEvent(location, event);
+      yield* TestClock.adjust(Duration.minutes(10));
+      assert.deepEqual(yield* takeOwed(location), []);
+      assert.equal(
+        yield* useProcessClaims((carryover) => carryover.takeReconcile(claim)),
+        true
+      );
+    }).pipe(Effect.provide([writerCapabilities, TestClock.layer()]))
   ));
 
 test("the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event", () => {
@@ -402,8 +426,8 @@ test(
     await settled();
 
     const holder = await runPromise(
-      Claims.use((claims) => claims.holderOf(reviewClaim(seal))).pipe(
-        Effect.provide(Claims.layer)
+      useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
+        Effect.provide(writerCapabilities)
       )
     );
 

@@ -23,7 +23,11 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, claimKey } from "../src/platform/claims.ts";
+import {
+  claimKey,
+  writerCapabilities,
+  WriterClaims,
+} from "../src/platform/claims.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { Channel } from "../src/platform/reply-channel.ts";
@@ -127,7 +131,7 @@ const run = (schedule: typeof Schedule.Type) =>
   Effect.gen(function* runSchedule() {
     expectWarnings(/closing the mailroom took longer than 30 seconds/u);
     const scope = yield* Scope.Scope;
-    const claims = yield* Claims;
+    const claims = yield* WriterClaims;
     const commitEntered = yield* Latch.make();
     const commitRelease = yield* Latch.make();
     const callbackEntered = yield* Latch.make();
@@ -151,10 +155,12 @@ const run = (schedule: typeof Schedule.Type) =>
       const services = yield* Layer.buildWithScope(
         Mailroom.layer.pipe(
           Layer.provide(
-            Layer.succeed(Claims, {
+            Layer.succeed(WriterClaims, {
               ...claims,
-              yield: (key) =>
-                handoverAsked.open.pipe(Effect.andThen(claims.yield(key))),
+              requestHandover: (key) =>
+                handoverAsked.open.pipe(
+                  Effect.andThen(claims.requestHandover(key))
+                ),
             })
           )
         ),
@@ -356,7 +362,10 @@ const run = (schedule: typeof Schedule.Type) =>
     }
 
     return true;
-  }).pipe(Effect.scoped, Effect.provide([Claims.layer, TestClock.layer()]));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([writerCapabilities, TestClock.layer()])
+  );
 
 test("Mailroom schedules preserve FIFO, one writer and the close join cap", () =>
   runPromise(

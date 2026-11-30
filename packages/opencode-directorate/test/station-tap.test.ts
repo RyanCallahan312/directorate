@@ -6,7 +6,13 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
-import { createEffectActor, setupEffect } from "@xstate/effect";
+import {
+  createEffectActor,
+  createEffectEventStreamLogic,
+  createEffectLogic,
+  setupEffect,
+  waitFor,
+} from "@xstate/effect";
 import {
   Context,
   Deferred,
@@ -23,7 +29,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, claimKey } from "../src/platform/claims.ts";
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
+import { claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
@@ -34,10 +41,19 @@ import {
   Station,
   StationDuties,
   stationDuties,
+  stationMachine,
+  TAP_BACKOFF,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";
+import {
+  LeaseTokenSchema,
+  MarkSubscriptionSchema,
+  RouteItemSchema,
+  StationAddressSchema,
+} from "../src/platform/station/protocol.ts";
 import { Gate } from "../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -123,7 +139,7 @@ const activate = (location: string, given: ReturnType<typeof duties>) =>
     const services = yield* Layer.buildWithScope(
       Station.layerAt(location).pipe(
         Layer.provideMerge(Mailroom.layer),
-        Layer.provideMerge(Claims.layer)
+        Layer.provideMerge(writerCapabilities)
       ),
       scope
     );
@@ -157,6 +173,179 @@ const gapsReach = (world: World, n: number) =>
     Effect.andThen(Ref.get(world.gaps)),
     Effect.repeat({ until: (gaps) => gaps >= n })
   );
+
+test("the live heard slot installs only on an ID-bearing event that reaches deduplication", () =>
+  scenario((world) =>
+    Effect.gen(function* lazyHearing() {
+      const symbol = Symbol.for("@rc312/opencode-directorate/heard@1");
+
+      const descriptor = () =>
+        Object.getOwnPropertyDescriptor(globalThis, symbol);
+
+      assert.equal(descriptor(), undefined, "import did not install it");
+      const a = yield* activate("lazy-live-ring", duties(world));
+      yield* gapsReach(world, 1);
+      assert.equal(
+        descriptor(),
+        undefined,
+        "opening the tap did not install it"
+      );
+
+      yield* PubSub.publish(
+        world.host,
+        Object.assign(hostEvent("session.idle"), { id: null })
+      );
+      yield* flush;
+      assert.deepEqual(yield* Ref.get(world.applied), [""]);
+      assert.equal(
+        descriptor(),
+        undefined,
+        "an event without an ID did not install it"
+      );
+
+      yield* PubSub.publish(world.host, hostEvent("session.idle"));
+      yield* flush;
+      const installed = descriptor();
+      assert.ok(installed);
+      assert.deepEqual(
+        [installed.writable, installed.enumerable, installed.configurable],
+        [false, false, false]
+      );
+      yield* a.close;
+      assert.equal(descriptor()?.value, installed.value);
+    })
+  ));
+
+test("Station counts SUBSCRIBED before marking completes if a replacement stream ends early", () =>
+  runPromise(
+    Effect.gen(function* subscriptionReceipt() {
+      const first = yield* Deferred.make<boolean>();
+      const next = yield* Deferred.make<boolean>();
+      const end = yield* Deferred.make<true>();
+      let subscriptions = 0;
+
+      const machine = stationMachine.provide({
+        actions: { settle: () => Effect.void, standby: () => Effect.void },
+        actors: {
+          acquire: createEffectLogic(
+            Effect.succeed(Leased.make({ token: "" }))
+          ),
+          boot: createEffectLogic(Effect.void),
+          depose: createEffectLogic({
+            effect: Effect.never,
+            schemas: { input: StationAddressSchema },
+          }),
+          drain: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: StationAddressSchema },
+          }),
+          events: createEffectEventStreamLogic(
+            Stream.suspend(() => {
+              subscriptions += 1;
+
+              const marker = Stream.make({
+                item: subscriptions,
+                type: "SUBSCRIBED" as const,
+              });
+
+              return marker.pipe(
+                Stream.concat(
+                  subscriptions === 1
+                    ? Stream.fromEffect(Deferred.await(end)).pipe(Stream.drain)
+                    : Stream.never
+                )
+              );
+            })
+          ),
+          guard: createEffectLogic({
+            effect: Effect.never,
+            schemas: { input: LeaseTokenSchema },
+          }),
+          mark: createEffectLogic({
+            effect: ({ input }) =>
+              Deferred.succeed(
+                subscriptions === 1 ? first : next,
+                input.resubscribed
+              ).pipe(Effect.andThen(Effect.never)),
+            schemas: { input: MarkSubscriptionSchema },
+          }),
+          route: createEffectLogic({
+            effect: Effect.never,
+            schemas: { input: RouteItemSchema },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, {
+        input: {
+          activation: ActivationIdSchema.make("early-terminal"),
+          location: "early-terminal",
+        },
+      });
+
+      assert.equal(yield* Deferred.await(first), false);
+      yield* Deferred.succeed(end, true);
+      yield* waitFor(actor, (snapshot) =>
+        snapshot.matches({ active: { tap: "backoff" } })
+      );
+      yield* TestClock.adjust(TAP_BACKOFF);
+      assert.equal(
+        yield* Deferred.await(next),
+        true,
+        "the next marker is a reopen"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("the real tap holds even a failed first pull behind its marking gate", () => {
+  expectWarnings(/the host's event stream failed/u);
+
+  return scenario((world) =>
+    Effect.gen(function* gatedFailure() {
+      const failed = yield* Deferred.make<true>();
+      const marked = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+      const reopened = yield* Deferred.make<boolean>();
+      let subscriptions = 0;
+
+      const given = duties(world, {
+        gap: (resubscribed) =>
+          resubscribed
+            ? Deferred.succeed(reopened, resubscribed).pipe(Effect.asVoid)
+            : Deferred.succeed(marked, true).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.asVoid
+              ),
+      });
+
+      const activation = yield* activate("held-first-pull", {
+        ...given,
+        subscribe: Stream.suspend(() => {
+          subscriptions += 1;
+
+          return subscriptions === 1
+            ? Stream.fromEffect(
+                Deferred.succeed(failed, true).pipe(
+                  Effect.andThen(Effect.fail("the first host pull failed"))
+                )
+              )
+            : Stream.never;
+        }),
+      });
+
+      yield* Deferred.await(failed);
+      yield* Deferred.await(marked);
+      yield* TestClock.adjust(TAP_BACKOFF);
+      assert.equal(subscriptions, 1, "failure does not bypass the marker gate");
+      yield* Deferred.succeed(release, true);
+      yield* flush;
+      yield* TestClock.adjust(TAP_BACKOFF);
+      assert.equal(yield* Deferred.await(reopened), true);
+      assert.equal(subscriptions, 2);
+      yield* activation.close;
+    })
+  );
+});
 
 test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches a share", () =>
   scenario((world) =>
@@ -427,8 +616,8 @@ test("a deleted session's parent hint goes once both shares heard it", () =>
       const a = yield* activate(`loc-hint-${(unique += 1)}`, duties(world));
       yield* gapsReach(world, 1);
 
-      const hint = Claims.use((claims) => claims.parentHint(child)).pipe(
-        Effect.provide(Claims.layer)
+      const hint = useProcessClaims((claims) => claims.parentHint(child)).pipe(
+        Effect.provide(writerCapabilities)
       );
 
       yield* PubSub.publish(

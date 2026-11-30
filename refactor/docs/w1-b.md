@@ -51,7 +51,7 @@ The subscribed pull fiber and buffered event chunk belong to one subscription's 
 
 ## Tap receipt and recovery order
 
-The stream opens before marking the gap: the open pull can already receive host events while the marker gate is closed. There is no replay cursor. One `SUBSCRIBED` is emitted before any `ITEM`; subsequent items cannot outrun their gates, even with a buffered host chunk. Backoff is five seconds after normal end or failure. Gap receives first-open on each new grant, reopen on subsequent subscriptions within that grant; resubscribing does not reorder tap membership. The gap worker starts before replay, continues in its Station scope if the join times out, and reports its own non-interruption faults.
+The stream opens before marking the gap: the open pull can already receive host events while the marker gate is closed. There is no replay cursor. One `SUBSCRIBED` is emitted before any `ITEM`; pulls, including observation of EOF or failure, cannot outrun the marker gate. Receiving `SUBSCRIBED` makes the next subscription a reopen and passes the current first-open/reopen decision to marking; a new lease grant resets that state. Backoff is five seconds after normal end or failure. Resubscribing does not reorder tap membership. The gap worker starts before replay, continues in its Station scope if the join times out, and reports its own non-interruption faults.
 
 For a decoded creation, hint the parent before sharing. A local or unnamed shutdown drains instead of sharing; a foreign named shutdown does not drain or share. Shutdown classification precedes the eligibility check. An ineligible tap neither replays nor runs normal shares. An eligible normal event replays owed Review events first (even when its live ID will be a duplicate), then consults first-hearing, then runs Ship's share and Review's share, in that order. A deletion forgets the parent after both shares. Failure or timeout logs against the exact share and forks a missed mark; normal progress continues. A share succeeds at the admitting writer's ownership boundary, not necessarily at immediate adoption; Review's bounded join is not detached just because the post owns its write.
 
@@ -82,3 +82,14 @@ The second temporary driver, `refactor/admissions/w1-b-live-route-equivalence.mj
 ## Draft control evidence
 
 The exact re-pinned cases `D1,D4,A2,A4,A6,F2,H1,N7,N7b,Q1,Q2,Q7,Q9,V1,V2,W1,W2` reported 17 caught from a green scratch candidate baseline. The shared cutover additionally re-pins `I3` (stop announcement after claim release) and `H4` (boot restores dispatch hints), without changing their guarding tests.
+
+## Subscription receipt and ledger witness admissions
+
+Run the owned cases with `bun run --cwd packages/opencode-directorate test:file --test-name-pattern='replacement stream ends early|failed first pull|live heard slot|owed payload expires' test/station-tap.test.ts test/owed-events.test.ts`.
+
+| Witness | Baseline positive | Matched negative |
+| --- | --- | --- |
+| Station counts `SUBSCRIBED` before marking completes if a replacement stream ends early | `sem-base` sees first then reopen via a provided stream logic that ends after its first marker is received, while marking is held. This stubs a registered logic rather than sending an impossible external `ITEM`. | Assembled tree `ca3ff90` counted on marking completion: `the next marker is a reopen`, `false !== true`. |
+| The real tap holds even a failed first pull behind its marking gate | `sem-base` keeps one subscription while gap is held, then reopens after the five-second backoff with `gap(true)`. | On `sem-base`, bypassing `Deferred.await(last.value)` for the initial marker produced two subscriptions during marking, `2 !== 1`. The old assembled candidate passes this case, confirming that its marker-commit mismatch was not ordinarily reachable through the real stream. |
+| The live heard slot installs only on an ID-bearing event that reaches deduplication | `sem-base`: absent on import, tap opening and an ID-less live event, then fixed own descriptor on the first ID and the same native table after close. | Eagerly calling `heard()` on import fails `import did not install it`. |
+| Owed payload expires at ten minutes while its writer reconciliation mark remains | `sem-base`: exact ten-minute boundary expires the payload, but taking the independently marked claim still returns `true`. | Changing `keptAt` from `<` to `<=` at the cutoff retains the event and fails the empty queue assertion. |

@@ -27,7 +27,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W1-b",
-    /^platform\/(?:station(?:[./-]|$)|(?:claims|heard|owed-events)\.ts$)/u,
+    /^platform\/(?:station(?:[./-]|$)|(?:change-bulletin|claims(?:-table)?|heard|owed-events|retained-entries|session-hints|writer-carryover)\.ts$)/u,
   ],
   [
     "W1-c",
@@ -64,7 +64,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
 const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   [
     "orchestrator",
-    /^(?:(?:arbitraries|architecture-fixtures|blackbox|ci|compiler-lifecycle-fixtures|machine-protocol|machine-routing|overlap|stored|wire)\/|architecture-semantic(?:-[a-z0-9]+)*(?:\.test)?\.ts$|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)(?:\.test)?\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|native-compiler-(?:close-failures|lifecycle)|reload-overlap|semantic-policy|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
+    /^(?:(?:arbitraries|architecture-fixtures|blackbox|ci|compiler-lifecycle-fixtures|machine-protocol|machine-routing|overlap|stored|wire)\/|architecture-semantic(?:-[a-z0-9]+)*(?:\.test)?\.ts$|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)(?:\.test)?\.ts|process-claims\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|native-compiler-(?:close-failures|lifecycle)|reload-overlap|semantic-policy|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
   ],
   [
     "W1-a",

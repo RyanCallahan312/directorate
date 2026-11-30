@@ -9,7 +9,6 @@ import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import {
   bindingClaim,
   claimKey,
-  Claims,
   ClaimResultSchema,
   reviewClaim,
   shipClaim,
@@ -18,6 +17,12 @@ import type * as ClaimsCopy from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import {
+  authorityFixture,
+  useProcessClaims,
+  writerCapabilities,
+} from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -42,8 +47,9 @@ const noYield = () => Promise.resolve();
 const activation = ActivationIdSchema.make;
 
 const withClaims = <A, E>(
-  body: (claims: Claims["Service"]) => Effect.Effect<A, E>
-) => runPromise(Claims.use(body).pipe(Effect.provide(Claims.layer)));
+  body: (claims: ProcessClaims) => Effect.Effect<A, E>
+) =>
+  runPromise(useProcessClaims(body).pipe(Effect.provide(writerCapabilities)));
 
 test("a claim is exclusive: another holder sees who holds it until the holder releases it, and only the holder can", () =>
   withClaims((claims) =>
@@ -237,17 +243,31 @@ test("spike 6: two independently loaded copies of the module share one table, ex
   const a = await loadCopy("a");
   const b = await loadCopy("b");
 
-  assert.notEqual(a.Claims, b.Claims, "two evaluations of the module");
-  assert.notEqual(a.Granted, b.Granted, "each copy has its own classes");
+  assert.notEqual(
+    a.WriterClaims,
+    b.WriterClaims,
+    "two evaluations of the module"
+  );
+  assert.notEqual(
+    a.ClaimGranted,
+    b.ClaimGranted,
+    "each copy has its own classes"
+  );
 
   const key = a.reviewClaim(freshSeal());
 
   const inA = await runPromise(
-    Effect.service(a.Claims).pipe(Effect.provide(a.Claims.layer))
+    Effect.service(a.WriterClaims).pipe(
+      Effect.provide(a.WriterClaims.layer),
+      Effect.map(authorityFixture)
+    )
   );
 
   const inB = await runPromise(
-    Effect.service(b.Claims).pipe(Effect.provide(b.Claims.layer))
+    Effect.service(b.WriterClaims).pipe(
+      Effect.provide(b.WriterClaims.layer),
+      Effect.map(authorityFixture)
+    )
   );
 
   // Copy A's holder steps down when asked: it finishes, then releases its own claim, with its own runtime.

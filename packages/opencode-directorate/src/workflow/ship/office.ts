@@ -38,7 +38,7 @@ import {
   adapter,
   asHook,
   beforeHookDeadline,
-  Claims,
+  WriterCarryover,
   HOOK_DEADLINE,
   Host,
   IO_CONCURRENCY,
@@ -110,7 +110,7 @@ export const registerShip = Effect.fn("Ship.register")(
   function* registerShip() {
     const host = yield* Host;
     const mailroom = yield* Mailroom;
-    const claims = yield* Claims;
+    const carryover = yield* WriterCarryover;
     const desk = yield* ShipDesk;
     const { replies, storage } = desk;
     const { location } = storage;
@@ -134,7 +134,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           // What the ship's last writer in the process left: the events its inbox never took up, taken up here first,
           // and a reconciliation owed for a job it was cut off in. Text another module copy can read the same way.
-          const text = yield* claims.takeLeft(key);
+          const text = yield* carryover.takeLeft(key);
 
           const left = Option.flatMap(
             Option.fromNullishOr(text),
@@ -143,7 +143,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           // A handover this copy cannot read (another release's) is reconciled from the host's record instead.
           const owed =
-            (yield* claims.takeReconcile(key)) ||
+            (yield* carryover.takeReconcile(key)) ||
             (text !== undefined && Option.isNone(left));
 
           // Every plugin-storage step the actor started is joined once it has stopped (registered before it, so it
@@ -170,11 +170,11 @@ export const registerShip = Effect.fn("Ship.register")(
               const { owesReconcile, payload } = handover(actor.getSnapshot());
 
               if (payload.inbox.length || Object.keys(payload.kinds).length) {
-                yield* claims.leave(key, encodeHandover(payload));
+                yield* carryover.leave(key, encodeHandover(payload));
               }
 
               if (owesReconcile) {
-                yield* claims.oweReconcile(key);
+                yield* carryover.oweReconcile(key);
               }
             })
           );
@@ -303,7 +303,7 @@ export const registerShip = Effect.fn("Ship.register")(
         if (
           !(yield* office.direct(sessionID, { type: "RECONCILE" as const }))
         ) {
-          yield* claims.oweReconcile(shipClaim(sessionID));
+          yield* carryover.oweReconcile(shipClaim(sessionID));
           yield* mailroom.detach(
             office.tell(sessionID, { type: "RECONCILE" as const }).pipe(
               Effect.catchTag("MailroomClosed", () => Effect.void),

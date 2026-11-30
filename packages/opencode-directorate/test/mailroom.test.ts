@@ -31,7 +31,7 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
-import { Claims, claimKey, reviewClaim } from "../src/platform/claims.ts";
+import { claimKey, reviewClaim } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
 import { AskTimedOut, Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
@@ -45,6 +45,11 @@ import {
   rootSteps,
 } from "./actors.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import {
+  processClaims,
+  useProcessClaims,
+  writerCapabilities,
+} from "./process-claims.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
@@ -285,7 +290,7 @@ const activate = (world: World, deadline?: Duration.Input) =>
     const scope = yield* Scope.make();
 
     const services = yield* Layer.buildWithScope(
-      Mailroom.layer.pipe(Layer.provide(Claims.layer)),
+      Mailroom.layer.pipe(Layer.provide(writerCapabilities)),
       scope
     );
 
@@ -642,9 +647,9 @@ test("demand handover: another activation asks the holder to step down, then reh
       assert.ok(Option.isNone(yield* a.office.peek(key)), "A let it go");
       assert.ok(Option.isSome(yield* b.office.peek(key)));
 
-      const holder = yield* Claims.use((claims) =>
+      const holder = yield* useProcessClaims((claims) =>
         claims.holderOf(reviewClaim(key))
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
 
       assert.equal(holder?.epoch, b.mailroom.epoch);
 
@@ -681,9 +686,9 @@ test("closing an activation fences new commands, drains the one in flight, and r
       );
       yield* Fiber.join(closed);
 
-      const claimed = yield* Claims.use((claims) => claims.claimedSeals).pipe(
-        Effect.provide(Claims.layer)
-      );
+      const claimed = yield* useProcessClaims(
+        (claims) => claims.claimedSeals
+      ).pipe(Effect.provide(writerCapabilities));
 
       assert.ok(!claimed.has(key) && !claimed.has(other));
       assert.ok(
@@ -712,8 +717,8 @@ test("an event no actor could take is counted and logged as a dead letter", () =
 
 /** Who holds `key`'s review claim now, if anyone. */
 const holderOf = (key: SealId) =>
-  Claims.use((claims) => claims.holderOf(reviewClaim(key))).pipe(
-    Effect.provide(Claims.layer)
+  useProcessClaims((claims) => claims.holderOf(reviewClaim(key))).pipe(
+    Effect.provide(writerCapabilities)
   );
 
 /** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
@@ -823,7 +828,7 @@ test("a hydration whose claim another holder took meanwhile registers no actor: 
       // module copy sharing the table could: A's token is dropped, and a foreign holder claims the key.
       const token = (yield* holderOf(key))?.holder ?? "";
 
-      yield* Claims.use((claims) =>
+      yield* useProcessClaims((claims) =>
         claims
           .release(reviewClaim(key), token)
           .pipe(
@@ -836,7 +841,7 @@ test("a hydration whose claim another holder took meanwhile registers no actor: 
               )
             )
           )
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
 
       yield* hydration.release;
 
@@ -849,9 +854,9 @@ test("a hydration whose claim another holder took meanwhile registers no actor: 
       assert.ok(Option.isNone(yield* a.office.actor(key)));
       assert.equal((yield* holderOf(key))?.holder, "foreign#2");
 
-      yield* Claims.use((claims) =>
+      yield* useProcessClaims((claims) =>
         claims.release(reviewClaim(key), "foreign#2")
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
       yield* a.close;
     })
   ));
@@ -1128,14 +1133,14 @@ test("a tell or an observe for a key a holder never hands over gives up within a
       const key = freshSeal();
       const services = yield* Effect.context<never>();
 
-      yield* Claims.use((claims) =>
+      yield* useProcessClaims((claims) =>
         claims.claim(
           reviewClaim(key),
           "foreign#1",
           ActivationIdSchema.make("epoch-foreign"),
           () => Effect.runPromiseWith(services)(Effect.never)
         )
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
 
       const told = yield* Effect.forkChild(
         Effect.flip(a.office.tell(key, { type: "PAUSE" }))
@@ -1162,9 +1167,9 @@ test("a tell or an observe for a key a holder never hands over gives up within a
       }
 
       assert.equal(world.hydrations.get(key), undefined, "no second writer");
-      yield* Claims.use((claims) =>
+      yield* useProcessClaims((claims) =>
         claims.release(reviewClaim(key), "foreign#1")
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
       yield* a.close;
     }).pipe(Effect.provide(TestClock.layer()))
   ));
@@ -1262,7 +1267,9 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
 
       yield* binding.observe(session).pipe(Stream.take(1), Stream.runDrain);
 
-      const claims = yield* Claims.pipe(Effect.provide(Claims.layer));
+      const claims = yield* processClaims.pipe(
+        Effect.provide(writerCapabilities)
+      );
 
       /** What an observer in another activation hears: whether the claim was free when it heard. */
       const listen = (claim: ClaimKey) =>
@@ -1297,7 +1304,7 @@ test("closing waits for every posted command to be heard before the root goes: a
     makeWorld.pipe(
       Effect.flatMap((world) =>
         Effect.gen(function* postedOnClose() {
-          const claims = yield* Claims;
+          const claims = yield* processClaims;
           const a = yield* activate(world);
           const key = freshSeal();
 
@@ -1346,7 +1353,7 @@ test("closing waits for every posted command to be heard before the root goes: a
             "it recorded that the post was refused"
           );
           yield* claims.release(reviewClaim(key), "elsewhere");
-        }).pipe(Effect.provide(Claims.layer))
+        }).pipe(Effect.provide(writerCapabilities))
       ),
       Effect.scoped,
       Effect.provide(TestClock.layer())

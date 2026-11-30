@@ -4,12 +4,14 @@ import type { HostEvent } from "./station.ts";
 import { currentEpochMillis } from "./stored.ts";
 import type { EpochMillis } from "./stored.ts";
 
+/** Where every module copy in the process keeps the events a review never got; the version names the shape. */
 const OWED = Symbol.for("@rc312/opencode-directorate/owed-events@2");
 
 const OWED_KEPT = 512;
 
 export const OWED_FOR = Duration.minutes(10);
 
+/** One owed event: the host event as the host sent it, the Location whose tap owes it, and when it was owed. */
 const owedEntry = (at: number, event: HostEvent, location: string) => ({
   at,
   event,
@@ -63,6 +65,7 @@ export const takeOwed = (location: string) =>
     return kept.filter((entry) => entry.location === location);
   });
 
+/** Owes `entries` again, ahead of what was owed since, as they were: a replay that ran out of time leaves them owed. */
 export const oweAgain = (entries: readonly OwedEntry[]) =>
   Effect.sync(() => {
     const owed = owedEvents();

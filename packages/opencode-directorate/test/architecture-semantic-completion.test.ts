@@ -145,7 +145,7 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
 test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
   const office = "workflow/ship/office.ts";
   const idle = '\n    yield* host.session.hook(\n      "experimental.idle",';
-  const station = "platform/station.ts";
+  const station = "platform/station/tap-shares.ts";
   const root = "index.ts";
 
   withFixtures(

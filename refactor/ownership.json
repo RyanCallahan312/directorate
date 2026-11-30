@@ -208,7 +208,7 @@
       "owner": "W1-f"
     },
     "A2": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/tap-shares.ts"],
       "guards": [
         {
           "file": "test/station-tap.test.ts",
@@ -232,7 +232,7 @@
       "owner": "W2-c"
     },
     "A4": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/events-effect.ts"],
       "guards": [
         {
           "file": "test/station-tap.test.ts",
@@ -439,7 +439,7 @@
       "owner": "W2-b"
     },
     "F2": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/boot-effect.ts"],
       "guards": [
         {
           "file": "test/station-tap.test.ts",
@@ -523,7 +523,7 @@
       "owner": "W2-e"
     },
     "H1": {
-      "edits": ["src/platform/claims.ts"],
+      "edits": ["src/platform/session-hints.ts"],
       "guards": [
         {
           "file": "test/claims.test.ts",
@@ -819,7 +819,7 @@
       "owner": "W2-a"
     },
     "N7": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/route-effect.ts"],
       "guards": [
         {
           "file": "test/station.test.ts",
@@ -829,7 +829,7 @@
       "owner": "W1-b"
     },
     "N7b": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/route-effect.ts"],
       "guards": [
         {
           "file": "test/station-tap.test.ts",
@@ -937,7 +937,7 @@
       "owner": "W1-b"
     },
     "Q2": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/mark-effect.ts"],
       "guards": [
         {
           "file": "test/owed-events.test.ts",
@@ -1053,7 +1053,7 @@
       "owner": "W1-f"
     },
     "Q7": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/boot-effect.ts"],
       "guards": [
         {
           "file": "test/station-tap.test.ts",
@@ -1134,7 +1134,7 @@
       "owner": "W1-b"
     },
     "V2": {
-      "edits": ["src/platform/claims.ts"],
+      "edits": ["src/platform/writer-carryover.ts"],
       "guards": [
         {
           "file": "test/claims.test.ts",
@@ -1154,7 +1154,7 @@
       "owner": "W1-a"
     },
     "W1": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/mark-effect.ts"],
       "guards": [
         {
           "file": "test/owed-events.test.ts",
@@ -1164,7 +1164,7 @@
       "owner": "W1-b"
     },
     "W2": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/station/replay.ts"],
       "guards": [
         {
           "file": "test/owed-events.test.ts",
@@ -1250,6 +1250,7 @@
       {
         "sources": [
           "src/feature/dispatch/settlement.ts",
+          "src/platform/writer-carryover.ts",
           "test/dispatch-fixes.test.ts",
           "test/dispatch-origin.test.ts",
           "test/dispatch-stands.test.ts"
@@ -1324,11 +1325,15 @@
         ]
       },
       {
+        "sources": ["src/platform/change-bulletin.ts"],
+        "usedBy": [
+          "src/statecharts/21-dispatch-wait.mmd",
+          "src/statecharts/33-pump.mmd"
+        ]
+      },
+      {
         "sources": ["src/platform/claims.ts"],
         "usedBy": [
-          "src/statecharts/04-dispatch-settlement.mmd",
-          "src/statecharts/08-session-binding.mmd",
-          "src/statecharts/21-dispatch-wait.mmd",
           "src/statecharts/32-mailroom-ask.mmd",
           "src/statecharts/33-pump.mmd"
         ]
@@ -1341,6 +1346,13 @@
         "sources": [
           "src/platform/heard.ts",
           "src/platform/owed-events.ts",
+          "src/platform/station/events-effect.ts",
+          "src/platform/station/machine/tap.ts",
+          "src/platform/station/mark-effect.ts",
+          "src/platform/station/protocol.ts",
+          "src/platform/station/replay.ts",
+          "src/platform/station/route-effect.ts",
+          "src/platform/station/tap-shares.ts",
           "src/platform/station/taps.ts",
           "test/owed-events.test.ts",
           "test/plugin-gap.test.ts",
@@ -1385,21 +1397,29 @@
         "usedBy": ["src/statecharts/32-mailroom-ask.mmd"]
       },
       {
-        "sources": ["src/platform/station.ts"],
-        "usedBy": [
-          "src/statecharts/02-mutation-lock.mmd",
-          "src/statecharts/13-event-subscription.mmd",
-          "src/statecharts/28-plugin-activation.mmd",
-          "src/statecharts/34-activation.mmd"
-        ]
+        "sources": ["src/platform/session-hints.ts", "src/seal/sessions.ts"],
+        "usedBy": ["src/statecharts/08-session-binding.mmd"]
       },
       {
         "sources": [
+          "src/platform/station.ts",
+          "src/platform/station/machine/machine.ts",
           "src/platform/tool.ts",
           "test/harness.test.ts",
           "test/smoke-bun.ts"
         ],
         "usedBy": ["src/statecharts/28-plugin-activation.mmd"]
+      },
+      {
+        "sources": ["src/platform/station/boot-effect.ts"],
+        "usedBy": ["src/statecharts/34-activation.mmd"]
+      },
+      {
+        "sources": ["src/platform/station/lease-effect.ts"],
+        "usedBy": [
+          "src/statecharts/02-mutation-lock.mmd",
+          "src/statecharts/28-plugin-activation.mmd"
+        ]
       },
       {
         "sources": [
@@ -1451,10 +1471,6 @@
       {
         "sources": ["src/seal/diff.ts", "test/seal-fixes.test.ts"],
         "usedBy": ["src/statecharts/29-patch-scanner.mmd"]
-      },
-      {
-        "sources": ["src/seal/sessions.ts"],
-        "usedBy": ["src/statecharts/08-session-binding.mmd"]
       },
       {
         "sources": ["src/workflow/review/actor.ts"],
@@ -1910,6 +1926,8 @@
           "src/feature/settings/settings.ts",
           "src/feature/settings/store.ts",
           "src/platform/activation-id.ts",
+          "src/platform/change-bulletin.ts",
+          "src/platform/claims-table.ts",
           "src/platform/claims.ts",
           "src/platform/command.ts",
           "src/platform/error.ts",
@@ -1927,12 +1945,31 @@
           "src/platform/process-identity.ts",
           "src/platform/pump/protocol.ts",
           "src/platform/reply-channel.ts",
+          "src/platform/retained-entries.ts",
+          "src/platform/session-hints.ts",
           "src/platform/station.ts",
+          "src/platform/station/boot-effect.ts",
+          "src/platform/station/duties.ts",
+          "src/platform/station/events-effect.ts",
+          "src/platform/station/lease-effect.ts",
+          "src/platform/station/lease-scope.ts",
+          "src/platform/station/machine/boot.ts",
+          "src/platform/station/machine/lease.ts",
+          "src/platform/station/machine/machine.ts",
+          "src/platform/station/machine/selectors.ts",
+          "src/platform/station/machine/tap.ts",
+          "src/platform/station/mark-effect.ts",
+          "src/platform/station/protocol.ts",
+          "src/platform/station/replay.ts",
+          "src/platform/station/route-effect.ts",
+          "src/platform/station/stream-items.ts",
+          "src/platform/station/tap-shares.ts",
           "src/platform/station/taps.ts",
           "src/platform/stored.ts",
           "src/platform/tool.ts",
           "src/platform/utf8.ts",
           "src/platform/worktree.ts",
+          "src/platform/writer-carryover.ts",
           "src/records/active-seal.ts",
           "src/records/archive.ts",
           "src/records/export-tools.ts",
@@ -2568,7 +2605,15 @@
         "usedBy": ["D5", "KEPOCH"]
       },
       {
-        "sources": ["src/platform/activation-id.ts", "src/platform/claims.ts"],
+        "sources": [
+          "src/platform/activation-id.ts",
+          "src/platform/change-bulletin.ts",
+          "src/platform/claims-table.ts",
+          "src/platform/claims.ts",
+          "src/platform/retained-entries.ts",
+          "src/platform/session-hints.ts",
+          "src/platform/writer-carryover.ts"
+        ],
         "usedBy": [
           "A1",
           "A2",
@@ -2765,6 +2810,22 @@
           "src/platform/host.ts",
           "src/platform/owed-events.ts",
           "src/platform/station.ts",
+          "src/platform/station/boot-effect.ts",
+          "src/platform/station/duties.ts",
+          "src/platform/station/events-effect.ts",
+          "src/platform/station/lease-effect.ts",
+          "src/platform/station/lease-scope.ts",
+          "src/platform/station/machine/boot.ts",
+          "src/platform/station/machine/lease.ts",
+          "src/platform/station/machine/machine.ts",
+          "src/platform/station/machine/selectors.ts",
+          "src/platform/station/machine/tap.ts",
+          "src/platform/station/mark-effect.ts",
+          "src/platform/station/protocol.ts",
+          "src/platform/station/replay.ts",
+          "src/platform/station/route-effect.ts",
+          "src/platform/station/stream-items.ts",
+          "src/platform/station/tap-shares.ts",
           "src/platform/station/taps.ts",
           "src/platform/tool.ts"
         ],
@@ -3628,6 +3689,75 @@
       {
         "sources": ["test/plugin-support.ts"],
         "usedBy": ["P2a", "P2b"]
+      },
+      {
+        "sources": ["test/process-claims.ts"],
+        "usedBy": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "D1",
+          "D11",
+          "D2",
+          "D2b",
+          "D3",
+          "D4",
+          "D7",
+          "D8",
+          "D9",
+          "F1",
+          "F2",
+          "F2b",
+          "F3b",
+          "F4",
+          "F5",
+          "H1",
+          "H2",
+          "H2b",
+          "H2c",
+          "H3",
+          "H4",
+          "I1",
+          "I2",
+          "I3",
+          "I5",
+          "I6",
+          "L1",
+          "L2",
+          "L3",
+          "L5b",
+          "N7",
+          "N7b",
+          "P1",
+          "P5",
+          "P6",
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q3b",
+          "Q3c",
+          "Q4",
+          "Q4b",
+          "Q4c",
+          "Q6",
+          "Q6b",
+          "Q7",
+          "Q9",
+          "SP3a",
+          "SP3b",
+          "SP7",
+          "V1",
+          "V2",
+          "V3",
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
       },
       {
         "sources": ["test/records-lease-holder.ts"],
@@ -4931,7 +5061,15 @@
         ]
       },
       {
-        "sources": ["src/platform/activation-id.ts", "src/platform/claims.ts"],
+        "sources": [
+          "src/platform/activation-id.ts",
+          "src/platform/change-bulletin.ts",
+          "src/platform/claims-table.ts",
+          "src/platform/claims.ts",
+          "src/platform/retained-entries.ts",
+          "src/platform/session-hints.ts",
+          "src/platform/writer-carryover.ts"
+        ],
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
@@ -5149,6 +5287,22 @@
           "src/platform/host.ts",
           "src/platform/owed-events.ts",
           "src/platform/station.ts",
+          "src/platform/station/boot-effect.ts",
+          "src/platform/station/duties.ts",
+          "src/platform/station/events-effect.ts",
+          "src/platform/station/lease-effect.ts",
+          "src/platform/station/lease-scope.ts",
+          "src/platform/station/machine/boot.ts",
+          "src/platform/station/machine/lease.ts",
+          "src/platform/station/machine/machine.ts",
+          "src/platform/station/machine/selectors.ts",
+          "src/platform/station/machine/tap.ts",
+          "src/platform/station/mark-effect.ts",
+          "src/platform/station/protocol.ts",
+          "src/platform/station/replay.ts",
+          "src/platform/station/route-effect.ts",
+          "src/platform/station/stream-items.ts",
+          "src/platform/station/tap-shares.ts",
           "src/platform/station/taps.ts",
           "src/platform/tool.ts"
         ],
@@ -7386,6 +7540,33 @@
         ]
       },
       {
+        "sources": ["test/process-claims.ts"],
+        "usedBy": [
+          "test/binding.test.ts",
+          "test/chaos.test.ts",
+          "test/claims.test.ts",
+          "test/dispatch-hook-deadline.test.ts",
+          "test/dispatch-origin.test.ts",
+          "test/home-adoption.test.ts",
+          "test/hook-bounds.test.ts",
+          "test/mailroom.test.ts",
+          "test/owed-events.test.ts",
+          "test/reload-overlap.test.ts",
+          "test/review-actor-handover.test.ts",
+          "test/review-actor.test.ts",
+          "test/review-boot.test.ts",
+          "test/review-launches.test.ts",
+          "test/review-observe-handover.test.ts",
+          "test/review-reads.test.ts",
+          "test/ship-actor.test.ts",
+          "test/ship-inbox.test.ts",
+          "test/ship-landed.test.ts",
+          "test/station-tap.test.ts",
+          "test/station.test.ts",
+          "test/tap-shares.test.ts"
+        ]
+      },
+      {
         "sources": ["test/property-dispatch-pair.ts", "test/property.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
@@ -7551,6 +7732,8 @@
     "src/gui.ts": "W1-g",
     "src/index.ts": "W3-a",
     "src/platform/activation-id.ts": "W1-a",
+    "src/platform/change-bulletin.ts": "W1-b",
+    "src/platform/claims-table.ts": "W1-b",
     "src/platform/claims.ts": "W1-b",
     "src/platform/command.ts": "W1-c",
     "src/platform/error.ts": "W1-c",
@@ -7568,12 +7751,31 @@
     "src/platform/process-identity.ts": "W1-c",
     "src/platform/pump/protocol.ts": "W1-a",
     "src/platform/reply-channel.ts": "W1-a",
+    "src/platform/retained-entries.ts": "W1-b",
+    "src/platform/session-hints.ts": "W1-b",
     "src/platform/station.ts": "W1-b",
+    "src/platform/station/boot-effect.ts": "W1-b",
+    "src/platform/station/duties.ts": "W1-b",
+    "src/platform/station/events-effect.ts": "W1-b",
+    "src/platform/station/lease-effect.ts": "W1-b",
+    "src/platform/station/lease-scope.ts": "W1-b",
+    "src/platform/station/machine/boot.ts": "W1-b",
+    "src/platform/station/machine/lease.ts": "W1-b",
+    "src/platform/station/machine/machine.ts": "W1-b",
+    "src/platform/station/machine/selectors.ts": "W1-b",
+    "src/platform/station/machine/tap.ts": "W1-b",
+    "src/platform/station/mark-effect.ts": "W1-b",
+    "src/platform/station/protocol.ts": "W1-b",
+    "src/platform/station/replay.ts": "W1-b",
+    "src/platform/station/route-effect.ts": "W1-b",
+    "src/platform/station/stream-items.ts": "W1-b",
+    "src/platform/station/tap-shares.ts": "W1-b",
     "src/platform/station/taps.ts": "W1-b",
     "src/platform/stored.ts": "W1-c",
     "src/platform/tool.ts": "W1-c",
     "src/platform/utf8.ts": "W1-c",
     "src/platform/worktree.ts": "W1-c",
+    "src/platform/writer-carryover.ts": "W1-b",
     "src/records/active-seal.ts": "W1-d",
     "src/records/archive.ts": "W1-d",
     "src/records/export-tools.ts": "W1-d",
@@ -7876,6 +8078,7 @@
     "test/plugin-ship-reload.test.ts": "orchestrator",
     "test/plugin-ship.test.ts": "orchestrator",
     "test/plugin-support.ts": "orchestrator",
+    "test/process-claims.ts": "orchestrator",
     "test/property-dispatch-pair.ts": "orchestrator",
     "test/property.ts": "orchestrator",
     "test/records-export.test.ts": "W1-d",

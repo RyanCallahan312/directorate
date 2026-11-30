@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 
 import type { ActivationId } from "../activation-id.ts";
 
+/** Where every module copy in the process records which activations tap each Location; the version names the shape. */
 const TAPS = Symbol.for("@rc312/opencode-directorate/taps@1");
 
 const freshTaps = () => ({ layout: 1, locations: new Map<string, string[]>() });
@@ -24,6 +25,8 @@ const taps = () => {
   return made;
 };
 
+/** Records that `activation` taps `location`, once: subscribing again keeps its place. */
+/** This activation taps its Location from now on, keeping the place it first took. */
 export const tapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
     const { locations } = taps();
@@ -34,6 +37,8 @@ export const tapping = (location: string, activation: ActivationId) =>
     }
   });
 
+/** `activation` taps `location` no more. */
+/** This activation taps its Location no more. */
 export const untapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
     const { locations } = taps();

@@ -28,7 +28,6 @@ import { TestClock } from "effect/testing";
 
 import { HOOK_DEADLINE } from "../src/platform/hook-deadline.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { Claims } from "../src/platform/platform.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {
@@ -42,6 +41,7 @@ import {
 } from "./harness.ts";
 import type { SessionHookEvent } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
 const START = DateTime.toEpochMillis(
@@ -250,7 +250,7 @@ const returnsInTime = (
 /** Forgets the process's hint that `session` works on `seal`, as a restart of the server would. */
 const forgetHints = (session: string, seal: string) =>
   runPromise(
-    Claims.use((claims) =>
+    useProcessClaims((claims) =>
       Effect.all(
         [
           claims.dropSealHint(
@@ -261,14 +261,14 @@ const forgetHints = (session: string, seal: string) =>
         ],
         { discard: true }
       )
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 /** The seal `session` is hinted to now, if any. */
 const hintOf = (session: string) =>
-  Claims.use((claims) => claims.sealHint(SessionIdSchema.make(session))).pipe(
-    Effect.provide(Claims.layer)
-  );
+  useProcessClaims((claims) =>
+    claims.sealHint(SessionIdSchema.make(session))
+  ).pipe(Effect.provide(writerCapabilities));
 
 /**
  * A plugin on the test clock over a fresh repository, its scans of the store watched and its disk wedgeable, and a review
