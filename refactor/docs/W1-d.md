@@ -198,3 +198,7 @@ The version witness forbids record-byte reads, verifies the three canonical stat
 ## Export session selection
 
 The real copy test stores a current owner, former owners, a linked child, an unlinked launch, and repeated reader receipts including `owner`. The resulting IDs keep first occurrence across the producers without exporting `owner` as a session. The witness passes on `sem-base`, and separately fails when the receipt filter is removed or the owner history is skipped. See `w1d-closure-export-sessions-admission.log`.
+
+## Replacement and lookup witnesses
+
+The replacement probe pauses at the actual rename to read both complete payloads, verify the sibling directory and requested mode, then inject a refusal and retry. Both exits clean scratch, and only success installs the new bytes. It passed on `sem-base`; independent mutations for the prefix, mode, and write-before-rename order each failed. The two existing lookup tests separately caught a missing damage warning and routing absence through the warning path. See `w1d-closure-replace-admission.log` and `w1d-closure-find-admission.log`.

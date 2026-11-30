@@ -36,6 +36,7 @@ import {
   diffName,
   generationOf,
   isRecordFile,
+  replacer,
   snapshotName,
 } from "../src/records/repository.ts";
 import { Region } from "../src/seal/region.ts";
@@ -767,6 +768,63 @@ test("an unreadable ledger is damage naming its seal, not an empty dossier", asy
 
   assert.equal(error._tag, "RecordDamaged");
   assert.match(error.message, new RegExp(`Cannot read ledger for ${ID}`, "u"));
+});
+
+test("replacement writes a complete private sibling before renaming and cleans up on refusal", async () => {
+  const { dir, run } = fresh();
+  const target = join(dir, "record.json");
+  fs.writeFileSync(target, "old");
+
+  await run(
+    Effect.gen(function* replacing() {
+      const real = yield* FileSystem.FileSystem;
+
+      const refused = badArgument({
+        description: "injected replacement refusal",
+        method: "rename",
+        module: "FileSystem",
+      });
+
+      let refuse = true;
+      let renames = 0;
+
+      const replace = yield* replacer.pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              Effect.suspend(() => {
+                const sibling = nodePath.dirname(from);
+                assert.equal(nodePath.dirname(sibling), dir);
+                assert.match(nodePath.basename(sibling), /^\.replacement-/u);
+                assert.equal(to, target);
+                assert.equal(readFileSync(target, "utf-8"), "old");
+                assert.equal(readFileSync(from, "utf-8"), "complete new text");
+                assert.equal(fs.statSync(from).mode % 0o1000, 0o600);
+                renames += 1;
+
+                return refuse ? Effect.fail(refused) : real.rename(from, to);
+              }),
+          })
+        )
+      );
+
+      const write = replace(target, "complete new text", {
+        mode: 0o600,
+        prefix: ".replacement-",
+      });
+
+      assert.equal(yield* write.pipe(Effect.flip), refused);
+      assert.deepEqual(fs.readdirSync(dir), ["record.json"]);
+      assert.equal(readFileSync(target, "utf-8"), "old");
+      refuse = false;
+      yield* write;
+      assert.equal(renames, 2);
+      assert.deepEqual(fs.readdirSync(dir), ["record.json"]);
+      assert.equal(readFileSync(target, "utf-8"), "complete new text");
+    })
+  );
 });
 
 test("records and settings files are replaced whole, with the settings newline, leaving no temporary files", async () => {

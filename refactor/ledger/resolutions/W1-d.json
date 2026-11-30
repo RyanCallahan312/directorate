@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-b63678d94116ef1a",
+    "destination": "regression",
+    "reason": "At the actual rename, the payload has the requested private mode and is inside a sibling directory with the requested prefix. Ignoring either option independently fails.",
+    "proof": {
+      "digest": "2af6a0b3ae19272a85d5c86edf5ed99e2659b1f19bdf315663be7cc234624d75",
+      "name": "replacement writes a complete private sibling before renaming and cleans up on refusal"
+    }
+  },
+  {
+    "id": "A1-4ebadbacb9802c29",
+    "destination": "regression",
+    "reason": "The rename probe reads the complete old destination and complete sibling payload before rename. A refused rename leaves the destination unchanged and the sibling cleaned; success installs the complete new bytes. Renaming before writing fails.",
+    "proof": {
+      "digest": "2af6a0b3ae19272a85d5c86edf5ed99e2659b1f19bdf315663be7cc234624d75",
+      "name": "replacement writes a complete private sibling before renaming and cleans up on refusal"
+    }
+  },
+  {
+    "id": "A1-87b3dcbaea8a719a",
+    "destination": "discard",
+    "reason": "Existing tests pin both branches: absence returns none silently, while damage returns none with a named warning. Independent sem-base mutations removing the warning and sending absence through it each failed the corresponding test.",
+    "proof": {
+      "digest": "93be3d2c35b44788226553f7246cce01da04cf1018b47bae1e93f6a70002a8b4",
+      "name": "find reads a damaged seal as none and warns; lists skip it"
+    }
+  },
+  {
     "id": "A1-70c7446521e8d127",
     "destination": "regression",
     "reason": "The real copy includes current and former owners before deduplicating child and reader sessions. Removing the owner receipt filter leaks the literal owner, while omitting former owners changes first-occurrence order. Both mutations were caught.",

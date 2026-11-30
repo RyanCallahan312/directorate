@@ -79,7 +79,6 @@ export const readsOf = (
     const load = readSealOf(files, pending);
     const loadLedger = readLedgerOf(files, pending);
 
-    /** The seal, or undefined when there is none; a damaged one is logged as a warning and reads as none. */
     const find = Effect.fn("Records.find")(function* find(id: SealId) {
       return yield* load(id).pipe(
         Effect.catchTag("SealNotFound", () => Effect.undefined),
