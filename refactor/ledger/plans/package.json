@@ -1,0 +1,62 @@
+[
+  {
+    "id": "A1-c2c450ed68b28971",
+    "destination": "protocol",
+    "proposal": "Describe surface registration, cross-slice capability wiring, and Station startup under the composition root in ARCHITECTURE.md."
+  },
+  {
+    "id": "A1-f10069bb10840ff3",
+    "destination": "discard",
+    "proposal": "The named event-session decoder and its optional result already show what is extracted."
+  },
+  {
+    "id": "A1-411bfb35f2978cf5",
+    "destination": "protocol",
+    "proposal": "Distinguish Binding's call to the report filer during replacement from Review's own armed deadline filing in the wait graph."
+  },
+  {
+    "id": "A1-6d5665835dbe4a9a",
+    "destination": "branch",
+    "proposal": "Name both injected operations for the callers: file an abandoned review and notify Ship of a new seal."
+  },
+  {
+    "id": "A1-d71a01acbfce3d93",
+    "destination": "property",
+    "proposal": "Compare ordered tool definitions at the host and require the catalog to be published before the registration returns; do not claim no hook has yet registered."
+  },
+  {
+    "id": "A1-a60f42ee4d3e44f7",
+    "destination": "property",
+    "proposal": "Record one model request and assert Ship's context hook runs before Review's prefix hook."
+  },
+  {
+    "id": "A1-1ae3312635627804",
+    "destination": "protocol",
+    "proposal": "Name the Station registration duties and document the lease, boot and event delivery responsibilities, including Ship-before-Review live sharing."
+  },
+  {
+    "id": "A1-c203d1ff2adf26ab",
+    "destination": "branch",
+    "proposal": "Name initial Review-only gap handling and resubscription handling that also reconciles adopted ships."
+  },
+  {
+    "id": "A1-36a5ee69f86c55fb",
+    "destination": "branch",
+    "proposal": "Name the two missed-share decisions: route Ship by its optional event session and Review by all seals touched."
+  },
+  {
+    "id": "A1-e47dac12743b4950",
+    "destination": "protocol",
+    "proposal": "Describe one Mailroom per activation over process-shared Claims, including the distinct lifetime of the Node platform Layer's resources."
+  },
+  {
+    "id": "A1-8ace0e66520335f6",
+    "destination": "discard",
+    "proposal": "The activation service type derived from the platform Layer is visible at its definition and at registration."
+  },
+  {
+    "id": "A1-e354d61970328cdc",
+    "destination": "property",
+    "proposal": "Exercise a host callback with a distinct request context; it must use the activation's services and release its resources when the plugin scope closes."
+  }
+]
