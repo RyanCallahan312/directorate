@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { exclusionReason } from "../exclusions.ts";
 import { ChangeCodeSchema, sha256 } from "../platform/platform.ts";
 import { Count } from "../platform/stored.ts";
+import { isDiffSectionHeader } from "./raw-diff.ts";
 import type { Piece } from "./raw-diff.ts";
 import { FileEntry, FileStatusSchema, Region } from "./region.ts";
 
@@ -57,6 +58,8 @@ const isAdded = Schema.is(PatchLineSchema.pick(["added"]));
 
 const isRemoved = Schema.is(PatchLineSchema.pick(["removed"]));
 
+const isBinary = Schema.is(FileStatusSchema.pick(["binary"]));
+
 /** A hunk line the old side has: removed or context. */
 export const onOldSide = Schema.is(
   PatchLineSchema.pick(["removed", "context"])
@@ -71,7 +74,17 @@ class Hunk extends Schema.Class<Hunk, { readonly brand: unique symbol }>(
   patchStart: Count,
   /** The line of this hunk's own `diff --git` header: a typechange's second section has its own. */
   sectionStart: Count,
-}) {}
+}) {
+  get bodyStarts() {
+    return this.patchStart + 1;
+  }
+
+  newSideSpan(nextNewLine: number, newLines: number) {
+    return newLines
+      ? { newEnd: nextNewLine + newLines - 1, newStart: nextNewLine }
+      : { newEnd: this.newStart, newStart: this.newStart };
+  }
+}
 
 /** A file of the assembled diff: its entry's fields, and where it and its hunks sit in the diff text. */
 class ParsedFile extends Schema.Class<
@@ -94,20 +107,28 @@ class ParsedFile extends Schema.Class<
       status: this.status,
     });
   }
+
+  sectionBodyStarts(hunk: Hunk) {
+    return (
+      this.hunks.find((h) => h.sectionStart === hunk.sectionStart)
+        ?.patchStart ?? hunk.patchStart
+    );
+  }
+
+  get isReviewable() {
+    return !isBinary(this.status) && !this.excluded;
+  }
 }
 
 const isChangeCode = Schema.is(ChangeCodeSchema);
 
 const isModified = Schema.is(FileStatusSchema.pick(["modified"]));
 
-const isBinary = Schema.is(FileStatusSchema.pick(["binary"]));
-
 /** A hunk whose end is not known yet: where it starts, and the mark after its header, where the next one begins. */
 const OpenHunkSchema = Schema.Struct({
-  newStart: Count,
-  next: Count,
-  patchStart: Count,
-  sectionStart: Count,
+  newStart: Hunk.fields.newStart,
+  patchStart: Hunk.fields.patchStart,
+  sectionStart: Hunk.fields.sectionStart,
 });
 
 const STATUS = Schema.Record(ChangeCodeSchema, FileStatusSchema).make({
@@ -120,8 +141,143 @@ const STATUS = Schema.Record(ChangeCodeSchema, FileStatusSchema).make({
 });
 
 /** A raw record's status; any other letter reads as modified. */
-const statusOf = (code: string) =>
+const rawStatusOrModified = (code: string) =>
   isChangeCode(code) ? STATUS[code] : "modified";
+
+const isHunkMarker = (line: string) => line.startsWith("@@");
+
+class OriginalPatchStats extends Schema.Class<
+  OriginalPatchStats,
+  { readonly brand: unique symbol }
+>("directorate/OriginalPatchStats")({
+  added: Count,
+  binary: Schema.Boolean,
+  hasHunks: Schema.Boolean,
+  removed: Count,
+}) {
+  statusFor(code: string) {
+    const status = this.binary ? "binary" : rawStatusOrModified(code);
+
+    return isModified(status) && !this.hasHunks ? "mode" : status;
+  }
+
+  withheldReason(piece: Piece) {
+    return (
+      exclusionReason(piece.path) ??
+      (piece.oldPath ? exclusionReason(piece.oldPath) : undefined) ??
+      (this.binary ? "binary" : undefined)
+    );
+  }
+}
+
+const measureOriginalPatch = (lines: readonly string[]) => {
+  let added = 0;
+  let removed = 0;
+  let binary = false;
+  let hasHunks = false;
+  let inHunk = false;
+
+  for (const line of lines) {
+    if (isDiffSectionHeader(line)) {
+      inHunk = false;
+    } else if (isHunkMarker(line)) {
+      inHunk = true;
+      hasHunks = true;
+    } else if (inHunk) {
+      const kind = patchLine(line);
+      added += Number(isAdded(kind));
+      removed += Number(isRemoved(kind));
+    } else if (
+      line.startsWith("Binary files ") ||
+      line === "GIT binary patch"
+    ) {
+      binary = true;
+    }
+  }
+
+  return OriginalPatchStats.make({ added, binary, hasHunks, removed });
+};
+
+const appendKeptPatch = (out: string[], kept: readonly string[]) => {
+  const patchStart = out.length + 1;
+  const hunks: Hunk[] = [];
+  let open: typeof OpenHunkSchema.Type | undefined;
+  let sectionStart = patchStart;
+
+  for (const line of kept) {
+    const patchLineNumber = out.push(line);
+    const section = isDiffSectionHeader(line);
+    const hunk = isHunkMarker(line);
+
+    if (!section && !hunk) {
+      continue;
+    }
+
+    if (open) {
+      hunks.push(Hunk.make({ ...open, patchEnd: patchLineNumber - 1 }));
+      open = undefined;
+    }
+
+    if (section) {
+      sectionStart = patchLineNumber;
+    }
+
+    if (hunk) {
+      open = {
+        newStart: hunkHeader(line)?.newStart ?? 0,
+        patchStart: patchLineNumber,
+        sectionStart,
+      };
+    }
+  }
+
+  const patchEnd = out.length;
+
+  if (open) {
+    hunks.push(Hunk.make({ ...open, patchEnd }));
+  }
+
+  return { hunks, patchEnd, patchStart };
+};
+
+const keptPatchLines = (piece: Piece, withheld: string | undefined) =>
+  withheld
+    ? [
+        `diff --git ${shown(`a/${piece.oldPath ?? piece.path}`)} ${shown(`b/${piece.path}`)}`,
+        `# directorate: content withheld (${withheld})`,
+      ]
+    : piece.lines;
+
+const assemblePiece = (out: string[], piece: Piece) => {
+  const stats = measureOriginalPatch(piece.lines);
+  const excluded = stats.withheldReason(piece);
+
+  return ParsedFile.make({
+    ...appendKeptPatch(out, keptPatchLines(piece, excluded)),
+    added: stats.added,
+    excluded,
+    oldPath: piece.oldPath,
+    path: piece.path,
+    removed: stats.removed,
+    status: stats.statusFor(piece.code),
+  });
+};
+
+/** The stored diff text and its files, with line offsets: withheld and binary files as stubs, the rest verbatim. */
+export const assemblePatch = (pieces: readonly Piece[]) => {
+  const out: string[] = [];
+  const files = pieces.map((piece) => assemblePiece(out, piece));
+
+  return { files, text: out.length ? `${out.join("\n")}\n` : "" };
+};
+
+/** A hunk whose end is not known yet: where it starts, and the mark after its header, where the next one begins. */
+const LegacyOpenHunkSchema = Schema.Struct({
+  newStart: Count,
+  next: Count,
+  patchStart: Count,
+  sectionStart: Count,
+});
 
 const patchStats = (lines: readonly string[]) => {
   let added = 0;
@@ -180,7 +336,7 @@ export const assemble = (pieces: readonly Piece[]) => {
     // Section and hunk headers, by line number; each hunk ends just before the next one.
     const marks: number[] = [];
 
-    const opened = Array.of<typeof OpenHunkSchema.Type>();
+    const opened = Array.of<typeof LegacyOpenHunkSchema.Type>();
 
     let sectionStart = patchStart;
 
@@ -213,7 +369,7 @@ export const assemble = (pieces: readonly Piece[]) => {
       Hunk.make({ ...h, patchEnd: (marks[next] ?? patchEnd + 1) - 1 })
     );
 
-    const status = binary ? "binary" : statusOf(piece.code);
+    const status = binary ? "binary" : rawStatusOrModified(piece.code);
 
     return ParsedFile.make({
       added,
@@ -319,6 +475,119 @@ export const buildRegions = Effect.fn("Directorate.buildRegions")(
           next += count;
           oldLine += oldCount;
         }
+      }
+    }
+
+    return regions;
+  }
+);
+
+class PatchBody extends Schema.Class<
+  PatchBody,
+  { readonly brand: unique symbol }
+>("directorate/PatchBody")({ lines: Schema.Array(Schema.String) }) {
+  headerWithoutIndex(start: number, bodyStarts: number) {
+    return this.lines
+      .slice(start - 1, bodyStarts - 1)
+      .filter((line) => !line.startsWith("index "))
+      .join("\n");
+  }
+
+  regionKey(header: string, start: number, end: number, hunk: string) {
+    return sha256(
+      `${header}\0${hunk}\0${this.lines.slice(start - 1, end).join("\n")}`
+    );
+  }
+}
+
+const appendHunkRegions = Effect.fnUntraced(function* appendHunkRegions(
+  patch: PatchBody,
+  file: ParsedFile,
+  hunk: Hunk,
+  regions: Region[]
+) {
+  const hunkLine = patch.lines[hunk.patchStart - 1] ?? "";
+
+  const header = patch.headerWithoutIndex(
+    hunk.sectionStart,
+    file.sectionBodyStarts(hunk)
+  );
+
+  let oldLine = hunkHeader(hunkLine)?.oldStart ?? 0;
+  let newLine = hunk.newStart;
+
+  for (
+    let { patchStart } = hunk;
+    patchStart <= hunk.patchEnd;
+    patchStart += REGION_MAX_PATCH_LINES
+  ) {
+    const patchEnd = Math.min(
+      hunk.patchEnd,
+      patchStart + REGION_MAX_PATCH_LINES - 1
+    );
+
+    const body = patch.lines.slice(
+      Math.max(patchStart, hunk.bodyStarts) - 1,
+      patchEnd
+    );
+
+    const kinds = body.map(patchLine);
+    const newLines = kinds.filter(onNewSide).length;
+    const oldLines = kinds.filter(onOldSide).length;
+
+    regions.push(
+      Region.make({
+        file: file.path,
+        hunkStart: hunk.patchStart,
+        id: `R${regions.length + 1}`,
+        key: yield* patch.regionKey(header, patchStart, patchEnd, hunkLine),
+        ...hunk.newSideSpan(newLine, newLines),
+        newLine,
+        oldLine,
+        patchEnd,
+        patchStart,
+        readBy: [],
+        sectionStart: hunk.sectionStart,
+      })
+    );
+    newLine += newLines;
+    oldLine += oldLines;
+  }
+});
+
+export const buildPatchRegions = Effect.fn("Directorate.buildRegions")(
+  function* buildPatchRegions(files: readonly ParsedFile[], text: string) {
+    const patch = PatchBody.make({ lines: text.split("\n") });
+    const regions: Region[] = [];
+
+    for (const file of files) {
+      if (!file.isReviewable) {
+        continue;
+      }
+
+      if (!file.hunks.length) {
+        regions.push(
+          Region.make({
+            file: file.path,
+            id: `R${regions.length + 1}`,
+            key: yield* patch.regionKey(
+              patch.headerWithoutIndex(file.patchStart, file.patchEnd + 1),
+              file.patchStart,
+              file.patchEnd,
+              ""
+            ),
+            newEnd: 0,
+            newStart: 0,
+            patchEnd: file.patchEnd,
+            patchStart: file.patchStart,
+            readBy: [],
+          })
+        );
+        continue;
+      }
+
+      for (const hunk of file.hunks) {
+        yield* appendHunkRegions(patch, file, hunk, regions);
       }
     }
 
