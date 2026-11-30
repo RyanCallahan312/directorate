@@ -3,15 +3,23 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { noAgentIdInStringRule } from "./rules/no-agent-id-in-string.ts";
+import { noAnonymousTableRule } from "./rules/no-anonymous-table.ts";
+import { noCommentRule } from "./rules/no-comment.ts";
 import { noHandwrittenObjectTypeRule } from "./rules/no-handwritten-object-type.ts";
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
+import { noRawTimeRule } from "./rules/no-raw-time.ts";
+import { noTargetOutsideMachineRule } from "./rules/no-target-outside-machine.ts";
 
 const directoratePlugin = eslintCompatPlugin({
   meta: { name: "directorate" },
   rules: {
     "no-agent-id-in-string": noAgentIdInStringRule,
+    "no-anonymous-table": noAnonymousTableRule,
+    "no-comment": noCommentRule,
     "no-handwritten-object-type": noHandwrittenObjectTypeRule,
     "no-name-comparison": noNameComparisonRule,
+    "no-raw-time": noRawTimeRule,
+    "no-target-outside-machine": noTargetOutsideMachineRule,
   },
 });
 

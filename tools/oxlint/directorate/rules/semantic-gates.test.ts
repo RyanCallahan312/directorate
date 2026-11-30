@@ -1,0 +1,170 @@
+import { RuleTester } from "oxlint/plugins-dev";
+
+import { noAnonymousTableRule } from "./no-anonymous-table.ts";
+import { noCommentRule } from "./no-comment.ts";
+import { noRawTimeRule } from "./no-raw-time.ts";
+import { noTargetOutsideMachineRule } from "./no-target-outside-machine.ts";
+
+const tester = new RuleTester({
+  languageOptions: { parserOptions: { lang: "ts" } },
+});
+
+tester.run("directorate/no-comment", noCommentRule, {
+  invalid: [
+    {
+      code: "// One line\n/** JSDoc */\nconst key = /* block\n    two */ 1;",
+      errors: [
+        { line: 1, messageId: "comment" },
+        { line: 2, messageId: "comment" },
+        { line: 3, messageId: "comment" },
+      ],
+    },
+  ],
+  valid: ['const url = "https://example.test/*"; const token = /\\/\\//u;'],
+});
+
+tester.run(
+  "directorate/no-target-outside-machine",
+  noTargetOutsideMachineRule,
+  {
+    invalid: [
+      {
+        code: 'const followed = <T>(context: T, next: "adopting" | "unheld") => ({ context, target: next } as const);',
+        errors: [{ messageId: "target" }],
+      },
+      {
+        code: 'const target = "#observer.ended"; const choose = () => ({ target });',
+        errors: [{ messageId: "target" }],
+      },
+      {
+        code: 'const ready = { on: { GO: { ["target"]: ["#observer.ended", ".idle"] } } }; setup.createMachine({ states: { ready } });',
+        errors: [{ messageId: "target" }],
+      },
+      {
+        code: "const follow = <T>(value: T) => ({ target: select(value) } satisfies TransitionConfig<T>);",
+        errors: [{ messageId: "target" }],
+      },
+    ],
+    valid: [
+      'const chart = setup.createMachine({ states: { open: { always: ({ context }) => context.done ? { target: "ended" } : undefined } } });',
+      'const region = setup.createStateConfig({ on: { MOVE: { target: "#observer.open" } } });',
+      'const region = setup.createStateConfig<Events>({ on: { MOVE: { target: ".idle" } } } satisfies Region);',
+      'const repair = (target: Target) => ({ target: Target.make({ ...target, commit: "head" }) });',
+      "const listing = { exportedAt: Time.make(clock), target: seal.target.kind };",
+      "const Previous = Schema.Struct({ target: Schema.optionalKey(Schema.toEncoded(Target)) });",
+    ],
+  }
+);
+
+tester.run("directorate/no-raw-time", noRawTimeRule, {
+  invalid: [
+    {
+      code: "export const WATCH_MS = 30_000; const use = <T>(value: T, now: number, wokeAt?: number | undefined) => value;",
+      errors: [
+        { messageId: "constant" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+    {
+      code: 'import { Schema as S } from "effect"; import { Finite as Raw, optional } from "effect/Schema"; const epoch = S.Finite; const ShipState = S.TaggedClass<ShipState>()("ShipState", { acquiredAt: epoch, ["deliveredAt"]: S.optionalKey(S.Finite), wokeAt: optional(Raw) });',
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+    {
+      code: "type Replay = (until: number, deadline: number | null) => Result;",
+      errors: [{ messageId: "rawTime" }, { messageId: "rawTime" }],
+    },
+    {
+      code: 'import * as Kit from "effect"; import * as Shapes from "effect/Schema"; const Types = Kit.Schema; const optional = Shapes.optional; const row = Types.Struct({ now: optional(Types.Finite), beganAt: Shapes.Finite });',
+      errors: [{ messageId: "rawTime" }, { messageId: "rawTime" }],
+    },
+    {
+      code: 'import { Finite } from "effect/Schema"; const wire = { deadline: Finite };',
+      errors: [{ messageId: "rawTime" }],
+    },
+    {
+      code: "type Millis = number; type MaybeMillis = (Millis | undefined); const fallback = -20; const watch = <T>(value: T, until: MaybeMillis, now = fallback, delayMs = 1_000) => value;",
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+  ],
+  valid: [
+    'import { Schema as S } from "effect"; const WireTime = EpochMillis; const Owed = S.Struct({ at: S.Finite, deadline: WireTime, deliveredAt: S.optionalKey(WireTime), createdAt: Time, path: S.String });',
+    "interface OwedEntry { readonly at: number; readonly seenAt: number } const read = (at: number, until: DateTime.Utc, budgetMs: Duration.Duration) => at;",
+    'import { Schema } from "effect"; const WATCH = Duration.seconds(30); const input = Schema.Struct({ count: Schema.Finite, exportedAt: Schema.String });',
+    'import { Schema } from "effect"; const Millis = Schema.Finite.pipe(Schema.brand("Millis")); const row = Schema.Struct({ deadline: Schema.optional(Millis) }); type Epoch = number & { readonly Epoch: unique symbol }; const read = (now: Epoch, until = 0 as Epoch, at = 0) => at;',
+    'import { Schema as S } from "effect"; const Schema = { Finite: DateTime.Utc }; const row = { now: Schema.Finite }; const another = (S: OtherSchema) => ({ now: S.Finite }); const optional = makeEpochCodec; const wire = { deliveredAt: optional(S.Finite) };',
+    'import { Finite } from "./shapes.ts"; const row = { now: Finite };',
+  ],
+});
+
+const mapError = { messageId: "table" };
+
+const processTable = `
+  const HEARD = Symbol.for("@rc312/directorate/heard@1");
+  const fresh = () => ({ ids: new Set<string>(), layout: 1 });
+  const heard = () => {
+    const made = fresh();
+    Object.defineProperty(globalThis, HEARD, { value: made });
+    return made;
+  };
+`;
+
+tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
+  invalid: [
+    {
+      code: "const jobs = new Map<JobId, Body>();",
+      errors: [mapError],
+      filename: "src/desk.ts",
+    },
+    {
+      code: "const desk = <Id, Job>() => { const jobs = new Map<Id, Job>(); const take = (id: Id) => jobs.get(id); return { take }; };",
+      errors: [mapError],
+      filename: "src/desk.ts",
+    },
+    {
+      code: "function make(flag: boolean) { const jobs = new Map<string, Job>(); if (flag) return idle; return ready ? { take: () => jobs.size } : idle; }",
+      errors: [mapError],
+      filename: "src/desk.ts",
+    },
+    {
+      code: processTable,
+      errors: [mapError],
+      filename: "src/station.ts",
+    },
+    {
+      code: "const jobs = new Map(); const cancels = new Set();",
+      errors: [mapError],
+      filename: "src/jobs.ts",
+    },
+    {
+      code: "const factory = () => { const table = new Map(); return () => table.size; };",
+      errors: [mapError],
+      filename: "src/table.ts",
+    },
+    {
+      code: "const activation = Effect.gen(function* () { const waiting = new Map(); const size = Effect.sync(() => waiting.size); return { size }; });",
+      errors: [mapError],
+      filename: "src/mailroom.ts",
+    },
+  ],
+  valid: [
+    {
+      code: "const outstandingWrites = new Map();",
+      filename: "src/outstanding-writes.ts",
+    },
+    { code: processTable, filename: "src/heard.ts" },
+    "const group = <Id>(entries: readonly Entry<Id>[]) => { const root = new Map<Id, Entry<Id>>(); const fill = (e: Entry<Id>) => root.set(e.id, e); entries.forEach(fill); return { duplicates: Map.groupBy(entries, (entry) => root.get(entry.id)), root }; };",
+    "const groups = (files: string[], selected: boolean) => { const known = new Set(files); if (selected && known.has('left')) return [...known]; return files.filter((path) => known.has(path)); };",
+    "const movedUnder = (files: string[]) => { const changed = new Set(files); return (path: string) => changed.has(path); }; const moved = movedUnder(files); const affected = moving.filter((path) => moved(path));",
+    "const report = Effect.gen(function* () { const seen = new Set<string>(); if (seen.has(path)) return 0; return yield* Effect.succeed(path).pipe(Effect.map((p) => seen.has(p) ? 1 : 0)); });",
+    "const Map = createProjection; const graph = new Map();",
+  ],
+});

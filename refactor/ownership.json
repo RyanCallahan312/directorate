@@ -4448,6 +4448,7 @@
     "test/ci/dispatch.ts": "orchestrator",
     "test/ci/git-path.ts": "orchestrator",
     "test/ci/node-diagnostic.ts": "orchestrator",
+    "test/ci/oxlint-output.ts": "orchestrator",
     "test/ci/run.test.ts": "orchestrator",
     "test/ci/run.ts": "orchestrator",
     "test/claims.test.ts": "W1-b",

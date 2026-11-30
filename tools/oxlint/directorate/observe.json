@@ -1,0 +1,10 @@
+{
+  "categories": { "correctness": "off" },
+  "jsPlugins": [{ "name": "directorate", "specifier": "./index.ts" }],
+  "rules": {
+    "directorate/no-comment": "error",
+    "directorate/no-target-outside-machine": "error",
+    "directorate/no-anonymous-table": "error",
+    "directorate/no-raw-time": "error"
+  }
+}

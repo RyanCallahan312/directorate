@@ -1,0 +1,305 @@
+import type { ESTree, SourceCode } from "@oxlint/plugins";
+import { defineRule } from "@oxlint/plugins";
+import { Predicate } from "effect";
+
+import { bindingOf, memberName, nameOf, unwrap } from "./syntax.ts";
+
+const timeName = /^(?:now|until|deadline)$|(?:At|Ms)$/u;
+
+const wrappers = new Set([
+  "NullOr",
+  "NullishOr",
+  "UndefinedOr",
+  "optional",
+  "optionalKey",
+]);
+
+const rawNumber = (
+  source: SourceCode,
+  type: ESTree.TSType,
+  seen = new Set<ESTree.Node>()
+): boolean => {
+  if (seen.has(type)) {
+    return false;
+  }
+
+  seen.add(type);
+
+  switch (type.type) {
+    case "TSNumberKeyword": {
+      return true;
+    }
+
+    case "TSParenthesizedType": {
+      return rawNumber(source, type.typeAnnotation, seen);
+    }
+
+    case "TSUnionType": {
+      return type.types.some((part) => rawNumber(source, part, seen));
+    }
+
+    case "TSTypeReference": {
+      if (type.typeName.type !== "Identifier" || type.typeArguments) {
+        return false;
+      }
+
+      return (
+        bindingOf(source, type.typeName)?.defs.some(
+          ({ node }) =>
+            node.type === "TSTypeAliasDeclaration" &&
+            !node.typeParameters &&
+            rawNumber(source, node.typeAnnotation, seen)
+        ) ?? false
+      );
+    }
+
+    default: {
+      return false;
+    }
+  }
+};
+
+const immutableInitializer = (
+  source: SourceCode,
+  node: ESTree.Node & { readonly name: string }
+) => {
+  for (const { node: def } of bindingOf(source, node)?.defs ?? []) {
+    if (
+      def.type === "VariableDeclarator" &&
+      def.parent.type === "VariableDeclaration" &&
+      def.parent.kind === "const"
+    ) {
+      return def;
+    }
+  }
+};
+
+// shortcut: only resolve local type aliases and syntactically numeric defaults; use the compiler for contextual inference.
+const numericDefault = (
+  source: SourceCode,
+  node: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): boolean => {
+  if (seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+
+  switch (node.type) {
+    case "Literal": {
+      return Predicate.isNumber(node.value);
+    }
+
+    case "UnaryExpression": {
+      return (
+        (node.operator === "+" || node.operator === "-") &&
+        numericDefault(source, node.argument, seen)
+      );
+    }
+
+    case "TSAsExpression":
+    case "TSTypeAssertion": {
+      return rawNumber(source, node.typeAnnotation);
+    }
+
+    case "Identifier": {
+      const binding = immutableInitializer(source, node);
+
+      const annotation =
+        binding?.id.type === "Identifier"
+          ? binding.id.typeAnnotation
+          : undefined;
+
+      return annotation
+        ? rawNumber(source, annotation.typeAnnotation)
+        : Boolean(binding?.init && numericDefault(source, binding.init, seen));
+    }
+
+    default: {
+      const value = unwrap(node);
+
+      return value !== node && numericDefault(source, value, seen);
+    }
+  }
+};
+
+const importedPath = (
+  source: SourceCode,
+  node: ESTree.Node & { readonly name: string }
+) => {
+  for (const { node: specifier } of bindingOf(source, node)?.defs ?? []) {
+    if (
+      (specifier.type !== "ImportSpecifier" &&
+        specifier.type !== "ImportNamespaceSpecifier") ||
+      specifier.parent.type !== "ImportDeclaration" ||
+      specifier.parent.importKind === "type"
+    ) {
+      continue;
+    }
+
+    const { value: moduleName } = specifier.parent.source;
+
+    if (moduleName === "effect" || moduleName === "effect/Schema") {
+      if (specifier.type === "ImportNamespaceSpecifier") {
+        return moduleName;
+      }
+
+      if (specifier.importKind !== "type") {
+        return `${moduleName}/${nameOf(specifier.imported)}`;
+      }
+    }
+  }
+};
+
+const effectPath = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): string | undefined => {
+  const node = unwrap(expression);
+
+  if (seen.has(node)) {
+    return;
+  }
+
+  seen.add(node);
+
+  if (node.type === "MemberExpression") {
+    const base = effectPath(source, node.object, seen);
+    const member = memberName(node);
+
+    return base && member ? `${base}/${member}` : undefined;
+  }
+
+  if (node.type === "Identifier") {
+    const path = importedPath(source, node);
+
+    if (path) {
+      return path;
+    }
+
+    const init = immutableInitializer(source, node)?.init;
+
+    if (init) {
+      return effectPath(source, init, seen);
+    }
+  }
+};
+
+const finiteSchema = (
+  source: SourceCode,
+  value: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): boolean => {
+  const node = unwrap(value);
+
+  if (seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+
+  if (effectPath(source, node) === "effect/Schema/Finite") {
+    return true;
+  }
+
+  if (node.type === "Identifier") {
+    const init = immutableInitializer(source, node)?.init;
+
+    return Boolean(init && finiteSchema(source, init, seen));
+  }
+
+  if (node.type !== "CallExpression") {
+    return false;
+  }
+
+  const [argument] = node.arguments;
+
+  const wrapper = effectPath(source, node.callee)?.replace(
+    /^effect\/Schema\//u,
+    ""
+  );
+
+  return (
+    wrappers.has(wrapper ?? "") &&
+    argument !== undefined &&
+    argument.type !== "SpreadElement" &&
+    finiteSchema(source, argument, seen)
+  );
+};
+
+export const noRawTimeRule = defineRule({
+  createOnce(context) {
+    const checkParameters = (node: ESTree.Node) => {
+      if (!("params" in node)) {
+        return;
+      }
+
+      for (const param of node.params) {
+        const input =
+          param.type === "TSParameterProperty" ? param.parameter : param;
+
+        const binding = input.type === "AssignmentPattern" ? input.left : input;
+
+        if (
+          binding.type === "Identifier" &&
+          timeName.test(binding.name) &&
+          (binding.typeAnnotation
+            ? rawNumber(
+                context.sourceCode,
+                binding.typeAnnotation.typeAnnotation
+              )
+            : input.type === "AssignmentPattern" &&
+              numericDefault(context.sourceCode, input.right))
+        ) {
+          context.report({ messageId: "rawTime", node: binding });
+        }
+      }
+    };
+
+    return {
+      ArrowFunctionExpression: checkParameters,
+      FunctionDeclaration: checkParameters,
+      FunctionExpression: checkParameters,
+      Property(node) {
+        if (
+          node.parent.type === "ObjectExpression" &&
+          !node.method &&
+          node.kind === "init" &&
+          (!node.computed || node.key.type === "Literal") &&
+          timeName.test(nameOf(node.key) ?? "") &&
+          finiteSchema(context.sourceCode, node.value)
+        ) {
+          context.report({ messageId: "rawTime", node: node.key });
+        }
+      },
+      TSCallSignatureDeclaration: checkParameters,
+      TSConstructSignatureDeclaration: checkParameters,
+      TSConstructorType: checkParameters,
+      TSDeclareFunction: checkParameters,
+      TSEmptyBodyFunctionExpression: checkParameters,
+      TSFunctionType: checkParameters,
+      TSMethodSignature: checkParameters,
+      VariableDeclarator(node) {
+        if (
+          node.parent.type === "VariableDeclaration" &&
+          node.parent.kind === "const" &&
+          node.id.type === "Identifier" &&
+          node.id.name.endsWith("_MS")
+        ) {
+          context.report({ messageId: "constant", node: node.id });
+        }
+      },
+    };
+  },
+  meta: {
+    messages: {
+      constant:
+        "Name the time value and use Duration instead of a _MS constant.",
+      rawTime:
+        "Use DateTime.Utc or Duration in memory and an encoding codec at the wire boundary.",
+    },
+    type: "problem",
+  },
+});
