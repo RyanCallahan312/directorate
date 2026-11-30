@@ -60,7 +60,10 @@ const assertVariantCoverage = (project: Project) => {
       row.allowed,
       row.line,
     ]),
-    [[file, false, 7], [file, false, 12]]
+    [
+      [file, false, 7],
+      [file, false, 12],
+    ]
   );
 };
 
