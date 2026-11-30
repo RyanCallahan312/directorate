@@ -10,7 +10,7 @@ The root linter, CI, and the oracle import `AgentIdSchema` from `feature/agents/
 
 ## Baseline observations
 
-`sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) passed the three focused tests below with the lane tests overlaid and no source diff.
+`sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) passed the focused witnesses below with the lane tests overlaid.
 
 | Observation | Witness | One-sided baseline mutation and observed failure |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ The root linter, CI, and the oracle import `AgentIdSchema` from `feature/agents/
 | A failure callback winning the race still owns its receipt when the tap timer fires. | `a tap deadline cannot take failure ownership back from the posted callback` | Replace `Option.isNone(ended) && (yield* Deferred.succeed(answers, "tap"))` with `Option.isNone(ended)` in `tapWrite`. The assertion that the tap is still waiting sees a completed fiber. |
 | A seat cannot credit the union of partial region reads by different completed sessions. | `panel seats require one completed reader of every region and allocate in configured order` | In the unread-region count, check a region against every completed session rather than only the candidate. The split-reader assertion receives `completed` instead of `partial`. |
 | Invalid bundled lenses abort both transform installations. | `an invalid bundled skill prevents installation of both editor transforms` | Install the agent transform immediately before reading the skill. The no-transform assertion receives an agent registration. |
+| The legacy record marker accepts an omitted reread for an ordinary outstanding run, but a supplied stale reread blocks execution, idle and record endings. | `ordinary runs accept an end without a reread, but not a stale reread` | The old switched candidate (`8b0dd00`) fails `the legacy record marker does not require an optional reread`: it yields no revision rather than `completed`. |
 
 Reproduce with a `git archive sem-base` copy, linked frozen workspace `node_modules`, and the two lane test files overlaid, from the package:
 
@@ -31,6 +32,8 @@ node --test --test-name-pattern='conflicting child failure|withdrawn launch|owne
 The already-admitted D1–D4 tests and mutants are recorded in [pure policy admission](../admissions/policy.md); cross-key reconciliation is separately pinned by [reconcile-key admission](../admissions/reconcile-key.md).
 
 The pure settlement pre-switch proof is `ea2201a`: 10,000 fixed-seed child lists across eight operations, including exact output, order, retained run identity, and recovery with varied history. The switched tree adds the pure `restoring` branch-edge test; swapping only the launch restore target to running fails `restore chose the stored status`.
+
+The compatibility repair was compared directly with the baseline again over 10,000 fixed-seed child lists, including each end marker both with and without a reread. Real host-record recovery still uses `Record` with a required reread; only the old convenience adapter can construct `LegacyRecord`. Keep that bridge until the consumer switch and source inventory show that no actual caller depends on it.
 
 ## Lifetime and authority
 

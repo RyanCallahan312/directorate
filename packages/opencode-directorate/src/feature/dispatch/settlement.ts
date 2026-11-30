@@ -133,25 +133,24 @@ export const finished = (
       finishedFrom(
         seal,
         session,
-        EndEvidenceCases.Execution.make({ endedAt, status })
+        EndEvidenceCases.Execution.make({ endedAt, seen, status })
       )
     ),
     Match.when("idle", () =>
       finishedFrom(
         seal,
         session,
-        EndEvidenceCases.Idle.make({ endedAt, status })
+        EndEvidenceCases.Idle.make({ endedAt, seen, status })
       )
     ),
-    Match.when(
-      "record",
-      () =>
-        seen &&
-        finishedFrom(
-          seal,
-          session,
-          EndEvidenceCases.Record.make({ endedAt, seen, status })
-        )
+    Match.when("record", () =>
+      finishedFrom(
+        seal,
+        session,
+        seen
+          ? EndEvidenceCases.Record.make({ endedAt, seen, status })
+          : EndEvidenceCases.LegacyRecord.make({ endedAt, status })
+      )
     ),
     Match.exhaustive
   );

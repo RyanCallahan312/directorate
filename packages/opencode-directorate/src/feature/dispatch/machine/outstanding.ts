@@ -7,7 +7,6 @@ import {
   stands,
 } from "../decision.ts";
 import { Dispatch, isFailedStatus } from "../lifecycle.ts";
-import { isRecordEnd } from "../protocol.ts";
 import type { SettlementSetup } from "./machine.ts";
 
 export const outstandingState = (setup: SettlementSetup) =>
@@ -35,7 +34,7 @@ export const outstandingState = (setup: SettlementSetup) =>
             }
           : undefined,
       end: ({ context: { run }, event: { evidence, session } }) =>
-        (!isRecordEnd(evidence) || stands(evidence.seen)) &&
+        (!("seen" in evidence) || !evidence.seen || stands(evidence.seen)) &&
         endsRun(run, session, evidence)
           ? {
               context: {

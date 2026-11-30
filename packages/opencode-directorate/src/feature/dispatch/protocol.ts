@@ -31,9 +31,15 @@ export const RunEndSchema = Schema.Struct({
   status: TerminalStatusSchema,
 });
 
+const endFields = {
+  ...RunEndSchema.fields,
+  seen: Schema.optional(RereadSchema),
+};
+
 const EndEvidenceSchema = Schema.TaggedUnion({
-  Execution: RunEndSchema.fields,
-  Idle: RunEndSchema.fields,
+  Execution: endFields,
+  Idle: endFields,
+  LegacyRecord: RunEndSchema.fields,
   Record: { ...RunEndSchema.fields, seen: RereadSchema },
 });
 
@@ -42,7 +48,11 @@ export const EndEvidenceCases = EndEvidenceSchema.cases;
 export type EndEvidence = typeof EndEvidenceSchema.Type;
 
 export const isExecutionEnd = EndEvidenceSchema.isAnyOf(["Execution"]);
-export const isRecordEnd = EndEvidenceSchema.isAnyOf(["Record"]);
+
+export const isRecordEnd = EndEvidenceSchema.isAnyOf([
+  "LegacyRecord",
+  "Record",
+]);
 
 const InboxSchema = Schema.Struct({
   inbox: MessageIdSchema,
