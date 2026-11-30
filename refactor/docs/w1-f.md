@@ -33,7 +33,7 @@ The already-admitted D1–D4 tests and mutants are recorded in [pure policy admi
 
 The pure settlement pre-switch proof is `ea2201a`: 10,000 fixed-seed child lists across eight operations, including exact output, order, retained run identity, and recovery with varied history. The switched tree adds the pure `restoring` branch-edge test; swapping only the launch restore target to running fails `restore chose the stored status`.
 
-The compatibility repair was compared directly with the baseline again over 10,000 fixed-seed child lists, including each end marker both with and without a reread. Real host-record recovery still uses `Record` with a required reread; only the old convenience adapter can construct `LegacyRecord`. Keep that bridge until the consumer switch and source inventory show that no actual caller depends on it.
+The compatibility repair (`0a6cbf0`) matched the baseline over 10,000 fixed-seed child lists, including each end marker with and without a reread. After the host event switch (`0e14426`), only tests called the old `finished` adapter. The compatibility witness was the sole record call without a reread. Live events construct execution or idle evidence, and recovery always supplies a reread. The contraction dropped `LegacyRecord`, passed the 10,000-case comparison again on the admitted inputs, and kept regression assertions against stale rereads for all three end markers.
 
 ## Lifetime and authority
 

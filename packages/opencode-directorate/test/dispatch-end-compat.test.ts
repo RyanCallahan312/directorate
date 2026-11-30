@@ -8,7 +8,7 @@ import { finished } from "../src/feature/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { bareSeal } from "./fixtures.ts";
 
-test("ordinary runs accept an end without a reread, but not a stale reread", () => {
+test("ordinary runs need a current reread for record evidence and reject stale rereads for every end marker", () => {
   const at = DateTime.makeUnsafe(0);
   const session = SessionIdSchema.make("ses_end-compat");
 
@@ -26,16 +26,29 @@ test("ordinary runs accept an end without a reread, but not a stale reread", () 
   });
 
   assert.equal(
-    finished(seal, session, "completed", at, "record")?.children[0]?.status,
-    "completed",
-    "the legacy record marker does not require an optional reread"
+    finished(seal, session, "completed", at, "record"),
+    undefined,
+    "record evidence without a reread cannot settle an outstanding run"
   );
 
   for (const marker of ["execution", "idle", "record"] as const) {
+    const sighting = { ended: true };
+
+    const seen =
+      marker === "record"
+        ? { again: sighting, orphaned: false, read: sighting }
+        : undefined;
+
+    assert.equal(
+      finished(seal, session, "completed", at, marker, seen)?.children[0]
+        ?.status,
+      "completed",
+      `${marker} settles with its required evidence`
+    );
     assert.equal(
       finished(seal, session, "completed", at, marker, {
         orphaned: false,
-        read: { ended: true },
+        read: sighting,
       }),
       undefined,
       `outstanding runs must ignore a stale ${marker} reread`

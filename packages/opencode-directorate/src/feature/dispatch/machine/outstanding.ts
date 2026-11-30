@@ -34,7 +34,7 @@ export const outstandingState = (setup: SettlementSetup) =>
             }
           : undefined,
       end: ({ context: { run }, event: { evidence, session } }) =>
-        (!("seen" in evidence) || !evidence.seen || stands(evidence.seen)) &&
+        (!evidence.seen || stands(evidence.seen)) &&
         endsRun(run, session, evidence)
           ? {
               context: {

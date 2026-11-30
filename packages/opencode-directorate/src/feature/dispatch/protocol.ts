@@ -39,7 +39,6 @@ const endFields = {
 const EndEvidenceSchema = Schema.TaggedUnion({
   Execution: endFields,
   Idle: endFields,
-  LegacyRecord: RunEndSchema.fields,
   Record: { ...RunEndSchema.fields, seen: RereadSchema },
 });
 
@@ -49,10 +48,7 @@ export type EndEvidence = typeof EndEvidenceSchema.Type;
 
 export const isExecutionEnd = EndEvidenceSchema.isAnyOf(["Execution"]);
 
-export const isRecordEnd = EndEvidenceSchema.isAnyOf([
-  "LegacyRecord",
-  "Record",
-]);
+export const isRecordEnd = EndEvidenceSchema.isAnyOf(["Record"]);
 
 const InboxSchema = Schema.Struct({
   inbox: MessageIdSchema,

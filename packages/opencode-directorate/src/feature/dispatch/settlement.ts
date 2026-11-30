@@ -23,7 +23,7 @@ export type { Reread } from "./protocol.ts";
 
 const EndMarkerSchema = Schema.Literals(["idle", "execution", "record"]);
 
-export type EndMarker = typeof EndMarkerSchema.Type;
+type EndMarker = typeof EndMarkerSchema.Type;
 
 type SettlementEvent = EventFromLogic<typeof settlement>;
 
@@ -143,14 +143,15 @@ export const finished = (
         EndEvidenceCases.Idle.make({ endedAt, seen, status })
       )
     ),
-    Match.when("record", () =>
-      finishedFrom(
-        seal,
-        session,
-        seen
-          ? EndEvidenceCases.Record.make({ endedAt, seen, status })
-          : EndEvidenceCases.LegacyRecord.make({ endedAt, status })
-      )
+    Match.when(
+      "record",
+      () =>
+        seen &&
+        finishedFrom(
+          seal,
+          session,
+          EndEvidenceCases.Record.make({ endedAt, seen, status })
+        )
     ),
     Match.exhaustive
   );
