@@ -8,6 +8,7 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
 import {
+  Arbitrary,
   Cause,
   DateTime,
   Deferred,
@@ -21,6 +22,11 @@ import { TestClock } from "effect/testing";
 
 import { recover } from "../src/platform/error.ts";
 import { sha256 } from "../src/platform/hash.ts";
+import {
+  hostSessionIdleAt,
+  isHostSessionRunning,
+  readHostSessionActivity,
+} from "../src/platform/host-record.ts";
 import {
   activity,
   idleAt,
@@ -36,6 +42,7 @@ import {
   runPromiseExit,
   verifyLogs,
 } from "./logs.ts";
+import { check } from "./property.ts";
 
 afterEach(verifyLogs);
 
@@ -43,9 +50,9 @@ const SESSION = Session.ID.make("ses_activity");
 
 /** The session as the host records it, and whether this process is executing it. */
 interface SessionRecord {
-  busy?: number;
+  busy?: number | undefined;
   executing: boolean;
-  idle?: number;
+  idle?: number | undefined;
   outcome?: "succeeded" | "failed";
 }
 
@@ -111,6 +118,10 @@ const makeHost = Effect.gen(function* makeHost() {
     /** A restart leaves the last start with no end and nothing executing it. */
     restart: () => {
       record.executing = false;
+    },
+    stamps: (busy: number | undefined, idle?: number) => {
+      record.busy = busy;
+      record.idle = idle;
     },
     /** An execution starts at `at`: the record takes that millisecond. */
     start: (at: number) => {
@@ -340,3 +351,45 @@ test("host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use th
     "3a65a09d5d0864601ff6a4d19cbc2538512174ddd5ee6877be8edab24a6b009b"
   );
 });
+
+const sampleStamp = Schema.optionalKey(Schema.Literals([-1, 0, 1, 2]));
+
+const sampleActivity = Arbitrary.schema(
+  Schema.Struct({
+    before: sampleStamp,
+    busy: sampleStamp,
+    idle: sampleStamp,
+  })
+);
+
+test("temporary equivalence: tagged host activity and legacy reader classify 10000 correlated records identically", () =>
+  run((fake) =>
+    check(
+      sampleActivity,
+      ({ before, busy, idle }) =>
+        Effect.gen(function* compare() {
+          fake.stamps(before);
+
+          const prior = yield* fake.read;
+          fake.stamps(busy, idle);
+
+          const old = yield* activity(fake.host, prior);
+          const next = yield* readHostSessionActivity(fake.host, prior);
+
+          const end = Option.map(
+            hostSessionIdleAt(next),
+            DateTime.toEpochMillis
+          );
+
+          const unsettled = isHostSessionRunning(next) ? "running" : "orphaned";
+          const state = Option.isSome(end) ? "idle" : unsettled;
+
+          assert.equal(state, old.state);
+          assert.deepEqual(end, idleAt(old));
+          assert.deepEqual(next.session, old.session);
+
+          return true;
+        }),
+      { runs: 10_000, seed: 20_261_130 }
+    ).pipe(Effect.asVoid)
+  ));
