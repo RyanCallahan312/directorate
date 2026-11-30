@@ -154,6 +154,27 @@ const tableEvidence = (
           .map((ref) => ref.identifier)
       );
 
+  const bareAllocation = (node: ESTree.Node) => {
+    if (allocation.arguments.length !== 0) {
+      return false;
+    }
+
+    if (node === allocation) {
+      return true;
+    }
+
+    return (
+      node.type === "Identifier" &&
+      (bindingOf(source, node)?.defs.some(
+        ({ node: declaration }) =>
+          declaration.type === "VariableDeclarator" &&
+          declaration.init === allocation &&
+          usesOf(declaration).every((use) => use === node)
+      ) ??
+        false)
+    );
+  };
+
   const consumedHere = (node: ESTree.Node): boolean => {
     const { parent } = node;
 
@@ -261,7 +282,14 @@ const tableEvidence = (
       }
     },
     binding(parent: ESTree.VariableDeclarator, closure: boolean) {
-      if (!closure && !isOutside(parent, owner ?? allocation.parent)) {
+      const moduleBinding = !enclosingFunction(parent);
+
+      longLived ||= moduleBinding;
+
+      if (
+        !closure &&
+        (moduleBinding || !isOutside(parent, owner ?? allocation.parent))
+      ) {
         remember(parent.id);
       }
 
@@ -380,8 +408,7 @@ const tableEvidence = (
 
       if (
         !closure &&
-        node === allocation &&
-        allocation.arguments.length === 0 &&
+        bareAllocation(node) &&
         (exportedDeclaration(declaration) || exportedDeclaration(returnedFrom))
       ) {
         longLived = true;
@@ -392,6 +419,14 @@ const tableEvidence = (
         declaration.type === "VariableDeclarator"
           ? usesOf(declaration)
           : [returnedFrom];
+
+      if (
+        !closure &&
+        bareAllocation(node) &&
+        uses.some((use) => use.parent?.type === "ExportSpecifier")
+      ) {
+        longLived = true;
+      }
 
       for (const use of uses) {
         if (
