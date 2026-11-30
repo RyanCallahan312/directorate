@@ -1843,17 +1843,26 @@
           "src/workflow/ship/state.ts",
           "src/workflow/ship/step.ts",
           "src/workflow/ship/storage.ts",
+          "test/blackbox/callbacks.ts",
+          "test/blackbox/compare.ts",
+          "test/blackbox/corpus.ts",
           "test/blackbox/dispatch-scenarios.ts",
-          "test/ci/dispatch.ts",
-          "test/dispatch-property-support.ts",
-          "test/dispatch-settlement.property.test.ts",
-          "test/fixtures.ts",
-          "test/globals.ts",
-          "test/logs.ts",
-          "test/property-dispatch-pair.ts",
-          "test/property.ts"
+          "test/blackbox/driver.ts",
+          "test/blackbox/files.ts",
+          "test/blackbox/host.ts",
+          "test/blackbox/identity.ts",
+          "test/blackbox/oracle-child.ts",
+          "test/blackbox/oracle-worker.ts",
+          "test/blackbox/process.ts",
+          "test/blackbox/recording.ts",
+          "test/blackbox/runtime.ts",
+          "test/blackbox/script.ts",
+          "test/blackbox/ship-turns.ts",
+          "test/blackbox/trace.ts",
+          "test/blackbox/world.ts",
+          "test/wire/revision.ts"
         ],
-        "usedBy": ["test/ci/run.ts"]
+        "usedBy": ["test/ci/run.ts", "tools/oracle.ts"]
       },
       {
         "sources": [
@@ -1870,7 +1879,7 @@
       },
       {
         "sources": ["src/feature/agents/agent.ts"],
-        "usedBy": ["oxlint.config.ts", "test/ci/run.ts"]
+        "usedBy": ["oxlint.config.ts", "test/ci/run.ts", "tools/oracle.ts"]
       },
       {
         "sources": ["src/gui.ts"],
@@ -1878,7 +1887,26 @@
       },
       {
         "sources": ["src/index.ts"],
-        "usedBy": ["opencode.jsonc", "package.json", "test/ci/run.ts"]
+        "usedBy": [
+          "opencode.jsonc",
+          "package.json",
+          "test/ci/run.ts",
+          "tools/oracle.ts"
+        ]
+      },
+      {
+        "sources": [
+          "test/ci/dispatch.ts",
+          "test/dispatch-property-support.ts",
+          "test/dispatch-settlement.property.test.ts",
+          "test/fixtures.ts",
+          "test/globals.ts",
+          "test/logs.ts",
+          "test/property-dispatch-pair.ts",
+          "test/property.ts",
+          "tools/oracle.ts"
+        ],
+        "usedBy": ["test/ci/run.ts"]
       }
     ],
     "controls": [
@@ -2875,6 +2903,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -2984,6 +3015,9 @@
           "test/architecture-semantic-snapshots.test.ts",
           "test/architecture-semantic.test.ts",
           "test/architecture.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/smoke-bun.test.ts",
           "test/statecharts-conformance.test.ts"
         ]
@@ -3038,6 +3072,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3155,6 +3192,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3244,6 +3284,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3327,6 +3370,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3410,6 +3456,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3497,6 +3546,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3575,6 +3627,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3657,6 +3712,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3738,6 +3796,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3820,6 +3881,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -3954,6 +4018,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4052,6 +4119,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/claims.test.ts",
@@ -4161,6 +4231,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4262,6 +4335,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4359,6 +4435,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/claims.test.ts",
@@ -4469,6 +4548,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4569,6 +4651,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4668,6 +4753,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4788,6 +4876,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -4878,6 +4969,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5023,6 +5117,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5112,6 +5209,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5254,6 +5354,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5342,6 +5445,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5423,6 +5529,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5503,6 +5612,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5584,6 +5696,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5669,6 +5784,9 @@
           "test/architecture.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
@@ -5872,28 +5990,113 @@
       },
       {
         "sources": [
-          "test/blackbox/compare.ts",
-          "test/blackbox/identity.ts",
-          "test/blackbox/trace.ts"
+          "test/blackbox/callbacks.ts",
+          "test/blackbox/driver.ts",
+          "test/blackbox/host.ts"
         ],
-        "usedBy": ["test/blackbox/compare.test.ts"]
+        "usedBy": [
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts"
+        ]
       },
       {
-        "sources": ["test/blackbox/corpus.ts", "test/blackbox/script.ts"],
-        "usedBy": ["test/blackbox/corpus.test.ts"]
+        "sources": ["test/blackbox/compare.ts", "test/blackbox/identity.ts"],
+        "usedBy": [
+          "test/blackbox/compare.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/corpus.ts"],
+        "usedBy": ["test/blackbox/corpus.test.ts", "test/blackbox/host.test.ts"]
       },
       {
         "sources": ["test/blackbox/dispatch-scenarios.ts"],
         "usedBy": [
           "test/blackbox/corpus.test.ts",
+          "test/blackbox/host.test.ts",
           "test/dispatch-settlement.property.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/files.ts"],
+        "usedBy": [
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/files.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
+          "test/blackbox/runtime.test.ts"
+        ]
+      },
+      {
+        "sources": [
+          "test/blackbox/oracle-child.ts",
+          "test/blackbox/oracle-worker.ts",
+          "test/blackbox/oracle-world.fixture.ts"
+        ],
+        "usedBy": ["test/blackbox/oracle-child.test.ts"]
+      },
+      {
+        "sources": ["test/blackbox/process.ts", "test/blackbox/runtime.ts"],
+        "usedBy": [
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
+          "test/blackbox/runtime.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/recording.ts"],
+        "usedBy": [
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/files.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
+          "test/blackbox/recording.test.ts",
+          "test/blackbox/runtime.test.ts",
+          "test/blackbox/world.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/script.ts"],
+        "usedBy": [
+          "test/blackbox/corpus.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts"
         ]
       },
       {
         "sources": ["test/blackbox/ship-turns.ts"],
         "usedBy": [
           "test/blackbox/corpus.test.ts",
+          "test/blackbox/host.test.ts",
           "test/ship-handoff.property.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/trace.ts"],
+        "usedBy": [
+          "test/blackbox/compare.test.ts",
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/files.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
+          "test/blackbox/recording.test.ts",
+          "test/blackbox/runtime.test.ts",
+          "test/blackbox/world.test.ts"
+        ]
+      },
+      {
+        "sources": ["test/blackbox/world.ts"],
+        "usedBy": [
+          "test/blackbox/file-order.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
+          "test/blackbox/runtime.test.ts",
+          "test/blackbox/world.test.ts"
         ]
       },
       {
@@ -6650,16 +6853,34 @@
     "test/architecture.test.ts": "orchestrator",
     "test/binding-markers.test.ts": "W2-c",
     "test/binding.test.ts": "W2-c",
+    "test/blackbox/callbacks.ts": "orchestrator",
     "test/blackbox/compare.test.ts": "orchestrator",
     "test/blackbox/compare.ts": "orchestrator",
     "test/blackbox/corpus.test.ts": "orchestrator",
     "test/blackbox/corpus.ts": "orchestrator",
     "test/blackbox/dispatch-scenarios.ts": "orchestrator",
     "test/blackbox/divergences.ts": "orchestrator",
+    "test/blackbox/driver.ts": "orchestrator",
+    "test/blackbox/file-order.test.ts": "orchestrator",
+    "test/blackbox/files.test.ts": "orchestrator",
+    "test/blackbox/files.ts": "orchestrator",
+    "test/blackbox/host.test.ts": "orchestrator",
+    "test/blackbox/host.ts": "orchestrator",
     "test/blackbox/identity.ts": "orchestrator",
+    "test/blackbox/oracle-child.test.ts": "orchestrator",
+    "test/blackbox/oracle-child.ts": "orchestrator",
+    "test/blackbox/oracle-worker.ts": "orchestrator",
+    "test/blackbox/oracle-world.fixture.ts": "orchestrator",
+    "test/blackbox/process.ts": "orchestrator",
+    "test/blackbox/recording.test.ts": "orchestrator",
+    "test/blackbox/recording.ts": "orchestrator",
+    "test/blackbox/runtime.test.ts": "orchestrator",
+    "test/blackbox/runtime.ts": "orchestrator",
     "test/blackbox/script.ts": "orchestrator",
     "test/blackbox/ship-turns.ts": "orchestrator",
     "test/blackbox/trace.ts": "orchestrator",
+    "test/blackbox/world.test.ts": "orchestrator",
+    "test/blackbox/world.ts": "orchestrator",
     "test/changed.ts": "orchestrator",
     "test/chaos.test.ts": "orchestrator",
     "test/ci/atlas-citations.ts": "orchestrator",
