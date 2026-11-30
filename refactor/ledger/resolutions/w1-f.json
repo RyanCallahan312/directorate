@@ -421,5 +421,32 @@
       "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
       "name": "Host record recovery"
     }
+  },
+  {
+    "id": "A1-a0b25ad84b7484ed",
+    "destination": "protocol",
+    "reason": "Every read, YAML parse or field decode failure carries the asset-specific path and aborts installation.",
+    "proof": {
+      "digest": "e6a22c9089556a43a0dabb72e795d9c236594779b78ac5476502eef95d9b6c78",
+      "name": "Bundled assets and host overrides"
+    }
+  },
+  {
+    "id": "A1-81bd10ecf2710e79",
+    "destination": "protocol",
+    "reason": "The asset loading protocol parses YAML frontmatter and uses the trimmed Markdown body before editor installation.",
+    "proof": {
+      "digest": "e6a22c9089556a43a0dabb72e795d9c236594779b78ac5476502eef95d9b6c78",
+      "name": "Bundled assets and host overrides"
+    }
+  },
+  {
+    "id": "A1-8ccb1681be0aec01",
+    "destination": "protocol",
+    "reason": "The transform uses the host's upsert to install a missing ID while preserving an existing override.",
+    "proof": {
+      "digest": "e6a22c9089556a43a0dabb72e795d9c236594779b78ac5476502eef95d9b6c78",
+      "name": "Bundled assets and host overrides"
+    }
   }
 ]
