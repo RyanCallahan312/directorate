@@ -4,23 +4,29 @@
 // them or the settlement machine, rebuilt per step and drawn only in part. The chart parser is tested on a small input
 // first, so a pass on the atlas means something. Layout, labels, and transitions are not compared.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { setupEffect } from "@xstate/effect";
+import type { Node } from "typescript/unstable/ast";
+import {
+  isCallExpression,
+  isIdentifier,
+  isPropertyAccessExpression,
+  isVariableDeclaration,
+} from "typescript/unstable/ast/is";
+import { API } from "typescript/unstable/sync";
+import { createMachine } from "xstate";
+import type { AnyStateMachine } from "xstate";
 import { toDirectedGraph } from "xstate/graph";
 import type { DirectedGraphNode } from "xstate/graph";
 
-import { activationMachine, pumpMachine } from "../src/platform/mailroom.ts";
-import { stationMachine } from "../src/platform/station.ts";
-import { holdingMachine } from "../src/records/lease.ts";
-import { reviewMachine } from "../src/workflow/review/actor.ts";
-import { bindingMachine } from "../src/workflow/review/binding.ts";
-import { observerMachine } from "../src/workflow/review/bureau.ts";
-import { shipMachine } from "../src/workflow/ship/actor.ts";
+import { machines } from "./machines/fixtures.ts";
 
-const atlas = fileURLToPath(new URL("../src/statecharts", import.meta.url));
+const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+const atlas = path.join(sourceRoot, "statecharts");
 
 /** Every state path a machine defines, dot-joined from its root's children down. */
 const machineStates = (node: DirectedGraphNode): string[] =>
@@ -100,6 +106,13 @@ const chartStates = (source: string) => {
 const readChart = (file: string) =>
   readFileSync(path.join(atlas, file), "utf-8");
 
+const assertChartStates = (chart: string, machine: AnyStateMachine) => {
+  assert.deepEqual(
+    chartStates(chart),
+    machineStates(toDirectedGraph(machine)).toSorted()
+  );
+};
+
 test("the chart parser names nested, aliased, and dotted states", () => {
   assert.deepEqual(
     chartStates(
@@ -143,41 +156,107 @@ test("the chart parser names nested, aliased, and dotted states", () => {
   );
 });
 
-/** Each live machine, by the name its source exports, with the chart that draws it whole. */
-const machines = [
-  ["stationMachine", "Station", stationMachine, "28-plugin-activation.mmd"],
-  ["bindingMachine", "Binding", bindingMachine, "06-review-custody.mmd"],
-  ["reviewMachine", "Review", reviewMachine, "30-review-actor.mmd"],
-  ["shipMachine", "Ship", shipMachine, "31-ship-actor.mmd"],
-  ["pumpMachine", "Pump", pumpMachine, "33-pump.mmd"],
-  ["activationMachine", "activation", activationMachine, "34-activation.mmd"],
-  ["holdingMachine", "lease holding", holdingMachine, "35-lease-holding.mmd"],
-  ["observerMachine", "observer", observerMachine, "36-review-observer.mmd"],
-] as const;
+test("a whole chart must name even a nested choice before its destination, and no extra state", () => {
+  const setup = setupEffect({});
+
+  const work = setup.createStateConfig({
+    initial: "route",
+    states: {
+      done: {},
+      route: { choice: () => ({ target: "done" }), type: "choice" },
+    },
+  });
+
+  const chartProbe = setup.createMachine({
+    initial: "work",
+    states: { work },
+  });
+
+  const whole = "stateDiagram-v2\nstate work {\n  state route\n  state done\n}";
+
+  assertChartStates(whole, chartProbe);
+  assert.throws(
+    () => assertChartStates(whole.replace("  state route\n", ""), chartProbe),
+    { code: "ERR_ASSERTION", message: /work\.route/u }
+  );
+  assert.throws(
+    () => assertChartStates(`${whole}\nstate "phantom" as extra`, chartProbe),
+    { code: "ERR_ASSERTION", message: /phantom/u }
+  );
+});
 
 /** The one machine no chart draws whole: rebuilt from a stored run for each step (chart 04 draws it with its evidence). */
 const DRAWN_IN_PART = ["settlement"];
 
-const source = fileURLToPath(new URL("../src", import.meta.url));
+/** Visit construction calls, regardless of where their setup or individual state configs are defined. */
+const definedMachines = (files: string[]) => {
+  const api = new API({ cwd: sourceRoot });
+  const names: string[] = [];
 
-/** The name each `createMachine` in the plugin's source is bound to, by walking every TypeScript file under `src`. */
-const definedMachines = () =>
-  readdirSync(source, { recursive: true })
-    .map(String)
-    .filter((file) => file.endsWith(".ts"))
-    .flatMap((file) =>
-      [
-        ...readFileSync(path.join(source, file), "utf-8").matchAll(
-          /^(?:export )?const (?<name>\w+) = setupEffect\([\s\S]*?\}\)\.createMachine\(/gmu
-        ),
-      ].map(({ groups }) => groups?.name ?? "")
-    )
-    .toSorted();
+  try {
+    using snapshot = api.updateSnapshot({ openFiles: files });
+
+    for (const file of files) {
+      const parsed = snapshot
+        .getDefaultProjectForFile(file)
+        ?.program.getSourceFile(file);
+
+      assert.ok(parsed, `TypeScript did not parse ${file}`);
+
+      const visit = (node: Node): void => {
+        if (isCallExpression(node)) {
+          const callee = isPropertyAccessExpression(node.expression)
+            ? node.expression.name
+            : node.expression;
+
+          if (isIdentifier(callee) && callee.text === "createMachine") {
+            const binding = node.parent;
+            assert.ok(
+              binding &&
+                isVariableDeclaration(binding) &&
+                isIdentifier(binding.name),
+              `Unlisted createMachine call without a named binding in ${file}`
+            );
+            names.push(binding.name.text);
+          }
+        }
+
+        node.forEachChild(visit);
+      };
+
+      visit(parsed);
+    }
+  } finally {
+    api.close();
+  }
+
+  return names.toSorted();
+};
+
+test("discovery finds split setup and a pure machine but not comments or strings", () => {
+  // const notAMachine = setupEffect({}).createMachine({});
+  const example = "const stillNotAMachine = setupEffect({}).createMachine({});";
+
+  const pureProbe = createMachine({
+    initial: "done",
+    states: { done: { description: example, type: "final" } },
+  });
+
+  assert.deepEqual(machineStates(toDirectedGraph(pureProbe)), ["done"]);
+  assert.deepEqual(definedMachines([import.meta.filename]), [
+    "chartProbe",
+    "pureProbe",
+  ]);
+});
 
 test("every machine the plugin defines is drawn whole and checked here, but the settlement machine", () => {
   assert.deepEqual(
-    definedMachines(),
-    [...machines.map(([exported]) => exported), ...DRAWN_IN_PART].toSorted()
+    definedMachines(
+      globSync("**/*.ts", { cwd: sourceRoot }).map((file) =>
+        path.join(sourceRoot, file)
+      )
+    ),
+    [...machines.map(({ exported }) => exported), ...DRAWN_IN_PART].toSorted()
   );
 });
 
@@ -189,15 +268,12 @@ test("the atlas README draws exactly these eight machines whole", () => {
 
   assert.deepEqual(
     whole,
-    machines.map((machine) => machine[3].slice(0, 2)).toSorted()
+    machines.map(({ chart }) => chart.slice(0, 2)).toSorted()
   );
 });
 
-for (const [, name, machine, chart] of machines) {
+for (const { name, machine, chart } of machines) {
   test(`chart ${chart} names every state of the ${name} machine, and no other`, () => {
-    assert.deepEqual(
-      chartStates(readChart(chart)),
-      machineStates(toDirectedGraph(machine)).toSorted()
-    );
+    assertChartStates(readChart(chart), machine);
   });
 }
