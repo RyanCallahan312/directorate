@@ -4,8 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Schema } from "effect";
-
+import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
 import { sourceRoot as source, tsFile } from "./ledger-check.ts";
 import { commentRanges } from "./ledger-source.ts";
 import { fileOwner } from "./ownership-rules.ts";
@@ -52,24 +51,6 @@ const tsFiles = (cwd: string) =>
         .join("/")
     )
     .toSorted();
-
-const decodeOutput = Schema.decodeUnknownSync(
-  Schema.Struct({
-    diagnostics: Schema.Array(
-      Schema.Struct({
-        code: Schema.String,
-        filename: Schema.String,
-        labels: Schema.Array(
-          Schema.Struct({
-            span: Schema.Struct({ column: Schema.Number, line: Schema.Number }),
-          })
-        ),
-        message: Schema.String,
-      })
-    ),
-    number_of_files: Schema.Number,
-  })
-);
 
 const disableDirective = /(?:oxlint|eslint)-disable/u;
 
@@ -133,7 +114,7 @@ export const observeLintGates = (cwd = root): LintObservation[] => {
     );
   }
 
-  const output = decodeOutput(JSON.parse(run.stdout));
+  const output = decodeOxlintOutput(JSON.parse(run.stdout));
 
   assert.equal(
     output.number_of_files,
@@ -166,8 +147,6 @@ export const observeLintGates = (cwd = root): LintObservation[] => {
       gate && row,
       `Unexpected Oxlint diagnostic in ${filename}: ${code}`
     );
-    assert.ok(label, `Oxlint diagnostic in ${filename} has no location`);
-
     row.counts[gate] += 1;
     row.findings.push({ ...label.span, gate, message });
   }
