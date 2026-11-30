@@ -40,6 +40,33 @@ export interface PairChange {
   readonly stop: PairStop;
 }
 
+interface PairFiles {
+  readonly journal: string | null;
+  readonly ledger: string | null;
+  readonly seal: string | null;
+}
+
+export interface Responses {
+  readonly archive: { readonly file: string; readonly message: string };
+  readonly "lease-read": readonly boolean[];
+  readonly "lease-write": readonly string[];
+  readonly "pair-read": readonly {
+    readonly afterSingle: PairFiles;
+    readonly ledger: string;
+    readonly seal: string;
+    readonly settled: PairFiles;
+  }[];
+  readonly "pair-write": readonly (PairFiles & {
+    readonly hit: number;
+    readonly rejected: boolean;
+    readonly warnings: readonly string[];
+  })[];
+  readonly wire: {
+    readonly sampled: readonly WireCase[];
+    readonly written: readonly WireResult[];
+  };
+}
+
 export type Request =
   | {
       readonly op: "wire";

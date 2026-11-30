@@ -2,31 +2,61 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Effect, FileSystem, Layer, Result, Schema, Sink } from "effect";
 import { badArgument } from "effect/PlatformError";
+import { ChildProcess } from "effect/process";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import { Host } from "../../src/platform/platform.ts";
-import { exportReview } from "../../src/records/export.ts";
-import { ActiveSeal, Records } from "../../src/records/records.ts";
-import { SealJson } from "../../src/seal/record.ts";
-import { commandFixture } from "../fixtures.ts";
+import {
+  ActiveSeal,
+  exportReview,
+  Host,
+  Records,
+  SealJson,
+} from "./bindings.ts";
 import { atState } from "./pair.ts";
 import type { Request } from "./protocol.ts";
 
 const { join } = nodePath;
 
-const cli = commandFixture(
-  "opencode",
-  `
+const script = `
 const [command, action, value] = process.argv.slice(1);
 if (command === "session" && action === "export" && value === "ses_liaison2") {
   process.stdout.write(JSON.stringify({ info: { id: value }, messages: [] }) + "\\n");
 } else if (command === "api" && action === "get" && value.includes("/ses_liaison2/")) {
   process.stdout.write(Buffer.from([0xff, 0x00]));
 } else process.exit(1);
-`
+`;
+
+const cli = Layer.effect(
+  ChildProcessSpawner,
+  ChildProcessSpawner.pipe(
+    Effect.map((native) => ({
+      ...native,
+      spawn: (request: ChildProcess.Command) =>
+        native.spawn(
+          ChildProcess.isStandardCommand(request) &&
+            request.command === "opencode"
+            ? ChildProcess.make(
+                process.execPath,
+                ["-e", script, "--", ...request.args],
+                request.options
+              )
+            : request
+        ),
+    }))
+  )
+).pipe(
+  Layer.provide(
+    NodeChildProcessSpawner.layer.pipe(
+      Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+    )
+  )
 );
 
 export const exportArchive = ({

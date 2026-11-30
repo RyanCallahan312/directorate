@@ -14,14 +14,14 @@ import {
   Schema,
 } from "effect";
 
-import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import {
   Granted,
   HeldElsewhere,
   LEASE_FILE,
+  ProcessIdentity,
   ServerLease,
-} from "../../src/records/lease.ts";
-import { StateRoot } from "../../src/records/state-root.ts";
+  StateRoot,
+} from "./bindings.ts";
 
 const { join } = nodePath;
 const at = new Date("2026-01-01T00:00:00.000Z");

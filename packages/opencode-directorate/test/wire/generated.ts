@@ -1,7 +1,6 @@
 import { Arbitrary, Effect, Schema } from "effect";
 
-import { HandoverSchema } from "../../src/workflow/ship/actor.ts";
-import { shipHandover, storedArbitraries } from "../arbitraries.ts";
+import { HandoverSchema, shipHandover, storedArbitraries } from "./bindings.ts";
 import type { WireCase, WireFormat } from "./protocol.ts";
 
 const sample = <S extends Schema.Codec<unknown, unknown, never, never>>(

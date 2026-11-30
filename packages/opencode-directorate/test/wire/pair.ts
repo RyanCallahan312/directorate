@@ -14,10 +14,7 @@ import {
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { LedgerJson } from "../../src/feature/ledger/entry.ts";
-import { platformLayer } from "../../src/index.ts";
-import { Records } from "../../src/records/records.ts";
-import { SealJson } from "../../src/seal/record.ts";
+import { LedgerJson, platformLayer, Records, SealJson } from "./bindings.ts";
 import type { PairChange } from "./protocol.ts";
 
 const { join } = nodePath;

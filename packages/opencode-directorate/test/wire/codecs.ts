@@ -13,15 +13,17 @@ import {
   Schema,
 } from "effect";
 
-import { LedgerJson } from "../../src/feature/ledger/entry.ts";
-import { SettingsStore } from "../../src/feature/settings/settings.ts";
-import { platformLayer } from "../../src/index.ts";
-import { SessionIdSchema } from "../../src/platform/host-id.ts";
-import { SealJson } from "../../src/seal/record.ts";
-import { BindingIntent } from "../../src/workflow/review/binding.ts";
-import { HandoverSchema } from "../../src/workflow/ship/actor.ts";
-import type { ShipState } from "../../src/workflow/ship/state.ts";
-import { shipStorage } from "../../src/workflow/ship/storage.ts";
+import {
+  BindingIntent,
+  HandoverSchema,
+  LedgerJson,
+  platformLayer,
+  SealJson,
+  SessionIdSchema,
+  SettingsStore,
+  shipStorage,
+} from "./bindings.ts";
+import type { ShipState } from "./bindings.ts";
 import { generated } from "./generated.ts";
 import type { Request, WireCase, WireResult } from "./protocol.ts";
 

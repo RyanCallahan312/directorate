@@ -12,26 +12,22 @@ import {
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { readWrite } from "./codecs.ts";
-import type { exportArchive } from "./export.ts";
-import type { readLeases, writeLeases } from "./lease.ts";
-import type { readPair, writePair } from "./pair.ts";
-import type { Request } from "./protocol.ts";
+import type { Request, Responses } from "./protocol.ts";
 import { withRevision } from "./revision.ts";
 
 const { join } = nodePath;
 
-interface Responses {
-  archive: Awaited<ReturnType<typeof exportArchive>>;
-  "lease-read": Awaited<ReturnType<typeof readLeases>>;
-  "lease-write": Awaited<ReturnType<typeof writeLeases>>;
-  "pair-read": Awaited<ReturnType<typeof readPair>>[];
-  "pair-write": Awaited<ReturnType<typeof writePair>>[];
-  wire: Awaited<ReturnType<typeof readWrite>>;
-}
-
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const candidateBindings = new URL("bindings.ts", import.meta.url);
+
+// The older revision is resolved against this frozen adapter, never the candidate's TypeScript graph.
+const releaseBindings = new URL("v0.2.0-bindings.ts.txt", import.meta.url);
+
+export interface Admission {
+  readonly packageRoot: string;
+  readonly bindings?: URL;
+}
 
 const adapterFiles = [
   "worker.ts",
@@ -79,9 +75,11 @@ const workerAt =
 
 const withWorker = async <T>(
   root: string,
+  bindings: URL,
+  side: "candidate" | "release",
   use: (worker: Worker) => Promise<T>
 ) => {
-  if (root === packageRoot) {
+  if (root === packageRoot && bindings === candidateBindings) {
     return use(
       workerAt(root, fileURLToPath(new URL("worker.ts", import.meta.url)))
     );
@@ -90,7 +88,8 @@ const withWorker = async <T>(
   const adapter = mkdtempSync(join(root, "test", ".wire-"));
   const generators = join(root, "test", "arbitraries.ts");
   const generatorParts = join(root, "test", "arbitraries");
-  const installGenerator = !existsSync(generators);
+  // Only an isolated admission candidate may need the current generator staged beside it.
+  const installGenerator = side === "candidate" && !existsSync(generators);
   const installParts = installGenerator && !existsSync(generatorParts);
 
   try {
@@ -109,6 +108,8 @@ const withWorker = async <T>(
     for (const file of adapterFiles) {
       copyFileSync(new URL(file, import.meta.url), join(adapter, file));
     }
+
+    copyFileSync(bindings, join(adapter, "bindings.ts"));
 
     return await use(workerAt(root, join(adapter, "worker.ts")));
   } finally {
@@ -145,23 +146,30 @@ const checkFrozenFixtures = (previous: string) => {
 
 export const withWireRevisions = async (
   signal: AbortSignal,
+  admission: Admission | undefined,
   use: (previous: Worker, candidate: Worker) => Promise<void>
 ) => {
   await withRevision(
     {
       mode: "installed",
-      ref: process.env.DIRECTORATE_WIRE_REF ?? "refs/tags/v0.2.0",
+      ref: admission === undefined ? "refs/tags/v0.2.0" : "refs/tags/sem-base",
       repoRoot,
       signal,
     },
     (previous) => {
       checkFrozenFixtures(previous.packageRoot);
 
-      return withWorker(previous.packageRoot, (base) =>
-        withWorker(
-          process.env.DIRECTORATE_WIRE_CANDIDATE ?? packageRoot,
-          (candidate) => use(base, candidate)
-        )
+      return withWorker(
+        previous.packageRoot,
+        releaseBindings,
+        "release",
+        (base) =>
+          withWorker(
+            admission?.packageRoot ?? packageRoot,
+            admission?.bindings ?? candidateBindings,
+            "candidate",
+            (candidate) => use(base, candidate)
+          )
       );
     }
   );
