@@ -1,0 +1,137 @@
+[
+  {
+    "id": "A1-12c7ca3920fcf2dc",
+    "destination": "discard",
+    "reason": "The file header inventories functions already named by the source: exclusionReason decides diff withholding and scopeOf computes Git pathspecs.",
+    "proof": {
+      "digest": "c6ac5ca583f420e01075af472b33dc808403acf6107134a44f35882ae660b8bf",
+      "name": "exclusionReason"
+    }
+  },
+  {
+    "id": "A1-ae418bb5ed9ce2a5",
+    "destination": "property",
+    "reason": "The policy matrix distinguishes secret-like data (secrets.yaml) from source with a similar name (secrets.ts), and preserves the exact environment-template exemption.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-0efd0b1d6b45e40a",
+    "destination": "property",
+    "reason": "The mixed-case nested .git/config case proves metadata is redacted even within an eligible dependency directory, where credentials may appear.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-508bbcc87fc35930",
+    "destination": "property",
+    "reason": "Universal redaction needs only the path, not .gitignore or a diff match. The matrix checks both isSecret and the exact diff reason; existing tracked and renamed secret integration tests exercise the tool callers.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-a13496921047f42e",
+    "destination": "property",
+    "reason": "The matrix distinguishes universal secrecy from diff-only lockfile/minified withholding and checks redaction wins over lockfile classification.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-f6eb177e02e0cf85",
+    "destination": "property",
+    "reason": "Matching a dependency directory is not permission to read: the regex is segment-bounded and an eligible directory may still contain a secret. The existing path-policy integration test checks the separate ignore and symlink requirements.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-6b1c8fe08691ac49",
+    "destination": "property",
+    "reason": "Only the root/trailing-slash cases are projected away; the witness checks raw legacy paths separately from ingress normalization and verifies literal slash scoping.",
+    "proof": {
+      "digest": "b4b99e452c92da5ad95c97298e373c883d3f51157e23406621cf7caa957b1b1d",
+      "name": "stored target and anchor paths retain legacy spellings; scope projection only drops roots and trailing slashes"
+    }
+  },
+  {
+    "id": "A1-4effcb6d83c2ad72",
+    "destination": "value",
+    "reason": "The name identifies relative POSIX lexical normalization. The function splits only on slash, returns none for absolute paths and escape, and returns some empty string for the root.",
+    "proof": {
+      "digest": "be46792b91ec4850b74cf390d15240242723c24bc874845a3f2c9c91a8ad200f",
+      "name": "normalizeRelativePosixPath"
+    }
+  },
+  {
+    "id": "A1-2e147a9b99edee48",
+    "destination": "discard",
+    "reason": "The unchanged root contract is explicit in normalizeRelativePosixPath and the existing RepoScope test checks dot, empty, slash, parent, and escape inputs.",
+    "proof": {
+      "digest": "83fe167a0fc82ef9a6cb7b06e731be57ed66578f0254ed967e7f965a2735b92c",
+      "name": "RepoScope"
+    }
+  },
+  {
+    "id": "A1-84f02b6e85300121",
+    "destination": "discard",
+    "reason": "The name and unchanged refinement already distinguish a file path from the more permissive RepoScope; the rejection asserts the non-root rule directly.",
+    "proof": {
+      "digest": "a949dd32b87e91232862fe3e3b643b9ce3be10ac836972d023343815976232d2",
+      "name": "RepoPath"
+    }
+  },
+  {
+    "id": "A1-ec53f5d3cc8561f8",
+    "destination": "property",
+    "reason": "The codec recognizes a bare path plus an inclusive range, rejects prose/URLs as line references, and canonicalizes single-line and multi-line spans with exact refusal classes.",
+    "proof": {
+      "digest": "eab9856f46ec018e036c21da2264272e4f5c8b558725bd9a605629b1556bad4d",
+      "name": "LineRef: range encoding is canonical, and bare syntax and range refusals remain distinct"
+    }
+  },
+  {
+    "id": "A1-95e6293089042ce1",
+    "destination": "value",
+    "reason": "The shared spelling is a literal prefix, fourteen digits, and six lowercase hex digits; the independent module keeps it reusable without importing the seal record. The existing generator test asserts UTC production.",
+    "proof": {
+      "digest": "428e39bbfda1a937d0cf5d95d31116695b65d1cb890ec608b601a9ab05da5486",
+      "name": "SEAL_ID_SPELLING"
+    }
+  },
+  {
+    "id": "A1-5d9787099983e845",
+    "destination": "property",
+    "reason": "The whole-value schema and word-bounded scan share the same spelling; the witness rejects partial words, accepts prose, and distinguishes validation from extraction.",
+    "proof": {
+      "digest": "e2d92528346e221bf2afd265f33d28546b5301d34ad2d857c8d2bfacb4061a62",
+      "name": "seal marker extraction chooses the first word-bounded ID without relaxing whole-value validation"
+    }
+  },
+  {
+    "id": "A1-dde8d9494a2699ed",
+    "destination": "discard",
+    "reason": "The unchanged decodeUnknownOption call already states the string validation and optional result; the comment supplies no rule beyond it.",
+    "proof": {
+      "digest": "96fc0ddd3795a2c5110675d5e1ae28d513885b479e17b77e94ce5db4a7692f8e",
+      "name": "asSealId"
+    }
+  },
+  {
+    "id": "A1-3918eb6e843d1b05",
+    "destination": "property",
+    "reason": "Two valid IDs in the same string verify the first whole word wins; invalid prefixes and suffixes must not be parsed as IDs.",
+    "proof": {
+      "digest": "e2d92528346e221bf2afd265f33d28546b5301d34ad2d857c8d2bfacb4061a62",
+      "name": "seal marker extraction chooses the first word-bounded ID without relaxing whole-value validation"
+    }
+  }
+]
