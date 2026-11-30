@@ -1,124 +1,54 @@
-import type { Schema } from "effect";
+export type TraceValue =
+  | boolean
+  | number
+  | string
+  | null
+  | readonly TraceValue[]
+  | { readonly [key: string]: TraceValue };
 
-export type EventKind =
-  | "barrier"
-  | "callback.error"
-  | "callback.return"
-  | "fs.read"
-  | "fs.write"
-  | "history.read"
-  | "hook.payload"
-  | "host.defaultAgent"
-  | "host.event"
-  | "host.leaseLoss"
-  | "host.lifecycle"
-  | "host.seed"
-  | "inbox.admit"
-  | "inbox.attempt"
-  | "inbox.error"
-  | "inbox.return"
-  | "instructions.read"
-  | "instructions.remove"
-  | "instructions.write"
-  | "permission.assert"
-  | "rpc.event"
-  | "session.interrupt"
-  | "session.read"
-  | "session.wait"
-  | "storage.error"
-  | "storage.read"
-  | "storage.remove"
-  | "storage.scan"
-  | "storage.write";
-
-export interface RawEvent {
-  /** Zero-based observation order, shared by every boundary in this run. */
-  readonly order: number;
-  /** Zero-based script step, or null for work outside the script. */
-  readonly step: number | null;
-  readonly kind: EventKind;
-  readonly subject: string;
-  readonly data: Schema.Json;
-  /** Shared keys link observations across subjects; the direction comes from `order`. */
-  readonly causes?: readonly string[];
-}
-
-export type FreshIdKind =
-  | "epoch"
-  | "leaseToken"
-  | "message"
-  | "pid"
-  | "request"
-  | "seal";
-
-export interface FreshId {
-  readonly kind: FreshIdKind;
-  readonly raw: string;
-  /** Deterministic operation provenance, not the position the observation happened to land in. */
+export type FreshId = {
+  readonly kind:
+    | "pid"
+    | "lease-token"
+    | "epoch"
+    | "request"
+    | "seal"
+    | "ship-message"
+    | "review-wake";
+  // Stable logical creation site and occurrence, not an observed interleaving or a raw ID.
   readonly origin: string;
-}
+  readonly value: string | number;
+};
 
-export interface RawTrace {
+export type Filing = {
+  readonly seal: string;
+  readonly at: string | number;
+};
+
+export type RawEvent = {
+  readonly order: number;
+  readonly step: number;
+  // Reserved kinds: "barrier" (quiescent), "reply" (one caller outcome).
+  readonly kind: string;
+  // Use the owning aggregate rather than the endpoint, e.g. `review:<seal>`, `ship:<session>`.
+  readonly subject: string;
+  readonly data: TraceValue;
+  readonly causal?: readonly {
+    readonly phase: "intent" | "attempt" | "commit" | "answer";
+    // Same logical operation at both endpoints; record the actual event, never infer its order.
+    readonly key: string;
+  }[];
+  readonly filing?: Filing & {
+    readonly phase: "attempt" | "admitted";
+    readonly id: string;
+  };
+};
+
+export type RawTrace = {
   readonly events: readonly RawEvent[];
   readonly freshIds: readonly FreshId[];
   readonly deadLetters: number;
-  /** Normalization metadata, not compared as ordinary observations. */
-  readonly roots: {
-    readonly repo: string;
-    readonly state: string;
-    readonly world: string;
-  };
-}
-
-/** Use the JSON wire representation, but retain the useful fields of non-enumerable Errors. */
-export const wire = <A>(data: A): Schema.Json => {
-  const encoded = JSON.stringify(data, (_, value) =>
-    value instanceof Error
-      ? {
-          message: value.message,
-          name: value.name,
-          ...Object.fromEntries(Object.entries(value)),
-        }
-      : value
-  );
-
-  return encoded === undefined ? null : JSON.parse(encoded);
+  readonly roots: Readonly<Partial<Record<"STATE" | "REPO" | "HOME", string>>>;
+  // Script-selected witness, not inferred from a successful replay.
+  readonly filingReplay?: Filing;
 };
-
-export const recording = () => {
-  const events: RawEvent[] = [];
-  const freshIds: FreshId[] = [];
-  let position: number | null = null;
-
-  return {
-    events,
-    fresh: (kind: FreshIdKind, raw: string, origin: string) => {
-      if (!freshIds.some((id) => id.kind === kind && id.raw === raw)) {
-        freshIds.push({ kind, origin, raw });
-      }
-    },
-    freshIds,
-    observe: <A>(
-      kind: EventKind,
-      subject: string,
-      data: A,
-      causes?: readonly string[],
-      step = position
-    ) => {
-      const event = {
-        data: wire(data),
-        kind,
-        order: events.length,
-        step,
-        subject,
-      };
-
-      events.push(causes?.length ? { causes, ...event } : event);
-    },
-    position: (step: number | null) => {
-      position = step;
-    },
-  };
-};
-
-export type Recording = ReturnType<typeof recording>;
