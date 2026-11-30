@@ -10,12 +10,17 @@ import {
   filingReplayScript,
   generateCorpus,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
-import { decodeRunRequest } from "../packages/opencode-directorate/test/blackbox/script.ts";
+import {
+  decodeRunRequest,
+  hashScript,
+} from "../packages/opencode-directorate/test/blackbox/script.ts";
 import { decodeReplayEnvelope } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 import {
+  assertFreshReplayKilled,
   freshReplayControl,
   originalControls,
   originalGuardEvidence,
+  RestorationError,
   withMutation,
 } from "./oracle-admission.ts";
 import { runPair, stageDriver } from "./oracle-run.ts";
@@ -137,28 +142,6 @@ const output = (
   },
 });
 
-const assertFreshReplayKilled = (result: PairResult) => {
-  const attempts =
-    result.difference?.filing?.candidate.filter(
-      ({ phase }) => phase === "attempt"
-    ) ?? [];
-
-  if (
-    !result.difference?.difference.reason.includes(
-      "filing replay requires two raw attempts"
-    ) ||
-    attempts.length !== 2 ||
-    new Set(attempts.map(({ id }) => id)).size !== 2
-  ) {
-    throw new Error(
-      "Fresh-on-replay mutant did not fail the raw filing witness",
-      {
-        cause: result.difference,
-      }
-    );
-  }
-};
-
 const admission = async (base: Side, mutant: Side) => {
   const chosen = await selected(base);
   const originals = chosen.filter(({ id }) => id !== freshReplayControl.id);
@@ -189,7 +172,14 @@ const admission = async (base: Side, mutant: Side) => {
     });
   }
 
-  emit({ base: base.commit, count: isolation.count, op: "isolated" });
+  emit({
+    base: base.commit,
+    corpusHash: isolation.corpusHash,
+    count: isolation.count,
+    op: "isolated",
+    pids: isolation.pids,
+    predecessorHash: hashScript(predecessor),
+  });
 
   const seed = 41_041;
 
@@ -210,7 +200,9 @@ const admission = async (base: Side, mutant: Side) => {
     base: base.commit,
     corpusHash: clean.corpusHash,
     count: clean.count,
+    guardsBaseline: guards.size === 86 ? "passed" : undefined,
     op: "sensitivity-baseline",
+    pids: clean.pids,
     seed,
   });
 
@@ -225,19 +217,26 @@ const admission = async (base: Side, mutant: Side) => {
 
     const purposeBuilt = control.id === freshReplayControl.id;
     const guard = guards.get(control.id);
+    let restored: true | undefined;
 
     try {
-      const result = await withMutation(mutant.packageRoot, control, () =>
-        runPair(
-          base,
-          mutant,
-          purposeBuilt ? [filingReplayScript] : scripts,
-          AbortSignal.any([signal, AbortSignal.timeout(120_000)])
-        )
+      const result = await withMutation(
+        mutant.packageRoot,
+        control,
+        () =>
+          runPair(
+            base,
+            mutant,
+            purposeBuilt ? [filingReplayScript] : scripts,
+            AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+          ),
+        () => {
+          restored = true;
+        }
       );
 
       if (purposeBuilt) {
-        assertFreshReplayKilled(result);
+        assertFreshReplayKilled(result.difference);
       } else if (result.difference === undefined) {
         survived += 1;
       } else {
@@ -255,8 +254,13 @@ const admission = async (base: Side, mutant: Side) => {
         op: result.difference === undefined ? "survived" : "killed",
         pids: result.pids,
         request: result.difference?.request,
+        restored,
       });
     } catch (error) {
+      if (error instanceof RestorationError) {
+        throw error;
+      }
+
       signal.throwIfAborted();
       invalid += 1;
       emit({
@@ -265,6 +269,7 @@ const admission = async (base: Side, mutant: Side) => {
         detail: String(error),
         guard,
         op: "invalid",
+        restored,
       });
     }
   }

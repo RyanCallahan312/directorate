@@ -63,6 +63,11 @@ const collect = (script: Script, trace: RawTrace) => {
   return { barriers, receipts, replies };
 };
 
+const repliedBefore = (
+  reply: number | undefined,
+  receipt: RawEvent | undefined
+) => reply !== undefined && receipt !== undefined && reply < receipt.order;
+
 const validateOutcomes = (
   script: Script,
   { receipts, replies }: ReturnType<typeof collect>
@@ -86,11 +91,7 @@ const validateOutcomes = (
       const [reply] = launch === undefined ? [] : (replies.get(launch) ?? []);
       const receipt = receipts[index];
 
-      if (
-        reply === undefined ||
-        receipt === undefined ||
-        reply >= receipt.order
-      ) {
+      if (!repliedBefore(reply, receipt)) {
         throw new Error(
           `Join ${step.task} did not observe a completed outcome at step ${index}`
         );
@@ -98,19 +99,36 @@ const validateOutcomes = (
 
       tasks.delete(step.task);
     } else {
-      if (
-        (call.has(step.op) || task !== undefined) &&
-        replies.get(index)?.length !== 1
-      ) {
+      const outcomes = replies.get(index);
+
+      if ((call.has(step.op) || task !== undefined) && outcomes?.length !== 1) {
         throw new Error(
           `Expected one completed ${step.op} outcome at step ${index}`
         );
       }
 
-      if (task !== undefined) {
+      if (task === undefined) {
+        const reply = outcomes?.at(-1);
+
+        if (reply !== undefined && !repliedBefore(reply, receipts[index])) {
+          throw new Error(
+            `Awaited ${step.op} replied after its completion receipt at step ${index}`
+          );
+        }
+      } else {
+        if (tasks.has(task)) {
+          throw new Error(`Duplicate incomplete task ${task} at step ${index}`);
+        }
+
         tasks.set(task, index);
       }
     }
+  }
+
+  if (tasks.size > 0) {
+    throw new Error(
+      `Script left unjoined tasks: ${[...tasks.keys()].join(", ")}`
+    );
   }
 };
 
