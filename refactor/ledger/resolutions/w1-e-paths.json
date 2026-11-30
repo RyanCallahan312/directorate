@@ -74,10 +74,10 @@
   {
     "id": "A1-2e147a9b99edee48",
     "destination": "discard",
-    "reason": "The unchanged root contract is explicit in normalizeRelativePosixPath and the existing RepoScope test checks dot, empty, slash, parent, and escape inputs.",
+    "reason": "A directory scope decodes to Git's form: the root ('.', '', './', 'a/..') becomes '' and './src/' becomes 'src'. The unchanged sem-base RepoScope test asserts exactly that; decoding the root to '.' on the candidate fails its first assertion.",
     "proof": {
-      "digest": "b9a8e5f1c779a98f2e2d5c39e28a631670d038815f0ee8528233684c13f96835",
-      "name": "RepoScope"
+      "digest": "1288ec57391963ce64aeafc9b785e5098c5b2e12594f962df7e2313ace61b29d",
+      "name": "RepoScope: the root decodes to an empty scope; escapes are rejected"
     }
   },
   {

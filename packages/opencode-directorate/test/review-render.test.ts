@@ -51,6 +51,7 @@ import {
   MATH,
   T0,
   at,
+  confirmedBy,
   directoryLink,
   duplicateOf,
   entry,
@@ -494,6 +495,25 @@ test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad 
     [...depsOf(entry("F1", { evidence: ["./src/a.ts:5"] }))].toSorted(),
     ["src/a.ts", "src/math.ts"]
   );
+});
+
+test("depsOf: the anchor and every path:line ref in the entry's and its verdicts' evidence, each path once; URLs and notes are not files", () => {
+  const cited = entry("F1", {
+    anchor: at("src/a.ts", 1),
+    evidence: [
+      "./src/b.ts:5",
+      "src/a.ts:2",
+      "https://example.com/c.ts:3",
+      "none: searched",
+    ],
+    verdicts: [confirmedBy(refuter, ["lib/d.ts:1-2", "./src/b.ts:7"])],
+  });
+
+  assert.deepEqual([...depsOf(cited)].toSorted(), [
+    "lib/d.ts",
+    "src/a.ts",
+    "src/b.ts",
+  ]);
 });
 
 test("listings: worktree seals list what was sealed; dependency directories list one level from disk with link targets", async () => {

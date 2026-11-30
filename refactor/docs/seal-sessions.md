@@ -51,6 +51,8 @@ Loading and admission precede a transition. Its ledger read is lazy, and write a
 
 `SealJson` is flat: each field group contributes its fields, with one alphabetical order across the root and 2-space JSON. Spreading the stored window's fields does not carry its cross-field check; the root reapplies it. Every transition constructs a new Seal through that root schema. The receiving slice composes another owner's transition rather than editing that owner's group.
 
+A Seal is read-only: its fields are readonly, and no transition mutates one. Each group has one rebuild method on Seal (`withContainment`, `withWindow`, `withCustody`, `withProtocol`, `withDispatches`, `withShip`), which builds the new Seal through the constructor so the root's checks hold after it. G4 confines each method to its owning modules; only `withContainment` has two, capture and coverage. Owners call it on a Seal they import only as a type, because `seal/record.ts` imports the owners' group schemas as values.
+
 | Group | Lifetime and write owner |
 | --- | --- |
 | Containment pins | Seal pins the review identity and repository, selected target, resolved base and post-image, description, question and mode. `lensesOff` records the lenses settings disabled for this review, and `panel` records one configured model per seat. `recheckOf` names the earlier reported seal whose findings are carried and re-decided. A worktree post-image refers to its saved snapshot, not the live worktree; a commit post-image refers to its pinned commit. |
