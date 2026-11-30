@@ -1,6 +1,18 @@
 import { createHash } from "node:crypto";
 
+import { Arbitrary, Effect } from "effect";
+
+import type { Scenario } from "./dispatch-scenarios.ts";
+import {
+  HostStepSchema,
+  liveSteps,
+  MAX_AFTER,
+  scenarios,
+} from "./dispatch-scenarios.ts";
 import type { Script, Step } from "./script.ts";
+import { hashScript } from "./script.ts";
+import type { Command, Turn } from "./ship-turns.ts";
+import { expand, shipTurns } from "./ship-turns.ts";
 
 const lead = "ses_lead";
 const owner = "ses_liaison";
@@ -270,7 +282,106 @@ const replacementInput = {
   text: "Instead, check the integer division contract.",
 } as const;
 
-const variant = (index: number): Script => {
+type Execution = Extract<Step, { op: "execution" }>;
+
+const isHostEnd = HostStepSchema.isAnyOf(["HostEnd"]);
+
+const isInboxMove = HostStepSchema.isAnyOf(["InboxMove"]);
+
+const dispatchSchedule = (scenario: Scenario) => {
+  const steps = liveSteps(scenario);
+  const end = steps.filter(isHostEnd).find((step) => step.ending !== "idle");
+
+  if (!end || end.ending === "idle") {
+    return;
+  }
+
+  const move = steps
+    .filter(isInboxMove)
+    .find((step) => step.item === "followUp" && step.action !== "Enqueue");
+
+  return {
+    ending: {
+      notification: end.told ? "emit" : "miss",
+      op: "execution",
+      outcome: end.ending,
+      session: child,
+    } satisfies Execution,
+    move,
+  };
+};
+
+const shipContext = {
+  ...context,
+  payload: { agent: "build", system: [], tools: {} },
+  session: lead,
+} as const;
+
+const shipStarted: Execution = {
+  notification: "miss",
+  op: "execution",
+  outcome: "started",
+  session: lead,
+};
+
+const shipSettle = {
+  action: "deliver",
+  message: "$latest",
+  notification: "emit",
+  op: "inboxSettle",
+  session: lead,
+} as const;
+
+const shipEnd = (
+  outcome: Execution["outcome"],
+  notification: Execution["notification"] = "emit"
+): Execution => ({ notification, op: "execution", outcome, session: lead });
+
+const shipOps = new Map<Command, readonly Step[]>([
+  ["deliver", [shipSettle, shipStarted]],
+  [
+    "deliver-again",
+    [shipSettle, { ...shipSettle, notification: "repeat" }, shipStarted],
+  ],
+  ["deliver-missed", [{ ...shipSettle, notification: "miss" }, shipStarted]],
+  ["edit", [{ op: "edit", path: "src/b.ts", text: "export const b = 3\n" }]],
+  ["fail", [shipEnd("failed")]],
+  ["interrupt", [shipEnd("interrupted")]],
+  ["reload", [barrier, reload]],
+  ["render", [shipContext]],
+  ["resume", [submitShip, barrier]],
+  ["succeed", [shipEnd("succeeded")]],
+  ["succeed-again", [shipEnd("succeeded"), shipEnd("succeeded", "repeat")]],
+  ["succeed-missed", [shipEnd("succeeded", "miss")]],
+]);
+
+// The black-box world has a kickoff, not the property suite's pre-filed fix. Select a turn
+// that can drive that inbox without assuming a prior automatic continuation or a prepared Ship record.
+const shipSchedule = (turns: readonly Turn[]): readonly Step[] | undefined => {
+  for (const turn of turns) {
+    const commands = expand(turn);
+
+    if (
+      turn.resume &&
+      turn.perturb !== "end-skip" &&
+      commands.every((step) => shipOps.has(step)) &&
+      commands.some(
+        (step) =>
+          step === "deliver" ||
+          step === "deliver-again" ||
+          step === "deliver-missed"
+      )
+    ) {
+      return commands.flatMap((step) => shipOps.get(step) ?? []);
+    }
+  }
+};
+
+const variant = (
+  index: number,
+  { ending, move }: NonNullable<ReturnType<typeof dispatchSchedule>>,
+  ship: readonly Step[]
+): Script => {
   const pick = (bit: number) => Math.floor(index / 2 ** bit) % 2 === 1;
   const path = pick(0) ? "src/a.ts" : "src/b.ts";
 
@@ -290,16 +401,14 @@ const variant = (index: number): Script => {
     session: pick(4) ? owner : child,
   } as const;
 
-  const ending = {
-    notification: pick(9) ? "emit" : "miss",
-    op: "execution",
-    outcome: pick(7) ? "succeeded" : "failed",
-    session: child,
-  } as const;
+  const deliver = move ? move.action !== "Cancel" : pick(7);
 
   return {
     steps: [
       activate,
+      caller,
+      ...ship,
+      barrier,
       reviewer,
       ...(pick(2) ? [edit, sealLocal] : [sealLocal, edit]),
       barrier,
@@ -309,13 +418,13 @@ const variant = (index: number): Script => {
       barrier,
       userInput,
       {
-        action: pick(8) ? "deliver" : "cancel",
+        action: deliver ? "deliver" : "cancel",
         message: userInput.message,
-        notification: "emit",
+        notification: !move || move.told ? "emit" : "miss",
         op: "inboxSettle",
         session: child,
       },
-      ...(pick(8)
+      ...(deliver
         ? []
         : [
             replacementInput,
@@ -350,16 +459,18 @@ const variant = (index: number): Script => {
         name: pick(5) ? "directorate_coverage" : "directorate_ledger_list",
       },
       ending,
-      ...(pick(10) ? [{ ...ending, notification: "repeat" } as const] : []),
+      ...(pick(8) && ending.notification === "emit"
+        ? [{ ...ending, notification: "repeat" } as const]
+        : []),
       barrier,
-      ...(pick(11) ? [reload] : []),
+      ...(pick(9) ? [reload] : []),
       {
         ...context,
         payload: { ...context.payload, agent: auditor },
         session: child,
       },
       { ...read, input: { file: path, seal }, name: "directorate_diff" },
-      ...(pick(12)
+      ...(pick(10)
         ? [
             {
               notification: "emit",
@@ -375,7 +486,9 @@ const variant = (index: number): Script => {
   };
 };
 
-const variants = 2 ** 13;
+const variants = 2 ** 11;
+
+const pairedRecipes = Arbitrary.all({ dispatch: scenarios, ship: shipTurns });
 
 export const generateCorpus = (
   seed: number,
@@ -396,12 +509,51 @@ export const generateCorpus = (
   const start = digest.readUInt16BE(0) % variants;
   // An odd stride visits every variant exactly once before wrapping a power-of-two pool.
   const stride = 2 * (digest.readUInt16BE(2) % (variants / 2)) + 1;
-  const fixed = [filingReplayScript, ...probes].slice(0, count);
+  const scripts = [filingReplayScript, ...probes].slice(0, count);
+  const hashes = new Set(scripts.map(hashScript));
+  const needed = count - scripts.length;
 
-  return [
-    ...fixed,
-    ...Array.from({ length: count - fixed.length }, (_, offset) =>
-      variant((start + offset * stride) % variants)
-    ),
-  ];
+  if (!needed) {
+    return scripts;
+  }
+
+  const recipes = Effect.runSync(
+    Arbitrary.sampleEffect(pairedRecipes, {
+      count: 4 * needed,
+      seed,
+      size: MAX_AFTER,
+    })
+  );
+
+  for (const [offset, recipe] of recipes.entries()) {
+    const dispatch = dispatchSchedule(recipe.dispatch);
+    const ship = shipSchedule(recipe.ship);
+
+    if (!dispatch || !ship) {
+      continue;
+    }
+
+    const script = variant(
+      (start + offset * stride) % variants,
+      dispatch,
+      ship
+    );
+
+    const hash = hashScript(script);
+
+    if (hashes.has(hash)) {
+      continue;
+    }
+
+    hashes.add(hash);
+    scripts.push(script);
+
+    if (scripts.length === count) {
+      return scripts;
+    }
+  }
+
+  throw new Error(
+    `Seed ${seed} yielded ${scripts.length} distinct executable scripts; requested ${count}`
+  );
 };
