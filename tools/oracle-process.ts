@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { oracleLines, receiveBatch } from "./oracle-protocol.ts";
@@ -33,6 +33,22 @@ export const startBatch = ({
   const { pid } = child;
   const closed = Promise.withResolvers<Error | undefined>();
 
+  // Node drains child stdout on exit. Attach a bounded pipe before that drain,
+  // so the peer can finish its predecessor before this side is read.
+  const stdout = new PassThrough({ highWaterMark: 64 * 1024 });
+
+  const piped = (async () => {
+    try {
+      await pipeline(child.stdout, stdout);
+    } catch (error) {
+      return new Error(`Could not receive stdout from oracle child ${pid}`, {
+        cause: error,
+      });
+    }
+
+    return null;
+  })();
+
   let stderr = "";
   let problem: Error | undefined;
 
@@ -52,7 +68,7 @@ export const startBatch = ({
     }
 
     // Close an unread pipe even if its result iterator is paused at a yield.
-    child.stdout.destroy();
+    stdout.destroy();
   };
 
   child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
@@ -105,7 +121,7 @@ export const startBatch = ({
     const batch = receiveBatch(pid, hashes);
 
     try {
-      for await (const line of oracleLines(child.stdout.setEncoding("utf-8"))) {
+      for await (const line of oracleLines(stdout.setEncoding("utf-8"))) {
         const result = batch.receive(line);
 
         if (result !== undefined) {
@@ -117,15 +133,16 @@ export const startBatch = ({
       throw error;
     }
 
-    const [exitError, writeError] = await Promise.all([
+    const [exitError, writeError, pipeError] = await Promise.all([
       closed.promise,
       written,
+      piped,
     ]);
 
     signal.throwIfAborted();
 
-    if (exitError ?? writeError) {
-      throw exitError ?? writeError;
+    if (exitError ?? writeError ?? pipeError) {
+      throw exitError ?? writeError ?? pipeError;
     }
 
     batch.finish();
