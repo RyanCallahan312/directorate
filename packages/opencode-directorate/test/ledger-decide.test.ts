@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Result } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import {
-  decide,
+  adjudicateVerdict,
   resolvedTarget,
   unresolved,
-  verdictError,
 } from "../src/feature/ledger/decide.ts";
 import {
   asEntryId,
@@ -126,8 +125,7 @@ test("resolving a root reopens all latest-edge descendants as one verification g
     notes: [],
   });
 
-  const { ledger: next, reopened } = decide(
-    ledger,
+  const { ledger: next, reopened } = ledger.recordDecision(
     root.decided(verdict("resolved"))
   );
 
@@ -143,13 +141,17 @@ test("resolving a root reopens all latest-edge descendants as one verification g
 test("resolution of a new self-raised entry refuses missing carry before session independence or missing evidence", () => {
   const raised = new Entry({ ...entry("F1"), raisedBy: compliance });
   const ledger = Ledger.make({ entries: [raised], notes: [] });
+
+  const decision = adjudicateVerdict(
+    raised,
+    compliance,
+    { evidence: [], verdict: "resolved" },
+    ledger
+  );
+
+  assert.ok(Result.isFailure(decision));
   assert.equal(
-    verdictError(
-      raised,
-      compliance,
-      { evidence: [], verdict: "resolved" },
-      ledger
-    ),
+    decision.failure.message,
     "F1 is new in this review; resolved applies only to findings carried from the review this one re-checks. Refute it instead if it does not hold."
   );
 });
