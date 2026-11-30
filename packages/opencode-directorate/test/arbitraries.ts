@@ -1,5 +1,7 @@
 import { Arbitrary, DateTime, Schema, Struct } from "effect";
+import type { EventFromLogic, InputFrom } from "xstate";
 
+import { Actor } from "../src/feature/agents/agent.ts";
 import {
   ModelRef,
   Seat,
@@ -7,18 +9,37 @@ import {
 } from "../src/feature/dispatch/seat.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../src/feature/settings/file.ts";
+import { bindingClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { RequestIdSchema } from "../src/platform/mailroom.ts";
+import type { pumpMachine } from "../src/platform/mailroom.ts";
+import type { stationMachine } from "../src/platform/station.ts";
+import { StoreVersion } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import type { reviewMachine } from "../src/workflow/review/actor.ts";
 import {
   BindingIntent,
   SealInputSchema,
 } from "../src/workflow/review/binding.ts";
+import type { bindingMachine } from "../src/workflow/review/binding.ts";
 import { Window } from "../src/workflow/review/window.ts";
+import { HandoverSchema } from "../src/workflow/ship/actor.ts";
+import { InboxKindSchema } from "../src/workflow/ship/handoff.ts";
+import {
+  DeletedTrigger,
+  EnqueuedTrigger,
+  IdleTrigger,
+  JobSchema,
+  MovedTrigger,
+  SettledTrigger,
+  TerminalTrigger,
+} from "../src/workflow/ship/logic.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import { AttachIntent } from "../src/workflow/ship/storage.ts";
+
+export { machineSchemaRoots } from "./arbitraries/machines.ts";
 
 const token = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,12}$/u));
 const segment = Arbitrary.schema(token);
@@ -147,6 +168,39 @@ export const ids = {
 
 export const shipStep = Arbitrary.schema(StepSchema);
 
+/** Only triggers produced with kind `hook` can survive the Ship's process handover. */
+const hookTrigger = Arbitrary.schema(
+  Schema.Union([DeletedTrigger, MovedTrigger, TerminalTrigger])
+);
+
+export const shipHandover = Arbitrary.all({
+  at: clockMillis,
+  child: ids.session,
+  delivered: Arbitrary.schema(Schema.Boolean),
+  id: ids.message,
+  kind: Arbitrary.schema(InboxKindSchema),
+  tail: Arbitrary.array(hookTrigger, { maxLength: 3 }),
+}).pipe(
+  Arbitrary.map(({ at, child, delivered, id, kind, tail }) =>
+    HandoverSchema.make({
+      inbox: [
+        IdleTrigger.make({ seen: { [child]: at } }),
+        EnqueuedTrigger.make({ id, kind }),
+        SettledTrigger.make({ at: at + 1, delivered, id }),
+        ...tail,
+      ].map((trigger) =>
+        JobSchema.make({
+          inquired: false,
+          kind: "hook",
+          label: "Ship hook",
+          trigger,
+        })
+      ),
+      kinds: { [id]: kind },
+    })
+  )
+);
+
 /** Public stored roots pair the real codec with a decoded generator. Ship storage writes a JSON value, not text. */
 export const storedArbitraries = {
   attachIntent: {
@@ -162,3 +216,103 @@ export const storedArbitraries = {
   settings: { arbitrary: settings, schema: SettingsJson },
   ship: { arbitrary: Arbitrary.schema(ShipState), schema: ShipState },
 };
+
+type BindingStart = Extract<
+  EventFromLogic<typeof bindingMachine>,
+  { type: "START" }
+>;
+
+/** Names the same session as its actor input; consumers can reuse the request ID for cancellation. */
+export const bindingStart = Arbitrary.all({
+  request: panelRequest,
+  requestId: ids.request,
+  session: ids.session,
+}).pipe(
+  Arbitrary.map(({ request, requestId, session }) => ({
+    event: {
+      actor: Actor.make({ agent: "build", session }),
+      request,
+      requestId,
+      type: "START",
+    } satisfies BindingStart,
+    input: { session } satisfies InputFrom<typeof bindingMachine>,
+  }))
+);
+
+/** Two valid startup modes, with one shared clock and one seal identity per case. */
+export const reviewStart = Arbitrary.all({
+  clock: clockMillis,
+  requestId: ids.request,
+  seal: storedArbitraries.seal.arbitrary,
+  window,
+}).pipe(
+  Arbitrary.map(({ clock, requestId, seal, window: heldWindow }) => ({
+    capture: {
+      at: clock,
+      capture: requestId,
+      id: seal.id,
+      loadedAt: clock,
+      owed: false,
+      quiet: false,
+      seal: undefined,
+      version: undefined,
+    } satisfies InputFrom<typeof reviewMachine>,
+    held: {
+      at: DateTime.toEpochMillis(heldWindow.createdAt),
+      capture: undefined,
+      id: seal.id,
+      loadedAt: clock,
+      owed: false,
+      quiet: false,
+      seal: seal.withWindow(heldWindow),
+      version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
+    } satisfies InputFrom<typeof reviewMachine>,
+  }))
+);
+
+type PumpEvent = EventFromLogic<typeof pumpMachine>;
+
+type StationEvent = EventFromLogic<typeof stationMachine>;
+
+/** A command's envelope and its caller cancellation carry one request ID. */
+export const pumpAsk = Arbitrary.all({
+  holder: segment,
+  id: ids.request,
+  session: ids.session,
+}).pipe(
+  Arbitrary.map(({ holder, id, session }) => ({
+    cancel: { id, type: "CANCEL" } satisfies Extract<
+      PumpEvent,
+      { type: "CANCEL" }
+    >,
+    envelope: { id, kind: "ask", type: "ENVELOPE" } satisfies Extract<
+      PumpEvent,
+      { type: "ENVELOPE" }
+    >,
+    input: { claim: bindingClaim(session), holder } satisfies InputFrom<
+      typeof pumpMachine
+    >,
+    session,
+  }))
+);
+
+/** The Station desk allocates one token for opening, then a successor for each gated item. */
+export const stationSubscription = Arbitrary.all({
+  first: integer(1, 10_000),
+  length: integer(1, 4),
+}).pipe(
+  Arbitrary.map(({ first, length }) => ({
+    items: Array.from(
+      { length },
+      (_, index) =>
+        ({
+          item: first + index + 1,
+          type: "ITEM",
+        }) satisfies Extract<StationEvent, { type: "ITEM" }>
+    ),
+    opened: { item: first, type: "SUBSCRIBED" } satisfies Extract<
+      StationEvent,
+      { type: "SUBSCRIBED" }
+    >,
+  }))
+);
