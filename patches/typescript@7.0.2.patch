@@ -1,0 +1,63 @@
+diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
+index 7b9cf99d6b052ca506d3b6c11f97911416c7949f..22d1c245d6f048eb61fedd3d026bf89849682e2a 100644
+--- a/dist/api/syncChannel.js
++++ b/dist/api/syncChannel.js
+@@ -152,6 +152,8 @@ export class SyncRpcChannel {
+         }
+         // Track for auto-cleanup on process exit.
+         liveChildren.add(this.child);
++        const child = this.child;
++        child.once("close", () => liveChildren.delete(child));
+         this.child.unref();
+     }
+     // ── Public API ──────────────────────────────────────────────────
+@@ -176,25 +178,33 @@ export class SyncRpcChannel {
+     registerCallback(name, callback) {
+         this.callbacks.set(name, callback);
+     }
+-    /** Kill the child process and release resources. */
++    /** Close the input and let the child finish on EOF. */
+     close() {
+-        try {
+-            liveChildren.delete(this.child);
+-            if (this.pipeFd !== undefined) {
+-                closeSync(this.pipeFd);
+-                this.pipeFd = undefined;
+-            }
+-            // Destroy the stdio streams so that their pipe handles are closed
+-            // and no longer prevent the event loop from draining.
+-            this.child.stdout?.destroy();
+-            this.child.stdin?.destroy();
+-            this.child.kill();
+-            this.readFd = -1;
+-            this.writeFd = -1;
++        if (this.readFd < 0) {
++            return;
+         }
+-        catch {
+-            // swallow – process may already be dead
++        this.readFd = -1;
++        this.writeFd = -1;
++        this.callbacks.clear();
++        this.methodBufCache.clear();
++        this._msgName = EMPTY_BUF;
++        this._msgPayload = EMPTY_BUF;
++        if (this.pipeFd !== undefined) {
++            // On Windows the peer sees EOF when the client closes the named pipe.
++            closeSync(this.pipeFd);
++            this.pipeFd = undefined;
++        }
++        else {
++            // Stop synchronous reads and drain stdout while stdin delivers EOF.
++            // SIGTERM here races the server's EOF handling and can log "context canceled".
++            const stdout = this.child.stdout;
++            stdout?._handle?.setBlocking?.(false);
++            stdout?.ref();
++            stdout?.resume();
++            this.child.stdin?.destroy();
+         }
++        // Keep the event loop alive long enough for Node to reap the child.
++        this.child.ref();
+     }
+     // ── Core request loop ───────────────────────────────────────────
+     ensureOpen() {
