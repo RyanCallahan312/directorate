@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 
 import { compareTraces } from "../packages/opencode-directorate/test/blackbox/compare.ts";
 import type { TraceDifference } from "../packages/opencode-directorate/test/blackbox/compare.ts";
@@ -35,6 +36,19 @@ export interface Difference {
     readonly base: readonly NonNullable<RawEvent["filing"]>[];
     readonly candidate: readonly NonNullable<RawEvent["filing"]>[];
   };
+}
+
+interface PairDiagnostic {
+  readonly request: RunRequest | undefined;
+  readonly lastBaseRow: string | undefined;
+  readonly lastCandidateRow: string | undefined;
+  readonly error: string;
+}
+
+interface PairOptions {
+  readonly predecessor?: Script;
+  readonly diagnose?: (diagnostic: PairDiagnostic) => void;
+  readonly stopOnDifference?: boolean;
 }
 
 const blackbox = "test/blackbox";
@@ -117,7 +131,7 @@ const pairedRows = (left: Batch, right: Batch) => ({
           throw new Error("Oracle sides produced different numbers of results");
         }
 
-        return { done: false, value: [a.value.trace, b.value.trace] } as const;
+        return { done: false, value: [a.value, b.value] } as const;
       },
     };
   },
@@ -175,13 +189,36 @@ const firstDifference = (
   request,
 });
 
+const compareObserved = (
+  request: RunRequest,
+  old: RawTrace,
+  next: RawTrace
+) => {
+  const found = compareTraces(old, next);
+
+  if (found === undefined) {
+    return;
+  }
+
+  const baseIssue = compareTraces(old, old);
+  const candidateIdentities = identity(next);
+
+  if (baseIssue !== undefined || "error" in candidateIdentities) {
+    throw new Error(
+      `Invalid baseline or identity evidence for ${request.scriptHash}: ${baseIssue?.reason ?? found.reason}`
+    );
+  }
+
+  return firstDifference(request, found, old, next);
+};
+
 /** Differences stay provisional until both independent batches finish cleanly. */
 export const runPair = async (
   base: Side,
   candidate: Side,
   scripts: readonly Script[],
   parentSignal: AbortSignal,
-  predecessor?: Script
+  { diagnose, predecessor, stopOnDifference = false }: PairOptions = {}
 ) => {
   const requests = requestsFor(scripts);
 
@@ -203,6 +240,9 @@ export const runPair = async (
 
   let left: Batch | undefined;
   let right: Batch | undefined;
+  let count = 0;
+  let baseRow: string | undefined;
+  let candidateRow: string | undefined;
 
   try {
     const homes = [
@@ -237,34 +277,34 @@ export const runPair = async (
     }
 
     let difference: Difference | undefined;
-    let count = 0;
 
     for await (const [a, b] of pairedRows(left, right)) {
       const request = requests[count];
+
+      baseRow = a.raw;
+      candidateRow = b.raw;
 
       if (request === undefined) {
         throw new Error(`Unexpected comparison at sequence ${count}`);
       }
 
-      const old = verifyTrace("base", request.script, a);
-      const next = verifyTrace("candidate", request.script, b);
+      const old = verifyTrace("base", request.script, a.trace);
+      const next = verifyTrace("candidate", request.script, b.trace);
 
       verifyRoots(old, homes[0], roots);
       verifyRoots(next, homes[1], roots);
 
-      const found = compareTraces(old, next);
+      const found = compareObserved(request, old, next);
 
       if (found !== undefined) {
-        const baseIssue = compareTraces(old, old);
-        const candidateIdentities = identity(next);
+        difference ??= found;
 
-        if (baseIssue !== undefined || "error" in candidateIdentities) {
+        if (stopOnDifference) {
           throw new Error(
-            `Invalid baseline or identity evidence for ${request.scriptHash}: ${baseIssue?.reason ?? found.reason}`
+            "Base/base differs; unfinished batch is not admission evidence",
+            { cause: difference }
           );
         }
-
-        difference ??= firstDifference(request, found, old, next);
       }
 
       count += 1;
@@ -278,6 +318,18 @@ export const runPair = async (
       difference,
       pids: [left.pid, right.pid] as const,
     };
+  } catch (error) {
+    diagnose?.({
+      error: inspect(error, {
+        depth: null,
+        maxArrayLength: null,
+        maxStringLength: null,
+      }),
+      lastBaseRow: baseRow,
+      lastCandidateRow: candidateRow,
+      request: requests[count] ?? requests.at(-1),
+    });
+    throw error;
   } finally {
     controller.abort();
     await Promise.all([left?.closed, right?.closed]);

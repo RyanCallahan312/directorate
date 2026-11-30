@@ -56,7 +56,14 @@ export const startBatch = ({
   };
 
   child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(0, 8192);
+    stderr += chunk;
+
+    if (stderr.length > 16 * 1024 * 1024) {
+      problem = new Error(
+        `Oracle child ${pid} exceeded the 16 MiB stderr limit`
+      );
+      stop();
+    }
   });
   child.once("error", (error) => {
     problem = error;
@@ -102,7 +109,7 @@ export const startBatch = ({
         const result = batch.receive(line);
 
         if (result !== undefined) {
-          yield result;
+          yield { ...result, raw: line };
         }
       }
     } catch (error) {

@@ -365,6 +365,22 @@ test("only a fully completed comparison can return a replayable difference", asy
   assert.notEqual(...compared.pids);
   assert.deepEqual(compared.difference?.request.script, script);
   assert.equal(compared.difference?.difference.candidate?.data, 1);
+  let diagnosed = false;
+
+  await assert.rejects(
+    runPair(base, different, [script], signal, {
+      diagnose: ({ error, lastBaseRow, lastCandidateRow, request }) => {
+        diagnosed = true;
+        assert.deepEqual(request?.script, script);
+        assert.match(lastBaseRow ?? "", /"trace"/u);
+        assert.match(lastCandidateRow ?? "", /"trace"/u);
+        assert.match(error, /unfinished batch is not admission evidence/u);
+      },
+      stopOnDifference: true,
+    }),
+    /unfinished batch is not admission evidence/u
+  );
+  assert.equal(diagnosed, true);
   await assert.rejects(runPair(base, broken, [script], signal), /exited 2/u);
   await assert.rejects(
     runPair(base, different, [script, script], signal),
