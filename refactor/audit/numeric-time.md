@@ -1,0 +1,9 @@
+# Stored epochs: preserve the finite-number domain
+
+The baseline lease reader accepts every finite `acquiredAt`. It never uses it in a calendar operation. Changing it to an integer-only decoder could turn an otherwise live lease into a reclaimable record. Ship similarly stores `startedAt`, optional `wokeAt`, optional `inbox.deliveredAt`, and each value in `awaiting`. Its ordering and presence tests work on fractions and values outside the JavaScript date range. Ship handover also transmits event instants in its native JSON queue.
+
+The package-local `effect@4.1.0` stock millisecond codec accepts integers, and the normal `DateTime` constructor goes through `Date`. `DateTime.mapEpochMillis` over a valid seed can retain the exact finite number, but then `DateTime.formatIso` throws for out-of-range values and `JSON.stringify` can turn them into `null`. Passing that value as an ordinary UTC instant would promise more than the runtime can deliver.
+
+Foundation should keep a lossless finite-number wire representation, with a named domain type/codec for comparison. Use `DateTime.Utc` for actual calendar instants. Convert a legacy epoch to a calendar instant only where a reader needs it and an exact conversion exists. A field only compared numerically needs no formatting or date arithmetic. `Number.MIN_VALUE`, negative fractions, and values just outside either date boundary are legal inputs, not exclusions for a generator.
+
+Admission: use `Object.is` on the raw numeric encode/decode round trip in both directions, including `-0`; separately compare canonical JSON (both revisions write `-0` as `0`). Check absent optional keys, `±1.25`, `±8.64e15`, adjacent out-of-range numbers and `±Number.MAX_VALUE`. Reject nonfinite values and non-numbers. Check a fresh lease with an unusual but valid stored time remains held, mixed-copy Ship queue decoding, and strict versus inclusive ordering at every confirmation/replay deadline.

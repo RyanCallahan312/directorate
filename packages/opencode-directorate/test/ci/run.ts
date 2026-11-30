@@ -287,6 +287,7 @@ const ci = all(
     ),
     bun("Lint and format", "lint"),
     bun("Patched typecheck", "typecheck", pkg),
+    bun("Refactor tools typecheck", "check:refactor"),
     stage(
       "Oxlint rules and CI harness tests",
       nodeTests(2, root, [
