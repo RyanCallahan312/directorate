@@ -34,10 +34,8 @@
 // then, on the Pump and not on the caller, a wait for the actor to be idle again before the key's next command.
 import {
   createEffectActor,
-  createEffectLogic,
   deadLetters,
   sendAndAwait,
-  setupEffect,
   snapshots,
   waitFor,
 } from "@xstate/effect";
@@ -77,44 +75,28 @@ import type { ActivationSnapshot } from "./activation/machine/selectors.ts";
 import {
   Claims,
   ClaimFamilySchema,
-  ClaimKeySchema,
   ClaimResultSchema,
   familyOf,
 } from "./claims.ts";
 import type { ClaimKey } from "./claims.ts";
 import { keyedLock } from "./keyed-lock.ts";
+import { PumpDesk } from "./pump/desk.ts";
+import { pumpMachine } from "./pump/machine/machine.ts";
+import type { PumpActor, PumpEvent } from "./pump/machine/machine.ts";
 import {
-  Close,
-  EntrySchema,
-  isAdmitted,
-  isBusy,
+  acceptsEntries,
+  isPumpActive,
+  isPumpIdleWithEmptyQueue,
+  isPumpLive,
+} from "./pump/machine/selectors.ts";
+import {
   isFresh,
-  isGrantedAttempt,
-  isHeld,
-  isQueued,
   isResubmit,
   isResubmitted,
-  isStoppedFresh,
-  isStoppedOffer,
   isTell,
-  isTold,
-  isWatch,
-  KindSchema,
-  PumpContextSchema,
-  Queued,
   Resubmit,
-  SettledSchema,
-  StepDown,
 } from "./pump/protocol.ts";
-import type {
-  AttemptSchema,
-  Entry,
-  FreshSchema,
-  OfferSchema,
-  PumpContext,
-  Serving,
-  Settled,
-} from "./pump/protocol.ts";
+import type { KindSchema, Settled } from "./pump/protocol.ts";
 import { channelOf, RequestIdSchema } from "./reply-channel.ts";
 import type { Channel, RequestId } from "./reply-channel.ts";
 
@@ -131,9 +113,6 @@ export const CLOSE_DEADLINE = Duration.seconds(30);
 
 /** How long an actor told it is being stopped (`yielding()`) may take to finish what it queued before its Scope closes. */
 export const FLUSH_DEADLINE = Duration.seconds(10);
-
-/** How often a command is offered to an actor that is busy each time it arrives. */
-const ADMISSIONS = 3;
 
 /** How often a command is moved to a fresh Pump after the one it queued on stopped before it ran. */
 const REQUEUES = 3;
@@ -248,682 +227,6 @@ export const inspection = () => {
   return made;
 };
 
-// ---------- the Pump machine ----------
-
-/**
- * What a Pump's effects reach outside its context: the claim, the actor it fronts and that actor's Scope, the queued
- * entries' bodies and their callers' Deferreds, and why it failed, if it did. Each Pump has its own.
- */
-class PumpDesk extends Context.Service<
-  PumpDesk,
-  {
-    readonly answer: (id: RequestId) => Effect.Effect<boolean>;
-    readonly attempt: (
-      holder: string
-    ) => Effect.Effect<typeof AttemptSchema.Type>;
-    readonly cancel: (id: RequestId) => Effect.Effect<void>;
-    readonly flush: (flush: boolean) => Effect.Effect<void>;
-    readonly fresh: (id: RequestId) => Effect.Effect<typeof FreshSchema.Type>;
-    readonly hydrate: (holder: string) => Effect.Effect<boolean>;
-    readonly idle: (capped: boolean) => Effect.Effect<void>;
-    readonly offer: (id: RequestId) => Effect.Effect<typeof OfferSchema.Type>;
-    readonly settle: (
-      ids: readonly RequestId[],
-      outcome: Settled
-    ) => Effect.Effect<void>;
-    readonly stop: (holder: string) => Effect.Effect<void>;
-    readonly wait: (holder: string) => Effect.Effect<void>;
-  }
->()("directorate/PumpDesk") {}
-
-const IdSchema = Schema.Struct({ id: RequestIdSchema });
-
-/** The Pump's holder token, as its context names it. */
-const HolderSchema = Schema.Struct({ holder: Schema.String });
-
-const attemptLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.attempt(input.holder)),
-  schemas: { input: HolderSchema },
-});
-
-const waitLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.wait(input.holder)),
-  schemas: { input: HolderSchema },
-});
-
-const hydrateLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.hydrate(input.holder)),
-  schemas: { input: HolderSchema },
-});
-
-const freshLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.fresh(input.id)),
-  schemas: { input: IdSchema },
-});
-
-const offerLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.offer(input.id)),
-  schemas: { input: IdSchema },
-});
-
-const idleLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.idle(input.capped)),
-  schemas: { input: Schema.Struct({ capped: Schema.Boolean }) },
-});
-
-const answerLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.answer(input.id)),
-  schemas: { input: IdSchema },
-});
-
-const flushLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.flush(input.flush)),
-  schemas: { input: Schema.Struct({ flush: Schema.Boolean }) },
-});
-
-/** Closes the actor's Scope (joining any commit), then releases the claim: always on the holder's own timeline. */
-const stopLogic = createEffectLogic({
-  effect: ({ input }) => PumpDesk.use((desk) => desk.stop(input.holder)),
-  schemas: { input: HolderSchema },
-});
-
-/** A request id nothing carries, named where the machine has no command in hand, which its states rule out. */
-const NONE = RequestIdSchema.make("none");
-
-/** The queued entries' ids. */
-const queuedIds = (queue: readonly Entry[]) =>
-  queue.flatMap((entry) => (isQueued(entry) ? [entry.id] : []));
-
-/** Whether `id` waits in the queue. */
-const queues = (context: PumpContext, id: RequestId) =>
-  context.queue.some((entry) => isQueued(entry) && entry.id === id);
-
-/** `context` without the queued entry `id`. */
-const withoutQueued = (context: PumpContext, id: RequestId) => ({
-  ...context,
-  queue: context.queue.filter((entry) => !isQueued(entry) || entry.id !== id),
-});
-
-/** The command in hand. */
-const servingOf = (context: PumpContext): Serving =>
-  context.serving ?? { cancelled: false, id: NONE, offers: 0 };
-
-/** The settle action's params: `ids` end as `outcome`. */
-const SettleSchema = Schema.Struct({
-  ids: Schema.Array(RequestIdSchema),
-  outcome: SettledSchema,
-});
-
-export const pumpMachine = setupEffect({
-  actions: {
-    cancel: ({ id }) => PumpDesk.use((desk) => desk.cancel(id)),
-    settle: ({ ids, outcome }) =>
-      PumpDesk.use((desk) => desk.settle(ids, outcome)),
-  },
-  actors: {
-    answer: answerLogic,
-    attempt: attemptLogic,
-    flush: flushLogic,
-    fresh: freshLogic,
-    hydrate: hydrateLogic,
-    idle: idleLogic,
-    offer: offerLogic,
-    stop: stopLogic,
-    wait: waitLogic,
-  },
-  schemas: {
-    actions: {
-      cancel: { params: IdSchema },
-      settle: { params: SettleSchema },
-    },
-    context: PumpContextSchema,
-    events: {
-      CANCEL: IdSchema,
-      CLOSE: Schema.Struct({ flush: Schema.Boolean }),
-      END: Schema.Struct({}),
-      ENVELOPE: Schema.Struct({ id: RequestIdSchema, kind: KindSchema }),
-      STEP_DOWN: Schema.Struct({}),
-    },
-    input: Schema.Struct({ claim: ClaimKeySchema, holder: Schema.String }),
-  },
-}).createMachine({
-  context: ({ input }) => ({
-    claim: input.claim,
-    ended: false,
-    flush: true,
-    holder: input.holder,
-    queue: [],
-    serving: undefined,
-    tries: 0,
-  }),
-  id: "pump",
-  initial: "claiming",
-  // Until it is live, and while it serves, everything waits in the FIFO in the order it came: an entry, a handover, a
-  // close. A caller that gives up takes its entry out of the queue; an actor that ends is noted, and stops the Pump.
-  on: {
-    CANCEL: ({ actions, context, event, self }, enq) => {
-      if (!queues(context, event.id)) {
-        return;
-      }
-
-      enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
-
-      return { context: withoutQueued(context, event.id) };
-    },
-    CLOSE: ({ context, event }) => ({
-      context: {
-        ...context,
-        queue: [...context.queue, Close.make({ flush: event.flush })],
-      },
-    }),
-    END: ({ context }) => ({ context: { ...context, ended: true } }),
-    ENVELOPE: ({ context, event }) => ({
-      context: {
-        ...context,
-        queue: [
-          ...context.queue,
-          Queued.make({ id: event.id, kind: event.kind }),
-        ],
-      },
-    }),
-    STEP_DOWN: ({ context }) => ({
-      context: { ...context, queue: [...context.queue, StepDown.make({})] },
-    }),
-  },
-  states: {
-    // Claims the key, asking another holder to step down between tries (three tries at most, each wait capped at 30
-    // seconds). A close here stops at once, and so does the last caller giving up: nobody waits for the key any more.
-    claiming: {
-      initial: "asking",
-      on: {
-        CANCEL: ({ actions, context, event, self }, enq) => {
-          if (!queues(context, event.id)) {
-            return;
-          }
-
-          enq(actions.settle, { ids: [event.id], outcome: "cancelled", self });
-
-          const rest = withoutQueued(context, event.id);
-
-          return rest.queue.length
-            ? { context: rest }
-            : { context: rest, target: "#pump.stopping" };
-        },
-        CLOSE: { target: "#pump.stopping" },
-      },
-      states: {
-        asking: {
-          invoke: {
-            input: ({ context }) => ({ holder: context.holder }),
-            onDone: ({ actions, context, event, self }, enq) => {
-              if (isGrantedAttempt(event.output)) {
-                return { target: "#pump.hydrating" };
-              }
-
-              if (isHeld(event.output) && context.tries + 1 < ADMISSIONS) {
-                return {
-                  context: { ...context, tries: context.tries + 1 },
-                  target: "waiting",
-                };
-              }
-
-              enq(actions.settle, {
-                ids: queuedIds(context.queue),
-                outcome: "failed",
-                self,
-              });
-
-              return {
-                context: { ...context, queue: [] },
-                target: "#pump.stopping",
-              };
-            },
-            src: "attempt",
-          },
-        },
-        // The holder's step-down: this Pump stops waiting after the close cap, and the claim stays the holder's.
-        waiting: {
-          invoke: {
-            input: ({ context }) => ({ holder: context.holder }),
-            onDone: { target: "asking" },
-            onError: { target: "asking" },
-            src: "wait",
-          },
-        },
-      },
-      tags: ["busy"],
-    },
-    // Creates the actor in the Pump's Scope. It goes live only while the activation takes commands and the claim is
-    // still this holder's; otherwise its Scope closes and the claim goes back. A handover asked meanwhile waits in the
-    // queue behind what came before it.
-    hydrating: {
-      invoke: {
-        input: ({ context }) => ({ holder: context.holder }),
-        onDone: ({ actions, context, event, self }, enq) => {
-          if (event.output) {
-            return { target: "live" };
-          }
-
-          enq(actions.settle, {
-            ids: queuedIds(context.queue),
-            outcome: "failed",
-            self,
-          });
-
-          return { context: { ...context, queue: [] }, target: "stopping" };
-        },
-        onError: ({ actions, context, self }, enq) => {
-          enq(actions.settle, {
-            ids: queuedIds(context.queue),
-            outcome: "failed",
-            self,
-          });
-
-          return { context: { ...context, queue: [] }, target: "stopping" };
-        },
-        src: "hydrate",
-      },
-      tags: ["busy"],
-    },
-    // An observer only waits for the actor to run: it is served at once, ahead of any command.
-    live: {
-      entry: ({ actions, context, self }, enq) => {
-        const watchers = context.queue.flatMap((entry) =>
-          isQueued(entry) && isWatch(entry.kind) ? [entry.id] : []
-        );
-
-        enq(actions.settle, { ids: watchers, outcome: "delivered", self });
-
-        return {
-          context: {
-            ...context,
-            queue: context.queue.filter(
-              (entry) => !isQueued(entry) || !isWatch(entry.kind)
-            ),
-          },
-        };
-      },
-      initial: "idle",
-      on: {
-        ENVELOPE: ({ actions, context, event, self }, enq) => {
-          if (isWatch(event.kind)) {
-            enq(actions.settle, {
-              ids: [event.id],
-              outcome: "delivered",
-              self,
-            });
-
-            return;
-          }
-
-          return {
-            context: {
-              ...context,
-              queue: [
-                ...context.queue,
-                Queued.make({ id: event.id, kind: event.kind }),
-              ],
-            },
-          };
-        },
-      },
-      states: {
-        // The queue's head decides: a command or a told event is served, an observer is told the actor runs, and a
-        // handover or a close stops the Pump; an actor that ended stops it too.
-        idle: {
-          always: ({ actions, context, self }, enq) => {
-            if (context.ended) {
-              return { target: "#pump.stopping" };
-            }
-
-            const [head, ...rest] = context.queue;
-
-            if (head === undefined) {
-              return;
-            }
-
-            return EntrySchema.match(head, {
-              Close: (close) => ({
-                context: { ...context, flush: close.flush, queue: rest },
-                target: "#pump.yielding",
-              }),
-              Queued: (queued) => {
-                if (isWatch(queued.kind)) {
-                  enq(actions.settle, {
-                    ids: [queued.id],
-                    outcome: "delivered",
-                    self,
-                  });
-
-                  return { context: { ...context, queue: rest } };
-                }
-
-                return {
-                  context: {
-                    ...context,
-                    queue: rest,
-                    serving: { cancelled: false, id: queued.id, offers: 0 },
-                  },
-                  target: isTell(queued.kind)
-                    ? "serving.offering"
-                    : "serving.fresh",
-                };
-              },
-              StepDown: () => ({
-                context: { ...context, flush: true, queue: rest },
-                target: "#pump.yielding",
-              }),
-            });
-          },
-        },
-        serving: {
-          initial: "fresh",
-          // A caller that gives up on the entry in hand only marks it: the step running finishes first.
-          on: {
-            CANCEL: ({ actions, context, event, self }, enq) => {
-              if (servingOf(context).id === event.id) {
-                return {
-                  context: {
-                    ...context,
-                    serving: { ...servingOf(context), cancelled: true },
-                  },
-                };
-              }
-
-              if (!queues(context, event.id)) {
-                return;
-              }
-
-              enq(actions.settle, {
-                ids: [event.id],
-                outcome: "cancelled",
-                self,
-              });
-
-              return { context: withoutQueued(context, event.id) };
-            },
-          },
-          states: {
-            // Admitted: the answer is raced against the actor stopping. A caller that gives up gets no answer: the
-            // actor hears its family's cancel, and its commit in flight still finishes before the next command.
-            answering: {
-              invoke: {
-                input: ({ context }) => ({ id: servingOf(context).id }),
-                onDone: ({ actions, context, event, self }, enq) => {
-                  const { id } = servingOf(context);
-
-                  if (event.output) {
-                    enq(actions.settle, {
-                      ids: [id],
-                      outcome: "answered",
-                      self,
-                    });
-
-                    return { target: "settling" };
-                  }
-
-                  enq(actions.settle, {
-                    ids: [id],
-                    outcome: "writerStopped",
-                    self,
-                  });
-
-                  return {
-                    context: { ...context, serving: undefined },
-                    target: "#pump.stopping",
-                  };
-                },
-                src: "answer",
-              },
-              on: {
-                CANCEL: ({ actions, context, event, self }, enq) => {
-                  if (servingOf(context).id === event.id) {
-                    enq(actions.cancel, { id: event.id, self });
-                    enq(actions.settle, {
-                      ids: [event.id],
-                      outcome: "cancelled",
-                      self,
-                    });
-
-                    return { target: "settling" };
-                  }
-
-                  if (!queues(context, event.id)) {
-                    return;
-                  }
-
-                  enq(actions.settle, {
-                    ids: [event.id],
-                    outcome: "cancelled",
-                    self,
-                  });
-
-                  return { context: withoutQueued(context, event.id) };
-                },
-              },
-            },
-            // Adopts an out-of-band change to the stored record before the command runs.
-            fresh: {
-              invoke: {
-                input: ({ context }) => ({ id: servingOf(context).id }),
-                onDone: ({ actions, context, event, self }, enq) => {
-                  const serving = servingOf(context);
-
-                  if (isFresh(event.output) && !serving.cancelled) {
-                    return { target: "offering" };
-                  }
-
-                  if (isStoppedFresh(event.output)) {
-                    enq(actions.settle, {
-                      ids: [serving.id],
-                      outcome: "rehydrate",
-                      self,
-                    });
-
-                    return {
-                      context: { ...context, serving: undefined },
-                      target: "#pump.stopping",
-                    };
-                  }
-
-                  enq(actions.settle, {
-                    ids: [serving.id],
-                    outcome: serving.cancelled ? "cancelled" : "notAdmitted",
-                    self,
-                  });
-
-                  return {
-                    context: { ...context, serving: undefined },
-                    target: "#pump.live.idle",
-                  };
-                },
-                src: "fresh",
-              },
-            },
-            // Offers the entry once: an admitted command is answered next, a busy actor is waited for and offered it
-            // again (three offers at most), and a stopped one is hydrated again for it, once.
-            offering: {
-              invoke: {
-                input: ({ context }) => ({ id: servingOf(context).id }),
-                onDone: ({ actions, context, event, self }, enq) => {
-                  const serving = servingOf(context);
-
-                  if (isAdmitted(event.output)) {
-                    if (!serving.cancelled) {
-                      return { target: "answering" };
-                    }
-
-                    enq(actions.cancel, { id: serving.id, self });
-                    enq(actions.settle, {
-                      ids: [serving.id],
-                      outcome: "cancelled",
-                      self,
-                    });
-
-                    return { target: "settling" };
-                  }
-
-                  if (isStoppedOffer(event.output)) {
-                    enq(actions.settle, {
-                      ids: [serving.id],
-                      outcome: "rehydrate",
-                      self,
-                    });
-
-                    return {
-                      context: { ...context, serving: undefined },
-                      target: "#pump.stopping",
-                    };
-                  }
-
-                  if (
-                    isBusy(event.output) &&
-                    !serving.cancelled &&
-                    serving.offers + 1 < ADMISSIONS
-                  ) {
-                    return {
-                      context: {
-                        ...context,
-                        serving: { ...serving, offers: serving.offers + 1 },
-                      },
-                      target: "waiting",
-                    };
-                  }
-
-                  const refused = serving.cancelled
-                    ? "cancelled"
-                    : "notAdmitted";
-
-                  enq(actions.settle, {
-                    ids: [serving.id],
-                    outcome: isTold(event.output) ? "delivered" : refused,
-                    self,
-                  });
-
-                  return {
-                    context: { ...context, serving: undefined },
-                    target: "#pump.live.idle",
-                  };
-                },
-                src: "offer",
-              },
-            },
-            // The answer is in: the key's next command waits until the actor is idle again (30 seconds at most).
-            settling: {
-              invoke: {
-                input: () => ({ capped: true }),
-                onDone: ({ context }) => ({
-                  context: { ...context, serving: undefined },
-                  target: "#pump.live.idle",
-                }),
-                src: "idle",
-              },
-            },
-            // The actor was busy: it is offered the command again once it is idle; a caller that gave up ends the wait.
-            waiting: {
-              invoke: {
-                input: () => ({ capped: false }),
-                onDone: { target: "offering" },
-                src: "idle",
-              },
-              on: {
-                CANCEL: ({ actions, context, event, self }, enq) => {
-                  if (servingOf(context).id === event.id) {
-                    enq(actions.settle, {
-                      ids: [event.id],
-                      outcome: "cancelled",
-                      self,
-                    });
-
-                    return {
-                      context: { ...context, serving: undefined },
-                      target: "#pump.live.idle",
-                    };
-                  }
-
-                  if (!queues(context, event.id)) {
-                    return;
-                  }
-
-                  enq(actions.settle, {
-                    ids: [event.id],
-                    outcome: "cancelled",
-                    self,
-                  });
-
-                  return { context: withoutQueued(context, event.id) };
-                },
-              },
-            },
-          },
-          tags: ["busy"],
-        },
-      },
-    },
-    stopped: { type: "final" },
-    // Closes the actor's Scope, joining any commit it runs, then releases the claim: only now may another activation
-    // hydrate the key. Whatever still waits moves to a fresh Pump.
-    stopping: {
-      entry: ({ actions, context, self }, enq) => {
-        enq(actions.settle, {
-          ids: queuedIds(context.queue),
-          outcome: "requeue",
-          self,
-        });
-
-        return { context: { ...context, queue: [] } };
-      },
-      invoke: {
-        input: ({ context }) => ({ holder: context.holder }),
-        onDone: { target: "stopped" },
-        onError: { target: "stopped" },
-        src: "stop",
-      },
-      on: {
-        CANCEL: {},
-        CLOSE: {},
-        END: {},
-        ENVELOPE: ({ actions, event, self }, enq) => {
-          enq(actions.settle, { ids: [event.id], outcome: "requeue", self });
-        },
-        STEP_DOWN: {},
-      },
-      tags: ["busy"],
-    },
-    // The actor hears it is being stopped and finishes what it queued (10 seconds at most); whatever still waits moves
-    // to a fresh Pump.
-    yielding: {
-      entry: ({ actions, context, self }, enq) => {
-        enq(actions.settle, {
-          ids: queuedIds(context.queue),
-          outcome: "requeue",
-          self,
-        });
-
-        return { context: { ...context, queue: [] } };
-      },
-      invoke: {
-        input: ({ context }) => ({ flush: context.flush }),
-        onDone: { target: "stopping" },
-        onError: { target: "stopping" },
-        src: "flush",
-      },
-      on: {
-        CANCEL: {},
-        CLOSE: {},
-        END: {},
-        ENVELOPE: ({ actions, event, self }, enq) => {
-          enq(actions.settle, { ids: [event.id], outcome: "requeue", self });
-        },
-        STEP_DOWN: {},
-      },
-      tags: ["busy"],
-    },
-  },
-});
-
-type PumpActor = EffectActor<typeof pumpMachine>;
-
 /** One queued entry's body: its event, whether its answer is in (and waiting for it), and its caller's outcome. */
 const envelopeOf = <Event, E>(
   kind: typeof KindSchema.Type,
@@ -940,17 +243,6 @@ const envelopeOf = <Event, E>(
 
 /** Whether an actor's snapshot says it still runs. */
 const isActive = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
-
-type PumpSnapshot = ReturnType<PumpActor["getSnapshot"]>;
-
-type PumpEvent = Parameters<PumpActor["send"]>[0];
-
-/** Whether a Pump still takes entries: it is claiming, hydrating, or live. */
-const accepting = (snapshot: PumpSnapshot) =>
-  isActive(snapshot) &&
-  (snapshot.matches("claiming") ||
-    snapshot.matches("hydrating") ||
-    snapshot.matches("live"));
 
 const make = Effect.gen(function* make() {
   const claims = yield* Claims;
@@ -1127,15 +419,12 @@ const make = Effect.gen(function* make() {
 
       /** Whether the handle's Pump serves its actor now. */
       const isLive = (handle: Handle) =>
-        Option.exists(
-          snapshotOf(handle),
-          (snapshot) => isActive(snapshot) && snapshot.matches("live")
-        );
+        Option.exists(snapshotOf(handle), isPumpLive);
 
       /** Sends `event` to the handle's Pump unless it has stopped. */
       const send = (handle: Handle, event: PumpEvent) => {
         for (const pump of Option.toArray(handle.pump)) {
-          if (isActive(pump.getSnapshot())) {
+          if (isPumpActive(pump.getSnapshot())) {
             pump.send(event);
           }
         }
@@ -1507,9 +796,8 @@ const make = Effect.gen(function* make() {
           Option.match(snapshotOf(handle), {
             onNone: () => false,
             onSome: (snapshot) =>
-              !isActive(snapshot) ||
-              (snapshot.matches("live.idle") &&
-                snapshot.context.queue.length === 0 &&
+              !isPumpActive(snapshot) ||
+              (isPumpIdleWithEmptyQueue(snapshot) &&
                 Option.match(liveActor(handle), {
                   onNone: () => true,
                   onSome: (actor) => !spec.busy(actor.getSnapshot()),
@@ -1555,7 +843,7 @@ const make = Effect.gen(function* make() {
 
             const found = pumps.get(claim);
 
-            if (found && Option.exists(snapshotOf(found), accepting)) {
+            if (found && Option.exists(snapshotOf(found), acceptsEntries)) {
               return found;
             }
 

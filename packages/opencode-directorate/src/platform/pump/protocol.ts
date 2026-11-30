@@ -123,3 +123,8 @@ export const PumpContextSchema = Schema.Struct({
 });
 
 export type PumpContext = typeof PumpContextSchema.Type;
+
+export const IdSchema = Schema.Struct({ id: RequestIdSchema });
+
+/** The Pump's holder token, as its context names it. */
+export const HolderSchema = Schema.Struct({ holder: Schema.String });
