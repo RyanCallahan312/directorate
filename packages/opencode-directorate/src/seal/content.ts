@@ -6,6 +6,7 @@ import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
 import { Git, UnreadableFile } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { Records } from "../records/records.ts";
+import { AnchorRejected } from "./quote.ts";
 import type { Seal } from "./record.ts";
 import { Anchor, isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
 import type { Side } from "./region.ts";
@@ -93,12 +94,6 @@ export class Withheld extends Schema.TaggedError<
   Withheld,
   { readonly brand: unique symbol }
 >()("Withheld", { message: Schema.String }) {}
-
-/** An anchor or quote that does not tie to the sealed code. */
-class AnchorRejected extends Schema.TaggedError<
-  AnchorRejected,
-  { readonly brand: unique symbol }
->()("AnchorRejected", { message: Schema.String }) {}
 
 /** A path missing on disk is not in the seal; any other filesystem error (permissions, I/O) leaves `path` unreadable. */
 const orNotInSeal =
@@ -226,6 +221,13 @@ export const readable = Effect.fn("Directorate.readable")(function* readable(
 const norm = (s: string) => s.replaceAll(/\s+/gu, " ").trim();
 const longEnough = (line: string) => line.replaceAll(/\s/gu, "").length >= 8;
 
+const rejected = (e: NotInSeal | Withheld) =>
+  Effect.fail(
+    new AnchorRejected({
+      message: `${e.message}. Use side:"old" for removed code.`,
+    })
+  );
+
 /** Checks the quote against the sealed side; returns the anchor snapped to the nearest place the quote really is, or fails saying why not. */
 export const checkQuote = Effect.fn("Directorate.checkQuote")(
   function* checkQuote(
@@ -238,13 +240,6 @@ export const checkQuote = Effect.fn("Directorate.checkQuote")(
         message: `${anchor.path} is outside the sealed scope; only the base is available. Use side:"old" to anchor to the base.`,
       });
     }
-
-    const rejected = (e: NotInSeal | Withheld) =>
-      Effect.fail(
-        new AnchorRejected({
-          message: `${e.message}. Use side:"old" for removed code.`,
-        })
-      );
 
     // Only a file the side lacks or withholds rejects the anchor; a file that could not be read is a failure of its own.
     const { content } = yield* readable(seal, anchor.path, anchor.side).pipe(

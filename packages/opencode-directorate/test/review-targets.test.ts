@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Arbitrary,
   DateTime,
   Deferred,
   Effect,
@@ -15,14 +16,21 @@ import {
   FileSystem,
   Layer,
   Result,
+  Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
 
 import { EntryIdSchema } from "../src/feature/ledger/entry.ts";
 import { finalize } from "../src/feature/report/filing.ts";
-import { Host, Worktree } from "../src/platform/platform.ts";
+import { Git, Host, Worktree } from "../src/platform/platform.ts";
+import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { Records } from "../src/records/records.ts";
-import { readable, sealedFile } from "../src/seal/content.ts";
+import {
+  checkQuote,
+  linesOf,
+  readable,
+  sealedFile,
+} from "../src/seal/content.ts";
 import {
   BackgroundWrite,
   Lockdown,
@@ -31,6 +39,7 @@ import {
   ToolCall,
 } from "../src/seal/door.ts";
 import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
+import { matchQuote } from "../src/seal/quote.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
@@ -253,6 +262,65 @@ test("a tool queued before lockdown is refused at admission after its deadline",
       Effect.scoped
     )
   );
+});
+
+test("pure quote matching preserves the old snap and exact refusal text", async () => {
+  const row = Schema.Literals([
+    "",
+    "  ",
+    "short",
+    "    a long phrase   ",
+    "a long phrase",
+    "long phrase",
+    "a different long phrase",
+  ]);
+
+  const inputs = Schema.Struct({
+    anchor: Schema.Int.check(Schema.isBetween({ maximum: 9, minimum: 0 })),
+    body: Schema.Array(row),
+    quote: Schema.Array(row),
+  });
+
+  const result = await run(
+    Effect.gen(function* compareQuoteMatches() {
+      const git = yield* Git;
+      const seal = bareSeal({});
+
+      return yield* Arbitrary.checkEffect(
+        Arbitrary.schema(inputs),
+        ({ anchor, body, quote }) => {
+          const content = body.join("\n");
+          const text = quote.join("\n");
+
+          const request = {
+            endLine: anchor,
+            line: anchor,
+            path: "file",
+            side: "new",
+          } as const;
+
+          return checkQuote(seal, request, text).pipe(
+            Effect.provideService(Git, {
+              ...git,
+              blob: () => Effect.succeed(encodeUtf8(content)),
+            }),
+            Effect.result,
+            Effect.map((old) => {
+              assert.deepEqual(
+                matchQuote(request, text, linesOf(content)),
+                old
+              );
+
+              return true;
+            })
+          );
+        },
+        { runs: 10_000, seed: "w1-e/quote-v1", size: 7 }
+      );
+    })
+  );
+
+  assert.equal(Arbitrary.formatCheckFailure(result), undefined);
 });
 
 test("auto target: local changes if any, else the branch against the default branch", async () => {

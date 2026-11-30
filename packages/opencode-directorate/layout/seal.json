@@ -20,6 +20,7 @@
     "diff.ts": "",
     "raw-diff.ts": "decode Git raw records and their ordered patch sections",
     "content.ts": "",
+    "quote.ts": "match quoted lines and explain anchor refusal",
     "evidence.ts": "reference validation, side fallback, and entry dependencies",
     "views.ts": "sealed tree listings, code search, and the view entry points",
     "page-budget.ts": "UTF-8 byte and line accounting for displayed pages",
