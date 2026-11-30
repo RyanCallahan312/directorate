@@ -18,6 +18,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Actor } from "../src/feature/agents/agent.ts";
 import { EntryIdSchema } from "../src/feature/ledger/entry.ts";
 import { finalize } from "../src/feature/report/filing.ts";
 import { Host, Worktree } from "../src/platform/platform.ts";
@@ -34,7 +35,11 @@ import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
-import { ReviewDoor, sessionsBase } from "../src/seal/sessions.ts";
+import {
+  ReviewDoor,
+  sessionsBase,
+  withBudgetFooter,
+} from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
@@ -169,6 +174,39 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
     )
   );
 });
+
+test("the budget footer uses the caller's role, defaults to the Liaison, and leaves reported text alone", () =>
+  runPromise(
+    Effect.gen(function* footer() {
+      const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+      yield* TestClock.setTime(DateTime.toEpochMillis(at));
+
+      const open = bareSeal({ createdAt: at, deadline: at });
+      const reported = Seal.make({ ...open, reportedAt: at });
+
+      const auditor = Actor.make({
+        agent: "directorate_auditor",
+        session: lead.session,
+      });
+
+      const unknown = Actor.make({ ...auditor, agent: "build" });
+
+      assert.match(
+        (yield* withBudgetFooter(open, "body", auditor)).content,
+        /^body\n\n.*LOCKED: file final candidates or notes and stop$/su
+      );
+      const liaison = yield* withBudgetFooter(open, "body");
+
+      assert.match(
+        liaison.content,
+        /^body\n\n.*LOCKED: <Containment\/Window> expired — call directorate_report now$/su
+      );
+      assert.deepEqual(yield* withBudgetFooter(open, "body", unknown), liaison);
+      assert.deepEqual(yield* withBudgetFooter(reported, "body", auditor), {
+        content: "body",
+      });
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
 
 test("a tool queued before lockdown is refused at admission after its deadline", async () => {
   // SAFETY: an unarmed review only reads the host's location while opening here.
