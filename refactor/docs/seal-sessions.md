@@ -59,3 +59,13 @@ The existing `raw diff: rename and copy records name both paths; a typechange ow
 
 - `seal race: an edit during capture forces a retry, so the diff and snapshot agree` passed on `sem-base` (`--test-name-pattern 'seal race:' test/review-capture.test.ts`). Changing only the closing comparison from `!== fingerprint` to `=== ""` passed the first attempt through; the sealed snapshot still contained `// edit one` instead of the asserted `edit two`.
 - `seal.json: current fixtures decode and re-encode byte for byte` and `seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode` passed on `sem-base` (`--test-name-pattern 'seal.json: current fixtures|seal.json: the root' test/contracts.test.ts`). Removing only root `sortedFields` was caught by the byte comparison (the encoded object started at `baseSha`, not `abandoned`). Separately removing only the root `.check(windowCheck)` was caught by `Missing expected exception` on the reversed window fixture.
+
+## Baseline stage, read and page evidence
+
+These fixed test bodies ran against `sem-base` using `bun run --cwd packages/opencode-directorate test:file --test-name-pattern '<title prefix>' <file>`, with a fresh scratch store for each run:
+
+| Driver | Positive | Single-site negative |
+| --- | --- | --- |
+| `the reported door skips` in `test/review-targets.test.ts` | A quiet writer leaves the body uncalled; a reported takeover runs, but its checkpoint and final seal never reach storage. An empty Ship revision returns a store version. | Letting the checkpoint callback always call `persist` failed the in-body read (`description: checkpoint`, expected `d`). Separately allowing any revision through the final `commit` returned `description: final` and a version when the test expected `d` and no version. |
+| `evidence reports the sealed side` in `test/review-render.test.ts` | A reference to line 3 misses both the one-line sealed image and two-line base. Error text retains `line outside file (1 lines)`. | Only returning the old failure from the `orBase` handler's `NotInSeal` arm changed the error to `2 lines`. |
+| `charges UTF-8 bytes` in `test/seal-units.test.ts` | The first 22,000-byte line fits and the second does not. The receipt has `complete: false`, `next: 1`; the reported tool response names `from 2`. | Charging `line.length + 1` produced `complete: true`, `next: 0` and no continuation. |

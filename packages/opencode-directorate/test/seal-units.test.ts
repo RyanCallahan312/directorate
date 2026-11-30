@@ -184,6 +184,25 @@ test("line refs: decode and encode round-trip, including a path with a colon", a
   );
 });
 
+test("a region's page charges UTF-8 bytes before allowing a second wide line", () => {
+  const wide = "λ".repeat(11_000);
+
+  const { shown, text } = pageRegions(
+    [{ body: [wide, wide], id: "R1", offset: 0, title: "### R1" }],
+    undefined,
+    true
+  );
+
+  assert.deepEqual(
+    shown.map(({ complete, next }) => [complete, next]),
+    [[false, 1]]
+  );
+  assert.equal(
+    text,
+    `### R1\n${wide}\n[R1 continues: 1 more lines; call directorate_diff again with regions ["R1"] and from 2]`
+  );
+});
+
 test("page regions: the first region shows at least a line and alone takes start", () => {
   const two = pageRegions(
     [

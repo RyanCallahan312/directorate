@@ -336,6 +336,16 @@ test("quotes: exact lines pass and snap to the real line; fragments and hallucin
   assert.deepEqual([multi.line, multi.endLine], [1, 2]);
 });
 
+test("evidence reports the sealed side's line count when neither side fits", async () => {
+  const dir = repo({ "src/a.ts": "first\nsecond\n" });
+  write(dir, "src/a.ts", "replacement\n");
+  const seal = await local(dir);
+
+  await assert.rejects(run(checkEvidence(seal, ["src/a.ts:3"])), {
+    message: "Rejected evidence: src/a.ts:3: line outside file (1 lines)",
+  });
+});
+
 test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad refs rejected", async () => {
   const dir = repo({ ".gitignore": "node_modules/\n", "src/math.ts": MATH });
   write(dir, "src/math.ts", "export const z = 1\n");

@@ -6,16 +6,28 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Deferred, Effect, Fiber, FileSystem, Layer, Result } from "effect";
+import type { Plugin } from "@opencode/plugin/effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Result,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { EntryIdSchema } from "../src/feature/ledger/entry.ts";
 import { finalize } from "../src/feature/report/filing.ts";
-import { Worktree } from "../src/platform/platform.ts";
+import { Host, Worktree } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { readable, sealedFile } from "../src/seal/content.ts";
+import { BackgroundWrite, ShipLink, Takeover } from "../src/seal/door.ts";
 import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
+import { Seal } from "../src/seal/record.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
+import { sessionsBase } from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
@@ -81,6 +93,72 @@ test("freshness stays pending before 20 seconds and reports its exact timeout at
         )
       );
     }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision", async () => {
+  await run(
+    Effect.gen(function* reportedDoor() {
+      const store = yield* Records;
+      const door = yield* sessionsBase;
+
+      const seal = bareSeal({
+        reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+      });
+
+      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+      const seen: string[] = [];
+
+      const quiet = yield* door.stage(seal.id, BackgroundWrite.make({}), () =>
+        Effect.sync(() => {
+          seen.push("quiet body");
+
+          return { out: "quiet" };
+        })
+      );
+
+      assert.deepEqual(yield* door.commit(seal.id, quiet), {
+        seal,
+        version: undefined,
+      });
+
+      const takeover = yield* door.stage(seal.id, Takeover.make({}), (review) =>
+        Effect.gen(function* readWithoutSaving() {
+          seen.push("takeover body");
+          yield* review.checkpoint(
+            Seal.make({ ...seal, description: "checkpoint" })
+          );
+          assert.deepEqual(yield* store.load(seal.id), seal);
+
+          return {
+            out: "takeover",
+            seal: Seal.make({ ...seal, description: "final" }),
+          };
+        })
+      );
+
+      assert.deepEqual(yield* door.commit(seal.id, takeover), {
+        seal,
+        version: undefined,
+      });
+      assert.deepEqual(yield* store.load(seal.id), seal);
+
+      const ship = yield* door.stage(seal.id, ShipLink.make({}), () =>
+        Effect.sync(() => {
+          seen.push("ship body");
+
+          return { out: "ship" };
+        })
+      );
+
+      const committed = yield* door.commit(seal.id, ship);
+      assert.ok(committed.version);
+      assert.deepEqual(committed.seal, seal);
+      assert.deepEqual(seen, ["takeover body", "ship body"]);
+    }).pipe(
+      // SAFETY: neither a quiet writer, a takeover, nor a ship link consults the host here.
+      Effect.provideService(Host, Object.create(null) as Plugin.Context)
+    )
   );
 });
 
