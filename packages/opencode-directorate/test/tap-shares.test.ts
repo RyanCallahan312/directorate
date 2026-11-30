@@ -122,7 +122,7 @@ const onTestClock = (
         body({
           adjust,
           load: async () => {
-            const loaded = await harness(repo(), "tap-shares", run);
+            const loaded = await harness(repo(), undefined, run);
             await settled(adjust);
 
             return loaded;
@@ -157,10 +157,47 @@ const holdElsewhere = async (
   return () => handover.resolve(null);
 };
 
-test("malformed host epochs stop the Ship writer and the tap still handles the next event", () => {
+const assertShipRetired = async (
+  h: Harness,
+  event: Parameters<Harness["bus"]["emit"]>[0],
+  adjust: (duration: Duration.Input) => Promise<void>
+) => {
+  const key = shipClaim(h.S("lead"));
+  const holder = () => onClaims((claims) => claims.holderOf(key));
+
+  await settled(adjust);
+  assert.ok(await holder(), `${event.type}: a Ship writer holds the claim`);
+
+  // The tap can return before the Pump releases its claim and announces the stop.
+  const stop = Promise.withResolvers<true>();
+
+  const unsubscribe = await onClaims((claims) =>
+    claims.subscribe(key, () => stop.resolve(true))
+  );
+
+  try {
+    const handled = h.bus.emit(event);
+    assert.ok(
+      (await secondsToSettle(handled, adjust, 3)) < 3,
+      `${event.type}: the malformed event does not stall the tap`
+    );
+    await handled;
+
+    const announced = (await secondsToSettle(stop.promise, adjust, 3)) < 3;
+    assert.equal(
+      await holder(),
+      undefined,
+      `${event.type}: the malformed event retires its Ship writer${announced ? "" : " (no stop bulletin)"}`
+    );
+    assert.ok(announced, `${event.type}: the Ship writer announces its stop`);
+  } finally {
+    unsubscribe();
+  }
+};
+
+test("malformed host epochs stop the Ship writer and the tap still handles the next event: inbox delivery", () => {
   expectWarnings(
-    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u,
-    /the review's share of a session\.execution\.failed event failed[\s\S]*Invalid date/u
+    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u
   );
 
   return onTestClock(async ({ adjust, load }) => {
@@ -173,54 +210,67 @@ test("malformed host epochs stop the Ship writer and the tap still handles the n
     const waiting = shipOf(lead);
     assert.equal(waiting.status, "waiting");
     assert.ok(waiting.inbox);
-    const key = shipClaim(lead);
-    assert.ok(await onClaims((claims) => claims.holderOf(key)));
 
-    const inbox = h.bus.emit({
-      created: Number.NaN,
-      data: { inboxID: waiting.inbox.id, sessionID: lead },
-      type: "session.inbox.delivered",
-    });
-
-    assert.ok(
-      (await secondsToSettle(inbox, adjust, 3)) < 3,
-      "malformed inbox does not stall the tap"
+    await assertShipRetired(
+      h,
+      {
+        created: Number.NaN,
+        data: { inboxID: waiting.inbox.id, sessionID: lead },
+        type: "session.inbox.delivered",
+      },
+      adjust
     );
-    await inbox;
-    await settled(adjust);
     assert.equal(shipOf(lead).status, "waiting");
-    const afterInbox = await onClaims((claims) => claims.holderOf(key));
 
     await settleOnClock(h.deliver(), adjust, "250 millis");
     assert.equal(
       shipOf(lead).status,
       "active",
-      "the next valid event is heard"
+      "the next valid inbox delivery activates the Ship"
     );
-    assert.ok(await onClaims((claims) => claims.holderOf(key)));
+  });
+});
 
-    const execution = h.bus.emit({
-      created: Infinity,
-      data: {
-        error: { message: "not a valid execution event" },
-        sessionID: lead,
-      },
-      type: "session.execution.failed",
-    });
+test("malformed host epochs stop the Ship writer and the tap still handles the next event: execution failure", () => {
+  expectWarnings(
+    /the review's share of a session\.execution\.failed event failed[\s\S]*Invalid date/u
+  );
 
-    assert.ok(
-      (await secondsToSettle(execution, adjust, 3)) < 3,
-      "malformed execution does not stall the tap"
-    );
-    await execution;
-    await settled(adjust);
+  return onTestClock(async ({ adjust, load }) => {
+    const h = await load();
+    const lead = h.S("lead");
+
+    await h.createSession("lead", "build");
+    await h.ship("");
+    await settleOnClock(h.deliver(), adjust, "250 millis");
     assert.equal(shipOf(lead).status, "active");
-    const afterExecution = await onClaims((claims) => claims.holderOf(key));
 
-    assert.deepEqual(
-      [afterInbox !== undefined, afterExecution !== undefined],
-      [false, false],
-      "the rejected inbox and execution events each retire their writer"
+    await assertShipRetired(
+      h,
+      {
+        created: Infinity,
+        data: {
+          error: { message: "not a valid execution event" },
+          sessionID: lead,
+        },
+        type: "session.execution.failed",
+      },
+      adjust
+    );
+    assert.equal(shipOf(lead).status, "active");
+
+    await settleOnClock(
+      h.bus.emit({
+        data: { error: { message: "the turn broke" }, sessionID: lead },
+        type: "session.execution.failed",
+      }),
+      adjust,
+      "250 millis"
+    );
+    assert.equal(
+      shipOf(lead).status,
+      "paused",
+      "the next valid execution failure pauses the Ship"
     );
   });
 });
@@ -316,7 +366,9 @@ const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
         Effect.forkDetach
       );
 
-      return { settled: Deferred.await(outcome) };
+      const afterHandled = Deferred.await(outcome);
+
+      return { afterHandled, settled: afterHandled };
     });
 
   const sessions = Layer.mergeAll(
