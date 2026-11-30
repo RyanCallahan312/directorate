@@ -37,3 +37,24 @@ The generator joins the ownership manifest from `ownershipRevision` with `refact
 - **G6:** Review each A5 allocation for escape, lifetime, and owning table/module, including factory-returned process tables and unbound initializers. Record the table lifecycle rows required by §2.2.2 before adopting a ratchet.
 - **G8 / L2 / L4:** Decide whether deliberate same-symbol re-exports count in the final G8 check. Agree how L2 handles declarative callbacks; compare candidate spans using the same non-blank recipe. For L4, classify effect-valued command/accessor members and nested capability ports as operations or data, and review definite callable overages before writing the service budgets.
 - **G9:** Apply the acceptance threshold to candidate exams using the same frozen questions and grading procedure; do not adjust the historical scores to meet it.
+
+## Phase A exit: the admitted counts
+
+`refactor/baseline.json` preserves two different measurements. The audit fields above describe what the original detector could establish. `foundationBudget.counts` records what the admitted checks actually reported, per owner and gate, on byte-identical production TypeScript. `foundationBudget.seed` pins the exact revision; regenerating the report reads that revision’s budget, never the current lane’s allowance.
+
+| Gate | Count | What counts as one finding |
+| --- | --: | --- |
+| G1 | 2,394 | An individual comment token. The ledger joins adjacent line comments into blocks; it still has 2,053 blocks. |
+| G2 | 30 | A state-routing target constructed outside the machine configuration. A domain object’s `target` is not necessarily a state. |
+| G3 | 92 | A denied snapshot inspection or escape, including handing the snapshot to an unchecked callback. |
+| G4 | 0 | A Seal field-group writer used outside its declared owner. The 19 existing writes are owned. |
+| G5 | 1 | A wait outside the allowed graph. The graph itself has no cycle; the existing finding remains in [observable.md](../observable.md). |
+| G6 | 24 | A retained mutable table flagged by the naming and lifetime check, rather than every `Map` or `Set` allocation. |
+| G7 | 26 | A raw-time diagnostic after combining syntax and resolved numeric types and deduplicating the same site. |
+| G8 | 19 | A distinct colliding boundary symbol. A re-export of the same symbol is not another collision. |
+| L1 | 27 | A module over 400 physical lines, including declarative region modules. |
+| L2 | 78 | An imperative function or closure over 60 non-blank lines. A long state literal does not exempt its imperative callbacks. |
+| L3 | 26 | A machine construction or region placement that violates the structural rule. The three children of Ship’s parallel `live` state are regions; its atomic final states are not. |
+| L4 | 7 | A service exceeding 12 exposed operations on its resolved interface. Data and non-public members are not operations. |
+
+For G9 use `examScopes`: nine of eleven baseline slices reached 90%; Records and Ship did not. Each candidate slice must pass independently. These counts open foundation construction; they do not admit preservation suites, approve exceptions, or satisfy the zero-finding final gate.

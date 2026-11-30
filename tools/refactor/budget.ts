@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -28,7 +28,8 @@ import type {
   GuardObservations,
   Observation,
 } from "../../packages/opencode-directorate/tools/budget-schema.ts";
-import { budgetFile, git, readBudgetHistory } from "./budget-history.ts";
+import { budgetFile, readBudgetHistory } from "./budget-history.ts";
+import { foundationSeed } from "./foundation-seed.ts";
 import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { lintGates, observeLintGates } from "./lint-gates.ts";
 import type { LintObservation } from "./lint-gates.ts";
@@ -48,9 +49,6 @@ export type {
 } from "../../packages/opencode-directorate/tools/budget-schema.ts";
 
 const packageDir = "packages/opencode-directorate";
-
-// Integration pins the final foundation seed after admitting all guard updates.
-const foundationSeed: string | undefined = undefined;
 
 export type ProjectGuards = (
   project: Project,
@@ -397,38 +395,12 @@ export const runBudget = (
   const destination = path.join(worktree, budgetFile);
 
   if (mode === "init") {
-    const tracked = git(worktree, ["ls-tree", "HEAD", "--", budgetFile]);
-
-    if (
-      foundationSeed !== undefined ||
-      seed !== undefined ||
-      against !== undefined ||
-      existsSync(destination) ||
-      tracked !== ""
-    ) {
-      throw new Error("Budget initialization requires a tree without a budget");
-    }
-
-    const { counts } = measureBudget(worktree, observeGuards);
-
-    writeFileSync(destination, `${JSON.stringify(counts, null, 2)}\n`, {
-      flag: "wx",
-    });
-
-    return;
-  }
-
-  const anchor = seed ?? foundationSeed;
-
-  if (!anchor) {
-    throw new Error(
-      "No foundation budget seed pinned yet; supply the trusted full seed SHA with --seed"
-    );
+    throw new Error("Budget initialization is disabled after pinning the seed");
   }
 
   const { authoritative, candidate } = verifyBudgetPromises(
     worktree,
-    anchor,
+    seed ?? foundationSeed,
     against
   );
 
@@ -517,11 +489,7 @@ if (import.meta.main) {
     throw new Error("Choose at most one of --init, --check, and --write");
   }
 
-  if (
-    foundationSeed !== undefined &&
-    values.seed !== undefined &&
-    values.seed !== foundationSeed
-  ) {
+  if (values.seed !== undefined && values.seed !== foundationSeed) {
     throw new Error("Cannot override the pinned foundation budget seed");
   }
 
