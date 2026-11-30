@@ -115,6 +115,7 @@ const runtimeReads = (
   );
 
   return new Map<string, readonly string[]>([
+    ["test/arbitraries.test.ts", [...compilerInputs, "test/stored/ship.json"]],
     [
       "test/architecture.test.ts",
       [...modules, ...project, ...fixturesIn("export-collisions")],

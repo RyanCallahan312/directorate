@@ -2782,6 +2782,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -2878,6 +2879,7 @@
           "test/architecture-graph.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -2888,6 +2890,7 @@
       {
         "sources": ["package.json"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -2939,6 +2942,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3060,6 +3064,7 @@
           "src/workflow/ship/storage.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3138,6 +3143,7 @@
           "src/feature/settings/file.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3216,6 +3222,7 @@
       {
         "sources": ["src/feature/dispatch/settlement.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3298,6 +3305,7 @@
           "src/workflow/ship/ship.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3372,6 +3380,7 @@
       {
         "sources": ["src/feature/ledger/show.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3450,6 +3459,7 @@
           "src/feature/report/report.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3526,6 +3536,7 @@
       {
         "sources": ["src/feature/report/gates.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3603,6 +3614,7 @@
       {
         "sources": ["src/feature/report/render.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3680,6 +3692,7 @@
       {
         "sources": ["src/feature/settings/configure-client.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3729,6 +3742,7 @@
           "src/feature/settings/rpc.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3806,6 +3820,7 @@
       {
         "sources": ["src/gui.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3825,6 +3840,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -3938,6 +3954,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4034,6 +4051,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4126,6 +4144,7 @@
         "sources": ["src/platform/host-id.ts", "src/seal/seal-id.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4238,6 +4257,7 @@
         "sources": ["src/platform/stored.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4353,6 +4373,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4438,6 +4459,7 @@
         "sources": ["src/records/lease.ts", "src/records/state-root.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4524,6 +4546,7 @@
       {
         "sources": ["src/rpc.ts", "src/tui.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4575,6 +4598,7 @@
         ],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4659,6 +4683,7 @@
         "sources": ["src/seal/repo-path.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4796,6 +4821,7 @@
       {
         "sources": ["src/workflow/review/lifecycle.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4879,6 +4905,7 @@
       {
         "sources": ["src/workflow/ship/command.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4956,6 +4983,7 @@
       {
         "sources": ["src/workflow/ship/evidence.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5032,6 +5060,7 @@
       {
         "sources": ["src/workflow/ship/handoff.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5109,6 +5138,7 @@
       {
         "sources": ["src/workflow/ship/state.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5189,6 +5219,7 @@
       {
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5267,6 +5298,16 @@
         "usedBy": ["test/mailroom.test.ts"]
       },
       {
+        "sources": [
+          "test/arbitraries.ts",
+          "test/arbitraries/boundaries.ts",
+          "test/arbitraries/machines.ts",
+          "test/arbitraries/private.ts",
+          "test/arbitraries/wire.ts"
+        ],
+        "usedBy": ["test/arbitraries.test.ts"]
+      },
+      {
         "sources": ["test/architecture-fixtures/semantic/outside-machine.mts"],
         "usedBy": ["test/architecture-semantic.test.ts"]
       },
@@ -5288,6 +5329,7 @@
           "test/architecture-semantic-project.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5429,6 +5471,7 @@
       {
         "sources": ["test/ci/dispatch.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/ci/run.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/mailroom-schedules.property.test.ts",
@@ -5598,6 +5641,7 @@
         "sources": ["test/globals.ts", "test/logs.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
+          "test/arbitraries.test.ts",
           "test/binding-markers.test.ts",
           "test/binding.test.ts",
           "test/chaos.test.ts",
@@ -5751,6 +5795,7 @@
           "test/machines/station.ts"
         ],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/machines-matrix.test.ts",
           "test/statecharts-conformance.test.ts"
         ]
@@ -5772,6 +5817,7 @@
       {
         "sources": ["test/property-dispatch-pair.ts", "test/property.ts"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/mailroom-schedules.property.test.ts",
           "test/records-lease-schedules.property.test.ts",
@@ -5824,7 +5870,6 @@
           "test/stored/seal.json",
           "test/stored/ship-attach.json",
           "test/stored/ship.complete.json",
-          "test/stored/ship.json",
           "test/stored/ship.paused.json",
           "test/stored/ship.waiting.json"
         ],
@@ -5837,6 +5882,10 @@
           "test/records-fixes.test.ts",
           "test/records-journal.test.ts"
         ]
+      },
+      {
+        "sources": ["test/stored/ship.json"],
+        "usedBy": ["test/arbitraries.test.ts", "test/contracts.test.ts"]
       },
       {
         "sources": ["test/stored/surface.json", "test/surface.ts"],
@@ -5861,6 +5910,7 @@
       {
         "sources": ["tsconfig.base.json", "tsconfig.json"],
         "usedBy": [
+          "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6015,6 +6065,12 @@
     "test/README.md": "orchestrator",
     "test/actors.ts": "orchestrator",
     "test/agents-access.test.ts": "W1-f",
+    "test/arbitraries.test.ts": "orchestrator",
+    "test/arbitraries.ts": "orchestrator",
+    "test/arbitraries/boundaries.ts": "orchestrator",
+    "test/arbitraries/machines.ts": "orchestrator",
+    "test/arbitraries/private.ts": "orchestrator",
+    "test/arbitraries/wire.ts": "orchestrator",
     "test/architecture-fixtures/export-collisions/feature/alpha/alpha.ts": "orchestrator",
     "test/architecture-fixtures/export-collisions/feature/alpha/private.ts": "orchestrator",
     "test/architecture-fixtures/export-collisions/feature/beta/beta.ts": "orchestrator",
