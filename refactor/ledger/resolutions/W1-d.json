@@ -967,7 +967,7 @@
     "destination": "discard",
     "reason": "Creator-scope independence is enforced by the retained-user guard: Z1 is caught at ‘never vacated’ and the other copy still observes two real beats.",
     "proof": {
-      "digest": "5b78b6ba2def6704a10a5cbf52bd721765c1db12bed49ddc91310570e79aefff",
+      "digest": "fc05c9114fad00ae70bd6509dcf8fa468780e76101a9777ccf71eb63600c857e",
       "name": "Z1"
     }
   },

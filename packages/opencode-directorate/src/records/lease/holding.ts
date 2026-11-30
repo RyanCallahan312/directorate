@@ -28,7 +28,7 @@ const holdingUsers = (
   forget: () => void,
   token: string
 ): LeaseHolding => {
-  let count = 0;
+  let retainedUsers = 0;
   let retainsFenced = false;
 
   const ready = waitFor(actor, placementSettled).pipe(
@@ -40,9 +40,9 @@ const holdingUsers = (
     onLost,
     ready: () => run(ready),
     release: () => {
-      count -= 1;
+      retainedUsers -= 1;
 
-      if (count > 0) {
+      if (retainedUsers > 0) {
         return Promise.resolve();
       }
 
@@ -67,7 +67,7 @@ const holdingUsers = (
         return false;
       }
 
-      count += 1;
+      retainedUsers += 1;
 
       return true;
     },
