@@ -10,6 +10,7 @@ export const rootInputs = [
   lintConfig,
   "opencode.jsonc",
   "tools/ci-bun-test.ts",
+  "tsconfig.base.json",
 ];
 
 export const packageInputs = [

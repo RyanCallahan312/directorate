@@ -314,6 +314,12 @@ test("the live reverse index includes real runtime reads, subprocesses and reloa
     ["directorate.example.json", "test/plugin-settings.test.ts"],
     ["ARCHITECTURE.md", "test/architecture.test.ts"],
     ["test/architecture-fixtures/noisy.mjs", "test/architecture.test.ts"],
+    [
+      "test/architecture-fixtures/export-collisions/platform/shared.ts",
+      "test/architecture.test.ts",
+    ],
+    ["tsconfig.base.json", "test/architecture.test.ts"],
+    ["package.json", "test/architecture.test.ts"],
     ["src/statecharts/33-pump.mmd", "test/statecharts-conformance.test.ts"],
     ["src/statecharts/33-pump.mmd", "test/statecharts-citations.test.ts"],
     ["test/machines-matrix.test.ts", "test/statecharts-citations.test.ts"],
@@ -363,6 +369,107 @@ test("the live reverse index includes real runtime reads, subprocesses and reloa
       "config",
       "test/dispatch-settlement.property.test.ts"
     ).includes("test/ci/run.ts")
+  );
+});
+
+test("compiler guards index their source and project inputs without sharing unrelated fixtures", () => {
+  const architecture = "test/architecture.test.ts";
+  const semantic = "test/architecture-semantic.test.ts";
+  const conformance = "test/statecharts-conformance.test.ts";
+
+  const guards = [
+    architecture,
+    semantic,
+    conformance,
+    ...["completion", "seal", "snapshots"].map(
+      (name) => `test/architecture-semantic-${name}.test.ts`
+    ),
+  ].toSorted();
+
+  const fixtures = "test/architecture-fixtures";
+
+  const inputs = [
+    ["tsconfig.json", guards],
+    ["tsconfig.base.json", guards],
+    ...["ts", "mts", "cts", "tsx"].map(
+      (ext) => [`src/platform/hook.${ext}`, guards] as const
+    ),
+    ["src/seal/legacy.js", [architecture]],
+    [`${fixtures}/export-collisions/index.ts`, [architecture]],
+    [`${fixtures}/export-collisions/README.md`, []],
+    [`${fixtures}/semantic/outside-machine.mts`, [semantic]],
+    [`${fixtures}/machine-aliases.mts`, [conformance]],
+    [`${fixtures}/machine-factory.cts`, [conformance]],
+    [`${fixtures}/unrelated.mts`, []],
+  ] as const;
+
+  const live = buildOwnership(
+    [
+      ...guards,
+      "test/architecture-semantic-unrelated.test.ts",
+      ...inputs.map(([file]) => file),
+    ],
+    () => "",
+    []
+  );
+
+  for (const [file, dependents] of inputs) {
+    assert.deepEqual(usedBy(live, "tests", file), dependents, file);
+  }
+});
+
+test("only actual imports create dependencies; an untracked import still fails", () => {
+  const consumer = "test/architecture-semantic-seal.test.ts";
+
+  const imports = [
+    'import value from "./architecture-graph.ts";',
+    "import './fixtures.ts';",
+    'import type { Actor } from "./actors.ts";',
+    'type Host = import("./harness.ts").Host;',
+    'export { actor } from "./machine-routing.ts";',
+    'const load = () => import("./machine-protocol.ts");',
+  ];
+
+  const virtual = [
+    "const fixture = `",
+    'import "./window.ts";',
+    'export { helper } from "./review-support.ts";',
+    'const load = () => import("./only-in-template.ts");',
+    "`;",
+    `const source = 'import("./only-in-string.ts")';`,
+    'const pattern = /import\\("\\.\\/only-in-regex\\.ts"\\)/u;',
+    '/* import("./only-in-comment.ts"); */',
+  ];
+
+  const dependencies = [
+    "test/architecture-graph.ts",
+    "test/fixtures.ts",
+    "test/actors.ts",
+    "test/harness.ts",
+    "test/machine-routing.ts",
+    "test/machine-protocol.ts",
+  ];
+
+  const unused = "test/review-support.ts";
+
+  const build = (extra = "") =>
+    buildOwnership(
+      [consumer, unused, ...dependencies],
+      (file) =>
+        file === consumer ? [...imports, ...virtual, extra].join("\n") : "",
+      []
+    );
+
+  const live = build();
+
+  for (const file of dependencies) {
+    assert.deepEqual(usedBy(live, "tests", file), [consumer], file);
+  }
+
+  assert.deepEqual(usedBy(live, "tests", unused), []);
+  assert.throws(
+    () => build('import "./window.ts";'),
+    /architecture-semantic-seal\.test\.ts imports: test\/window\.ts is not tracked/u
   );
 });
 
