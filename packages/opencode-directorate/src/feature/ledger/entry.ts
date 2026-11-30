@@ -201,6 +201,29 @@ export class Entry extends Schema.Class<
     return isResolvedStatus(this.status);
   }
 
+  get activeSeverity() {
+    return (
+      this.verdicts.findLast((verdict) => isConfirming(verdict.verdict))
+        ?.severity ?? this.severity
+    );
+  }
+
+  get latestDuplicateTarget() {
+    return this.verdicts.findLast((verdict) => isDuplicating(verdict.verdict))
+      ?.of;
+  }
+
+  reopenVerification(reason: string) {
+    return new Entry({
+      ...this,
+      history: [...(this.history ?? []), ...this.verdicts],
+      severity: this.activeSeverity,
+      staleReason: reason,
+      status: "open",
+      verdicts: [],
+    });
+  }
+
   /** Decided by `verdict`: its status, no longer stale, and (confirming) pinned to the sealed code it was checked against. */
   decided(verdict: Verdict, anchored?: Pick<Entry, "anchor" | "quote">) {
     return new Entry({
@@ -245,6 +268,28 @@ export class Note extends Schema.Class<Note, { readonly brand: unique symbol }>(
   }
 }
 
+const followDuplicateRoot = (
+  ledger: Ledger,
+  entry: Entry | undefined,
+  followed: Set<EntryId>
+): Entry | undefined => {
+  if (!entry?.isDuplicate) {
+    return entry;
+  }
+
+  if (followed.has(entry.id)) {
+    return undefined;
+  }
+
+  followed.add(entry.id);
+
+  return followDuplicateRoot(
+    ledger,
+    ledger.entryById(entry.latestDuplicateTarget),
+    followed
+  );
+};
+
 /** The Dossier: ledger.json. */
 export class Ledger extends Schema.Class<
   Ledger,
@@ -261,6 +306,48 @@ export class Ledger extends Schema.Class<
   /** The entry with this id, if any. */
   entryById(id: EntryId | undefined) {
     return this.entries.find((e) => e.id === id);
+  }
+
+  duplicateRoot(entry: Entry) {
+    return followDuplicateRoot(this, entry, new Set());
+  }
+
+  unresolvedEntries() {
+    return this.entries.filter(
+      (entry) =>
+        entry.isOpen ||
+        (entry.isDuplicate && !this.duplicateRoot(entry)?.isConfirmed)
+    );
+  }
+
+  recordDecision(entry: Entry) {
+    const decided = this.withEntries(
+      this.entries.map((current) => (current.id === entry.id ? entry : current))
+    );
+
+    if (!entry.isRefuted && !entry.isResolved) {
+      return { ledger: decided, reopened: [] };
+    }
+
+    const descendants = decided.entries.filter(
+      (candidate) =>
+        candidate.isDuplicate &&
+        decided.duplicateRoot(candidate)?.id === entry.id
+    );
+
+    const reopening = new Set(descendants);
+    const reason = `the entry it duplicated (${entry.id}) was ${entry.status}; decide it on its own`;
+
+    return {
+      ledger: decided.withEntries(
+        decided.entries.map((candidate) =>
+          reopening.has(candidate)
+            ? candidate.reopenVerification(reason)
+            : candidate
+        )
+      ),
+      reopened: descendants.map((candidate) => candidate.id),
+    };
   }
 
   /** With `entry` filed after the others. */

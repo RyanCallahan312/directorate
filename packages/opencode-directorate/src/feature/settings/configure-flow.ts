@@ -17,14 +17,16 @@ import type { SettingsView } from "./rpc.ts";
 import {
   budgetOf,
   flowContext,
+  isSave,
   lensesOff,
   modeFallback,
   panelDescription,
   scopeFallback,
   seatsFallback,
+  SettingsDraft,
   unset,
 } from "./wizard-draft.ts";
-import type { FlowContext } from "./wizard-draft.ts";
+import type { FlowContext, MenuItem } from "./wizard-draft.ts";
 import {
   editBudgets,
   editLenses,
@@ -38,22 +40,6 @@ import { editSeats } from "./wizard-seats.ts";
 export { backend, isWarning, SettingsError } from "./wizard-ports.ts";
 
 export type { Backend, DialogChoice, Dialogs } from "./wizard-ports.ts";
-
-/** The settings menu's items, in menu order. */
-const MenuItemSchema = Schema.Literals([
-  "review-scope",
-  "mode",
-  "panel",
-  "seats",
-  "budgets",
-  "lenses",
-  "clear",
-  "save",
-]);
-
-type MenuItem = typeof MenuItemSchema.Type;
-
-const isSave = Schema.is(MenuItemSchema.pick(["save"]));
 
 /** Each scope's name in the menu's title. */
 const SCOPE_TITLES = Schema.Record(SettingsScopeSchema, Schema.String).make({
@@ -273,4 +259,81 @@ export const configure = Effect.fnUntraced(function* configure(
   }
 
   yield* runMenu(flowContext(dialog, directorate, now, scope));
+});
+
+const saveDraft = Effect.fnUntraced(function* saveDraft(
+  ctx: FlowContext,
+  draft: SettingsDraft
+) {
+  const result = yield* ctx.directorate
+    .write(draft.saveInput)
+    .pipe(Effect.result);
+
+  if (Result.isSuccess(result)) {
+    const out = result.success;
+
+    yield* ctx.dialog.toast({
+      description: `${out.removed ? "Revoked" : "<Filed/Saved>"} ${ctx.dialog.path(out.path)}. Effective: ${out.effective}.`,
+      title: "The Directorate",
+      variant: "success",
+    });
+
+    return;
+  }
+
+  const conflict = isSettingsChanged(result.failure.reason);
+
+  yield* ctx.dialog.alert({
+    description: conflict
+      ? `${ctx.dialog.path(draft.snapshot.files[draft.scope] ?? "")} changed since it was read. It is shown as it is now: reapply your changes and save again.`
+      : result.failure.message,
+    title: "Directorate settings <rejected/not saved>",
+  });
+
+  return conflict ? draft.reloaded(yield* ctx.directorate.settings) : draft;
+});
+
+const draftMenuStep = Effect.fnUntraced(function* draftMenuStep(
+  ctx: FlowContext,
+  draft: SettingsDraft
+) {
+  const changed = draft.hasChanges;
+
+  const item = yield* ctx.dialog.select<MenuItem>({
+    current: draft.focus,
+    options: menuOptions(ctx, draft.settings, changed),
+    title: `The Directorate // ${SCOPE_TITLES[draft.scope]}${changed ? " (unsaved)" : ""}`,
+  });
+
+  if (item === undefined) {
+    return (yield* confirmDiscard(ctx.dialog, changed)) ? undefined : draft;
+  }
+
+  if (isSave(item)) {
+    return changed
+      ? yield* saveDraft(ctx, draft.staged(draft.settings, item))
+      : undefined;
+  }
+
+  return draft.staged(yield* menuAction(item)(ctx, draft.settings), item);
+});
+
+export const configureWizard = Effect.fnUntraced(function* configureWizard(
+  dialog: Dialogs,
+  directorate: Backend
+) {
+  const snapshot = yield* directorate.settings;
+  const scope = yield* selectScope(dialog, snapshot);
+
+  if (!scope) {
+    return;
+  }
+
+  let draft: SettingsDraft | undefined = new SettingsDraft(snapshot, scope);
+
+  while (draft) {
+    const ctx = flowContext(dialog, directorate, draft.snapshot, scope);
+
+    draft = yield* draftMenuStep(ctx, draft);
+  }
 });

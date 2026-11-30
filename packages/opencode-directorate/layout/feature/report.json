@@ -6,6 +6,7 @@
     "gates.ts*": "",
     "render.ts*": "",
     "coverage-render.ts*": "",
+    "directive-markdown.ts*": "",
     "findings-render.ts*": "",
     "filing.ts": ""
   }

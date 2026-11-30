@@ -1,7 +1,7 @@
 // Directorate ledger rules: who may decide an entry, how severities and duplicates resolve, and how entries reopen.
 // Decision authority is a specification over the deciding Agent: named predicates on the agent, the entry, and the claim,
 // composed in one decision (`verdictError`).
-import { Match, Schema } from "effect";
+import { Match, Result, Schema } from "effect";
 
 import type { Anchor } from "../../seal/region.ts";
 import { Compliance, Liaison } from "../agents/agent.ts";
@@ -284,4 +284,76 @@ export const decide = (ledger: Ledger, entry: Entry) => {
   });
 
   return { ledger: ledger.withEntries(entries), reopened };
+};
+
+const refusingOwnVerdict = (entry: Entry, by: Actor, claim: VerdictClaim) => {
+  if (!raisedBy(by, entry)) {
+    return;
+  }
+
+  if (affirms(claim)) {
+    return `${entry.id} was raised in this session. A different session must ${isResolving(claim.verdict) ? "resolve" : "confirm"} it: ${Compliance.id} for the Liaison's own entries.`;
+  }
+
+  if (!entry.isOpen) {
+    return `${entry.id} is ${entry.status}; you can only withdraw your own open entries.`;
+  }
+};
+
+const refusingCarryVerdict = (
+  entry: Entry,
+  agent: Agent,
+  claim: VerdictClaim
+) => {
+  if (!resolvesOnlyCarried(entry, claim)) {
+    return `${entry.id} is new in this review; resolved applies only to findings carried from the review this one re-checks. Refute it instead if it does not hold.`;
+  }
+
+  if (!decidesCarriedFinding(agent, entry)) {
+    return `${entry.id} carries a verified finding from the earlier review; route it to ${Compliance.id} to decide whether it is still present, resolved, or was wrong.`;
+  }
+};
+
+const refusingEvidenceOrTarget = (
+  entry: Entry,
+  agent: Agent,
+  claim: VerdictClaim,
+  ledger: Ledger
+) => {
+  if (!claim.evidence.length) {
+    return evidenceError(claim.verdict);
+  }
+
+  return isDuplicating(claim.verdict)
+    ? duplicateError(entry, agent, claim.of, ledger)
+    : undefined;
+};
+
+export const adjudicateVerdict = (
+  entry: Entry,
+  by: Actor,
+  claim: VerdictClaim,
+  ledger: Ledger
+): Result.Result<"allowed", VerdictRefused> => {
+  const agent = by.role;
+
+  if (!recordsVerdicts(agent)) {
+    return Result.fail(
+      new VerdictRefused({
+        message: `Only ${Liaison.id} or ${Compliance.id} may record verdicts (you are ${by.agent}).`,
+      })
+    );
+  }
+
+  const refusal =
+    refusingCarryVerdict(entry, agent, claim) ??
+    refusingOwnVerdict(entry, by, claim) ??
+    (agent === Liaison && !raisedBy(by, entry)
+      ? liaisonReachError(entry, claim)
+      : undefined) ??
+    refusingEvidenceOrTarget(entry, agent, claim, ledger);
+
+  return refusal === undefined
+    ? Result.succeed("allowed")
+    : Result.fail(new VerdictRefused({ message: refusal }));
 };

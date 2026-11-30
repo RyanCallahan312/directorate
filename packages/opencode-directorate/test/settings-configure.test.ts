@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { Effect } from "effect";
+import { Arbitrary, Effect, Schema } from "effect";
 
 import {
   configureFromHost,
@@ -13,6 +13,7 @@ import {
 import {
   backend,
   configure,
+  configureWizard,
   NO_GLOBAL_FILE,
   SettingsError,
 } from "../src/feature/settings/configure-flow.ts";
@@ -20,6 +21,7 @@ import type { Dialogs } from "../src/feature/settings/configure-flow.ts";
 import type { Settings } from "../src/feature/settings/file.ts";
 import type { SettingsView, WriteInput } from "../src/feature/settings/rpc.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { check } from "./property.ts";
 
 afterEach(verifyLogs);
 
@@ -75,6 +77,93 @@ const view = (global: Settings, files: SettingsView["files"]) => ({
 });
 
 const GLOBAL = "/g/directorate.json";
+
+const WizardTrial = Schema.Struct({
+  exit: Schema.Boolean,
+  initial: Schema.Literals(["default", "full", "code-quality"]),
+  project: Schema.Boolean,
+  refreshed: Schema.Literals(["default", "full", "code-quality"]),
+  rejection: Schema.optionalKey(
+    Schema.Literals(["changed", "invalid", "legacy"])
+  ),
+});
+
+const wizardTrace = (
+  walk: typeof configure,
+  trial: typeof WizardTrial.Type
+) => {
+  const scope = trial.project ? "project" : "global";
+  const files = { global: GLOBAL, project: "/p/.opencode/x.json" };
+
+  const answers = [
+    trial.project ? "Local Jurisdiction (This project)" : "Global Charter",
+    "Default mode",
+    "default",
+    ...(trial.exit
+      ? []
+      : [trial.initial === "default" ? "Save (no changes)" : "Save"]),
+  ];
+
+  const { alerts, dialogs, left, seen } = scripted(answers);
+  const writes: WriteInput[] = [];
+  let reads = 0;
+
+  Effect.runSync(
+    walk(
+      dialogs,
+      backend(
+        Effect.sync(() => {
+          reads += 1;
+
+          return {
+            ...view({}, files),
+            [scope]: { mode: reads === 1 ? trial.initial : trial.refreshed },
+          };
+        }),
+        (input) =>
+          Effect.suspend(() => {
+            writes.push(input);
+
+            if (writes.length === 1 && trial.rejection) {
+              return Effect.fail(
+                new SettingsError({
+                  message: "Refused",
+                  ...(trial.rejection !== "legacy" && {
+                    reason: trial.rejection,
+                  }),
+                })
+              );
+            }
+
+            return Effect.succeed({
+              effective: "",
+              path: files[input.scope],
+              removed: false,
+            });
+          })
+      )
+    )
+  );
+
+  return { alerts, left: left(), reads, seen, writes };
+};
+
+test("the command-local wizard matches the previous dialog and RPC trace on 10,000 fixed-seed walks", async () => {
+  await runPromise(
+    check(
+      Arbitrary.schema(WizardTrial),
+      (trial) => {
+        assert.deepEqual(
+          wizardTrace(configureWizard, trial),
+          wizardTrace(configure, trial)
+        );
+
+        return true;
+      },
+      { runs: 10_000, seed: 31_241 }
+    )
+  );
+});
 
 test("without a global config directory the Global Charter is shown but cannot be picked", async () => {
   const { dialogs, seen } = scripted([undefined]);

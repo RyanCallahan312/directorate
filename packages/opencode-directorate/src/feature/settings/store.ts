@@ -60,23 +60,16 @@ export class SettingsChanged extends Schema.TaggedError<
 const decodeSettings = Schema.decodeEffect(SettingsJson);
 const STRICT = { onExcessProperty: "error" } as const;
 
-const make = Effect.gen(function* make() {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const git = yield* Git;
-  const replace = yield* replacer;
-  /**
-   * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two
-   * Locations, or a reload's old and new activations, save one file in turn.
-   */
-  const saving = yield* processLock("settings");
+const globalSettingsFile = Effect.fnUntraced(function* globalSettingsFile(
+  path: Path.Path
+) {
   /**
    * DIRECTORATE_SETTINGS, else directorate.json in OpenCode's global config directory: OPENCODE_CONFIG_DIR, else
    * $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. None without any of them.
    */
   const inDir = (dir: string) => path.join(dir, "directorate.json");
 
-  const globalFile = Option.getOrUndefined(
+  return Option.getOrUndefined(
     yield* Config.option(
       Config.NonEmptyString("DIRECTORATE_SETTINGS").pipe(
         Config.orElse(() =>
@@ -96,15 +89,18 @@ const make = Effect.gen(function* make() {
       )
     )
   );
+});
 
-  /**
-   * The settings file for a scope; a project is its repository's top level, or the directory itself outside Git. When
-   * that is the global file (OPENCODE_CONFIG_DIR=~/.opencode, run from home), there is no project file.
-   */
-  const file = Effect.fn("Settings.file")(function* file(
-    scope: Scope,
-    directory: string
-  ) {
+/**
+ * The settings file for a scope; a project is its repository's top level, or the directory itself outside Git. When
+ * that is the global file (OPENCODE_CONFIG_DIR=~/.opencode, run from home), there is no project file.
+ */
+const scopeSettingsFile = (
+  path: Path.Path,
+  git: typeof Git.Service,
+  globalFile: string | undefined
+) =>
+  Effect.fn("Settings.file")(function* file(scope: Scope, directory: string) {
     if (isGlobalScope(scope)) {
       return (
         globalFile ??
@@ -134,7 +130,8 @@ const make = Effect.gen(function* make() {
     return at === globalFile ? undefined : at;
   });
 
-  const read = Effect.fn("Settings.read")(function* read(at: string) {
+const readSettings = (fs: FileSystem.FileSystem) =>
+  Effect.fn("Settings.read")(function* read(at: string) {
     const text = yield* fs.readFileString(at).pipe(
       Effect.catchReason(
         "PlatformError",
@@ -160,8 +157,17 @@ const make = Effect.gen(function* make() {
     );
   });
 
-  /** Both files and what they add up to. */
-  const load = Effect.fn("Settings.load")(function* load(directory: string) {
+type ScopedFile = ReturnType<typeof scopeSettingsFile>;
+
+type ReadSettings = ReturnType<typeof readSettings>;
+
+/** Both files and what they add up to. */
+const loadSettings = (
+  file: ScopedFile,
+  read: ReadSettings,
+  globalFile: string | undefined
+) =>
+  Effect.fn("Settings.load")(function* load(directory: string) {
     const projectFile = yield* file("project", directory);
 
     /** A file is absent when there is none to read or write: no global config directory, or no project file. */
@@ -176,12 +182,16 @@ const make = Effect.gen(function* make() {
     return { effective: merge(global, project), files, global, project };
   });
 
-  /** Resolves effective settings before replacing or removing one scope's file. */
-  const write = Effect.fn("Settings.write")(function* write(
+/** Resolves effective settings before replacing or removing one scope's file. */
+const planReplacement = (
+  file: ScopedFile,
+  read: ReadSettings,
+  globalFile: string | undefined
+) =>
+  Effect.fnUntraced(function* plan(
     scope: Scope,
     directory: string,
-    input: Settings,
-    previous?: Settings
+    input: Settings
   ) {
     const at =
       (yield* file(scope, directory)) ??
@@ -202,10 +212,28 @@ const make = Effect.gen(function* make() {
       ? merge(settings, unchanged)
       : merge(unchanged, settings);
 
+    return { effective, path: at, removed, settings };
+  });
+
+const writeSettings = (
+  plan: ReturnType<typeof planReplacement>,
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  read: ReadSettings,
+  permit: Effect.Success<ReturnType<typeof processLock>>,
+  replace: Effect.Success<typeof replacer>
+) =>
+  Effect.fn("Settings.write")(function* write(
+    scope: Scope,
+    directory: string,
+    input: Settings,
+    previous?: Settings
+  ) {
+    const result = yield* plan(scope, directory, input);
+    const { path: at, removed, settings } = result;
+
     const fail = (e: PlatformError) =>
       Effect.fail(settingsUnavailable(`Cannot write ${at}`, e));
-
-    const result = { effective, path: at, removed, settings };
 
     // Removing a file that is not there changes nothing: no directory to create, no permit to take.
     if (removed && !(yield* fs.exists(at).pipe(Effect.catch(fail)))) {
@@ -222,7 +250,7 @@ const make = Effect.gen(function* make() {
       path.basename(at)
     );
 
-    yield* saving.withPermit(
+    yield* permit.withPermit(
       canonical,
       Effect.gen(function* replaceFile() {
         // The edit was based on `previous`: a file changed since (by hand, or another dialog) is not written over.
@@ -246,6 +274,31 @@ const make = Effect.gen(function* make() {
 
     return result;
   });
+
+const make = Effect.gen(function* make() {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const git = yield* Git;
+  const replace = yield* replacer;
+  /**
+   * One save at a time per settings file, keyed by its canonical path, across every activation in the process: two
+   * Locations, or a reload's old and new activations, save one file in turn.
+   */
+  const saving = yield* processLock("settings");
+
+  const globalFile = yield* globalSettingsFile(path);
+  const file = scopeSettingsFile(path, git, globalFile);
+  const read = readSettings(fs);
+  const load = loadSettings(file, read, globalFile);
+
+  const write = writeSettings(
+    planReplacement(file, read, globalFile),
+    fs,
+    path,
+    read,
+    saving,
+    replace
+  );
 
   return { file, load, write };
 });

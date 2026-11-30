@@ -16,7 +16,10 @@ import {
   missingSeats,
 } from "../dispatch/lifecycle.ts";
 import { unresolved } from "../ledger/decide.ts";
-import type { Ledger } from "../ledger/entry.ts";
+import { SeveritySchema } from "../ledger/entry.ts";
+import type { Ledger, Severity } from "../ledger/entry.ts";
+import { renderDirectiveMarkdown } from "./directive-markdown.ts";
+import type { DirectiveMarkdown } from "./directive-markdown.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;
@@ -47,6 +50,18 @@ export class Gates extends Schema.Class<
   Gates,
   { readonly brand: unique symbol }
 >("directorate/Gates")(gatesFields) {
+  gapMemoryFor(key: GapGate, ids: readonly string[]): Remembered | undefined {
+    const seen = new Set(this[key]);
+
+    return ids.every((id) => seen.has(id))
+      ? undefined
+      : { [key]: [...new Set([...seen, ...ids])] };
+  }
+
+  heldFingerprint(fingerprint: string) {
+    return this.freshness === fingerprint;
+  }
+
   /** These gates, also remembering `remembered`. */
   remembering(remembered: Remembered) {
     return new Gates({ ...this, ...remembered });
@@ -62,7 +77,17 @@ export const DirectiveStatusSchema = Schema.Literals([
 
 export type DirectiveStatus = typeof DirectiveStatusSchema.Type;
 
-export const isComplete = Schema.is(DirectiveStatusSchema.pick(["complete"]));
+export const isDirectiveComplete = Schema.is(
+  DirectiveStatusSchema.pick(["complete"])
+);
+
+export const isComplete = isDirectiveComplete;
+
+const VERDICT_BY_SEVERITY = Schema.Record(SeveritySchema, Schema.String).make({
+  blocking: "<Hold/Blocking — Do Not Merge>",
+  important: "<Changes Required/Remediation Needed>",
+  minor: "<Minor Revisions/Tolerated with Notes>",
+});
 
 /** A Directive's status and the reasons for it: assessed at filing, and stored on the reported seal. */
 export class Directive extends Schema.Class<
@@ -71,7 +96,36 @@ export class Directive extends Schema.Class<
 >("directorate/Directive")({
   reasons: list(Schema.String),
   status: DirectiveStatusSchema,
-}) {}
+}) {
+  get isComplete() {
+    return isDirectiveComplete(this.status);
+  }
+
+  forFiling(auto: boolean | undefined, extraReasons: readonly string[]) {
+    return Directive.make({
+      reasons: [...this.reasons, ...extraReasons],
+      status: auto && this.isComplete ? "partial" : this.status,
+    });
+  }
+
+  verdictHeadline(top: Severity | undefined, resolved: number) {
+    if (top) {
+      return VERDICT_BY_SEVERITY[top];
+    }
+
+    if (!this.isComplete) {
+      return "<Provisional/Incomplete> — No Confirmed Issues";
+    }
+
+    return resolved
+      ? "<Approved/Tolerated> — Prior Findings Resolved"
+      : "<Approved/Tolerated> — No Anomalies Verified";
+  }
+
+  markdown(input: DirectiveMarkdown) {
+    return renderDirectiveMarkdown(this, input);
+  }
+}
 
 /** The Protocol & Directive field group of seal.json. */
 export const Protocol = Schema.Struct({

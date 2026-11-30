@@ -8,9 +8,9 @@ import {
 } from "../../workflow/review/request.ts";
 import type { Mode } from "../../workflow/review/request.ts";
 import { DEFAULT_PANEL, seatRef } from "../dispatch/seat.ts";
-import { isProjectScope } from "./file.ts";
+import { isProjectScope, normalizeSettings, sameSettings } from "./file.ts";
 import type { Settings, SettingsScope } from "./file.ts";
-import type { SettingsView } from "./rpc.ts";
+import type { SettingsView, WriteInput } from "./rpc.ts";
 import type { Backend, Dialogs } from "./wizard-ports.ts";
 
 /** The panel's choices. */
@@ -78,3 +78,58 @@ export const flowContext = (
 });
 
 export type FlowContext = ReturnType<typeof flowContext>;
+
+/** The settings menu's items, in menu order. */
+const MenuItemSchema = Schema.Literals([
+  "review-scope",
+  "mode",
+  "panel",
+  "seats",
+  "budgets",
+  "lenses",
+  "clear",
+  "save",
+]);
+
+export type MenuItem = typeof MenuItemSchema.Type;
+
+export const isSave = Schema.is(MenuItemSchema.pick(["save"]));
+
+export class SettingsDraft {
+  readonly snapshot: SettingsView;
+  readonly scope: SettingsScope;
+  readonly settings: Settings;
+  readonly focus: MenuItem | undefined;
+
+  constructor(
+    snapshot: SettingsView,
+    scope: SettingsScope,
+    settings: Settings = normalizeSettings(snapshot[scope]),
+    focus?: MenuItem
+  ) {
+    this.snapshot = snapshot;
+    this.scope = scope;
+    this.settings = settings;
+    this.focus = focus;
+  }
+
+  get hasChanges() {
+    return !sameSettings(this.settings, this.snapshot[this.scope]);
+  }
+
+  get saveInput(): Required<WriteInput> {
+    return {
+      previous: this.snapshot[this.scope],
+      scope: this.scope,
+      settings: this.settings,
+    };
+  }
+
+  staged(settings: Settings, focus: MenuItem) {
+    return new SettingsDraft(this.snapshot, this.scope, settings, focus);
+  }
+
+  reloaded(snapshot: SettingsView) {
+    return new SettingsDraft(snapshot, this.scope, undefined, this.focus);
+  }
+}
