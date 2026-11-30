@@ -28,6 +28,7 @@ const reporter = path.join(root, "tools", "ci-reporter.ts");
 const normalWorkers = 10;
 
 const testEnv = {
+  DIRECTORATE_OVERLAP_REFERENCE: undefined,
   DIRECTORATE_SCHEDULE_SEED: undefined,
   NODE_DISABLE_COMPILE_CACHE: undefined,
   NODE_OPTIONS: undefined,
