@@ -45,7 +45,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
+        file: "src/workflow/review/observer/definition.ts",
         find: '    : ({ target: "#observer.locating" } as const);',
         replace: '    : ({ target: "#observer.ended" } as const);',
       },

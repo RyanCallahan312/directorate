@@ -9,6 +9,8 @@
     "actor.ts": "",
     "logic.ts": "",
     "bureau.ts": "",
+    "observer/definition.ts": "",
+    "observer/machine/machine.ts": "",
     "binding.ts": "",
     "lifecycle.ts": "",
     "interrupted.ts": "",
