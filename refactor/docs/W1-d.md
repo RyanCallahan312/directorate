@@ -194,3 +194,7 @@ One fresh filesystem records directory stat, writer query, each write-evidence s
 ## Version observation and stable open
 
 The version witness forbids record-byte reads, verifies the three canonical stat requests, and varies each file's inode independently. Equality holds for a resample of the same observations and fails symmetrically when any one changes. Neither the test nor the comparator claims that every external edit changes metadata. The stable open trace verifies that one successful attempt reads the optional ledger eagerly between two observations; the separate racing and pending-journal cases continue to pin exhaustion and journal authority. Both new witnesses passed on `sem-base`; negatives ignored a stamp for equality, omitted its stat, repeated an already stable attempt, or skipped the ledger read. See `w1d-closure-version-admission.log`.
+
+## Export session selection
+
+The real copy test stores a current owner, former owners, a linked child, an unlinked launch, and repeated reader receipts including `owner`. The resulting IDs keep first occurrence across the producers without exporting `owner` as a session. The witness passes on `sem-base`, and separately fails when the receipt filter is removed or the owner history is skipped. See `w1d-closure-export-sessions-admission.log`.

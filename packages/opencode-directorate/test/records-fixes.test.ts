@@ -8,6 +8,7 @@ import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,
+  DateTime,
   Effect,
   FileSystem,
   Layer,
@@ -18,11 +19,12 @@ import {
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { copyReview } from "../src/records/export.ts";
 import {
   ActiveSeal,
@@ -36,6 +38,7 @@ import {
   isRecordFile,
   snapshotName,
 } from "../src/records/repository.ts";
+import { Region } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -217,6 +220,67 @@ test("the export copy excludes journal and epilogue records even when present", 
     "ledger.json",
     "seal.json",
   ]);
+});
+
+test("export includes owner histories and real readers once but never treats owner receipts as sessions", async () => {
+  const { dir, run } = fresh();
+  const staging = join(dir, "copy");
+  mkdirSync(staging);
+  const owner = SessionIdSchema.make("ses_owner");
+  const former = SessionIdSchema.make("ses_former");
+  const child = SessionIdSchema.make("ses_child");
+  const reader = SessionIdSchema.make("ses_reader");
+  const unlinked = CallIdSchema.make("call_unlinked");
+
+  const launch = Dispatch.make({
+    agent: "directorate_auditor",
+    call: CallIdSchema.make("call_child"),
+    prompt: "review",
+    session: child,
+    startedAt: DateTime.makeUnsafe(0),
+    status: "running",
+  });
+
+  const seal = bareSeal({
+    children: [
+      launch,
+      Dispatch.make({
+        agent: launch.agent,
+        call: unlinked,
+        prompt: launch.prompt,
+        startedAt: launch.startedAt,
+        status: "launching",
+      }),
+    ],
+    id: ID,
+    ownerSession: owner,
+    previousOwnerSessions: [former, owner],
+    regions: [
+      Region.make({
+        file: "a.ts",
+        id: "R1",
+        newEnd: 2,
+        newStart: 1,
+        patchEnd: 2,
+        patchStart: 1,
+        readBy: ["owner", reader, child, former],
+      }),
+    ],
+  });
+
+  const result = await run(
+    Effect.gen(function* copySessions() {
+      const store = yield* Records;
+      yield* store.create(ID, store.save(seal));
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
+    })
+  );
+
+  assert.deepEqual(result.sessionIds, [owner, former, child, reader]);
+  assert.deepEqual(result.runsWithoutSession, [unlinked]);
 });
 
 test("copying a saved snapshot rejects symlinks instead of following them", async () => {

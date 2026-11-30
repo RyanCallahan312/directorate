@@ -1,5 +1,14 @@
 [
   {
+    "id": "A1-70c7446521e8d127",
+    "destination": "regression",
+    "reason": "The real copy includes current and former owners before deduplicating child and reader sessions. Removing the owner receipt filter leaks the literal owner, while omitting former owners changes first-occurrence order. Both mutations were caught.",
+    "proof": {
+      "digest": "ab583bde0c7b7a01745285157d957932c124d67fcff81fa61fe53355d9ecb3e3",
+      "name": "export includes owner histories and real readers once but never treats owner receipts as sessions"
+    }
+  },
+  {
     "id": "A1-40ee3551dc0ad3da",
     "destination": "property",
     "reason": "The real version method samples the three exact record paths without reading payloads; omitting the journal stat fails. The separate missing-file fixture pins null stamps. Equality is of observations, not a guarantee that all external edits change them.",
