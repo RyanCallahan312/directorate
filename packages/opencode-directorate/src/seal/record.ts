@@ -53,14 +53,39 @@ const Captured = Schema.Struct({
 });
 
 /** The Containment field group of seal.json: the pins, what capture wrote, and how often it was re-contained. */
-const Containment = Schema.Struct(
+class Containment extends Schema.Class<
+  Containment,
+  { readonly brand: unique symbol }
+>("directorate/Containment")(
   sortedFields({
     ...Pins.fields,
     ...Captured.fields,
     gen: Count,
     refreshes: Count,
   })
-);
+) {
+  repinned(
+    ends: Pick<
+      typeof Pins.Type,
+      "baseSha" | "baseTip" | "description" | "headSha"
+    >
+  ) {
+    return Containment.make({
+      ...this,
+      ...ends,
+      gen: this.gen + 1,
+      refreshes: this.refreshes + 1,
+    });
+  }
+
+  captured(capture: typeof Captured.Type) {
+    return Containment.make({ ...this, ...capture });
+  }
+
+  withRegions(regions: readonly Region[]) {
+    return Containment.make({ ...this, regions });
+  }
+}
 
 export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
   "directorate/Seal"
@@ -119,8 +144,12 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
     });
   }
 
+  get containment() {
+    return Containment.make(this);
+  }
+
   /** Containment and coverage marks (carried in regions): seal/'s capture, re-pin, and coverage transitions. */
-  withContainment(containment: Partial<typeof Containment.Type>) {
+  withContainment(containment: Partial<Containment>) {
     return new Seal({ ...this, ...containment });
   }
 

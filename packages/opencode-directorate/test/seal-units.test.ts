@@ -3,11 +3,13 @@ import { afterEach, test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, Option, Path, Schema } from "effect";
+import { Arbitrary, Effect, Option, Path, Schema } from "effect";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { Count } from "../src/platform/stored.ts";
 import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
+import { repinned } from "../src/seal/capture.ts";
 import { insideRoot, looksBinary } from "../src/seal/content.ts";
 import {
   assemble,
@@ -19,9 +21,11 @@ import {
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
-import { Changes, readerOf } from "../src/seal/region.ts";
+import { SealJson } from "../src/seal/record.ts";
+import { Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
+import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -34,6 +38,92 @@ test("Git raw-and-patch transport refuses encoding even an empty file list", () 
     () => Schema.encodeSync(RawDiff)([]),
     /The Directorate never writes git's raw diff format/u
   );
+});
+
+test("containment transitions preserve old Seal fields and wire bytes", async () => {
+  const encode = Schema.encodeSync(SealJson);
+  const incrementable = Count.check(Schema.isLessThan(Number.MAX_SAFE_INTEGER));
+
+  const inputs = Schema.Struct({
+    captureFingerprint: Schema.String,
+    deleted: Schema.Array(Schema.String),
+    ends: Schema.Struct({
+      baseSha: Schema.String,
+      baseTip: Schema.optional(Schema.String),
+      description: Schema.String,
+      headSha: Schema.String,
+    }),
+    gen: incrementable,
+    refreshes: incrementable,
+    regions: Schema.Array(Region),
+    sigs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  });
+
+  const result = await runPromise(
+    Arbitrary.checkEffect(
+      Arbitrary.schema(inputs),
+      (input) => {
+        const {
+          captureFingerprint: fingerprint,
+          deleted,
+          ends,
+          gen,
+          refreshes,
+          regions,
+          sigs,
+        } = input;
+
+        const fields: Parameters<typeof bareSeal>[0] = {
+          gen: gen === 0 ? -0 : gen,
+          refreshes,
+        };
+
+        if (Object.hasOwn(ends, "baseTip")) {
+          Object.assign(fields, { baseTip: ends.baseTip });
+        }
+
+        if (Object.hasOwn(input, "sigs")) {
+          Object.assign(fields, { sigs });
+        }
+
+        const seal = bareSeal(fields);
+
+        const capture = {
+          deleted,
+          files: seal.files,
+          fingerprint,
+          regions,
+          sigs,
+        };
+
+        const pairs = [
+          [
+            repinned(seal, ends),
+            seal.withContainment(seal.containment.repinned(ends)),
+          ],
+          [
+            seal.withContainment(capture),
+            seal.withContainment(seal.containment.captured(capture)),
+          ],
+          [
+            seal.withContainment({ regions }),
+            seal.withContainment(seal.containment.withRegions(regions)),
+          ],
+        ] as const;
+
+        for (const [old, current] of pairs) {
+          assert.deepEqual(current, old);
+          assert.deepEqual(Object.keys(current), Object.keys(old));
+          assert.equal(encode(current), encode(old));
+        }
+
+        return true;
+      },
+      { runs: 10_000, seed: "w1-e/containment-v1", size: 6 }
+    )
+  );
+
+  assert.equal(Arbitrary.formatCheckFailure(result), undefined);
 });
 
 test("hunk headers: old and new starts, with or without counts; anything else is not one", () => {
