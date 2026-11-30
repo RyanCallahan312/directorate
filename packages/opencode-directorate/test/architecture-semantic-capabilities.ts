@@ -100,6 +100,7 @@ interface CapabilityAnchor {
   readonly destination: Family | "local";
   readonly paths: readonly string[];
   readonly returned?: boolean;
+  readonly shorthand?: boolean;
 }
 
 export const capabilityAnchors: readonly CapabilityAnchor[] = [
@@ -127,6 +128,12 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     mode: "wait",
     names: ["report", "autoReport"],
     paths: [sessions, bureau],
+  },
+  {
+    destination: "review",
+    mode: "wait",
+    names: ["takeOrigin"],
+    paths: [sessions],
   },
   {
     destination: "review",
@@ -220,6 +227,13 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     paths: ["platform/station.ts"],
   },
   {
+    destination: "station",
+    mode: "adapter",
+    names: ["missed"],
+    paths: ["platform/station.ts"],
+    shorthand: true,
+  },
+  {
     destination: "review",
     mode: "adapter",
     names: ["applySessionEvent", "tapWrite", "hookWrite", "answered"],
@@ -265,12 +279,23 @@ export const resolveCapabilities = (
 
   const namesToResolve = [];
 
-  for (const { destination, mode, names, paths, returned } of anchors) {
+  for (const {
+    destination,
+    mode,
+    names,
+    paths,
+    returned,
+    shorthand,
+  } of anchors) {
     for (const name of names) {
       for (const file of paths) {
         const nodes = byFile.get(file)?.nodes ?? [];
 
         const ids = nodes.flatMap((node) => {
+          if (shorthand && !isShorthandPropertyAssignment(node)) {
+            return [];
+          }
+
           if (
             returned &&
             (!isPropertyAssignment(node) ||
