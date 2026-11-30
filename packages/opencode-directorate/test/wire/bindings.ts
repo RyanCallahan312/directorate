@@ -23,7 +23,7 @@ export { ActiveSeal, Records, StateRoot } from "../../src/records/records.ts";
 
 export { SealJson } from "../../src/seal/record.ts";
 
-export { BindingIntent } from "../../src/workflow/review/binding.ts";
+export { BindingIntent } from "../../src/workflow/review/binding/intent.ts";
 
 export { HandoverSchema } from "../../src/workflow/ship/protocol.ts";
 

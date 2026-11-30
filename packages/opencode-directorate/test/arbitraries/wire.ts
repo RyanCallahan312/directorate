@@ -10,7 +10,7 @@ export { assertJsonCodecInventory } from "./boundaries.ts";
 const src = new URL("../../src/", import.meta.url);
 
 const privateRoots = {
-  bindingIntent: ["workflow/review/binding.ts", "IntentJson"],
+  bindingIntent: ["workflow/review/binding/intent.ts", "IntentJson"],
   exportManifest: ["records/export.ts", "ExportManifest"],
   handover: ["workflow/ship/office.ts", "HandoverText"],
   journal: ["records/repository.ts", "PendingCommit"],

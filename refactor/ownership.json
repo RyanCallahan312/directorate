@@ -1479,6 +1479,13 @@
         ]
       },
       {
+        "sources": [
+          "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/tools.ts"
+        ],
+        "usedBy": ["src/statecharts/06-review-custody.mmd"]
+      },
+      {
         "sources": ["src/workflow/review/bureau.ts"],
         "usedBy": [
           "src/statecharts/04-dispatch-settlement.mmd",
@@ -1535,10 +1542,6 @@
           "test/settings-prefix.test.ts"
         ],
         "usedBy": ["src/statecharts/20-settings-prefix.mmd"]
-      },
-      {
-        "sources": ["src/workflow/review/tools.ts"],
-        "usedBy": ["src/statecharts/06-review-custody.mmd"]
       },
       {
         "sources": ["src/workflow/ship/evidence.ts"],
@@ -1956,6 +1959,8 @@
           "src/seal/views.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
           "src/workflow/review/custody.ts",
@@ -2091,6 +2096,8 @@
           "src/feature/settings/store.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
           "src/workflow/review/interrupted.ts",
@@ -3971,6 +3978,8 @@
           "src/feature/agents/agents.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
           "src/workflow/review/observer/definition.ts",
@@ -7633,6 +7642,8 @@
     "src/tui.ts": "W1-g",
     "src/workflow/review/actor.ts": "W2-a",
     "src/workflow/review/binding.ts": "W2-c",
+    "src/workflow/review/binding/intent.ts": "W2-c",
+    "src/workflow/review/binding/summary.ts": "W2-c",
     "src/workflow/review/bureau.ts": "W2-b",
     "src/workflow/review/command.ts": "W2-b",
     "src/workflow/review/custody.ts": "W2-a",

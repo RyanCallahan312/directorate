@@ -127,6 +127,9 @@ src/
     │   │   └── machine/
     │   │       └── machine.ts
     │   ├── binding.ts
+    │   ├── binding/
+    │   │   ├── intent.ts
+    │   │   └── summary.ts
     │   ├── lifecycle.ts
     │   ├── interrupted.ts
     │   ├── tools.ts

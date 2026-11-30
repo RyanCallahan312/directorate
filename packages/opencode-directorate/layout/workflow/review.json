@@ -12,6 +12,8 @@
     "observer/definition.ts": "",
     "observer/machine/machine.ts": "",
     "binding.ts": "",
+    "binding/intent.ts": "",
+    "binding/summary.ts": "",
     "lifecycle.ts": "",
     "interrupted.ts": "",
     "tools.ts": "",
