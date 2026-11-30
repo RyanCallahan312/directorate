@@ -81,3 +81,47 @@ test("a listener that throws breaks neither the announcer nor the other listener
   failing();
   counting();
 });
+
+test("repeated registration of one bulletin listener has independent unsubscribe identity", async () => {
+  const bulletin = await bulletinOf(await loadCopy("identity"));
+  const key = reviewClaim(freshSeal());
+  let deliveries = 0;
+
+  const listener = (...payload: readonly unknown[]) => {
+    assert.deepEqual(
+      payload,
+      [],
+      "a bulletin sends invalidation, not a payload"
+    );
+    deliveries += 1;
+  };
+
+  const first = await runPromise(bulletin.subscribe(key, listener));
+  const second = await runPromise(bulletin.subscribe(key, listener));
+  assert.notEqual(first, second);
+  await runPromise(bulletin.announce(key));
+  assert.equal(deliveries, 2, "each registration delivers");
+
+  first();
+  await runPromise(bulletin.announce(key));
+  assert.equal(
+    deliveries,
+    3,
+    "the second registration survives first unsubscribe"
+  );
+
+  second();
+  const replacement = await runPromise(bulletin.subscribe(key, listener));
+
+  first();
+  await runPromise(bulletin.announce(key));
+  assert.equal(
+    deliveries,
+    4,
+    "a stale unsubscribe cannot delete a replacement bucket"
+  );
+
+  replacement();
+  await runPromise(bulletin.announce(key));
+  assert.equal(deliveries, 4);
+});

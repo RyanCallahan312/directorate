@@ -93,3 +93,17 @@ Run the owned cases with `bun run --cwd packages/opencode-directorate test:file 
 | The real tap holds even a failed first pull behind its marking gate | `sem-base` keeps one subscription while gap is held, then reopens after the five-second backoff with `gap(true)`. | On `sem-base`, bypassing `Deferred.await(last.value)` for the initial marker produced two subscriptions during marking, `2 !== 1`. The old assembled candidate passes this case, confirming that its marker-commit mismatch was not ordinarily reachable through the real stream. |
 | The live heard slot installs only on an ID-bearing event that reaches deduplication | `sem-base`: absent on import, tap opening and an ID-less live event, then fixed own descriptor on the first ID and the same native table after close. | Eagerly calling `heard()` on import fails `import did not install it`. |
 | Owed payload expires at ten minutes while its writer reconciliation mark remains | `sem-base`: exact ten-minute boundary expires the payload, but taking the independently marked claim still returns `true`. | Changing `keptAt` from `<` to `<=` at the cutoff retains the event and fails the empty queue assertion. |
+
+## Ledger closure
+
+The final ledger covers 153 W1-b rows: 60 properties, 34 branch decisions, 21 protocol agreements, 15 redundant-comment discards, 12 modes, 6 values, 3 regressions, and 2 durations. The last pass transferred 53 retained comments and retargeted three existing witnesses. New or strengthened fixtures ran on both `sem-base` and the candidate, with the old Claims and Station APIs adapted only in the baseline test harness.
+
+| Rule | Matched negative on `sem-base` |
+| --- | --- |
+| Claims and carryover keep separate native tables, lazily installed and never replaced. | Making either `claims@1` or `owed@1` writable fails its own descriptor assertion. Swapping activation IDs and writer tokens fails their native map assertions. |
+| Parent and seal hint maps each retain the newest 4,096 rows. Carryover replaces, bounds, and consumes the value by its exact launch or claim key. | Bypassing retention for either hint map lets its oldest row survive. Preserving old handover text returns it instead of the replacement. Omitting either take deletion makes that value observable a second time. |
+| A listener can subscribe twice with independent unsubscribe thunks. | Using the callback as the set entry collapses the two deliveries. Deleting an empty bucket without checking its identity lets a stale thunk erase its replacement. |
+| Interrupted replay puts untouched row objects back ahead of later arrivals; both live shares get the original host object. | Appending put-back rows fails ordering. Cloning the Review event fails identity. Using the default share timeout instead of the remaining replay window delays a fresh event beyond 30 seconds. |
+| The lease watch uses the grant token; the production Gate is driven by Station. Faults in interrupted gap finalizers still warn, unlike plain cancellation. | Replacing the watch token fails the duty observation. Removing the production Gate lets a standby tool bypass refusal. Suppressing every interrupt-containing cause hides the gap finalizer defect. |
+
+`v0.2.0` and `sem-base` passed the official overlap fixture in both activation orders. The Station inventory changed from 11 to 23 actual schema roots, each checked with 1,000 generated values; no other machine's inventory changed.

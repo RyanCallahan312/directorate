@@ -19,17 +19,14 @@ export const sessionHintsOf = (
         table.seals.delete(session);
       }
     }),
-  /** Records that `child` was created by `parent`; the oldest hints go past a few thousand. */
   hintParent: (child: SessionId, parent: SessionId) =>
     Effect.sync(() => {
       retainNewest(table.parents, child, parent);
     }),
-  /** Records that `session` works on `seal`; the oldest hints go past a few thousand. */
   hintSeal: (session: SessionId, seal: SealId) =>
     Effect.sync(() => {
       retainNewest(table.seals, session, seal);
     }),
-  /** The parent `child` was created by, if a hint recorded it. */
   parentHint: (child: SessionId) => Effect.sync(() => table.parents.get(child)),
   rehintSeal: (session: SessionId, seal: SealId) =>
     Effect.sync(() => {
@@ -37,9 +34,7 @@ export const sessionHintsOf = (
         retainNewest(table.seals, session, seal);
       }
     }),
-  /** The seal a hint says `session` works on, if any. */
   sealHint: (session: SessionId) => Effect.sync(() => table.seals.get(session)),
-  /** Every session → seal hint now: the seals some session of the process is bound to. */
   sealHints: Effect.sync(() => new Map(table.seals)),
 });
 

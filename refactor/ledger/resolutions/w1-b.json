@@ -10,6 +10,86 @@
     }
   },
   {
+    "id": "A1-b4a42e007d7b924a",
+    "destination": "property",
+    "reason": "Changing claims@1 to layout 2 fails the native layout assertion.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-f8728972d34a5bbc",
+    "destination": "property",
+    "reason": "The claim family inventory remains review, ship and binding across module copies. Dropping binding only in the fixture's second module copy fails the inventory assertion without disrupting application startup.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-d33399875253d6f9",
+    "destination": "property",
+    "reason": "The family-prefixed grammar accepts an opaque nonempty ID and rejects empty or unknown-family keys; allowing empty IDs fails.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-239ee43474ebafdc",
+    "destination": "property",
+    "reason": "The key constructor preserves punctuation and non-ASCII text without escaping; encoding the ID fails equality.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-febef7a7a4d91068",
+    "destination": "property",
+    "reason": "Family parsing uses the prefix alone, including review: without an ID; requiring a valid key fails.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-938cd89d451148b0",
+    "destination": "property",
+    "reason": "The review constructor preserves the seal with its review: prefix; switching to ship: fails.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-6f0abb574fa0467a",
+    "destination": "property",
+    "reason": "The ship constructor preserves the session with its ship: prefix; switching to review: fails.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-d37e1fa9640010aa",
+    "destination": "property",
+    "reason": "The binding constructor preserves the session with its binding: prefix; switching to ship: fails.",
+    "proof": {
+      "digest": "4e3c32805f249615c2b3933d851acaf75ef4a6a2b195f3b5a73d650a24006c68",
+      "name": "claim keys use the three exact family prefixes, while family parsing does not require a valid claim",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-774ddeac3fba1b61",
     "destination": "protocol",
     "reason": "A holder's native thunk asks for orderly step-down and can settle without having transferred ownership.",
@@ -70,6 +150,36 @@
     }
   },
   {
+    "id": "A1-922eeb00bee5cffa",
+    "destination": "property",
+    "reason": "Writing the writer token into the epochs map fails its activation identity assertion.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-d5fabc717f3df518",
+    "destination": "property",
+    "reason": "Failing to record the fenced activation fails its native membership assertion; it is gone after release.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-9fcf786b54947944",
+    "destination": "property",
+    "reason": "Writing the activation into the holders map fails its native writer-token assertion.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-3615c1fc59306d67",
     "destination": "value",
     "reason": "The parent map records child-creation evidence and grants no authority.",
@@ -81,12 +191,12 @@
   },
   {
     "id": "A1-f6b0c60de133ad0f",
-    "destination": "mode",
-    "reason": "A session's seal lookup hint can speed routing, but does not replace persisted/host authority.",
+    "destination": "property",
+    "reason": "The hinted seal is observable as a routing hint without acquiring writer authority. Treating the hint as a live claim fails the authority assertion.",
     "proof": {
-      "digest": "facbd86d2d0ae4ad7dacc9b0e5d057f1ada4a6e64360caf300c0213f78222a81",
-      "name": "SessionHints",
-      "path": "packages/opencode-directorate/src/platform/session-hints.ts"
+      "digest": "ee32264036b0e88f4a8e7a4092f258086536c5038648e62dc0674a1d1a38284c",
+      "name": "parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
   {
@@ -140,12 +250,32 @@
     }
   },
   {
+    "id": "A1-20b11b440a43baaa",
+    "destination": "property",
+    "reason": "Making only claims@1 writable fails its descriptor assertion; laziness and repeated provision preserve the exact table object.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-a9af58e30fe7e730",
     "destination": "regression",
     "reason": "The old helper ran a settlement callback after the native thunk completed. This admitted regression isolates that callback: old completion must not delete the successor's Promise. Neither this proof nor the asynchronous rejection path claims that synchronously throwing thunks cannot defect.",
     "proof": {
       "digest": "d551386fe8f0e3b1e83d8328eed465450a517450978edfac7101a5a942bd6d43",
       "name": "late settlement of a released writer's handover leaves its successor's native handover shared",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-7b48ba89593998d9",
+    "destination": "property",
+    "reason": "A failed thunk leaves the incumbent's authority intact and another request can retry the handover; leaving the settled Promise in the table prevents a retry. This does not imply a rejected thunk never returned to its caller.",
+    "proof": {
+      "digest": "0ebb9cc7ba081c197d594881627194541a2440352a49947a1fcf824d1e0374d0",
+      "name": "a holder whose step-down fails keeps its claim: its writer may still commit",
       "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
@@ -201,12 +331,22 @@
   },
   {
     "id": "A1-69e41e461fb3ff2b",
-    "destination": "mode",
-    "reason": "Subscription returns a per-registration unsubscribe thunk.",
+    "destination": "property",
+    "reason": "The returned unsubscribe stops just its registration; direct listener identity collapses the two deliveries and stale bucket deletion erases the replacement.",
     "proof": {
-      "digest": "025cc2f16fcaae7ab941d74f014b8c40901f1e90c084c230bca13e6df00cb252",
-      "name": "subscribe",
-      "path": "packages/opencode-directorate/src/platform/change-bulletin.ts"
+      "digest": "90febd9018ae1a95ea2917f94a43e05321e5aba63cb3f870b1b62022056eab80",
+      "name": "repeated registration of one bulletin listener has independent unsubscribe identity",
+      "path": "packages/opencode-directorate/test/review-bulletin.test.ts"
+    }
+  },
+  {
+    "id": "A1-a2bca05a3fca331d",
+    "destination": "property",
+    "reason": "Registering the same function twice delivers twice; each thunk unsubscribes just its entry, and a stale thunk cannot remove a replacement bucket.",
+    "proof": {
+      "digest": "90febd9018ae1a95ea2917f94a43e05321e5aba63cb3f870b1b62022056eab80",
+      "name": "repeated registration of one bulletin listener has independent unsubscribe identity",
+      "path": "packages/opencode-directorate/test/review-bulletin.test.ts"
     }
   },
   {
@@ -217,6 +357,46 @@
       "digest": "da21695058128390c929aa68380d7db53b9cd49a1a86fe0048f91f82fad5dfd3",
       "name": "Change signals and carryover",
       "path": "refactor/docs/w1-b.md"
+    }
+  },
+  {
+    "id": "A1-a0ca5722ac37232b",
+    "destination": "property",
+    "reason": "The native launches table maps the raw call to its seal and taking the result removes the native hint.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-9cae99df3059c0cf",
+    "destination": "property",
+    "reason": "The native left table holds opaque text under the claim key until its next writer takes it.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-1c17cbaee0195628",
+    "destination": "property",
+    "reason": "The native reconcile set stores only the claim key; replacing deletion with membership leaves the mark after the first take.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-49c9dfa0f98d8b38",
+    "destination": "property",
+    "reason": "Making only owed@1 writable fails its descriptor assertion; laziness and repeated provision preserve the exact table object.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
   {
@@ -240,6 +420,16 @@
     }
   },
   {
+    "id": "A1-0e2eb7c4e14d11f1",
+    "destination": "property",
+    "reason": "The next writer receives the exact replacement text; keeping the old text and removing the cap each fail separate assertions.",
+    "proof": {
+      "digest": "7d8aa91bfcc35d9b223796917ab663824568795c12909f0a7f84bbcad2d5fb3b",
+      "name": "writer handover text replaces its predecessor, refreshes its retention and is consumed by key",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-8eee7fbd9f15fc5b",
     "destination": "branch",
     "reason": "The next writer of the marked aggregate recovers from host records; marks are consumable.",
@@ -247,6 +437,36 @@
       "digest": "19b976db46b9beba87ea7870f3142b30bc0cf06762312a27500f949ed20275b8",
       "name": "oweReconcile",
       "path": "packages/opencode-directorate/src/platform/writer-carryover.ts"
+    }
+  },
+  {
+    "id": "A1-b574fcb1afdb4932",
+    "destination": "property",
+    "reason": "The first take returns the seal for the launch call; dropping deletion makes the second take return it again.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-6e9ff108555a2678",
+    "destination": "property",
+    "reason": "The first take returns the exact family text for the key; dropping deletion makes the second take return it again.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-dde78dee10aa20be",
+    "destination": "property",
+    "reason": "The first reconciliation take returns true, the next false; replacing deletion with membership fails the second take.",
+    "proof": {
+      "digest": "bab9e288343a36883b5b02dd1e2fa95ae3c02ccd0d3c1790219fd64604e0e808",
+      "name": "the writer layer installs v1 authority and carryover with native, independent fields",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
   {
@@ -300,6 +520,16 @@
     }
   },
   {
+    "id": "A1-c083ebd8eb3a7342",
+    "destination": "property",
+    "reason": "Retention receives actual held Review IDs, excluding session keys, invalid seals, and hint-only seals; removing seal validation leaks the invalid ID.",
+    "proof": {
+      "digest": "f58947a1cbfca155adf29965aeeff212e6478ed53228aa155c346f79ef7e3a16",
+      "name": "retention sees held Review seal IDs, not invalid IDs, session keys or a session hint",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-d74778b1d9ef5232",
     "destination": "branch",
     "reason": "Child deletion clears the parent routing hint only after the two shares.",
@@ -330,6 +560,26 @@
     }
   },
   {
+    "id": "A1-0c56731d248488e7",
+    "destination": "property",
+    "reason": "Inserting the 4097th parent hint evicts the oldest unrefreshed child and keeps the new value for the refreshed child; a raw Map.set fails.",
+    "proof": {
+      "digest": "aa2d5e457045c258d1c84b6481f25e6650769a875cf1b6a0e23334a143847af5",
+      "name": "each hint map evicts its oldest entry at 4096 and updating an entry refreshes its position",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-566eb53ee3081159",
+    "destination": "property",
+    "reason": "Inserting the 4097th seal hint evicts the oldest unrefreshed session and keeps the new value for the refreshed session; a raw Map.set fails.",
+    "proof": {
+      "digest": "aa2d5e457045c258d1c84b6481f25e6650769a875cf1b6a0e23334a143847af5",
+      "name": "each hint map evicts its oldest entry at 4096 and updating an entry refreshes its position",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
     "id": "A1-366670294713f00e",
     "destination": "branch",
     "reason": "The read returns either an incumbent writer identity or absence without creating authority.",
@@ -337,6 +587,26 @@
       "digest": "337089adf1de346642da97f15240651c3f2633e8f98ad8c46d2e6a5cacb6e752",
       "name": "holderOfUnsafe",
       "path": "packages/opencode-directorate/src/platform/claims.ts"
+    }
+  },
+  {
+    "id": "A1-8f84c949d1401856",
+    "destination": "property",
+    "reason": "While the Mailroom is open, fencing the process epoch stops both new claims and Mailroom admission; ignoring the native fence lets the still-open Mailroom take commands.",
+    "proof": {
+      "digest": "9b2cc485e62635770ab8c8708b682aa09b71a3a627a290330b5e5c2aa7061de2",
+      "name": "the process fence refuses Mailroom admission and a new claim before Station closes",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-c6dc6db52596836e",
+    "destination": "property",
+    "reason": "A lookup returns the recorded parent without consuming it; a get-and-delete loses the second read.",
+    "proof": {
+      "digest": "ee32264036b0e88f4a8e7a4092f258086536c5038648e62dc0674a1d1a38284c",
+      "name": "parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
   {
@@ -367,6 +637,26 @@
       "digest": "416974066d4fd182ff5852abc82108f30b454ffd6ec77b0c8c43cf31d019fb7c",
       "name": "releaseAll",
       "path": "packages/opencode-directorate/src/platform/claims.ts"
+    }
+  },
+  {
+    "id": "A1-fc16755a7ba8f6b9",
+    "destination": "property",
+    "reason": "A lookup returns the current seal without granting a claim or consuming the hint; a get-and-delete loses the second read.",
+    "proof": {
+      "digest": "ee32264036b0e88f4a8e7a4092f258086536c5038648e62dc0674a1d1a38284c",
+      "name": "parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
+    }
+  },
+  {
+    "id": "A1-fc354a52d4bc207b",
+    "destination": "property",
+    "reason": "Enumeration returns a snapshot: replacement leaves the snapshot intact and editing it cannot remove the live hint. Returning the native map fails.",
+    "proof": {
+      "digest": "ee32264036b0e88f4a8e7a4092f258086536c5038648e62dc0674a1d1a38284c",
+      "name": "parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table",
+      "path": "packages/opencode-directorate/test/claims.test.ts"
     }
   },
   {
@@ -420,6 +710,46 @@
     }
   },
   {
+    "id": "A1-90c839f626c44ae4",
+    "destination": "property",
+    "reason": "The two stalled live shares are stopped after 30 seconds each and mark recovery independently; extending the timeout and skipping recovery fail.",
+    "proof": {
+      "digest": "929d1ace5a344d856c4055231911362c06f277c1c5c9c6e69c734658ce88e972",
+      "name": "the two bounded shares consume the original host event and report their own failures in order",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-0c3e8df0cb98be4f",
+    "destination": "property",
+    "reason": "The live ring retains the oldest at exactly 512 unique IDs, then evicts it at 513; lowering the cap to 511 admits a duplicate too early.",
+    "proof": {
+      "digest": "0759e8acc2ad7644ef827056cf55dbbadb76ab39f1fb50fdb072b8bddacf7703",
+      "name": "the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-189e795206f8d4d7",
+    "destination": "property",
+    "reason": "Tools show the refusal with the peer PID and host while the local hooks stay inert; omitting the host fails the actual tool refusal.",
+    "proof": {
+      "digest": "fe62ed630aa44513ea9418a29a871f6ed13773446f09333a901e8904ee8c5b8b",
+      "name": "standby distinguishes the peer server from local lease failure and serves no hooks",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-1b2de178e3f31560",
+    "destination": "property",
+    "reason": "A failed acquisition leaves hooks inert, opens no tap, and refuses tools with the local failure reason rather than the peer lease message; dropping the reason fails.",
+    "proof": {
+      "digest": "fe62ed630aa44513ea9418a29a871f6ed13773446f09333a901e8904ee8c5b8b",
+      "name": "standby distinguishes the peer server from local lease failure and serves no hooks",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-4e91688bd2a3bfcf",
     "destination": "branch",
     "reason": "Separates the startup deadline from a failed boot scan and preserves the tool-facing refusal.",
@@ -431,12 +761,22 @@
   },
   {
     "id": "A1-27163d09e9e3d46c",
-    "destination": "mode",
-    "reason": "The lease watch receives the current grant's actual token as state input.",
+    "destination": "property",
+    "reason": "The actual lease watcher receives the current grant's token. Substituting a different token fails the assertion on the duty's recorded observation; the token schema alone did not prove that.",
     "proof": {
-      "digest": "46b3d8ed82dc1462175c1c3cf6bf3c024739d96fa0b31fa2cbcf68c18c143c24",
-      "name": "LeaseTokenSchema",
-      "path": "packages/opencode-directorate/src/platform/station/protocol.ts"
+      "digest": "22a53601b98b31389ef5ae176fe74c3792dcd14a3ec229fe978ee965dcefb4c1",
+      "name": "losing a lease with no successor produces the lost-lease standby reason",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-dba894772b19bc07",
+    "destination": "property",
+    "reason": "A refused lease names the peer holding it, admits neither tools nor hooks, and never opens a local tap.",
+    "proof": {
+      "digest": "fe62ed630aa44513ea9418a29a871f6ed13773446f09333a901e8904ee8c5b8b",
+      "name": "standby distinguishes the peer server from local lease failure and serves no hooks",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   },
   {
@@ -450,6 +790,16 @@
     }
   },
   {
+    "id": "A1-e1ba7efb2fa6d630",
+    "destination": "property",
+    "reason": "The shares and reconciliation receive the original host object; cloning the event before Review fails identity.",
+    "proof": {
+      "digest": "929d1ace5a344d856c4055231911362c06f277c1c5c9c6e69c734658ce88e972",
+      "name": "the two bounded shares consume the original host event and report their own failures in order",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-7a5dc8e52ffb2f7e",
     "destination": "protocol",
     "reason": "Ship's `hear` and Review's `apply` run in order and have separate success and recovery boundaries.",
@@ -457,6 +807,26 @@
       "digest": "307e64df930dcb8bb09b90b229f2fb4ca97f87e6cef63a712b01649bf235baae",
       "name": "Tap receipt and recovery order",
       "path": "refactor/docs/w1-b.md"
+    }
+  },
+  {
+    "id": "A1-6322a610cced8c43",
+    "destination": "property",
+    "reason": "The timed-out ship and Review shares are identified separately by their markers; treating Review as ship fails the first recovery observation.",
+    "proof": {
+      "digest": "929d1ace5a344d856c4055231911362c06f277c1c5c9c6e69c734658ce88e972",
+      "name": "the two bounded shares consume the original host event and report their own failures in order",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-066c8bb4787f4228",
+    "destination": "property",
+    "reason": "The actual ship warning says ship loop and the Review warning says review; renaming the ship share breaks the expected warning.",
+    "proof": {
+      "digest": "929d1ace5a344d856c4055231911362c06f277c1c5c9c6e69c734658ce88e972",
+      "name": "the two bounded shares consume the original host event and report their own failures in order",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   },
   {
@@ -520,6 +890,16 @@
     }
   },
   {
+    "id": "A1-e56cd2af0e67a77b",
+    "destination": "property",
+    "reason": "The native owed-events@2 slot keeps the original v2 rows behind a fixed descriptor; changing its symbol loses the descriptor.",
+    "proof": {
+      "digest": "ad9f7bbeb70384dfc6ec92b58746f64df3ee3e1cf7ecdeb3678ce73e50c47f5a",
+      "name": "interrupted replay restores the native owed rows ahead of new arrivals without refreshing them",
+      "path": "packages/opencode-directorate/test/owed-events.test.ts"
+    }
+  },
+  {
     "id": "A1-5356ef2cbe942704",
     "destination": "discard",
     "reason": "Control V1, caught on a green baseline: a larger cap retains the 513th row without evicting the oldest.",
@@ -536,6 +916,16 @@
     "proof": {
       "digest": "208196027a83a924dc5a326cf187355a27daa94344fd37cd37bdf04895693986",
       "name": "owed payload expires at ten minutes while its writer reconciliation mark remains",
+      "path": "packages/opencode-directorate/test/owed-events.test.ts"
+    }
+  },
+  {
+    "id": "A1-887d7b2002770cc6",
+    "destination": "property",
+    "reason": "The native owed rows retain the exact host object, Location and original timestamp through replay interruption; appending instead of prepending breaks row identity and ordering.",
+    "proof": {
+      "digest": "ad9f7bbeb70384dfc6ec92b58746f64df3ee3e1cf7ecdeb3678ce73e50c47f5a",
+      "name": "interrupted replay restores the native owed rows ahead of new arrivals without refreshing them",
       "path": "packages/opencode-directorate/test/owed-events.test.ts"
     }
   },
@@ -580,6 +970,26 @@
     }
   },
   {
+    "id": "A1-c17ab736ed7ecc86",
+    "destination": "property",
+    "reason": "Interrupted replay restores its original rows, in sequence, ahead of new arrivals without refreshing timestamps; appending the rows fails.",
+    "proof": {
+      "digest": "ad9f7bbeb70384dfc6ec92b58746f64df3ee3e1cf7ecdeb3678ce73e50c47f5a",
+      "name": "interrupted replay restores the native owed rows ahead of new arrivals without refreshing them",
+      "path": "packages/opencode-directorate/test/owed-events.test.ts"
+    }
+  },
+  {
+    "id": "A1-683e240350d2f8e4",
+    "destination": "property",
+    "reason": "The shared taps@1 slot has the unchanged v1 Location-to-ordered-activations shape; changing the symbol loses its descriptor.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-cd986bd752c5e3e6",
     "destination": "discard",
     "reason": "Control N7, caught on a green baseline: removing the supersession check lets the older activation take the writer back.",
@@ -587,6 +997,26 @@
       "digest": "436676a8a555eb154a5989a32b69520d288384355d84927ae8ade2850bcec77f",
       "name": "N7",
       "path": "packages/opencode-directorate/test/controls/catalog/station.ts"
+    }
+  },
+  {
+    "id": "A1-737c17eb32b52dd7",
+    "destination": "property",
+    "reason": "A same-Location reopen keeps the original position and skips the older tap's gap; pushing a new row on every reopen fails.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-49d3d749ac842375",
+    "destination": "property",
+    "reason": "Stopping one activation removes only its entry, not the second activation; removing every entry fails.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   },
   {
@@ -640,6 +1070,16 @@
     }
   },
   {
+    "id": "A1-6ff85167498dbba5",
+    "destination": "property",
+    "reason": "Interrupting the worker runs its finalizer, faults during that finalizer still warn, and plain cancellation is silent. Ignoring every cause with interruption drops the one required warning.",
+    "proof": {
+      "digest": "0f040cdb838a70bc3dd75db51d3f44f9217ba72fa7328187ab047c25c7341719",
+      "name": "a gap worker reports a defect during interruption but does not report plain cancellation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-af271dc5269740cd",
     "destination": "protocol",
     "reason": "Explicit lifetime table separates held lease, per-Station gates and workers from the per-subscription pull scope.",
@@ -667,6 +1107,16 @@
       "digest": "da9d09168d44949b2943775b3c96a953e6d1e13f25fc1e6a342aba8b4c0d8767",
       "name": "missed",
       "path": "packages/opencode-directorate/src/platform/station/tap-shares.ts"
+    }
+  },
+  {
+    "id": "A1-3b721e8e1c4fb1b7",
+    "destination": "discard",
+    "reason": "The duplicate share-limit comment adds only the shorter replay allowance, which the existing TestClock regression already enforces. Ignoring the supplied limit makes the arriving live event wait beyond 30 seconds.",
+    "proof": {
+      "digest": "889d84bded9f1d9a6dc9a550470f545f1de0a453e027d7a3813b8180f4b921a5",
+      "name": "the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
+      "path": "packages/opencode-directorate/test/owed-events.test.ts"
     }
   },
   {
@@ -800,6 +1250,26 @@
     }
   },
   {
+    "id": "A1-358e462c0d696782",
+    "destination": "property",
+    "reason": "The real reopen takes place with an older and newer activation still present, and leaves their order intact; unconditional registration fails.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-f9f7f477e2843841",
+    "destination": "property",
+    "reason": "Closing Station's own activation keeps the later activation recorded for that Location; clearing the bucket indiscriminately fails.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-a63d433f16fad634",
     "destination": "discard",
     "reason": "Control Q7, caught on a green baseline: a widened wait prevents the boot giving up at 30 seconds.",
@@ -837,6 +1307,16 @@
       "digest": "307e64df930dcb8bb09b90b229f2fb4ca97f87e6cef63a712b01649bf235baae",
       "name": "Tap receipt and recovery order",
       "path": "refactor/docs/w1-b.md"
+    }
+  },
+  {
+    "id": "A1-f66cd0d103637629",
+    "destination": "property",
+    "reason": "Losing the grant without a named successor gives the distinct lost-lease standby refusal; replacing its reason fails.",
+    "proof": {
+      "digest": "22a53601b98b31389ef5ae176fe74c3792dcd14a3ec229fe978ee965dcefb4c1",
+      "name": "losing a lease with no successor produces the lost-lease standby reason",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   },
   {
@@ -880,6 +1360,16 @@
     }
   },
   {
+    "id": "A1-89d1491b1fffc2d1",
+    "destination": "property",
+    "reason": "The same named refusal lasts through the first fourteen seconds and the scan succeeds on the fifteen-second retry. Moving the retry one second earlier fails.",
+    "proof": {
+      "digest": "1fcae75a88710da4a2f4e25b82d16d7ae2218c81a88f638e66a224e1101eb45e",
+      "name": "a boot scan that fails is not ready: tools are refused, naming it, and the scan runs again 15 seconds later",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
     "id": "A1-816246cc50bccffd",
     "destination": "property",
     "reason": "The newly opened subscription buffers host events while gap uses host records rather than a cursor.",
@@ -917,6 +1407,16 @@
       "digest": "ef04fc1863c53996cb29984d7ed14740221e4cd63e7279260477dd97242ea8e3",
       "name": "hookDispositionKnown",
       "path": "packages/opencode-directorate/src/platform/station/machine/selectors.ts"
+    }
+  },
+  {
+    "id": "A1-ba1acd6a8e4ab205",
+    "destination": "property",
+    "reason": "After the actor stops, tools and hooks are both closed. Removing the stopped-snapshot filter lets the actor's last active snapshot continue serving.",
+    "proof": {
+      "digest": "da17b30e8f34c4be86b9e1a38436d82b258d2025777fc55f346363e122a0bd8a",
+      "name": "the Station layer binds hook and tool gates to one live actor, then both stop serving on close",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   },
   {
@@ -997,6 +1497,36 @@
       "digest": "c4e5b8bab72973dfa76f1e6b4e324099e7ab1b1ed0e8a508af36523db5cea070",
       "name": "Station activation and admission",
       "path": "refactor/docs/w1-b.md"
+    }
+  },
+  {
+    "id": "A1-3df9731fca99dabb",
+    "destination": "property",
+    "reason": "The built Station drives both admissions: with a live lease hooks serve while its tool waits for boot, then both stop serving at close. Constant gates fail.",
+    "proof": {
+      "digest": "da17b30e8f34c4be86b9e1a38436d82b258d2025777fc55f346363e122a0bd8a",
+      "name": "the Station layer binds hook and tool gates to one live actor, then both stop serving on close",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
+    }
+  },
+  {
+    "id": "A1-6b96499005bddfdf",
+    "destination": "discard",
+    "reason": "The trivial layer comment is redundant with the existing production plugin test: removing the Station-driven Gate lets a real standby tool bypass the holder refusal.",
+    "proof": {
+      "digest": "d716eb56572fc819503ba586fa9290964178f4a673b6881500e4e771d0d3f96c",
+      "name": "a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes",
+      "path": "packages/opencode-directorate/test/station.test.ts"
+    }
+  },
+  {
+    "id": "A1-ab97753b4d3de28e",
+    "destination": "property",
+    "reason": "The Host-free layer builds with explicit duties at the caller-supplied Location key; replacing the key makes that Location's native tap bucket missing.",
+    "proof": {
+      "digest": "730a0c2bff7a97c7f7918676b297d4b09590f9c20b1185484d6bcbbff8658830",
+      "name": "native taps keep first-registration order on a same-Location reopen and remove only the stopped activation",
+      "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }
   }
 ]

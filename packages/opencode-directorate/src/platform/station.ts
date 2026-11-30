@@ -129,7 +129,6 @@ export class Station extends Context.Service<
   Station,
   Effect.Success<ReturnType<typeof makeAt>>
 >()("directorate/Station") {
-  /** The Station built by `station`, and the Gate every tool, command, and hook passes through, driven by it. */
   static readonly gated = <E, R>(station: Layer.Layer<Station, E, R>) =>
     Layer.effect(
       Gate,
@@ -139,10 +138,8 @@ export class Station extends Context.Service<
       }))
     ).pipe(Layer.provideMerge(station));
 
-  /** The Station, and the Gate it drives. */
   static readonly layer = Station.gated(Layer.effect(Station, make));
 
-  /** A Station for the Location keyed `location`, without a Host: for a test that drives its duties itself. */
   static readonly layerAt = (location: string) =>
     Station.gated(Layer.effect(Station, makeAt(location)));
 }

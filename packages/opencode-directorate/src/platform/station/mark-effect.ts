@@ -11,7 +11,6 @@ import { openReplayWindowAt, remainingReplay, replay } from "./replay.ts";
 import { TapScope } from "./tap-shares.ts";
 import { superseded, tapping } from "./taps.ts";
 
-/** Reports faults even when the scope interrupts the worker, without recovering cancellation. */
 const recoverReconciliation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.onExit((exit) =>

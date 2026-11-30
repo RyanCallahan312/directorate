@@ -14,7 +14,6 @@ type StationActor = EffectActor<typeof stationMachine>;
 
 export type StationSnapshot = ReturnType<StationActor["getSnapshot"]>;
 
-/** Whether the Station still runs: a stopped one serves nothing. */
 export const stationRunning = Schema.is(
   Schema.Struct({ status: Schema.Literal("active") })
 );

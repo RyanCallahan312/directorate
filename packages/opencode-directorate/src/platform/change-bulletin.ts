@@ -32,7 +32,6 @@ export const bulletinService = {
       }
     }),
   subscribe: (key: ClaimKey, listener: () => void) => {
-    // Each subscription is its own entry, so one listener subscribed twice is unsubscribed once per thunk.
     const entry = () => listener();
 
     return Effect.sync(() => {

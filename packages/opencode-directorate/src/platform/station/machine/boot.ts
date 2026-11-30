@@ -4,7 +4,6 @@ export const bootRegion = (setup: StationSetup) =>
   setup.createStateConfig("active.boot", {
     initial: "scanning",
     states: {
-      // A boot scan that failed runs again; tools are refused meanwhile, naming why.
       failed: {
         after: { recheck: { target: "scanning" } },
       },

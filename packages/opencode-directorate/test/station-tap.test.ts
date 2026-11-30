@@ -21,6 +21,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Ref,
   Schema,
@@ -36,7 +37,9 @@ import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
+  isShipShare,
   Leased,
+  Refused,
   SHARE_DEADLINE,
   Station,
   StationDuties,
@@ -215,6 +218,379 @@ test("the live heard slot installs only on an ID-bearing event that reaches dedu
       assert.equal(descriptor()?.value, installed.value);
     })
   ));
+
+test("the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate", () =>
+  scenario((world) =>
+    Effect.gen(function* heardFifo() {
+      const first = hostEvent("session.idle");
+      const duplicate = { ...first };
+      const afterEviction = { ...first };
+
+      const intervening = Array.from({ length: 512 }, () =>
+        hostEvent("session.idle")
+      );
+
+      const last = hostEvent("session.idle");
+      const reachedLast = yield* Deferred.make<true>();
+      const visits = new Array<HostEvent>();
+
+      const given = duties(world, {
+        apply: (event) =>
+          event === last
+            ? Deferred.succeed(reachedLast, true).pipe(Effect.asVoid)
+            : Effect.sync(() => {
+                visits.push(event);
+              }),
+      });
+
+      const a = yield* activate("heard-history", {
+        ...given,
+        subscribe: Stream.fromIterable([
+          first,
+          ...intervening.slice(0, 511),
+          duplicate,
+          ...intervening.slice(511),
+          afterEviction,
+          last,
+        ]).pipe(Stream.concat(Stream.never)),
+      });
+
+      yield* Deferred.await(reachedLast);
+      assert.equal(
+        visits.includes(first),
+        true,
+        "the first original event arrives by identity"
+      );
+      assert.equal(
+        visits.includes(duplicate),
+        false,
+        "the oldest still exists at 512"
+      );
+      assert.equal(
+        visits.includes(afterEviction),
+        true,
+        "the duplicate did not refresh its place"
+      );
+      yield* a.close;
+    })
+  ));
+
+test("the two bounded shares consume the original host event and report their own failures in order", () => {
+  expectWarnings(
+    /the ship loop's share of a session\.idle event failed or ran past 30s/u
+  );
+  expectWarnings(
+    /the review's share of a session\.idle event failed or ran past 30s/u
+  );
+
+  return scenario((world) =>
+    Effect.gen(function* shareWindows() {
+      const event = hostEvent("session.idle");
+      const visible = new Array<string>();
+      const receivedEvents = new Array<HostEvent>();
+
+      const share = (label: string, received: HostEvent) =>
+        Effect.sync(() => {
+          receivedEvents.push(received);
+          visible.push(label);
+        }).pipe(Effect.andThen(Effect.never));
+
+      const given = duties(world, {
+        apply: (received) => share("review", received),
+        hear: (received) => share("ship", received),
+      });
+
+      const a = yield* activate("bounded-host-shares", {
+        ...given,
+        missed: (kind, received) =>
+          Effect.sync(() => {
+            receivedEvents.push(received);
+            visible.push(isShipShare(kind) ? "missed ship" : "missed review");
+          }),
+      });
+
+      yield* gapsReach(world, 1);
+      yield* PubSub.publish(world.host, event);
+      yield* flush;
+      assert.deepEqual(visible, ["ship"]);
+      yield* TestClock.adjust("30 seconds");
+      yield* flush;
+      assert.deepEqual(visible.toSorted(), ["missed ship", "review", "ship"]);
+      yield* TestClock.adjust("30 seconds");
+      yield* flush;
+      assert.deepEqual(visible.toSorted(), [
+        "missed review",
+        "missed ship",
+        "review",
+        "ship",
+      ]);
+
+      for (const received of receivedEvents) {
+        assert.equal(
+          received,
+          event,
+          "each callback receives the original host object"
+        );
+      }
+
+      yield* a.close;
+    })
+  );
+});
+
+test("native taps keep first-registration order on a same-Location reopen and remove only the stopped activation", () =>
+  scenario((world) =>
+    Effect.gen(function* tapOrder() {
+      const location = "native-tap-order";
+      const end = yield* Deferred.make<true>();
+      const reopened = yield* Deferred.make<true>();
+      let opens = 0;
+
+      const first = yield* activate(location, {
+        ...duties(world, {
+          gap: (resubscribed) =>
+            resubscribed
+              ? Deferred.succeed(reopened, true).pipe(Effect.asVoid)
+              : Effect.void,
+        }),
+        subscribe: Stream.suspend(() => {
+          opens += 1;
+
+          return opens === 1
+            ? Stream.fromEffect(Deferred.await(end)).pipe(Stream.drain)
+            : Stream.never;
+        }),
+      });
+
+      yield* gapsReach(world, 1);
+      const second = yield* activate(location, duties(world));
+      yield* gapsReach(world, 2);
+
+      const slot = Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("@rc312/opencode-directorate/taps@1")
+      );
+
+      assert.ok(slot);
+      assert.deepEqual(
+        [slot.configurable, slot.enumerable, slot.writable],
+        [false, false, false]
+      );
+      const value: unknown = slot.value;
+      assert.ok(Predicate.hasProperty(value, "layout"));
+      assert.equal(value.layout, 1);
+      assert.ok(
+        Predicate.hasProperty(value, "locations") &&
+          value.locations instanceof Map
+      );
+      const { locations } = value;
+      const expected = [first.mailroom.epoch, second.mailroom.epoch];
+      assert.deepEqual(locations.get(location), expected);
+
+      yield* Deferred.succeed(end, true);
+      yield* flush;
+      yield* TestClock.adjust(TAP_BACKOFF);
+      yield* flush;
+      assert.equal(opens, 2);
+      assert.deepEqual(
+        locations.get(location),
+        expected,
+        "the older tap is not moved to newest"
+      );
+      assert.equal(
+        yield* Deferred.isDone(reopened),
+        false,
+        "superseded reopen skips the gap"
+      );
+      yield* first.close;
+      assert.deepEqual(locations.get(location), [second.mailroom.epoch]);
+      yield* second.close;
+      assert.equal(locations.has(location), false);
+    })
+  ));
+
+test("standby distinguishes the peer server from local lease failure and serves no hooks", () =>
+  scenario((world) =>
+    Effect.gen(function* standbyRefusals() {
+      const peer = yield* activate("addressed-peer", {
+        ...duties(world),
+        acquire: Effect.succeed(Refused.make({ host: "peer-host", pid: 1729 })),
+      });
+
+      const unavailable = yield* activate("unavailable-lease", {
+        ...duties(world),
+        acquire: Effect.fail("fixture disk is unavailable"),
+      });
+
+      const elsewhere = yield* Effect.flip(peer.gate.admit());
+      assert.match(
+        elsewhere.message,
+        /process 1729 on peer-host; this server stays on standby/u
+      );
+      const failure = yield* Effect.flip(unavailable.gate.admit());
+      assert.match(
+        failure.message,
+        /cannot take its server lease.*fixture disk is unavailable.*stays on standby/su
+      );
+      assert.equal(yield* peer.gate.serving(), false);
+      assert.equal(yield* unavailable.gate.serving(), false);
+      assert.equal(yield* Ref.get(world.gaps), 0);
+      yield* peer.close;
+      yield* unavailable.close;
+    })
+  ));
+
+test("the Station layer binds hook and tool gates to one live actor, then both stop serving on close", () =>
+  scenario((world) =>
+    Effect.gen(function* gatedLifetime() {
+      const boot = yield* Deferred.make<true>();
+      const booting = yield* Deferred.make<true>();
+
+      const a = yield* activate(
+        "one-gate",
+        duties(world, {
+          boot: Deferred.succeed(booting, true).pipe(
+            Effect.andThen(Deferred.await(boot)),
+            Effect.asVoid
+          ),
+        })
+      );
+
+      yield* Deferred.await(booting);
+
+      const admission = yield* Effect.forkChild(a.gate.admit(), {
+        startImmediately: true,
+      });
+
+      assert.equal(
+        yield* a.gate.serving(),
+        true,
+        "the live lease suffices for hooks"
+      );
+      assert.equal(
+        admission.pollUnsafe(),
+        undefined,
+        "tools still wait for boot"
+      );
+      yield* Deferred.succeed(boot, true);
+      yield* Fiber.join(admission);
+      yield* a.close;
+      assert.equal(yield* a.gate.serving(), false);
+      const closed = yield* Effect.flip(a.gate.admit());
+      assert.match(closed.message, /takes no commands/u);
+    })
+  ));
+
+test("the process fence refuses Mailroom admission and a new claim before Station closes", () =>
+  scenario((world) =>
+    Effect.gen(function* fenceBeforeClose() {
+      const a = yield* activate("native-fence-admission", duties(world));
+      yield* a.gate.admit();
+      assert.equal(yield* a.mailroom.taking, true);
+
+      yield* useProcessClaims((claims) =>
+        Effect.gen(function* denyFence() {
+          yield* claims.fence(a.mailroom.epoch);
+          assert.equal(yield* claims.isFenced(a.mailroom.epoch), true);
+          assert.equal(
+            yield* a.mailroom.taking,
+            false,
+            "the still-open Mailroom checks the process fence"
+          );
+
+          const key = claimKey("ship", "new-writer-on-closed-activation");
+          yield* claims.claim(key, "late", a.mailroom.epoch, () =>
+            Promise.resolve()
+          );
+          assert.equal(
+            yield* claims.holderOf(key),
+            undefined,
+            "a fenced activation does not acquire authority"
+          );
+        })
+      ).pipe(Effect.provide(writerCapabilities));
+
+      yield* a.close;
+    })
+  ));
+
+test("losing a lease with no successor produces the lost-lease standby reason", () => {
+  expectWarnings(/this server lost its lease: every writer stops/u);
+
+  return scenario((world) =>
+    Effect.gen(function* lostWithoutSuccessor() {
+      const loss = yield* Deferred.make<true>();
+      const watchStarted = yield* Deferred.make<string>();
+      const token = "lease:以前";
+
+      const a = yield* activate(
+        "lost-without-successor",
+        duties(world, {
+          acquire: Effect.succeed(Leased.make({ token })),
+          lost: (watched) =>
+            Deferred.succeed(watchStarted, watched).pipe(
+              Effect.andThen(Deferred.await(loss)),
+              Effect.asVoid
+            ),
+        })
+      );
+
+      yield* a.gate.admit();
+      assert.equal(
+        yield* Deferred.await(watchStarted),
+        token,
+        "the watch gets the actual grant token"
+      );
+      yield* Deferred.succeed(loss, true);
+      yield* flush;
+      const refused = yield* Effect.flip(a.gate.admit());
+      assert.match(
+        refused.message,
+        /cannot take its server lease \(this server lost its lease\)/u
+      );
+      assert.equal(yield* a.gate.serving(), false);
+      yield* a.close;
+    })
+  );
+});
+
+test("a gap worker reports a defect during interruption but does not report plain cancellation", () => {
+  expectWarnings(/could not reconcile after the event stream/u);
+
+  return scenario((world) =>
+    Effect.gen(function* interruptedGap() {
+      const entered = yield* Deferred.make<true>();
+      const cleaned = yield* Ref.make(false);
+
+      const broken = yield* activate(
+        "broken-gap-cleanup",
+        duties(world, {
+          gap: () =>
+            Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(
+                Ref.set(cleaned, true).pipe(
+                  Effect.andThen(Effect.die("gap cleanup fixture"))
+                )
+              )
+            ),
+        })
+      );
+
+      yield* Deferred.await(entered);
+      yield* broken.close;
+      assert.equal(yield* Ref.get(cleaned), true);
+
+      const cancelled = yield* activate(
+        "cancelled-gap",
+        duties(world, { gap: () => Effect.never })
+      );
+
+      yield* gapsReach(world, 2);
+      yield* cancelled.close;
+    })
+  );
+});
 
 test("Station counts SUBSCRIBED before marking completes if a replacement stream ends early", () =>
   runPromise(
@@ -599,7 +975,14 @@ test("a boot scan that fails is not ready: tools are refused, naming it, and the
 
       assert.match(refused.message, /could not finish adopting/u);
 
-      yield* TestClock.adjust("15 seconds");
+      yield* TestClock.adjust("14 seconds");
+      yield* flush;
+      assert.equal(yield* Ref.get(runs), 1, "there is no early retry");
+      assert.deepEqual(
+        (yield* Effect.flip(a.gate.admit())).message,
+        refused.message
+      );
+      yield* TestClock.adjust("1 second");
       yield* flush;
       yield* a.gate.admit();
       assert.equal(yield* Ref.get(runs), 2);

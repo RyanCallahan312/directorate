@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 
-/** How many host event ids the process remembers, so an event two activations both hear is handled once. */
 const HEARD_KEPT = 512;
 
 const HEARD = Symbol.for("@rc312/opencode-directorate/heard@1");

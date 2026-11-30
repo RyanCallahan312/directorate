@@ -8,7 +8,6 @@ export const STANDBY_RECHECK = Duration.seconds(15);
 export const TAP_BACKOFF = Duration.seconds(5);
 export const SHARE_DEADLINE = Duration.seconds(30);
 
-/** Another OpenCode server process holds the lease: the text a model or user reads in place of a refused tool. */
 export class ServerElsewhere extends Schema.TaggedError<
   ServerElsewhere,
   { readonly brand: unique symbol }
@@ -38,7 +37,6 @@ export class Leased extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Leased", { token: Schema.String }) {}
 
-/** A live holder in another process keeps the lease. */
 export class Refused extends Schema.TaggedClass<
   Refused,
   { readonly brand: unique symbol }
@@ -53,7 +51,6 @@ export class Refused extends Schema.TaggedClass<
   }
 }
 
-/** The lease could not be read or taken at all (the state root is unwritable): this server stays on standby. */
 export class Unavailable extends Schema.TaggedClass<
   Unavailable,
   { readonly brand: unique symbol }
@@ -78,12 +75,10 @@ export const OutcomeSchema = Schema.Union([
 
 export const isLeased = OutcomeSchema.isAnyOf(["Leased"]);
 
-/** The standing of a server that lost its lease to nobody it can name. */
 export const lostLease = Unavailable.make({
   message: "this server lost its lease",
 });
 
-/** One of the host's events, as the tap hears it. */
 export type HostEvent = Stream.Success<
   ReturnType<Plugin.Context["event"]["subscribe"]>
 >;
@@ -92,7 +87,6 @@ export const ShareSchema = Schema.Literals(["ship", "review"]);
 
 export type Share = typeof ShareSchema.Type;
 
-/** Whether a share is the ship loop's. */
 export const isShipShare = Schema.is(ShareSchema.pick(["ship"]));
 
 export const ItemSchema = Schema.Struct({ item: Schema.Finite });

@@ -14,6 +14,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Ref,
   Schema,
@@ -217,6 +218,73 @@ test("owed payload expires at ten minutes while its writer reconciliation mark r
         true
       );
     }).pipe(Effect.provide([writerCapabilities, TestClock.layer()]))
+  ));
+
+test("interrupted replay restores the native owed rows ahead of new arrivals without refreshing them", () =>
+  runPromise(
+    Effect.gen(function* restoreRows() {
+      const location = `loc-native-putback-${(unique += 1)}`;
+      const applied = yield* appliedLog;
+
+      const [first, second, later] = [1, 2, 3].map(() =>
+        hostEvent("session.idle")
+      );
+
+      assert.ok(first && second && later);
+
+      const at = yield* Clock.currentTimeMillis;
+      yield* oweEvent(location, first);
+      yield* oweEvent(location, second);
+
+      const descriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("@rc312/opencode-directorate/owed-events@2")
+      );
+
+      assert.ok(descriptor);
+      assert.deepEqual(
+        [descriptor.enumerable, descriptor.writable, descriptor.configurable],
+        [false, false, false]
+      );
+      const slot: unknown = descriptor.value;
+      assert.ok(Predicate.hasProperty(slot, "layout"));
+      assert.equal(slot.layout, 2);
+      assert.ok(
+        Predicate.hasProperty(slot, "entries") && Array.isArray(slot.entries)
+      );
+      const original = [...slot.entries];
+      const a = yield* activate(location, applied, () => Effect.never);
+
+      yield* flush;
+      yield* TestClock.adjust("1 second");
+      yield* oweEvent(location, later);
+      yield* a.close;
+
+      const restored = yield* takeOwed(location);
+      assert.deepEqual(
+        restored.map(({ at: stamp }) => stamp),
+        [at, at, at + 1000]
+      );
+      assert.deepEqual(
+        restored.map((row) => row.location),
+        [location, location, location]
+      );
+      assert.equal(
+        restored[0],
+        original.find(
+          (row) => Predicate.hasProperty(row, "event") && row.event === first
+        )
+      );
+      assert.equal(
+        restored[1],
+        original.find(
+          (row) => Predicate.hasProperty(row, "event") && row.event === second
+        )
+      );
+      assert.equal(restored[0]?.event, first);
+      assert.equal(restored[1]?.event, second);
+      assert.equal(restored[2]?.event, later);
+    }).pipe(Effect.provide(TestClock.layer()))
   ));
 
 test("the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event", () => {

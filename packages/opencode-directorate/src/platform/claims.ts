@@ -17,35 +17,28 @@ export { SessionHints } from "./session-hints.ts";
 
 export { WriterCarryover } from "./writer-carryover.ts";
 
-/** The aggregates a live writer is claimed for. */
 export const ClaimFamilySchema = Schema.Literals(["review", "ship", "binding"]);
 
 export type ClaimFamily = typeof ClaimFamilySchema.Type;
 
-/** `<family>:<id>`: the one aggregate a claim covers. Built only by `claimKey` and the per-family constructors. */
 export const ClaimKeySchema = Schema.String.check(
   Schema.isPattern(/^(?:review|ship|binding):.+$/u)
 ).pipe(Schema.brand("ClaimKey"));
 
 export type ClaimKey = typeof ClaimKeySchema.Type;
 
-/** The claim key of `family`'s aggregate `id`. */
 export const claimKey = (family: ClaimFamily, id: string) =>
   ClaimKeySchema.make(`${family}:${id}`);
 
 const decodeFamily = Schema.decodeUnknownOption(ClaimFamilySchema);
 
-/** The family a claim key (or any `<family>:<id>` text) names, if it names one. */
 export const familyOf = (key: string) =>
   decodeFamily(key.slice(0, Math.max(0, key.indexOf(":"))));
 
-/** A review's claim: `review:<sealId>`. */
 export const reviewClaim = (seal: SealId) => claimKey("review", seal);
 
-/** A ship's claim: `ship:<sessionId>`. */
 export const shipClaim = (session: SessionId) => claimKey("ship", session);
 
-/** A session binding's claim: `binding:<sessionId>`. */
 export const bindingClaim = (session: SessionId) =>
   claimKey("binding", session);
 
@@ -88,7 +81,6 @@ const handOver = async (thunk: YieldThunk | undefined, settled: () => void) => {
   try {
     await thunk?.();
   } catch {
-    // The holder did not step down cleanly: its claim stays, and so does the asker's wait for it to go.
     settled();
 
     return;
@@ -201,7 +193,6 @@ const writerClaimsOf = (table: ClaimsTable) => ({
     claim(table, key, writer, yieldFn),
   claimed: (family: ClaimFamily) =>
     Effect.sync(() => claimedUnsafe(table, family)),
-  /** The seals whose review has a live writer now, which retention leaves alone. */
   claimedSeals: Effect.sync(
     () =>
       new Set(
@@ -215,7 +206,6 @@ const writerClaimsOf = (table: ClaimsTable) => ({
       table.fenced.add(epoch);
     }),
   holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(table, key)),
-  /** Whether the activation `epoch` is fenced: it claims nothing new, and its Mailroom takes no new command. */
   isFenced: (epoch: ActivationId) => Effect.sync(() => table.fenced.has(epoch)),
   release: (key: ClaimKey, holder: string) =>
     Effect.sync(() => releaseUnsafe(table, key, holder)),
