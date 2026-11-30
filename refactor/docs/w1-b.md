@@ -1,0 +1,58 @@
+# Station and writer process capabilities
+
+## Handover settlement cannot remove a successor's work
+
+Only matching release ends writer authority. Requesting handover starts or joins the incumbent's native Promise, not a second authority transfer. An interrupted asker withdraws only its own wait. Release removes the pending Promise even if it does not settle; late settlement compares Promise identity so it cannot clear a successor's handover.
+
+The regression `late settlement of a released writer's handover leaves its successor's native handover shared` passed on `sem-base` (with its then-unbranded epoch arguments). Replacing only the identity comparison with `if (true)` failed at the expected assertion: two requests entered the successor's thunk instead of one.
+
+## Claims slots and cleanup owners
+
+All three slots use an own property descriptor and install with `Object.defineProperty(..., { value })`; the descriptor is non-enumerable, non-writable, and non-configurable. A fixed slot with invalid contents causes the attempted installation to fail. The writer and carryover slots check `layout: 1`; the bulletin recognizes a native `Map`, with no wrapper or layout. The compatibility layer obtains the writer slot before the carryover slot. A bulletin slot is not opened until an announce or subscribe effect is run.
+
+| Slot | Native entries | Lifetime and cleanup |
+| --- | --- | --- |
+| `claims@1` writer authority | `family:id → holder`, `epoch`, Promise thunk and pending native Promise; fenced epoch set | Same-holder reacquisition refreshes its thunk unless fenced. Matching holder release removes its four entries; drained-epoch release removes only that epoch's claims and fence. Missing epoch for an extant writer decodes as the empty activation string; an empty holder token is not absence. A late Promise does not clear a successor's Promise. |
+| `claims@1` session hints | Parent session by child, seal by session | Independent insertion-recency maps, each capped at 4096. Live child creation hints the parent before sharing; accepted deletion forgets after both shares. Seal removal compares the stored hint; boot fills only absent hints. The durable seal/host evidence, not the hint, determines authoritative routing. |
+| `owed@1` writer carryover | Launch hint by call, family text by claim key, reconciliation set by claim key | Takes consume their exact keys. Replacement refreshes recency for the two maps; repeat marks do not refresh the set. Each caps at 4096. No scan or activation-wide purge. |
+| `bulletin@1` change invalidation | Claim key → set of subscriber wrappers | Invalidation has no payload. Registering the same callback twice creates two entries. Removal clears only its own entry and the same empty bucket. Listener exceptions do not stop later listeners. |
+
+No slot contains an actor, Effect value, or class instance. The scopes of waiting fibers are not the lifetimes of the claims or of shared Promises. Process death removes all these slots; overlapping activation/module reload does not.
+
+## Writer authority is independent of session routing
+
+`ClaimKey` is `<family>:<id>`: `review` uses a seal ID, `ship` and `binding` use host session IDs. The parser can answer whether arbitrary colon-prefixed text names a known family. `ClaimHolder` names both the activation and a particular writer within it. The claim door grants an unfenced free key, or refreshes the incumbent's thunk when the same writer claims again. Another writer receives the incumbent identity; a fenced activation receives a refusal even for its own held key. Lists by family report only live writers; the seal list is used by retention to keep their records. A release reports whether it found the exact writer. Drained-epoch cleanup returns the removed keys, preserves claims from other epochs, and clears its own fence only after that activation has stopped for good.
+
+A session lookup hint carries no writer authority: it may be refreshed, evicted, or rebuilt from boot evidence. Snapshotting the hint map does not consume it. The parent entry represents the host's child-creation event, not lineage established by a writer. Launch hints are separately consumable by the named tool call, and unreconciled work is carried by the next writer for the named claim key, not any writer that sees it at startup.
+
+## Station activation and admission
+
+Station is one actor per Location activation. Only `leased` resumes the Mailroom. Otherwise Station closes the acquisition scope and stands by, with an explicit reason: another live server, an unavailable lease, or loss without a known successor. Retry waits 15 seconds. Active runs three parallel regions: boot, tap, and lease watch. The watch receives the current grant's token in state input.
+
+Boot waits for the Mailroom to take commands, at most the close deadline, because a resumed activation could still be standing down; failure is logged and retried after 15 seconds. Admission waits until ready, failed, standby, or closing. Tool deadline expiry before startup has decided reports “still starting”; a failed scan reports “not ready.” Known standby error includes the peer PID/host when known; a lease failure retains its diagnostic. Hooks can serve before boot is ready, but remain inert outside a live grant or when the 10-second hook wait expires. Gate answers are about Station; the Mailroom separately decides whether it can actually take commands. Tap processing does not make a boot-ready tool unready.
+
+The plugin composition root supplies the upward lease, boot, and tap duties only after slices have registered. A host's `Location.Ref` is converted to its unchanged JSON key, including workspace identity. Tests can construct a Station at an exact raw key independently of a host.
+
+## Station resource lifetimes
+
+The attempt lease scope is a sequential child of the Mailroom's `afterDrain`, never of the Station scope. A grant retains it; refusal/unavailability closes it at once. Deposition unregisters the tap and surrenders that scope to the Mailroom-owned stand-down worker, which closes it only after the actual writers have stopped. Station separately joins that worker for up to 30 seconds, then samples the new holder if any. A timeout does not hurry the worker or close the lease early. Host shutdown fences and waits at most 30 seconds for the Mailroom to drain. Station's own final state does not itself close the activation.
+
+Whether the host or the Mailroom closes first, Station's stop is registered to close its actor and its workers before new commands are fenced and writers drain. The activation retains the start Deferred and quiescence probe; a ready but busy tap can keep the probe nonquiescent.
+
+The subscribed pull fiber and buffered event chunk belong to one subscription's stream scope. The distinct activation-local envelope table stores the next token's host payload (or a subscription marker) and the gate which admits another pull. Marking and handling settle the exact completed token. Stopping the actor discards these local resources; they do not cross reload. Reconciliation and missed-share workers belong to the Station scope, not the stream pull or an ephemeral invoke.
+
+## Tap receipt and recovery order
+
+The stream opens before marking the gap: the open pull can already receive host events while the marker gate is closed. There is no replay cursor. One `SUBSCRIBED` is emitted before any `ITEM`; subsequent items cannot outrun their gates, even with a buffered host chunk. Backoff is five seconds after normal end or failure. Gap receives first-open on each new grant, reopen on subsequent subscriptions within that grant; resubscribing does not reorder tap membership. The gap worker starts before replay, continues in its Station scope if the join times out, and reports its own non-interruption faults.
+
+For a decoded creation, hint the parent before sharing. A local or unnamed shutdown drains instead of sharing; a foreign named shutdown does not drain or share. Shutdown classification precedes the eligibility check. An ineligible tap neither replays nor runs normal shares. An eligible normal event replays owed Review events first (even when its live ID will be a duplicate), then consults first-hearing, then runs Ship's share and Review's share, in that order. A deletion forgets the parent after both shares. Failure or timeout logs against the exact share and forks a missed mark; normal progress continues. A share succeeds at the admitting writer's ownership boundary, not necessarily at immediate adoption; Review's bounded join is not detached just because the post owns its write.
+
+One 30-second opening window is shared by gap marking and replay; the first live item's replay reuses it when its clock sample is not later than the cutoff, including exact equality. An expired or absent window gives that item a fresh replay window. Live shares each have their own bound. On interruption, a partly handled row remains owed with all unvisited rows. A bounded share that returns through its recovery counts as visited. The next pull starts only after the marker or route receipt releases its gate.
+
+## Native tap slots
+
+`heard@1` has a native set and FIFO order of up to 512 different, present event IDs. A duplicate does not refresh order; the first eligible activation that records the ID gets both live shares, even over different Locations. An absent ID does not touch the ring. This is deduplication, not proof of a commit.
+
+`owed-events@2` keeps exact host event references, Location keys, and native epoch numbers. Its global cap is 512. Append and take prune age at least 10 minutes, with no coercion of old numeric values. Only the owing Location can take its rows, in order; other kept rows stay queued. Review replay bypasses both live dedupe and Ship. Putting unfinished rows back prepends their original rows and trims to the newest 512; it never refreshes their ages. The independent reconciliation mark is not removed by payload eviction or expiry.
+
+`taps@1` stores registration order of native activation strings per Location. Registration of an existing epoch retains its place. Unregister removes only the named epoch and drops its empty bucket. The newest eligible tap is checked before starting replay, not held as a lock across any await. These three slots are lazy and install once with frozen descriptor flags; their layout checks alone determine acceptance.

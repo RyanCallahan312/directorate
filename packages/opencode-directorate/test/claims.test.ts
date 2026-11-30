@@ -435,3 +435,46 @@ test("a handover that never settles is forgotten once its holder releases the cl
       assert.equal(yield* claims.holderOf(key), undefined);
     })
   ));
+
+test("late settlement of a released writer's handover leaves its successor's native handover shared", () =>
+  withClaims((claims) =>
+    Effect.gen(function* lateHandover() {
+      const key = reviewClaim(freshSeal());
+      const old = Promise.withResolvers<true>();
+      const next = Promise.withResolvers<true>();
+      const started = yield* Deferred.make<true>();
+      const context = yield* Effect.context<never>();
+      let successorRequests = 0;
+
+      yield* claims.claim(key, "old", activation("previous"), async () => {
+        await old.promise;
+      });
+
+      const previous = yield* Effect.forkChild(claims.yield(key), {
+        startImmediately: true,
+      });
+
+      assert.equal(yield* claims.release(key, "old"), true);
+
+      yield* claims.claim(key, "next", activation("successor"), async () => {
+        successorRequests += 1;
+        Effect.runSyncWith(context)(Deferred.succeed(started, true));
+
+        await next.promise;
+      });
+      const successor = yield* Effect.forkChild(claims.yield(key));
+      yield* Deferred.await(started);
+      yield* Effect.sync(() => old.resolve(true));
+      yield* Fiber.join(previous);
+
+      const joined = yield* Effect.forkChild(claims.yield(key), {
+        startImmediately: true,
+      });
+
+      yield* Effect.sync(() => next.resolve(true));
+      yield* Fiber.join(joined);
+      yield* Fiber.join(successor);
+      assert.equal(successorRequests, 1);
+      assert.equal(yield* claims.release(key, "next"), true);
+    })
+  ));
