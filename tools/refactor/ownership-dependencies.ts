@@ -153,6 +153,17 @@ export const runtimeDependencies = (
         : [],
     ],
     [
+      "test/wire/revisions.ts",
+      [
+        "test/arbitraries.ts",
+        "test/arbitraries/machines.ts",
+        "test/wire/bindings.ts",
+        "test/wire/v0.2.0-bindings.ts.txt",
+        "test/wire/worker.ts",
+        ...[...files].filter((file) => file.startsWith("test/stored/")),
+      ],
+    ],
+    [
       "test/controls/harness.test.ts",
       [
         "test/controls/run.ts",
