@@ -48,6 +48,12 @@ export const handover = (snapshot: ShipSnapshot) => {
   return { owesReconcile: job !== undefined && !unstarted, payload };
 };
 
+export const handoverOfWriter = (actor: EffectActor<typeof shipMachine>) =>
+  handover(actor.getSnapshot());
+
+export const awaitShipStopped = (actor: EffectActor<typeof shipMachine>) =>
+  waitFor(actor, () => false).pipe(Effect.ignore);
+
 const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
 const quiet = (snapshot: SnapshotFrom<typeof shipMachine>) => !isBusy(snapshot);
 

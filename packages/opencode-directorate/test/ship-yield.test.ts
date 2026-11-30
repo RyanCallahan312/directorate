@@ -7,8 +7,8 @@ import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
-import { Deferred, Effect, Layer, Schema } from "effect";
-import type { Context, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
+import type { Context } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
@@ -19,7 +19,12 @@ import { ReviewDoor } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
-import { handover } from "../src/workflow/ship/machine/selectors.ts";
+import {
+  awaitShipStopped,
+  handover,
+  handoverOfWriter,
+  writerReaders,
+} from "../src/workflow/ship/machine/selectors.ts";
 import type { Handover } from "../src/workflow/ship/protocol.ts";
 import type { BootId } from "../src/workflow/ship/run.ts";
 import {
@@ -151,13 +156,14 @@ type ShipActor = Effect.Success<ReturnType<typeof startActor>>;
 
 const request = (name: string) => RequestIdSchema.make(`yield-${name}`);
 
-test("the Ship handover selector replays a held hook only on a forced stop and keeps queued work in either case", async () => {
+test("the Ship handover selectors, by snapshot and by writer, replay a held hook only on a forced stop and keep queued work in either case", async () => {
   const stop = (force: boolean) => {
     const fake = fakeHost();
 
     return withDesk(fake, (services) =>
       Effect.gen(function* stopWhileLoading() {
         const result = yield* Deferred.make<ReturnType<typeof handover>>();
+        const early = yield* Deferred.make<ReturnType<typeof handover>>();
 
         yield* Effect.scoped(
           Effect.gen(function* startAndStop() {
@@ -169,8 +175,17 @@ test("the Ship handover selector replays a held hook only on a forced stop and k
             const held = fake.holdRead();
 
             yield* Effect.addFinalizer(() =>
-              Deferred.succeed(result, handover(actor.getSnapshot()))
+              Effect.sync(() => {
+                const projected = handoverOfWriter(actor);
+
+                assert.deepEqual(projected, handover(actor.getSnapshot()));
+
+                return projected;
+              }).pipe(
+                Effect.flatMap((value) => Deferred.succeed(result, value))
+              )
             );
+            yield* Deferred.succeed(early, handoverOfWriter(actor));
             yield* sendAndAwait(actor, {
               requestId: request("held"),
               type: "MOVED",
@@ -190,13 +205,26 @@ test("the Ship handover selector replays a held hook only on a forced stop and k
           })
         );
 
-        return yield* Deferred.await(result);
+        return {
+          early: yield* Deferred.await(early),
+          late: yield* Deferred.await(result),
+        };
       })
     );
   };
 
-  const forced = await stop(true);
-  const graceful = await stop(false);
+  const { early, late: forced } = await stop(true);
+  const { late: graceful } = await stop(false);
+
+  assert.deepEqual(early, {
+    owesReconcile: false,
+    payload: { inbox: [], kinds: { [INPUT]: "user" } },
+  });
+  assert.notDeepEqual(
+    early,
+    forced,
+    "the writer's handover is sampled when the finalizer runs, not when the actor started"
+  );
 
   assert.equal(forced.owesReconcile, false);
   assert.equal(graceful.owesReconcile, false);
@@ -221,6 +249,90 @@ const rests = (actor: ShipActor) =>
         snapshot.context.inbox.length === 0 &&
         !snapshot.context.due.reconcile)
   ).pipe(Effect.ignore);
+
+// An immediate start reaches waitFor's synchronous subscription before returning the fiber.
+const waitOn = (actor: ShipActor) =>
+  Effect.forkChild(awaitShipStopped(actor), { startImmediately: true });
+
+test("awaiting a Ship writer's stop outlasts its rest and ends when it stops, at a yield or at its scope's close", async () => {
+  const fake = fakeHost();
+
+  const outcome = await withDesk(fake, (services) =>
+    Effect.gen(function* stopping() {
+      const yielded = yield* startActor(services, fake.values, nothingHanded);
+
+      yield* rests(yielded);
+      yield* writerReaders.idle(yielded);
+
+      const waiting = yield* waitOn(yielded);
+
+      assert.equal(
+        waiting.pollUnsafe(),
+        undefined,
+        "a resting writer is not stopped"
+      );
+
+      yield* sendAndAwait(yielded, { type: "YIELD" });
+      const afterYield = yield* Fiber.await(waiting);
+
+      const live = yield* startActor(services, fake.values, nothingHanded);
+      const abandoned = yield* waitOn(live);
+
+      assert.equal(
+        abandoned.pollUnsafe(),
+        undefined,
+        "waiting before interruption"
+      );
+
+      yield* Fiber.interrupt(abandoned);
+
+      const parent = yield* Scope.Scope;
+      const scope = yield* Scope.fork(parent);
+
+      const closed = yield* startActor(
+        services,
+        fake.values,
+        nothingHanded
+      ).pipe(Scope.provide(scope));
+
+      const closing = yield* waitOn(closed);
+
+      assert.equal(
+        closing.pollUnsafe(),
+        undefined,
+        "waiting before scope close"
+      );
+
+      yield* Scope.close(scope, Exit.void);
+
+      const afterClose = yield* Fiber.await(closing);
+
+      assert.equal(
+        writerReaders.running(closed),
+        false,
+        "the scope stopped the writer"
+      );
+
+      const alreadyStopped = yield* waitOn(closed);
+
+      return {
+        afterClose,
+        afterYield,
+        alreadyStopped: alreadyStopped.pollUnsafe(),
+        interrupted: yield* Fiber.await(abandoned),
+        interruptedWriterRunning: writerReaders.running(live),
+        yieldedRunning: writerReaders.running(yielded),
+      };
+    })
+  );
+
+  assert.ok(Exit.isSuccess(outcome.afterYield));
+  assert.equal(outcome.yieldedRunning, false);
+  assert.ok(Exit.isSuccess(outcome.afterClose));
+  assert.deepEqual(outcome.alreadyStopped, Exit.void);
+  assert.ok(Exit.hasInterrupts(outcome.interrupted));
+  assert.equal(outcome.interruptedWriterRunning, true);
+});
 
 /** The ship as stored, or none. */
 const stored = (values: Map<string, Schema.Json>) =>
