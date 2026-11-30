@@ -533,7 +533,7 @@
       "owner": "W1-b"
     },
     "H2": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -567,7 +567,7 @@
       "owner": "W1-f"
     },
     "H3": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -759,7 +759,7 @@
       "owner": "W2-b"
     },
     "L5b": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-markers.ts"],
       "guards": [
         {
           "file": "test/binding.test.ts",
@@ -947,7 +947,7 @@
       "owner": "W1-b"
     },
     "Q3": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -1453,7 +1453,10 @@
         "usedBy": ["src/statecharts/29-patch-scanner.mmd"]
       },
       {
-        "sources": ["src/seal/sessions.ts"],
+        "sources": [
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts"
+        ],
         "usedBy": ["src/statecharts/08-session-binding.mmd"]
       },
       {
@@ -1955,6 +1958,8 @@
           "src/seal/repo-path.ts",
           "src/seal/seal-id.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/target.ts",
           "src/seal/tools.ts",
@@ -2207,6 +2212,7 @@
           "layout/workflow/review.json",
           "layout/workflow/ship.json",
           "package.json",
+          "src/seal/door-steps.ts",
           "test/arbitraries/boundaries.ts",
           "test/arbitraries/private.ts",
           "test/arbitraries/wire.ts",
@@ -2344,6 +2350,8 @@
           "src/seal/raw-diff.ts",
           "src/seal/repo-path.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts",
           "src/seal/version-patch.ts",
@@ -3947,6 +3955,7 @@
           "test/review-request.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5013,6 +5022,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5121,6 +5131,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5229,6 +5240,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5337,6 +5349,7 @@
           "test/review-request.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5445,6 +5458,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5551,6 +5565,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5656,6 +5671,7 @@
           "test/review-request.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5771,6 +5787,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5866,6 +5883,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -5943,6 +5961,8 @@
           "src/seal/capture-paths.ts",
           "src/seal/capture.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts",
           "src/seal/version-patch.ts"
@@ -6014,6 +6034,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/semantic-policy.test.ts",
@@ -6035,6 +6056,19 @@
           "test/surface.test.ts",
           "test/tap-shares.test.ts",
           "test/tool-name.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/seal/door-steps.ts"],
+        "usedBy": [
+          "test/arbitraries.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
+          "test/statecharts-conformance.test.ts"
         ]
       },
       {
@@ -6107,6 +6141,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/seal-units.test.ts",
@@ -6251,6 +6286,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/seal-id.test.ts",
           "test/semantic-policy.test.ts",
@@ -7103,6 +7139,7 @@
           "test/review-render.test.ts",
           "test/review-targets.test.ts",
           "test/review-wake-bound.test.ts",
+          "test/seal-door-steps-equivalence.test.ts",
           "test/seal-fixes.test.ts",
           "test/semantic-policy.test.ts",
           "test/settings-prefix.test.ts",
@@ -7598,6 +7635,7 @@
     "src/seal/content.ts": "W1-e",
     "src/seal/coverage.ts": "W1-e",
     "src/seal/diff.ts": "W1-e",
+    "src/seal/door-steps.ts": "W1-e",
     "src/seal/door.ts": "W1-e",
     "src/seal/ends.ts": "W1-e",
     "src/seal/raw-diff.ts": "W1-e",
@@ -7606,6 +7644,8 @@
     "src/seal/repo-path.ts": "W1-e",
     "src/seal/seal-id.ts": "W1-e",
     "src/seal/seal.ts": "W1-e",
+    "src/seal/session-markers.ts": "W1-e",
+    "src/seal/session-routing.ts": "W1-e",
     "src/seal/sessions.ts": "W1-e",
     "src/seal/target.ts": "W1-e",
     "src/seal/tools.ts": "W1-e",
@@ -7921,6 +7961,7 @@
     "test/review-support.ts": "orchestrator",
     "test/review-targets.test.ts": "W1-e",
     "test/review-wake-bound.test.ts": "W2-a",
+    "test/seal-door-steps-equivalence.test.ts": "W1-e",
     "test/seal-fixes.test.ts": "W1-e",
     "test/seal-id.test.ts": "W1-e",
     "test/seal-units.test.ts": "W1-e",
