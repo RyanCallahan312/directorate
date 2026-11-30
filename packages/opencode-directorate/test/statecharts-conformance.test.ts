@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { setupEffect } from "@xstate/effect";
-import type { Node } from "typescript/unstable/ast";
+import type { CallExpression, Node } from "typescript/unstable/ast";
 import {
   isCallExpression,
   isFunctionDeclaration,
@@ -18,13 +18,18 @@ import {
   isMethodSignatureDeclaration,
   isVariableDeclaration,
 } from "typescript/unstable/ast/is";
-import { API } from "typescript/unstable/sync";
+import { API, SignatureKind } from "typescript/unstable/sync";
+import type { Signature } from "typescript/unstable/sync";
 import { createMachine } from "xstate";
 import type { AnyStateMachine } from "xstate";
 import { toDirectedGraph } from "xstate/graph";
 import type { DirectedGraphNode } from "xstate/graph";
 
 import { machines } from "./machines/fixtures.ts";
+
+const projectConfig = fileURLToPath(
+  new URL("../tsconfig.json", import.meta.url)
+);
 
 const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
 const atlas = path.join(sourceRoot, "statecharts");
@@ -198,61 +203,107 @@ const typeScriptFiles = (root: string) =>
 const XSTATE_FACTORY =
   /\/node_modules\/xstate\/dist\/declarations\/src\/(?:createMachine|setup)\.d\.ts$/iu;
 
+const isXStateFactory = (signature: Signature | undefined) => {
+  const declaration = signature?.declaration;
+
+  if (!declaration || !XSTATE_FACTORY.test(declaration.path)) {
+    return false;
+  }
+
+  const origin = declaration.resolve();
+  assert.ok(origin, `TypeScript could not read ${declaration.path}`);
+
+  return (
+    (isFunctionDeclaration(origin) || isMethodSignatureDeclaration(origin)) &&
+    origin.name !== undefined &&
+    isIdentifier(origin.name) &&
+    origin.name.text === "createMachine"
+  );
+};
+
 /** Visit construction calls, regardless of where their setup or individual state configs are defined. */
-const definedMachines = (files: string[]) => {
+const definedMachines = (fixture?: string) => {
   const api = new API({ cwd: sourceRoot });
   const names: string[] = [];
 
   try {
-    using snapshot = api.updateSnapshot({ openFiles: files });
+    using snapshot = api.updateSnapshot(
+      fixture === undefined
+        ? { openProjects: [projectConfig] }
+        : { openFiles: [fixture] }
+    );
 
-    for (const file of files) {
-      const project = snapshot.getDefaultProjectForFile(file);
-      const parsed = project?.program.getSourceFile(file);
+    const project =
+      fixture === undefined
+        ? snapshot.getProject(projectConfig)
+        : snapshot.getDefaultProjectForFile(fixture);
 
-      assert.ok(project && parsed, `TypeScript did not parse ${file}`);
+    assert.ok(
+      project,
+      `TypeScript project not found for ${fixture ?? projectConfig}`
+    );
+
+    const { checker, program } = project;
+
+    // Source diagnostics already run in the package typecheck.
+    if (fixture !== undefined) {
       assert.deepEqual(
         [
-          ...project.program.getSyntacticDiagnostics(file),
-          ...project.program.getSemanticDiagnostics(file),
+          ...program.getSyntacticDiagnostics(fixture),
+          ...program.getSemanticDiagnostics(fixture),
         ],
         [],
-        `TypeScript could not check ${file}`
+        `TypeScript could not check ${fixture}`
       );
+    }
 
-      const visit = (node: Node): void => {
-        if (isCallExpression(node)) {
-          const declaration =
-            project.checker.getResolvedSignature(node)?.declaration;
+    const calls: CallExpression[] = [];
 
-          const origin =
-            declaration && XSTATE_FACTORY.test(declaration.path)
-              ? declaration.resolve()
-              : undefined;
+    const visit = (node: Node): void => {
+      if (isCallExpression(node)) {
+        calls.push(node);
+      }
 
-          if (
-            origin &&
-            (isFunctionDeclaration(origin) ||
-              isMethodSignatureDeclaration(origin)) &&
-            origin.name &&
-            isIdentifier(origin.name) &&
-            origin.name.text === "createMachine"
-          ) {
-            const binding = node.parent;
-            assert.ok(
-              binding &&
-                isVariableDeclaration(binding) &&
-                isIdentifier(binding.name),
-              `Unlisted createMachine call without a named binding in ${file}`
-            );
-            names.push(binding.name.text);
-          }
-        }
+      node.forEachChild(visit);
+    };
 
-        node.forEachChild(visit);
-      };
-
+    for (const file of fixture === undefined
+      ? typeScriptFiles(sourceRoot)
+      : [fixture]) {
+      const parsed = program.getSourceFile(file);
+      assert.ok(parsed, `TypeScript did not parse ${file}`);
       visit(parsed);
+    }
+
+    // Batch callee types and examine each distinct type's overloads once. Only
+    // a possible factory needs a second round trip to resolve the actual call.
+    const types = checker.getTypeAtLocation(
+      calls.map(({ expression }) => expression)
+    );
+
+    const candidates = new Map<number, boolean>();
+
+    for (const [index, call] of calls.entries()) {
+      const type = types[index];
+      let candidate = type === undefined ? true : candidates.get(type.id);
+
+      if (type !== undefined && candidate === undefined) {
+        candidate = checker
+          .getSignaturesOfType(type, SignatureKind.Call)
+          .some(isXStateFactory);
+        candidates.set(type.id, candidate);
+      }
+
+      if (candidate && isXStateFactory(checker.getResolvedSignature(call))) {
+        const binding = call.parent;
+        assert.ok(
+          binding &&
+            isVariableDeclaration(binding) &&
+            isIdentifier(binding.name),
+          `Unlisted createMachine call without a named binding in ${call.getSourceFile().fileName}`
+        );
+        names.push(binding.name.text);
+      }
     }
   } finally {
     api.close();
@@ -271,7 +322,7 @@ test("discovery finds split setup and a pure machine but not comments or strings
   });
 
   assert.deepEqual(machineStates(toDirectedGraph(pureProbe)), ["done"]);
-  assert.deepEqual(definedMachines([import.meta.filename]), [
+  assert.deepEqual(definedMachines(import.meta.filename), [
     "chartProbe",
     "pureProbe",
   ]);
@@ -284,23 +335,20 @@ const discoveryFixtures = fileURLToPath(
 test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", () => {
   const aliases = path.join(discoveryFixtures, "machine-aliases.mts");
   assert.ok(typeScriptFiles(discoveryFixtures).includes(aliases));
-  assert.deepEqual(definedMachines([aliases]), [
-    "aliasProbe",
-    "setupAliasProbe",
-  ]);
+  assert.deepEqual(definedMachines(aliases), ["aliasProbe", "setupAliasProbe"]);
 });
 
 test("discovery rejects an unnamed machine returned by a factory", () => {
   const factory = path.join(discoveryFixtures, "machine-factory.cts");
   assert.ok(typeScriptFiles(discoveryFixtures).includes(factory));
-  assert.throws(() => definedMachines([factory]), {
+  assert.throws(() => definedMachines(factory), {
     message: /Unlisted createMachine call without a named binding/u,
   });
 });
 
 test("every machine the plugin defines is drawn whole and checked here, but the settlement machine", () => {
   assert.deepEqual(
-    definedMachines(typeScriptFiles(sourceRoot)),
+    definedMachines(),
     [...machines.map(({ exported }) => exported), ...DRAWN_IN_PART].toSorted()
   );
 });
