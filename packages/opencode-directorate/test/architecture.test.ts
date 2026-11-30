@@ -1,6 +1,5 @@
 // Guardrails for ARCHITECTURE.md: the GUI bundle stays effect-only, every slice entry loads on its own, imports follow
-// the bands, and the Layout block lists exactly src/'s modules and primitives. The checker and the Layout parser are
-// tested on small inputs first, so a pass on src/ means something.
+// the bands, and the Layout manifests list exactly src/'s modules and primitives.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -10,16 +9,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  boundaryExportObservations,
   checkBoundaries,
+  checkLayout,
   entryOf,
-  parseLayout,
-  PRIMITIVE_MODULES,
+  LAYOUT,
   ROOT_MODULES,
   RULES,
   scanModule,
   scanTree,
   TOP_SLICES,
   valueClosure,
+  withArchitectureProject,
 } from "./architecture-graph.ts";
 import type { ImportRef, Module } from "./architecture-graph.ts";
 
@@ -297,7 +298,7 @@ test("the checker rejects package-entry, placement, and export * mistakes", () =
       "feature/ledger/ledger.ts: re-exports namespace Entry in a slice module; export selected names",
       "feature/stray.ts: not inside a slice directory (platform/, records/, seal/, feature/<name>/, workflow/<name>/)",
       "leftover.ts: not a root module; move it into its slice",
-      "workflow/audit/audit.ts: slice workflow/audit has no band; add it to SLICE_BANDS",
+      "workflow/audit/audit.ts: slice workflow/audit has no band; add layout/workflow/audit.json",
       "workflow/audit/audit.ts -> seal/missing.ts: no such module under src/",
     ]
   );
@@ -332,60 +333,18 @@ test("a module directly in src/ other than the root modules breaks no import rul
   );
 });
 
-test("the Layout parser reads directories, module runs, stars, and comments", () => {
-  const markdown = [
-    "## Layout",
-    "",
-    "```text",
-    "src/",
-    "├── index.ts                composition root",
-    "├── tui.ts · gui.ts package entries (gui.ts re-exports x.ts)",
-    "├── exclusions.ts*          shared kernel",
-    "├── platform/               seams · and more",
-    "│   ├── platform.ts         entry",
-    "│   ├── stored.ts*          since · Time",
-    "│   └── error.ts* · git.ts",
-    "└── feature/",
-    "    └── ledger/             ledger.ts · entry.ts* · tools.ts",
-    "```",
-    "",
-    "`*` marks a primitive module.",
-  ].join("\n");
-
-  assert.deepEqual(parseLayout(markdown), {
-    files: [
-      "index.ts",
-      "tui.ts",
-      "gui.ts",
-      "exclusions.ts",
-      "platform/platform.ts",
-      "platform/stored.ts",
-      "platform/error.ts",
-      "platform/git.ts",
-      "feature/ledger/ledger.ts",
-      "feature/ledger/entry.ts",
-      "feature/ledger/tools.ts",
-    ],
-    primitives: [
-      "exclusions.ts",
-      "platform/stored.ts",
-      "platform/error.ts",
-      "feature/ledger/entry.ts",
-    ],
-  });
-});
-
 // ---------------------------------------------------------------------------
 // src/ today
 
-test("src/ follows the import boundaries", () => {
-  const violations = checkBoundaries(graph);
-
-  assert.deepEqual(
-    violations,
-    [],
-    `${violations.length} import boundary violation(s):\n${violations.join("\n")}`
+test("src/ matches the Layout manifests and follows the import boundaries", () => {
+  const violations = checkLayout(
+    graph,
+    LAYOUT,
+    () => readFileSync(architectureDoc, "utf-8"),
+    process.env.SEM_LANE === "1"
   );
+
+  assert.deepEqual(violations, [], violations.join("\n"));
 });
 
 test("the only files directly in src/ are the root modules and AGENTS.md", () => {
@@ -404,37 +363,55 @@ test("the only files directly in src/ are the root modules and AGENTS.md", () =>
   assert.deepEqual(extra, []);
 });
 
-test("ARCHITECTURE.md's Layout lists every module under src/ and nothing else", () => {
-  const listed = parseLayout(readFileSync(architectureDoc, "utf-8")).files;
-  const modules = graph.map((m) => m.path);
+test("G8 resolves direct and transitive aliases before comparing boundary export names", () => {
+  const fixtureRoot = path.join(
+    packageRoot,
+    "test",
+    "architecture-fixtures",
+    "export-collisions"
+  );
 
-  const problems = [
-    ...modules
-      .filter((m) => !listed.includes(m))
-      .map((m) => `src/${m} is missing from the Layout block`),
-    ...listed
-      .filter((f) => !modules.includes(f))
-      .map((f) => `the Layout block lists ${f}, which is not under src/`),
-  ];
+  const fixture = scanTree(fixtureRoot);
+  const rules = { ...RULES, primitives: ["platform/shared.ts"] };
+  const beta = "feature/beta/beta.ts";
+  const alpha = "feature/alpha/alpha.ts";
 
-  assert.deepEqual(problems, [], problems.join("\n"));
-});
+  withArchitectureProject(packageRoot, (project) => {
+    const observe = (modules: readonly Module[]) =>
+      boundaryExportObservations(project, fixtureRoot, modules, rules);
 
-test("the Layout's *-marked modules are exactly PRIMITIVE_MODULES", () => {
-  const { primitives } = parseLayout(readFileSync(architectureDoc, "utf-8"));
+    // Two host defaults, private module names and repeated aliases of one symbol are fine.
+    assert.deepEqual(
+      observe(fixture.filter((module) => module.path !== beta)),
+      []
+    );
 
-  const problems = [
-    ...PRIMITIVE_MODULES.filter((m) => !primitives.includes(m)).map(
-      (m) => `${m} is in PRIMITIVE_MODULES but not marked * in the Layout`
-    ),
-    ...primitives
-      .filter((m) => !PRIMITIVE_MODULES.includes(m))
-      .map(
-        (m) => `${m} is marked * in the Layout but not in PRIMITIVE_MODULES`
-      ),
-  ];
+    assert.deepEqual(
+      observe(fixture).map(({ boundaries, file, gate, name }) => ({
+        boundaries,
+        file,
+        gate,
+        name,
+      })),
+      ["BoundaryType", "boundaryName"].flatMap((name) => [
+        {
+          boundaries: [
+            alpha,
+            "index.ts",
+            "platform/platform.ts",
+            "platform/shared.ts",
+          ],
+          file: "src/platform/shared.ts",
+          gate: "G8",
+          name,
+        },
+        { boundaries: [beta], file: `src/${beta}`, gate: "G8", name },
+      ])
+    );
 
-  assert.deepEqual(problems, [], problems.join("\n"));
+    // The ratchet, not this test, decides which existing source collisions are allowed.
+    boundaryExportObservations(project, srcRoot, graph, RULES);
+  });
 });
 
 // ---------------------------------------------------------------------------

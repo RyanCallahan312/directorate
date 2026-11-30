@@ -1,0 +1,15 @@
+{
+  "band": 5,
+  "files": {
+    "ship.ts": "",
+    "state.ts*": "",
+    "step.ts*": "",
+    "handoff.ts*": "",
+    "actor.ts": "",
+    "logic.ts": "",
+    "office.ts": "",
+    "evidence.ts": "",
+    "command.ts": "",
+    "storage.ts": ""
+  }
+}

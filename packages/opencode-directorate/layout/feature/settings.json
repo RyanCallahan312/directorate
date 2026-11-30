@@ -1,0 +1,12 @@
+{
+  "band": 3,
+  "files": {
+    "settings.ts": "",
+    "file.ts*": "",
+    "configure-flow.ts*": "",
+    "configure-client.ts*": "",
+    "rpc.ts*": "",
+    "store.ts": "",
+    "configure.ts": ""
+  }
+}

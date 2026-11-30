@@ -1,0 +1,10 @@
+{
+  "band": 3,
+  "files": {
+    "report.ts": "",
+    "directive.ts*": "",
+    "gates.ts*": "",
+    "render.ts*": "",
+    "filing.ts": ""
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "band": 3,
+  "files": {
+    "dispatch.ts": "",
+    "lifecycle.ts*": "",
+    "seat.ts*": "",
+    "events.ts": "",
+    "launch.ts": "",
+    "settlement.ts": "",
+    "wait.ts": ""
+  }
+}
