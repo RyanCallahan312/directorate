@@ -106,10 +106,30 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "src/workflow/ship/outstanding-writes.ts": "W2-e",
     "test/arbitraries.test.ts": "orchestrator",
     "test/arbitraries.ts": "orchestrator",
+    "test/arbitraries/ledger.ts": "orchestrator",
+    "test/architecture-semantic-capabilities.ts": "orchestrator",
+    "test/architecture-semantic-fixtures.ts": "orchestrator",
+    "test/architecture-semantic-flow.ts": "orchestrator",
+    "test/architecture-semantic-project.ts": "orchestrator",
+    "test/architecture-semantic-seal.ts": "orchestrator",
+    "test/architecture-semantic-snapshots.ts": "orchestrator",
+    "test/architecture-semantic-time.ts": "orchestrator",
+    "test/architecture-semantic-waits.ts": "orchestrator",
+    "test/architecture-semantic.test.ts": "orchestrator",
+    "test/architecture-semantic.ts": "orchestrator",
     "test/blackbox/host.ts": "orchestrator",
+    "test/controls/catalog/records.cts": "W1-d",
     "test/layout/platform.json": "orchestrator",
+    "test/machine-protocol.test.ts": "orchestrator",
     "test/machine-protocol.ts": "orchestrator",
+    "test/machine-protocol/recording.ts": "orchestrator",
+    "test/machine-routing.test.ts": "orchestrator",
     "test/machine-routing.ts": "orchestrator",
+    "test/machine-routing/events.ts": "orchestrator",
+    "test/machines/holding.mts": "W1-d",
+    "test/overlap/lease.ts": "orchestrator",
+    "test/reload-overlap.test.ts": "orchestrator",
+    "test/wire/lease.test.ts": "orchestrator",
   } satisfies Record<string, Owner>;
 
   for (const [file, owner] of Object.entries(planned)) {
@@ -119,8 +139,15 @@ test("foundation block paths have a single owner without admitting unrelated pat
   for (const file of [
     "src/platform/unknown.ts",
     "src/workflow/review/unknown.ts",
+    "test/architecture-semantics.ts",
+    "test/architecture-semantic.ts.bak",
+    "test/architecture-semantic/unknown.ts",
     "test/machines/unknown.ts",
+    "test/records-lease.test.tsx.bak",
+    "test/unknown.test.cts",
+    "test/unknown.test.tsx",
     "test/unknown.test.ts",
+    "test/wireless/lease.test.ts",
     "other/test/harness.ts",
   ]) {
     assert.throws(() => fileOwner(file), /expected one owner, found none/u);
@@ -489,6 +516,71 @@ test("the Git index drives path additions, and the check rejects drift without a
   assert.throws(() => checkOwnership(before, after), /stale or missing/u);
   stage(unowned);
   assert.throws(generate, /src\/unknown\.ts: expected one owner, found none/u);
+});
+
+test("the Git inventory and reverse index preserve equivalent TypeScript extensions as distinct paths", (t) => {
+  const cwd = mkdtempSync(
+    path.join(tmpdir(), "directorate-ownership-extensions-")
+  );
+
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, stdio: "pipe" });
+
+  const semantic = "test/architecture-semantic.test.mts";
+
+  const files = new Map([
+    [semantic, ""],
+    ["tsconfig.json", "{}"],
+  ]);
+
+  const variants = ["ts", "mts", "cts", "tsx"].map(
+    (ext) =>
+      [`src/platform/hook.${ext}`, `test/records-lease.test.${ext}`] as const
+  );
+
+  for (const [source, dependent] of variants) {
+    files.set(source, "");
+    files.set(dependent, `import "../${source}";`);
+  }
+
+  git("init", "-q");
+
+  for (const [file, text] of files) {
+    const absolute = path.join(cwd, packageDir, file);
+    mkdirSync(path.dirname(absolute), { recursive: true });
+    writeFileSync(absolute, text);
+  }
+
+  git("add", "--", packageDir);
+
+  const build = () =>
+    buildOwnership(
+      trackedPaths(cwd),
+      (file) => readFileSync(path.join(cwd, packageDir, file), "utf-8"),
+      []
+    );
+
+  const live = build();
+
+  assert.deepEqual(trackedPaths(cwd), [...files.keys()].toSorted());
+  assert.equal(live.owners[semantic], "orchestrator");
+  assert.deepEqual(usedBy(live, "tests", "tsconfig.json"), [semantic]);
+
+  for (const [source, dependent] of variants) {
+    assert.equal(live.owners[source], "W1-c");
+    assert.equal(live.owners[dependent], "W1-d");
+    assert.deepEqual(usedBy(live, "tests", source), [semantic, dependent]);
+  }
+
+  const unowned = `${packageDir}/src/platform/unknown.mts`;
+  writeFileSync(path.join(cwd, unowned), "");
+  git("add", "--", unowned);
+  assert.throws(
+    build,
+    /src\/platform\/unknown\.mts: expected one owner, found none/u
+  );
 });
 
 test("anchor resolution uses the inventory of its own build, even with the same reader", () => {

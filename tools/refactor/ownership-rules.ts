@@ -64,7 +64,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
 const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   [
     "orchestrator",
-    /^(?:(?:architecture-fixtures|blackbox|ci|layout|stored)\/|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
+    /^(?:(?:arbitraries|architecture-fixtures|blackbox|ci|layout|machine-protocol|machine-routing|overlap|stored|wire)\/|architecture-semantic(?:-[a-z0-9]+)*(?:\.test)?\.ts$|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)(?:\.test)?\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|reload-overlap|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
   ],
   ["W1-a", /^(?:keyed-lock|mailroom|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u],
   [
@@ -153,7 +153,9 @@ const controlsOwner = (file: string): Owner | undefined => {
 };
 
 export const fileOwner = (file: string): Owner => {
-  const [tree = "", ...parts] = file.split("/");
+  // Normalize only the lookup; inventories, imports, and citations keep the Git path.
+  const lookup = file.replace(/\.(?:[cm]ts|tsx)$/u, ".ts");
+  const [tree = "", ...parts] = lookup.split("/");
   const rules = TREE_RULES.get(tree) ?? [];
   const local = parts.join("/");
 
@@ -161,10 +163,10 @@ export const fileOwner = (file: string): Owner => {
     pattern.test(local) ? [owner] : []
   );
 
-  const machineSpec = /^test\/machines\/(?<name>[^/]+)\.ts$/u.exec(file);
+  const machineSpec = /^test\/machines\/(?<name>[^/]+)\.ts$/u.exec(lookup);
   const machineOwner = MACHINE_SPEC_OWNERS.get(machineSpec?.groups?.name ?? "");
 
-  for (const owner of [machineOwner, controlsOwner(file)]) {
+  for (const owner of [machineOwner, controlsOwner(lookup)]) {
     if (owner !== undefined) {
       matches.push(owner);
     }
