@@ -26,6 +26,9 @@ import type { Recording, Roots } from "./recording.ts";
 
 export const startTime = Date.parse("2026-01-01T00:00:00.000Z");
 
+const worktreeRoot = (world: string) => path.join(world, "repo");
+const stateRoot = (world: string) => path.join(world, "state");
+
 export const rootsOf = (): Roots => {
   const world = realpathSync(
     mkdtempSync(path.join(tmpdir(), "directorate-oracle-"))
@@ -33,8 +36,8 @@ export const rootsOf = (): Roots => {
 
   return {
     home: path.join(world, "home"),
-    repo: path.join(world, "repo"),
-    state: path.join(world, "state"),
+    repo: worktreeRoot(world),
+    state: stateRoot(world),
     world,
   };
 };
@@ -197,15 +200,40 @@ export const recordingFs = (
 
   const placed = new Map<string, number>();
   const tempDirectories = new Map<string, number>();
-  const io = Semaphore.makeUnsafe(1);
+  const snapshots = new Map<string, Semaphore.Semaphore>();
+  const worktreeReads = Semaphore.makeUnsafe(1);
+  const worktree = worktreeRoot(root);
+  const state = stateRoot(root);
   let exports = 0;
 
   const inside = (file: string) =>
     file === root || file.startsWith(`${root}${path.sep}`);
 
-  // Capture fibers race even before writing: each stats and reads its source, then prepares its destination.
-  const ordered = <A, E, R>(file: string, effect: Effect.Effect<A, E, R>) =>
-    track(inside(file) ? io.withPermit(effect) : effect);
+  const inWorktree = (file: string) =>
+    file === worktree || file.startsWith(`${worktree}${path.sep}`);
+
+  const orderedRead = <A, E>(file: string, effect: Effect.Effect<A, E>) =>
+    track(inWorktree(file) ? worktreeReads.withPermit(effect) : effect);
+
+  // Destination preparation and writes share a FIFO only inside one snapshot.
+  const orderedSnapshot = <A, E>(file: string, effect: Effect.Effect<A, E>) => {
+    const [seal, generation] = path.relative(state, file).split(path.sep);
+
+    if (
+      !seal ||
+      subjectOf(state, file) !== seal ||
+      !generation ||
+      !/^snapshot(?:\.g\d+)?$/u.test(generation)
+    ) {
+      return track(effect);
+    }
+
+    const key = path.join(seal, generation);
+    const queue = snapshots.get(key) ?? Semaphore.makeUnsafe(1);
+    snapshots.set(key, queue);
+
+    return track(queue.withPermit(effect));
+  };
 
   const scopedTempDirectory = (parent: string, prefix: string) => {
     const allocate = (): Effect.Effect<string, PlatformError.PlatformError> =>
@@ -228,17 +256,14 @@ export const recordingFs = (
           );
         }
 
-        return ordered(
-          directory,
-          fs.makeDirectory(directory, { mode: 0o700 })
-        ).pipe(
+        return track(fs.makeDirectory(directory, { mode: 0o700 })).pipe(
           Effect.as(directory),
           Effect.catchReason("PlatformError", "AlreadyExists", allocate)
         );
       });
 
     return Effect.acquireRelease(allocate(), (owned) =>
-      ordered(owned, fs.remove(owned, { force: true, recursive: true })).pipe(
+      track(fs.remove(owned, { force: true, recursive: true })).pipe(
         Effect.orDie
       )
     );
@@ -312,9 +337,12 @@ export const recordingFs = (
     exists: (...args) => track(fs.exists(...args)),
     link: (from, to) =>
       track(fs.link(from, to).pipe(Effect.tap(() => replaced("link", to)))),
-    lstat: (file) => ordered(file, fs.lstat(file)),
+    lstat: (file) =>
+      inWorktree(file)
+        ? orderedRead(file, fs.lstat(file))
+        : orderedSnapshot(file, fs.lstat(file)),
     makeDirectory: (file, options) =>
-      ordered(file, fs.makeDirectory(file, options)),
+      orderedSnapshot(file, fs.makeDirectory(file, options)),
     makeTempDirectoryScoped: (options) => {
       if (options?.prefix === ".directorate-settings-" && options.directory) {
         const parent = path.resolve(options.directory);
@@ -351,7 +379,7 @@ export const recordingFs = (
         : track(fs.makeTempFileScoped(options));
     },
     readDirectory: (...args) => track(fs.readDirectory(...args)),
-    readFile: (file) => ordered(file, fs.readFile(file)),
+    readFile: (file) => orderedRead(file, fs.readFile(file)),
     readFileString: (file, options) =>
       track(
         fs.readFileString(file, options).pipe(
@@ -364,10 +392,10 @@ export const recordingFs = (
           )
         )
       ),
-    readLink: (file) => ordered(file, fs.readLink(file)),
+    readLink: (file) => orderedRead(file, fs.readLink(file)),
     realPath: (...args) => track(fs.realPath(...args)),
     remove: (file, options) =>
-      ordered(
+      orderedSnapshot(
         file,
         named(root, file)
           ? Effect.sync(() => existsSync(file)).pipe(
@@ -401,7 +429,7 @@ export const recordingFs = (
         )
       ),
     writeFile: (file, data, options) =>
-      ordered(
+      orderedSnapshot(
         file,
         fs.writeFile(file, data, options).pipe(
           Effect.tap(() =>
