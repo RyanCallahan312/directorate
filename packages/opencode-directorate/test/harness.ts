@@ -611,7 +611,8 @@ export const harness = async (
   existing?: { agent: Types.DeepMutable<Agent.Info>; skill: Skill.Info },
   commandsLayer:
     | Layer.Layer<ChildProcessSpawner>
-    | Layer.Layer<never> = Layer.empty
+    | Layer.Layer<never> = Layer.empty,
+  activate = plugin.effect
 ) => {
   const tag = ids ?? `h${(uid += 1)}`;
   const S = (name: string) => SessionIdSchema.make(`ses_${name}-${tag}`);
@@ -1081,12 +1082,10 @@ export const harness = async (
   // SAFETY: test harness provides every HostContext domain that the plugin touches.
   const hostContext = Object.assign(Object.create(null) as HostContext, ctx);
   await run(
-    plugin
-      .effect(hostContext)
-      .pipe(
-        Effect.provideService(Scope.Scope, scope),
-        Effect.provide(Layer.merge(stateConfig, commandsLayer))
-      )
+    activate(hostContext).pipe(
+      Effect.provideService(Scope.Scope, scope),
+      Effect.provide(Layer.merge(stateConfig, commandsLayer))
+    )
   );
 
   const call = (

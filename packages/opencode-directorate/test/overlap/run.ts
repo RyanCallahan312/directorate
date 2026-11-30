@@ -1,0 +1,446 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+
+import { SessionEvent } from "@opencode/schema/session-event";
+import { Effect, Exit, Predicate, Schema, Scope } from "effect";
+import type { Duration } from "effect";
+import { TestClock } from "effect/testing";
+
+import type { Harness } from "../harness.ts";
+import { claimsOf, queuedPermit, sharedYield, until } from "./coordination.ts";
+import { loadCopies } from "./copies.ts";
+import { heldLease, holdVacate } from "./lease.ts";
+import {
+  assertUninstalled,
+  checkInstallations,
+  slotField,
+  slotMap,
+} from "./slots.ts";
+
+const [first, second] = process.argv.slice(2);
+
+assert.ok(first && second, "worker requires two plugin entry URLs");
+
+assertUninstalled();
+
+const [a, b] = await loadCopies(new URL(first), new URL(second));
+
+// The host fixture checks quiescence through its own import of Mailroom. Give the first copy the first lookup.
+const telemetry = a.mailroom.inspection();
+
+const {
+  harness,
+  present,
+  repo,
+  sealOf,
+  secondsToSettle,
+  settled,
+  state,
+  storage,
+} = await import("../harness.ts");
+
+const { expectWarnings, runPromise } = await import("../logs.ts");
+const { sealJson, shipState } = await import("../plugin-support.ts");
+
+const close = (h: Harness) => h.built.run(Scope.close(h.scope, Exit.void));
+
+test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
+  runPromise(
+    Effect.gen(function* overlap() {
+      yield* TestClock.setTime(Date.now());
+      const context = yield* Effect.context<never>();
+      const run = Effect.runPromiseWith(context);
+      const adjust = (time: Duration.Input) => run(TestClock.adjust(time));
+
+      yield* Effect.promise(async () => {
+        const dir = repo();
+        const vacate = holdVacate(state);
+
+        const start = (
+          activate: typeof a.activate,
+          root = dir,
+          ids = "overlap"
+        ) =>
+          harness(root, ids, run, undefined, undefined, vacate.layer, activate);
+
+        const releaseWrite = Promise.withResolvers<true>();
+        const writing = Promise.withResolvers<true>();
+        const left = await claimsOf(a);
+        const openingClaims = claimsOf(b);
+
+        await assert.doesNotReject(
+          openingClaims,
+          "the second copy opens the installed claims layout"
+        );
+
+        const right = await openingClaims;
+
+        await queuedPermit(a, b);
+        await sharedYield(
+          left,
+          right,
+          a.claims.claimKey("binding", "overlap yield")
+        );
+
+        let unsubscribe: (() => void) | undefined;
+
+        try {
+          const old = await start(a.activate);
+          await settled(undefined, signal);
+
+          const lease = heldLease(state, vacate);
+          const [location] = slotMap("taps@1", "locations").keys();
+          assert.ok(Predicate.isString(location), "old Location taps");
+
+          const { content } = await old.call("directorate_seal", {
+            target: { kind: "local" },
+          });
+
+          const seal = sealOf(content);
+          const review = a.claims.claimKey("review", seal);
+          await old.launch(
+            "owed-launch",
+            "directorate_auditor",
+            "seal: x\nquestion: q",
+            "auditor",
+            "running"
+          );
+          assert.equal(slotMap("owed@1", "launches").get("owed-launch"), seal);
+
+          const child = () =>
+            present(
+              sealJson(seal).children.find(
+                (dispatch) => dispatch.call === "owed-launch"
+              )
+            );
+
+          assert.equal(child().status, "running");
+
+          const auditor = old.S("auditor");
+
+          const owed = await run(
+            Schema.decodeEffect(SessionEvent.Execution.Succeeded)({
+              created: Date.now(),
+              data: { sessionID: auditor },
+              durable: { aggregateID: auditor, seq: 1, version: 1 },
+              id: "evt_owed",
+              type: "session.execution.succeeded",
+            })
+          );
+
+          const owedShip = a.claims.claimKey("ship", "owed-state");
+          await run(left.leave(owedShip, "the retiring writer's text"));
+          await run(left.oweReconcile(owedShip));
+
+          const shipSession = old.S("ship");
+          const ship = a.claims.claimKey("ship", shipSession);
+          const storageKey = `ship:${shipSession}`;
+          await old.createSession("ship", "build");
+          await old.ship("", "ship");
+          await old.deliver("ship");
+          const owner = await run(left.holderOf(ship));
+          assert.ok(owner, "old activation has a live Ship writer");
+          const initial = shipState(shipSession);
+          old.beforeSet(async (key) => {
+            if (key === storageKey) {
+              writing.resolve(true);
+              await releaseWrite.promise;
+            }
+          });
+          old.projectOutcome("failed", "ship");
+
+          const failure = {
+            data: {
+              error: { message: "the held turn failed" },
+              sessionID: shipSession,
+            },
+            id: "event-held-write",
+            type: "session.execution.failed",
+          };
+
+          const emitted = old.bus.emit(failure);
+
+          await writing.promise;
+          expectWarnings(
+            /could not settle ship session execution[\s\S]*StorageUnanswered/u,
+            /closing the mailroom took longer than 30 seconds/u
+          );
+          assert.equal(
+            await secondsToSettle(emitted, adjust, 11),
+            10,
+            "the tap stopped waiting at the storage deadline"
+          );
+          assert.deepEqual(
+            shipState(shipSession),
+            initial,
+            "no write landed yet"
+          );
+          // Replay on B has to carry the payload; the fake host never projected this outcome.
+          await run(a.station.oweEvent(location, owed));
+          const foreign = await start(b.activate, repo(), "other location");
+          await foreign.bus.emit({
+            data: { sessionID: foreign.S("untouched") },
+            type: "session.idle",
+          });
+          assert.equal(
+            child().status,
+            "running",
+            "another Location did not take the owed event"
+          );
+          await close(foreign);
+          lease.stillHeld();
+
+          const bulletin: string[] = [];
+          unsubscribe = await run(
+            right.subscribe(review, () => bulletin.push("notified"))
+          );
+          await run(left.announce(review));
+          assert.deepEqual(
+            bulletin,
+            ["notified"],
+            "the second copy heard the first copy's announcement"
+          );
+          unsubscribe();
+          await run(left.announce(review));
+          assert.deepEqual(
+            bulletin,
+            ["notified"],
+            "unsubscribe is local to the subscription"
+          );
+          const unchangedInstallations = checkInstallations();
+
+          const updates: string[] = [];
+          unsubscribe = await run(
+            left.subscribe(review, () => {
+              updates.push(child().status);
+            })
+          );
+
+          const successor = await start(b.activate);
+          const taps = slotMap("taps@1", "locations");
+          await until(
+            () => {
+              const owners = taps.get(location);
+
+              return Array.isArray(owners) && owners.length === 2;
+            },
+            "both copies subscribed to the same Location",
+            signal
+          );
+          assert.equal(
+            telemetry,
+            b.mailroom.inspection(),
+            "same process inspection"
+          );
+          assert.equal(
+            telemetry.settled.size,
+            2,
+            "inspection sees both active probes"
+          );
+
+          const successorEpoch = [...telemetry.settled.keys()].find(
+            (epoch) => epoch !== owner.epoch
+          );
+
+          assert.ok(successorEpoch && telemetry.settled.has(owner.epoch));
+
+          const sharedOwner = await run(right.holderOf(ship));
+          assert.equal(
+            sharedOwner?.holder,
+            owner.holder,
+            "both copies see one live Ship writer"
+          );
+          lease.stillHeld();
+
+          const event = {
+            data: { sessionID: old.S("untouched") },
+            id: "event-tap-precedence",
+            type: "session.idle",
+          };
+
+          await old.bus.emit(event);
+          const heard = slotField("heard@1", "ids");
+          assert.ok(heard instanceof Set);
+          assert.equal(
+            heard.has(event.id),
+            false,
+            "the older tap did not hear the event"
+          );
+          await successor.bus.emit(event);
+          assert.equal(
+            heard.has(event.id),
+            true,
+            "the replacement tap heard it"
+          );
+          assert.equal(
+            child().status,
+            "completed",
+            "the new tap applied the owed event absent from host history"
+          );
+          await until(
+            () => updates.includes("completed"),
+            "the replay commit woke the other copy's bulletin subscription",
+            signal
+          );
+          unsubscribe();
+          assert.deepEqual(
+            await run(b.station.takeOwed(location)),
+            [],
+            "the successor consumed the owed event"
+          );
+          assert.equal(
+            await run(right.takeLeft(owedShip)),
+            "the retiring writer's text",
+            "the second copy received the retiring writer's text"
+          );
+          assert.equal(
+            await run(right.takeReconcile(owedShip)),
+            true,
+            "the second copy took the reconcile mark"
+          );
+          assert.equal(await run(left.takeLeft(owedShip)), undefined);
+          assert.equal(await run(left.takeReconcile(owedShip)), false);
+          assert.equal(
+            await run(right.takeLaunchHint("owed-launch")),
+            seal,
+            "the returning copy found the launch's original seal"
+          );
+          assert.equal(
+            await run(left.takeLaunchHint("owed-launch")),
+            undefined,
+            "the launch hint is one-shot across versions"
+          );
+          unchangedInstallations();
+
+          const peer = await start(a.activate, repo(), "peer location");
+          const sessionID = peer.S("dedupe");
+
+          const duplicate = {
+            data: { sessionID },
+            id: "event-heard-across-locations",
+            type: "session.deleted",
+          };
+
+          const sealId = present(await run(left.sealHint(old.S("lead"))));
+          await run(left.hintSeal(sessionID, sealId));
+          await successor.bus.emit(duplicate);
+          assert.equal(
+            await run(left.sealHint(sessionID)),
+            undefined,
+            "first tap applied the deletion"
+          );
+          await run(left.hintSeal(sessionID, sealId));
+          await peer.bus.emit(duplicate);
+          assert.equal(
+            await run(right.sealHint(sessionID)),
+            seal,
+            "the other Location suppressed the same event ID"
+          );
+          await run(left.dropSealHint(sessionID, sealId));
+          await close(peer);
+
+          const closing = close(old);
+          assert.equal(
+            await secondsToSettle(closing, adjust, 31),
+            30,
+            "old scope hit the close cap"
+          );
+          await closing;
+          const closingOwner = await run(right.holderOf(ship));
+          assert.equal(
+            closingOwner?.holder,
+            owner.holder,
+            "old claim survives the close cap and the pending write"
+          );
+          lease.stillHeld();
+
+          const adoptedFrom: { epoch: unknown; record: unknown }[] = [];
+          successor.beforeStorageGet((key) => {
+            if (key === storageKey) {
+              adoptedFrom.push({
+                epoch: slotMap("claims@1", "epochs").get(ship),
+                record: storage.get(key),
+              });
+            }
+
+            return Promise.resolve();
+          });
+          const takeover = Promise.allSettled([successor.ship("stop", "ship")]);
+          await until(
+            () => slotMap("claims@1", "yielding").has(ship),
+            "successor asked the live writer to yield",
+            signal
+          );
+          assert.equal(
+            adoptedFrom.length,
+            0,
+            "successor did not hydrate before the write landed"
+          );
+          releaseWrite.resolve(true);
+
+          const [stopped] = await takeover;
+          assert.equal(
+            stopped?.status,
+            "fulfilled",
+            "successor stopped the Ship"
+          );
+
+          const [firstRead] = adoptedFrom;
+          assert.ok(firstRead, "successor hydrated after the pending write");
+          assert.equal(
+            firstRead.epoch,
+            successorEpoch,
+            "only the successor held the Ship claim at hydration"
+          );
+          assert.deepEqual(
+            firstRead.record,
+            {
+              ...initial,
+              reason: "The session failed: the held turn failed",
+              status: "paused",
+            },
+            "the successor hydrated from the landed write"
+          );
+          assert.equal(
+            storage.has(storageKey),
+            false,
+            "successor stopped the landed Ship"
+          );
+          await until(
+            () => !telemetry.settled.has(owner.epoch),
+            "old close left only the successor's inspection probe",
+            signal
+          );
+          assert.deepEqual([...telemetry.settled.keys()], [successorEpoch]);
+          const newOwner = await run(right.holderOf(ship));
+          assert.notEqual(
+            newOwner?.holder,
+            owner.holder,
+            "old Ship claim was released"
+          );
+          const remainingTaps = taps.get(location);
+          assert.deepEqual(
+            remainingTaps,
+            [successorEpoch],
+            "old close left the successor's tap"
+          );
+          lease.stillHeld();
+          unchangedInstallations();
+          vacate.arm();
+          await lease.vacate(close(successor));
+          assert.equal(
+            telemetry.settled.size,
+            0,
+            "last close removed the final probe"
+          );
+        } finally {
+          unsubscribe?.();
+          releaseWrite.resolve(true);
+          vacate.release();
+          await turn();
+        }
+      });
+    }).pipe(Effect.provide(TestClock.layer()))
+  )
+);
