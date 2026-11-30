@@ -13,14 +13,15 @@ import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { CaptureDrift, retryCaptureOnDrift } from "../src/seal/capture.ts";
 import {
-  checkEvidence,
   checkQuote,
   fromSecrets,
   isWithheld,
   linesOf,
   readable,
 } from "../src/seal/content.ts";
-import { assemble, RawDiff } from "../src/seal/diff.ts";
+import { assemble } from "../src/seal/diff.ts";
+import { checkEvidence } from "../src/seal/evidence.ts";
+import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Anchor } from "../src/seal/region.ts";
 import { history, listFiles, readLines } from "../src/seal/views.ts";
 import { createSeal } from "./fixtures.ts";

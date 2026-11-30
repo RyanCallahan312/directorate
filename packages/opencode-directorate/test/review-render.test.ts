@@ -25,13 +25,7 @@ import {
 import { assess } from "../src/feature/report/directive.ts";
 import { renderReport } from "../src/feature/report/render.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import {
-  checkEvidence,
-  checkQuote,
-  depsOf,
-  readable,
-  sealedFile,
-} from "../src/seal/content.ts";
+import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import {
   coverageSummary,
   dispose,
@@ -39,6 +33,7 @@ import {
   Shown,
   nextRegions,
 } from "../src/seal/coverage.ts";
+import { checkEvidence, depsOf } from "../src/seal/evidence.ts";
 import { Seal } from "../src/seal/record.ts";
 import { readerOf, Region } from "../src/seal/region.ts";
 import {
@@ -47,6 +42,7 @@ import {
   listFiles,
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
+  pageRegions,
   readLines,
   renderRegions,
 } from "../src/seal/views.ts";
@@ -166,6 +162,110 @@ test("blank context lines are numbered even when Git is configured to suppress t
   const { text } = await run(renderRegions(seal, seal.regions, leadOf(seal)));
   assert.match(text, /^\s+3 \+new$/mu);
   assert.equal(present(seal.regions[0]).newEnd, 4);
+});
+
+const wholeFileRegion = (id: string, file: string, lines: number) =>
+  Region.make({
+    file,
+    id,
+    newEnd: lines,
+    newStart: 1,
+    patchEnd: 0,
+    patchStart: 0,
+    readBy: [],
+  });
+
+test("region IDs outrank file selection and the first region can exceed 600 lines", () => {
+  const one = wholeFileRegion("R1", "a.ts", 601);
+  const two = wholeFileRegion("R2", "b.ts", 1);
+  const three = wholeFileRegion("R3", "a.ts", 1);
+  const seal = bareSeal({ regions: [one, two, three] });
+
+  assert.deepEqual(
+    nextRegions(seal, leadOf(seal), { file: "b.ts", ids: ["R3", "R1"] }),
+    {
+      omitted: ["R3"],
+      picked: [one],
+    }
+  );
+  assert.deepEqual(nextRegions(seal, leadOf(seal), {}), {
+    omitted: [],
+    picked: [one],
+  });
+});
+
+test("a page gives no receipt for missing, partial, or undisplayed regions", () => {
+  const items = ["R1", "R2", "R3", "R4"].map((id) =>
+    Region.make({
+      file: "a.ts",
+      id,
+      newEnd: 1,
+      newStart: 1,
+      patchEnd: 1,
+      patchStart: 1,
+      readBy: [],
+    })
+  );
+
+  const seal = bareSeal({ regions: items });
+  const reader = leadOf(seal);
+
+  const page = pageRegions(
+    [
+      { body: ["complete"], id: "R1", offset: 0, title: "### R1" },
+      { body: [], id: "R2", missing: true, offset: 0, title: "### R2" },
+      {
+        body: ["partial", "λ".repeat(30_000)],
+        id: "R3",
+        offset: 0,
+        title: "### R3",
+      },
+      { body: ["not shown"], id: "R4", offset: 0, title: "### R4" },
+    ],
+    undefined,
+    false
+  );
+
+  const updated = markShown(seal, page.shown, reader);
+
+  assert.deepEqual(
+    page.shown.map((s) => s.id),
+    ["R1", "R2", "R3"]
+  );
+  assert.deepEqual(
+    updated.regions.map((r) => [r.offsets?.owner, r.readBy]),
+    [
+      [0, ["owner"]],
+      [undefined, []],
+      [1, []],
+      [undefined, []],
+    ]
+  );
+
+  assert.equal(updated.regions[1], seal.regions[1]);
+  assert.equal(updated.regions[3], seal.regions[3]);
+});
+
+test("a read segments a giant first line and names the next source line exactly", async () => {
+  const dir = repo({ "a.ts": "base\n" });
+  const wide = "λ".repeat(1000);
+  write(dir, "a.ts", `${wide.repeat(22)}\ntail\n`);
+  const seal = await local(dir);
+
+  assert.equal(
+    await run(readLines(seal, "a.ts", "new")),
+    [
+      "a.ts:1-1 of 2 · sealed post-image",
+      `    1 ${wide}`,
+      ...Array.from({ length: 19 }, () => `    ↪ ${wide}`),
+      "[line 1 is 22000 characters; only the first 20120 are shown. Its changed parts are in directorate_diff.]",
+      "… 1 more lines (pass start: 2)",
+    ].join("\n")
+  );
+  assert.equal(
+    await run(readLines(seal, "a.ts", "new", 2)),
+    "a.ts:2-2 of 2 · sealed post-image\n    2 tail"
+  );
 });
 
 test("renderRegions: old and new line numbers, a byte-bounded page with continuation", async () => {
@@ -334,6 +434,16 @@ test("quotes: exact lines pass and snap to the real line; fragments and hallucin
   );
 
   assert.deepEqual([multi.line, multi.endLine], [1, 2]);
+});
+
+test("evidence reports the sealed side's line count when neither side fits", async () => {
+  const dir = repo({ "src/a.ts": "first\nsecond\n" });
+  write(dir, "src/a.ts", "replacement\n");
+  const seal = await local(dir);
+
+  await assert.rejects(run(checkEvidence(seal, ["src/a.ts:3"])), {
+    message: "Rejected evidence: src/a.ts:3: line outside file (1 lines)",
+  });
 });
 
 test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad refs rejected", async () => {

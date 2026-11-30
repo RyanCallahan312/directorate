@@ -6,16 +6,43 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Layer } from "effect";
+import type { Plugin } from "@opencode/plugin/effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Result,
+} from "effect";
+import { TestClock } from "effect/testing";
 
+import { Actor } from "../src/feature/agents/agent.ts";
 import { EntryIdSchema } from "../src/feature/ledger/entry.ts";
 import { finalize } from "../src/feature/report/filing.ts";
+import { Host, Worktree } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { readable, sealedFile } from "../src/seal/content.ts";
-import { currentFingerprint } from "../src/seal/ends.ts";
+import {
+  BackgroundWrite,
+  Lockdown,
+  ShipLink,
+  Takeover,
+  ToolCall,
+} from "../src/seal/door.ts";
+import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
+import { Seal } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
+import {
+  ReviewDoor,
+  sessionsBase,
+  withBudgetFooter,
+} from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
-import { createSeal, emptyLedger } from "./fixtures.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
+import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise } from "./logs.ts";
 import {
@@ -47,6 +74,224 @@ import {
   write,
   writeFileSync,
 } from "./review-support.ts";
+
+test("freshness stays pending before 20 seconds and reports its exact timeout at the deadline", async () => {
+  await run(
+    Effect.gen(function* freshnessDeadline() {
+      const wt = yield* Worktree;
+      const entered = yield* Deferred.make<true>();
+      const seal = bareSeal({ postImage: "worktree" });
+
+      const checking = yield* currentFingerprint(seal).pipe(
+        Effect.provideService(Worktree, {
+          ...wt,
+          fingerprint: () =>
+            Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never)),
+        }),
+        Effect.result,
+        Effect.forkChild
+      );
+
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("19999 millis");
+      assert.equal(checking.pollUnsafe(), undefined);
+
+      yield* TestClock.adjust("1 millis");
+      assert.deepEqual(
+        yield* Fiber.join(checking),
+        Result.fail(
+          new FreshnessUnchecked({
+            message: "freshness check timed out after 20s",
+          })
+        )
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision", async () => {
+  await run(
+    Effect.gen(function* reportedDoor() {
+      const store = yield* Records;
+      const door = yield* sessionsBase;
+
+      const seal = bareSeal({
+        reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+      });
+
+      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+      const seen: string[] = [];
+
+      const quiet = yield* door.stage(seal.id, BackgroundWrite.make({}), () =>
+        Effect.sync(() => {
+          seen.push("quiet body");
+
+          return { out: "quiet" };
+        })
+      );
+
+      assert.deepEqual(yield* door.commit(seal.id, quiet), {
+        seal,
+        version: undefined,
+      });
+
+      const takeover = yield* door.stage(seal.id, Takeover.make({}), (review) =>
+        Effect.gen(function* readWithoutSaving() {
+          seen.push("takeover body");
+          yield* review.checkpoint(
+            Seal.make({ ...seal, description: "checkpoint" })
+          );
+          assert.deepEqual(yield* store.load(seal.id), seal);
+
+          return {
+            out: "takeover",
+            seal: Seal.make({ ...seal, description: "final" }),
+          };
+        })
+      );
+
+      assert.deepEqual(yield* door.commit(seal.id, takeover), {
+        seal,
+        version: undefined,
+      });
+      assert.deepEqual(yield* store.load(seal.id), seal);
+
+      const ship = yield* door.stage(seal.id, ShipLink.make({}), () =>
+        Effect.sync(() => {
+          seen.push("ship body");
+
+          return { out: "ship" };
+        })
+      );
+
+      const committed = yield* door.commit(seal.id, ship);
+      assert.ok(committed.version);
+      assert.deepEqual(committed.seal, seal);
+      assert.deepEqual(seen, ["takeover body", "ship body"]);
+    }).pipe(
+      // SAFETY: neither a quiet writer, a takeover, nor a ship link consults the host here.
+      Effect.provideService(Host, Object.create(null) as Plugin.Context)
+    )
+  );
+});
+
+test("the budget footer uses the caller's role, defaults to the Liaison, and leaves reported text alone", () =>
+  runPromise(
+    Effect.gen(function* footer() {
+      const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+      yield* TestClock.setTime(DateTime.toEpochMillis(at));
+
+      const open = bareSeal({ createdAt: at, deadline: at });
+      const reported = Seal.make({ ...open, reportedAt: at });
+
+      const auditor = Actor.make({
+        agent: "directorate_auditor",
+        session: lead.session,
+      });
+
+      const unknown = Actor.make({ ...auditor, agent: "build" });
+
+      assert.match(
+        (yield* withBudgetFooter(open, "body", auditor)).content,
+        /^body\n\n.*LOCKED: file final candidates or notes and stop$/su
+      );
+      const liaison = yield* withBudgetFooter(open, "body");
+
+      assert.match(
+        liaison.content,
+        /^body\n\n.*LOCKED: <Containment\/Window> expired — call directorate_report now$/su
+      );
+      assert.deepEqual(yield* withBudgetFooter(open, "body", unknown), liaison);
+      assert.deepEqual(yield* withBudgetFooter(reported, "body", auditor), {
+        content: "body",
+      });
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("a tool queued before lockdown is refused at admission after its deadline", async () => {
+  // SAFETY: an unarmed review only reads the host's location while opening here.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: "/test" },
+  });
+
+  await runPromise(
+    Effect.gen(function* admissionClock() {
+      const door = yield* ReviewDoor;
+      const store = yield* Records;
+      const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+
+      const seal = bareSeal({
+        createdAt: start,
+        deadline: DateTime.add(start, { milliseconds: 100 }),
+        id: SealIdSchema.make("directorate-20260101000000-d10c01"),
+        ownerSession: lead.session,
+      });
+
+      yield* TestClock.setTime(DateTime.toEpochMillis(start));
+      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+
+      const tool = "directorate_diff";
+      const call = ToolCall.make({ actor: lead, tool });
+
+      assert.equal(
+        yield* door.mutate(seal.id, call, () =>
+          Effect.succeed({ out: "open" })
+        ),
+        "open"
+      );
+
+      const held = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      const holder = yield* Effect.forkChild(
+        door.mutate(seal.id, BackgroundWrite.make({}), () =>
+          Deferred.succeed(held, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ out: "held" })
+          )
+        )
+      );
+
+      yield* Deferred.await(held);
+
+      yield* Effect.gen(function* whileHeld() {
+        let entered = false;
+
+        const queued = yield* Effect.forkChild(
+          door
+            .mutate(seal.id, call, () =>
+              Effect.sync(() => {
+                entered = true;
+
+                return { out: "ran" };
+              })
+            )
+            .pipe(Effect.result),
+          { startImmediately: true }
+        );
+
+        assert.equal(queued.pollUnsafe(), undefined);
+        assert.equal(entered, false);
+
+        yield* TestClock.adjust("100 millis");
+        assert.equal(queued.pollUnsafe(), undefined);
+        yield* Deferred.succeed(release, true);
+        assert.equal(yield* Fiber.join(holder), "held");
+
+        assert.deepEqual(
+          yield* Fiber.join(queued),
+          Result.fail(new Lockdown({ agent: lead.agent, seal: seal.id, tool }))
+        );
+        assert.equal(entered, false);
+      }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+    }).pipe(
+      Effect.provide(bureauLayer.pipe(Layer.provideMerge(testPlatform))),
+      Effect.provideService(Host, host),
+      Effect.provide(TestClock.layer()),
+      Effect.scoped
+    )
+  );
+});
 
 test("auto target: local changes if any, else the branch against the default branch", async () => {
   const dir = repo();

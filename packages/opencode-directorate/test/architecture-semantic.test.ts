@@ -166,15 +166,17 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     "Binding composes the owner's transitions"
   );
 
+  const versionPatch = "seal/version-patch.ts";
+
   const versionLine =
-    source("seal/capture.ts")
+    source(versionPatch)
       .split("\n")
       .findIndex((line) => line.includes("old.matches(now)")) + 1;
 
   assert.ok(versionLine > 0);
   assert.ok(
     !result.snapshots.some(
-      ({ file, line }) => file === "seal/capture.ts" && line === versionLine
+      ({ file, line }) => file === versionPatch && line === versionLine
     )
   );
 
@@ -287,9 +289,13 @@ test("G5 requires a registry update after relocation and only exempts proven inl
     "  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;";
 
   const body = substitute(
-    substitute(substitute(source(sessions), member, ""), origin, ""),
-    "interface LiveSessions {",
-    "interface LiveSessions extends ReconcilePort {"
+    substitute(
+      substitute(substitute(source(sessions), member, ""), origin, ""),
+      "interface LaunchOriginsService {",
+      'interface LaunchOriginsService extends Pick<ReconcilePort, "takeOrigin"> {'
+    ),
+    "interface ReviewReconciliationService {",
+    'interface ReviewReconciliationService extends Pick<ReconcilePort, "reconcile"> {'
   );
 
   const overrides = {
@@ -464,14 +470,16 @@ test("G5 recognizes waits and notifications through the existing post and Ship w
   const posted = `import { Effect } from "effect";
 import { awaitPostedWrite, hookWrite } from "${importedFrom(post, "feature/dispatch/post.ts")}";
 import type { SealId } from "${importedFrom(post, "seal/seal-id.ts")}";
-import { Sessions } from "${importedFrom(post, "seal/sessions.ts")}";
+import { ReviewDoor, ReviewReconciliation } from "${importedFrom(post, "seal/sessions.ts")}";
 export const discarded = (id: SealId) => Effect.gen(function* () {
-  const sessions = yield* Sessions;
-  yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
+  const door = yield* ReviewDoor;
+  const recovery = yield* ReviewReconciliation;
+  yield* hookWrite({ post: door.post, reconcile: recovery.reconcile }, id, "proof", () => Effect.succeed({ out: undefined }));
 });
 export const waiting = (id: SealId) => Effect.gen(function* () {
-  const sessions = yield* Sessions;
-  const { afterHandled: write } = yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
+  const door = yield* ReviewDoor;
+  const recovery = yield* ReviewReconciliation;
+  const { afterHandled: write } = yield* hookWrite({ post: door.post, reconcile: recovery.reconcile }, id, "proof", () => Effect.succeed({ out: undefined }));
   const completion = write;
   yield* awaitPostedWrite(completion).pipe(Effect.timeoutOption("1 second"));
 });`;

@@ -1,0 +1,227 @@
+[
+  {
+    "id": "A1-b59c34578e03198d",
+    "destination": "discard",
+    "reason": "The original banner only listed read views. The retained facade lists their names directly and grepSealed itself owns the search reply.",
+    "proof": {
+      "digest": "69445f3f8609e0b62706370957722120d082bf4e961a536bc4c8983aeb0444c2",
+      "name": "grepSealed"
+    }
+  },
+  {
+    "id": "A1-61d6b30c1fc2f1c4",
+    "destination": "protocol",
+    "reason": "The preview threshold is a host constraint, distinct from the presentation budget. The named architecture paragraph retains both thresholds and why they are not reply maxima.",
+    "proof": {
+      "digest": "62838523788d3b591f9762f43cb3b8ddc0d4429c1b3086c01238694fb9a588d6",
+      "name": "W1-e seal views"
+    }
+  },
+  {
+    "id": "A1-83cf8e3c5d4209c2",
+    "destination": "value",
+    "reason": "The immutable page allowance owns both the UTF-8 byte and line counts. Charging returns a smaller allowance and can overdraw the first line.",
+    "proof": {
+      "digest": "03d358cbb3993b96f81fe865b6d09bda53bcab90b4220e51e09373d76e1cfe62",
+      "name": "OutputPageBudget"
+    }
+  },
+  {
+    "id": "A1-82303a691ae87908",
+    "destination": "value",
+    "reason": "This operation returns the admitted prefix and stops at the first refusal; it does not consume the allowance passed to it.",
+    "proof": {
+      "digest": "d4301187bb0adc1541872a9b1635ae9f323ed9790da6916078f9204048b2834a",
+      "name": "fittingPrefix"
+    }
+  },
+  {
+    "id": "A1-1313486108c7d041",
+    "destination": "discard",
+    "reason": "The one-page wrapper now explicitly applies the empty budget's fittingPrefix operation; the prose added nothing.",
+    "proof": {
+      "digest": "30b941d2467148eca86844b5d2933577244e7bd1a9b2c9840cf28678ad6fb4e9",
+      "name": "fitting"
+    }
+  },
+  {
+    "id": "A1-1ac8216cad5feed0",
+    "destination": "regression",
+    "reason": "The byte-exact test pins marked continuation segments, exact preview accounting, and the next source line; displaying every segment failed on the original.",
+    "proof": {
+      "digest": "a024e88e51dcb789e6b6446a91903764010f7fc5e89dcea475980540306b60fb",
+      "name": "a read segments a giant first line and names the next source line exactly"
+    }
+  },
+  {
+    "id": "A1-b8a421f1a81251e7",
+    "destination": "discard",
+    "reason": "numberedHunkLines takes both starting numbers from the stored region and advances them by patch side. The retained renderRegions test checks both columns on a context line and only the new column on an addition. On sem-base, independently stopping either the old or new counter failed those assertions (old-hunk-counter-mutant.log and new-hunk-counter-mutant.log).",
+    "proof": {
+      "digest": "8d3095d29e62ecd5989fb46d2d1a9ff472ddb2bba0bd55e7a02b88ef57c6c836",
+      "name": "renderRegions: old and new line numbers, a byte-bounded page with continuation"
+    }
+  },
+  {
+    "id": "A1-c2871292efb30b32",
+    "destination": "branch",
+    "reason": "The section start falls back to the region's patch start, and absence of a stored hunk leaves only the section heading.",
+    "proof": {
+      "digest": "3ad18c65ac2e242db21480b8345238a94ae0993f5a9079ad332a404966765397",
+      "name": "regionBody"
+    }
+  },
+  {
+    "id": "A1-bcaf50ddb764deb6",
+    "destination": "value",
+    "reason": "The cursor renders the one-based reported continuation while open pages refer only to another call. The door continues to be the only writer.",
+    "proof": {
+      "digest": "910d100215c7bdbfc27f3af0ee0d73ae653700e54a663dd7f03ba334b8e40136",
+      "name": "RegionPageCursor"
+    }
+  },
+  {
+    "id": "A1-4d9a658e8e6aca79",
+    "destination": "branch",
+    "reason": "An unavailable loaded region has its own presentation path and creates a missing, incomplete marker with no body offset to persist.",
+    "proof": {
+      "digest": "c5ece24e715915373493d62a3a1ce9177e62ac204fc7966d5c8675833dd24dd7",
+      "name": "unavailableRegion"
+    }
+  },
+  {
+    "id": "A1-f56313ef7bc01350",
+    "destination": "branch",
+    "reason": "pageRegions walks in order and stops on a refused region or after a partial available body; missing bodies are marked unavailable and do not stop the page. showRegion checks the heading and first body line for later regions and marks a body complete only when its cursor reaches the end. The retained first-line/first-offset guard catches losing forced progress or applying the explicit start to later regions; the no-receipt guard catches continuing past a partial body (page-after-partial-mutant.log). Separately, the line-budget test pins the open continuation and the reported one-based from hint. The end-to-end reported-seal test pins no saved receipt or offset; that decision belongs to the door.",
+    "proof": {
+      "digest": "446b7370356526b0a190bb67c8c1f8e335880420e7fa77d843d0921c548db086",
+      "name": "pageRegions"
+    }
+  },
+  {
+    "id": "A1-f43cc473d4597427",
+    "destination": "value",
+    "reason": "The first rendered body may use the override; later bodies use their own reader-relative offset. The existing first-offset guard caught propagating the override to every region.",
+    "proof": {
+      "digest": "1059e26a4cb7c4d10137b3d1abec7ea15bf2d91e26df359ed5b85a1ecce3fbff",
+      "name": "offsetFor"
+    }
+  },
+  {
+    "id": "A1-5498388312a6d564",
+    "destination": "branch",
+    "reason": "A source line larger than an empty page yields only a prefix of its rendered segments plus the named preview text; the exact giant-line witness distinguishes an uncapped first line.",
+    "proof": {
+      "digest": "91c1155d38f0e7b83541ca7de3a75e05b99d9dfc0f39de0e97ec51e60f38588a",
+      "name": "firstLinePreview"
+    }
+  },
+  {
+    "id": "A1-51ff71184f64afc0",
+    "destination": "discard",
+    "reason": "The query fields are named fixed, ignoreCase and paths, and grepSealed uses them directly as Git switches and scope.",
+    "proof": {
+      "digest": "f0b298b62c4d190574be3ff4331c24ff0b3995a5dc859e62447486d72841dc83",
+      "name": "GrepSearchSchema"
+    }
+  },
+  {
+    "id": "A1-c8e552214ca826d3",
+    "destination": "discard",
+    "reason": "The existing guard demands the full colon-containing filename and no withheld content. Replacing the original NUL splitter with a colon splitter failed its assertion; the original and moved versions pass.",
+    "proof": {
+      "digest": "f738f85b25c098b42c6d4cdc05a057cea23b91479bbec20e33b19e204e585fc2",
+      "name": "grep withholds secrets by their full name, even one containing a colon"
+    }
+  },
+  {
+    "id": "A1-03e72f6a917ddd1a",
+    "destination": "branch",
+    "reason": "The directory-level effect reads exactly one directory and resolves each listed link without traversing it, rendering the current inside, outside or broken labels.",
+    "proof": {
+      "digest": "b5fab873176f3561cdb8cf1971927a07f734d7b2be31037985396a4ac634fbea",
+      "name": "listInstalledDirectoryLevel"
+    }
+  },
+  {
+    "id": "A1-0f6388b6cc0c444a",
+    "destination": "branch",
+    "reason": "The effect explicitly chooses the pinned head or the captured overlay on base, then falls back to one installed dependency directory only if no sealed names match.",
+    "proof": {
+      "digest": "6a550d9238292ce9e3e138c7382db9d835867ee13b6e74d05f0332b12abb6893",
+      "name": "listFiles"
+    }
+  },
+  {
+    "id": "A1-0415c6c36411938e",
+    "destination": "discard",
+    "reason": "The exception is named InvalidRead and each rejecting branch supplies its concrete reason; a prose list of example reasons is redundant.",
+    "proof": {
+      "digest": "828a7b8e66e8b4aa852e0233c407c9725fc0278e190e9b680318cacf40184354",
+      "name": "InvalidRead"
+    }
+  },
+  {
+    "id": "A1-177e3c9a6ee775c0",
+    "destination": "branch",
+    "reason": "The predicate names the Git object type, and historyShow invokes it on the cat-file -t response from the revision or its parent.",
+    "proof": {
+      "digest": "23ac0178584e82638d89620a337253814d5d6a179b096db9fba10331b9c83f5d",
+      "name": "isGitBlob"
+    }
+  },
+  {
+    "id": "A1-938e5d5fcf07b002",
+    "destination": "branch",
+    "reason": "Only GitFailed becomes InvalidRead; its message passes through untouched. The existing real blame failure test checks the original Git text.",
+    "proof": {
+      "digest": "8afb5d780c85e2a93a75c1ea1eecc094c317dd9e162235d1da1772315c30f7be",
+      "name": "asInvalidHistoryRead"
+    }
+  },
+  {
+    "id": "A1-344454db51684258",
+    "destination": "discard",
+    "reason": "The three schema literals already enumerate log, blame and show by name.",
+    "proof": {
+      "digest": "d4a59153a2e81523683f34b8db41ad3b7b63c465c79423adc3aed2bc6066279b",
+      "name": "HistoryKindSchema"
+    }
+  },
+  {
+    "id": "A1-e6c0dff654d1da92",
+    "destination": "branch",
+    "reason": "The predicate explicitly names the two content-bearing commands and excludes log.",
+    "proof": {
+      "digest": "a9e52f3736ddea7d29c94e73b948ad10ad25cb1635a7288babd35bdf151ac6c0",
+      "name": "historyPrintsFileContent"
+    }
+  },
+  {
+    "id": "A1-d674dc4d59310a36",
+    "destination": "discard",
+    "reason": "The request schema explicitly names the command, path, revision, line range and commit limit.",
+    "proof": {
+      "digest": "1e3cc9e7aae5da82f1e91b2dc2c52c86097bc588ad29dc5b4aae61a270cf4274",
+      "name": "HistoryRequestSchema"
+    }
+  },
+  {
+    "id": "A1-b0120000ca93445d",
+    "destination": "branch",
+    "reason": "Content-bearing history modes consult current-seal withholding before Git runs; the log branch remains a commit listing.",
+    "proof": {
+      "digest": "61da25261fed714e0eff3717af7de41cf127b3926d0b09088584b51206be42f4",
+      "name": "withheldHistoryLineage"
+    }
+  },
+  {
+    "id": "A1-4a1d219538656224",
+    "destination": "branch",
+    "reason": "The fallback revision is available only if the sealed head is a commit; otherwise the no-committed-history branch remains reachable before the first commit.",
+    "proof": {
+      "digest": "7e0811da78388f5fe5cfa0a69e64ae61496158e52297fec5467493828de6dc96",
+      "name": "committedHead"
+    }
+  }
+]

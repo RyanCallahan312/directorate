@@ -4,7 +4,12 @@
 // stamps `idle` strictly after the previous end, even within one millisecond, and every step leaves a message.
 // Each property evaluation builds a fresh host, state directory, and plugin instance; a reload keeps the host and the
 // state directory and builds a new instance over them, as OpenCode does.
+import assert from "node:assert/strict";
+
 import type { Plugin } from "@opencode/plugin/effect";
+import { Location } from "@opencode/schema/location";
+import { ProjectID } from "@opencode/schema/project-id";
+import { AbsolutePath } from "@opencode/schema/schema";
 import {
   Cause,
   ConfigProvider,
@@ -29,12 +34,18 @@ import {
   settleChildren,
   subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
+import { registerReport } from "../src/feature/report/report.ts";
 import { platformLayer } from "../src/index.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { Host } from "../src/platform/platform.ts";
+import { Host, locationKey } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { SessionMarkers } from "../src/seal/seal.ts";
+import { bindings } from "../src/workflow/review/binding.ts";
+import {
+  BindingIntent,
+  intents,
+} from "../src/workflow/review/binding/intent.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 
 /** How the host records a settled turn. */
@@ -254,6 +265,14 @@ export const makeHost = Effect.gen(function* makeHost() {
         );
       },
     },
+    location: Location.Info.make({
+      directory: AbsolutePath.make("/test"),
+      project: {
+        canonical: AbsolutePath.make("/test"),
+        directory: AbsolutePath.make("/test"),
+        id: ProjectID.global,
+      },
+    }),
     session: {
       context: ({ sessionID }: { sessionID: string }) =>
         Effect.suspend(() =>
@@ -337,7 +356,7 @@ export const makeHost = Effect.gen(function* makeHost() {
     },
   };
 
-  // SAFETY: dispatch, Sessions, and the recovery sweep touch only the host domains above.
+  // SAFETY: dispatch, the Review ports, and the recovery sweep touch only the host domains above.
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
 
   return {
@@ -430,7 +449,13 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     scope
   );
 
-  yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
+  const { recover: recoverBinding } = yield* Effect.gen(function* register() {
+    const report = yield* registerReport();
+    const binding = yield* bindings(report.autoReport, () => Effect.void);
+    yield* dispatchConsumer;
+
+    return binding;
+  }).pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
     /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
@@ -455,12 +480,27 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
       ),
     /** Runs `effect` with this instance's services. */
     provide: Effect.provide(services),
-    /** Records the review on the Liaison's session, as sealing does. */
+    /** The fixture pre-commits its seal; Binding repairs the remaining session marker. */
     record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const markers = yield* SessionMarkers;
-        const store = yield* Records;
-        yield* markers.putMarker(session, yield* store.load(seal));
+        const pending = yield* intents;
+        yield* pending.save(
+          BindingIntent.make({
+            kind: "repair",
+            link: "none",
+            location: locationKey(fake.host.location),
+            proposed: seal,
+            session,
+            version: 1,
+          })
+        );
+        yield* recoverBinding;
+        assert.equal(
+          yield* SessionMarkers.use((markers) =>
+            markers.recordedMarker(session)
+          ),
+          seal
+        );
       }).pipe(Effect.provide(services)),
     /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>

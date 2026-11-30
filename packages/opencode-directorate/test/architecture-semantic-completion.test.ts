@@ -59,13 +59,15 @@ import { hookWrite } from "${importedFrom(observer, "feature/dispatch/post.ts")}
 import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
 import { BackgroundWrite } from "${importedFrom(observer, "seal/door.ts")}";
-import { LaunchOrigins, ReviewDoor, ReviewReconciliation, Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
+import { LaunchOrigins, ReviewDoor, ReviewReconciliation } from "${importedFrom(observer, "seal/sessions.ts")}";
 const unwrap = <A, E, R>({ settled }: { settled: Fx.Effect<A, E, R> }) => settled;
 class Refused extends Data.TaggedError("CompletionProbeRefused")<{}> {}
 declare const ready: boolean;
 export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summary: wait
-  const sessions = yield* Sessions;
-  const post = () => hookWrite(sessions, id, "completion probe", () => Fx.succeed({ out: undefined }));
+  const door = yield* ReviewDoor;
+  const recovery = yield* ReviewReconciliation;
+  const ports = { post: door.post, reconcile: recovery.reconcile };
+  const post = () => hookWrite(ports, id, "completion probe", () => Fx.succeed({ out: undefined }));
   const unusedPost = post();
   void unusedPost;
   yield* post().pipe(Fx.tap(() => Fx.void)); // notify
@@ -84,11 +86,10 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   yield* renamed; // destructured variable: wait
   const ordinary = { takeOrigin: (_call: CallId) => Fx.void };
   yield* ordinary.takeOrigin(call);
-  yield* sessions.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
   const origins = yield* LaunchOrigins;
+  yield* origins.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
   yield* origins.takeOrigin(call); // narrow launch port: wait
   yield* Fx.forEach([call], origins.takeOrigin); // launch callback: wait
-  const recovery = yield* ReviewReconciliation;
   yield* recovery.reconcile(id); // notify
   const retainedCallback = Fx.forEach([id], recovery.reconcile);
   const retainedEffect = yield* Fx.succeed(retainedCallback); // no edge
@@ -97,7 +98,6 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   const lookalike = { reconcile: (_id: SealId) => Fx.void };
   yield* Fx.forEach([id], lookalike.reconcile); // no edge
   yield* Fx.forEach([id], recovery.reconcile); // notify
-  const door = yield* ReviewDoor;
   const posted = yield* door.post(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true }), () => Fx.void); // notify
   const unusedCompletion = posted.afterHandled; // no edge
   void unusedCompletion;

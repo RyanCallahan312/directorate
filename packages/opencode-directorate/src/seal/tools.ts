@@ -1,7 +1,7 @@
-// Directorate reading tools: how the Liaison, Auditors, Seats, and Compliance read the sealed code, and how the Liaison accounts for what it did not.
 import { Effect, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
+import type { Actor } from "../feature/agents/agent.ts";
 import {
   actorFromToolContext,
   optional,
@@ -17,16 +17,14 @@ import type {
 import { sealIdOf } from "../records/records.ts";
 import type { CaptureArtifacts } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
-import {
-  coverageSummary,
-  dispose,
-  markShown,
-  nextRegions,
-} from "./coverage.ts";
+import { coverageSummary, dispose, markShown } from "./coverage.ts";
+import type { Shown } from "./coverage.ts";
 import { ToolCall } from "./door.ts";
+import type { Seal } from "./record.ts";
+import { DiffPageRequest } from "./region-selection.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
-import { Sessions, withBudgetFooter } from "./sessions.ts";
+import { ReviewDoor, withBudgetFooter } from "./sessions.ts";
 import {
   grepSealed,
   history,
@@ -37,134 +35,122 @@ import {
   renderRegions,
 } from "./views.ts";
 
-export const readTools = (
-  tool: DefineTool<
-    | Sessions
-    | CaptureArtifacts
-    | GitCommands
-    | GitHistory
-    | FileSystem.FileSystem
-    | Path.Path
-  >
-) => {
+type ReadTool = DefineTool<
+  | ReviewDoor
+  | CaptureArtifacts
+  | GitCommands
+  | GitHistory
+  | FileSystem.FileSystem
+  | Path.Path
+>;
+
+const DiffInputSchema = Schema.Struct({
+  file: optional(RepoPath),
+  from: optional(positiveInt),
+  regions: optional(strArr),
+  seal: str,
+});
+
+const diffTail = (
+  cov: ReturnType<typeof coverageSummary>,
+  shown: readonly Shown[],
+  notShown: readonly string[],
+  owner: boolean
+) =>
+  [
+    owner
+      ? `[coverage ${cov.read}/${cov.total}${
+          cov.unread.length
+            ? ` · next unread: ${cov.unread
+                .slice(0, 8)
+                .map((r) => r.id)
+                .join(" ")}`
+            : " · all regions read"
+        }]`
+      : `[shown ${shown
+          .map((s) => {
+            const progress = s.complete ? "" : " (partial; call again)";
+
+            return `${s.id}${s.missing ? " (unavailable)" : progress}`;
+          })
+          .join(" ")}]`,
+    notShown.length
+      ? `[not shown yet: ${notShown.slice(0, 40).join(" ")}${notShown.length > 40 ? ` and ${notShown.length - 40} more` : ""}; request them next]`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
+  seal: Seal,
+  input: typeof DiffInputSchema.Type,
+  a: Actor
+) {
+  const reader = readerOf(a.session, seal.ownerSession);
+  const page = DiffPageRequest.make(input);
+
+  const { picked, omitted } = page.select(seal, reader);
+
+  if (!page.acceptsBodyOffset(seal)) {
+    return yield* new InvalidRead({
+      message: seal.reportedAt
+        ? "from continues one region: pass exactly one region id with it."
+        : `${seal.id} is open, so directorate_diff continues long regions by itself: call it again without from.`,
+    });
+  }
+
+  if (!picked.length) {
+    return {
+      out: yield* withBudgetFooter(seal, page.emptyText, a),
+    };
+  }
+
+  const { text, shown } = yield* renderRegions(
+    seal,
+    picked,
+    reader,
+    page.firstBodyOffset
+  );
+
+  const read = seal.reportedAt ? seal : markShown(seal, shown, reader);
+  const notShown = [...omitted, ...picked.slice(shown.length).map((r) => r.id)];
+  const head = `[seal ${seal.id} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · columns: old line, new line]`;
+  const tail = diffTail(coverageSummary(read), shown, notShown, reader.owner);
+
+  return {
+    out: yield* withBudgetFooter(read, `${head}\n${text}\n\n${tail}`, a),
+    seal: read === seal ? undefined : read,
+  };
+});
+
+const diffTool = (tool: ReadTool) => {
   tool({
     description:
       "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
     *execute(input, c, name) {
       const a = actorFromToolContext(c);
 
-      // A step that began before lockdown must not record reads after it; a reported seal stays readable.
-      return yield* (yield* Sessions).mutate(
+      return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: a,
           reported: "shown",
           tool: name,
         }),
-        ({ seal }) =>
-          Effect.gen(function* execute() {
-            const reader = readerOf(a.session, seal.ownerSession);
-
-            const { picked, omitted } = nextRegions(seal, reader, {
-              file: input.file,
-              ids: input.regions,
-            });
-
-            // A reported seal saves no offsets, so its reader names where a long region continues.
-            if (
-              input.from !== undefined &&
-              !(seal.reportedAt && input.regions?.length === 1)
-            ) {
-              return yield* new InvalidRead({
-                message: seal.reportedAt
-                  ? "from continues one region: pass exactly one region id with it."
-                  : `${seal.id} is open, so directorate_diff continues long regions by itself: call it again without from.`,
-              });
-            }
-
-            if (!picked.length) {
-              return {
-                out: yield* withBudgetFooter(
-                  seal,
-                  input.regions?.length || input.file
-                    ? "No matching regions."
-                    : "All regions have been read.",
-                  a
-                ),
-              };
-            }
-
-            const { text, shown } = yield* renderRegions(
-              seal,
-              picked,
-              reader,
-              input.from === undefined ? undefined : input.from - 1
-            );
-
-            const read = seal.reportedAt
-              ? seal
-              : markShown(seal, shown, reader);
-
-            const cov = coverageSummary(read);
-
-            const notShown = [
-              ...omitted,
-              ...picked.slice(shown.length).map((r) => r.id),
-            ];
-
-            const head = `[seal ${seal.id} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · columns: old line, new line]`;
-
-            const tail = [
-              reader.owner
-                ? `[coverage ${cov.read}/${cov.total}${
-                    cov.unread.length
-                      ? ` · next unread: ${cov.unread
-                          .slice(0, 8)
-                          .map((r) => r.id)
-                          .join(" ")}`
-                      : " · all regions read"
-                  }]`
-                : `[shown ${shown
-                    .map((s) => {
-                      const progress = s.complete
-                        ? ""
-                        : " (partial; call again)";
-
-                      return `${s.id}${s.missing ? " (unavailable)" : progress}`;
-                    })
-                    .join(" ")}]`,
-              notShown.length
-                ? `[not shown yet: ${notShown.slice(0, 40).join(" ")}${notShown.length > 40 ? ` and ${notShown.length - 40} more` : ""}; request them next]`
-                : "",
-            ]
-              .filter(Boolean)
-              .join("\n");
-
-            return {
-              out: yield* withBudgetFooter(
-                read,
-                `${head}\n${text}\n\n${tail}`,
-                a
-              ),
-              seal: read === seal ? undefined : read,
-            };
-          })
+        ({ seal }) => renderDiffPage(seal, input, a)
       );
     },
-    input: Schema.Struct({
-      file: optional(RepoPath),
-      from: optional(positiveInt),
-      regions: optional(strArr),
-      seal: str,
-    }),
+    input: DiffInputSchema,
     name: "directorate_diff",
   });
+};
 
+const fileTool = (tool: ReadTool) => {
   tool({
     description:
       "Read a file as sealed (new side = reviewed post-image, old side = base), with line numbers. Unchanged files come from the base; installed dependencies (gitignored node_modules, vendor, venv) from disk. Secret-like paths and .git are withheld.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -191,12 +177,14 @@ export const readTools = (
     }),
     name: "directorate_read",
   });
+};
 
+const filesTool = (tool: ReadTool) => {
   tool({
     description:
       "List file names at the seal (the head tree for commit, range, and PR seals; the base tree plus the changes captured at sealing for local and paths seals), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -210,12 +198,14 @@ export const readTools = (
     input: Schema.Struct({ dir: optional(RepoScope), seal: str }),
     name: "directorate_ls",
   });
+};
 
+const grepTool = (tool: ReadTool) => {
   tool({
     description:
       "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Commit, range, and PR seals search the sealed head; local and paths seals search the live tree, so confirm deciding lines with directorate_read.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -239,12 +229,14 @@ export const readTools = (
     }),
     name: "directorate_grep",
   });
+};
 
+const historyTool = (tool: ReadTool) => {
   tool({
     description:
       "Git history with fixed arguments: log (commits, optionally for a path), blame (a file's lines), or show (a commit's message and file list; with a file path, that file's patch). Paths are literal; secret-like paths are withheld.",
     *execute(input, c) {
-      const seal = yield* (yield* Sessions).sealFor(
+      const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
         yield* sealIdOf(input.seal, "lookup")
       );
@@ -267,12 +259,14 @@ export const readTools = (
     }),
     name: "directorate_history",
   });
+};
 
+const coverageTool = (tool: ReadTool) => {
   tool({
     description:
       "Record a disposition with a reason for regions you did not read through directorate_diff: reviewed (an Auditor or Seat read it and you assessed it), skimmed, or skipped. Skimmed and skipped regions make the report partial and are listed under Outside Containment (Not Reviewed).",
     *execute(input, c, name) {
-      return yield* (yield* Sessions).mutate(
+      return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: actorFromToolContext(c),
@@ -324,4 +318,13 @@ export const readTools = (
     }),
     name: "directorate_coverage",
   });
+};
+
+export const readTools = (tool: ReadTool) => {
+  diffTool(tool);
+  fileTool(tool);
+  filesTool(tool);
+  grepTool(tool);
+  historyTool(tool);
+  coverageTool(tool);
 };

@@ -1,6 +1,4 @@
-// Directorate capture: a target's diff, snapshot, and regions captured into a seal's generation, and the drift check that
-// tells whether the sealed code moved since.
-import { Bytes, Effect, FileSystem, Path, Predicate, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { exclusionReason, scopeOf } from "../exclusions.ts";
 import {
@@ -10,23 +8,19 @@ import {
   isDeletedSignature,
   isDeletion,
   isRename,
-  sha256,
   Worktree,
 } from "../platform/platform.ts";
-import type { LiveEntry } from "../platform/platform.ts";
-import { decodeUtf8 } from "../platform/utf8.ts";
 import { CaptureArtifacts } from "../records/records.ts";
-import { linesOf, looksBinary } from "./content.ts";
-import { assemble, buildRegions, RawDiff, shown } from "./diff.ts";
-import type { Piece } from "./diff.ts";
+import { captureWholeFiles } from "./capture-paths.ts";
+import { assemble, buildRegions } from "./diff.ts";
 import { endsFingerprint } from "./ends.ts";
 import type { Current } from "./ends.ts";
+import { RawDiff } from "./raw-diff.ts";
+import type { Piece } from "./raw-diff.ts";
 import type { Seal } from "./record.ts";
-import { Changes, FileEntry, Region } from "./region.ts";
+import { Changes } from "./region.ts";
+import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
 
-const FILE_REGION_LINES = 300;
-
-/** Raw records (exact names) and the patch, in one run so they describe the same tree. */
 const RAW_DIFF = [
   "diff",
   "--no-color",
@@ -41,7 +35,6 @@ const RAW_DIFF = [
 
 const decodeRawDiff = Schema.decodeEffect(RawDiff);
 
-/** An edit landed while capturing, or so it seemed for the reason given; the capture is retried. */
 export class CaptureDrift extends Schema.TaggedError<
   CaptureDrift,
   { readonly brand: unique symbol }
@@ -49,7 +42,6 @@ export class CaptureDrift extends Schema.TaggedError<
 
 const isCaptureDrift = Schema.is(CaptureDrift);
 
-/** The target could not be captured consistently. */
 class CaptureFailed extends Schema.TaggedError<
   CaptureFailed,
   { readonly brand: unique symbol }
@@ -72,397 +64,43 @@ export const retryCaptureOnDrift =
       )
     );
 
-export { retryCaptureOnDrift as settled };
-
-const rewriteDiffHeader = (line: string, from: string, to: string): string => {
-  if (line.startsWith("--- ")) {
-    return `--- ${from}`;
-  }
-
-  if (line.startsWith("+++ ")) {
-    return `+++ ${to}`;
-  }
-
-  if (line.startsWith("Binary files ")) {
-    return `Binary files ${from} and ${to} differ`;
-  }
-
-  return line;
-};
-
-const diffModeLines = (
-  oldMode: string | undefined,
-  newMode: string | undefined
-): string[] => {
-  if (newMode === undefined) {
-    return oldMode === undefined ? [] : [`deleted file mode ${oldMode}`];
-  }
-
-  if (oldMode === undefined) {
-    return [`new file mode ${newMode}`];
-  }
-
-  return oldMode === newMode
-    ? []
-    : [`old mode ${oldMode}`, `new mode ${newMode}`];
-};
-
-/** A path's bytes and git mode on one side of a change; a captured symlink also keeps its bare link target. */
-class Version extends Schema.Class<Version, { readonly brand: unique symbol }>(
-  "directorate/Version"
-)({
-  buf: Schema.Uint8Array,
-  linkTarget: Schema.optional(Schema.Uint8Array),
-  mode: Schema.String,
-}) {
-  /** Whether `now` matches this base version; a base symlink's blob is its bare link target. */
-  matches(now: Version) {
-    return (
-      this.mode === now.mode &&
-      Bytes.Equivalence(this.buf, now.linkTarget ?? now.buf)
-    );
-  }
-}
-
-/** Whether two versions, either of which may be absent, match. */
-const sameVersion = (old: Version | undefined, now: Version | undefined) =>
-  old === undefined || now === undefined ? old === now : old.matches(now);
-
-/** A path's git mode at the base, without reading it, or undefined when the base has no such entry. */
-const baseMode = Effect.fnUntraced(function* baseMode(
-  repo: string,
-  base: string,
-  path: string
+const readTrackedPatch = Effect.fnUntraced(function* readTrackedPatch(
+  git: typeof GitCommands.Service,
+  seal: Seal,
+  scope: readonly string[] | undefined
 ) {
-  const out = yield* (yield* GitCommands).run(repo, [
-    "ls-tree",
-    "-z",
-    base,
-    "--",
-    path,
+  return yield* decodeRawDiff(
+    yield* git.run(
+      seal.repo,
+      seal.pinsCommit
+        ? [...RAW_DIFF, seal.baseSha, seal.headSha]
+        : [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
+    )
+  ).pipe(
+    Effect.mapError((e) =>
+      seal.pinsCommit
+        ? new CaptureFailed({
+            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
+          })
+        : new CaptureDrift({
+            reason: `git listed different files than it diffed: ${e.message}`,
+          })
+    )
+  );
+});
+
+const pathsGitReadDifferently = (
+  tracked: readonly Piece[],
+  unwatched: readonly string[],
+  sigs: Readonly<Record<string, string>> | undefined
+) =>
+  new Set([
+    ...unwatched,
+    ...tracked.flatMap((p) =>
+      !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]) ? [p.path] : []
+    ),
   ]);
 
-  return out.split(" ", 1)[0] || undefined;
-});
-
-/** A path's version at the base, or undefined when the base has no such blob (a submodule has none). */
-const baseVersion = Effect.fnUntraced(function* baseVersion(
-  repo: string,
-  base: string,
-  path: string
-) {
-  const mode = yield* baseMode(repo, base, path);
-
-  const buf =
-    mode === undefined
-      ? undefined
-      : yield* (yield* GitCommands).blob(repo, base, path);
-
-  return mode === undefined || buf === undefined
-    ? undefined
-    : Version.make({ buf, mode });
-});
-
-/**
- * One path's patch from `old` to `now`, either of which may be absent, or undefined when they match. It diffs the captured
- * bytes, not the live path, so a symlink stays its link text.
- */
-const versionPatch = Effect.fn("Directorate.versionPatch")(
-  function* versionPatch(
-    repo: string,
-    path: string,
-    old: Version | undefined,
-    now: Version | undefined
-  ) {
-    if (sameVersion(old, now)) {
-      return;
-    }
-
-    const git = yield* GitCommands;
-    const fs = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
-
-    const scratch = yield* fs.makeTempDirectoryScoped({
-      prefix: "directorate-delta-",
-    });
-
-    const scratchFile = Effect.fnUntraced(function* scratchFile(
-      name: string,
-      version: Version | undefined
-    ) {
-      if (version === undefined) {
-        return "/dev/null";
-      }
-
-      const file = paths.join(scratch, name);
-      yield* fs.writeFile(file, version.buf);
-
-      return file;
-    });
-
-    const original = yield* scratchFile("a", old);
-    const file = yield* scratchFile("b", now);
-
-    const body = (yield* git.run(
-      repo,
-      [
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-index",
-        "--",
-        original,
-        file,
-      ],
-      [0, 1]
-    ))
-      .replace(/\n$/u, "")
-      .split("\n");
-
-    // Use the real names and modes in place of those of the scratch files.
-    const start = body.findIndex(
-      (l) => l.startsWith("--- ") || l.startsWith("Binary files")
-    );
-
-    const a = shown(`a/${path}`);
-    const b = shown(`b/${path}`);
-    const endOfHeader = body.findIndex((l) => l.startsWith("@@"));
-
-    const headers =
-      start === -1
-        ? []
-        : body
-            .slice(start, endOfHeader === -1 ? undefined : endOfHeader)
-            .map((l) =>
-              rewriteDiffHeader(l, old ? a : "/dev/null", now ? b : "/dev/null")
-            );
-
-    return [
-      `diff --git ${a} ${b}`,
-      ...diffModeLines(old?.mode, now?.mode),
-      ...headers,
-      ...(endOfHeader === -1 ? [] : body.slice(endOfHeader)),
-    ];
-  },
-  Effect.scoped
-);
-
-/** A captured worktree entry as a version, or undefined when absent. */
-const liveVersion = (e: LiveEntry) =>
-  e.buf === undefined
-    ? undefined
-    : Version.make({ buf: e.buf, linkTarget: e.linkTarget, mode: e.gitMode });
-
-/** An untracked file as an addition or a net diff when it replaces a staged deletion. */
-const untrackedPiece = Effect.fn("Directorate.untrackedPiece")(
-  function* untrackedPiece(
-    repo: string,
-    path: string,
-    base: string,
-    deleted?: Piece
-  ) {
-    const code = deleted ? "M" : "A";
-
-    if (exclusionReason(path)) {
-      return { code, lines: [], path } satisfies Piece;
-    }
-
-    const now = liveVersion(yield* (yield* Worktree).entry(repo, path));
-
-    if (now === undefined) {
-      return deleted;
-    }
-
-    const old = deleted ? yield* baseVersion(repo, base, path) : undefined;
-    const lines = yield* versionPatch(repo, path, old, now);
-
-    return (
-      lines && {
-        code,
-        lines: [...(deleted && !old ? deleted.lines : []), ...lines],
-        path,
-      }
-    );
-  }
-);
-
-const changeCode = (old: boolean, now: boolean) => {
-  if (!old) {
-    return "A";
-  }
-
-  return now ? "M" : "D";
-};
-
-/**
- * A tracked file git is told not to check (see Git.unwatched), from its base version to its captured one: git's diff shows
- * its index entry instead. `removed` diffs the source of a rename into such a file, which is deleted.
- */
-const unwatchedPiece = Effect.fn("Directorate.unwatchedPiece")(
-  function* unwatchedPiece(
-    repo: string,
-    path: string,
-    base: string,
-    removed = false
-  ) {
-    const wt = yield* Worktree;
-
-    if (exclusionReason(path)) {
-      const here = !removed && (yield* wt.present(repo, path));
-      const mode = yield* baseMode(repo, base, path);
-
-      return {
-        code: changeCode(mode !== undefined, here),
-        lines: [],
-        path,
-      } satisfies Piece;
-    }
-
-    const old = yield* baseVersion(repo, base, path);
-    const now = removed ? undefined : liveVersion(yield* wt.entry(repo, path));
-    const lines = yield* versionPatch(repo, path, old, now);
-
-    return (
-      lines && {
-        code: changeCode(old !== undefined, now !== undefined),
-        lines,
-        path,
-      }
-    );
-  }
-);
-
-/** Paths targets: every file in scope as whole-file regions, numbered in file order. Withheld files are never read. */
-const capturePaths = Effect.fn("Directorate.capturePaths")(
-  function* capturePaths(
-    top: string,
-    scope: readonly string[] | undefined,
-    changed: ReadonlySet<string>
-  ) {
-    const git = yield* GitCommands;
-    const wt = yield* Worktree;
-
-    const [tracked, extra] = yield* Effect.all(
-      [
-        git.run(top, ["ls-files", "-z", "--", ...(scope ?? [])]),
-        (yield* GitListing).untracked(top, scope),
-      ],
-      { concurrency: 2 }
-    );
-
-    const names = [
-      ...new Set([...tracked.split("\0").filter(Boolean), ...extra]),
-    ].toSorted();
-
-    const perFile = yield* Effect.forEach(
-      names,
-      Effect.fnUntraced(function* perFile(path) {
-        const status = changed.has(path) ? "modified" : "unchanged";
-
-        const deleted = {
-          file: FileEntry.make({
-            added: 0,
-            path,
-            removed: 0,
-            status: "deleted",
-          }),
-          regions: [],
-        };
-
-        const excluded = exclusionReason(path);
-
-        if (excluded) {
-          return (yield* wt.present(top, path))
-            ? {
-                file: FileEntry.make({
-                  added: 0,
-                  excluded,
-                  path,
-                  removed: 0,
-                  status,
-                }),
-                regions: [],
-              }
-            : deleted;
-        }
-
-        const live = yield* wt.entry(top, path);
-        const { buf } = live;
-
-        if (buf === undefined) {
-          return deleted;
-        }
-
-        if (live.isSubmodule || looksBinary(buf)) {
-          return {
-            file: FileEntry.make({
-              added: 0,
-              excluded: live.isSubmodule ? "submodule" : "binary",
-              path,
-              removed: 0,
-              status,
-            }),
-            regions: [],
-          };
-        }
-
-        const text = decodeUtf8(buf);
-        const lines = linesOf(text);
-        const n = lines.length;
-
-        // Numbered once every file's chunks are in, in path order.
-        const regions = yield* Effect.forEach(
-          Array.from(
-            { length: Math.ceil(n / FILE_REGION_LINES) },
-            (_, i) => i * FILE_REGION_LINES + 1
-          ),
-          (s) => {
-            const end = Math.min(n, s + FILE_REGION_LINES - 1);
-
-            return sha256(
-              `${path}\0${s}\0${lines.slice(s - 1, end).join("\n")}`
-            ).pipe(
-              Effect.map((key) => ({
-                file: path,
-                key,
-                newEnd: end,
-                newStart: s,
-              }))
-            );
-          }
-        );
-
-        return {
-          file: FileEntry.make({ added: n, path, removed: 0, status }),
-          regions,
-        };
-      }),
-      { concurrency: IO_CONCURRENCY }
-    );
-
-    return {
-      files: perFile.map((x) => x.file),
-      regions: perFile
-        .flatMap((x) => x.regions)
-        .map((r, i) =>
-          Region.make({
-            ...r,
-            id: `R${i + 1}`,
-            patchEnd: 0,
-            patchStart: 0,
-            readBy: [],
-          })
-        ),
-      text: "",
-    };
-  }
-);
-
-/**
- * Diff targets: the base→post-image diff (untracked files as additions, and `unwatched` files git's diff cannot see from
- * their captured bytes), with withheld files reduced to stubs.
- */
 const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -470,31 +108,11 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   sigs: Readonly<Record<string, string>> | undefined
 ) {
   const git = yield* GitCommands;
-  const worktree = !seal.pinsCommit;
+  const tracked = yield* readTrackedPatch(git, seal, scope);
 
-  const tracked = yield* decodeRawDiff(
-    yield* git.run(
-      seal.repo,
-      worktree
-        ? [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
-        : [...RAW_DIFF, seal.baseSha, seal.headSha]
-    )
-  ).pipe(
-    // A worktree can change between git's two passes; a commit pair cannot, so a mismatch there is git's, and final.
-    Effect.mapError((e) =>
-      worktree
-        ? new CaptureDrift({
-            reason: `git listed different files than it diffed: ${e.message}`,
-          })
-        : new CaptureFailed({
-            message: `git listed different files than it diffed for ${seal.description}: ${e.message}`,
-          })
-    )
-  );
-
-  const untracked = worktree
-    ? yield* (yield* GitListing).untracked(seal.repo, scope)
-    : [];
+  const untracked = seal.pinsCommit
+    ? []
+    : yield* (yield* GitListing).untracked(seal.repo, scope);
 
   const untrackedNames = new Set(untracked);
 
@@ -510,14 +128,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     { concurrency: IO_CONCURRENCY }
   );
 
-  // Rediff paths Git reads differently from the snapshot, including files below a directory junction.
-  const rediffNames = new Set([
-    ...unwatched,
-    ...tracked
-      .filter((p) => !isDeletion(p.code) && isDeletedSignature(sigs?.[p.path]))
-      .map((p) => p.path),
-  ]);
-
+  const rediffNames = pathsGitReadDifferently(tracked, unwatched, sigs);
   const misread = tracked.filter((p) => rediffNames.has(p.path));
 
   const rediffed = yield* Effect.forEach(
@@ -551,22 +162,32 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   };
 });
 
-/** The seal's next generation, re-pinned to ends that moved; capture fills it. */
 export const repinned = (
   seal: Seal,
   ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
-) =>
-  seal.withContainment({
-    ...ends,
-    gen: seal.gen + 1,
-    refreshes: seal.refreshes + 1,
-  });
+) => seal.withContainment(seal.containment.repinned(ends));
 
-/**
- * The seal's ends captured into its current generation: signatures and snapshot, then the diff, file list, regions, and
- * tombstones. Worktree files are read twice: once to sign and snapshot them, once for the closing fingerprint. Any edit
- * after signing shows up as a difference between the two, which fails with CaptureDrift so the caller retries.
- */
+const signAndSnapshot = (
+  store: typeof CaptureArtifacts.Service,
+  wt: typeof Worktree.Service,
+  seal: Seal,
+  changed: readonly string[],
+  gone: ReadonlySet<string>
+) =>
+  Effect.forEach(
+    changed,
+    Effect.fnUntraced(function* signed(path) {
+      const { entry, sig } = yield* wt.signature(seal.repo, path, gone);
+
+      if (entry?.buf !== undefined && !exclusionReason(path)) {
+        yield* store.writeSnapshot(seal, path, entry.buf);
+      }
+
+      return [path, sig] as const;
+    }),
+    { concurrency: IO_CONCURRENCY }
+  );
+
 export const capture = Effect.fn("Directorate.capture")(function* capture(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -586,20 +207,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     ? yield* (yield* GitListing).changes(top, seal.baseSha, scope)
     : { gone: new Set<string>(), hidden: [], names: [] };
 
-  // Sign every changed path (see Worktree.signature), snapshotting the bytes read for those not excluded from the diff.
-  const signed = yield* Effect.forEach(
-    changed,
-    Effect.fnUntraced(function* signed(f) {
-      const { entry, sig } = yield* wt.signature(top, f, gone);
-
-      if (entry?.buf !== undefined && !exclusionReason(f)) {
-        yield* store.writeSnapshot(seal, f, entry.buf);
-      }
-
-      return [f, sig] as const;
-    }),
-    { concurrency: IO_CONCURRENCY }
-  );
+  const signed = yield* signAndSnapshot(store, wt, seal, changed, gone);
 
   if (beforeCapture) {
     yield* beforeCapture();
@@ -608,10 +216,9 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   const sigs = worktree ? Object.fromEntries(signed) : undefined;
 
   const { text, files, regions } = seal.target.wholeFiles
-    ? yield* capturePaths(top, scope, new Set(changed))
+    ? yield* captureWholeFiles(top, scope, new Set(changed))
     : yield* captureDiff(seal, scope, hidden, sigs);
 
-  // A file renamed from a withheld path is withheld too: its content came from there.
   yield* Effect.forEach(
     files.filter((f) => f.oldPath && exclusionReason(f.oldPath)),
     (f) => store.dropSnapshot(seal, f.path),
@@ -641,7 +248,9 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     });
   }
 
-  return seal.withContainment({ deleted, files, fingerprint, regions, sigs });
+  return seal.withContainment(
+    seal.containment.captured({ deleted, files, fingerprint, regions, sigs })
+  );
 });
 
 const changedSignatures = (
@@ -652,7 +261,6 @@ const changedSignatures = (
     .filter((path) => before[path] !== after[path])
     .toSorted();
 
-/** What differs between the seal and `cur`: the files, and for commit pairs whether the base moved. */
 export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   function* changesSinceSeal(
     seal: Seal,
@@ -697,7 +305,6 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   }
 );
 
-/** What differs between a seal and a later capture of the same target. */
 export const changedBetween = (seal: Seal, captured: Seal) =>
   seal.pinsCommit
     ? changesSinceSeal(seal, captured)

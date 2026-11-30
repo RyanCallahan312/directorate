@@ -162,19 +162,35 @@ src/
 │   ├── record-errors.ts         record damage and missing seal failures
 │   └── writes.ts                single-file writes that first apply a committed pair
 ├── seal/                        Containment: the Review aggregate root
-│   ├── seal.ts                  entry: Sessions and the door, its writers, openReview, read tools, capture
+│   ├── seal.ts                  entry: Review and session ports, door writers, openReview, read tools, capture
 │   ├── record.ts*
 │   ├── seal-id.ts*
 │   ├── target.ts*
 │   ├── region.ts*
 │   ├── coverage.ts*
 │   ├── door.ts*                 the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── sessions.ts              the Sessions port (session ↔ seal bindings, the door, observe, launch origins), the door's shared steps, done(), and openReview
+│   ├── door-steps.ts            the shared door read, admission, transition checkpoints, staging, and commit
+│   ├── sessions.ts              Review and session port contracts, session notices, and openReview
+│   ├── session-markers.ts       read the durable host marker and compare before Binding clears it
+│   ├── session-routing.ts       session-to-seal lookup, attendance, and cleanup of process hints
 │   ├── capture.ts
-│   ├── ends.ts
+│   ├── capture-paths.ts         capture whole-file targets and their ordered regions
+│   ├── version-patch.ts         diff captured bytes and modes in scoped scratch files
+│   ├── ends.ts                  comparison and freshness exports
+│   ├── resolved-ends.ts         resolved comparison values, labels, and fingerprint seeds
+│   ├── target-resolution.ts     resolve a target against the repository's current refs
+│   ├── freshness.ts             bounded observations of worktree, pinned commit, range, and pull request targets
 │   ├── diff.ts
+│   ├── raw-diff.ts              decode Git raw records and their ordered patch sections
 │   ├── content.ts
-│   ├── views.ts
+│   ├── quote.ts                 match quoted lines and explain anchor refusal
+│   ├── evidence.ts              reference validation, side fallback, and entry dependencies
+│   ├── views.ts                 sealed tree listings, code search, and the view entry points
+│   ├── page-budget.ts           UTF-8 byte and line accounting for displayed pages
+│   ├── region-page.ts           load, number, and page the captured region bodies
+│   ├── region-selection.ts      diff request, selected chunk, and first-body continuation
+│   ├── file-page.ts             source labels and bounded pages of numbered sealed file lines
+│   ├── history.ts               bounded Git log, blame, and show
 │   ├── tools.ts
 │   └── repo-path.ts*
 ├── feature/

@@ -12,7 +12,7 @@ import { Ledger } from "../src/feature/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, openReview, Sessions } from "../src/seal/seal.ts";
+import { BackgroundWrite, openReview, ReviewDoor } from "../src/seal/seal.ts";
 import {
   loadPlugin,
   makeHost,
@@ -90,8 +90,8 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
 
       const long = yield* plugin
         .provide(
-          Sessions.use((sessions) =>
-            sessions.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
+          ReviewDoor.use((door) =>
+            door.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
               Deferred.succeed(entered, true).pipe(
                 Effect.andThen(Deferred.await(release)),
                 Effect.as({

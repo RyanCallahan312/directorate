@@ -5,10 +5,25 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Option, Path, Schema } from "effect";
 
+import {
+  DEPENDENCY_DIRS,
+  exclusionReason,
+  inScope,
+  isSecret,
+  scopeOf,
+} from "../src/exclusions.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
 import { insideRoot, looksBinary } from "../src/seal/content.ts";
+import {
+  carryMarks,
+  coverageSummary,
+  dispose,
+  markShown,
+  nextRegions,
+  Shown,
+} from "../src/seal/coverage.ts";
 import {
   assemble,
   buildRegions,
@@ -16,17 +31,217 @@ import {
   onNewSide,
   onOldSide,
   patchLine,
-  RawDiff,
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
-import { Changes, readerOf } from "../src/seal/region.ts";
+import { RawDiff } from "../src/seal/raw-diff.ts";
+import { Anchor, Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
-import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
+import { Target } from "../src/seal/target.ts";
+import {
+  OUTPUT_MAX_BYTES,
+  OUTPUT_MAX_LINES,
+  pageRegions,
+} from "../src/seal/views.ts";
+import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
+const coverageRegion = (id: string, fields: Partial<Region> = {}) =>
+  Region.make({
+    file: "file.ts",
+    id,
+    newEnd: 3,
+    newStart: 1,
+    patchEnd: 4,
+    patchStart: 2,
+    readBy: [],
+    ...fields,
+  });
+
+const leadSession = SessionIdSchema.make("ses_lead");
+const scoutSession = SessionIdSchema.make("ses_scout");
+
+test("coverage keeps reader receipts separate from owner obligations and coerces only unread reviewed regions", () => {
+  const seal = bareSeal({
+    regions: ["a", "b", "c"].map((id) => coverageRegion(id)),
+  });
+
+  const owner = readerOf(leadSession, seal.ownerSession);
+  const scout = readerOf(scoutSession, seal.ownerSession);
+
+  const scouted = markShown(
+    seal,
+    [
+      Shown.make({ complete: true, id: "a", next: 0 }),
+      Shown.make({ complete: false, id: "b", next: 4 }),
+      Shown.make({ complete: true, id: "c", missing: true, next: 0 }),
+    ],
+    scout
+  );
+
+  assert.deepEqual(
+    scouted.regions.map((r) => [r.readBy, r.offsets, r.ownerRead]),
+    [
+      [[scoutSession], { [scoutSession]: 0 }, undefined],
+      [[], { [scoutSession]: 4 }, undefined],
+      [[], undefined, undefined],
+    ]
+  );
+  assert.deepEqual(
+    nextRegions(scouted, owner, {}).picked.map((r) => r.id),
+    ["a", "b", "c"]
+  );
+  assert.deepEqual(
+    nextRegions(scouted, scout, {}).picked.map((r) => r.id),
+    ["b", "c"]
+  );
+
+  const disposed = dispose(scouted, ["b", "a", "c"], "reviewed", "assessed");
+
+  assert.deepEqual(disposed.coerced, ["b", "c"]);
+  assert.deepEqual(
+    disposed.seal.regions.map((r) => [r.disposition, r.note]),
+    [
+      ["reviewed", "assessed"],
+      ["skimmed", "assessed"],
+      ["skimmed", "assessed"],
+    ]
+  );
+  const summary = coverageSummary(disposed.seal);
+
+  assert.deepEqual(
+    [summary.assessed, summary.read, summary.unread.length],
+    [1, 1, 0]
+  );
+
+  const ownerPage = [Shown.make({ complete: true, id: "a", next: 0 })];
+
+  const owned = markShown(
+    markShown(scouted, ownerPage, owner),
+    ownerPage,
+    owner
+  );
+
+  assert.deepEqual(
+    owned.regions.map((r) => [r.isRead, r.readBy]),
+    [
+      [true, [scoutSession, "owner"]],
+      [false, []],
+      [false, []],
+    ]
+  );
+  assert.equal(
+    dispose(owned, ["a"], "skipped", "not assessed").seal.regions[0]?.isRead,
+    false
+  );
+});
+
+test("the 600-line chunk counts both geometries in seal order and reports only explicit omissions", () => {
+  const first = coverageRegion("a", {
+    newEnd: 400,
+    patchEnd: 0,
+    patchStart: 0,
+  });
+
+  const second = coverageRegion("b", { patchEnd: 201 });
+  const third = coverageRegion("c", { file: "another.ts" });
+  const picked = [first, second];
+  const seal = bareSeal({ regions: [...picked, third] });
+  const owner = readerOf(leadSession, seal.ownerSession);
+
+  assert.deepEqual(
+    nextRegions(seal, owner, { file: "another.ts", ids: ["c", "b", "a"] }),
+    {
+      omitted: ["c"],
+      picked,
+    }
+  );
+  assert.deepEqual(nextRegions(seal, owner, {}), { omitted: [], picked });
+  assert.deepEqual(
+    nextRegions(
+      bareSeal({
+        regions: [coverageRegion("large", { patchEnd: 602 }), third],
+      }),
+      owner,
+      {}
+    ).picked.map((r) => r.id),
+    ["large"]
+  );
+});
+
+test("carry pairs all occurrences of nonempty equal-count keys before keeping receipts and never copies offsets", () => {
+  const earlier = bareSeal({
+    regions: [
+      coverageRegion("unread", { key: "dup" }),
+      coverageRegion("read", {
+        disposition: "reviewed",
+        key: "dup",
+        note: "verified",
+        offsets: { owner: 8 },
+        ownerRead: true,
+        readBy: ["owner"],
+      }),
+      coverageRegion("empty", { key: "", ownerRead: true }),
+      coverageRegion("absent", { ownerRead: true }),
+      coverageRegion("unique", { key: "changed-count", ownerRead: true }),
+    ],
+  });
+
+  const captured = bareSeal({
+    regions: [
+      coverageRegion("one", { key: "dup" }),
+      coverageRegion("empty-next", { key: "" }),
+      coverageRegion("count-1", { key: "changed-count" }),
+      coverageRegion("two", { key: "dup", newStart: 2, offsets: { owner: 3 } }),
+      coverageRegion("absent-next"),
+      coverageRegion("count-2", { key: "changed-count" }),
+    ],
+  });
+
+  const inspected: string[] = [];
+
+  const result = carryMarks(captured, earlier, (prior) => {
+    inspected.push(prior.id);
+
+    return prior.isRead;
+  });
+
+  assert.deepEqual(inspected, ["unread", "read"]);
+  assert.deepEqual(
+    result.regions.map((r) => [r.id, r.ownerRead]),
+    [
+      ["one", undefined],
+      ["empty-next", undefined],
+      ["count-1", undefined],
+      ["two", true],
+      ["absent-next", undefined],
+      ["count-2", undefined],
+    ]
+  );
+  const carried = result.regions.find((r) => r.id === "two");
+
+  assert.deepEqual(
+    [
+      carried?.disposition,
+      carried?.note,
+      carried?.readBy,
+      carried?.offsets,
+      carried?.newStart,
+    ],
+    ["reviewed", "verified", ["owner"], { owner: 3 }, 2]
+  );
+});
+
 const decodeRaw = Schema.decodeSync(RawDiff);
+
+test("Git raw-and-patch transport refuses encoding even an empty file list", () => {
+  assert.deepEqual(decodeRaw(""), []);
+  assert.throws(
+    () => Schema.encodeSync(RawDiff)([]),
+    /The Directorate never writes git's raw diff format/u
+  );
+});
 
 test("hunk headers: old and new starts, with or without counts; anything else is not one", () => {
   assert.deepEqual(hunkHeader("@@ -12,7 +14,9 @@ function f() {"), {
@@ -174,6 +389,59 @@ test("line refs: decode and encode round-trip, including a path with a colon", a
     await runPromise(encode({ end: 4, path: "a:b", start: 4 })),
     "a:b:4"
   );
+});
+
+test("a region's page charges UTF-8 bytes before allowing a second wide line", () => {
+  const wide = "λ".repeat(11_000);
+
+  const { shown, text } = pageRegions(
+    [{ body: [wide, wide], id: "R1", offset: 0, title: "### R1" }],
+    undefined,
+    true
+  );
+
+  assert.deepEqual(
+    shown.map(({ complete, next }) => [complete, next]),
+    [[false, 1]]
+  );
+  assert.equal(
+    text,
+    `### R1\n${wide}\n[R1 continues: 1 more lines; call directorate_diff again with regions ["R1"] and from 2]`
+  );
+});
+
+test("the exact UTF-8 page boundary includes the title and blank charge", () => {
+  const title = "λ";
+  const fitting = OUTPUT_MAX_BYTES - Buffer.byteLength(`${title}\n\nx\n\n`);
+
+  for (const character of ["a", "λ", "€", "🙂"]) {
+    const width = Buffer.byteLength(character);
+
+    const boundary =
+      character.repeat(Math.floor(fitting / width)) +
+      "a".repeat(fitting % width);
+
+    for (const over of ["", "a"]) {
+      const body = ["x", `${boundary}${over}`];
+
+      const { shown, text } = pageRegions(
+        [{ body, id: "R1", offset: 0, title }],
+        undefined,
+        true
+      );
+
+      assert.deepEqual(
+        shown.map(({ complete, next }) => [complete, next]),
+        over ? [[false, 1]] : [[true, 0]]
+      );
+      assert.equal(
+        text,
+        over
+          ? `${title}\nx\n[R1 continues: 1 more lines; call directorate_diff again with regions ["R1"] and from 2]`
+          : `${title}\n${body.join("\n")}`
+      );
+    }
+  }
 });
 
 test("page regions: the first region shows at least a line and alone takes start", () => {
@@ -377,4 +645,76 @@ test("content: binary bytes, and paths inside the repository root", () => {
     Option.some("..x"),
     "a name starting with two dots stays inside"
   );
+});
+
+test("stored target and anchor paths retain legacy spellings; scope projection only drops roots and trailing slashes", () => {
+  const paths = [
+    ".",
+    "",
+    "./",
+    "./src//",
+    "sub/../keep",
+    " src/ ",
+    "src\\",
+    "./src//",
+  ];
+
+  const target = { kind: "local", paths };
+
+  const anchor = {
+    endLine: 2,
+    line: 1,
+    path: "./src//name\\raw.ts",
+    side: "new",
+  };
+
+  assert.deepEqual(
+    Schema.encodeSync(Target)(Schema.decodeUnknownSync(Target)(target)),
+    target
+  );
+  assert.deepEqual(
+    Schema.encodeSync(Anchor)(Schema.decodeUnknownSync(Anchor)(anchor)),
+    anchor
+  );
+  assert.equal(scopeOf(), undefined);
+  assert.equal(scopeOf([".", "", "./", "///"]), undefined);
+  assert.deepEqual(scopeOf(paths), [
+    "./src",
+    "sub/../keep",
+    " src/ ",
+    "src\\",
+    "./src",
+  ]);
+  assert.ok(inScope("src", ["src"]));
+  assert.ok(inScope("src/deep/a.ts", ["src"]));
+  assert.ok(!inScope("src-old/a.ts", ["src"]));
+  assert.ok(!inScope("src\\a.ts", ["src"]));
+  assert.ok(inScope("src\\a.ts", []));
+});
+
+test("universal secrecy is separate from diff-only exclusions and dependency directory eligibility", () => {
+  const redacted = "[REDACTED] secret-like path: content withheld";
+  const lock = "lockfile: review the manifest change instead";
+  const generated = "generated or minified artifact";
+
+  for (const [path, secret, reason, dependency] of [
+    ["config/secrets.yaml", true, redacted, false],
+    ["src/secrets.ts", false, undefined, false],
+    ["fixtures/.ENV.Example", false, undefined, false],
+    ["fixtures/.env.template.local", true, redacted, false],
+    ["node_modules/pkg/.GiT/config", true, redacted, true],
+    ["node_modules/pkg/.git/yarn.lock", true, redacted, true],
+    ["node_modules/pkg/index.js", false, undefined, true],
+    ["node_modulesish/pkg/index.js", false, undefined, false],
+    ["vendor/pkg/yarn.lock", false, lock, true],
+    ["pkg/bun.lockb", false, lock, false],
+    ["pkg/CARGO.LOCK", false, undefined, false],
+    ["pkg/client.min.css", false, generated, false],
+    ["pkg/client.min.CSS", false, undefined, false],
+    ["pkg/client.js.map.backup", false, undefined, false],
+  ] as const) {
+    assert.equal(isSecret(path), secret, path);
+    assert.equal(exclusionReason(path), reason, path);
+    assert.equal(DEPENDENCY_DIRS.test(path), dependency, path);
+  }
 });

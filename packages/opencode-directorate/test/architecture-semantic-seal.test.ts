@@ -88,7 +88,7 @@ export class Lookalike {
 export const staticCall = () => ProofSeal.withWindow();
 `,
     [other]: `import type { Seal } from "./record.ts";
-export const capture = (seal: Seal) => seal.withContainment({});
+export const capture = (seal: Seal) => seal.withContainment(seal.containment);
 `,
   };
 

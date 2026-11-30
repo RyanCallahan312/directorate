@@ -67,11 +67,11 @@ const freshSeal = () =>
     `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-/** The host as far as Sessions reaches it: session records, instruction entries, interrupts, and notices. */
+/** The host as far as the Review ports reach it: session records, instruction entries, interrupts, and notices. */
 const makeHost = () => {
   const entries = new Map<string, Map<string, string>>();
 
-  // SAFETY: Sessions touches only the session domain below, and a live review's watch where this host runs: its
+  // SAFETY: The Review ports touch only the session domain below, and a live review's watch where this host runs: its
   // sessions run elsewhere, so it wakes none of them.
   return Object.assign(Object.create(null) as Plugin.Context, {
     location: { directory: "/port-host" },

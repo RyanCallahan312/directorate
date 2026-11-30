@@ -4,7 +4,7 @@ export const seal = [
   control({
     edits: [
       {
-        file: "src/seal/sessions.ts",
+        file: "src/seal/session-markers.ts",
         find: "    if ((yield* recordedSeal(sessionID)) !== sealId) {",
         replace: "    if ((yield* recordedSeal(sessionID)) === undefined) {",
       },
@@ -24,7 +24,7 @@ export const seal = [
   control({
     edits: [
       {
-        file: "src/seal/sessions.ts",
+        file: "src/seal/session-routing.ts",
         find: / {8}yield\* read\(`the marker of \$\{sessionID\}`, recordedSeal\(sessionID\)\)\n/u,
         replace: "        yield* recordedSeal(sessionID)\n",
       },
@@ -49,10 +49,10 @@ export const seal = [
   control({
     edits: [
       {
-        file: "src/seal/sessions.ts",
+        file: "src/seal/session-routing.ts",
         find: "    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>\n      wait.pipe(beforeHookDeadline(waited))\n    );",
         replace:
-          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      discovery\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
+          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      records\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
       },
     ],
     guards: [
@@ -70,9 +70,9 @@ export const seal = [
   control({
     edits: [
       {
-        file: "src/seal/sessions.ts",
-        find: / {10}\? read\(`the seal \$\{id\}`, store\.find\(id\)\)\.pipe\(/u,
-        replace: "          ? store.find(id).pipe(",
+        file: "src/seal/session-routing.ts",
+        find: / {6}\? read\(`the seal \$\{id\}`, records\.find\(id\)\)\.pipe\(/u,
+        replace: "      ? records.find(id).pipe(",
       },
     ],
     guards: [

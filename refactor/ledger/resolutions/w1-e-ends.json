@@ -1,0 +1,146 @@
+[
+  {
+    "id": "A1-349ebeeddf81e00b",
+    "destination": "value",
+    "reason": "Ends holds the pinned comparison and the presentation of the resolved request; freshness.ts resolves current evidence separately.",
+    "proof": {
+      "digest": "e9264b630f3c9171bbdc6b7641aa6cdb5c1e8cd7aa38bd3959df8cb7f45959b5",
+      "name": "Ends"
+    }
+  },
+  {
+    "id": "A1-e4fbbbc53c186b94",
+    "destination": "discard",
+    "reason": "The comment restates the name of the retained InvalidTarget error; its throw sites spell out each invalid request.",
+    "proof": {
+      "digest": "cf05812a02cdb9321e3a1c3c1b788941538435b1d284d9c0e58c35335523e520",
+      "name": "InvalidTarget"
+    }
+  },
+  {
+    "id": "A1-42b8314b739f7a91",
+    "destination": "discard",
+    "reason": "The comment restates the name of the retained FreshnessUnchecked error; the unavailable-head distinction is separately resolved to its successful branch.",
+    "proof": {
+      "digest": "2dd29cc57defbd563db952325eed2f657aa3aa6ea77ce103262ae28c0805bb53",
+      "name": "FreshnessUnchecked"
+    }
+  },
+  {
+    "id": "A1-24b7077d7fdbb7ed",
+    "destination": "value",
+    "reason": "Ends combines the resolved base and post-image with its pinned target, scope, and description.",
+    "proof": {
+      "digest": "e9264b630f3c9171bbdc6b7641aa6cdb5c1e8cd7aa38bd3959df8cb7f45959b5",
+      "name": "Ends"
+    }
+  },
+  {
+    "id": "A1-6831177093529939",
+    "destination": "discard",
+    "reason": "The comment restates the unchanged endsPair expression, which truncates both IDs to ten characters and renders missing head as working tree.",
+    "proof": {
+      "digest": "5526efb6ecc0976c4f4cc8273331cc7f35dfb5ea0a66be22996dabd5747b1e20",
+      "name": "endsPair"
+    }
+  },
+  {
+    "id": "A1-c5344deb55607750",
+    "destination": "value",
+    "reason": "CommitPair repins only the first matching parenthesized commit pair, preserving the prefix and all other text.",
+    "proof": {
+      "digest": "792dda298a8db4ad8f77c4b48bdc42a3b17cde5698f4a99ac615b5302ce5559a",
+      "name": "repinning"
+    }
+  },
+  {
+    "id": "A1-8a416d49dd31a27a",
+    "destination": "discard",
+    "reason": "There is no optional resolved argument anymore: Ends.local requires the observed head; the auto branches supply it without another Git read.",
+    "proof": {
+      "digest": "614469a82a27a53f18dd99699b5a29b1e43725e94a9b809326b88b812bdc16ff",
+      "name": "local"
+    }
+  },
+  {
+    "id": "A1-ee31a2716f6b65b3",
+    "destination": "branch",
+    "reason": "autoEnds resolves HEAD and checks for changes against it. If Git cannot verify the resolved HEAD as a commit, autoEnds selects Ends.beforeFirstCommit before looking up a default branch or counting commits ahead. The live auto-target test seals an unborn trunk with a file and checks for local changes. Adding && !dirty to that branch makes the test fail with InvalidTarget asking for a default branch.",
+    "proof": {
+      "digest": "ebe4dc987b2870d7f857c7f651e7ab97176d3e1182d36727a25da5fec50ae87b",
+      "name": "autoEnds"
+    }
+  },
+  {
+    "id": "A1-c2463a2bb00fb056",
+    "destination": "branch",
+    "reason": "Auto must resolve a default branch and augments that lookup failure with the explicit local-only option; it never falls back after this error.",
+    "proof": {
+      "digest": "da7a70b646e969f0c42e1f2b6ca579ae6a4ba61010b6e9c5d8922a8526dbde2f",
+      "name": "defaultBranchForAuto"
+    }
+  },
+  {
+    "id": "A1-3e6e6d61e5c1acf0",
+    "destination": "branch",
+    "reason": "The guard accepts only local and paths kinds; resolveEnds applies it only to nonempty path input.",
+    "proof": {
+      "digest": "4c8bbd38eaa0797209c92d06b957094ed46d508ca742f05b238458fa1d61a2e4",
+      "name": "acceptsTargetPaths"
+    }
+  },
+  {
+    "id": "A1-bd5cf50aa44b4b75",
+    "destination": "value",
+    "reason": "Comparison fingerprints scoped worktree signatures at its own base, or uses the ordered CommitPair fingerprint for a commit post-image.",
+    "proof": {
+      "digest": "0f83c87e1c81ca2d3c579c8d7066b11f29b823bc2a303a66438b3613d08cc16d",
+      "name": "Comparison"
+    }
+  },
+  {
+    "id": "A1-959370843ac3f16f",
+    "destination": "branch",
+    "reason": "The successful observation carries the remote head and its unfetched message, retains the pinned base, and hashes the unknown-base sentinel.",
+    "proof": {
+      "digest": "f2136ad827dfdcb08e4d5f0cfef185b1c2d27ca473dae31cb29fbc7120df27be",
+      "name": "unavailablePullRequestHead"
+    }
+  },
+  {
+    "id": "A1-b60e99bf6f9f18bc",
+    "destination": "value",
+    "reason": "Current only repins a description when the seal pins a commit; a worktree keeps its original description.",
+    "proof": {
+      "digest": "12d89474eb22a4710f611e29cd9a8158a152fd4cf35822d54ef2a57f2df6fccb",
+      "name": "describing"
+    }
+  },
+  {
+    "id": "A1-9e636911152af466",
+    "destination": "branch",
+    "reason": "The current observation selects pinned worktree fingerprints, PR evidence, a re-resolved range, or the original commit pair.",
+    "proof": {
+      "digest": "1774999abf31a1fd4d79056d003b50b8cbc056f759a6b3d1b53d9826a132f8c0",
+      "name": "currentEnds"
+    }
+  },
+  {
+    "id": "A1-73b972a5d316b538",
+    "destination": "branch",
+    "reason": "An unavailable base falls back to the pinned base only when both PR tips match; an unavailable head has precedence over either base outcome.",
+    "proof": {
+      "digest": "aebabd446c52f5438143298731bd15bd2ed5883a4ea7b6d0f7e7ca51b943ed85",
+      "name": "pullRequestFreshness"
+    }
+  },
+  {
+    "id": "A1-930fa0317d46cdae",
+    "destination": "branch",
+    "reason": "The range predicate gates re-resolution; a fixed commit takes its pair from the seal without Git lookups.",
+    "proof": {
+      "digest": "1774999abf31a1fd4d79056d003b50b8cbc056f759a6b3d1b53d9826a132f8c0",
+      "name": "currentEnds"
+    }
+  }
+]
