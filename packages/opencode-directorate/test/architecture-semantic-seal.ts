@@ -18,6 +18,7 @@ import {
   isParenthesizedExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
+  isPropertyDeclaration,
   isSatisfiesExpression,
   isShorthandPropertyAssignment,
   isStringLiteralLikeNode,
@@ -29,6 +30,7 @@ import {
   SyntaxKind,
 } from "typescript/unstable/ast";
 import type { Identifier, Node } from "typescript/unstable/ast";
+import { SignatureKind } from "typescript/unstable/sync";
 import type {
   Checker,
   Project,
@@ -91,21 +93,64 @@ const sealClass = (nodes: readonly Node[]) => {
     `G4: expected one directorate/Seal schema class, found ${seals.length}`
   );
 
-  const methods = new Set(
-    seal.members
-      .filter(isMethodDeclaration)
-      .flatMap((member) =>
-        member.modifiers?.some(({ kind }) => kind === SyntaxKind.StaticKeyword)
-          ? []
-          : [word(member.name)]
-      )
-  );
+  return seal;
+};
 
-  for (const group of owners.keys()) {
-    assert.ok(methods.has(group), `G4: directorate/Seal is missing ${group}`);
+const sealWriters = (checker: Checker, seal: ReturnType<typeof sealClass>) => {
+  const writers = new Set<Node>();
+  const names = new Set<string>();
+
+  for (const member of seal.members) {
+    if (
+      (!isMethodDeclaration(member) && !isPropertyDeclaration(member)) ||
+      member.modifiers?.some(
+        ({ kind }) =>
+          kind === SyntaxKind.StaticKeyword ||
+          kind === SyntaxKind.PrivateKeyword ||
+          kind === SyntaxKind.ProtectedKeyword
+      )
+    ) {
+      continue;
+    }
+
+    const name =
+      word(member.name) ??
+      (isComputedPropertyName(member.name)
+        ? checker.getSymbolAtLocation(member.name)?.name
+        : undefined);
+
+    // Public callable with<Group> members are the Seal's field-group writers.
+    if (!name || !/^with[A-Z]/u.test(name)) {
+      continue;
+    }
+
+    if (isPropertyDeclaration(member)) {
+      const type = checker.getTypeAtLocation(member.name);
+      assert.ok(type, `G4: could not resolve directorate/Seal.${name}`);
+
+      if (checker.getSignaturesOfType(type, SignatureKind.Call).length === 0) {
+        continue;
+      }
+    }
+
+    writers.add(member);
+    names.add(name);
   }
 
-  return seal;
+  const problems = [
+    ...owners
+      .keys()
+      .filter((group) => !names.has(group))
+      .map((group) => `G4: directorate/Seal is missing ${group}`),
+    ...names
+      .values()
+      .filter((group) => !owners.has(group))
+      .map((group) => `G4: directorate/Seal has unregistered writer ${group}`),
+  ];
+
+  assert.ok(problems.length === 0, problems.join("\n"));
+
+  return writers;
 };
 
 const unwrapUse = (node: Node): Node => {
@@ -264,7 +309,7 @@ export const sealWrites = (
 ) => {
   const { checker } = project;
   const nodes = files.flatMap((file) => file.nodes);
-  const seal = sealClass(nodes);
+  const writers = sealWriters(checker, sealClass(nodes));
 
   const reads = nodes
     .filter(isPropertyAccessExpression)
@@ -328,9 +373,11 @@ export const sealWrites = (
       if (
         !symbol ||
         !owner ||
-        !symbol.declarations.some(
-          (handle) => handle.resolve()?.parent === seal
-        ) ||
+        !symbol.declarations.some((handle) => {
+          const declaration = handle.resolve();
+
+          return declaration !== undefined && writers.has(declaration);
+        }) ||
         neutral(unwrapUse(node))
       ) {
         return [];

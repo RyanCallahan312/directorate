@@ -35,10 +35,16 @@ test("G4 follows a relocated Seal and counts each raw writer acquisition once", 
   const fixture = {
     [record]:
       'export { ReviewRecord as Seal, SealJson } from "./review-record.ts";\n',
-    [moved]: source(record)
-      .replaceAll(/\bSeal\b/gu, "ReviewRecord")
-      .replace('"directorate/ReviewRecord"', '"directorate/Seal"')
-      .replaceAll(/\bContainment\b/gu, "CaptureFields"),
+    [moved]: substitute(
+      source(record)
+        .replaceAll(/\bSeal\b/gu, "ReviewRecord")
+        .replace('"directorate/ReviewRecord"', '"directorate/Seal"')
+        .replaceAll(/\bContainment\b/gu, "CaptureFields"),
+      "  withWindow(window: Window) {",
+      `  static withWindow() { return "not a writer"; }
+  readonly withMetadata = "not a writer";
+  withWindow = (window: Window) => {`
+    ),
     [owner]: `${source(owner)}
 export const keptLocal = (seal: Seal, window: Window) => {
   const {withWindow: replace} = seal;
@@ -54,7 +60,7 @@ declare const ownedSeal: Seal;
 const reexported = ownedSeal.withWindow;
 export { reexported as exportedWriter };
 `,
-    [foreign]: `import type { ReviewRecord as ProofSeal } from "${importedFrom(foreign, moved)}";
+    [foreign]: `import { ReviewRecord as ProofSeal } from "${importedFrom(foreign, moved)}";
 import { escaped } from "./window.ts";
 type Value = Parameters<ProofSeal["withWindow"]>[0];
 export const proof = (seal: ProofSeal, value: Value, key: "withWindow") => {
@@ -76,6 +82,10 @@ export const unrelated = (lookalike: {withWindow: (value: Value) => ProofSeal}, 
   const {withWindow: alias} = lookalike;
   return [alias(value), lookalike.withWindow(value), lookalike["withWindow"](value)];
 };
+export class Lookalike {
+  withAnotherGroup(seal: ProofSeal) { return seal; }
+}
+export const staticCall = () => ProofSeal.withWindow();
 `,
     [other]: `import type { Seal } from "./record.ts";
 export const capture = (seal: Seal) => seal.withContainment({});
@@ -121,16 +131,34 @@ export const capture = (seal: Seal) => seal.withContainment({});
   );
 });
 
-test("G4 fails closed when a field-group writer is renamed off the actual Seal", () => {
-  const renamed = substitute(source(record), "  withShip(", "  replaceShip(");
+test("G4 rejects missing and unregistered writers on the actual Seal", () => {
+  const shipLink = "workflow/review/ship-link.ts";
+  const foreign = "workflow/review/writer-probe.ts";
 
-  withFixtures({ [record]: renamed }, (project) => {
+  const fixture = {
+    [record]: substitute(
+      `const group = "withArrowGroup";\n${source(record)}`,
+      "  withShip(ship: ShipId) {",
+      `  withAnotherGroup(children: readonly Dispatch[]) { return new Seal({ ...this, children }); }
+  [group] = (children: readonly Dispatch[]) => new Seal({ ...this, children });
+  replaceShip(ship: ShipId) {`
+    ),
+    [shipLink]: substitute(source(shipLink), ".withShip(", ".replaceShip("),
+    [foreign]: `import type { Seal } from "${importedFrom(foreign, record)}";
+export const write = (seal: Seal) => [seal.withAnotherGroup([]), seal.withArrowGroup([])];
+`,
+  };
+
+  withFixtures(fixture, (project) => {
     const files = semanticFiles(project, sourceRoot);
 
-    assert.throws(
-      () => sealWrites(project, sourceRoot, files),
-      /G4: directorate\/Seal is missing withShip/u
-    );
+    assert.throws(() => sealWrites(project, sourceRoot, files), {
+      message: [
+        "G4: directorate/Seal is missing withShip",
+        "G4: directorate/Seal has unregistered writer withAnotherGroup",
+        "G4: directorate/Seal has unregistered writer withArrowGroup",
+      ].join("\n"),
+    });
     assert.throws(
       () =>
         sealWrites(
