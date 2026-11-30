@@ -12,6 +12,7 @@ import {
   isFunctionExpression,
   isIdentifier,
   isMethodDeclaration,
+  isObjectBindingPattern,
   isObjectLiteralExpression,
   isParenthesizedExpression,
   isPropertyAccessExpression,
@@ -23,6 +24,8 @@ import {
   isYieldExpression,
 } from "typescript/unstable/ast";
 import type {
+  BindingElement,
+  BindingName,
   Expression,
   CallExpression,
   Node,
@@ -50,6 +53,12 @@ import type { SemanticFile } from "./architecture-semantic-project.ts";
 const effectDeclaration =
   /\/effect\/(?:dist|src)\/(?:Effect|Fiber|Deferred|Pipeable)\./iu;
 
+const fiberDeclaration = /\/effect\/(?:dist|src)\/Fiber\./iu;
+const functionDeclaration = /\/effect\/(?:dist|src)\/Function\./iu;
+
+// Effect exports keywords such as `void` and `await` under internal underscored declarations.
+const effectName = (symbol: TsSymbol) => symbol.name.replaceAll(/^_|_$/gu, "");
+
 export interface Reach {
   readonly destination: Family;
   readonly mode: Mode;
@@ -60,8 +69,9 @@ export interface Reach {
 interface Value {
   readonly run?: readonly Reach[];
   readonly result?: Value;
-  readonly fiber?: readonly Reach[];
+  readonly fiber?: Value;
   readonly fields?: ReadonlyMap<string, Value>;
+  readonly items?: readonly Value[];
   readonly invoke?: (args: readonly Value[]) => Value;
   readonly key?: string;
 }
@@ -77,16 +87,30 @@ const effect = (run: readonly Reach[], result: Value = empty): Value => ({
 export const apply = (fn: Value, args: readonly Value[]) =>
   fn.invoke?.(args) ?? empty;
 
-const detached = (run: readonly Reach[]) =>
+const detached = (input: Value) =>
   effect(
-    run.map((edge) =>
+    runOf(input).map((edge) =>
       edge.mode === "wait" ? { ...edge, mode: "notify" } : edge
     ),
-    { fiber: run }
+    { fiber: input }
   );
 
+const throughPipe = (input: Value, steps: readonly Value[]) => {
+  let value = input;
+
+  for (const step of steps) {
+    const next = apply(step, [value]);
+
+    // Unknown transforms do not prove that the input is discarded.
+    if (next !== empty) {
+      value = next;
+    }
+  }
+
+  return value;
+};
+
 const forward = new Set([
-  "as",
   "asSome",
   "catch",
   "catchCause",
@@ -95,8 +119,6 @@ const forward = new Set([
   "catchTag",
   "catchTags",
   "exit",
-  "ignore",
-  "map",
   "mapError",
   "option",
   "orElseSucceed",
@@ -109,6 +131,27 @@ const forward = new Set([
   "withSpan",
 ]);
 
+const fiberOperation = (name: string, value: Value): Value => {
+  if (name === "join") {
+    return value.fiber ?? effect([]);
+  }
+
+  if (name === "await") {
+    return effect(runOf(value.fiber ?? empty));
+  }
+
+  const fibers = value.items?.map((item) => item.fiber ?? empty) ?? [];
+
+  return effect(
+    fibers.flatMap(runOf),
+    name === "joinAll"
+      ? { items: fibers.map((fiber) => fiber.result ?? empty) }
+      : empty
+  );
+};
+
+const fiberOperations = new Set(["await", "awaitAll", "join", "joinAll"]);
+
 const functionNode = (node: Node) =>
   isArrowFunction(node) ||
   isFunctionExpression(node) ||
@@ -120,22 +163,53 @@ const isCallOrReference = (node: Node): node is Expression =>
   isIdentifier(node) ||
   isElementAccessExpression(node);
 
+const bindingValue = (
+  node: BindingElement,
+  get: (node: Expression) => Value
+) => {
+  const { parent } = node.parent;
+  const key = node.propertyName ?? node.name;
+
+  if (
+    key &&
+    isVariableDeclaration(parent) &&
+    parent.initializer &&
+    (isIdentifier(key) || isStringLiteral(key))
+  ) {
+    return get(parent.initializer).fields?.get(key.text) ?? empty;
+  }
+};
+
+const observedCallbacks = new Set(["map", "tap", "catchTag"]);
+
 const effectReference = (symbol: TsSymbol | undefined): Value | undefined => {
-  if (!symbol || !declarationIn(symbol, effectDeclaration)) {
+  if (!symbol) {
     return undefined;
   }
 
-  if (symbol.name === "join") {
-    return { invoke: ([left = empty]) => effect(left.fiber ?? []) };
+  const name = effectName(symbol);
+
+  if (declarationIn(symbol, fiberDeclaration) && fiberOperations.has(name)) {
+    return { invoke: ([left = empty]) => fiberOperation(name, left) };
   }
 
-  if (symbol.name === "asVoid") {
+  if (name === "pipe" && declarationIn(symbol, functionDeclaration)) {
+    return { invoke: ([left = empty, ...steps]) => throughPipe(left, steps) };
+  }
+
+  if (!declarationIn(symbol, effectDeclaration)) {
+    return undefined;
+  }
+
+  if (name === "void") {
+    return effect([]);
+  }
+
+  if (name === "asVoid" || name === "ignore") {
     return { invoke: ([left = empty]) => effect(runOf(left)) };
   }
 
-  return forward.has(symbol.name)
-    ? { invoke: ([left = empty]) => left }
-    : undefined;
+  return forward.has(name) ? { invoke: ([left = empty]) => left } : undefined;
 };
 
 const referenceSymbols = (project: Project, files: readonly SemanticFile[]) => {
@@ -251,6 +325,25 @@ const evaluator = (
     return shortHands.get(node);
   };
 
+  const bind = (name: BindingName, value: Value, scope: Map<number, Value>) => {
+    if (isIdentifier(name)) {
+      const id = symbolOf(name)?.id;
+
+      if (id !== undefined) {
+        scope.set(id, value === empty ? { key: String(id) } : value);
+      }
+    } else if (isObjectBindingPattern(name)) {
+      for (const element of name.elements) {
+        const { name: target, propertyName } = element;
+        const key = propertyName ?? target;
+
+        if (target && key && (isIdentifier(key) || isStringLiteral(key))) {
+          bind(target, value.fields?.get(key.text) ?? empty, scope);
+        }
+      }
+    }
+  };
+
   const engine = {
     adapter(
       node: CallExpression,
@@ -274,11 +367,11 @@ const evaluator = (
       }
 
       if (registered(symbol)?.name === "detach") {
-        return detached(runOf(get(first)));
+        return detached(get(first));
       }
 
-      if (name && declarationIn(symbol, effectDeclaration)) {
-        return engine.effectCall(name, symbol, node, get);
+      if (symbol && declarationIn(symbol, effectDeclaration)) {
+        return engine.effectCall(effectName(symbol), symbol, node, get);
       }
 
       if (
@@ -407,12 +500,7 @@ const evaluator = (
           const scope = new Map(captured);
 
           for (const [i, parameter] of node.parameters.entries()) {
-            const id = symbolOf(parameter.name)?.id;
-
-            if (id !== undefined) {
-              const arg = args[i];
-              scope.set(id, arg && arg !== empty ? arg : { key: String(id) });
-            }
+            bind(parameter.name, args[i] ?? empty, scope);
           }
 
           if (!isBlock(node.body)) {
@@ -455,11 +543,14 @@ const evaluator = (
     ): Value {
       const [first] = node.arguments;
 
-      if (name === "await" && first) {
-        if (declarationIn(symbol, /\/effect\/(?:dist|src)\/Fiber\./iu)) {
-          return effect(get(first).fiber ?? []);
-        }
+      if (
+        declarationIn(symbol, fiberDeclaration) &&
+        fiberOperations.has(name)
+      ) {
+        return fiberOperation(name, get(first));
+      }
 
+      if (name === "await" && first) {
         const id = symbolOf(first)?.id;
         const callback = id === undefined ? undefined : wired.get(id);
 
@@ -496,6 +587,10 @@ const evaluator = (
 
       if (isObjectLiteralExpression(node)) {
         return engine.object(node, scope, stack);
+      }
+
+      if (isArrayLiteralExpression(node)) {
+        return { items: node.elements.map(get) };
       }
 
       if (functionNode(node)) {
@@ -572,24 +667,28 @@ const evaluator = (
 
       const value = symbol ? engine.resolve(symbol, scope, stack) : empty;
 
-      if (value.invoke || value.run || value.fields) {
+      if (
+        value.invoke ||
+        value.run ||
+        value.fields ||
+        value.fiber ||
+        value.items
+      ) {
         return value;
       }
 
-      // Only the completion member needs the receiver's abstract value. Other
-      // members can use their resolved declaration or a symbolic seal key.
       if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) {
         const member = isPropertyAccessExpression(node)
           ? node.name
           : node.argumentExpression;
 
         if (isIdentifier(member) || isStringLiteral(member)) {
-          if (member.text === "settled") {
-            return (
-              engine
-                .read(node.expression, scope, stack)
-                .fields?.get(member.text) ?? value
-            );
+          const field = engine
+            .read(node.expression, scope, stack)
+            .fields?.get(member.text);
+
+          if (field) {
+            return field;
           }
 
           const receiver = symbolOf(node.expression);
@@ -634,21 +733,11 @@ const evaluator = (
       }
 
       if (isBindingElement(node)) {
-        const { parent } = node.parent;
-        const key = node.propertyName ?? node.name;
-
-        if (
-          key &&
-          isIdentifier(key) &&
-          isVariableDeclaration(parent) &&
-          parent.initializer
-        ) {
-          return (
-            engine
-              .read(parent.initializer, scope, stack)
-              .fields?.get(key.text) ?? empty
-          );
-        }
+        return (
+          bindingValue(node, (input) => engine.read(input, scope, stack)) ?? {
+            key: String(symbol.id),
+          }
+        );
       }
 
       if (isPropertyAssignment(node)) {
@@ -691,7 +780,26 @@ const evaluator = (
     }
   }
 
-  return { ports, read: engine.read, registered, symbolOf };
+  const read = (site: Expression) => {
+    for (let owner = site.parent; owner; owner = owner.parent) {
+      if (functionNode(owner) && isCallExpression(owner.parent)) {
+        const symbol = symbolOf(owner.parent.expression);
+
+        // These callbacks run only through their operator, not when the Effect is built.
+        if (
+          symbol &&
+          observedCallbacks.has(symbol.name) &&
+          declarationIn(symbol, effectDeclaration)
+        ) {
+          return empty;
+        }
+      }
+    }
+
+    return engine.read(site);
+  };
+
+  return { ports, read, registered, symbolOf };
 };
 
 const portOf = (capability: ReturnType<typeof registeredCapability>) => {
@@ -737,6 +845,108 @@ const functionSteps = function* functionSteps(
   }
 };
 
+const dualEffect = (
+  [first, second]: readonly Expression[],
+  get: (node: Expression | undefined) => Value,
+  combine: (left: Value, right: Value) => Value
+): Value =>
+  second
+    ? combine(get(first), get(second))
+    : { invoke: ([left = empty]) => combine(left, get(first)) };
+
+const invokeOrValue = (next: Value, input: Value = empty) =>
+  next.invoke ? apply(next, [input]) : next;
+
+const combined = (left: Value, right: Value, result = left.result) =>
+  effect([...runOf(left), ...runOf(right)], result);
+
+const race = (left: Value, right: Value) =>
+  combined(left, right, left.result ?? right.result);
+
+const allEffects = ({ items, fields }: Value) => {
+  if (items) {
+    return effect(items.flatMap(runOf), {
+      items: items.map(({ result }) => result ?? empty),
+    });
+  }
+
+  const entries = [...(fields ?? [])];
+
+  return effect(
+    entries.flatMap(([, value]) => runOf(value)),
+    {
+      fields: new Map(
+        entries.map(([key, value]) => [key, value.result ?? empty])
+      ),
+    }
+  );
+};
+
+const catchTag = (
+  [first, second, third, fourth]: readonly Expression[],
+  get: (node: Expression | undefined) => Value
+): Value => {
+  const handle = (input: Value, handler: Value, other: Value) => {
+    const failed = invokeOrValue(handler);
+    const fallback = invokeOrValue(other);
+
+    const result = [input.result, failed.result, fallback.result].find(
+      (value) => value !== undefined && value !== empty
+    );
+
+    return effect(
+      [...runOf(input), ...runOf(failed), ...runOf(fallback)],
+      result
+    );
+  };
+
+  const secondValue = get(second);
+
+  return third && (fourth || !secondValue.invoke)
+    ? handle(get(first), get(third), get(fourth))
+    : { invoke: ([input = empty]) => handle(input, secondValue, get(third)) };
+};
+
+const sequenceEffects = (
+  name: string,
+  get: (node: Expression | undefined) => Value,
+  args: readonly Expression[]
+) => {
+  if (name === "as") {
+    return dualEffect(args, get, (left, result) => effect(runOf(left), result));
+  }
+
+  if (name === "flatMap" || name === "andThen") {
+    return dualEffect(args, get, (left, next) => {
+      const right = invokeOrValue(next, left.result);
+
+      return combined(left, right, right.result ?? empty);
+    });
+  }
+
+  if (name === "map") {
+    return dualEffect(args, get, (left, mapper) =>
+      effect(runOf(left), apply(mapper, [left.result ?? empty]))
+    );
+  }
+
+  if (name === "tap") {
+    return dualEffect(args, get, (left, next) =>
+      combined(left, invokeOrValue(next, left.result))
+    );
+  }
+
+  if (name === "ensuring") {
+    return dualEffect(args, get, (left, finalizer) =>
+      combined(left, finalizer)
+    );
+  }
+
+  if (name === "catchTag") {
+    return catchTag(args, get);
+  }
+};
+
 const combinator = (
   name: string,
   get: (node: Expression | undefined) => Value,
@@ -746,20 +956,10 @@ const combinator = (
   const [first, second] = args;
 
   if (name === "pipe" && isPropertyAccessExpression(callee)) {
-    let value = get(callee.expression);
-
-    for (const step of args) {
-      value = apply(get(step), [value]);
-    }
-
-    return value;
+    return throughPipe(get(callee.expression), args.map(get));
   }
 
-  if (name === "gen") {
-    return apply(get(first), []);
-  }
-
-  if (name === "suspend") {
+  if (name === "gen" || name === "suspend") {
     return apply(get(first), []);
   }
 
@@ -767,33 +967,41 @@ const combinator = (
     return get(first);
   }
 
-  if (name === "join") {
-    return first
-      ? effect(get(first).fiber ?? [])
-      : { invoke: ([left = empty]) => effect(left.fiber ?? []) };
+  if (name === "forkDetach") {
+    const input = get(first);
+
+    return input.run === undefined
+      ? { invoke: ([left = empty]) => detached(left) }
+      : detached(input);
+  }
+
+  if (name === "succeed") {
+    return effect([], get(first));
   }
 
   if (name === "asVoid") {
+    return effect(runOf(get(first)));
+  }
+
+  if (name === "ignore") {
+    const input = get(first);
+
+    return input.run === undefined
+      ? { invoke: ([left = empty]) => effect(runOf(left)) }
+      : effect(runOf(input));
+  }
+
+  if (name === "race" || name === "raceFirst") {
+    const input = get(first);
+
     return {
-      invoke: ([left = empty]) => effect(runOf(left)),
-      ...effect(runOf(get(first))),
+      ...(second ? race(input, get(second)) : empty),
+      invoke: ([left = empty]) => race(left, input),
     };
   }
 
-  if (name === "flatMap" || name === "andThen") {
-    const combine = (left: Value, next: Value) => {
-      const right = next.invoke ? apply(next, [left.result ?? empty]) : next;
-
-      return effect([...runOf(left), ...runOf(right)], right.result);
-    };
-
-    return second
-      ? combine(get(first), get(second))
-      : { invoke: ([left = empty]) => combine(left, get(first)) };
-  }
-
-  if (name === "all" && first && isArrayLiteralExpression(first)) {
-    return effect(first.elements.flatMap((item) => runOf(get(item))));
+  if (name === "all") {
+    return allEffects(get(first));
   }
 
   if (name === "forEach" && second) {
@@ -806,7 +1014,7 @@ const combinator = (
     return { ...value, invoke: ([left = empty]) => left };
   }
 
-  return empty;
+  return sequenceEffects(name, get, args) ?? empty;
 };
 
 export const reached = (value: Value) => runOf(value);
