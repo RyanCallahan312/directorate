@@ -97,13 +97,26 @@ export class SettingsDraft {
   constructor(
     snapshot: SettingsView,
     scope: SettingsScope,
-    settings: Settings = normalizeSettings(snapshot[scope]),
-    focus?: MenuItem
+    settings: Settings,
+    focus: MenuItem | undefined
   ) {
     this.snapshot = snapshot;
     this.scope = scope;
     this.settings = settings;
     this.focus = focus;
+  }
+
+  static fromSnapshot(
+    snapshot: SettingsView,
+    scope: SettingsScope,
+    focus?: MenuItem
+  ) {
+    return new SettingsDraft(
+      snapshot,
+      scope,
+      normalizeSettings(snapshot[scope]),
+      focus
+    );
   }
 
   get hasChanges() {
@@ -123,6 +136,6 @@ export class SettingsDraft {
   }
 
   reloaded(snapshot: SettingsView) {
-    return new SettingsDraft(snapshot, this.scope, undefined, this.focus);
+    return SettingsDraft.fromSnapshot(snapshot, this.scope, this.focus);
   }
 }

@@ -292,7 +292,7 @@
     "destination": "mode",
     "id": "A1-d7007ea8a6fef4e5",
     "proof": {
-      "digest": "11a13990881da5e86f913110f85eba2df5c27a60fdc11b9f82912149fc118e22",
+      "digest": "9a96918408ef647304937b602a83120143c4ca022518dda36f3064f3e5673769",
       "name": "SettingsDraft"
     },
     "reason": "The command-local draft owns scope, last read, normalized pending settings and focus; ports and inheritance are recomposed from that snapshot."
@@ -310,7 +310,7 @@
     "destination": "mode",
     "id": "A1-a1b39dc0a906f868",
     "proof": {
-      "digest": "fe9d4427b523b946f5a06beee17d887d0e042210cca5cd0c6f73188b147cc0a7",
+      "digest": "8b8f105f7de563e6fbdb832d5537d6640cbded4b29b8287711c6fe662c65a2e7",
       "name": "configure"
     },
     "reason": "The command selects scope once and advances only the command-local draft until it closes."

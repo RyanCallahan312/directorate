@@ -228,7 +228,10 @@ export const configure = Effect.fnUntraced(function* configure(
     return;
   }
 
-  let draft: SettingsDraft | undefined = new SettingsDraft(snapshot, scope);
+  let draft: SettingsDraft | undefined = SettingsDraft.fromSnapshot(
+    snapshot,
+    scope
+  );
 
   while (draft) {
     const ctx = flowContext(dialog, directorate, draft.snapshot, scope);
