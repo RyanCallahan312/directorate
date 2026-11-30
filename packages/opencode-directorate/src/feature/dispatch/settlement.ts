@@ -1,8 +1,5 @@
-// Settlement: the one machine that decides how a run moves when the Liaison launches it, its child is claimed, its
-// follow-up is queued, delivered, or cancelled, its execution ends, it resumes, the subagent tool returns, or a reload
-// reads the host's record. Each step is pure: it restores a machine from the stored run and computes the next one, so
-// every callback decides from the record it just read under `Sessions.mutate`, and a failed write leaves nothing behind.
 import type { SessionMessage } from "@opencode/schema/session-message";
+import { Match, Schema } from "effect";
 import type { DateTime } from "effect";
 import { initialTransition, transition } from "xstate";
 import type { EventFromLogic } from "xstate";
@@ -17,15 +14,19 @@ import type {
 } from "./lifecycle.ts";
 import { settlement } from "./machine/machine.ts";
 import { isRestoredLaunch, settlementRun } from "./machine/selectors.ts";
-import type { EndMarker, Reread } from "./protocol.ts";
+import { EndEvidenceCases } from "./protocol.ts";
+import type { EndEvidence, Reread } from "./protocol.ts";
 
 export { sighted } from "./decision.ts";
 
-export type { EndMarker, Reread } from "./protocol.ts";
+export type { Reread } from "./protocol.ts";
+
+const EndMarkerSchema = Schema.Literals(["idle", "execution", "record"]);
+
+export type EndMarker = typeof EndMarkerSchema.Type;
 
 type SettlementEvent = EventFromLogic<typeof settlement>;
 
-/** One run after `event`: unchanged, rebuilt, or withdrawn (undefined). */
 const step = (run: Dispatch, event: SettlementEvent) => {
   const [restored] = initialTransition(settlement, { run });
   const [next] = transition(settlement, restored, event);
@@ -33,10 +34,6 @@ const step = (run: Dispatch, event: SettlementEvent) => {
   return settlementRun(next);
 };
 
-/**
- * Every run of `seal` after the event `eventFor` addresses to it (none for undefined), in order; the seal unchanged
- * (undefined) if no run changed.
- */
 const settle = (
   seal: Seal,
   eventFor: (
@@ -61,7 +58,6 @@ const settle = (
   return changed ? seal.withDispatches(children) : undefined;
 };
 
-/** The Liaison launched an Auditor, Seat, or Compliance run: only a launching run joins the seal. */
 export const launched = (seal: Seal, launch: Dispatch) => {
   const [restored] = initialTransition(settlement, { run: launch });
 
@@ -70,7 +66,6 @@ export const launched = (seal: Seal, launch: Dispatch) => {
     : undefined;
 };
 
-/** OpenCode created child `session`: link it to the first launch it answers, unless the seal already holds it. */
 export const claimed = (
   seal: Seal,
   session: SessionId,
@@ -79,7 +74,6 @@ export const claimed = (
 ) => {
   const held = seal.children.some((c) => c.session === session);
 
-  // Once a run takes the session, no later run can.
   return settle(seal, (_run, settled) => ({
     agent,
     linked: held || settled.some((c) => c.session === session),
@@ -96,7 +90,6 @@ export const enqueued = (
   text: string
 ) => settle(seal, () => ({ inbox, session, text, type: "enqueue" }));
 
-/** The child's inbox delivered or cancelled follow-up `inbox`. */
 export const inboxSettled = (
   seal: Seal,
   session: SessionId,
@@ -110,34 +103,59 @@ export const inboxSettled = (
       : { at, inbox, session, type: "cancel" }
   );
 
-/**
- * Session `session`'s execution ended as `ending` at `endedAt`, as `marker` reports it; `seen`: the recovery read it
- * came from, unless a live event reported it.
- */
-export const finished = (
+export const finishedFrom = (
   seal: Seal,
   session: SessionId,
-  ending: TerminalStatus,
-  endedAt: DateTime.Utc,
-  marker: EndMarker,
-  seen?: Reread
+  evidence: EndEvidence
 ) => {
-  const latest = seal.children.findLast((c) =>
-    endsRun(c, session, endedAt, marker)
+  const latest = seal.children.findLast((run) =>
+    endsRun(run, session, evidence)
   );
 
   return settle(seal, (run) => ({
-    endedAt,
-    ending,
+    evidence,
     latest: run === latest,
-    marker,
-    seen,
     session,
     type: "end",
   }));
 };
 
-/** Child `session` called a tool: its latest run, if completed, is running again. */
+export const finished = (
+  seal: Seal,
+  session: SessionId,
+  status: TerminalStatus,
+  endedAt: DateTime.Utc,
+  marker: EndMarker,
+  seen?: Reread
+) =>
+  Match.value(marker).pipe(
+    Match.when("execution", () =>
+      finishedFrom(
+        seal,
+        session,
+        EndEvidenceCases.Execution.make({ endedAt, status })
+      )
+    ),
+    Match.when("idle", () =>
+      finishedFrom(
+        seal,
+        session,
+        EndEvidenceCases.Idle.make({ endedAt, status })
+      )
+    ),
+    Match.when(
+      "record",
+      () =>
+        seen &&
+        finishedFrom(
+          seal,
+          session,
+          EndEvidenceCases.Record.make({ endedAt, seen, status })
+        )
+    ),
+    Match.exhaustive
+  );
+
 export const resumed = (seal: Seal, session: SessionId) => {
   const latest = seal.children.findLast((c) => c.session === session);
 
@@ -148,10 +166,6 @@ export const resumed = (seal: Seal, session: SessionId) => {
   }));
 };
 
-/**
- * The subagent tool returned for launch `call`. The seal after it, and the child session the saved run names, if it was
- * not withdrawn.
- */
 export const returned = (
   seal: Seal,
   call: CallId,
@@ -175,16 +189,11 @@ export const returned = (
   };
 };
 
-/**
- * After a reload, the host's record says session `session` ended as `ending` at `endedAt`: settle each promoted
- * follow-up by its own turn in `messages`, then the outstanding runs that were no follow-up, while the host, read again
- * inside the door, still shows what `seen` read.
- */
 export const reconciled = (
   seal: Seal,
   session: SessionId,
   messages: readonly SessionMessage.Info[],
-  ending: TerminalStatus,
+  status: TerminalStatus,
   endedAt: DateTime.Utc,
   seen: Reread
 ) => {
@@ -195,7 +204,10 @@ export const reconciled = (
   });
 
   return (
-    finished(followed ?? seal, session, ending, endedAt, "record", seen) ??
-    followed
+    finishedFrom(
+      followed ?? seal,
+      session,
+      EndEvidenceCases.Record.make({ endedAt, seen, status })
+    ) ?? followed
   );
 };

@@ -25,5 +25,401 @@
       "digest": "518cfc114aab277078d6acd6aa5528b53a2f061b3430e0980d4b41265db3ed68",
       "name": "recordedInRound"
     }
+  },
+  {
+    "id": "A1-0fe05132e6f6d6bf",
+    "destination": "protocol",
+    "reason": "The pure restore-and-step path treats every observation as input; the Review door alone owns admission and commits the resulting run update.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-fa29007b96f4b205",
+    "destination": "protocol",
+    "reason": "The evidence variants separate an idle observation, live execution end, and record evidence; recovery still cannot supply a follow-up's own outcome.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-07c79b2d8402b35d",
+    "destination": "protocol",
+    "reason": "A live execution ending—not idle—can close a follow-up whose prompt was delivered. Record-level evidence follows a different rule.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-01c060ff05798adf",
+    "destination": "protocol",
+    "reason": "The record evidence is separately identified and carries a required reread.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-8c0c3c67d5f1dbd2",
+    "destination": "protocol",
+    "reason": "Replacement outcomes preserve both the final status and the end timestamp, with the same-session precedence specified separately.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-bd5a46d74ac985ee",
+    "destination": "protocol",
+    "reason": "The protocol separates what one host read saw from what remains authoritative after the inside-door reread.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-208b4fa7ea805adb",
+    "destination": "protocol",
+    "reason": "The sighting pairs busy/idle stamps with the exact last message ID and whether it marks a terminal turn.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-3ffb53b8012a426f",
+    "destination": "protocol",
+    "reason": "A second unreadable reading is not proof; a prior read may be an orphan that began a turn rather than a terminal mark.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-d1fa7110bace873b",
+    "destination": "protocol",
+    "reason": "A sighting joins facts from the host record and its history rather than taking activity or outcome from either alone.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-be5e7ad5083d7f91",
+    "destination": "protocol",
+    "reason": "A credible standing reread needs the same last-message ID as well as the same times; same-millisecond execution can move history.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-16dfbb8d2a806949",
+    "destination": "protocol",
+    "reason": "The follow-up's inbox observation is tracked independently of the stored run status.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-42df837d2beaf1dd",
+    "destination": "protocol",
+    "reason": "Only a follow-up that has no saved inbox ID can claim an enqueue by exact marked text.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-c9c876f7cd5699fe",
+    "destination": "protocol",
+    "reason": "Queued means that exact inbox ID and not yet delivered.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-c563a84f1b2a6e18",
+    "destination": "protocol",
+    "reason": "A delivery receipt is an explicit inbox fact; it cannot be inferred from the run being marked running.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-baba12fb1fe70ac6",
+    "destination": "protocol",
+    "reason": "End eligibility requires the exact session and inclusive start cutoff for an ordinary run, or matching delivery plus a live execution end for follow-ups.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-c4ece655e2639336",
+    "destination": "protocol",
+    "reason": "An exact known inbox ID takes precedence over text; only with no ID may the exact marked text prove promotion, at or after run start.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-3aa79932c0119a07",
+    "destination": "protocol",
+    "reason": "The first terminal marker after the exact promoted input gives the follow-up's own end, not the session's latest marker.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-947c593e7da175ee",
+    "destination": "protocol",
+    "reason": "Restore chooses a state from the existing run, and incoming transitions patch a replacement run as they enter its state.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-4666d259eeed00c3",
+    "destination": "protocol",
+    "reason": "The changed run keeps the terminal outcome and its authoritative end timestamp together.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-f2c22ad4d4757c26",
+    "destination": "protocol",
+    "reason": "Only an exact matching error while launching withdraws; an already running child remains recorded as a failed run.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-38941bf3957d9770",
+    "destination": "protocol",
+    "reason": "A same-session running return cannot erase terminal evidence; failed return wins while a changed session uses its own times.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-cdcec6dd9dc05207",
+    "destination": "protocol",
+    "reason": "Inbox cancellation is matched to the session and exact inbox and records failure before delivery.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-0d68d89b93cb8232",
+    "destination": "protocol",
+    "reason": "Creation matches the full launch title and agent, and a previously held session inhibits a second claim.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-6a2a513d726badc1",
+    "destination": "protocol",
+    "reason": "The delivery observation has the child's session and exact inbox identity.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-e24fa65ede2c20af",
+    "destination": "protocol",
+    "reason": "An end from the host record carries a required comparison; ordinary live ends do not reuse that mode.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-dfe44a153c4ad8d9",
+    "destination": "protocol",
+    "reason": "Enqueue associates the child's exact marked prompt with the observed inbox ID.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-4c32aec21072d309",
+    "destination": "protocol",
+    "reason": "Promoted-input recovery combines exact input identity, any own-turn end, and evidence that still stands.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-9b865f030362c532",
+    "destination": "protocol",
+    "reason": "A child tool call resumes only the actual latest run of its session, if it is completed.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-0436265ccc7e20e3",
+    "destination": "protocol",
+    "reason": "Later failure can revise only the latest eligible ordinary completion and only when a live event supplies it.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-5d8c81833514b9d9",
+    "destination": "protocol",
+    "reason": "Resume keeps the start and clears the end, making the same completed run running again.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-0edf3abbdad39029",
+    "destination": "protocol",
+    "reason": "A stored host end closes only an outstanding ordinary run when the reread still agrees; reusing start on resume makes that guard necessary.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-6986da00d2fcd80e",
+    "destination": "protocol",
+    "reason": "A promoted follow-up with no later terminal marker supplies delivery but no outcome; the session's own outcome is not substituted.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-f67296e2a25cf6c8",
+    "destination": "protocol",
+    "reason": "Claiming requires the exact generated title with call suffix, not just human-readable description.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-383788b41f26286c",
+    "destination": "protocol",
+    "reason": "A rejected match while launching is withdrawn rather than manufacturing a failed child; not all rejection is necessarily permission failure.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-045bcd80e8aab81e",
+    "destination": "protocol",
+    "reason": "The pure selector exposes the original run, a rebuilt run, or absence after withdrawal, never a mutable snapshot.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-2d5d4722fd8b5129",
+    "destination": "protocol",
+    "reason": "The ordered fold leaves unchanged children identical and makes no seal revision when all children are unchanged.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-0f25496add813e05",
+    "destination": "protocol",
+    "reason": "Only a restored launch joins the seal's ordered list.",
+    "proof": {
+      "digest": "1799b2d97adcb8999a6911b678dd0b9075e32c67d1b65c18bc028bbbe8fe872c",
+      "name": "Pure settlement"
+    }
+  },
+  {
+    "id": "A1-922008c173aa2e16",
+    "destination": "protocol",
+    "reason": "A new child links only to the first exact candidate if this seal does not already hold that session.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-675153a5bb70daf5",
+    "destination": "protocol",
+    "reason": "After one candidate in a fold acquires the session, the updated prior children inhibit a second candidate.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-7718ec0042dab02a",
+    "destination": "protocol",
+    "reason": "Delivery and cancellation target the same inbox/session identity but are separate observations with different outcomes.",
+    "proof": {
+      "digest": "9d4968b20c67f919eea0c2a938435f68653766861380b2b0bccabe8c3d38b6d9",
+      "name": "Child and inbox correlation"
+    }
+  },
+  {
+    "id": "A1-960442b0f2e6324b",
+    "destination": "protocol",
+    "reason": "Live idle/end and record observations differ; real record ending evidence carries the mandatory reread.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
+  },
+  {
+    "id": "A1-41fbca260b223709",
+    "destination": "protocol",
+    "reason": "Resume identifies the latest run before checking whether it was completed, rather than searching backward for any completion.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-be6bf896776619c2",
+    "destination": "protocol",
+    "reason": "The tool result projection can name an already saved child even if it creates no revision; withdrawal has no child.",
+    "proof": {
+      "digest": "35cc2e35ff24a2677cc112170ec460b7d10c81ccf198aa07c5a63c68fa993255",
+      "name": "Return and resume precedence"
+    }
+  },
+  {
+    "id": "A1-76c92cb68617f7a1",
+    "destination": "protocol",
+    "reason": "Recovery first attributes exact follow-up promotions and their own turns, then applies still-current ordinary end evidence separately.",
+    "proof": {
+      "digest": "7b1786f4790e253f5124c633f5946af88acc1a646f034e6b8182c03b5abc3d36",
+      "name": "Host record recovery"
+    }
   }
 ]

@@ -1,0 +1,19 @@
+# Dispatch settlement protocol
+
+## Pure settlement
+
+Each step restores from a stored `Dispatch` and returns the original run, a replacement, or absence on withdrawal. Root state data is only the run. Evidence belongs to the event; restore is a choice because it changes no data, and all replacements patch the run on the incoming transition. `settle` keeps child order and returns no seal revision when every child is unchanged by identity. Only launching runs can enter the ordered children array. The machine never admits, commits, or answers a Review write; the effectful Review door applies it to the record it is holding and can decline or fail the commit. D1–D4 exercise the pure fold and its exact no-ops.
+
+## Child and inbox correlation
+
+Creation identifies the first unlinked launch with the exact agent and title including its call suffix. A claimed session cannot link any later candidate in that same fold, and a previously held session acquires no additional launch. Enqueue requires the actual marked prompt text for the unqueued follow-up in that session; seeing the marker merely permits inspection. Delivery and cancellation name both the inbox message and the child session; only an outstanding queued follow-up can react. Delivery marks running and records delivered evidence; cancellation instead records failure at the cancellation time. A running status by itself does not show delivery. An ordinary end matches the session and an inclusive start-time cutoff. Idle does not close a delivered follow-up; a live execution end can close all the matching delivered follow-ups and never one still queued. D1 and D2 distinguish the exact correlation, already linked, still queued, wrong session, and wrong inbox.
+
+## Return and resume precedence
+
+Subagent returns match by exact call identity. A matching errored return while launching withdraws it (the host may have rejected the runtime permission or failed for another reason before a child ran). Once it is running the same error is a failed return, not withdrawal. A same-session running return does not undo an existing terminal record; an explicit failed return wins, preserving an existing same-session end time. A newly linked session uses the result status and its own end time. The projection can still name the saved child for a surviving call even if the run unchanged means there is no revision. Resume applies only to the actual latest run of the session, and only if completed: it keeps start and clears end. Only a later eligible live failure may revise the latest completed ordinary run; recovery records cannot. D3 covers terminal precedence and withdrawal.
+
+## Host record recovery
+
+The first sighting combines the host record's busy and idle times with the history's last message ID and whether the message marks a terminal turn. The reconciliation attempt may qualify an orphan that began but never ended. An unreadable reread is not evidence. A standing sighting must first have a terminal message or be orphaned, then still have the same busy, idle, and last message ID inside the Review door. Multiple executions can share the time marks; a different last message refutes the first sighting even when both times compare equal. No timestamp conversion or relaxation of this guard is needed.
+
+A record-level ending updates only outstanding ordinary runs. Recovery first handles follow-ups separately: find the promoted input by the exact saved inbox ID (no fallback) or else the exact marked text at or after the run began. The first terminal marker after that input ends its own turn. Without such a marker, recovery can only establish delivery, not use the host session's final outcome. A run keeps its original start on resume, so comparing the reread before updating prevents an older end passing as the newly resumed run's own. D4 and P3a check the stale and missing evidence cases.

@@ -10,6 +10,7 @@
     "decision.ts": "",
     "protocol.ts": "",
     "machine/machine.ts": "",
+    "machine/outstanding.ts": "",
     "machine/selectors.ts": "",
     "wait.ts": "",
     "wait-summary.ts": ""
