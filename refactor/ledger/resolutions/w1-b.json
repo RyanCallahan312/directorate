@@ -1084,7 +1084,7 @@
     "destination": "protocol",
     "reason": "Explicit lifetime table separates held lease, per-Station gates and workers from the per-subscription pull scope.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
+      "digest": "f0a5c31ddb3a3bb2a269b79310fde8b4fd9703d209528a0fb7548ebdac63f7d4",
       "name": "Station resource lifetimes",
       "path": "refactor/docs/w1-b.md"
     }
@@ -1324,7 +1324,7 @@
     "destination": "protocol",
     "reason": "Deposition stops the writers and waits boundedly, but lease release follows actual completion rather than the waiter's cap.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
+      "digest": "f0a5c31ddb3a3bb2a269b79310fde8b4fd9703d209528a0fb7548ebdac63f7d4",
       "name": "Station resource lifetimes",
       "path": "refactor/docs/w1-b.md"
     }
@@ -1334,7 +1334,7 @@
     "destination": "protocol",
     "reason": "The stand-down worker is Mailroom-owned and joined explicitly, distinct from Station's shorter wait.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
+      "digest": "f0a5c31ddb3a3bb2a269b79310fde8b4fd9703d209528a0fb7548ebdac63f7d4",
       "name": "Station resource lifetimes",
       "path": "refactor/docs/w1-b.md"
     }
@@ -1384,7 +1384,7 @@
     "destination": "protocol",
     "reason": "Fail-stop separates activation stop/lease release from Station's bounded deposition wait.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
+      "digest": "f0a5c31ddb3a3bb2a269b79310fde8b4fd9703d209528a0fb7548ebdac63f7d4",
       "name": "Station resource lifetimes",
       "path": "refactor/docs/w1-b.md"
     }
@@ -1434,7 +1434,7 @@
     "destination": "mode",
     "reason": "Each Station is constructed for an explicit Location and starts with the Mailroom captured from its activation.",
     "proof": {
-      "digest": "52690202f8ca4b1ed7b314d4529175a18f7530c72a82806711ab84205df71718",
+      "digest": "d64d5179276825b87cf74ebc0ad1abd7eb2d6571227dfa30189e21fbbc7381c1",
       "name": "makeAt",
       "path": "packages/opencode-directorate/src/platform/station.ts"
     }
@@ -1472,20 +1472,20 @@
   {
     "id": "A1-17bffb661f983b0d",
     "destination": "protocol",
-    "reason": "Installation registers scope cleanup after wiring duties and stops actor/tap before fencing and drain.",
+    "reason": "Installation reads host duties and registers both stop paths before publishing the started actor.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
-      "name": "Station resource lifetimes",
+      "digest": "54e385db17509ef1d511aa68085d420ea83aba5541b10fc47928b71b1f6b09dc",
+      "name": "Station teardown order",
       "path": "refactor/docs/w1-b.md"
     }
   },
   {
     "id": "A1-504001bc3963d476",
     "destination": "protocol",
-    "reason": "Both close paths run Station stop first; there is no event-sharing work left after fencing begins.",
+    "reason": "The native tap is unregistered before an earlier host finalizer or on Mailroom close; the stream and hook admission follow the original actor scope.",
     "proof": {
-      "digest": "28314761b7946a23b6a07907d20dee4f91e37cea67a15882c78e075ee3da4f42",
-      "name": "Station resource lifetimes",
+      "digest": "54e385db17509ef1d511aa68085d420ea83aba5541b10fc47928b71b1f6b09dc",
+      "name": "Station teardown order",
       "path": "refactor/docs/w1-b.md"
     }
   },
