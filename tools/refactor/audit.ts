@@ -1,5 +1,16 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { globSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1379,11 +1390,14 @@ export const auditProject = (
 };
 
 export const auditJson = async (
-  report: ReturnType<typeof auditProject>
+  report: ReturnType<typeof auditProject>,
+  baseline: string | null = null
 ): Promise<string> => {
-  const { code, errors } = await format(outputPath, JSON.stringify(report), {
-    printWidth: 80,
-  });
+  const { code, errors } = await format(
+    outputPath,
+    JSON.stringify({ baseline, ...report }),
+    { printWidth: 80 }
+  );
 
   if (errors.length > 0) {
     throw new Error(`Could not format ${outputPath}`);
@@ -1392,27 +1406,74 @@ export const auditJson = async (
   return code;
 };
 
-const main = async (args: readonly string[]) => {
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
-    throw new Error("Usage: node tools/refactor/audit.ts [--check]");
-  }
-
-  const paths = globSync(`${packagePath}/src/**/*.ts`, { cwd: repo });
+const scan = (root: string) => {
+  const paths = globSync(`${packagePath}/src/**/*.ts`, { cwd: root });
 
   if (paths.length === 0) {
     throw new Error(`No TypeScript files under ${packagePath}/src`);
   }
 
-  const report = auditProject(
-    repo,
-    path.resolve(repo, `${packagePath}/tsconfig.json`),
+  return auditProject(
+    root,
+    path.resolve(root, `${packagePath}/tsconfig.json`),
     paths
   );
+};
 
-  const actual = await auditJson(report);
-  const destination = path.resolve(repo, outputPath);
+const scanBaseline = (root: string, baseline: string) => {
+  // Physical snapshot keeps package configuration and all source imports on the same Git revision.
+  const snapshot = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "directorate-audit-base-"))
+  );
 
-  if (args[0] === "--check") {
+  try {
+    const archive = execFileSync("git", ["archive", baseline], {
+      cwd: root,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+
+    execFileSync("tar", ["-xf", "-", "-C", snapshot], { input: archive });
+
+    // Keep the checkout's frozen install; never install into the disposable snapshot.
+    for (const directory of ["node_modules", `${packagePath}/node_modules`]) {
+      const installed = path.join(root, directory);
+
+      if (existsSync(installed)) {
+        symlinkSync(installed, path.join(snapshot, directory), "dir");
+      }
+    }
+
+    return scan(snapshot);
+  } finally {
+    rmSync(snapshot, { force: true, recursive: true });
+  }
+};
+
+export const runAudit = async (root: string, args: readonly string[]) => {
+  const [mode] = args;
+
+  if (args.length > 1 || (mode && mode !== "--check" && mode !== "--live")) {
+    throw new Error("Usage: node tools/refactor/audit.ts [--check | --live]");
+  }
+
+  if (mode === "--live") {
+    return auditJson(scan(root));
+  }
+
+  const baseline = execFileSync(
+    "git",
+    ["rev-parse", "--verify", "refs/tags/sem-base^{commit}"],
+    {
+      cwd: root,
+      encoding: "utf-8",
+    }
+  ).trim();
+
+  const report = scanBaseline(root, baseline);
+  const actual = await auditJson(report, baseline);
+  const destination = path.resolve(root, outputPath);
+
+  if (mode === "--check") {
     if (readFileSync(destination, "utf-8") !== actual) {
       throw new Error(
         `${outputPath} is out of date; run node tools/refactor/audit.ts`
@@ -1422,11 +1483,9 @@ const main = async (args: readonly string[]) => {
     writeFileSync(destination, actual);
   }
 
-  console.log(
-    `${args[0] === "--check" ? "Checked" : "Wrote"} ${outputPath} (${report.files.length} files)`
-  );
+  return `${mode === "--check" ? "Checked" : "Wrote"} ${outputPath} (${report.files.length} files at ${baseline})\n`;
 };
 
 if (import.meta.main) {
-  await main(process.argv.slice(2));
+  process.stdout.write(await runAudit(repo, process.argv.slice(2)));
 }

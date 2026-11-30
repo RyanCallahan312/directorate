@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { auditJson, auditProject } from "./audit.ts";
+import { auditJson, auditProject, runAudit } from "./audit.ts";
 
 const actor = [
   "/** 🧭 machine documentation */",
@@ -277,4 +285,73 @@ test("reports each mechanical cue and rejects nearby lookalikes", async (t) => {
   ]);
 
   assert.equal(await auditJson(report), await auditJson(reordered));
+});
+
+test("checks the committed baseline after live source moves, but rejects a corrupted report", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-audit-git-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf-8",
+      stdio: "pipe",
+    }).trim();
+
+  const pkg = path.join(root, "packages/opencode-directorate");
+  const src = path.join(pkg, "src");
+  const previous = path.join(src, "original.ts");
+  const moved = path.join(src, "moved.ts");
+  const artifact = path.join(root, "refactor/audit/mechanical.json");
+  mkdirSync(src, { recursive: true });
+  mkdirSync(path.dirname(artifact), { recursive: true });
+  writeFileSync(path.join(pkg, "tsconfig.json"), '{"include":["src/**/*.ts"]}');
+  writeFileSync(previous, "// Original evidence\nexport const original = 1;\n");
+
+  git("init", "--quiet");
+  git("add", ".");
+  git(
+    "-c",
+    "user.name=Audit Test",
+    "-c",
+    "user.email=audit@example.invalid",
+    "commit",
+    "--quiet",
+    "--no-gpg-sign",
+    "-m",
+    "Baseline"
+  );
+  git("tag", "--no-sign", "sem-base");
+
+  const baseline = git("rev-parse", "HEAD");
+  await runAudit(root, []);
+
+  const original = readFileSync(artifact, "utf-8");
+  assert.ok(original.includes(`"baseline": "${baseline}"`));
+  assert.match(original, /src\/original\.ts/u);
+  assert.match(original, /Original evidence/u);
+
+  renameSync(previous, moved);
+  writeFileSync(moved, "// Live evidence\nexport const moved = 2;\n");
+  assert.match(await runAudit(root, ["--check"]), /^Checked /u);
+
+  const live = await runAudit(root, ["--live"]);
+  assert.match(live, /"baseline": null/u);
+  assert.match(live, /src\/moved\.ts/u);
+  assert.match(live, /Live evidence/u);
+  assert.doesNotMatch(live, /original\.ts|Original evidence/u);
+  assert.equal(readFileSync(artifact, "utf-8"), original);
+
+  const corrupt = original.replace("Original evidence", "Corrupted evidence");
+  writeFileSync(artifact, corrupt);
+  await assert.rejects(
+    runAudit(root, ["--check"]),
+    /mechanical\.json is out of date/u
+  );
+  assert.equal(readFileSync(artifact, "utf-8"), corrupt);
+});
+
+test("the checked-in report matches a fresh scan of sem-base", async () => {
+  const root = path.resolve(import.meta.dirname, "../..");
+  assert.match(await runAudit(root, ["--check"]), /^Checked /u);
 });
