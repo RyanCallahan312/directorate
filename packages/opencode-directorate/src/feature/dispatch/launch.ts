@@ -25,32 +25,15 @@ import type { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { Sessions } from "../../seal/seal.ts";
 import type { DoorReview } from "../../seal/seal.ts";
+import { dispatchableNamed } from "../agents/agent.ts";
 import {
-  dispatchableNamed,
-  DispatchableIdSchema,
-  Seat as SeatAgent,
-} from "../agents/agent.ts";
-import {
-  Dispatch,
-  followUpPrompt,
-  isLaunching,
-  launchTitle,
-  openSeat,
-  seatName,
-} from "./lifecycle.ts";
+  decodeAssignment,
+  registeredRun,
+  unassignedRun,
+} from "./assignment.ts";
+import { followUpPrompt, isLaunching, launchTitle } from "./lifecycle.ts";
 import { answered, hookWrite } from "./post.ts";
 import { launched, resumed, returned } from "./settlement.ts";
-
-/** An Auditor, Seat, or Compliance launch, as the subagent tool's input; with a sessionID it continues an existing child. */
-const decodeAssignment = Schema.decodeUnknownOption(
-  Schema.Struct({
-    agent: DispatchableIdSchema,
-    description: Schema.optional(Schema.String),
-    model: Schema.optional(Schema.String),
-    prompt: Schema.optional(Schema.String),
-    sessionID: Schema.optional(SessionIdSchema),
-  })
-);
 
 /**
  * How a launch hook's wait for its registration was decided, once, by whichever came first: the registration took a
@@ -188,45 +171,9 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
             HookWaitSchema.make("taken")
           );
 
-          // A follow-up continues a child session: a new run of it, keeping the seat it was launched for.
-          const prior = assignment.sessionID
-            ? s.children.findLast((c) => c.session === assignment.sessionID)
-            : undefined;
+          const launch = registeredRun(assignment, ev.id, startedAt, s, waited);
 
-          if (assignment.sessionID) {
-            const followUp = new Dispatch({
-              agent: assignment.agent,
-              call: ev.id,
-              description: assignment.description ?? prior?.description,
-              followUp: {},
-              model: assignment.model ?? prior?.model,
-              prompt: assignment.prompt ?? "",
-              session: assignment.sessionID,
-              startedAt,
-              status: "launching",
-            });
-
-            return { out: followUp, seal: launched(s, followUp) };
-          }
-
-          const model =
-            waited && SeatAgent.is(assignment.agent) && !assignment.model
-              ? openSeat(s)
-              : undefined;
-
-          const fresh = new Dispatch({
-            agent: assignment.agent,
-            call: ev.id,
-            description: model
-              ? `${assignment.description ?? SeatAgent.title} · ${seatName(model)}`
-              : assignment.description,
-            model: model ?? assignment.model,
-            prompt: assignment.prompt ?? "",
-            startedAt,
-            status: "launching",
-          });
-
-          return { out: fresh, seal: launched(s, fresh) };
+          return { out: launch, seal: launched(s, launch) };
         });
 
       // Only a launch the seal saved is recorded as the review's own, once it is.
@@ -249,19 +196,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
                 Effect.flatMap((gaveUp) =>
                   gaveUp
                     ? Effect.succeedSome(
-                        new Dispatch({
-                          agent: assignment.agent,
-                          call: ev.id,
-                          description: assignment.description,
-                          ...(assignment.sessionID && {
-                            followUp: {},
-                            session: assignment.sessionID,
-                          }),
-                          model: assignment.model,
-                          prompt: assignment.prompt ?? "",
-                          startedAt,
-                          status: "launching",
-                        })
+                        unassignedRun(assignment, ev.id, startedAt)
                       )
                     : answered(write)
                 )
