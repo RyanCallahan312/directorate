@@ -5336,6 +5336,14 @@
       },
       {
         "sources": [
+          "test/blackbox/compare.ts",
+          "test/blackbox/identity.ts",
+          "test/blackbox/trace.ts"
+        ],
+        "usedBy": ["test/blackbox/compare.test.ts"]
+      },
+      {
+        "sources": [
           "test/changed.ts",
           "test/ci/node-diagnostic.ts",
           "test/controls/catalog.ts",
@@ -5954,6 +5962,11 @@
     "test/architecture.test.ts": "orchestrator",
     "test/binding-markers.test.ts": "W2-c",
     "test/binding.test.ts": "W2-c",
+    "test/blackbox/compare.test.ts": "orchestrator",
+    "test/blackbox/compare.ts": "orchestrator",
+    "test/blackbox/divergences.ts": "orchestrator",
+    "test/blackbox/identity.ts": "orchestrator",
+    "test/blackbox/trace.ts": "orchestrator",
     "test/changed.ts": "orchestrator",
     "test/chaos.test.ts": "orchestrator",
     "test/ci/atlas-citations.ts": "orchestrator",
