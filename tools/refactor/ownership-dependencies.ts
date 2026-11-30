@@ -5,9 +5,11 @@ import { requireTracked } from "./ownership-citations.ts";
 
 export const packageDir = "packages/opencode-directorate";
 export const lintConfig = "oxlint.config.ts";
+const compilerPatch = "patches/typescript@7.0.2.patch";
 
 export const rootInputs = [
   lintConfig,
+  compilerPatch,
   "opencode.jsonc",
   "tools/ci-bun-test.ts",
   "tsconfig.base.json",
@@ -138,6 +140,19 @@ export const runtimeDependencies = (
     ],
     ["test/contracts.test.ts", fixtures],
     [
+      "test/blackbox/host.test.ts",
+      files.has("test/blackbox/host.test.ts")
+        ? [
+            "package.json",
+            ...Object.entries(
+              decodePackageExports(read("package.json")).exports
+            )
+              .filter(([name]) => name === ".")
+              .map(([, target]) => path.posix.normalize(target)),
+          ]
+        : [],
+    ],
+    [
       "test/controls/harness.test.ts",
       [
         "test/controls/run.ts",
@@ -147,6 +162,15 @@ export const runtimeDependencies = (
       ],
     ],
     ["test/ci/run.test.ts", ["test/harness.test.ts"]],
+    ["test/native-compiler-lifecycle.test.ts", [compilerPatch]],
+    [
+      "test/native-compiler-close-failures.test.ts",
+      ["test/compiler-lifecycle-fixtures/close.mjs"],
+    ],
+    [
+      "test/compiler-lifecycle-fixtures/close.mjs",
+      [compilerPatch, "tsconfig.json", "tsconfig.base.json"],
+    ],
     ["test/records-fixes.test.ts", ["test/stored/ledger.json"]],
     ["test/records-journal.test.ts", ["test/stored/ledger.json"]],
     ["test/surface.test.ts", ["test/stored/surface.json"]],

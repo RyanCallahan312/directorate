@@ -1,0 +1,403 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { compareTraces } from "./compare.ts";
+import type { RawEvent, RawTrace, TraceValue } from "./trace.ts";
+
+type Observation = Omit<RawEvent, "order">;
+
+const event = (
+  kind: string,
+  step: number,
+  subject: string,
+  data: TraceValue = null
+): Observation => ({
+  data,
+  kind,
+  step,
+  subject,
+});
+
+const barrier = event("barrier", 5, "script");
+const reply = event("reply", 4, "tool:seal", { content: [] });
+const write = event("write", 2, "ship:sesOne", { progress: "submitting" });
+const call = event("host-call", 3, "session:sesTwo", { session: "sesTwo" });
+
+const trace = (...observations: Observation[]): RawTrace => ({
+  deadLetters: 0,
+  events: observations.map((observation, order) => ({ ...observation, order })),
+  freshIds: [],
+  roots: {},
+});
+
+test("independent aggregates commute, but not across a barrier or within an aggregate", () => {
+  const writeAgain = { ...write, data: { progress: "waiting" } };
+  const base = trace(write, call, writeAgain, reply, barrier);
+  assert.equal(
+    compareTraces(base, trace(call, write, writeAgain, reply, barrier)),
+    undefined
+  );
+  assert.match(
+    compareTraces(base, trace(call, writeAgain, write, reply, barrier))
+      ?.reason ?? "",
+    /ordered/u
+  );
+  assert.match(
+    compareTraces(base, trace(write, writeAgain, reply, barrier, call))
+      ?.reason ?? "",
+    /ordered/u
+  );
+  assert.match(
+    compareTraces(base, trace(write, call, writeAgain, reply))?.reason ?? "",
+    /boundary/u
+  );
+});
+
+test("host data and every step outcome are compared without collapsing absent, empty, or repeated replies", () => {
+  const base = trace(write, reply, barrier);
+
+  const variants = [
+    trace({ ...write, data: { progress: "waiting" } }, reply, barrier),
+    trace(write, { ...reply, data: { content: ["different"] } }, barrier),
+    trace(write, { ...reply, data: {} }, barrier),
+    trace(write, { ...reply, data: null }, barrier),
+    trace(write, barrier),
+    trace(write, reply, reply, barrier),
+    trace(write, { ...reply, step: 3 }, barrier),
+  ];
+
+  for (const variant of variants) {
+    const difference = compareTraces(base, variant);
+    assert.match(difference?.reason ?? "", /ordered/u);
+    assert.equal(difference?.barrier, 0);
+    assert.ok(difference?.base || difference?.candidate);
+  }
+});
+
+const identities = (
+  first: string,
+  second: string,
+  seal: string,
+  pid: number,
+  state: string,
+  leftover = second
+): RawTrace => ({
+  ...trace(
+    event("write", 1, `review:${seal}`, {
+      content: `${state}/${seal}/seal.json`,
+      first,
+    }),
+    event("storage.write", 1, "ship:sesOne", {
+      key: "ship:sesOne",
+      value: { pid },
+    }),
+    event("admission-attempt", 2, "session:sesOne", { id: second }),
+    event("reply", 3, "tool:details", {
+      content: `Opened ${seal}; message ${leftover}`,
+    }),
+    barrier
+  ),
+  freshIds: [
+    { kind: "ship-message", origin: "ship:sesOne:submit/1", value: first },
+    { kind: "ship-message", origin: "ship:sesOne:submit/2", value: second },
+    { kind: "seal", origin: "open:1", value: seal },
+    { kind: "pid", origin: "process", value: pid },
+  ],
+  roots: { STATE: state },
+});
+
+test("fresh identities map consistently through aggregate subjects, paths, host data and prose", () => {
+  const base = identities(
+    "msg_one",
+    "msg_two",
+    "directorate-20260918112233-aaaaaa",
+    10,
+    "/tmp/a"
+  );
+
+  const candidate = identities(
+    "msg_new1",
+    "msg_new2",
+    "directorate-20260918112233-bbbbbb",
+    11,
+    "/tmp/b"
+  );
+
+  assert.equal(
+    compareTraces(base, {
+      ...candidate,
+      freshIds: candidate.freshIds.toReversed(),
+    }),
+    undefined
+  );
+
+  const changedDate = identities(
+    "msg_new1",
+    "msg_new2",
+    "directorate-20260918112234-bbbbbb",
+    11,
+    "/tmp/b"
+  );
+
+  assert.ok(
+    compareTraces(base, changedDate),
+    "seal creation time is not random"
+  );
+});
+
+test("a reused ID or a mismatched occurrence does not pass as fresh", () => {
+  const base = identities(
+    "msg_one",
+    "msg_two",
+    "directorate-20260918112233-aaaaaa",
+    10,
+    "/tmp/a"
+  );
+
+  const reused = identities(
+    "msg_new1",
+    "msg_new1",
+    "directorate-20260918112233-bbbbbb",
+    11,
+    "/tmp/b"
+  );
+
+  assert.match(compareTraces(base, reused)?.reason ?? "", /duplicate/u);
+  assert.ok(
+    compareTraces(base, {
+      ...reused,
+      freshIds: reused.freshIds.filter((id) => !id.origin.endsWith("/2")),
+    })
+  );
+
+  const inconsistent = identities(
+    "msg_new1",
+    "msg_new2",
+    "directorate-20260918112233-bbbbbb",
+    11,
+    "/tmp/b",
+    "msg_new1"
+  );
+
+  assert.equal(compareTraces(base, inconsistent)?.step, 3);
+});
+
+const pathTrace = (state: string, path: string): RawTrace => ({
+  ...trace(event("write", 1, "review:old", { path }), barrier),
+  roots: { STATE: state },
+});
+
+test("unlisted roots and lookalike prefixes are literal", () => {
+  assert.ok(
+    compareTraces(
+      pathTrace("/tmp/a", "/tmp/other/new"),
+      pathTrace("/tmp/b", "/tmp/other/old")
+    )
+  );
+  assert.ok(
+    compareTraces(
+      pathTrace("/tmp/a", "/tmp/ab/f"),
+      pathTrace("/tmp/b", "/tmp/bb/f")
+    )
+  );
+  assert.ok(
+    compareTraces(
+      pathTrace("/tmp/a", "/vendor/tmp/a/f"),
+      pathTrace("/tmp/b", "/vendor/tmp/b/f")
+    )
+  );
+});
+
+test("literal text cannot impersonate an identity marker", () => {
+  const tagged = {
+    ...trace(event("reply", 1, "tool:details", "msg_created"), barrier),
+    freshIds: [{ kind: "review-wake", origin: "wake:1", value: "msg_created" }],
+  } satisfies RawTrace;
+
+  const literal = trace(
+    event("reply", 1, "tool:details", '["",["review-wake","wake:1"],""]'),
+    barrier
+  );
+
+  assert.equal(
+    compareTraces(tagged, { ...literal, freshIds: tagged.freshIds })?.step,
+    1
+  );
+});
+
+test("intent-before-attempt and durable-commit-before-answer hold across subjects and barriers", () => {
+  const intent = {
+    ...write,
+    causal: [{ key: "submission:sesOne:2", phase: "intent" }],
+  } satisfies Observation;
+
+  const attempt = {
+    ...call,
+    causal: [{ key: "submission:sesOne:2", phase: "attempt" }],
+  } satisfies Observation;
+
+  const commit = {
+    ...event("rename", 3, "review:seal"),
+    causal: [{ key: "request:4", phase: "commit" }],
+  } satisfies Observation;
+
+  const answer = {
+    ...reply,
+    causal: [{ key: "request:4", phase: "answer" }],
+  } satisfies Observation;
+
+  const base = trace(intent, attempt, commit, answer, barrier);
+  assert.equal(
+    compareTraces(base, trace(commit, intent, attempt, answer, barrier)),
+    undefined
+  );
+  assert.equal(
+    compareTraces(
+      trace(intent, barrier, attempt),
+      trace(intent, barrier, attempt)
+    ),
+    undefined
+  );
+  assert.match(
+    compareTraces(base, trace(attempt, intent, commit, answer, barrier))
+      ?.reason ?? "",
+    /intent before admission/u
+  );
+  assert.match(
+    compareTraces(base, trace(intent, attempt, answer, commit, barrier))
+      ?.reason ?? "",
+    /commit before answer/u
+  );
+});
+
+const filed = { at: 123, seal: "directorate-20260918112233-0a0b0c" };
+
+const filing = (firstId: string, replayId = firstId): RawTrace => {
+  const notice = (
+    phase: "attempt" | "admitted",
+    step: number,
+    id: string
+  ): Observation => ({
+    ...event(`admission-${phase}`, step, "session:owner", { id }),
+    filing: { ...filed, id, phase },
+  });
+
+  return {
+    ...trace(
+      notice("attempt", 1, firstId),
+      notice("admitted", 1, firstId),
+      barrier,
+      notice("attempt", 6, replayId)
+    ),
+    filingReplay: filed,
+  };
+};
+
+test("filing replay compares literal IDs on both pre-dedupe attempts and demands one admission", () => {
+  const base = filing("msg_filed");
+  assert.equal(compareTraces(base, filing("msg_filed")), undefined);
+  assert.match(
+    compareTraces(base, filing("msg_filed", "msg_minted"))?.reason ?? "",
+    /two raw attempts/u
+  );
+  assert.match(
+    compareTraces(base, filing("msg_renamed"))?.reason ?? "",
+    /ordered/u
+  );
+  assert.match(
+    compareTraces(base, { ...base, events: base.events.slice(0, -1) })
+      ?.reason ?? "",
+    /two raw attempts/u
+  );
+  const [, admission] = base.events;
+  assert.ok(admission);
+  assert.match(
+    compareTraces(base, {
+      ...base,
+      events: [...base.events, { ...admission, order: base.events.length }],
+    })?.reason ?? "",
+    /one admission/u
+  );
+  assert.match(
+    compareTraces(base, {
+      ...base,
+      freshIds: [
+        { kind: "ship-message", origin: "replay", value: "msg_filed" },
+      ],
+    })?.reason ?? "",
+    /not fresh/u
+  );
+});
+
+const wireTrace = (
+  root: string,
+  pid: number,
+  change = (text: string) => text
+): RawTrace => {
+  const file = (name: string) => `${root}/state/${name}`;
+  const lease = `{"acquiredAt":10, "host":"node", "pid":${pid}, "extra":{"pid":10}, "note":"\\"pid\\":10"}`;
+  const seal = `{\n  "host": ${JSON.stringify(`${root}/repo`)}, "repo": ${JSON.stringify(`${root}/repo`)}, "pid": ${pid}, "description": "/outside/other"\n}`;
+  const journal = `{"ledger":"{}", "seal":${JSON.stringify(seal)}}`;
+
+  return {
+    ...trace(
+      event("fs.read", 0, file("server.lease"), {
+        file: file("server.lease"),
+        text: change(lease),
+      }),
+      event("fs.write", 1, "review:seal", {
+        file: file("seal/commit.json"),
+        value: { text: change(journal) },
+      }),
+      event("barrier", 2, "world", {
+        files: [{ file: file("seal/seal.json"), text: change(seal) }],
+      })
+    ),
+    freshIds: [{ kind: "pid", origin: "process", value: pid }],
+    roots: { REPO: `${root}/repo`, STATE: `${root}/state` },
+  };
+};
+
+test("only observed lease and seal fields rename while journal escaping and file bytes remain significant", () => {
+  const base = wireTrace('/tmp/a"quoted', 10);
+  const candidate = '/tmp/b"quoted';
+  assert.equal(compareTraces(base, wireTrace(candidate, 11)), undefined);
+
+  const edits = [
+    (text: string) => text.replace('"acquiredAt":10', '"acquiredAt":11'),
+    (text: string) => text.replace('"extra":{"pid":10}', '"extra":{"pid":11}'),
+    (text: string) =>
+      text.replace(String.raw`\"pid\":10`, String.raw`\"pid\":11`),
+    (text: string) => text.replace('"pid":11,', '"pid":11.0,'),
+    (text: string) =>
+      text.replace('"host":"node", "pid":11', '"pid":11, "host":"node"'),
+    (text: string) => text.replace(', "seal":', ',"seal":'),
+    (text: string) =>
+      text.startsWith('{"ledger"')
+        ? text.replace("/outside/other", String.raw`\/outside/other`)
+        : text,
+    (text: string) =>
+      text.startsWith('{"ledger"')
+        ? text.replace("/outside/other", `${candidate}/repo`)
+        : text,
+  ];
+
+  for (const edit of edits) {
+    assert.ok(
+      compareTraces(base, wireTrace(candidate, 11, edit)),
+      edit.toString()
+    );
+  }
+});
+
+const replyWithPid = (pid: number): RawTrace => ({
+  ...trace(
+    event("reply", 1, "tool:details", { pid, text: `{"pid":${pid}}` }),
+    barrier
+  ),
+  freshIds: [{ kind: "pid", origin: "process", value: pid }],
+});
+
+test("a reply's unrelated PID and JSON-shaped prose are compared literally", () => {
+  assert.equal(compareTraces(replyWithPid(10), replyWithPid(11))?.step, 1);
+});
