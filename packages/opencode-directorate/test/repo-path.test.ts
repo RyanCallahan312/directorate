@@ -96,3 +96,31 @@ test("LineRef: an absolute, escaping, or root path fails with the path named", (
     )
   );
 });
+
+test("LineRef: range encoding is canonical, and bare syntax and range refusals remain distinct", () => {
+  const encode = Schema.encodeSync(LineRef);
+
+  for (const [input, canonical] of [
+    [" ./src//a:b\\c.ts:003-003 ", "src/a:b\\c.ts:3"],
+    ["./src/../a.txt:003-007", "a.txt:3-7"],
+  ]) {
+    assert.equal(encode(Effect.runSync(decodeRef(input))), canonical);
+  }
+
+  for (const input of ["a.ts:0", "a.ts:7-3"]) {
+    assert.match(refFailure(input), /invalid line range/u);
+  }
+
+  for (const input of [
+    "a.ts:1 (old)",
+    "none: searched",
+    "https://example.test/x",
+  ]) {
+    assert.ok(
+      refFailure(input).includes(
+        'use a bare path:line, path:start-end, or URL, with no side marker such as (old) and no prose; both sides are checked, and notes such as "none: searched …" go in trigger, brief, or rationale'
+      ),
+      input
+    );
+  }
+});
