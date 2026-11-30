@@ -14,8 +14,16 @@ import { TestClock } from "effect/testing";
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
-import { nothingLive } from "./globals.ts";
-import { harness, repo, secondsToSettle, settled, state } from "./harness.ts";
+import { isolatedEnv } from "./env.ts";
+import { leaseReleases } from "./globals.ts";
+import {
+  globalSettings,
+  harness,
+  repo,
+  secondsToSettle,
+  settled,
+  state,
+} from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -28,16 +36,14 @@ const shipHolder = (session: string) =>
     ).pipe(Effect.provide(Claims.layer))
   );
 
-/** Resolves once `done` holds, looking every 5 ms of real time, for at most two seconds. */
-const until = async (done: () => boolean, tries = 400): Promise<void> => {
-  if (done() || tries === 0) {
-    return;
-  }
-
-  await delay(5);
-
-  return until(done, tries - 1);
-};
+const leases = [
+  path.join(state, LEASE_FILE),
+  path.join(
+    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+    "opencode-directorate",
+    LEASE_FILE
+  ),
+];
 
 test(
   "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
@@ -108,37 +114,36 @@ test(
           );
 
           // Closing waits 30 seconds at most; the ship's writer stays, and so does the lease.
+          const releases = leaseReleases();
+          assert.equal(releases.length, leases.length, "both roots are held");
           const closing = run(Scope.close(h.scope, Exit.void));
 
-          assert.equal(
-            await secondsToSettle(closing, adjust, 60),
-            30,
-            "closing returned at its 30-second cap, not before or after"
-          );
+          try {
+            assert.equal(
+              await secondsToSettle(closing, adjust, 60),
+              30,
+              "closing returned at its 30-second cap, not before or after"
+            );
 
-          assert.deepEqual(
-            await shipHolder(lead),
-            writer,
-            "the ship's claim stays while its write is held"
-          );
-          assert.ok(
-            existsSync(path.join(state, LEASE_FILE)),
-            "the lease stays while the ship's write is held"
-          );
-
-          // The write lands: the claim goes, then the lease.
-          release.resolve(null);
-
-          await until(() => !existsSync(path.join(state, LEASE_FILE)));
-
-          // The closed activation finishes stopping in the background once its write lands.
-          await until(nothingLive);
+            assert.deepEqual(
+              await shipHolder(lead),
+              writer,
+              "the ship's claim stays while its write is held"
+            );
+            assert.ok(
+              leases.every((file) => existsSync(file)),
+              "both leases stay while the ship's write is held"
+            );
+          } finally {
+            // Close can return early; join both lease vacates before the harness removes their directories.
+            release.resolve(null);
+            await Promise.all([closing, ...releases]);
+          }
 
           assert.equal(await shipHolder(lead), undefined, "the claim went");
-          assert.equal(
-            existsSync(path.join(state, LEASE_FILE)),
-            false,
-            "the lease went"
+          assert.ok(
+            leases.every((file) => !existsSync(file)),
+            "both leases went"
           );
           h.beforeSet();
         });
