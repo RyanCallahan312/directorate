@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-b6d91e00bcf6d0b6",
+    "destination": "regression",
+    "reason": "Constructing the services does not fill the slot. The actual acquire path installs the native registry with the expected descriptor and six holding keys; installing it nonenumerably fails. Source ownership is in the lease registry module.",
+    "proof": {
+      "digest": "b4c26f6d89d8b829e2f7033561f94de98f092758ba7494ffcc2b30f98105def0",
+      "name": "lease acquisition installs the native registry lazily and reuses its existing object"
+    }
+  },
+  {
+    "id": "A1-7dbd1d2d279ed04a",
+    "destination": "regression",
+    "reason": "Subsequent acquisitions use the identical installed registry and add their own PID/root entry without discarding earlier holdings. Replacing the existing object fails by reference equality. The existing two-module reload tests independently exercise cross-copy reuse.",
+    "proof": {
+      "digest": "b4c26f6d89d8b829e2f7033561f94de98f092758ba7494ffcc2b30f98105def0",
+      "name": "lease acquisition installs the native registry lazily and reuses its existing object"
+    }
+  },
+  {
     "id": "A1-104876819e4e0e5d",
     "destination": "regression",
     "reason": "After a real loss, an acquisition at the same PID/root installs a different holding and token. Closing the lost holder must leave the replacement's object and file intact. Removing the identity check makes that old close erase the replacement and fails.",

@@ -1177,6 +1177,72 @@ const registered = (state: string, pid: number) => {
     : Option.none<() => boolean>();
 };
 
+test("lease acquisition installs the native registry lazily and reuses its existing object", async () => {
+  const { cleanup, dir, state } = fresh();
+  const slot = Symbol.for("@rc312/opencode-directorate/lease@1");
+  const saved = Object.getOwnPropertyDescriptor(globalThis, slot);
+  const second = join(dir, "second");
+  const pid = 1001;
+
+  try {
+    assert.ok(Reflect.deleteProperty(globalThis, slot));
+
+    await runPromise(
+      Effect.gen(function* registrySlot() {
+        const first = yield* server(state, pid);
+        const other = yield* server(second, pid);
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot),
+          undefined
+        );
+
+        const a = yield* acquireScopedIn(first);
+        assert.ok(isGranted(a.outcome));
+        const installed = Object.getOwnPropertyDescriptor(globalThis, slot);
+        assert.ok(installed, "acquire installs the slot");
+        assert.equal(installed.configurable, true);
+        assert.equal(installed.enumerable, true);
+        assert.equal(installed.writable, true);
+        const current = holdingAt(state, pid);
+        assert.ok(current);
+        assert.deepEqual(Object.keys(current).toSorted(), [
+          "onLost",
+          "ready",
+          "release",
+          "released",
+          "retain",
+          "token",
+        ]);
+
+        const b = yield* acquireScopedIn(other);
+        assert.ok(isGranted(b.outcome));
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
+          installed.value
+        );
+        assert.equal(holdingAt(state, pid), current);
+        assert.ok(holdingAt(second, pid));
+        yield* a.release;
+        yield* b.release;
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
+          installed.value
+        );
+        assert.equal(holdingAt(state, pid), undefined);
+        assert.equal(holdingAt(second, pid), undefined);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    if (saved) {
+      Object.defineProperty(globalThis, slot, saved);
+    } else {
+      Reflect.deleteProperty(globalThis, slot);
+    }
+
+    cleanup();
+  }
+});
+
 test("releasing a lost holding cannot forget the fresh holding at the same registry key", async () => {
   const { cleanup, state } = fresh();
   const pid = 1001;

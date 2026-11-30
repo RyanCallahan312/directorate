@@ -13,12 +13,10 @@ const SLOT = Symbol.for("@rc312/opencode-directorate/lease@1");
 
 export const holdingKey = (pid: number, root: string) => `${pid}:${root}`;
 
-/** Only this module, in some copy, ever fills SLOT. */
 const isLeaseRegistry = (
   found: unknown
 ): found is Record<string, LeaseHolding> => Predicate.isObject(found);
 
-/** The registry another copy left in `scope`'s SLOT, if any. */
 const registryIn = (scope: typeof globalThis) =>
   Predicate.hasProperty(scope, SLOT) && isLeaseRegistry(scope[SLOT])
     ? scope[SLOT]
