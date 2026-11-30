@@ -19,11 +19,11 @@
   },
   {
     "id": "A1-08bf06127c67a8b9",
-    "destination": "protocol",
-    "reason": "The decision meanings and the difference between a successful read-only admission and a refusal are defined by the door protocol; the real-store stage test checks observable behavior.",
+    "destination": "branch",
+    "reason": "The exhaustive success schema names the three executable outcomes: RunAndCommit saves admitted writes, RunReadOnly runs without saving, and SkipBody does not invoke the body. The real-store stage witness separately enforces those meanings.",
     "proof": {
-      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
-      "name": "Door admission and commit"
+      "digest": "f95f0cb84ed34caf74e4707dd5324fa2274eb5528cc07897e18efc7eb9f315e5",
+      "name": "AdmissionDecisionSchema"
     }
   },
   {
@@ -37,29 +37,29 @@
   },
   {
     "id": "A1-a1e7cb55d702be54",
-    "destination": "protocol",
-    "reason": "The door protocol records the report, owner and lockdown priority independently of the facts-gathering effects; the exhaustive matrix retains its assertions after projecting the new decision.",
+    "destination": "branch",
+    "reason": "decideToolAdmission decides the reported read or refusal before the owner mismatch, then checks lockdown. The retained admission matrix checks this branch order, including overlapping refusals.",
     "proof": {
-      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
-      "name": "Door admission and commit"
+      "digest": "4703d67b5142b257f3787ba0bdc9052ee2bcc9e2e53bd15ef555efeb2e02b1e6",
+      "name": "decideToolAdmission"
     }
   },
   {
     "id": "A1-9e8610e665c610dd",
-    "destination": "protocol",
-    "reason": "The protocol names admission as the budget sampling boundary, so a tool that started before lockdown can be refused after queuing.",
+    "destination": "property",
+    "reason": "The same tool succeeds before lockdown, then queues behind a held write while the clock reaches its deadline. Its callback never enters and it returns the exact Lockdown refusal. A stale phase sample let the callback run on sem-base.",
     "proof": {
-      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
-      "name": "Door admission and commit"
+      "digest": "d316dc4717a64294b351919d4ce664c6bce56d3fbc21e439e24e5c5d9956df4f",
+      "name": "a tool queued before lockdown is refused at admission after its deadline"
     }
   },
   {
     "id": "A1-7331461e5d3fe5d8",
-    "destination": "protocol",
-    "reason": "The protocol defines each admission decision and keeps a typed refusal separate from those decisions. The original and replacement policy agreed over 10,000 cases at 11dd2dc.",
+    "destination": "property",
+    "reason": "The real-store witness exercises all three success outcomes together: the quiet body never enters, the read-only body enters without either write, and the Ship writer obtains a store version. The retained matrix separately checks exact typed refusals.",
     "proof": {
-      "digest": "0838bb523ddb837c68c9f1da451fbbe9d7185854e80fa38eaff34e681a6c8618",
-      "name": "Door admission and commit"
+      "digest": "58f6679ffcaaf99ad799b1ad3d5aec931934a82ac0b91ece36ea24738e86b77a",
+      "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
   }
 ]

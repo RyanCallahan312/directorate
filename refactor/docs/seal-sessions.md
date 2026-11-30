@@ -75,3 +75,7 @@ These fixed test bodies ran against `sem-base` using `bun run --cwd packages/ope
 ## Admission equivalence
 
 `11dd2dc9122f57df5c68ea311aae1534c3fc3ab0` keeps the pre-switch policy and the replacement side by side. The driver at `test/seal-units.test.ts` compares all projected admission decisions and typed refusal payloads on 10,000 cases with seed `w1-e/door-admission-v1`. The original W1e-P1 matrix still asserts the same priorities after mapping the decision back to its old string. Changing the switched reported Takeover branch from `RunReadOnly` to `SkipBody` made that matrix fail at `Door Takeover` with `skip !== read`.
+
+## Admission clock witness
+
+Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'queued before lockdown' test/review-targets.test.ts`. On `sem-base` the test used the old `Sessions` tag. It runs the same tool successfully before its deadline, then starts it again behind a write held by a Deferred. `TestClock` reaches the deadline while the second caller is pending; after release, the tool is refused with the exact `Lockdown` payload without entering its body. Replacing only the phase sample in `sessions.ts` from `(yield* budget(seal.window)).phase` to `seal.window.phaseAt(seal.createdAt)` returned `success: 'ran'` instead. The candidate uses the `ReviewDoor` projection of the same writer; the focused run passed there too.

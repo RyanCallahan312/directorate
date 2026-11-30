@@ -23,12 +23,20 @@ import { finalize } from "../src/feature/report/filing.ts";
 import { Host, Worktree } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { readable, sealedFile } from "../src/seal/content.ts";
-import { BackgroundWrite, ShipLink, Takeover } from "../src/seal/door.ts";
+import {
+  BackgroundWrite,
+  Lockdown,
+  ShipLink,
+  Takeover,
+  ToolCall,
+} from "../src/seal/door.ts";
 import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
 import { Seal } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
-import { sessionsBase } from "../src/seal/sessions.ts";
+import { ReviewDoor, sessionsBase } from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise } from "./logs.ts";
@@ -158,6 +166,91 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
     }).pipe(
       // SAFETY: neither a quiet writer, a takeover, nor a ship link consults the host here.
       Effect.provideService(Host, Object.create(null) as Plugin.Context)
+    )
+  );
+});
+
+test("a tool queued before lockdown is refused at admission after its deadline", async () => {
+  // SAFETY: an unarmed review only reads the host's location while opening here.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: "/test" },
+  });
+
+  await runPromise(
+    Effect.gen(function* admissionClock() {
+      const door = yield* ReviewDoor;
+      const store = yield* Records;
+      const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+
+      const seal = bareSeal({
+        createdAt: start,
+        deadline: DateTime.add(start, { milliseconds: 100 }),
+        id: SealIdSchema.make("directorate-20260101000000-d10c01"),
+        ownerSession: lead.session,
+      });
+
+      yield* TestClock.setTime(DateTime.toEpochMillis(start));
+      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+
+      const tool = "directorate_diff";
+      const call = ToolCall.make({ actor: lead, tool });
+
+      assert.equal(
+        yield* door.mutate(seal.id, call, () =>
+          Effect.succeed({ out: "open" })
+        ),
+        "open"
+      );
+
+      const held = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      const holder = yield* Effect.forkChild(
+        door.mutate(seal.id, BackgroundWrite.make({}), () =>
+          Deferred.succeed(held, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ out: "held" })
+          )
+        )
+      );
+
+      yield* Deferred.await(held);
+
+      yield* Effect.gen(function* whileHeld() {
+        let entered = false;
+
+        const queued = yield* Effect.forkChild(
+          door
+            .mutate(seal.id, call, () =>
+              Effect.sync(() => {
+                entered = true;
+
+                return { out: "ran" };
+              })
+            )
+            .pipe(Effect.result),
+          { startImmediately: true }
+        );
+
+        assert.equal(queued.pollUnsafe(), undefined);
+        assert.equal(entered, false);
+
+        yield* TestClock.adjust("100 millis");
+        assert.equal(queued.pollUnsafe(), undefined);
+        yield* Deferred.succeed(release, true);
+        assert.equal(yield* Fiber.join(holder), "held");
+
+        assert.deepEqual(
+          yield* Fiber.join(queued),
+          Result.fail(new Lockdown({ agent: lead.agent, seal: seal.id, tool }))
+        );
+        assert.equal(entered, false);
+      }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+    }).pipe(
+      Effect.provide(bureauLayer.pipe(Layer.provideMerge(testPlatform))),
+      Effect.provideService(Host, host),
+      Effect.provide(TestClock.layer()),
+      Effect.scoped
     )
   );
 });
