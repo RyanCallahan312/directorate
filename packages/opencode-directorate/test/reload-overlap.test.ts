@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -133,81 +133,150 @@ const ready = async (file: string, signal: AbortSignal): Promise<string> => {
   }
 };
 
-test(
-  "overlap abort reaps a stuck worker group before removing its roots and source",
-  { timeout: 10_000 },
-  async ({ signal }) => {
-    const abort = new AbortController();
-    const childSignal = AbortSignal.any([signal, abort.signal]);
+const waitForExit = async (pid: number, signal: AbortSignal): Promise<void> => {
+  if (await workerProcessExists(pid, "process")) {
+    await delay(10, undefined, { signal });
+    await waitForExit(pid, signal);
+  }
+};
 
-    const fixture = fileURLToPath(
-      new URL("overlap/stuck-worker.ts", import.meta.url)
-    );
+for (const [mode, title] of [
+  [
+    "stuck",
+    "overlap abort reaps a stuck worker group before removing its roots and source",
+  ],
+  [
+    "exit",
+    "overlap abort reaps inherited streams after the test process has exited",
+  ],
+] as const) {
+  test(title, { timeout: 10_000 }, ({ signal }) =>
+    withWorkerRoot(async (controlRoot) => {
+      const abort = new AbortController();
+      const childSignal = AbortSignal.any([signal, abort.signal]);
 
-    let workerRoot: string | undefined;
-    let revisionPath: string | undefined;
+      const fixture = fileURLToPath(
+        new URL("overlap/stuck-worker.ts", import.meta.url)
+      );
 
-    await assert.rejects(
-      withRevision(
-        {
-          candidatePackageRoot,
-          mode: "overlap",
-          ref: reference(),
-          repoRoot,
-          signal: childSignal,
-        },
-        async ({ entry }) => {
-          revisionPath = fileURLToPath(new URL(".", entry));
+      let workerRoot: string | undefined;
+      let revisionPath: string | undefined;
+      const release = path.join(controlRoot, "release");
 
-          await withWorkerRoot(async (root) => {
-            workerRoot = root;
+      await assert.rejects(
+        withRevision(
+          {
+            candidatePackageRoot,
+            mode: "overlap",
+            ref: reference(),
+            repoRoot,
+            signal: childSignal,
+          },
+          async ({ entry }) => {
+            revisionPath = fileURLToPath(new URL(".", entry));
 
-            const stopped = Promise.allSettled([
-              runWorker(root, [fixture], childSignal),
-            ]);
+            await withWorkerRoot(async (root) => {
+              workerRoot = root;
 
-            try {
-              const record = await ready(path.join(root, "ready"), signal);
-              const [workerPid, childPid] = record.split(" ").map(Number);
-              assert.ok(workerPid && childPid);
-              abort.abort();
-              const [outcome] = await stopped;
-              assert.ok(
-                outcome?.status === "rejected",
-                "abort rejected the worker"
-              );
-              assert.equal(
-                await workerProcessExists(workerPid, "group"),
-                false,
-                "worker group is gone"
-              );
-              assert.equal(
-                await workerProcessExists(childPid, "process"),
-                false,
-                "worker descendant is gone"
-              );
+              const captured = Promise.withResolvers<true>();
 
-              const [roots, source] = await Promise.all([
-                stat(root),
-                stat(entry),
+              const stopped = Promise.allSettled([
+                runWorker(
+                  root,
+                  [fixture, mode, release],
+                  childSignal,
+                  (stdout, stderr) => {
+                    if (
+                      stdout.includes("stuck stdout") &&
+                      stderr.includes("stuck stderr")
+                    ) {
+                      captured.resolve(true);
+                    }
+                  }
+                ),
               ]);
 
-              assert.ok(
-                roots.isDirectory() && source.isFile(),
-                "cleanup has not run before reap"
-              );
-              throw outcome.reason;
-            } finally {
-              abort.abort();
-              await stopped;
-            }
-          });
-        }
-      ),
-      /overlap worker aborted \(SIGKILL\)\nstdout:\nstuck stdout[\s\S]*stderr:\nstuck stderr/u
-    );
-    assert.ok(workerRoot && revisionPath);
-    await assert.rejects(stat(workerRoot), { code: "ENOENT" });
-    await assert.rejects(stat(revisionPath), { code: "ENOENT" });
-  }
-);
+              try {
+                const record = await ready(path.join(root, "ready"), signal);
+
+                const [group, testPid, childPid] = record
+                  .split(" ")
+                  .map(Number);
+
+                assert.ok(group && testPid && childPid);
+
+                if (mode === "exit") {
+                  await waitForExit(testPid, signal);
+                  assert.equal(
+                    await workerProcessExists(childPid, "process"),
+                    true,
+                    "descendant still holds the inherited pipes"
+                  );
+                }
+
+                assert.equal(
+                  await Promise.race([
+                    captured.promise,
+                    stopped,
+                    delay(3000, false, { ref: false }),
+                  ]),
+                  true,
+                  "both output streams were captured before abort"
+                );
+                abort.abort();
+
+                const result = await Promise.race([
+                  stopped,
+                  delay(3000, null, { ref: false }),
+                ]);
+
+                assert.ok(
+                  result,
+                  "abort did not reap the worker group while the inherited pipes were held"
+                );
+                const [outcome] = result;
+                assert.ok(
+                  outcome?.status === "rejected",
+                  "abort rejected the worker"
+                );
+                assert.equal(
+                  await workerProcessExists(group, "group"),
+                  false,
+                  "worker group is gone"
+                );
+                assert.equal(
+                  await workerProcessExists(childPid, "process"),
+                  false,
+                  "worker descendant is gone"
+                );
+
+                const [roots, source] = await Promise.all([
+                  stat(root),
+                  stat(entry),
+                ]);
+
+                assert.ok(
+                  roots.isDirectory() && source.isFile(),
+                  "cleanup has not run before reap"
+                );
+                throw outcome.reason;
+              } finally {
+                abort.abort();
+
+                try {
+                  await writeFile(release, "");
+                } finally {
+                  await stopped;
+                }
+              }
+            });
+          }
+        ),
+        /overlap worker aborted \(SIGKILL\)\nstdout:\nstuck stdout[\s\S]*stderr:\nstuck stderr/u
+      );
+      assert.ok(workerRoot && revisionPath);
+      await assert.rejects(stat(workerRoot), { code: "ENOENT" });
+      await assert.rejects(stat(revisionPath), { code: "ENOENT" });
+    })
+  );
+}
