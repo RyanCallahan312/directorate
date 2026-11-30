@@ -46,7 +46,7 @@ NODE
 
 ## Positive witnesses
 
-- Baseline/base rerun: **6 passed, 0 failed**, 13.18 s. Previous-release run, including existing local contracts: **37 passed, 0 failed**, 12.19 s.
+- Baseline/base reruns: **6 passed, 0 failed**, 13.18 s; committed driver rerun: **6 passed, 0 failed**, 35.96 s. Previous-release run, including existing local contracts: **37 passed, 0 failed**, 12.19 s.
 - Each writer receives **56 fixed cases + 224 generated cases**: 32 per stored public codec/handover with seed `wire-v1:<format>` (size 10, Ship size 24). Each reader rewrites **265** peer-produced byte strings in its own process; 12 fixed cases reject and 3 settings cases remove the file. The generators' separate 1,000-per-root admission is in [arbitraries.md](arbitraries.md).
 - Each of two journal directions runs **five** schedules: before the journal rename, before each canonical-file rename, before journal removal, and a no-fault control. The other revision reads without repairing, then saves and settles. The no-fault schedule also crosses the empty `epilogue.owed` marker and Markdown report.
 - Each lease direction does **14** real acquisitions as writer and **20** holder checks as reader (the actual produced file text, physical `-0` for a fresh foreign host, and five invalid epoch spellings). The fake `utimes` keeps the real mtime fresh without imposing calendar limits on the payload clock.
