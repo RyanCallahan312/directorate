@@ -257,7 +257,7 @@ test("inflation in an earlier commit still fails at an unrelated tip, with or wi
 
   assert.throws(
     () => runBudget({ mode: "init", worktree }, unexpectedProvider),
-    /initialization requires a tree without a budget/u
+    /initialization is disabled after pinning the seed/u
   );
 
   const rejectsInflation = (error: Error) => {

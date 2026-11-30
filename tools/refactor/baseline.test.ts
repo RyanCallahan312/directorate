@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { parseBudget } from "../../packages/opencode-directorate/tools/budget-schema.ts";
 import {
   collectBaseline,
   outputPath,
@@ -20,8 +21,15 @@ import {
   renderBaseline,
   repo,
 } from "./baseline.ts";
+import { budgetFile, git } from "./budget-history.ts";
+import { foundationSeed } from "./foundation-seed.ts";
 
 const inputs = readArtifacts(repo);
+
+const seedBudget = () =>
+  parseBudget(
+    git(repo, ["cat-file", "blob", `${foundationSeed}:${budgetFile}`])
+  );
 
 test("regenerates the audited baseline with all ownership units and real source coverage", async () => {
   const report = await collectBaseline(repo, inputs);
@@ -77,9 +85,13 @@ test("regenerates the audited baseline with all ownership units and real source 
   assert.equal(totals.G5.violations, null);
   assert.equal(totals.G6.violations, null);
   assert.equal(totals.L4.violations, null);
+  assert.deepEqual(report.foundationBudget, {
+    counts: seedBudget(),
+    seed: foundationSeed,
+  });
 });
 
-test("the pinned inventory, layout and ownership survive a source move in the checkout", async (t) => {
+test("the historical report survives a source move and lower budget in the checkout", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "directorate-baseline-git-"));
 
   t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -119,6 +131,13 @@ test("the pinned inventory, layout and ownership survive a source move in the ch
   put("refactor/audit/mechanical.json", JSON.stringify(inputs.mechanical));
   put("refactor/ledger/baseline.json", JSON.stringify(inputs.ledger));
   put("refactor/exam/scores.json", JSON.stringify(inputs.scores));
+  const counts = seedBudget();
+
+  assert.ok(counts.G1["W1-a"] > 0);
+  put(
+    budgetFile,
+    JSON.stringify({ ...counts, G1: { ...counts.G1, "W1-a": 0 } })
+  );
 
   for (const dir of ["node_modules", `${packagePath}/node_modules`]) {
     symlinkSync(path.join(repo, dir), path.join(root, dir), "dir");

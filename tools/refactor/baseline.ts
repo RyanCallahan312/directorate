@@ -10,6 +10,9 @@ import * as ast from "typescript/unstable/ast/is";
 import { API, SymbolFlags } from "typescript/unstable/sync";
 import type { Project } from "typescript/unstable/sync";
 
+import { parseBudget } from "../../packages/opencode-directorate/tools/budget-schema.ts";
+import { budgetFile, git } from "./budget-history.ts";
+import { foundationSeed } from "./foundation-seed.ts";
 import { gitText, resolveSemBase, withPinnedTree } from "./pinned.ts";
 
 export const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -762,6 +765,11 @@ const validateScores = (scores: Artifacts["scores"]) => {
   }
 };
 
+const productionTypeScript = (root: string, commit: string) =>
+  git(root, ["ls-tree", "-rz", commit, "--", `${packagePath}/src`])
+    .split("\0")
+    .filter((entry) => /\.[cm]?tsx?$/u.test(entry));
+
 export const collectBaseline = async (root: string, artifacts: Artifacts) => {
   const baseline = resolveSemBase(root);
 
@@ -774,6 +782,19 @@ export const collectBaseline = async (root: string, artifacts: Artifacts) => {
       "Expected mechanical report version 1 and both artifacts pinned to sem-base"
     );
   }
+
+  if (
+    productionTypeScript(root, foundationSeed).join("\0") !==
+    productionTypeScript(root, baseline).join("\0")
+  ) {
+    throw new Error(
+      `Foundation seed ${foundationSeed}: production TypeScript differs from sem-base`
+    );
+  }
+
+  const counts = parseBudget(
+    git(root, ["cat-file", "blob", `${foundationSeed}:${budgetFile}`])
+  );
 
   const expected = gitText(root, [
     "ls-tree",
@@ -826,7 +847,7 @@ export const collectBaseline = async (root: string, artifacts: Artifacts) => {
     }
   });
 
-  return report;
+  return { ...report, foundationBudget: { counts, seed: foundationSeed } };
 };
 
 const json = (root: string, file: string) =>
