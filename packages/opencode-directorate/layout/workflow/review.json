@@ -10,6 +10,7 @@
     "logic.ts": "",
     "bureau.ts": "",
     "binding.ts": "",
+    "binding/summary.ts": "",
     "lifecycle.ts": "",
     "interrupted.ts": "",
     "tools.ts": "",
