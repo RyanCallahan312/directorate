@@ -4,6 +4,10 @@
 
 An `invalid-pair` row also contains a replay request, the full error, and the last raw JSONL result from each child when available. Read each raw row's `seq` before associating it with the request: a child can fail before returning its next row. Deep base/base stops at the first difference rather than counting any part of an unfinished batch.
 
+## Original-control campaign
+
+`node tools/oracle.ts --admit > ADMISSION.jsonl` compares each of the 86 original controls against pristine `sem-base` at seed `41041`. The priced workload per control is 19 scripts: the fixed filing replay, all 13 other deterministic probes (including the three gated reload cases), and five generated Dispatch/Ship schedules. The extra `fresh-on-replay` mutant runs only the fixed filing replay and is not in the original-control totals. After a successful full run, render the evidence with `node tools/oracle-sensitivity.ts ADMISSION.jsonl`. The historical 16-script preflight below did not price this expanded corpus.
+
 ## Fixed filing replay
 
 `node tools/oracle.ts --admit --only fresh-on-replay` passed an isolated base/base comparison and the same script after a stateful predecessor on one side. It caught the exact `noticeId` edit that returns `SessionMessage.ID.create()` instead of the derived ID, on `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`). Both children finished script `7cc9d0dcf12ddbfadc4ffe8958397cb22683d78a419212a70cc63eb9bdc52a1c`.

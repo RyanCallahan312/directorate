@@ -9,6 +9,8 @@ import {
   competingReloadScripts,
   filingReplayScript,
   generateCorpus,
+  sensitivityCount,
+  sensitivitySeed,
 } from "./corpus.ts";
 import { MAX_AFTER, scenarios } from "./dispatch-scenarios.ts";
 import type { RunRequest, Script } from "./script.ts";
@@ -87,6 +89,48 @@ test("an oracle batch always starts with the fixed witness and can replay its se
   assert.notDeepEqual(generateCorpus(seed, 32), generateCorpus(seed + 1, 32));
   assert.throws(() => generateCorpus(seed, 0), RangeError);
   assert.throws(() => generateCorpus(seed, 2001), RangeError);
+});
+
+test("the sensitivity seed keeps every fixed probe followed by five generated Dispatch/Ship schedules", () => {
+  const scripts = generateCorpus(sensitivitySeed, sensitivityCount);
+  const fixedCount = sensitivityCount - 5;
+  const fixed = scripts.slice(0, fixedCount);
+  const generated = scripts.slice(fixedCount);
+
+  assert.deepEqual(fixed, generateCorpus(sensitivitySeed + 1, fixedCount));
+  assert.ok(competingReloadScripts.every((script) => fixed.includes(script)));
+  assert.equal(generated.length, 5);
+  assert.notDeepEqual(
+    generated,
+    generateCorpus(sensitivitySeed + 1, sensitivityCount).slice(fixedCount)
+  );
+
+  for (const { steps } of generated) {
+    const launch = steps.findIndex(
+      (step) => step.op === "hook" && step.name === "tool.execute.before"
+    );
+
+    const ship = steps.findIndex(
+      (step) => step.op === "command" && step.name === "directorate-ship"
+    );
+
+    assert.ok(ship !== -1 && launch > ship);
+    assert.ok(
+      steps
+        .slice(ship + 1, launch)
+        .some((step) => step.op === "execution" && step.outcome !== "started")
+    );
+    assert.ok(
+      steps
+        .slice(launch + 1)
+        .some(
+          (step) => step.op === "hook" && step.name === "tool.execute.after"
+        )
+    );
+    assert.ok(
+      steps.slice(launch + 1).some((step) => step.op === "inboxSettle")
+    );
+  }
 });
 
 test("2,000 distinct decoded scripts do not depend on clock padding or barrier placement for uniqueness", () => {

@@ -7,6 +7,7 @@ import {
   ciScripts,
   filingReplayScript,
   generateCorpus,
+  sensitivityCount,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
 import {
   decodeRunRequest,
@@ -25,8 +26,6 @@ const filingId = "msg_b76daa800001pbHBJnQZD8kspC";
 
 const filingReason =
   "candidate: filing replay requires two raw attempts with the same ID and one admission";
-
-const corpusCount = 16;
 
 interface JsonObject {
   readonly [key: string]: Json;
@@ -346,7 +345,7 @@ export const sensitivityReport = (
     "passed",
     "Missing passing original guard baseline"
   );
-  assert.equal(clean.count, corpusCount, "Incomplete sensitivity corpus");
+  assert.equal(clean.count, sensitivityCount, "Incomplete sensitivity corpus");
 
   const hashes = generateCorpus(clean.seed, clean.count).map(hashScript);
   assert.equal(clean.corpusHash, digestCorpus(hashes), "Wrong baseline corpus");
@@ -420,7 +419,7 @@ export const sensitivityReport = (
     "",
     `On \`sem-base\` (\`${pinnedBase}\`), the two-process oracle killed **${killed}/${guards.size}** original controls; **${survived}** survived, with **0** invalid and **0** unrun. The extra \`${filingControl}\` witness was killed and is not part of the original-control totals.`,
     "",
-    `The original guards passed on pristine code. Two independent processes agreed on all ${clean.count} base/base scripts at seed ${clean.seed} (corpus SHA-256: \`${clean.corpusHash}\`). The fixed filing replay also matched with and without the stateful predecessor \`${predecessorHash}\`. For each mutant the runner verified the original bytes were restored after both fresh child processes finished. It reused the script corpus, not either process's observations. Admission took ${elapsedMs} ms.`,
+    `The original guards passed on pristine code. Two independent processes agreed on all ${clean.count} base/base scripts at seed ${clean.seed} (corpus SHA-256: \`${clean.corpusHash}\`): the filing replay, every fixed probe, and five generated Dispatch/Ship schedules. The fixed filing replay also matched with and without the stateful predecessor \`${predecessorHash}\`. For each mutant the runner verified the original bytes were restored after both fresh child processes finished. It reused the script corpus, not either process's observations. Admission took ${elapsedMs} ms.`,
     "",
     "Each survivor matched across its entire stated corpus despite the named original guard passing on pristine code and failing under the mutant. This is a limit of the measured oracle coverage, not evidence that the guard is redundant. Script indices below are one-based. This campaign is separate from the 2,000-script base/base gate.",
     "",
