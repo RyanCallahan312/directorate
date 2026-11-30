@@ -16,9 +16,10 @@ import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { handover, shipMachine } from "../src/workflow/ship/actor.ts";
-import type { Handover } from "../src/workflow/ship/actor.ts";
 import { ShipDesk } from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import { handover } from "../src/workflow/ship/machine/selectors.ts";
+import type { Handover } from "../src/workflow/ship/protocol.ts";
 import {
   delivered,
   enqueued,
@@ -93,9 +94,9 @@ type Fake = ReturnType<typeof fakeHost>;
 type Services = Context.Context<ShipDesk>;
 
 /** A Ship desk over `fake`'s host, on the test clock. */
-const withDesk = (
+const withDesk = <A>(
   fake: Fake,
-  body: (services: Services) => Effect.Effect<void, unknown, Scope.Scope>
+  body: (services: Services) => Effect.Effect<A, unknown, Scope.Scope>
 ) =>
   runPromise(
     Effect.gen(function* desk() {
@@ -111,7 +112,7 @@ const withDesk = (
         )
       );
 
-      yield* body(services);
+      return yield* body(services);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   );
 
@@ -143,6 +144,65 @@ const startActor = (
 
 type ShipActor = Effect.Success<ReturnType<typeof startActor>>;
 
+const request = (name: string) => RequestIdSchema.make(`yield-${name}`);
+
+test("the Ship handover selector replays a held hook only on a forced stop and keeps queued work in either case", async () => {
+  const stop = (force: boolean) => {
+    const fake = fakeHost();
+
+    return withDesk(fake, (services) =>
+      Effect.gen(function* stopWhileLoading() {
+        const result = yield* Deferred.make<ReturnType<typeof handover>>();
+
+        yield* Effect.scoped(
+          Effect.gen(function* startAndStop() {
+            const actor = yield* startActor(services, fake.values, {
+              inbox: [],
+              kinds: { [INPUT]: "user" },
+            });
+
+            const held = fake.holdRead();
+
+            yield* Effect.addFinalizer(() =>
+              Deferred.succeed(result, handover(actor.getSnapshot()))
+            );
+            yield* sendAndAwait(actor, {
+              requestId: request("held"),
+              type: "MOVED",
+            });
+            yield* Deferred.await(fake.reading);
+            yield* sendAndAwait(actor, { type: "YIELD" });
+            yield* sendAndAwait(actor, {
+              requestId: request("queued"),
+              seen: {},
+              type: "IDLE",
+            });
+
+            if (!force) {
+              yield* Deferred.succeed(held, true);
+              yield* waitFor(actor, (snapshot) => snapshot.matches("yielded"));
+            }
+          })
+        );
+
+        return yield* Deferred.await(result);
+      })
+    );
+  };
+
+  const forced = await stop(true);
+  const graceful = await stop(false);
+
+  assert.equal(forced.owesReconcile, false);
+  assert.equal(graceful.owesReconcile, false);
+  assert.equal(forced.payload.inbox.length, 2);
+  assert.ok(forced.payload.inbox.every((job) => job.requestId === undefined));
+  assert.deepEqual(graceful.payload, {
+    inbox: forced.payload.inbox.slice(1),
+    kinds: { [INPUT]: "user" },
+  });
+});
+
 /** No handover: a ship its last writer left nothing. */
 const nothingHanded: Handover = { inbox: [], kinds: {} };
 
@@ -162,8 +222,6 @@ const stored = (values: Map<string, Schema.Json>) =>
   values.has(SHIP_KEY) ? JSON.stringify(values.get(SHIP_KEY)) : "none";
 
 type ShipEvent = Parameters<ShipActor["send"]>[0];
-
-const request = (name: string) => RequestIdSchema.make(`yield-${name}`);
 
 /** The ship's own input, delivered: its turn runs. */
 const activeShip = (location: string, boot: string, pid: number) =>
@@ -314,9 +372,10 @@ for (const kind of kinds) {
           "it did not apply the event"
         );
 
-        const handed = handover(last.context, false);
+        const { owesReconcile, payload: handed } = handover(last);
 
         assert.equal(handed.inbox.length, 1, "the event is handed over");
+        assert.equal(owesReconcile, false);
 
         // Its successor takes the event up first, and ends as the control did.
         const successor = yield* startActor(services, fake.values, handed);

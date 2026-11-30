@@ -55,7 +55,6 @@ import {
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
-import { handover, HandoverSchema, shipMachine } from "./actor.ts";
 import {
   describe,
   hasAttachments,
@@ -68,6 +67,14 @@ import {
 import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
 import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
+import { shipMachine } from "./machine/machine.ts";
+import {
+  acceptedRequest,
+  committedShip,
+  handover,
+  isBusy,
+} from "./machine/selectors.ts";
+import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
 
@@ -115,8 +122,8 @@ export const registerShip = Effect.fn("Ship.register")(
     // job its FIFO serves; after a handover the Office never hands out the stopped actor, so the next send hydrates a
     // fresh one here, claiming the ship back.
     const office = yield* mailroom.office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: (snapshot) => snapshot.hasTag("busy"),
+      accepted: acceptedRequest,
+      busy: isBusy,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: shipClaim,
       hydrate: (sessionID: SessionId) =>
@@ -160,20 +167,13 @@ export const registerShip = Effect.fn("Ship.register")(
           // a job cut off past that leaves a reconciliation owed.
           yield* Effect.addFinalizer(() =>
             Effect.gen(function* leaving() {
-              const snapshot = actor.getSnapshot();
-              const { context } = snapshot;
+              const { owesReconcile, payload } = handover(actor.getSnapshot());
 
-              const unstarted = snapshot.matches({
-                live: { progress: "loading" },
-              });
-
-              const handed = handover(context, unstarted);
-
-              if (handed.inbox.length || Object.keys(handed.kinds).length) {
-                yield* claims.leave(key, encodeHandover(handed));
+              if (payload.inbox.length || Object.keys(payload.kinds).length) {
+                yield* claims.leave(key, encodeHandover(payload));
               }
 
-              if (context.job !== undefined && !unstarted) {
+              if (owesReconcile) {
                 yield* claims.oweReconcile(key);
               }
             })
@@ -344,7 +344,7 @@ export const registerShip = Effect.fn("Ship.register")(
           return yield* statusOf(
             Option.isSome(stored)
               ? stored.value.ship
-              : Option.getOrUndefined(held)?.context.ship
+              : held.pipe(Option.map(committedShip), Option.getOrUndefined)
           );
         }
 

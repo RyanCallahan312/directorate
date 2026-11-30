@@ -8,14 +8,47 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Effect, Schema } from "effect";
+import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+  waitFor,
+} from "@xstate/effect";
+import { Deferred, Effect, Option, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
+import {
+  getInitialMicrosteps,
+  getMicrosteps,
+  initialTransition,
+  transition,
+  types,
+} from "xstate";
+import type { InputFrom, StateNode, StateValue } from "xstate";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { inspection } from "../src/platform/mailroom.ts";
-import { ShipState } from "../src/workflow/ship/state.ts";
+import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
+import { inspection, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
+import {
+  parseShipCommand,
+  ShipCommandRefused,
+} from "../src/workflow/ship/command.ts";
+import type { load } from "../src/workflow/ship/effect/load.ts";
+import { JobSchema } from "../src/workflow/ship/logic.ts";
+import type { inquired } from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import {
+  acceptedRequest,
+  handover,
+  isBusy,
+} from "../src/workflow/ship/machine/selectors.ts";
+import {
+  enqueued,
+  ReviewStep,
+  ShipState,
+  started,
+} from "../src/workflow/ship/state.ts";
 import { harness, present, repo, settled, storage } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { runPromise } from "./logs.ts";
@@ -186,7 +219,10 @@ test("the session's deletion goes first: a job still reading gives way at once, 
   try {
     // The read stays held: the deletion does not wait for it.
     await Promise.all([
-      assert.rejects(h.ship("forget msg_nothing"), /The session was deleted/u),
+      assert.rejects(h.ship("forget msg_nothing"), {
+        message: "The session was deleted, and its ship with it.",
+        name: ShipCommandRefused.name,
+      }),
       held.entered.then(() => h.deleteSession("lead")),
     ]);
 
@@ -225,3 +261,331 @@ test("a deletion that arrives while a job's write is in flight lands once that w
 
   assert.equal(storage.has(key), false, "the deletion followed the write");
 });
+
+const input: InputFrom<typeof shipMachine> = {
+  attaching: false,
+  handed: { inbox: [], kinds: {} },
+  owed: false,
+  owned: false,
+  run: { boot: "inbox", location: "/inbox", pid: 1 },
+  sessionID: SessionIdSchema.make("ses_inbox"),
+  ship: undefined,
+};
+
+const moved = {
+  requestId: RequestIdSchema.make("moved"),
+  type: "MOVED",
+} as const;
+
+const deleted = {
+  requestId: RequestIdSchema.make("deleted"),
+  type: "DELETED",
+} as const;
+
+const leafNodes = (node: StateNode): StateNode[] => {
+  const children = Object.values(node.states);
+
+  return children.length ? children.flatMap(leafNodes) : [node];
+};
+
+const stateValue = (path: readonly string[]): StateValue => {
+  let state: StateValue = "";
+
+  for (const key of path.toReversed()) {
+    state = state ? { [key]: state } : key;
+  }
+
+  return state;
+};
+
+const edges = (steps: ReturnType<typeof getMicrosteps>) =>
+  steps.flatMap((step) =>
+    step[2].flatMap(({ source, target }) =>
+      (target ?? []).map((node) => [source.key, node.key])
+    )
+  );
+
+const parked = createEffectLogic({
+  effect: Effect.never,
+  schemas: { input: types<unknown>() },
+});
+
+const unexpectedReply = () => Effect.die("unexpected ship reply");
+
+const isJobArgument = Schema.is(Schema.Struct({ job: JobSchema }));
+
+const routing = {
+  actions: {
+    abort: unexpectedReply,
+    done: unexpectedReply,
+    refuse: unexpectedReply,
+    supersede: unexpectedReply,
+    unrendered: unexpectedReply,
+  },
+  actors: {
+    attached: parked,
+    attribution: parked,
+    blocked: parked,
+    checkpointed: parked,
+    classified: parked,
+    committed: parked,
+    confirmed: parked,
+    decided: parked,
+    dropped: parked,
+    inquired: parked,
+    linked: parked,
+    load: parked,
+    probed: parked,
+    promoted: parked,
+    recovery: parked,
+    renderCommitted: parked,
+    repaired: parked,
+    replanned: parked,
+    submitted: parked,
+  },
+};
+
+test("Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work", () => {
+  const preemptible = [
+    "attaching",
+    "attributing",
+    "blocking",
+    "checkpointing",
+    "classifying",
+    "confirming",
+    "deciding",
+    "inquiring",
+    "loading",
+    "proving",
+    "reconciling",
+    "repairing",
+  ];
+
+  const protectedWork = ["committing", "dropping", "linking", "submitting"];
+  const [initial] = initialTransition(shipMachine, input);
+  const [held] = transition(shipMachine, initial, moved);
+  const progress = shipMachine.getStateNodeById("ship.live.progress");
+
+  const busy = leafNodes(progress).flatMap((leaf) => {
+    const before = shipMachine.resolveState({
+      context: held.context,
+      value: {
+        live: {
+          context: "idle",
+          progress: stateValue(leaf.path.slice(2)),
+          watch: "armed",
+        },
+      },
+    });
+
+    return before.hasTag("busy") ? [{ before, leaf }] : [];
+  });
+
+  assert.deepEqual(
+    busy.map(({ leaf }) => leaf.key).toSorted(),
+    [...preemptible, ...protectedWork].toSorted()
+  );
+
+  for (const { before, leaf } of busy) {
+    const [after, effects] = transition(shipMachine, before, deleted);
+
+    const replies = effects.filter(
+      (effect) => effect.kind === "action" && effect.type === "supersede"
+    );
+
+    assert.equal(after.context.accepted, deleted.requestId, leaf.id);
+
+    if (preemptible.includes(leaf.key)) {
+      assert.equal(replies.length, 1, leaf.id);
+      const reply = replies[0]?.args[0];
+
+      assert.ok(isJobArgument(reply), leaf.id);
+      assert.equal(reply.job.requestId, moved.requestId, leaf.id);
+      assert.ok(after.matches({ live: { progress: "dropping" } }), leaf.id);
+      assert.equal(after.context.job?.requestId, deleted.requestId, leaf.id);
+      assert.deepEqual(after.context.inbox, [], leaf.id);
+    } else {
+      assert.equal(replies.length, 0, leaf.id);
+      assert.deepEqual(after.value, before.value, leaf.id);
+      assert.equal(after.context.job?.requestId, moved.requestId, leaf.id);
+      assert.equal(
+        after.context.inbox.at(-1)?.requestId,
+        deleted.requestId,
+        leaf.id
+      );
+    }
+  }
+});
+
+test("Ship handover owes reconciliation instead of replaying a job interrupted after loading", () => {
+  const [initial] = initialTransition(shipMachine, input);
+  const [loading] = transition(shipMachine, initial, moved);
+
+  const writing = shipMachine.resolveState({
+    context: loading.context,
+    value: {
+      live: { context: "idle", progress: "committing", watch: "armed" },
+    },
+  });
+
+  assert.equal(acceptedRequest(writing), moved.requestId);
+  assert.deepEqual(handover(writing), {
+    owesReconcile: true,
+    payload: { inbox: [], kinds: {} },
+  });
+});
+
+test("Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route", () =>
+  runPromise(
+    Effect.gen(function* witnessDeletion() {
+      const entered = yield* Deferred.make<true>();
+      const superseded: (string | undefined)[] = [];
+      const dropped = yield* Deferred.make<true>();
+
+      const machine = shipMachine.provide({
+        actions: {
+          ...routing.actions,
+          supersede: ({ job }) =>
+            Effect.sync(() => {
+              superseded.push(job.requestId);
+            }),
+        },
+        actors: {
+          ...routing.actors,
+          dropped: createEffectLogic({
+            effect: Deferred.succeed(dropped, true).pipe(Effect.asVoid),
+            schemas: { input: types<unknown>() },
+          }),
+          load: createEffectLogic({
+            effect: Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Effect.never)
+            ),
+            schemas: { input: types<unknown>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input });
+      let rejected = 0;
+
+      const subscription = actor.system.onRejectedEvent(() => {
+        rejected += 1;
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => subscription.unsubscribe())
+      );
+      assert.ok(
+        edges(getInitialMicrosteps(machine, input)).some(
+          ([from, to]) => from === "restore" && to === "absent"
+        )
+      );
+      const reading = yield* sendAndAwait(actor, moved);
+      yield* Deferred.await(entered);
+      assert.ok(
+        reading.matches({ live: { progress: { preemptible: "loading" } } })
+      );
+      const branches = edges(getMicrosteps(machine, reading, deleted));
+
+      assert.deepEqual(branches.slice(-4), [
+        ["preemptible", "abandoning"],
+        ["abandoning", "restore"],
+        ["restore", "absent"],
+        ["resting", "dropping"],
+      ]);
+      const removing = yield* sendAndAwait(actor, deleted);
+      assert.ok(removing.matches({ live: { progress: "dropping" } }));
+      yield* Deferred.await(dropped);
+      yield* waitFor(actor, (snapshot) => snapshot.matches("gone"));
+      assert.deepEqual(superseded, [moved.requestId]);
+      assert.equal(rejected, 0);
+    }).pipe(Effect.scoped)
+  ));
+
+test("Ship routing replaces every registration and releases a held load into a typed inquiry on TestClock", () =>
+  runPromise(
+    Effect.gen(function* releaseLoad() {
+      const entered = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+      const inquiry = yield* Deferred.make<InputFrom<typeof inquired>>();
+      const id = MessageIdSchema.make("msg_held");
+
+      const ship = enqueued(
+        started({
+          ...input.run,
+          id: ShipIdSchema.make("4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+          request: "",
+          startedAt: 0,
+          step: ReviewStep.make({}),
+        }),
+        { continuation: false, id },
+        false
+      );
+
+      const machine = shipMachine.provide({
+        ...routing,
+        actors: {
+          ...routing.actors,
+          inquired: createEffectLogic({
+            effect: ({ input: seen }) =>
+              Deferred.succeed(inquiry, seen).pipe(
+                Effect.andThen(Effect.never)
+              ),
+            schemas: { input: types<InputFrom<typeof inquired>>() },
+          }),
+          load: createEffectLogic({
+            effect: Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(Effect.sleep("1 second")),
+              Effect.as(
+                Option.some({
+                  attaching: undefined,
+                  now: 42,
+                  owned: true,
+                  session: undefined,
+                  ship,
+                })
+              )
+            ),
+            schemas: { input: types<InputFrom<typeof load>>() },
+          }),
+        },
+      });
+
+      assert.deepEqual(
+        Object.keys(routing.actors).toSorted(),
+        Object.keys(shipMachine.sources.actors ?? {}).toSorted()
+      );
+      assert.deepEqual(
+        Object.keys(routing.actions).toSorted(),
+        Object.keys(shipMachine.sources.actions ?? {}).toSorted()
+      );
+
+      const actor = yield* createEffectActor(machine, { input });
+      const requestId = RequestIdSchema.make("pause");
+
+      const admitted = yield* sendAndAwait(actor, {
+        attachments: false,
+        command: parseShipCommand("pause"),
+        requestId,
+        type: "COMMAND",
+      });
+
+      assert.equal(acceptedRequest(admitted), requestId);
+      assert.equal(isBusy(admitted), true);
+      yield* Deferred.await(entered);
+      yield* Deferred.succeed(release, true);
+      yield* TestClock.adjust("999 millis");
+      assert.equal(yield* Deferred.isDone(inquiry), false);
+      yield* TestClock.adjust("1 millis");
+
+      const seen = yield* Deferred.await(inquiry);
+      const snapshot = actor.getSnapshot();
+
+      assert.deepEqual(snapshot.getInputs(), {
+        "ship.live.progress.inquiring": { at: 42, id, ship },
+      });
+      assert.equal(seen.id, id);
+      assert.equal(seen.job.requestId, requestId);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));

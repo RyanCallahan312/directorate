@@ -55,7 +55,6 @@ import type { ShipId } from "../review/ship-link.ts";
 import {
   assertAgent,
   describe,
-  isStatus,
   ShipCommandRefused,
   ShipCommandSchema,
   ShipElsewhere,
@@ -1058,52 +1057,6 @@ const AtFields = {
   failed: Schema.optional(Schema.String),
 };
 
-/**
- * The ship as stored now, for the job about to run, and the time it is read at. A command reads its session too, and a
- * reconciliation any attach a stop left unfinished.
- */
-export const load = createEffectLogic({
-  effect: ({ input }) =>
-    ShipDesk.use((desk) =>
-      desk.settled(
-        input.job,
-        Effect.gen(function* loading() {
-          const loaded = yield* desk.load(input.sessionID);
-          const now = yield* Clock.currentTimeMillis;
-          const { trigger } = input.job;
-
-          const command = isCommandTrigger(trigger)
-            ? trigger.command
-            : undefined;
-
-          // Status reads nothing more.
-          const asks = command !== undefined && !isStatus(command);
-
-          const session = asks
-            ? yield* desk.session(input.sessionID)
-            : undefined;
-
-          const attaching = TriggerSchema.isAnyOf(["Reconcile"])(trigger)
-            ? Option.getOrUndefined(yield* desk.intent(input.sessionID))
-            : undefined;
-
-          return {
-            ...loaded,
-            attaching,
-            now,
-            session: session && {
-              elsewhere: session.elsewhere,
-              fromAgent: Result.isFailure(
-                yield* assertAgent(session.agent).pipe(Effect.result)
-              ),
-            },
-          };
-        })
-      )
-    ),
-  schemas: { input: Schema.Struct(JobInput) },
-});
-
 /** Whether `messages`, the host's history, hold `ship`'s input, and why its plan no longer leads, if it does not. */
 const admissionIn = (
   messages: readonly SessionMessage.Info[],
@@ -1627,19 +1580,6 @@ export const committed = createEffectLogic({
       write: Ship,
     }),
   },
-});
-
-/** Removes the ship's record and answers the job. */
-export const dropped = createEffectLogic({
-  effect: ({ input }) =>
-    ShipDesk.use((desk) =>
-      desk.drop(input.sessionID).pipe(
-        Effect.exit,
-        Effect.flatMap((exit) => desk.finish(input.job, exit)),
-        Effect.uninterruptible
-      )
-    ),
-  schemas: { input: Schema.Struct(JobInput) },
 });
 
 // ---------- the render ----------

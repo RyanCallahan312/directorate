@@ -38,9 +38,9 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-actor.test.ts",
+        file: "test/ship-bounds.test.ts",
         title:
-          "a render whose write is held while the session is deleted never brings the deleted ship back",
+          "Ship deletion cannot remove a record while the render holds its write permit",
       },
     ],
     id: "D10",

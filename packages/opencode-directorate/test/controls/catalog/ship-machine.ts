@@ -2,12 +2,86 @@ import { control } from "../control.ts";
 
 export const shipMachine = [
   control({
+    compile: {
+      code: 2344,
+      line: 12,
+      negative:
+        "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt",
+      positive:
+        "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt",
+    },
+    edits: [],
+    guards: [],
+    id: "SP1",
+    mutation: "omit the service required by the nested registered invocation",
+    rule: "createEffectActor infers dependencies from a path-literal config's registered action and invocation",
+  }),
+  control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
-        find: "                  return commit(\n                    context,\n                    value.value.superseded\n                      ? unqueued(submittedShip, value.value.superseded)\n                      : paused(submittedShip, unconfirmed)\n                  );",
+        file: "src/workflow/ship/machine/progress.ts",
+        find: '        always: ({ context }) =>\n          deleting(context)\n            ? { target: "#ship.live.progress.abandoning" }\n            : undefined,\n        initial: "loading",',
+        replace: '        initial: "loading",',
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-inbox.test.ts",
+        title:
+          "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
+      },
+    ],
+    id: "SP3a",
+    mutation: "a pending deletion does not preempt an interruptible wait",
+    rule: "only the preemptible parent gives way to a queued deletion",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/machine/progress.ts",
+        find: "      committing: {\n        invoke:",
         replace:
-          '                  if (!value.value.superseded) {\n                    return { context: { ...context, rulings: [], sending: true }, input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, target: "submitting" };\n                  }\n\n                  return commit(context, unqueued(submittedShip, value.value.superseded));',
+          '      committing: {\n        always: ({ context }) => deleting(context) ? { target: "#ship.live.progress.abandoning" } : undefined,\n        invoke:',
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-inbox.test.ts",
+        title:
+          "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
+      },
+    ],
+    id: "SP3b",
+    mutation: "a pending deletion preempts an in-flight commit",
+    rule: "a protected commit is not abandoned for a deletion",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/machine/progress.ts",
+        find: "          enq(actions.supersede, { job: jobOf(context), self });",
+        replace:
+          "          enq(actions.supersede, { job: context.inbox[0] ?? jobOf(context), self });",
+      },
+    ],
+    guards: [
+      {
+        file: "test/ship-inbox.test.ts",
+        title:
+          "Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route",
+      },
+    ],
+    id: "SP7",
+    mutation: "abandoning answers the queued deletion instead of the held job",
+    rule: "the live superseded reply belongs to the job that gave way",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/workflow/ship/machine/assessing.ts",
+        find: "        return commit(\n          context,\n          value.value.superseded\n            ? unqueued(submittedShip, value.value.superseded)\n            : paused(submittedShip, unconfirmed)\n        );",
+        replace:
+          '        if (!value.value.superseded) {\n          return { context: { ...context, rulings: [], sending: true }, input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, target: "#ship.live.progress.submitting" };\n        }\n\n        return commit(context, unqueued(submittedShip, value.value.superseded));',
       },
     ],
     guards: [
@@ -30,16 +104,16 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
-        find: "                return next\n                  ? {\n                      context: { ...context, renders: rest },",
+        file: "src/workflow/ship/machine/context.ts",
+        find: "          return next\n            ? {\n                context: { ...context, renders: rest },",
         replace:
-          "                return next && !context.sending\n                  ? {\n                      context: { ...context, renders: rest },",
+          "          return next && !context.sending\n            ? {\n                context: { ...context, renders: rest },",
       },
       {
-        file: "src/workflow/ship/actor.ts",
-        find: '                RENDER_PLAN: ({ event }) => ({\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                }),',
+        file: "src/workflow/ship/machine/context.ts",
+        find: '          RENDER_PLAN: ({ event }) => ({\n            input: { entries: event.entries, requestId: event.requestId },\n            target: "checking",\n          }),',
         replace:
-          '                RENDER_PLAN: ({ context, event }) =>\n                  context.sending\n                    ? { context: { ...context, renders: [...context.renders, event] } }\n                    : {\n                        input: { entries: event.entries, requestId: event.requestId },\n                        target: "checking",\n                      },',
+          '          RENDER_PLAN: ({ context, event }) =>\n            context.sending\n              ? { context: { ...context, renders: [...context.renders, event] } }\n              : {\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                },',
       },
     ],
     guards: [
@@ -57,15 +131,15 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
+        file: "src/workflow/ship/machine/machine.ts",
         find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { reconcile: true } },\n    }),\n",
         replace: "",
       },
       {
-        file: "src/workflow/ship/actor.ts",
-        find: '              initial: "absent",\n              states: {\n                absent: {},',
+        file: "src/workflow/ship/machine/progress.ts",
+        find: '        initial: "absent",\n        states: {\n          absent: {},',
         replace:
-          '              on: {\n                RECONCILE: ({ context }) => ({\n                  context: { ...context, due: { reconcile: true } },\n                }),\n              },\n              initial: "absent",\n              states: {\n                absent: {},',
+          '        on: {\n          RECONCILE: ({ context }) => ({\n            context: { ...context, due: { reconcile: true } },\n          }),\n        },\n        initial: "absent",\n        states: {\n          absent: {},',
       },
     ],
     guards: [
@@ -83,9 +157,9 @@ export const shipMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/actor.ts",
-        find: "    ...context.inbox,\n  ].flatMap((job) =>",
-        replace: "  ].flatMap((job) =>",
+        file: "src/workflow/ship/machine/selectors.ts",
+        find: "[...(unstarted && job !== undefined ? [job] : []), ...inbox].flatMap(",
+        replace: "[...(unstarted && job !== undefined ? [job] : [])].flatMap(",
       },
     ],
     guards: [

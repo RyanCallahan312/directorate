@@ -7,8 +7,8 @@ import { TestClock } from "effect/testing";
 
 import { MessageIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/mailroom.ts";
-import { shipMachine } from "../../src/workflow/ship/actor.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
+import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import { ids } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";

@@ -11,9 +11,15 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
+import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+  waitFor,
+} from "@xstate/effect";
 import {
   Cause,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -26,9 +32,11 @@ import {
 } from "effect";
 import type { Context } from "effect";
 import { TestClock } from "effect/testing";
+import { getMicrosteps, types } from "xstate";
+import type { AnyStateMachine } from "xstate";
 
 import { platformLayer } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   Host,
   processLock,
@@ -41,10 +49,19 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { Sessions } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { shipMachine } from "../src/workflow/ship/actor.ts";
-import { ShipDesk } from "../src/workflow/ship/logic.ts";
+import { parseShipCommand } from "../src/workflow/ship/command.ts";
 import {
+  JobSchema,
+  ReconcileTrigger,
+  ShipDesk,
+} from "../src/workflow/ship/logic.ts";
+import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import type { Handover } from "../src/workflow/ship/protocol.ts";
+import {
+  admitting as markAdmitting,
+  enqueued,
   paused,
+  planned,
   ReviewStep,
   ShipState,
   started,
@@ -73,18 +90,29 @@ const INTENT_KEY = `ship-attach:${LEAD}`;
  * A host whose plugin storage the test can hold, key by key, and read; nothing else of it is reached. `hold(key)` holds
  * every later write of `key` until `release` is called.
  */
-const fakeHost = () => {
+const fakeHost = (seen?: string) => {
   const values = new Map<string, Schema.Json>();
+  const mutations: string[] = [];
   let held: { key: string; release: Deferred.Deferred<true> } | undefined;
   const entered = Deferred.makeUnsafe<true>();
 
   // SAFETY: the Ship actor reaches only the host's storage and location here.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
     location: { directory: stateDir },
+    session: {
+      context: () => Effect.succeed(seen === undefined ? [] : [{ id: seen }]),
+      get: () =>
+        Effect.succeed({
+          location: { directory: stateDir },
+          time: { idle: DateTime.makeUnsafe(1) },
+        }),
+      wait: () => Effect.void,
+    },
     storage: {
       get: (key: string) => Effect.sync(() => structuredClone(values.get(key))),
       remove: (key: string) =>
         Effect.sync(() => {
+          mutations.push(`remove:${key}`);
           values.delete(key);
         }),
       scan: () => Effect.succeed({ entries: [] }),
@@ -98,6 +126,7 @@ const fakeHost = () => {
         ).pipe(
           Effect.andThen(
             Effect.sync(() => {
+              mutations.push(`set:${key}`);
               values.set(key, structuredClone(value));
             })
           )
@@ -114,6 +143,7 @@ const fakeHost = () => {
       return release;
     },
     host,
+    mutations,
     values,
   };
 };
@@ -236,8 +266,71 @@ const pausedShip = (location: string, boot: string, pid: number) =>
     "Paused by the user."
   );
 
+test("Ship deletion cannot remove a record while the render holds its write permit", () => {
+  const fake = fakeHost();
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(fake.host, review.sessions, (services) =>
+    Effect.gen(function* renderBeforeDrop() {
+      const desk = yield* ShipDesk;
+
+      const ship = planned(
+        started({
+          boot: desk.boot,
+          id: SHIP,
+          location: desk.location,
+          pid: desk.pid,
+          request: "",
+          startedAt: 0,
+          step: ReviewStep.make({}),
+        }),
+        {
+          id: MessageIdSchema.make("msg_render"),
+          origin: MessageIdSchema.make("msg_origin"),
+          rendered: false,
+          text: "Review",
+        }
+      );
+
+      fake.values.set(SHIP_KEY, toStored(ship));
+
+      const release = fake.hold(SHIP_KEY);
+
+      const rendering = yield* Effect.forkChild(
+        desk.commitRender(LEAD, ship, true)
+      );
+
+      yield* Deferred.await(fake.entered);
+
+      const deleting = yield* Effect.forkChild(desk.drop(LEAD), {
+        startImmediately: true,
+      });
+
+      yield* TestClock.adjust("1 millis");
+
+      const beforeRelease = fake.values.has(SHIP_KEY);
+
+      yield* Deferred.succeed(release, true);
+      assert.equal((yield* Fiber.join(rendering)).applied, true);
+      yield* Fiber.join(deleting);
+      assert.equal(
+        beforeRelease,
+        true,
+        "the held render still owns the record"
+      );
+      assert.equal(fake.values.has(SHIP_KEY), false, "the later removal wins");
+    }).pipe(Effect.scoped, Effect.provideContext(services))
+  );
+});
+
+const nothingHanded: Handover = { inbox: [], kinds: {} };
+
 /** Starts a Ship actor for the stored ship in a Scope of its own, as the Office would, and that Scope. */
-const startActor = (services: Services, values: Map<string, Schema.Json>) =>
+const startActor = (
+  services: Services,
+  values: Map<string, Schema.Json>,
+  handed = nothingHanded
+) =>
   Effect.gen(function* starting() {
     const desk = yield* ShipDesk;
     const raw = values.get(SHIP_KEY);
@@ -251,7 +344,7 @@ const startActor = (services: Services, values: Map<string, Schema.Json>) =>
     const actor = yield* createEffectActor(shipMachine, {
       input: {
         attaching: values.has(INTENT_KEY),
-        handed: { inbox: [], kinds: {} },
+        handed,
         owed: false,
         owned: raw !== undefined,
         run: { boot: desk.boot, location: desk.location, pid: desk.pid },
@@ -265,6 +358,250 @@ const startActor = (services: Services, values: Map<string, Schema.Json>) =>
 
 const storedShip = (values: Map<string, Schema.Json>) =>
   Schema.decodeUnknownSync(ShipState)(values.get(SHIP_KEY));
+
+const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
+  test(
+    `deletion supersedes ${leaf} but its admitted write lands before the drop`,
+    { timeout: 10_000 },
+    () => {
+      const marker = MessageIdSchema.make("msg_bounds-held");
+      const fake = fakeHost(marker);
+
+      const review = doorReview(() =>
+        Effect.die("the interrupted attach must not stamp")
+      );
+
+      return withDesk(fake.host, review.sessions, (services) =>
+        Effect.gen(function* deleteBehindWrite() {
+          yield* TestClock.setTime(20_000);
+          const desk = yield* ShipDesk;
+          const heldId = RequestIdSchema.make(`held-${leaf}`);
+          const deleteId = RequestIdSchema.make(`delete-${leaf}`);
+          const heldReply = yield* desk.replies.events.open(heldId);
+          const deleteReply = yield* desk.replies.hooks.open(deleteId);
+          const base = pausedShip(desk.location, desk.boot, desk.pid);
+          const writeKey = leaf === "attaching" ? INTENT_KEY : SHIP_KEY;
+
+          const ship =
+            leaf === "attaching"
+              ? base
+              : markAdmitting(
+                  planned(
+                    enqueued(
+                      started({
+                        boot:
+                          leaf === "attributing" ? desk.boot : "previous-boot",
+                        id: SHIP,
+                        location: desk.location,
+                        pid: desk.pid,
+                        request: "",
+                        startedAt: 0,
+                        step: ReviewStep.make({}),
+                      }),
+                      { continuation: true, id: marker },
+                      false
+                    ),
+                    {
+                      id: marker,
+                      origin: marker,
+                      rendered: true,
+                      text: "Review",
+                    }
+                  )
+                );
+
+          fake.values.set(SHIP_KEY, toStored(ship));
+          const release = fake.hold(writeKey);
+
+          const launched = yield* Effect.acquireRelease(
+            startActor(services, fake.values, {
+              inbox:
+                leaf === "attaching"
+                  ? []
+                  : [
+                      JobSchema.make({
+                        inquired: false,
+                        kind: "event",
+                        label: "held reconciliation",
+                        requestId: heldId,
+                        trigger: ReconcileTrigger.make({}),
+                      }),
+                    ],
+              kinds: {},
+            }),
+            ({ scope }) =>
+              Deferred.succeed(release, true).pipe(
+                Effect.andThen(Scope.close(scope, Exit.void))
+              )
+          );
+
+          const { actor } = launched;
+
+          if (leaf === "attaching") {
+            yield* sendAndAwait(actor, {
+              recheckOf: undefined,
+              requestId: heldId,
+              scope: undefined,
+              seal: SEAL,
+              ship: SHIP,
+              type: "SEALED",
+            });
+          }
+
+          yield* Deferred.await(fake.entered);
+          const held = actor.getSnapshot();
+          assert.ok(
+            held.matches(`live.progress.preemptible.${leaf}`),
+            JSON.stringify({ inputs: held.getInputs(), value: held.value })
+          );
+          assert.equal(actor.getSnapshot().context.job?.requestId, heldId);
+          assert.equal(yield* Deferred.isDone(heldReply), false);
+
+          const dropping = yield* sendAndAwait(actor, {
+            requestId: deleteId,
+            type: "DELETED",
+          });
+
+          assert.ok(dropping.matches({ live: { progress: "dropping" } }));
+          assert.equal(dropping.context.job?.requestId, deleteId);
+          assert.deepEqual(
+            yield* Deferred.await(heldReply),
+            Exit.succeed(true)
+          );
+          yield* TestClock.adjust("1 millis");
+          assert.deepEqual([...fake.mutations], []);
+          assert.equal(yield* Deferred.isDone(deleteReply), false);
+          assert.deepEqual(fake.values.get(SHIP_KEY), toStored(ship));
+
+          yield* Deferred.succeed(release, true);
+          yield* waitFor(actor, (snapshot) => snapshot.matches("gone"));
+          assert.deepEqual(
+            yield* Deferred.await(deleteReply),
+            Exit.succeed(true)
+          );
+          assert.deepEqual(fake.mutations, [
+            `set:${writeKey}`,
+            `remove:${INTENT_KEY}`,
+            `remove:${SHIP_KEY}`,
+          ]);
+          assert.equal(fake.values.has(SHIP_KEY), false);
+          assert.equal(fake.values.has(INTENT_KEY), false);
+          assert.deepEqual(review.asked, []);
+        }).pipe(Effect.scoped, Effect.provideContext(services))
+      );
+    }
+  );
+};
+
+for (const leaf of ["attaching", "attributing", "proving"] as const) {
+  deletionDuringWrite(leaf);
+}
+
+test(
+  "a held replacement load failure aborts the live command without rejected events",
+  { timeout: 10_000 },
+  () => {
+    const fake = fakeHost();
+    const review = doorReview(() => Effect.void);
+
+    return withDesk(fake.host, review.sessions, (services) =>
+      Effect.gen(function* abortHeldCommand() {
+        const desk = yield* ShipDesk;
+        const entered = yield* Deferred.make<true>();
+        const release = yield* Deferred.make<true>();
+        const failure = new Error("held load failed");
+        const requestId = RequestIdSchema.make("held-failure");
+        const reply = yield* desk.replies.commands.open(requestId);
+
+        const other = yield* desk.replies.commands.open(
+          RequestIdSchema.make("other")
+        );
+
+        const machine = shipMachine.provide({
+          actors: {
+            load: createEffectLogic({
+              effect: Deferred.succeed(entered, true).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(Effect.sleep("1 second")),
+                Effect.andThen(Effect.fail(failure))
+              ),
+              schemas: { input: types<unknown>() },
+            }),
+          },
+        });
+
+        const actor = yield* createEffectActor(machine, {
+          input: {
+            attaching: false,
+            handed: { inbox: [], kinds: {} },
+            owed: false,
+            owned: false,
+            run: { boot: desk.boot, location: desk.location, pid: desk.pid },
+            sessionID: LEAD,
+          },
+        });
+
+        let rejected = 0;
+
+        const subscription = actor.system.onRejectedEvent(() => {
+          rejected += 1;
+        });
+
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => subscription.unsubscribe())
+        );
+
+        const held = yield* sendAndAwait(actor, {
+          attachments: false,
+          command: parseShipCommand("pause"),
+          requestId,
+          type: "COMMAND",
+        });
+
+        yield* Deferred.await(entered);
+        assert.equal(held.context.job?.requestId, requestId);
+        const children = Object.keys(held.children);
+        assert.deepEqual(children, ["ship.live.progress.loading:0"]);
+
+        yield* Deferred.succeed(release, true);
+        yield* TestClock.adjust("999 millis");
+        assert.equal(yield* Deferred.isDone(reply), false);
+        yield* TestClock.adjust("1 millis");
+        assert.equal(
+          yield* Deferred.isDone(reply),
+          true,
+          "the failed invoke answered its caller"
+        );
+
+        const result = yield* Deferred.await(reply);
+        assert.ok(Exit.isFailure(result));
+        assert.match(
+          Cause.pretty(result.cause),
+          /The ship's work failed unexpectedly/u
+        );
+        const rest = actor.getSnapshot();
+        assert.ok(rest.matches({ live: { progress: "resting" } }));
+        assert.equal(rest.context.job, undefined);
+        assert.equal(yield* Deferred.isDone(other), false);
+        assert.equal(rejected, 0);
+
+        const steps = getMicrosteps<AnyStateMachine>(machine, held, {
+          actorId: "ship.live.progress.loading:0",
+          error: failure,
+          type: "xstate.error.actor",
+        });
+
+        assert.ok(
+          steps.some((step) =>
+            step[2].some(({ target }) =>
+              target?.some(({ key }) => key === "aborting")
+            )
+          )
+        );
+      }).pipe(Effect.scoped, Effect.provideContext(services))
+    );
+  }
+);
 
 /** Stores the ship, then sends its actor the kickoff seal, as the Liaison's binding would. */
 const sealedKickoff = (services: Services, values: Map<string, Schema.Json>) =>

@@ -1,0 +1,46 @@
+import type { SnapshotFrom } from "xstate";
+
+import { isHookJob, JobSchema } from "../logic.ts";
+import type { Handover } from "../protocol.ts";
+import type { shipMachine } from "./machine.ts";
+
+type ShipSnapshot = SnapshotFrom<typeof shipMachine>;
+
+export const acceptedRequest = (snapshot: ShipSnapshot) =>
+  snapshot.context.accepted;
+
+export const isBusy = (snapshot: ShipSnapshot) => snapshot.hasTag("busy");
+
+export const committedShip = (snapshot: ShipSnapshot) => snapshot.context.ship;
+
+/**
+ * The jobs a ship leaves its next writer as it stops, which that writer takes up as its own: host events and hooks, with
+ * no caller. The inbox, and, when the ship was stopped while still reading the stored ship for the job in hand
+ * (`unstarted`: nothing of it written yet), that job first.
+ */
+export const handover = (snapshot: ShipSnapshot) => {
+  const { inbox, job, kinds } = snapshot.context;
+
+  const unstarted = snapshot.matches({
+    live: { progress: { preemptible: "loading" } },
+  });
+
+  const payload = {
+    inbox: [...(unstarted && job !== undefined ? [job] : []), ...inbox].flatMap(
+      (waiting) =>
+        isHookJob(waiting.kind)
+          ? [
+              JobSchema.make({
+                inquired: waiting.inquired,
+                kind: waiting.kind,
+                label: waiting.label,
+                trigger: waiting.trigger,
+              }),
+            ]
+          : []
+    ),
+    kinds,
+  } satisfies Handover;
+
+  return { owesReconcile: job !== undefined && !unstarted, payload };
+};

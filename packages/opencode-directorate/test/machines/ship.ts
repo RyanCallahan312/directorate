@@ -1,4 +1,4 @@
-import { shipMachine } from "../../src/workflow/ship/actor.ts";
+import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const ship = {

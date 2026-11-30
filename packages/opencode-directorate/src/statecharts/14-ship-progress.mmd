@@ -1,6 +1,6 @@
 stateDiagram-v2
     %% Title: Ship progress and stop limits
-    %% See: The saved last step records what Ship chose to propose, not what actually ran. Repeat detection uses structural equality: Recheck includes a fingerprint, while Finish carries no payload. The Ship actor's `deciding` state invokes this pure policy.
+    %% See: The saved last step records what Ship chose to propose, not what actually ran. Repeat detection uses structural equality: Recheck includes a fingerprint, while Finish carries no payload. The Ship actor's `preemptible.deciding` state invokes this pure policy.
     %% Owns: Ship persists `lastStep`, round count, attached seal chain, and review count at resume. Each decision re-reads the current seal, ledger, and fingerprint.
     %% Rule: Conclude only on complete, current evidence, and never reset the automatic round allowance on plugin reload.
     %% Question: Should a proposed continuation that never renders into a model request still consume a round?

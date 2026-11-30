@@ -1,6 +1,6 @@
 import type { SnapshotFrom } from "xstate";
 
-import type { shipMachine } from "../../../src/workflow/ship/actor.ts";
+import type { shipMachine } from "../../../src/workflow/ship/machine/machine.ts";
 
 type ShipSnapshot = SnapshotFrom<typeof shipMachine>;
 

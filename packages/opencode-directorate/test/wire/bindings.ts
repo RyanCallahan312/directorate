@@ -25,7 +25,7 @@ export { SealJson } from "../../src/seal/record.ts";
 
 export { BindingIntent } from "../../src/workflow/review/binding.ts";
 
-export { HandoverSchema } from "../../src/workflow/ship/actor.ts";
+export { HandoverSchema } from "../../src/workflow/ship/protocol.ts";
 
 export type { ShipState } from "../../src/workflow/ship/state.ts";
 
