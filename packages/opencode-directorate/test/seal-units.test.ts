@@ -21,7 +21,11 @@ import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
 import { Changes, readerOf } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
-import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
+import {
+  OUTPUT_MAX_BYTES,
+  OUTPUT_MAX_LINES,
+  pageRegions,
+} from "../src/seal/views.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -201,6 +205,40 @@ test("a region's page charges UTF-8 bytes before allowing a second wide line", (
     text,
     `### R1\n${wide}\n[R1 continues: 1 more lines; call directorate_diff again with regions ["R1"] and from 2]`
   );
+});
+
+test("the exact UTF-8 page boundary includes the title and blank charge", () => {
+  const title = "λ";
+  const fitting = OUTPUT_MAX_BYTES - Buffer.byteLength(`${title}\n\nx\n\n`);
+
+  for (const character of ["a", "λ", "€", "🙂"]) {
+    const width = Buffer.byteLength(character);
+
+    const boundary =
+      character.repeat(Math.floor(fitting / width)) +
+      "a".repeat(fitting % width);
+
+    for (const over of ["", "a"]) {
+      const body = ["x", `${boundary}${over}`];
+
+      const { shown, text } = pageRegions(
+        [{ body, id: "R1", offset: 0, title }],
+        undefined,
+        true
+      );
+
+      assert.deepEqual(
+        shown.map(({ complete, next }) => [complete, next]),
+        over ? [[false, 1]] : [[true, 0]]
+      );
+      assert.equal(
+        text,
+        over
+          ? `${title}\nx\n[R1 continues: 1 more lines; call directorate_diff again with regions ["R1"] and from 2]`
+          : `${title}\n${body.join("\n")}`
+      );
+    }
+  }
 });
 
 test("page regions: the first region shows at least a line and alone takes start", () => {
