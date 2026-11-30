@@ -30,6 +30,12 @@ import {
   RecordDiscovery,
   Records,
 } from "../src/records/records.ts";
+import {
+  diffName,
+  generationOf,
+  isRecordFile,
+  snapshotName,
+} from "../src/records/repository.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -628,6 +634,36 @@ test("records and settings files are replaced whole, with the settings newline, 
     fs.readdirSync(dir).filter((n) => n.startsWith(".directorate-")),
     []
   );
+});
+
+test("canonical record names are disjoint from the first and numbered capture generations", () => {
+  for (const [name, isCanonical, generation] of [
+    ["seal.json", true, undefined],
+    ["ledger.json", true, undefined],
+    ["report.md", true, undefined],
+    ["commit.json", false, undefined],
+    ["epilogue.owed", false, undefined],
+    ["snapshot.g-1", false, undefined],
+    ["diff.g2.patch.bak", false, undefined],
+    ["diff.patch", false, 0],
+    ["snapshot", false, 0],
+    ["diff.g7.patch", false, 7],
+    ["snapshot.g7", false, 7],
+  ] as const) {
+    assert.equal(isRecordFile(name), isCanonical, name);
+    assert.equal(generationOf(name), generation, name);
+  }
+
+  for (const [gen, diff, snapshot] of [
+    [0, "diff.patch", "snapshot"],
+    [1, "diff.g1.patch", "snapshot.g1"],
+    [37, "diff.g37.patch", "snapshot.g37"],
+  ] as const) {
+    assert.equal(diffName(gen), diff);
+    assert.equal(snapshotName(gen), snapshot);
+    assert.equal(generationOf(diff), gen);
+    assert.equal(generationOf(snapshot), gen);
+  }
 });
 
 test("export reads numbered generations by the names the repository writes", async () => {

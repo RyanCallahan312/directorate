@@ -49,7 +49,6 @@ export const openRecordFiles = Effect.gen(function* openRecordFiles() {
     yield* replace(path, text, { mode: 0o600, prefix: ".directorate-write-" });
   });
 
-  /** A record file's text, or undefined when it is missing; any other read failure is damage, `unreadable` saying which. */
   const readRecord = (id: string, path: string, unreadable: string) =>
     fs.readFileString(path).pipe(
       Effect.catchReason(

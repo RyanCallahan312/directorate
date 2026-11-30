@@ -1,5 +1,185 @@
 [
   {
+    "id": "A1-70679ffd82e0a220",
+    "destination": "regression",
+    "reason": "The real claim takes a move-after-judgment race with and without a third arrival. Suppressing restore loses the replacement; using a clobbering rename loses the third owner. The separate holder-loss test checks that a heartbeat detects displacement.",
+    "proof": {
+      "digest": "b2861e8b97b614593a83321a819dc3c15b4dbcb401ee24e3ce61447e4aabf021",
+      "name": "reclaim restores the lease moved after judgment unless a third owner already won the file"
+    }
+  },
+  {
+    "id": "A1-e5fbb31221079a17",
+    "destination": "regression",
+    "reason": "Actual acquisitions produce exactly the literal server.lease inside each exercised root; no helper constructs the expected name. Renaming the constant was caught.",
+    "proof": {
+      "digest": "ff72c241c28b2bdced38b635ab395b2959e763657af250fc6152ae36cb4935ec",
+      "name": "the last release removes only its token from the canonical lease file"
+    }
+  },
+  {
+    "id": "A1-3b4ca23b0639315b",
+    "destination": "regression",
+    "reason": "A canonical replacement has the same PID and host but a different token and must not be treated as owned. Ignoring token identity was caught.",
+    "proof": {
+      "digest": "ff72c241c28b2bdced38b635ab395b2959e763657af250fc6152ae36cb4935ec",
+      "name": "the last release removes only its token from the canonical lease file"
+    }
+  },
+  {
+    "id": "A1-42b69272eb47f106",
+    "destination": "regression",
+    "reason": "Normal release removes an owned file but leaves the exact bytes of another token untouched at the other root. Unconditionally vacating an existing file was caught.",
+    "proof": {
+      "digest": "ff72c241c28b2bdced38b635ab395b2959e763657af250fc6152ae36cb4935ec",
+      "name": "the last release removes only its token from the canonical lease file"
+    }
+  },
+  {
+    "id": "A1-fd6818e79f73a648",
+    "destination": "regression",
+    "reason": "Malformed input carries its caller-specific hint and no root; an absent valid ID carries the actual searched root and no hint. Removing the searched root was caught.",
+    "proof": {
+      "digest": "ad6b1eafc7c813b1983ea4aee6cd42b9ef5ae597177d671767050c9a3a4e7127",
+      "name": "malformed seal IDs have caller-specific hints and a valid missing ID names the searched root"
+    }
+  },
+  {
+    "id": "A1-9d354362b273a187",
+    "destination": "regression",
+    "reason": "The two malformed-ID guidance strings are asserted exactly; returning the door's hint to a lookup was caught.",
+    "proof": {
+      "digest": "ad6b1eafc7c813b1983ea4aee6cd42b9ef5ae597177d671767050c9a3a4e7127",
+      "name": "malformed seal IDs have caller-specific hints and a valid missing ID names the searched root"
+    }
+  },
+  {
+    "id": "A1-4c0af7734b0bdf27",
+    "destination": "regression",
+    "reason": "Each of required absence, JSON decode failure and filesystem read failure yields RecordDamaged with the ID and operation; only the latter two carry a cause. Returning an empty ledger for required absence was caught.",
+    "proof": {
+      "digest": "094e1a4e10cc7ba9ae24199edca2eeb3277c10c78b1d48390dc1b24625d9daaf",
+      "name": "required absence, malformed data and an unreadable record keep distinct damage details"
+    }
+  },
+  {
+    "id": "A1-a6145295b9a3d7a5",
+    "destination": "regression",
+    "reason": "Decoding malformed ledger JSON reports damage under the requested ID and carries the underlying diagnostic. Dropping the schema failure detail was caught.",
+    "proof": {
+      "digest": "094e1a4e10cc7ba9ae24199edca2eeb3277c10c78b1d48390dc1b24625d9daaf",
+      "name": "required absence, malformed data and an unreadable record keep distinct damage details"
+    }
+  },
+  {
+    "id": "A1-9143c2cb25620bf6",
+    "destination": "regression",
+    "reason": "An absent optional ledger takes the missing path, and a directory in place of the ledger yields damage naming the read operation and retaining the native failure. Dropping the filesystem failure detail was caught.",
+    "proof": {
+      "digest": "094e1a4e10cc7ba9ae24199edca2eeb3277c10c78b1d48390dc1b24625d9daaf",
+      "name": "required absence, malformed data and an unreadable record keep distinct damage details"
+    }
+  },
+  {
+    "id": "A1-a8e421d2467bee0c",
+    "destination": "property",
+    "reason": "Actual ServerLease roots assert XDG before HOME or USERPROFILE, both precise directory spellings, and the default-before-override head. Suppressing the USERPROFILE fallback was caught.",
+    "proof": {
+      "digest": "544ab9662b0c26beabaaf2d6a927861fa507e79024d6d6d2bad8f2d84f2b08d5",
+      "name": "the lease covers the default state root before the selected override without duplicate roots"
+    }
+  },
+  {
+    "id": "A1-c510fbf0e72f3a95",
+    "destination": "property",
+    "reason": "With the ordinary default still present, the configured root is the selected additional root; an empty override is absent, and no root fails construction. Ignoring a nonempty override was caught.",
+    "proof": {
+      "digest": "544ab9662b0c26beabaaf2d6a927861fa507e79024d6d6d2bad8f2d84f2b08d5",
+      "name": "the lease covers the default state root before the selected override without duplicate roots"
+    }
+  },
+  {
+    "id": "A1-1780a9e014509ad7",
+    "destination": "property",
+    "reason": "The real ServerLease enumerates both actual roots when the override differs and one when resolved roots coincide. Removing root deduplication was caught.",
+    "proof": {
+      "digest": "544ab9662b0c26beabaaf2d6a927861fa507e79024d6d6d2bad8f2d84f2b08d5",
+      "name": "the lease covers the default state root before the selected override without duplicate roots"
+    }
+  },
+  {
+    "id": "A1-fb37314d04edd883",
+    "destination": "regression",
+    "reason": "The journal rename precedes canonical replacement and carries both exact canonical texts; both reads return the committed pair while the canonical seal is still old. Reading the old canonical seal instead was caught.",
+    "proof": {
+      "digest": "b90808d8c4eb3d1249850cae23448f2415cb2eca30b717a7082571d0195be8bb",
+      "name": "the journal rename commits both texts, and replay retires it only after both canonical replacements"
+    }
+  },
+  {
+    "id": "A1-450c6b31645b8c55",
+    "destination": "regression",
+    "reason": "The replay trace is ledger rename, seal rename, then journal removal. Moving removal before the seal rename was caught by the operation trace.",
+    "proof": {
+      "digest": "b90808d8c4eb3d1249850cae23448f2415cb2eca30b717a7082571d0195be8bb",
+      "name": "the journal rename commits both texts, and replay retires it only after both canonical replacements"
+    }
+  },
+  {
+    "id": "A1-3e16cd5bd7ef7374",
+    "destination": "regression",
+    "reason": "After the commit point, the injected seal replacement failure logs a warning but the pair save succeeds. Replay replaces both files and retires the journal. Propagating that failure instead was caught.",
+    "proof": {
+      "digest": "b90808d8c4eb3d1249850cae23448f2415cb2eca30b717a7082571d0195be8bb",
+      "name": "the journal rename commits both texts, and replay retires it only after both canonical replacements"
+    }
+  },
+  {
+    "id": "A1-678a6c43087a5bf4",
+    "destination": "property",
+    "reason": "The archive allows exactly the canonical seal, ledger and report beside separately recognized capture generations. Adding the journal to the allowlist was caught.",
+    "proof": {
+      "digest": "833f5c5f73b5451b9dd77fbae0d5cba41ed249dc78d3db10c1bdf79938fb2877",
+      "name": "canonical record names are disjoint from the first and numbered capture generations"
+    }
+  },
+  {
+    "id": "A1-da46b8bcb09788bb",
+    "destination": "property",
+    "reason": "The first capture diff is diff.patch and later diffs use diff.g<N>.patch; incorrectly numbering generation zero was caught.",
+    "proof": {
+      "digest": "833f5c5f73b5451b9dd77fbae0d5cba41ed249dc78d3db10c1bdf79938fb2877",
+      "name": "canonical record names are disjoint from the first and numbered capture generations"
+    }
+  },
+  {
+    "id": "A1-cb2311f2d142a08c",
+    "destination": "property",
+    "reason": "The first capture directory is snapshot and later directories use snapshot.g<N>; incorrectly numbering generation zero was caught.",
+    "proof": {
+      "digest": "833f5c5f73b5451b9dd77fbae0d5cba41ed249dc78d3db10c1bdf79938fb2877",
+      "name": "canonical record names are disjoint from the first and numbered capture generations"
+    }
+  },
+  {
+    "id": "A1-e6edaa5ea6cd7225",
+    "destination": "property",
+    "reason": "Both capture name families round-trip their generation, while record names and malformed names have no generation. Ignoring the snapshot capture group was caught.",
+    "proof": {
+      "digest": "833f5c5f73b5451b9dd77fbae0d5cba41ed249dc78d3db10c1bdf79938fb2877",
+      "name": "canonical record names are disjoint from the first and numbered capture generations"
+    }
+  },
+  {
+    "id": "A1-01cd4c83e2a2ff1d",
+    "destination": "value",
+    "reason": "Retention extends the disjoint archive allowlist with the journal. The retention-only mutant loses a newly committed pair with both canonical files old; the export admission independently catches a leaked journal entry.",
+    "proof": {
+      "digest": "a394bc5b1563d4689add365831d51bbf607406f60107eb705cc1c0046e4534a5",
+      "name": "retentionFiles"
+    }
+  },
+  {
     "id": "A1-56037770ee270557",
     "destination": "branch",
     "reason": "The heartbeat returns LeaseLost without a write for a missing or different token and LeaseKept after the mtime write; the paired 10,000-case beat run compares old and new results, write arguments and debug traces.",

@@ -155,6 +155,81 @@ test("a create that fails before committing anything removes the directory", asy
   assert.equal(existsSync(review), false);
 });
 
+test("the journal rename commits both texts, and replay retires it only after both canonical replacements", async () => {
+  const { review, run } = fresh();
+  const journal = join(review, "commit.json");
+  const ledger = join(review, "ledger.json");
+  const seal = join(review, "seal.json");
+  const operations: string[] = [];
+
+  expectWarnings(/finishing the pair commit of \S+: [\s\S]*injected stop/u);
+
+  await run(
+    Effect.gen(function* journalOrder() {
+      const native = yield* FileSystem.FileSystem;
+      const stopped = yield* stoppingAt("seal.json");
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      let interrupted = true;
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...native,
+          remove: (path, options) =>
+            native.remove(path, options).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (path === journal) {
+                    operations.push("retire journal");
+                  }
+                })
+              )
+            ),
+          rename: (from, to) =>
+            (interrupted ? stopped : native).rename(from, to).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (to === journal || to === ledger || to === seal) {
+                    operations.push(nodePath.basename(to));
+                  }
+                })
+              )
+            ),
+        })
+      );
+
+      yield* observed.saveBoth(g1, fixtureLedger);
+      assert.deepEqual(operations, ["commit.json", "ledger.json"]);
+      assert.match(readFileSync(seal, "utf-8"), /"gen": 0/u);
+      assert.deepEqual(ledgerFile(review), fixtureLedger);
+
+      const texts = yield* Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({ ledger: Schema.String, seal: Schema.String })
+        )
+      )(readFileSync(journal, "utf-8"));
+
+      assert.equal(texts.ledger, readFileSync(ledger, "utf-8"));
+      assert.equal(texts.seal, yield* Schema.encodeEffect(SealJson)(g1));
+      assert.equal((yield* observed.load(ID)).gen, 1);
+      assert.deepEqual(yield* observed.loadLedger(ID), fixtureLedger);
+      assert.deepEqual(operations, ["commit.json", "ledger.json"]);
+
+      interrupted = false;
+      yield* observed.settle(ID);
+      assert.deepEqual(operations, [
+        "commit.json",
+        "ledger.json",
+        "ledger.json",
+        "seal.json",
+        "retire journal",
+      ]);
+      assert.equal(readFileSync(seal, "utf-8"), texts.seal);
+      assert.equal(existsSync(journal), false);
+    })
+  );
+});
+
 for (const stop of STOPS) {
   test(`a pair commit stopped at ${stop} reads as the new pair and is finished by the next single-file write`, async () => {
     const { review, run } = fresh();

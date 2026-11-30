@@ -9,7 +9,6 @@ import type { RecordReads } from "./reads.ts";
 import type { RecordFiles } from "./record-files.ts";
 import { retentionOf } from "./retention.ts";
 
-/** The files a review keeps by name, beside each generation's patch and snapshot. */
 const RecordFileSchema = Schema.Literals([
   "seal.json",
   "ledger.json",
@@ -18,7 +17,6 @@ const RecordFileSchema = Schema.Literals([
 
 export const isRecordFile = Schema.is(RecordFileSchema);
 
-// An unsettled journal is already a committed write, but isn't an archive artifact.
 const retentionFiles = [...RecordFileSchema.literals, journalFile];
 
 /** Which seals to list: those of one repository, and at most how many. */

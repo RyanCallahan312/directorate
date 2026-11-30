@@ -168,7 +168,6 @@ const make = Effect.gen(function* make() {
   return { acquire, holder, lost: grantLoss(pid, roots), roots };
 });
 
-/** The single-server lease over the state root (and the default root a custom one leaves). */
 export class ServerLease extends Context.Service<
   ServerLease,
   Effect.Success<typeof make>

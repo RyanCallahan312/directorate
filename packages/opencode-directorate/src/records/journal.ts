@@ -25,11 +25,6 @@ export const encodeSeal = (seal: Seal) =>
 export const encodeLedger = (ledger: Ledger) =>
   Schema.encodeEffect(LedgerJson)(ledger).pipe(Effect.orDie);
 
-/**
- * commit.json: a ledger and seal written together, as the texts their files receive. Written whole, it is the pair's
- * commit point: while it exists, reads take both files from it, and the next write finishes replacing them.
- * Absent when no pair write is in flight.
- */
 class Journal extends Schema.Class<Journal, { readonly brand: unique symbol }>(
   "directorate/Journal"
 )(PairText) {
@@ -77,7 +72,6 @@ export const journalOf = (
   const retireJournal = (id: SealId) =>
     fs.remove(file(id, journalFile), { force: true });
 
-  /** Replaces both files with a committed pair, then retires its commit.json. */
   const apply = (id: SealId, pair: Journal) =>
     applyLedger(id, pair).pipe(
       Effect.andThen(applySeal(id, pair)),
@@ -95,11 +89,6 @@ export const journalOf = (
     write: Effect.Effect<A, E, R>
   ) => applyPendingJournal(id).pipe(Effect.andThen(write));
 
-  /**
-   * The ledger and the seal, committed together: commit.json holds the pair until both files are replaced, so a stop
-   * between the two leaves reads on the new pair, never a mixture. Once commit.json is written the pair is saved, so a
-   * failed replacement is only logged: the next write finishes it.
-   */
   const saveBoth = Effect.fn("Records.saveBoth")(function* saveBoth(
     seal: Seal,
     ledger: Ledger

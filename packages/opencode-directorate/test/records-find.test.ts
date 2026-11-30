@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { test } from "node:test";
 
-import { Effect, Layer, Logger } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 
 import { nodeLayer } from "../src/platform/platform.ts";
+import { RecordDamaged, SealNotFound } from "../src/records/record-errors.ts";
 import { RecordDiscovery, Records, StateRoot } from "../src/records/records.ts";
+import { sealIdOf } from "../src/records/repository.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -54,6 +56,82 @@ const saved = (state: string, id: SealId) => {
     st.saveBoth(bareSeal({ gen: 0, id, postImage: "worktree" }), emptyLedger)
   );
 };
+
+test("malformed seal IDs have caller-specific hints and a valid missing ID names the searched root", async () => {
+  const { run, state, warnings } = fresh();
+  const bad = "not-a-seal";
+  const door = await run(sealIdOf(bad, "door").pipe(Effect.flip));
+  const lookup = await run(sealIdOf(bad, "lookup").pipe(Effect.flip));
+
+  const missing = await run(
+    Records.use((st) => st.load(GOOD).pipe(Effect.flip))
+  );
+
+  assert.equal(await run(sealIdOf(GOOD, "door")), GOOD);
+  assert.ok(Schema.is(SealNotFound)(door));
+  assert.equal(door.id, bad);
+  assert.equal(door.root, undefined);
+  assert.equal(door.hint, "Call directorate_seal first.");
+  assert.equal(door.message, `Unknown seal id "${bad}". ${door.hint}`);
+  assert.ok(Schema.is(SealNotFound)(lookup));
+  assert.equal(lookup.id, bad);
+  assert.equal(lookup.root, undefined);
+  assert.equal(
+    lookup.hint,
+    "Call directorate_seal first, or directorate_ledger_list with no seal to list recent seals."
+  );
+  assert.equal(lookup.message, `Unknown seal id "${bad}". ${lookup.hint}`);
+  assert.ok(Schema.is(SealNotFound)(missing));
+  assert.equal(missing.id, GOOD);
+  assert.equal(missing.root, state);
+  assert.equal(missing.hint, undefined);
+  assert.equal(missing.message, `Seal ${GOOD} not found under ${state}.`);
+  assert.deepEqual(warnings, []);
+});
+
+test("required absence, malformed data and an unreadable record keep distinct damage details", async () => {
+  const { run, state } = fresh();
+  const seal = bareSeal({ gen: 0, id: GOOD, postImage: "worktree" });
+  const ledger = join(state, GOOD, "ledger.json");
+
+  const loadLedger = (required: boolean) =>
+    run(
+      Records.use((st) => st.loadLedger(GOOD, { required }).pipe(Effect.flip))
+    );
+
+  await run(Records.use((st) => st.create(GOOD, st.save(seal))));
+  assert.deepEqual(
+    await run(Records.use((st) => st.loadLedger(GOOD))),
+    emptyLedger
+  );
+
+  const missing = await loadLedger(true);
+  assert.ok(Schema.is(RecordDamaged)(missing));
+  assert.equal(missing.id, GOOD);
+  assert.equal(missing.what, `The ledger for ${GOOD} is missing.`);
+  assert.equal(missing.detail, undefined);
+  assert.equal(missing.message, missing.what);
+
+  writeFileSync(ledger, "{ not json");
+  const malformed = await loadLedger(false);
+  assert.ok(Schema.is(RecordDamaged)(malformed));
+  assert.equal(malformed.id, GOOD);
+  assert.equal(
+    malformed.what,
+    `Ledger for ${GOOD} is damaged; refusing to treat it as empty`
+  );
+  assert.ok(malformed.detail);
+  assert.equal(malformed.message, `${malformed.what}: ${malformed.detail}`);
+
+  fs.unlinkSync(ledger);
+  mkdirSync(ledger);
+  const unreadable = await loadLedger(false);
+  assert.ok(Schema.is(RecordDamaged)(unreadable));
+  assert.equal(unreadable.id, GOOD);
+  assert.equal(unreadable.what, `Cannot read ledger for ${GOOD}`);
+  assert.ok(unreadable.detail);
+  assert.equal(unreadable.message, `${unreadable.what}: ${unreadable.detail}`);
+});
 
 test("find reads a missing seal as none, without a warning", async () => {
   const { run, warnings } = fresh();

@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -199,6 +200,55 @@ const withTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
       return yield* effect;
     }).pipe(Effect.provide(TestClock.layer()))
   );
+
+test("the lease covers the default state root before the selected override without duplicate roots", async () => {
+  const { cleanup, dir } = fresh();
+  const home = join(dir, "home");
+  const profile = join(dir, "profile");
+  const xdg = join(dir, "xdg");
+  const identity = fakeProcess(1001);
+  const override = join(dir, "override");
+  const xdgRoot = join(xdg, "opencode-directorate");
+
+  const local = (root: string) =>
+    join(root, ".local", "state", "opencode-directorate");
+
+  const roots = (env: Record<string, string>) =>
+    runPromise(
+      leaseFor(env, identity).pipe(Effect.map((lease) => lease.roots))
+    );
+
+  try {
+    assert.deepEqual(await roots({ HOME: home, USERPROFILE: profile }), [
+      local(home),
+    ]);
+    assert.deepEqual(await roots({ USERPROFILE: profile }), [local(profile)]);
+    assert.deepEqual(await roots({ DIRECTORATE_STATE_DIR: "", HOME: home }), [
+      local(home),
+    ]);
+    assert.deepEqual(await roots({ HOME: home, XDG_STATE_HOME: xdg }), [
+      xdgRoot,
+    ]);
+    assert.deepEqual(
+      await roots({
+        DIRECTORATE_STATE_DIR: override,
+        HOME: home,
+        XDG_STATE_HOME: xdg,
+      }),
+      [xdgRoot, override]
+    );
+    assert.deepEqual(
+      await roots({ DIRECTORATE_STATE_DIR: xdgRoot, XDG_STATE_HOME: xdg }),
+      [xdgRoot]
+    );
+    assert.deepEqual(await roots({ DIRECTORATE_STATE_DIR: override }), [
+      override,
+    ]);
+    await assert.rejects(roots({}), /Cannot find a state directory/u);
+  } finally {
+    cleanup();
+  }
+});
 
 test("activations in one process share the lease and release it with the last scope", async () => {
   const { cleanup, state } = fresh();
@@ -415,6 +465,106 @@ test("a holder whose pid is gone, or this process's own leftover, is reclaimed a
         );
         yield* fromHost.release;
         assert.equal(holderPid(state), 3005, "a refusal leaves it in place");
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("reclaim restores the lease moved after judgment unless a third owner already won the file", async () => {
+  const { cleanup, dir } = fresh();
+  const now = 2 * STALE_MS;
+
+  try {
+    await withTestClock(
+      Effect.gen(function* reclaim() {
+        yield* TestClock.setTime(now);
+        const real = yield* FileSystem.FileSystem;
+
+        for (const winner of ["replacement", "third"] as const) {
+          const root = join(dir, winner);
+          const file = join(root, "server.lease");
+          const pid = winner === "replacement" ? 3002 : 3003;
+          let moved = false;
+
+          plant(root, { pid: 3001 }, 0);
+
+          const racing = FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              Effect.gen(function* move() {
+                if (from === file && !moved) {
+                  rmSync(file);
+                  plant(root, { host: "elsewhere.example", pid: 3002 }, now);
+                  yield* real.rename(from, to);
+                  moved = true;
+
+                  if (winner === "third") {
+                    plant(root, { host: "elsewhere.example", pid: 3003 }, now);
+                  }
+                } else {
+                  yield* real.rename(from, to);
+                }
+              }),
+          });
+
+          const lease = yield* ServerLease.pipe(
+            Effect.provide(ServerLease.layer),
+            Effect.provideService(FileSystem.FileSystem, racing),
+            Effect.provideService(StateRoot, root),
+            Effect.provide(
+              Layer.merge(
+                fakeProcess(1001),
+                ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+              )
+            )
+          );
+
+          const { outcome } = yield* acquireScopedIn(lease);
+
+          assert.ok(moved);
+          assert.ok(isHeldElsewhere(outcome), `${winner} must keep the lease`);
+          assert.equal(outcome.pid, pid);
+          assert.equal(holderPid(root), pid);
+          assert.deepEqual(readdirSync(root), ["server.lease"]);
+        }
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("the last release removes only its token from the canonical lease file", async () => {
+  const { cleanup, dir } = fresh();
+
+  try {
+    await withTestClock(
+      Effect.gen(function* vacate() {
+        const original = join(dir, "original");
+        const replaced = join(dir, "replaced");
+        const a = yield* acquireIn(yield* server(original, 1001));
+        const b = yield* acquireIn(yield* server(replaced, 1001));
+
+        assert.ok(isGranted(a.outcome));
+        assert.ok(isGranted(b.outcome));
+        assert.deepEqual(readdirSync(original), ["server.lease"]);
+        assert.deepEqual(readdirSync(replaced), ["server.lease"]);
+
+        plant(replaced, { pid: 1001 }, 0);
+        const other = readFileSync(join(replaced, "server.lease"), "utf-8");
+
+        yield* a.release;
+        yield* b.release;
+        assert.deepEqual(readdirSync(original), []);
+        assert.equal(
+          readFileSync(join(replaced, "server.lease"), "utf-8"),
+          other
+        );
       })
     );
   } finally {

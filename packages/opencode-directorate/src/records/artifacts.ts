@@ -4,18 +4,15 @@ import { isDirectory } from "../platform/platform.ts";
 import type { Seal } from "../seal/record.ts";
 import type { RecordFiles } from "./record-files.ts";
 
-/** A generation's diff: diff.patch for the first, diff.g<N>.patch after a refresh. */
 export const diffName = (gen: number) =>
   gen ? `diff.g${gen}.patch` : "diff.patch";
 
-/** A generation's snapshot directory: snapshot for the first, snapshot.g<N> after a refresh. */
 export const snapshotName = (gen: number) =>
   gen ? `snapshot.g${gen}` : "snapshot";
 
 const GENERATION =
   /^(?:diff(?:\.g(?<diff>\d+))?\.patch|snapshot(?:\.g(?<snapshot>\d+))?)$/u;
 
-/** The generation a diffName or snapshotName names; undefined for other names. */
 export const generationOf = (name: string) => {
   const groups = GENERATION.exec(name)?.groups;
 

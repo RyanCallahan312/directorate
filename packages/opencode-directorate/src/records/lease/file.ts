@@ -25,7 +25,6 @@ import {
 } from "./protocol.ts";
 import type { PlacementSchema } from "./protocol.ts";
 
-/** The lease file inside each covered root. */
 export const LEASE_FILE = "server.lease";
 export const leaseStaleAge = Duration.seconds(90);
 const placeAttempts = 3;
@@ -43,7 +42,6 @@ const StoredLease = Schema.fromJsonString(
 const decodeLease = Schema.decodeUnknownOption(StoredLease);
 const encodeLease = Schema.encodeSync(StoredLease);
 
-/** Whether the lease text names the holding `token`. */
 const isHeldBy = (text: string, token: string) =>
   Option.exists(decodeLease(text), (lease) => lease.token === token);
 
@@ -112,11 +110,6 @@ const leaseObservation = (fs: FileSystem.FileSystem) =>
     );
   });
 
-/**
- * Removes the lease `file` if it still reads `judged`: moved aside first, so a lease placed since it was judged is moved
- * back instead of deleted. If yet another was placed meanwhile, the moved lease is lost and its holder's heartbeat finds
- * that out.
- */
 const removeJudgedLease = (fs: FileSystem.FileSystem) =>
   Effect.fnUntraced(function* remove(file: string, judged: string) {
     const aside = `${file}.stale-${yield* Random.nextIntBetween(0, 0xff_ff_ff)}`;
@@ -310,7 +303,6 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
       )
   );
 
-  /** Removes this process's lease from `root` if it still names `token`. */
   const vacate = Effect.fnUntraced(function* vacate(
     root: string,
     token: string
