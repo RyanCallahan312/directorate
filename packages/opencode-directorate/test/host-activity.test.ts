@@ -22,8 +22,10 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Liaison } from "../src/feature/agents/agent.ts";
 import { recover } from "../src/platform/error.ts";
 import { sha256 } from "../src/platform/hash.ts";
+import { turns } from "../src/platform/host-record.ts";
 import {
   activity,
   idleAt,
@@ -331,6 +333,43 @@ test("a successful quiet probe does not recover failure of the fresh record read
     })
   ));
 
+const messageTime = (at: number) => ({ created: DateTime.makeUnsafe(at) });
+
+test("turns select idle messages only, preserving input order rather than sorting by timestamp", () => {
+  const idle = SessionMessage.Idle.make({
+    id: SessionMessage.ID.make("msg_first"),
+    outcome: "interrupted",
+    time: messageTime(30),
+    type: "idle",
+  });
+
+  const laterInInput = SessionMessage.Idle.make({
+    id: SessionMessage.ID.make("msg_last"),
+    outcome: "failed",
+    time: messageTime(10),
+    type: "idle",
+  });
+
+  const user = SessionMessage.User.make({
+    id: SessionMessage.ID.make("msg_user"),
+    text: "a request",
+    time: messageTime(20),
+    type: "user",
+  });
+
+  const synthetic = SessionMessage.Synthetic.make({
+    id: SessionMessage.ID.make("msg_notice"),
+    text: "a notice",
+    time: messageTime(40),
+    type: "synthetic",
+  });
+
+  assert.deepEqual(turns([idle, user, synthetic, laterInInput]), [
+    idle,
+    laterInInput,
+  ]);
+});
+
 test("location keys retain both the directory and the workspace without interpreting path text", () => {
   const directory = '/same/../same/quoted"directory';
   const decode = Schema.decodeUnknownSync(Location.Ref);
@@ -429,6 +468,44 @@ test("only ESRCH from the local PID probe proves the process is gone", async (t)
 });
 
 type Editor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0];
+
+test("the tool catalog publishes default harness and lockdown policies and replaces a declaration by name", () =>
+  runPromise(
+    Effect.gen(function* catalogPolicy() {
+      const catalog = yield* ToolCatalog;
+
+      // SAFETY: no editor transform or tool invocation runs in this test.
+      const host = Object.create(null) as Plugin.Context;
+
+      const bound = yield* adapter<never>().pipe(
+        Effect.provideService(Host, host)
+      );
+
+      const spec = {
+        description: "fixture",
+        *execute() {
+          return yield* Effect.succeed({ content: "ok" });
+        },
+        input: Schema.Struct({}),
+        name: "directorate_example",
+      };
+
+      yield* bound.tools((tool) => {
+        tool(spec);
+        tool({ ...spec, name: "outside_namespace" });
+      });
+      assert.equal(yield* catalog.harness(spec.name), true);
+      assert.equal(yield* catalog.harness("outside_namespace"), false);
+      assert.equal(yield* catalog.keeps(Liaison.id, spec.name), false);
+
+      yield* bound.tools((tool) => {
+        tool({ ...spec, harness: false, lockdown: [Liaison] });
+      });
+      assert.equal(yield* catalog.harness(spec.name), false);
+      assert.equal(yield* catalog.keeps(Liaison.id, spec.name), true);
+      assert.equal(yield* catalog.keeps("build", spec.name), false);
+    }).pipe(Effect.provide(ToolCatalog.layer))
+  ));
 
 test("tool admission, permission and execution preserve an existing host tool error", () =>
   runPromise(

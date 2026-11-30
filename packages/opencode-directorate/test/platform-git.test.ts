@@ -6,13 +6,29 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
 
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Stream,
+} from "effect";
+import { ChildProcess } from "effect/process";
+import {
+  ChildProcessSpawner,
+  ExitCode,
+  makeHandle,
+} from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
 import { command } from "../src/platform/command.ts";
 import {
   GitCommands,
+  GitHistory,
   GitHub,
   gitLayer,
   nodeLayer,
@@ -73,17 +89,22 @@ test("git accepts exit 128 by operation without discarding allowed stdout", asyn
     Effect.gen(function* classifications() {
       const git = yield* GitCommands;
       const bytes = yield* git.blob("/repo", "1234567890abcdef", "a");
-      const rootFailure = yield* git.rootOption("/repo").pipe(Effect.flip);
+      const root = yield* git.rootOption("/repo").pipe(Effect.result);
       const accepted = yield* git.run("/repo", ["hash-object"], [0, 128]);
 
-      const refused = yield* git
+      const strict = yield* git
         .run("/repo", ["hash-object"])
-        .pipe(Effect.flip);
+        .pipe(Effect.result);
 
       assert.equal(bytes, undefined);
-      assert.equal(rootFailure.message, "git rev-parse failed: bad object");
+      assert.ok(Result.isFailure(root));
+      assert.equal(root.failure.message, "git rev-parse failed: bad object");
       assert.equal(accepted, "retained\n");
-      assert.equal(refused.message, "git hash-object failed: bad object");
+      assert.ok(Result.isFailure(strict));
+      assert.equal(
+        strict.failure.message,
+        "git hash-object failed: bad object"
+      );
     }).pipe(Effect.provide(fakeGit))
   );
 });
@@ -104,6 +125,82 @@ test("GitHub CLI preserves exact malformed metadata diagnostic", async () => {
 
   assert.equal(refused.message, "Invalid GitHub CLI response.");
 });
+
+test("merge-base failures use the caller's labels without substituting an endpoint", async () => {
+  const fixture = commandFixture(
+    "git",
+    "if (process.argv.includes('merge-base')) process.exitCode=1; else process.stdout.write('false\\n');"
+  );
+
+  const exit = await runPromise(
+    GitHistory.use((git) =>
+      git.mergeBase("/repo", "base-oid", "head-oid", {
+        base: "release",
+        head: "topic",
+      })
+    ).pipe(Effect.provide(gitLayer.pipe(Layer.provide(fixture))), Effect.result)
+  );
+
+  assert.deepEqual(
+    Result.isFailure(exit) ? exit.failure.message : exit.success,
+    "release and topic share no history (no merge base). Ask the user which base to review against."
+  );
+});
+
+test("child stdout and stderr drain together with independent caps", () =>
+  runPromise(
+    Effect.gen(function* draining() {
+      const native = yield* ChildProcessSpawner;
+
+      const handle = yield* native.spawn(
+        ChildProcess.make(process.execPath, ["-e", ""])
+      );
+
+      const readingOut = yield* Deferred.make<true>();
+      const readingErr = yield* Deferred.make<true>();
+      const chunks = Uint8Array.of(1, 2, 3, 4);
+
+      const stdout = Deferred.succeed(readingOut, true).pipe(
+        Effect.andThen(Deferred.await(readingErr)),
+        Effect.as(chunks),
+        Stream.fromEffect
+      );
+
+      const stderr = Deferred.succeed(readingErr, true).pipe(
+        Effect.andThen(Deferred.await(readingOut)),
+        Effect.as(chunks),
+        Stream.fromEffect
+      );
+
+      const fiber = yield* command("fixture", [], {
+        maxOutputBytes: 4,
+        timeout: 250,
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner, {
+          ...native,
+          spawn: () =>
+            Effect.succeed(
+              makeHandle({
+                ...handle,
+                exitCode: Effect.succeed(ExitCode(0)),
+                stderr,
+                stdout,
+              })
+            ),
+        }),
+        Effect.forkChild
+      );
+
+      yield* TestClock.adjust("250 millis");
+
+      const exit = yield* Fiber.await(fiber);
+      assert.ok(
+        Exit.isSuccess(exit),
+        "both capped pipes must drain before the virtual deadline"
+      );
+      assert.deepEqual(exit.value, chunks);
+    }).pipe(Effect.scoped, Effect.provide([nodeLayer, TestClock.layer()]))
+  ));
 
 test("command accepts the exact cap and retains raw stdout and trimmed stderr on nonzero exit", async () => {
   const opts = { maxOutputBytes: 4, timeout: 5000 };
