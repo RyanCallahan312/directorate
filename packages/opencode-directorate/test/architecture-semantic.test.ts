@@ -266,9 +266,13 @@ test("G5 requires a registry update after relocation and only exempts proven inl
     "  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;";
 
   const body = substitute(
-    substitute(substitute(source(sessions), member, ""), origin, ""),
-    "interface LiveSessions {",
-    "interface LiveSessions extends ReconcilePort {"
+    substitute(
+      substitute(substitute(source(sessions), member, ""), origin, ""),
+      "interface LaunchOriginsService {",
+      'interface LaunchOriginsService extends Pick<ReconcilePort, "takeOrigin"> {'
+    ),
+    "interface ReviewReconciliationService {",
+    'interface ReviewReconciliationService extends Pick<ReconcilePort, "reconcile"> {'
   );
 
   const overrides = {
