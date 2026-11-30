@@ -8,13 +8,29 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Effect, Schema } from "effect";
+import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+  waitFor,
+} from "@xstate/effect";
+import { Deferred, Effect, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
+import {
+  getInitialMicrosteps,
+  getMicrosteps,
+  initialTransition,
+  transition,
+  types,
+} from "xstate";
+import type { InputFrom, StateNode, StateValue } from "xstate";
 
 import { Claims, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { inspection } from "../src/platform/mailroom.ts";
+import { inspection, RequestIdSchema } from "../src/platform/mailroom.ts";
+import { shipMachine } from "../src/workflow/ship/actor.ts";
+import { ShipCommandRefused } from "../src/workflow/ship/command.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import { harness, present, repo, settled, storage } from "./harness.ts";
 import type { Harness } from "./harness.ts";
@@ -186,7 +202,10 @@ test("the session's deletion goes first: a job still reading gives way at once, 
   try {
     // The read stays held: the deletion does not wait for it.
     await Promise.all([
-      assert.rejects(h.ship("forget msg_nothing"), /The session was deleted/u),
+      assert.rejects(h.ship("forget msg_nothing"), {
+        message: "The session was deleted, and its ship with it.",
+        name: ShipCommandRefused.name,
+      }),
       held.entered.then(() => h.deleteSession("lead")),
     ]);
 
@@ -225,3 +244,194 @@ test("a deletion that arrives while a job's write is in flight lands once that w
 
   assert.equal(storage.has(key), false, "the deletion followed the write");
 });
+
+const input: InputFrom<typeof shipMachine> = {
+  attaching: false,
+  handed: { inbox: [], kinds: {} },
+  owed: false,
+  owned: false,
+  run: { boot: "inbox", location: "/inbox", pid: 1 },
+  sessionID: SessionIdSchema.make("ses_inbox"),
+  ship: undefined,
+};
+
+const moved = {
+  requestId: RequestIdSchema.make("moved"),
+  type: "MOVED",
+} as const;
+
+const deleted = {
+  requestId: RequestIdSchema.make("deleted"),
+  type: "DELETED",
+} as const;
+
+const leafNodes = (node: StateNode): StateNode[] => {
+  const children = Object.values(node.states);
+
+  return children.length ? children.flatMap(leafNodes) : [node];
+};
+
+const stateValue = (path: readonly string[]): StateValue => {
+  let state: StateValue = "";
+
+  for (const key of path.toReversed()) {
+    state = state ? { [key]: state } : key;
+  }
+
+  return state;
+};
+
+const edges = (steps: ReturnType<typeof getMicrosteps>) =>
+  steps.flatMap((step) =>
+    step[2].flatMap(({ source, target }) =>
+      (target ?? []).map((node) => [source.key, node.key])
+    )
+  );
+
+test("Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work", () => {
+  const preemptible = [
+    "attaching",
+    "attributing",
+    "blocking",
+    "checkpointing",
+    "classifying",
+    "confirming",
+    "deciding",
+    "inquiring",
+    "loading",
+    "proving",
+    "reconciling",
+    "repairing",
+  ];
+
+  const protectedWork = ["committing", "dropping", "linking", "submitting"];
+  const [initial] = initialTransition(shipMachine, input);
+  const [held] = transition(shipMachine, initial, moved);
+  const progress = shipMachine.getStateNodeById("ship.live.progress");
+
+  const busy = leafNodes(progress).flatMap((leaf) => {
+    const before = shipMachine.resolveState({
+      context: held.context,
+      value: {
+        live: {
+          context: "idle",
+          progress: stateValue(leaf.path.slice(2)),
+          watch: "armed",
+        },
+      },
+    });
+
+    return before.hasTag("busy") ? [{ before, leaf }] : [];
+  });
+
+  assert.deepEqual(
+    busy.map(({ leaf }) => leaf.key).toSorted(),
+    [...preemptible, ...protectedWork].toSorted()
+  );
+
+  for (const { before, leaf } of busy) {
+    const [after] = transition(shipMachine, before, deleted);
+
+    assert.equal(after.context.accepted, deleted.requestId, leaf.id);
+
+    if (preemptible.includes(leaf.key)) {
+      assert.ok(after.matches({ live: { progress: "dropping" } }), leaf.id);
+      assert.equal(after.context.job?.requestId, deleted.requestId, leaf.id);
+      assert.deepEqual(after.context.inbox, [], leaf.id);
+    } else {
+      assert.deepEqual(after.value, before.value, leaf.id);
+      assert.equal(after.context.job?.requestId, moved.requestId, leaf.id);
+      assert.equal(
+        after.context.inbox.at(-1)?.requestId,
+        deleted.requestId,
+        leaf.id
+      );
+    }
+  }
+});
+
+test("Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route", () =>
+  runPromise(
+    Effect.gen(function* witnessDeletion() {
+      const entered = yield* Deferred.make<true>();
+      const superseded = yield* Deferred.make<string | undefined>();
+      const dropped = yield* Deferred.make<true>();
+
+      const never = createEffectLogic({
+        effect: Effect.never,
+        schemas: { input: types<unknown>() },
+      });
+
+      const machine = shipMachine.provide({
+        actions: {
+          abort: () => Effect.die("unexpected abort"),
+          done: () => Effect.die("unexpected success reply"),
+          refuse: () => Effect.die("unexpected refusal"),
+          supersede: ({ job }) =>
+            Deferred.succeed(superseded, job.requestId).pipe(Effect.asVoid),
+          unrendered: () => Effect.die("unexpected render reply"),
+        },
+        actors: {
+          attached: never,
+          attribution: never,
+          blocked: never,
+          checkpointed: never,
+          classified: never,
+          committed: never,
+          confirmed: never,
+          decided: never,
+          dropped: createEffectLogic({
+            effect: Deferred.succeed(dropped, true).pipe(Effect.asVoid),
+            schemas: { input: types<unknown>() },
+          }),
+          inquired: never,
+          linked: never,
+          load: createEffectLogic({
+            effect: Deferred.succeed(entered, true).pipe(
+              Effect.andThen(Effect.never)
+            ),
+            schemas: { input: types<unknown>() },
+          }),
+          probed: never,
+          promoted: never,
+          recovery: never,
+          renderCommitted: never,
+          repaired: never,
+          replanned: never,
+          submitted: never,
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input });
+      let rejected = 0;
+
+      const subscription = actor.system.onRejectedEvent(() => {
+        rejected += 1;
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => subscription.unsubscribe())
+      );
+      assert.ok(
+        edges(getInitialMicrosteps(machine, input)).some(
+          ([from, to]) => from === "restore" && to === "absent"
+        )
+      );
+      const reading = yield* sendAndAwait(actor, moved);
+      yield* Deferred.await(entered);
+      const branches = edges(getMicrosteps(machine, reading, deleted));
+
+      assert.deepEqual(branches.slice(-4), [
+        ["loading", "abandoning"],
+        ["abandoning", "restore"],
+        ["restore", "absent"],
+        ["resting", "dropping"],
+      ]);
+      const removing = yield* sendAndAwait(actor, deleted);
+      assert.ok(removing.matches({ live: { progress: "dropping" } }));
+      assert.equal(yield* Deferred.await(superseded), moved.requestId);
+      yield* Deferred.await(dropped);
+      yield* waitFor(actor, (snapshot) => snapshot.matches("gone"));
+      assert.equal(rejected, 0);
+    }).pipe(Effect.scoped)
+  ));
