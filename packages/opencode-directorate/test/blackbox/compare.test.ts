@@ -585,6 +585,116 @@ test("only the ZIP seal record maps identities; bytes, entry shape, order and du
   );
 });
 
+const freshSealTrace = (
+  seal: string,
+  edit = (wire: string) => wire
+): RawTrace => {
+  const intent = "/state/.bindings/ses_successor.json";
+  const zip = `/state/exports/${seal}-oracle-1.zip`;
+  const sealWire = `{"id":"${seal}","recheckOf":"${seal}","description":"literal prose"}`;
+
+  const entries = [
+    {
+      path: "manifest.json",
+      text: edit(`{"seal":"${seal}","formatVersion":1}`),
+      type: "File",
+    },
+    { path: "seal/seal.json", text: edit(sealWire), type: "File" },
+    {
+      path: "seal/snapshot/user.txt",
+      text: edit("arbitrary user data"),
+      type: "File",
+    },
+  ];
+
+  return {
+    ...trace(
+      event("fs.write", 1, intent, {
+        action: "rename",
+        file: intent,
+        value: {
+          text: edit(
+            `{"kind":"takeover","priorSeal":"${seal}","proposed":"${seal}"}`
+          ),
+        },
+      }),
+      event("fs.write", 2, `review:${seal}`, {
+        action: "link",
+        file: zip,
+        value: { archive: entries },
+      }),
+      event("reply", 2, `review:${seal}`, {
+        content: `Exported ${seal} to ${zip}. This is a ZIP.`,
+      }),
+      event("barrier", 3, "world", { files: [{ archive: entries, file: zip }] })
+    ),
+    freshIds: [{ kind: "seal", origin: "capture:ses_liaison:0", value: seal }],
+    roots: { STATE: "/state" },
+  };
+};
+
+test("fresh seal suffixes map at typed intent, seal and manifest references and published ZIP paths", () => {
+  const first = "directorate-20260101000000-aaaaaa";
+  const second = "directorate-20260101000000-bbbbbb";
+  const base = freshSealTrace(first);
+  const twin = freshSealTrace(second);
+
+  assert.equal(compareTraces(base, twin), undefined);
+  assert.ok(
+    compareTraces(base, freshSealTrace("directorate-20260101000001-bbbbbb"))
+  );
+  assert.ok(
+    compareTraces({ ...base, freshIds: [] }, { ...twin, freshIds: [] })
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      freshSealTrace(second, (wire) =>
+        wire.replace('"formatVersion":1', '"formatVersion":2')
+      )
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      freshSealTrace(second, (wire) => wire.replace('"id":', '"id": '))
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      freshSealTrace(second, (wire) =>
+        wire.replace('"id":', String.raw`"\u0069d":`)
+      )
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      freshSealTrace(second, (wire) =>
+        wire.replace(
+          '"formatVersion":1',
+          `"unknown":"${second}","formatVersion":1`
+        )
+      )
+    )
+  );
+  assert.ok(
+    compareTraces(
+      freshSealTrace(first, (wire) =>
+        wire
+          .replace("arbitrary user data", first)
+          .replace("literal prose", first)
+      ),
+      freshSealTrace(second, (wire) =>
+        wire
+          .replace("arbitrary user data", second)
+          .replace("literal prose", second)
+      )
+    )
+  );
+});
+
 const entered = event("step", 3, "script", { op: "entered" });
 
 const heartbeat = event("fs.write", 2, "/state/server.lease", {

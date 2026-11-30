@@ -52,12 +52,18 @@ const fields = (raw: string, names: ReadonlySet<string>) => {
 
 const leaseFields = new Set(['"pid"']);
 const sealFields = new Set(['"host"', '"pid"', '"repo"']);
+const sealReferences = new Set(['"id"', '"recheckOf"']);
 const journalFields = new Set(['"seal"']);
 const bindingFields = new Set(['"location"']);
+const bindingReferences = new Set(['"priorSeal"', '"proposed"']);
+const manifestReferences = new Set(['"seal"']);
 
 // Binding.save writes a scoped `.intent-` file before renaming over the session record.
 const bindingPath =
   /^\.bindings\/(?:ses[\w-]+\.json|\.intent-[\da-z]{6,}\/000000000000)$/u;
+
+const sealRecordPath =
+  /\/directorate-\d{14}-[\da-f]{6}\/(?:seal|commit)\.json$/u;
 
 // host-record.ts: locationKey is JSON.stringify([directory, workspaceID ?? ""]).
 const locationTuple = /^\["(?:\\.|[^"\\])*","(?:\\.|[^"\\])*"\]$/u;
@@ -133,6 +139,44 @@ const alternatives = (values: Iterable<string>) =>
     .toSorted((a, b) => b.length - a.length)
     .map((raw) => RegExp.escape(raw))
     .join("|");
+
+const publishedArchives = (
+  trace: RawTrace,
+  ids: ReadonlyMap<string, Token>
+) => {
+  const archives = new Map<string, string>();
+  const state = trace.roots.STATE;
+
+  if (!state) {
+    return archives;
+  }
+
+  const directory = `${state}/exports/`;
+
+  for (const { kind, data } of trace.events) {
+    if (
+      kind === "fs.write" &&
+      isObject(data) &&
+      "action" in data &&
+      data.action === "link" &&
+      "file" in data &&
+      isString(data.file) &&
+      data.file.startsWith(directory)
+    ) {
+      const name = data.file.slice(directory.length);
+
+      const seal = /^(?<id>directorate-\d{14}-[\da-f]{6})-[^/]+\.zip$/u.exec(
+        name
+      )?.groups?.id;
+
+      if (seal && ids.get(seal)?.[0] === "seal") {
+        archives.set(data.file, seal);
+      }
+    }
+  }
+
+  return archives;
+};
 
 export const identity = (
   trace: RawTrace
@@ -212,7 +256,35 @@ export const identity = (
 
   const plain = matcher(true);
   const wire = matcher(false);
+  const archives = publishedArchives(trace, texts);
+
+  const archivePattern =
+    archives.size > 0
+      ? new RegExp(
+          String.raw`(?<![\w/.-])(?:${alternatives(archives.keys())})(?![\w/-]|\.[\w.])`,
+          "gu"
+        )
+      : undefined;
+
   const patterns = { literal: undefined, plain, record: wire };
+
+  const sealSpan = (id: string, start: number): Span[] => {
+    const token = texts.get(id);
+    const prefix = sealParts.exec(id)?.groups?.prefix;
+
+    return token?.[0] === "seal" && prefix
+      ? [{ end: start + id.length, start: start + prefix.length, token }]
+      : [];
+  };
+
+  const archiveSpans = (raw: string) =>
+    archivePattern
+      ? [...raw.matchAll(archivePattern)].flatMap(({ 0: path, index }) => {
+          const seal = archives.get(path);
+
+          return seal ? sealSpan(seal, index + path.lastIndexOf("/") + 1) : [];
+        })
+      : [];
 
   const text = (
     raw: string,
@@ -220,7 +292,7 @@ export const identity = (
     mode: "plain" | "record" | "literal" = "plain"
   ) => {
     const parts: (string | Token)[] = [];
-    const spans = [...special];
+    const spans = [...special, ...(mode === "plain" ? archiveSpans(raw) : [])];
 
     const pattern = patterns[mode];
 
@@ -231,7 +303,7 @@ export const identity = (
         const [key] = match;
         const token = roots.get(key) ?? texts.get(key);
 
-        if (token) {
+        if (token && (mode !== "record" || token[0] !== "seal")) {
           const prefix =
             token[0] === "seal"
               ? (sealParts.exec(key)?.groups?.prefix?.length ?? 0)
@@ -293,6 +365,16 @@ export const identity = (
         : [];
     });
 
+  const referenceSpans = (raw: string, names: ReadonlySet<string>) =>
+    fields(raw, names).flatMap(({ start, word }) =>
+      word.startsWith('"') ? sealSpan(word.slice(1, -1), start + 1) : []
+    );
+
+  const sealWireSpans = (raw: string) => [
+    ...recordSpans(raw, sealFields),
+    ...referenceSpans(raw, sealReferences),
+  ];
+
   const bindingSpans = (location: string): readonly Span[] => {
     const repo = encodedRoots.find(([, token]) => token[1] === "REPO");
 
@@ -318,7 +400,10 @@ export const identity = (
     ) {
       return text(
         raw,
-        embeddedSpans(raw, bindingFields, bindingSpans),
+        [
+          ...embeddedSpans(raw, bindingFields, bindingSpans),
+          ...referenceSpans(raw, bindingReferences),
+        ],
         "literal"
       );
     }
@@ -332,16 +417,18 @@ export const identity = (
         return text(raw, recordSpans(raw, leaseFields), "record");
       }
 
+      const sealSpans = sealRecordPath.test(file)
+        ? sealWireSpans
+        : (record: string) => recordSpans(record, sealFields);
+
       if (file.endsWith("/seal.json")) {
-        return text(raw, recordSpans(raw, sealFields), "record");
+        return text(raw, sealSpans(raw), "record");
       }
 
       if (file.endsWith("/commit.json")) {
         return text(
           raw,
-          embeddedSpans(raw, journalFields, (nested) =>
-            recordSpans(nested, sealFields)
-          ),
+          embeddedSpans(raw, journalFields, sealSpans),
           "record"
         );
       }
@@ -359,7 +446,7 @@ export const identity = (
       !file.endsWith(".zip") ||
       !isObject(raw) ||
       !("path" in raw) ||
-      raw.path !== "seal/seal.json" ||
+      (raw.path !== "seal/seal.json" && raw.path !== "manifest.json") ||
       !("type" in raw) ||
       raw.type !== "File" ||
       !("text" in raw) ||
@@ -370,7 +457,13 @@ export const identity = (
 
     return {
       ...raw,
-      text: text(raw.text, recordSpans(raw.text, sealFields), "literal"),
+      text: text(
+        raw.text,
+        raw.path === "seal/seal.json"
+          ? sealWireSpans(raw.text)
+          : referenceSpans(raw.text, manifestReferences),
+        "literal"
+      ),
     };
   };
 
