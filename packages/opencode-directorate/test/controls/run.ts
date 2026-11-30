@@ -58,6 +58,17 @@ const baseConfig = "tsconfig.base.json";
 /** How long one guarded run may take, wall clock, before it is killed and its control reported by name. */
 const DEFAULT_TIMEOUT_MS = 90_000;
 
+const ids = new Set<string>();
+
+for (const { id } of controls) {
+  if (ids.has(id)) {
+    process.stderr.write(`duplicate control id: ${id}\n`);
+    process.exit(2);
+  }
+
+  ids.add(id);
+}
+
 // ---------- arguments ----------
 
 const argument = (name: string) => {
@@ -115,7 +126,7 @@ if (applies && survey !== undefined) {
   process.exit(2);
 }
 
-const unknown = (only ?? []).filter((id) => !controls.some((c) => c.id === id));
+const unknown = (only ?? []).filter((id) => !ids.has(id));
 
 if (unknown.length > 0) {
   process.stderr.write(`unknown control: ${unknown.join(", ")}\n`);
@@ -382,6 +393,22 @@ const compilePinIssue = ({ positive, negative, code, line }: CompileGuard) => {
   }
 };
 
+const runtimeGuardIssue = ({ guards, id }: Control, pkg: string) => {
+  if (guards.length === 0) {
+    return `no guarding test is named: ${id}`;
+  }
+
+  for (const { file, title } of guards) {
+    if (!isFile(path.join(pkg, file))) {
+      return `missing guard file: ${id} ${file}`;
+    }
+
+    if (!title?.trim()) {
+      return `missing guard title: ${id} ${file}`;
+    }
+  }
+};
+
 const pinIssue = (control: Control) => {
   if (control.compile !== undefined) {
     const issue = compilePinIssue(control.compile);
@@ -391,13 +418,7 @@ const pinIssue = (control: Control) => {
 
   const { issue } = planEdits(control, packageRoot);
 
-  const missing = control.guards.find(
-    ({ file }) => !isFile(path.join(packageRoot, file))
-  );
-
-  return (
-    issue ?? (missing && `missing guard file: ${control.id} ${missing.file}`)
-  );
+  return issue ?? runtimeGuardIssue(control, packageRoot);
 };
 
 if (applies) {
@@ -866,16 +887,18 @@ const runControl = Effect.fnUntraced(function* controlRun(
   }
 
   const result = makeResult(control, Date.now());
+  const guardIssue = runtimeGuardIssue(control, pristine);
+
+  if (guardIssue !== undefined) {
+    return result("harness failure", guardIssue);
+  }
+
   const timeoutMs = control.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pkg = overlay(scratch, pristine, control.id);
   const misfit = mutate(control, pkg);
 
   if (misfit !== undefined) {
     return result("mutation no longer applies", misfit);
-  }
-
-  if (control.guards.length === 0) {
-    return result("NOT CAUGHT", "no guarding test is named");
   }
 
   const judged = yield* Effect.forEach(
@@ -966,6 +989,11 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
   >();
 
   for (const c of selection) {
+    if (c.compile !== undefined || runtimeGuardIssue(c, pkg) !== undefined) {
+      // Invalid pins are reported by runControl, not passed to Node's name filter.
+      continue;
+    }
+
     for (const guard of c.guards) {
       const env = c.env ?? {};
       const key = `${guard.file}\u0000${JSON.stringify(Object.entries(env).toSorted())}`;

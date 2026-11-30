@@ -34,8 +34,8 @@ interface Rule {
   /** Extra environment for the guarded run, such as a property suite's seed. */
   readonly env?: Readonly<Record<string, string>>;
   /**
-   * Set when no existing test catches the mutation: why not. The control still runs and is reported, but does not fail
-   * the run unless CI is strict, the harness fails, or the mutation no longer applies.
+   * Set when the pinned guards do not catch the mutation: why not. The control still runs and is reported, but an
+   * uncaught mutation does not fail the run unless CI is strict. Invalid pins and harness failures always fail.
    */
   readonly knownGap?: string;
   /** Why a caught control is kept, when the defect it re-introduces is not reachable by an ordinary path. */

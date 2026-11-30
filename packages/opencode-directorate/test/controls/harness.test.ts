@@ -43,8 +43,10 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
   writeFileSync(path.join(pkg, "package.json"), '{"type":"module"}\n');
   writeFileSync(path.join(pkg, "mode.ts"), 'export const mode = "clean";\n');
   writeFileSync(path.join(folder, "RESULTS.md"), "unchanged\n");
+  const catalogFile = path.join(folder, "catalog.ts");
+
   writeFileSync(
-    path.join(folder, "catalog.ts"),
+    catalogFile,
     `
     const control = (id, mode, guards, flags) => ({
       id, rule: id, mutation: mode, guards, ...flags,
@@ -213,6 +215,82 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
   assert.match(survey.stdout, /A1 test\/a\.test\.ts: 1\/1 fail/u);
   assert.match(survey.stdout, /A1 test\/b\.test\.ts: 1\/1 fail/u);
   assert.equal(run("--ci", "--only", "A1").status, 2);
+
+  await t.test(
+    "duplicate IDs are rejected even outside the selection",
+    (caseTest) => {
+      const catalog = readFileSync(catalogFile, "utf-8");
+      caseTest.after(() => writeFileSync(catalogFile, catalog));
+
+      writeFileSync(catalogFile, `${catalog}\ncontrols.push(controls[1]);\n`);
+
+      for (const args of [
+        ["--applies", "--only", "A1"],
+        ["--ci"],
+        ["--only", "A1"],
+        ["--only", "A1", "--survey", "test/a.test.ts"],
+      ]) {
+        const duplicate = run(...args);
+        assert.equal(duplicate.status, 2, duplicate.stderr);
+        assert.equal(duplicate.stderr, "duplicate control id: A2\n");
+        assert.equal(duplicate.stdout, "");
+      }
+    }
+  );
+
+  await t.test("absent runtime guards cannot catch a control", (caseTest) => {
+    const catalog = readFileSync(catalogFile, "utf-8");
+    caseTest.after(() => writeFileSync(catalogFile, catalog));
+
+    const clean = run("--only", "A1");
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stderr, /1 controls, 0 failing, baseline green/u);
+
+    writeFileSync(
+      catalogFile,
+      `${catalog}
+      controls.splice(1, controls.length - 1,
+        control("A15", "failure", [], { knownGap: "cannot waive missing pins" }),
+        control("A16", "failure", [{ ...guard, file: "test/nonexistent.test.ts" }]),
+        control("A17", "failure", [{ ...guard, title: "unregistered title" }]),
+        control("A18", "failure", [{ ...guard, title: "" }])
+      );
+      `
+    );
+
+    const applies = run("--applies");
+    assert.equal(applies.status, 1, applies.stderr);
+    assert.match(applies.stdout, /5 controls checked, 3 failing/u);
+    assert.match(applies.stderr, /no guarding test is named: A15/u);
+    assert.match(applies.stderr, /missing guard file: A16/u);
+    assert.match(applies.stderr, /missing guard title: A18/u);
+
+    for (const args of [["--ci"], ["--only", "A1,A15,A16,A17,A18"]]) {
+      const absent = run(...args);
+      assert.equal(absent.status, 1, absent.stderr);
+      assert.match(absent.stdout, /A1 \| .*\*\*caught\*\*/u);
+      assert.match(
+        absent.stdout,
+        /A15 \| .*\*\*harness failure\*\* \| no guarding test is named/u
+      );
+      assert.match(
+        absent.stdout,
+        /A16 \| .*\*\*harness failure\*\* \| missing guard file/u
+      );
+      assert.match(
+        absent.stdout,
+        /A17 \| .*\*\*harness failure\*\* \| .*"unregistered title" missing/u
+      );
+      assert.match(
+        absent.stdout,
+        /A18 \| .*\*\*harness failure\*\* \| missing guard title/u
+      );
+    }
+
+    const discover = run("--only", "A15", "--survey", "test/a.test.ts");
+    assert.equal(discover.status, 0, discover.stderr);
+    assert.match(discover.stdout, /A15 test\/a\.test\.ts: 1\/1 fail/u);
+  });
 
   writeFileSync(
     path.join(pkg, "test", "a.test.ts"),
