@@ -2684,6 +2684,21 @@
         ]
       },
       {
+        "sources": [
+          "test/machines/activation.ts",
+          "test/machines/binding.ts",
+          "test/machines/fixtures.ts",
+          "test/machines/holding.ts",
+          "test/machines/observer.ts",
+          "test/machines/pump.ts",
+          "test/machines/review.ts",
+          "test/machines/rules.ts",
+          "test/machines/ship.ts",
+          "test/machines/station.ts"
+        ],
+        "usedBy": ["M1"]
+      },
+      {
         "sources": ["test/plugin-support.ts"],
         "usedBy": ["P2a", "P2b"]
       },
@@ -5416,6 +5431,24 @@
         ]
       },
       {
+        "sources": [
+          "test/machines/activation.ts",
+          "test/machines/binding.ts",
+          "test/machines/fixtures.ts",
+          "test/machines/holding.ts",
+          "test/machines/observer.ts",
+          "test/machines/pump.ts",
+          "test/machines/review.ts",
+          "test/machines/rules.ts",
+          "test/machines/ship.ts",
+          "test/machines/station.ts"
+        ],
+        "usedBy": [
+          "test/machines-matrix.test.ts",
+          "test/statecharts-conformance.test.ts"
+        ]
+      },
+      {
         "sources": ["test/plugin-support.ts"],
         "usedBy": [
           "test/plugin-review-children.test.ts",
@@ -5724,6 +5757,16 @@
     "test/ledger-show.test.ts": "W1-g",
     "test/logs.ts": "orchestrator",
     "test/machines-matrix.test.ts": "orchestrator",
+    "test/machines/activation.ts": "W1-a",
+    "test/machines/binding.ts": "W2-c",
+    "test/machines/fixtures.ts": "orchestrator",
+    "test/machines/holding.ts": "W1-d",
+    "test/machines/observer.ts": "W2-b",
+    "test/machines/pump.ts": "W1-a",
+    "test/machines/review.ts": "W2-a",
+    "test/machines/rules.ts": "orchestrator",
+    "test/machines/ship.ts": "W2-d",
+    "test/machines/station.ts": "W1-b",
     "test/mailroom.test.ts": "W1-a",
     "test/owed-events.test.ts": "W1-b",
     "test/platform-git.test.ts": "W1-c",

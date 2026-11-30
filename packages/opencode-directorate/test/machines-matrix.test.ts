@@ -10,20 +10,17 @@ import { setupEffect } from "@xstate/effect";
 import { Schema } from "effect";
 import type { AnyStateMachine, StateNode } from "xstate";
 
-import { activationMachine, pumpMachine } from "../src/platform/mailroom.ts";
-import { stationMachine } from "../src/platform/station.ts";
-import { holdingMachine } from "../src/records/lease.ts";
-import { reviewMachine } from "../src/workflow/review/actor.ts";
-import { bindingMachine } from "../src/workflow/review/binding.ts";
-import { observerMachine } from "../src/workflow/review/bureau.ts";
-import { shipMachine } from "../src/workflow/ship/actor.ts";
+import { machines } from "./machines/fixtures.ts";
+import { offeredOnlyIdle } from "./machines/rules.ts";
+import type { CannotArrive } from "./machines/rules.ts";
 
 type Node = StateNode;
 
 /** Every configuration below `node`: the nodes active together, `node` first. */
 const configurations = (node: Node): Node[][] => {
+  // Choices and history resolve before another event can be processed.
   const children = Object.values(node.states).filter(
-    (child) => child.type !== "history"
+    (child) => child.type !== "history" && child.type !== "choice"
   );
 
   if (!children.length) {
@@ -54,15 +51,6 @@ const described = (configuration: readonly Node[]) => ({
     Object.keys(node.states).length === 0 ? [node.path.join(".")] : []
   ),
 });
-
-type Described = ReturnType<typeof described>;
-
-/** A pair the machine never meets, and why: `event` arriving in a configuration `when` matches. */
-interface CannotArrive {
-  readonly events: readonly string[];
-  readonly when: (configuration: Described) => boolean;
-  readonly why: string;
-}
 
 /** The event-and-configuration pairs no event of the machine's can reach, as `rules` exempt none of them. */
 const unhandled = (
@@ -97,71 +85,6 @@ const unhandled = (
   });
 };
 
-/** The Pump offers a command only to an actor that is not busy (Mailroom `ask`, step 2): one that is gets it again. */
-const offeredOnlyIdle = (events: readonly string[]): CannotArrive => ({
-  events,
-  when: ({ busy }) => busy,
-  why: "the Pump offers a command only to an actor that is not busy; meeting one that is, it waits and offers again",
-});
-
-const machines: readonly (readonly [
-  string,
-  AnyStateMachine,
-  readonly CannotArrive[],
-])[] = [
-  ["activation", activationMachine, []],
-  ["Pump", pumpMachine, []],
-  [
-    "Station",
-    stationMachine,
-    [
-      {
-        events: ["SUBSCRIBED"],
-        when: ({ leaves }) =>
-          !leaves.includes("active.tap.subscribing.opening"),
-        why: "only the `events` stream invoked in active.tap.subscribing sends it, once, as the stream's first item, which `opening` takes; outside subscribing the stream is stopped",
-      },
-      {
-        events: ["ITEM"],
-        when: ({ leaves }) => !leaves.includes("active.tap.subscribing.idle"),
-        why: "only the `events` stream invoked in active.tap.subscribing sends it, and its gate lets the next item out only once the one before it settled (marking's and handling's onDone), which lands in `idle`; outside subscribing the stream is stopped",
-      },
-    ],
-  ],
-  ["lease holding", holdingMachine, []],
-  [
-    "Review",
-    reviewMachine,
-    [
-      offeredOnlyIdle([
-        "AUTO_REPORT",
-        "REFRESH",
-        "REPORT",
-        "STORE_CHANGED",
-        "TRANSACT",
-      ]),
-      {
-        events: Object.keys(reviewMachine.schemas?.events ?? {}),
-        when: ({ leaves }) => leaves.includes("restore"),
-        why: "`restore` is eventless: its `always` leaves it in the step that enters it, so no event is processed there",
-      },
-    ],
-  ],
-  ["Binding", bindingMachine, [offeredOnlyIdle(["START"])]],
-  ["Ship", shipMachine, []],
-  ["observer", observerMachine, []],
-];
-
-for (const [name, machine, rules] of machines) {
-  test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
-    assert.deepEqual(
-      unhandled(machine, rules),
-      [],
-      `every event the ${name} machine can be sent is handled, or exempted by a named rule, in each of its configurations`
-    );
-  });
-}
-
 test("the matrix finds a state that forgets an event, and a rule exempts only what it names", () => {
   const probe = setupEffect({
     schemas: { events: { PING: Schema.Struct({}) } },
@@ -176,3 +99,65 @@ test("the matrix finds a state that forgets an event, and a rule exempts only wh
     "PING in forgetful",
   ]);
 });
+
+test("the matrix checks crossed configurations, inherits parent handlers, and never rests in a choice", () => {
+  const setup = setupEffect({
+    schemas: { events: { PING: Schema.Struct({}) } },
+  });
+
+  const probe = (inheritPing: boolean) =>
+    setup.createMachine({
+      initial: "route",
+      states: {
+        live: {
+          on: inheritPing ? { PING: {} } : {},
+          states: {
+            past: { target: ["watch.waiting", "work.idle"], type: "history" },
+            watch: {
+              initial: "waiting",
+              states: {
+                armed: { type: "final" },
+                waiting: {},
+              },
+            },
+            work: {
+              initial: "idle",
+              states: { idle: {}, running: {} },
+            },
+          },
+          tags: ["busy"],
+          type: "parallel",
+        },
+        route: {
+          choice: () => ({ target: "live" }),
+          type: "choice",
+        },
+        stopped: { type: "final" },
+      },
+    });
+
+  const withoutHandler = probe(false);
+
+  assert.deepEqual(unhandled(probe(true), []), []);
+  assert.deepEqual(unhandled(withoutHandler, []), [
+    "PING in live.watch.armed | live.work.idle",
+    "PING in live.watch.armed | live.work.running",
+    "PING in live.watch.waiting | live.work.idle",
+    "PING in live.watch.waiting | live.work.running",
+  ]);
+  assert.deepEqual(
+    unhandled(withoutHandler, [offeredOnlyIdle(["PING"])]),
+    [],
+    "the parent's busy tag applies to every live configuration"
+  );
+});
+
+for (const { name, machine, excluded } of machines) {
+  test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
+    assert.deepEqual(
+      unhandled(machine, excluded),
+      [],
+      `every event the ${name} machine can be sent is handled, or exempted by a named rule, in each of its configurations`
+    );
+  });
+}
