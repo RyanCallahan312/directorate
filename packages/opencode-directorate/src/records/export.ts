@@ -1,17 +1,14 @@
-import { DateTime, Effect, FileSystem, Path, Result, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Path, Schema } from "effect";
 
-import { Host, command } from "../platform/platform.ts";
-import { decodeUtf8 } from "../platform/utf8.ts";
+import { Host } from "../platform/platform.ts";
 import { publishFinishedArchive } from "./archive.ts";
 import { copyReview } from "./export-copy.ts";
+import { collectSessionExports } from "./export-sessions.ts";
 import { Records, sealIdOf } from "./repository.ts";
 
 export { copyReview } from "./export-copy.ts";
 
 export { listExportReviews, PAGE_SIZE } from "./export-list.ts";
-
-const TIMEOUT = 120_000;
-const SESSION_ID = /^ses[\w-]+$/u;
 
 const ExportManifest = Schema.fromJsonString(
   Schema.Struct({
@@ -37,15 +34,6 @@ const ExportManifest = Schema.fromJsonString(
 
 const encodeManifest = Schema.encodeEffect(ExportManifest);
 
-const transcriptId = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      info: Schema.Struct({ id: Schema.String }),
-      messages: Schema.Array(Schema.Unknown),
-    })
-  )
-);
-
 export const exportReview = Effect.fn("Directorate.exportReview")(
   function* exportReview(seal: string) {
     const host = yield* Host;
@@ -64,69 +52,7 @@ export const exportReview = Effect.fn("Directorate.exportReview")(
 
     yield* fs.makeDirectory(paths.join(staging, "sessions"));
     const { sessionIds, ...review } = yield* copyReview(id, staging);
-
-    const sessionExports = yield* Effect.forEach(
-      sessionIds,
-      Effect.fnUntraced(function* exportSession(session) {
-        if (!SESSION_ID.test(session)) {
-          return { error: "Invalid OpenCode session ID", id: session };
-        }
-
-        // shortcut: the plugin context doesn't expose transcript/log reads; use the OpenCode CLI until it does.
-        const transcript = yield* command(
-          "opencode",
-          ["session", "export", session],
-          { timeout: TIMEOUT }
-        ).pipe(Effect.result);
-
-        const log = yield* command(
-          "opencode",
-          [
-            "api",
-            "get",
-            `/api/experimental/session/${session}/log?follow=false`,
-          ],
-          { timeout: TIMEOUT }
-        ).pipe(Effect.result);
-
-        const exportedTranscript =
-          Result.isSuccess(transcript) &&
-          transcriptId(decodeUtf8(transcript.success)).valueOrUndefined?.info
-            .id === session
-            ? `sessions/${session}.json`
-            : undefined;
-
-        const exportedLog = Result.isSuccess(log)
-          ? `sessions/${session}.sse`
-          : undefined;
-
-        if (exportedTranscript && Result.isSuccess(transcript)) {
-          yield* fs.writeFile(
-            paths.join(staging, exportedTranscript),
-            transcript.success
-          );
-        }
-
-        if (exportedLog && Result.isSuccess(log)) {
-          yield* fs.writeFile(paths.join(staging, exportedLog), log.success);
-        }
-
-        const unavailable = [
-          !exportedTranscript && "transcript",
-          !exportedLog && "event log",
-        ].filter(Boolean);
-
-        return {
-          error: unavailable.length
-            ? `Could not export ${unavailable.join(" or ")} from the OpenCode CLI. Check that it can reach this session's server.`
-            : undefined,
-          id: session,
-          log: exportedLog,
-          transcript: exportedTranscript,
-        };
-      }),
-      { concurrency: 2 }
-    );
+    const sessionExports = yield* collectSessionExports(sessionIds, staging);
 
     const manifest = yield* encodeManifest({
       ...review,
@@ -137,7 +63,6 @@ export const exportReview = Effect.fn("Directorate.exportReview")(
     });
 
     yield* fs.writeFileString(paths.join(staging, "manifest.json"), manifest);
-
     const archive = yield* publishFinishedArchive(id, output, staging);
 
     const incomplete =

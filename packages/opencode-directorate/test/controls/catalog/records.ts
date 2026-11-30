@@ -4,7 +4,7 @@ export const records = [
   control({
     edits: [
       {
-        file: "src/records/lease.ts",
+        file: "src/records/lease/holding.ts",
         find: "      if (count > 0) {\n        return Promise.resolve();\n      }",
         replace:
           "      if (false) {\n        return Promise.resolve();\n      }",
@@ -25,9 +25,9 @@ export const records = [
   control({
     edits: [
       {
-        file: "src/records/lease.ts",
-        find: "      if (\n        letGo ||\n",
-        replace: "      if (\n",
+        file: "src/records/lease/holding.ts",
+        find: "      if (letGo || !holdingAcceptsUsers(actor.getSnapshot())) {",
+        replace: "      if (!holdingAcceptsUsers(actor.getSnapshot())) {",
       },
     ],
     guards: [
@@ -45,9 +45,10 @@ export const records = [
   control({
     edits: [
       {
-        file: "src/records/lease.ts",
-        find: "  delays: { heartbeat: () => HEARTBEAT_MS },",
-        replace: "  delays: { heartbeat: () => 2 * HEARTBEAT_MS },",
+        file: "src/records/lease/machine/machine.ts",
+        find: "  delays: { heartbeat: () => Duration.toMillis(leaseBeatInterval) },",
+        replace:
+          "  delays: { heartbeat: () => 2 * Duration.toMillis(leaseBeatInterval) },",
       },
     ],
     guards: [

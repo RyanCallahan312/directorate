@@ -138,7 +138,7 @@ const codecRoundTrip = <T, I>(
 test("stored codec inventory classifies every JSON text boundary", () => {
   assertJsonCodecInventory();
 
-  const lease = "records/lease.ts";
+  const lease = "records/lease/file.ts";
   const ship = "workflow/ship/storage.ts";
 
   const leaseProbe = substitute(
@@ -252,7 +252,7 @@ const rootCounts = new Map(
     activation: 4,
     binding: 17,
     dispatch: 10,
-    holding: 7,
+    holding: 10,
     observer: 3,
     pump: 18,
     review: 28,

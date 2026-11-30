@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { Effect, Layer, Logger } from "effect";
 
 import { nodeLayer } from "../src/platform/platform.ts";
-import { Records, StateRoot } from "../src/records/records.ts";
+import { RecordDiscovery, Records, StateRoot } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -37,7 +37,7 @@ const fresh = () => {
   );
 
   return {
-    run: <A, E>(effect: Effect.Effect<A, E, Records>) =>
+    run: <A, E>(effect: Effect.Effect<A, E, Records | RecordDiscovery>) =>
       Effect.runPromise(
         effect.pipe(Effect.provide(Layer.merge(layer, Logger.layer([capture]))))
       ),
@@ -74,12 +74,13 @@ test("find reads a damaged seal as none and warns; lists skip it", async () => {
       writeFileSync(join(state, DAMAGED, "seal.json"), "{ not json");
 
       const st = yield* Records;
+      const discovery = yield* RecordDiscovery;
 
       return {
         found: yield* st.find(DAMAGED),
         good: (yield* st.find(GOOD))?.id,
-        list: (yield* st.list()).map((s) => s.id),
-        without: (yield* st.listWithout(new Set())).map((s) => s.id),
+        list: (yield* discovery.list()).map((s) => s.id),
+        without: (yield* discovery.listWithout(new Set())).map((s) => s.id),
       };
     })
   );

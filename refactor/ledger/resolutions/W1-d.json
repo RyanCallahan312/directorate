@@ -1,65 +1,335 @@
 [
   {
-    "id": "A1-5f70c8a9b4f31cd3",
-    "destination": "duration",
-    "reason": "The eviction age is 31 days, stated by reviewRetentionAge. The live-writer exemption remains a separate ordered check in the Retention protocol.",
-    "proof": {
-      "digest": "e47135437367e35c38cf93fbed13a4a16d4301463ec5e4a599c38ee0a7383abf",
-      "name": "reviewRetentionAge"
-    }
-  },
-  {
-    "id": "A1-f4df4033a8ef6aba",
-    "destination": "branch",
-    "reason": "An absent, unreported, or unreadable directory mtime cannot establish an aged directory; oldDirectory distinguishes that from an observed old date.",
-    "proof": {
-      "digest": "391ab4a0a480a4ae8127e9c3d0c0783bd527c939392d1fde6ad1a8aaae1496c9",
-      "name": "oldDirectory"
-    }
-  },
-  {
-    "id": "A1-939c031314d371a6",
+    "id": "A1-6afa4171dbcd0e30",
     "destination": "protocol",
-    "reason": "The Retention protocol names directory enumeration first, then claim observation, then canonical and journal write-evidence paths before removal.",
+    "reason": "Records declares the port and Review supplies the association and writer capabilities.",
     "proof": {
-      "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
-      "name": "Retention protocol"
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-c816bc641b5721c2",
+    "destination": "protocol",
+    "reason": "The Records-facing provider promises only an unreported association.",
+    "proof": {
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-0276c7db7dbc1ea8",
+    "destination": "protocol",
+    "reason": "Review's writer observation protects retention but cannot reserve a deletion.",
+    "proof": {
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-4b8f2b00f87498ad",
+    "destination": "protocol",
+    "reason": "The provider returns a working directory only when the host knows the session.",
+    "proof": {
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-cbdafae6917ea2b4",
+    "destination": "protocol",
+    "reason": "The Review command applies the pending journal, holds the writer through the body and frees it on interruption.",
+    "proof": {
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-d8a50b36c17ce86f",
+    "destination": "protocol",
+    "reason": "Review refusal, admission and journal failures carry SealUnavailable; caller-body failures are not rewritten.",
+    "proof": {
+      "digest": "6280cfb0559f081124c465af03eb78def35ebf980108a70ab3031ef13e624ad3",
+      "name": "ActiveSeal port"
+    }
+  },
+  {
+    "id": "A1-3b90e1eb021704db",
+    "destination": "protocol",
+    "reason": "The bargained hold with the Review writer ends before CLI collection or compression.",
+    "proof": {
+      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
+      "name": "Export copy and archive publication"
+    }
+  },
+  {
+    "id": "A1-f752d439f69fbbde",
+    "destination": "protocol",
+    "reason": "The cross-process and cross-runtime lease protocol preserves default-root priority and portable hard-link authority.",
+    "proof": {
+      "digest": "647a33fe9e6f8d955712a090f3663e06ba120c7c55a4a690784bf931a2db38e0",
+      "name": "State-root selection and lease portability"
+    }
+  },
+  {
+    "id": "A1-492dca14eed25752",
+    "destination": "protocol",
+    "reason": "Different module copies share native thunks, but the original copy owns lifetime, count, let-go and tool behavior.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-9f633121b79314ef",
+    "destination": "protocol",
+    "reason": "The process ABI names its versioned slot and PID/resolved-root key.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-483a27b4a67b3d34",
+    "destination": "protocol",
+    "reason": "The caller of a foreign-copy thunk receives an unsubscribe and the same already-lost behavior.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-249f0df009449f2c",
+    "destination": "protocol",
+    "reason": "The native ready thunk reports completed placement to callers in another module copy.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-321a130d2a118727",
+    "destination": "protocol",
+    "reason": "The shared released thunk promises completion at actual holding termination, not at registry removal.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-dd44d5de8466c73a",
+    "destination": "protocol",
+    "reason": "The loser of a cross-copy retain waits for completed vacate before fresh placement.",
+    "proof": {
+      "digest": "2202d9eec9a8c0da04c8c2f250c2b8bd5d044970fd9fc6e6d0a456ba6b83de5c",
+      "name": "Holding protocol and native thunks"
+    }
+  },
+  {
+    "id": "A1-a10129802853e0ce",
+    "destination": "protocol",
+    "reason": "The outside lease coordinates processes and Review serializes writes; Records owns files but takes no lock.",
+    "proof": {
+      "digest": "ad413209f49f1ad576fa769dac94ab5e8387a4c0f8fb096f4664eb9124949c21",
+      "name": "Record files and pair recovery"
+    }
+  },
+  {
+    "id": "A1-c765694b7f4e7855",
+    "destination": "protocol",
+    "reason": "Review's quiesced command and RecordWrites' single-file writes both apply a pending pair before acting.",
+    "proof": {
+      "digest": "ad413209f49f1ad576fa769dac94ab5e8387a4c0f8fb096f4664eb9124949c21",
+      "name": "Record files and pair recovery"
+    }
+  },
+  {
+    "id": "A1-bd8ee6fc09f62b84",
+    "destination": "protocol",
+    "reason": "Records supplies a private durable marker, and Review owns the external notification and session epilogue.",
+    "proof": {
+      "digest": "27d103a6b505b9511c6bce6dc4526b3ab5d51e8a935b9efe19fd28eda4b7f8b8",
+      "name": "Report publication and epilogue"
+    }
+  },
+  {
+    "id": "A1-6d2c91c0d557a0f5",
+    "destination": "protocol",
+    "reason": "Records applies the previous pair and publishes marker/report/seal, Review acts later and acknowledges recovery.",
+    "proof": {
+      "digest": "27d103a6b505b9511c6bce6dc4526b3ab5d51e8a935b9efe19fd28eda4b7f8b8",
+      "name": "Report publication and epilogue"
+    }
+  },
+  {
+    "id": "A1-13b88ac95cd68bbe",
+    "destination": "protocol",
+    "reason": "Review's completion acknowledgement owns retiring the durable epilogue marker.",
+    "proof": {
+      "digest": "27d103a6b505b9511c6bce6dc4526b3ab5d51e8a935b9efe19fd28eda4b7f8b8",
+      "name": "Report publication and epilogue"
     }
   },
   {
     "id": "A1-bfa8ecd5d299e930",
     "destination": "protocol",
-    "reason": "The Retention protocol records sweep-time optional ActiveSeal resolution, the reason not to construct a dependency cycle, and the post-claim write checks.",
+    "reason": "Retention must resolve Review's optional writer observation at sweep time (not through a construction cycle) and rechecks on-disk write evidence before removal.",
     "proof": {
       "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
       "name": "Retention protocol"
     }
   },
   {
-    "id": "A1-69b41d3275f36c4f",
-    "destination": "protocol",
-    "reason": "Claim sampling happens only after finding an old directory and is advisory, not an eviction reservation.",
+    "id": "A1-82f4972e10eb2db8",
+    "destination": "duration",
+    "reason": "Names the 90-second staleness threshold independently of the schedule for refreshing it.",
     "proof": {
-      "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
-      "name": "Retention protocol"
+      "digest": "c4119bb6c76959b0d2d5e33f347a0bf0491db23c939b4ff811d66fef7e1a7fe7",
+      "name": "leaseStaleAge"
     }
   },
   {
-    "id": "A1-b04e1a3f6242058c",
+    "id": "A1-addd7f6127a3fbfa",
+    "destination": "value",
+    "reason": "Grant is no longer confused with a writer's claim, and its token is the typed input to lost.",
+    "proof": {
+      "digest": "8e221a9735fe553ec27dc90eaaa5e87cd91a975d8e8af6e6722be6828c2abd4c",
+      "name": "LeaseGranted"
+    }
+  },
+  {
+    "id": "A1-a55dedc13d320d99",
+    "destination": "branch",
+    "reason": "Single union makes the possible placement evidence explicit and exhaustively matched.",
+    "proof": {
+      "digest": "002c5503731d75a84e42e418e96211c0f265282a2220f4d3bff93b28f7ff34bf",
+      "name": "PlacementEvidence"
+    }
+  },
+  {
+    "id": "A1-f0f5a93af78ea893",
+    "destination": "mode",
+    "reason": "This mode is scoped to placement intent; the live placement invoke is not exited on RELEASE.",
+    "proof": {
+      "digest": "6b2105e0ecb076d81bb79c0e81f6665e3fd156dad359b9f074ab6849903869bf",
+      "name": "ReleaseAfterPlacement"
+    }
+  },
+  {
+    "id": "A1-caab1ce62617ea30",
+    "destination": "mode",
+    "reason": "The owner selector, not a free-standing naked snapshot read, decides if the holding is active.",
+    "proof": {
+      "digest": "e9e434858f4a1c26ddbb5dcd05b858a2a0b070fec97ec5e480ce4a9954e09c04",
+      "name": "holdingIsLive"
+    }
+  },
+  {
+    "id": "A1-04b2f2f821c6eca0",
+    "destination": "branch",
+    "reason": "The explicit decision distinguishes malformed, stale, remote, own leftover and local PID cases; the seeded check compared actual decisions.",
+    "proof": {
+      "digest": "b7de2080b3b4d774eca31887121b04ac8f905c74ed9b20306bb3d614cd0c223e",
+      "name": "judgeIncumbent"
+    }
+  },
+  {
+    "id": "A1-a90def96ac6a7cf0",
+    "destination": "mode",
+    "reason": "Enumeration filters to valid seal IDs and explicitly sorts newest first.",
+    "proof": {
+      "digest": "caa1da1715fb4ed23be6e8ce430669d0f644cb66e7c9cbedba69af633dd24386",
+      "name": "knownReviewIds"
+    }
+  },
+  {
+    "id": "A1-c82fcfeafaca7735",
+    "destination": "mode",
+    "reason": "Diff and snapshot generation operations are a dedicated capability, not methods scattered through the repository.",
+    "proof": {
+      "digest": "1477c30065695335041ee2cb305200cebe6231b7d0026d512237109842bb60e4",
+      "name": "CaptureArtifacts"
+    }
+  },
+  {
+    "id": "A1-4900dab1f11696ca",
+    "destination": "branch",
+    "reason": "Required absence raises the existing ledger failure; optional absence returns the empty dossier.",
+    "proof": {
+      "digest": "245c6d55c6ab00642dbb36aacd14129f59385779b6918c6a5ed9d23e33dda2f5",
+      "name": "readLedgerOf"
+    }
+  },
+  {
+    "id": "A1-3b87866368d74627",
+    "destination": "branch",
+    "reason": "Sequencing explicitly prevents the previous committed journal from shadowing a new single-file write.",
+    "proof": {
+      "digest": "5b81b857bec5be509a8295b133deb3a9b1d49aca710649b9073c19e779f3bc01",
+      "name": "afterJournalApplied"
+    }
+  },
+  {
+    "id": "A1-f015ba79741e7f83",
+    "destination": "branch",
+    "reason": "Pending journal read returns optional decoded outer pair text without applying it.",
+    "proof": {
+      "digest": "e9a6622b3f1e20f00ab6aeb0c45b3bb3e718c8026fb9e2f2f6a13301ed0f2d4d",
+      "name": "pending"
+    }
+  },
+  {
+    "id": "A1-71c294e06e6e046d",
+    "destination": "branch",
+    "reason": "Scoped failed creation checks both canonical seal and committed journal before removing a directory.",
+    "proof": {
+      "digest": "6455780950c2a7832600d8e1502bc05573b933a7e7ffe93fb48654cc9a8e9fa1",
+      "name": "createReview"
+    }
+  },
+  {
+    "id": "A1-8cd02ad0f9e81efe",
+    "destination": "branch",
+    "reason": "Filter skip IDs before FileSystem-backed find rather than dropping already-read records.",
+    "proof": {
+      "digest": "d314dccd010865f5f00290c8812a7d9fad2c1ee46b1736ea9d9528d0087b91ab",
+      "name": "listWithout"
+    }
+  },
+  {
+    "id": "A1-939c031314d371a6",
+    "destination": "mode",
+    "reason": "Retention receives review enumeration and the exact names representing store write evidence.",
+    "proof": {
+      "digest": "2c5e006800d7d1de406a0ce3903238dc5e0dc8b86ba6dd77f18e2ff9c6ca07b5",
+      "name": "retentionOf"
+    }
+  },
+  {
+    "id": "A1-1039014030367095",
     "destination": "property",
-    "reason": "Missing write evidence does not protect an old directory, but an existing file without mtime does. The same case tests both sides and exact cutoff equality.",
+    "reason": "Baseline comparison and no-retry mutant prove the three-attempt bound and final read.",
     "proof": {
-      "digest": "32d0e3d8714eab91e8a6e6f4b1a8930900ffd0d4efe34a8b94917dab6b3f94fe",
-      "name": "retention keeps write evidence with an unreported mtime or at the exact cutoff"
+      "digest": "c31f160e6a035fd438744bf2bb7a9f2b9f9244aa769b0bcecfe0ea1fa7a5ecde",
+      "name": "open returns the third read and its after-stamps when every attempt races a write"
     }
   },
   {
-    "id": "A1-0098d24f46d579ea",
-    "destination": "protocol",
-    "reason": "Invalid artifacts are rejected by path; the distinct ZIP encoder and deadline diagnostics remain in the archive stage.",
+    "id": "A1-b184a1cc0e2907e9",
+    "destination": "property",
+    "reason": "Separate real actor cases pin the typed failure and invocation error, and the latter message mutation is caught.",
     "proof": {
-      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
-      "name": "Export copy and archive publication"
+      "digest": "9d2f02038ee1aa86be2fc1e9cde2bd410daf5040e2dcb8a761bc8808ae32c1ce",
+      "name": "placement failure and placement invoke error end failed with distinct evidence"
+    }
+  },
+  {
+    "id": "A1-15169e0e54cbefd2",
+    "destination": "discard",
+    "reason": "Creator-scope independence is enforced by the retained-user guard: Z1 is caught at ‘never vacated’ and the other copy still observes two real beats.",
+    "proof": {
+      "digest": "5b78b6ba2def6704a10a5cbf52bd721765c1db12bed49ddc91310570e79aefff",
+      "name": "Z1"
     }
   },
   {
@@ -72,15 +342,6 @@
     }
   },
   {
-    "id": "A1-3b90e1eb021704db",
-    "destination": "protocol",
-    "reason": "Quiescence covers the saved-state read and copy only; it releases before the CLI or ZIP sink can run.",
-    "proof": {
-      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
-      "name": "Export copy and archive publication"
-    }
-  },
-  {
     "id": "A1-56e7ffcc15d7ff8b",
     "destination": "branch",
     "reason": "committedArtifact selects existing generation names only up to the saved generation, excluding a later failed or interrupted capture.",
@@ -90,12 +351,30 @@
     }
   },
   {
-    "id": "A1-70c7446521e8d127",
-    "destination": "protocol",
-    "reason": "The owner receipt is not a session ID. List current and former owners separately from non-owner reader receipts.",
+    "id": "A1-e49198a4927e13e8",
+    "destination": "duration",
+    "reason": "The named 15-second interval arms after each entry to holding.",
     "proof": {
-      "digest": "0a8784a22f16685b8749db40d242fe12748c4377e5db29007da8d8e56b8b3204",
-      "name": "Export copy and archive publication"
+      "digest": "cd35424623569771e346bc3eb086e04652a5f4db595afdc7f9b7b38a81df33db",
+      "name": "leaseBeatInterval"
+    }
+  },
+  {
+    "id": "A1-fc42fea0d39afde8",
+    "destination": "value",
+    "reason": "Place makes three total link attempts and retries only typed LeaseContended.",
+    "proof": {
+      "digest": "1a6f2166d58fa9e2602fbc94cc9ab132f64132f2f84b7626a3720e23c2ddf1fa",
+      "name": "placeAttempts"
+    }
+  },
+  {
+    "id": "A1-36ff730f50a7b124",
+    "destination": "property",
+    "reason": "The baseline-admitted property distinguishes no file from unreported mtime and prevents fallback to historical acquiredAt.",
+    "proof": {
+      "digest": "34f399f1e409970c05048fcad5427eabe2746298f722b9d0c5f6a2c720127250",
+      "name": "an existing lease with unreported mtime is fresh, not absent or as old as its payload"
     }
   },
   {
@@ -103,26 +382,8 @@
     "destination": "value",
     "reason": "The stat-only FileStamp declares inode, branded mtime and size, independently of record decoding.",
     "proof": {
-      "digest": "a84464947f6e04ab6b8eeb483aa2927588f29ad5a1cb6c74f0b9aacc2775df46",
+      "digest": "c01d1390217a9e46854b1d45cd990e025d8cb111b4ac6b98553d0d7a6ba55c5c",
       "name": "FileStamp"
-    }
-  },
-  {
-    "id": "A1-40ee3551dc0ad3da",
-    "destination": "protocol",
-    "reason": "All three file observations participate in equality. The text no longer overclaims that a stat identifies bytes or establishes a total order.",
-    "proof": {
-      "digest": "fe969c099473f148a1600ebd960cb6de8aba69b2603fdda433dc56ac9763a853",
-      "name": "Store version and open"
-    }
-  },
-  {
-    "id": "A1-7586bbbea9dc83fb",
-    "destination": "protocol",
-    "reason": "Comparing versions detects changed observations for a reread; it is an equality predicate, not an ordering or chronology.",
-    "proof": {
-      "digest": "fe969c099473f148a1600ebd960cb6de8aba69b2603fdda433dc56ac9763a853",
-      "name": "Store version and open"
     }
   },
   {
@@ -144,21 +405,21 @@
     }
   },
   {
-    "id": "A1-b63678d94116ef1a",
-    "destination": "protocol",
-    "reason": "The caller still supplies its temporary sibling prefix and write mode; the replacement owns their one use and scratch lifetime.",
+    "id": "A1-5f70c8a9b4f31cd3",
+    "destination": "duration",
+    "reason": "The eviction age is 31 days, stated by reviewRetentionAge. The live-writer exemption remains a separate ordered check in the Retention protocol.",
     "proof": {
-      "digest": "9c773bc68606655166363c5593ed30ef896e49c5615bc9a1a126bb65b20051b5",
-      "name": "Record file replacement"
+      "digest": "e47135437367e35c38cf93fbed13a4a16d4301463ec5e4a599c38ee0a7383abf",
+      "name": "reviewRetentionAge"
     }
   },
   {
-    "id": "A1-4ebadbacb9802c29",
-    "destination": "protocol",
-    "reason": "The whole payload is written in a same-filesystem scoped temporary sibling and renamed once; the old or new text is visible, never a partial copy.",
+    "id": "A1-b04e1a3f6242058c",
+    "destination": "property",
+    "reason": "Missing write evidence does not protect an old directory, but an existing file without mtime does. The same case tests both sides and exact cutoff equality.",
     "proof": {
-      "digest": "9c773bc68606655166363c5593ed30ef896e49c5615bc9a1a126bb65b20051b5",
-      "name": "Record file replacement"
+      "digest": "39ade82a9478459b6fb4c6717ab72ced0f174b945a8e8b189db7fafcf75059fa",
+      "name": "retention keeps write evidence with an unreported mtime or at the exact cutoff"
     }
   }
 ]

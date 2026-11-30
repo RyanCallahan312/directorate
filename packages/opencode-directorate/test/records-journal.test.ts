@@ -20,7 +20,11 @@ import { badArgument } from "effect/PlatformError";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
-import { Records, sameVersion } from "../src/records/records.ts";
+import {
+  Records,
+  ReportPublication,
+  sameVersion,
+} from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -232,7 +236,7 @@ test("a report published after an unsettled journal keeps the journal's ledger",
         g1,
         fixtureLedger
       );
-      yield* st.publish(g2, "# Directive\n");
+      yield* (yield* ReportPublication).publish(g2, "# Directive\n");
     })
   );
 

@@ -14,6 +14,7 @@ import type { PlatformError } from "effect/PlatformError";
 import { isDirectory, isFile } from "../platform/platform.ts";
 import type { SealId } from "../seal/seal-id.ts";
 
+/** A review could not be exported: an artifact that is not a regular file or directory, or an archive that failed. */
 export class ExportFailed extends Schema.TaggedError<
   ExportFailed,
   { readonly brand: unique symbol }

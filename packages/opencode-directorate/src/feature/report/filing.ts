@@ -8,7 +8,7 @@ import { recover } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { actor, optional, sha256, str } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
-import { Records, sealIdOf } from "../../records/records.ts";
+import { ReportPublication, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
@@ -194,7 +194,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     if (seal.reportedAt) {
       return {
         out: shown({
-          md: yield* (yield* Records).readReport(seal.id),
+          md: yield* (yield* ReportPublication).readReport(seal.id),
           seal: undefined,
         }),
       };

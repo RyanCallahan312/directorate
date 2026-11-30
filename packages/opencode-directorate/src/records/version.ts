@@ -11,8 +11,24 @@ class FileStamp extends Schema.Class<
   ino: Schema.NullOr(Schema.String),
   mtime: Schema.NullOr(EpochMillis),
   size: Schema.Finite,
-}) {}
+}) {
+  static observed(info: FileSystem.File.Info) {
+    return new FileStamp({
+      ino: Option.match(info.ino, { onNone: () => null, onSome: String }),
+      mtime: Option.match(info.mtime, {
+        onNone: () => null,
+        onSome: (modified) => EpochMillis.make(modified.getTime()),
+      }),
+      size: Number(info.size),
+    });
+  }
+}
 
+/**
+ * A review's store version: the stamps of seal.json, commit.json and ledger.json (null for a missing file). Every
+ * committed write replaces one of them through a renamed temporary file, so any change to the review's committed
+ * content changes the version; comparing two versions is how a live writer notices an edit made outside it.
+ */
 export class StoreVersion extends Schema.Class<
   StoreVersion,
   { readonly brand: unique symbol }
@@ -22,6 +38,7 @@ export class StoreVersion extends Schema.Class<
   seal: Schema.NullOr(FileStamp),
 }) {}
 
+/** Whether two store versions name the same committed state of a review. */
 export const sameVersion = (a: StoreVersion, b: StoreVersion) =>
   Equal.equals(a, b);
 
@@ -31,20 +48,7 @@ export const versionOf = (
 ) => {
   const stamp = (path: string) =>
     fs.stat(path).pipe(
-      Effect.map(
-        (info) =>
-          new FileStamp({
-            ino: info.ino.pipe(
-              Option.map(String),
-              Option.getOrElse(() => null)
-            ),
-            mtime: info.mtime.pipe(
-              Option.map((modified) => EpochMillis.make(modified.getTime())),
-              Option.getOrElse(() => null)
-            ),
-            size: Number(info.size),
-          })
-      ),
+      Effect.map(FileStamp.observed),
       Effect.catchReason("PlatformError", "NotFound", () =>
         Effect.succeed(null)
       )

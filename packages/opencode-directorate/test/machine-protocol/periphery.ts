@@ -32,7 +32,7 @@ import {
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
 import {
-  Granted,
+  LeaseGranted,
   HEARTBEAT_MS,
   LEASE_FILE,
   ServerLease,
@@ -167,7 +167,7 @@ test(
   }
 );
 
-const isGranted = Schema.is(Granted);
+const isGranted = Schema.is(LeaseGranted);
 
 const leaseRecord = Schema.decodeEffect(
   Schema.fromJsonString(

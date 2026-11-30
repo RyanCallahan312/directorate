@@ -48,6 +48,7 @@ const committedArtifact = (name: string, generation: number) => {
   return gen === undefined ? isRecordFile(name) : gen <= generation;
 };
 
+// Owners' reads are recorded as "owner" (seal/tools.ts); the owner sessions are already listed above.
 const sessionIdsForExport = (seal: Seal) => [
   ...new Set(
     [

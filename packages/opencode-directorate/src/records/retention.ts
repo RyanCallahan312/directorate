@@ -31,6 +31,7 @@ export const retentionOf = (
   Effect.gen(function* retention() {
     const fs = yield* FileSystem.FileSystem;
 
+    /** When `path` was last modified, in epoch milliseconds; undefined when it cannot be read. */
     const oldDirectory = (id: SealId, cutoff: DateTime.Utc) =>
       hasOldMtime(fs, file(id), cutoff).pipe(Effect.orElseSucceed(() => false));
 
@@ -58,6 +59,7 @@ export const retentionOf = (
     const gc = Effect.fn("Records.gc")(function* gc() {
       const active = yield* Effect.serviceOption(ActiveSeal);
 
+      /** Whether a live writer holds the seal: asked right before evicting it. */
       const hasObservedWriter = (id: SealId) =>
         Option.match(active, {
           onNone: () => Effect.succeed(false),

@@ -10,7 +10,7 @@ import {
   isDirectory,
 } from "../platform/platform.ts";
 import { encodeUtf8 } from "../platform/utf8.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import {
   fromSecrets,
   inDependencyDir,
@@ -286,7 +286,7 @@ export const renderRegions = Effect.fn("Directorate.renderRegions")(
     reader: Reader,
     start?: number
   ) {
-    const lines = (yield* (yield* Records).readDiff(seal)).split("\n");
+    const lines = (yield* (yield* CaptureArtifacts).readDiff(seal)).split("\n");
 
     const loaded = yield* Effect.forEach(
       regions,

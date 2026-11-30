@@ -8,7 +8,7 @@ import { Deferred, Effect, Fiber, Result } from "effect";
 import { Ledger, Verdict } from "../src/feature/ledger/entry.ts";
 import { assess } from "../src/feature/report/directive.ts";
 import { finalize } from "../src/feature/report/filing.ts";
-import { Records } from "../src/records/records.ts";
+import { Records, ReportPublication } from "../src/records/records.ts";
 import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
@@ -259,7 +259,9 @@ test("range: base moved to head is stale; refresh rebuilds the empty target diff
   const { md } = await run(
     finalize(s0, ledger, {}).pipe(
       Effect.tap((filed) =>
-        store.pipe(Effect.flatMap((st) => st.publish(filed.seal, filed.md)))
+        ReportPublication.use((reports) =>
+          reports.publish(filed.seal, filed.md)
+        )
       )
     )
   );

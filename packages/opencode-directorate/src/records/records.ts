@@ -2,14 +2,20 @@
 // state root, the single-server lease, the ActiveSeal port, and the export ZIP with its tools and command.
 export { ActiveSeal, SealUnavailable } from "./active-seal.ts";
 
+export { CaptureArtifacts } from "./artifacts.ts";
+
+export { RecordDiscovery } from "./discovery.ts";
+
 export { exportCommand, exportTools } from "./export-tools.ts";
 
 export {
-  Granted,
   HeldElsewhere,
+  LeaseGranted,
   LeaseOutcomeSchema,
   ServerLease,
 } from "./lease.ts";
+
+export { ReportPublication } from "./publication.ts";
 
 export {
   emptyLedger,
@@ -21,3 +27,5 @@ export {
 } from "./repository.ts";
 
 export { StateRoot } from "./state-root.ts";
+
+export { RecordWrites } from "./writes.ts";

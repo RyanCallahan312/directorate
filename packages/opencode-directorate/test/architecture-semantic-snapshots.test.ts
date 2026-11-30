@@ -102,7 +102,7 @@ export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const match = (record: { matches: (s: string) => boolean }) => record.matches("ready");
 `,
-    [lease]: `${source(lease)}\nexport { isRunning as snapshotRunning };\n`,
+    [lease]: `${source(lease)}\nexport const snapshotRunning = (snapshot: unknown) => typeof snapshot === "object" && snapshot !== null && "status" in snapshot && snapshot.status === "active";\n`,
     [bureau]: `${source(bureau)}\nexport { isRunning as snapshotRunning };\n`,
   };
 

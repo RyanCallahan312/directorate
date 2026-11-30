@@ -5,20 +5,20 @@ stateDiagram-v2
     %% Rule: At most one live server holds a root. A holder that is provably dead on this host is reclaimed at once, any other after 90 s without a heartbeat, and a holder that finds its lease taken stops every writer. The file is vacated only by the process's last release, after that activation's writers have all stopped: the last release marks the holding let go in the same synchronous step, so no module copy retains it afterwards (one that found it just before waits for it to be released and places its own); losing the lease to another process hands nothing over (its successor starts from the stored records).
     %% Question: A holder stopped for more than 90 s (SIGSTOP, a sleeping laptop) loses the lease to a successor and stops its writers at its next heartbeat. Can a commit it had in flight land after the successor started?
     %% Source: export const LEASE_FILE
-    %% Source: export const holdingMachine = setupEffect
-    %% Source: const holdingOf = (
+    %% Source: export const holdingMachine = setup.createMachine
+    %% Source: const holdingUsers = (
     %% Source: const place = Effect.fnUntraced
-    %% Source: const take = Effect.fnUntraced
+    %% Source: const rootAcquisition =
     %% Source: const acquireLogic = createEffectLogic
     %% Source: const deposeLogic = createEffectLogic
     %% Source: Effect.ensuring(Scope.close(afterDrain, Exit.void)),
     %% Tests: activations in one process share the lease
-    %% Tests: test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+    %% Tests: test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async (t) => {
     %% Tests: a second server's activation stands by
     %% Tests: test("closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile", async () => {
     %% Tests: a server that loses its lease mid commit
     %% Tests: "the ship's claim stays while its write is held"
-    %% Tests: test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+    %% Tests: test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {
     state "Next root: default first" as Root
     state "Place server.lease" as Place
     state "Judge the incumbent" as Judge

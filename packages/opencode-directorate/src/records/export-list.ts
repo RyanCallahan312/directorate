@@ -3,7 +3,7 @@ import { DateTime, Effect } from "effect";
 import type { SessionId } from "../platform/host-id.ts";
 import { Git, Host } from "../platform/platform.ts";
 import { ActiveSeal } from "./active-seal.ts";
-import { Records } from "./repository.ts";
+import { RecordDiscovery } from "./discovery.ts";
 
 export const PAGE_SIZE = 50;
 
@@ -12,7 +12,7 @@ export const listExportReviews = Effect.fn("Directorate.listExportReviews")(
     sessionID: SessionId,
     before: string | undefined
   ) {
-    const store = yield* Records;
+    const store = yield* RecordDiscovery;
     const sessions = yield* ActiveSeal;
     const git = yield* Git;
 

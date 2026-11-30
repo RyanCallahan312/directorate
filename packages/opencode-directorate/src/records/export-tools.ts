@@ -1,4 +1,3 @@
-// Records leaving: the export tools and /directorate-export, which hand a past review to the user as an unredacted ZIP.
 import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect, Schema } from "effect";
@@ -12,6 +11,7 @@ type ExportServices =
   | Effect.Services<ReturnType<typeof exportReview>>
   | Effect.Services<ReturnType<typeof listExportReviews>>;
 
+// Records leaving: the export tools and /directorate-export, which hand a past review to the user as an unredacted ZIP.
 export const exportTools = (tool: DefineTool<ExportServices>) => {
   tool({
     description:

@@ -24,7 +24,12 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { copyReview } from "../src/records/export.ts";
-import { ActiveSeal, Records } from "../src/records/records.ts";
+import {
+  ActiveSeal,
+  CaptureArtifacts,
+  RecordDiscovery,
+  Records,
+} from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -64,6 +69,12 @@ const DEAD_PID = 2 ** 22 + 1;
 /** A Records instance over `fs`, separate from the platform's own. */
 const recordsWith = (files: FileSystem.FileSystem) =>
   Records.pipe(
+    Effect.provide(Layer.fresh(Records.layer)),
+    Effect.provideService(FileSystem.FileSystem, files)
+  );
+
+const discoveryWith = (files: FileSystem.FileSystem) =>
+  RecordDiscovery.pipe(
     Effect.provide(Layer.fresh(Records.layer)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
@@ -254,7 +265,7 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
       return {
         entries: (yield* st.loadLedger(ID)).entries.length,
         gen: (yield* st.load(ID)).gen,
-        list: (yield* st.list()).map((s) => s.gen),
+        list: (yield* (yield* RecordDiscovery).list()).map((s) => s.gen),
       };
     })
   );
@@ -321,7 +332,7 @@ test("retention removes an aged review", async () => {
 
   await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
   age(state);
-  await run(Records.use((st) => st.gc()));
+  await run(RecordDiscovery.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
 });
 
@@ -330,7 +341,7 @@ test("retention uses the directory's age when no record files exist", async () =
 
   sealed(state);
   age(state);
-  await run(Records.use((st) => st.gc()));
+  await run(RecordDiscovery.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
 });
 
@@ -362,14 +373,14 @@ test("retention keeps write evidence with an unreported mtime or at the exact cu
             ),
       });
 
-      yield* (yield* recordsWith(real)).gc();
+      yield* (yield* discoveryWith(real)).gc();
       assert.ok(existsSync(review), "equality does not make a write old");
 
       utimesSync(journal, earlier, earlier);
-      yield* (yield* recordsWith(missingMtime)).gc();
+      yield* (yield* discoveryWith(missingMtime)).gc();
       assert.ok(existsSync(review), "unknown mtime does not mean missing file");
 
-      yield* (yield* recordsWith(real)).gc();
+      yield* (yield* discoveryWith(real)).gc();
       assert.ok(!existsSync(review), "earlier known mtime permits removal");
     }).pipe(Effect.provide(TestClock.layer()))
   );
@@ -411,7 +422,7 @@ test("retention keeps an aged review that a writer made current after retention 
           ),
       });
 
-      yield* (yield* recordsWith(pausing)).gc();
+      yield* (yield* discoveryWith(pausing)).gc();
       assert.ok(paused);
     })
   );
@@ -451,7 +462,7 @@ test("retention keeps a newly committed pair even if its first canonical replace
           ),
       });
 
-      yield* (yield* recordsWith(pausing)).gc();
+      yield* (yield* discoveryWith(pausing)).gc();
     })
   );
 
@@ -487,7 +498,7 @@ test("retention keeps an aged review that ActiveSeal says has a live writer, and
   age(state, other);
 
   await run(
-    Records.use((st) => st.gc()).pipe(
+    RecordDiscovery.use((st) => st.gc()).pipe(
       Effect.provideService(
         ActiveSeal,
         activeSeal((id) => {
@@ -542,7 +553,7 @@ for (const fault of ["stat fails", "mtime is missing"]) {
           stat: (at) => (at === path ? faulted : real.stat(at)),
         });
 
-        yield* (yield* recordsWith(unreadable)).gc();
+        yield* (yield* discoveryWith(unreadable)).gc();
       })
     );
     assert.equal(existsSync(path), true);
@@ -611,7 +622,10 @@ test("export reads numbered generations by the names the repository writes", asy
     Effect.gen(function* exported() {
       const st = yield* Records;
       yield* st.saveBoth(seal, emptyLedger);
-      assert.equal(st.diffFile(seal), join(review, "diff.g1.patch"));
+      assert.equal(
+        (yield* CaptureArtifacts).diffFile(seal),
+        join(review, "diff.g1.patch")
+      );
 
       return yield* copyReview(ID, staging).pipe(
         Effect.provideService(ActiveSeal, activeSeal())

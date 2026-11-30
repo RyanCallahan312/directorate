@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,6 +18,8 @@ import {
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
+import type { TestContext } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -42,10 +45,10 @@ import {
   ProcessIdentity,
 } from "../src/platform/process-identity.ts";
 import {
-  Granted,
   HEARTBEAT_MS,
   HeldElsewhere,
   LEASE_FILE,
+  LeaseGranted,
   ServerLease,
   STALE_MS,
 } from "../src/records/lease.ts";
@@ -57,13 +60,22 @@ afterEach(verifyLogs);
 
 type LeaseModule = typeof LeaseCopy;
 
-/** A fresh evaluation of lease.ts, as a reload's copy of the module loads it. */
-const loadCopy = (copy: string): Promise<LeaseModule> =>
-  import(`../src/records/lease.ts?copy=${copy}`);
-
 const { join } = nodePath;
 
-const isGranted = Schema.is(Granted);
+const loadCopy = (t: TestContext): Promise<LeaseModule> => {
+  const copy = mkdtempSync(
+    fileURLToPath(new URL("../.lease-copy-", import.meta.url))
+  );
+
+  t.after(() => rmSync(copy, { force: true, recursive: true }));
+  cpSync(new URL("../src", import.meta.url), join(copy, "src"), {
+    recursive: true,
+  });
+
+  return import(pathToFileURL(join(copy, "src/records/lease.ts")).href);
+};
+
+const isGranted = Schema.is(LeaseGranted);
 const isHeldElsewhere = Schema.is(HeldElsewhere);
 
 /** A fresh temporary directory, removed with `cleanup`. */
@@ -630,10 +642,10 @@ test(
   }
 );
 
-test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async (t) => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
-  const copy = await loadCopy("hand-off");
+  const copy = await loadCopy(t);
 
   try {
     await withTestClock(
@@ -661,9 +673,9 @@ test("a holding placed by one module copy outlives that copy's activation while 
         const b = yield* acquireScopedIn(joining);
 
         assert.ok(isGranted(a.outcome));
-        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
         assert.equal(
-          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
           a.outcome.token,
           "the other copy joined the same holding"
         );
@@ -716,10 +728,10 @@ const registered = (state: string, pid: number) => {
     : Option.none<() => boolean>();
 };
 
-test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module, which joins the holding the first copy placed.
-  const copy = await loadCopy("let-go");
+  const copy = await loadCopy(t);
 
   try {
     await runPromise(
@@ -770,9 +782,9 @@ test("a module copy that found the shared holding just before its last user let 
         // The other copy takes the lease afresh: a holding of its own, under a new token.
         const b = yield* acquireIn(joining);
 
-        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
         assert.notEqual(
-          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
           a.outcome.token,
           "a fresh holding, not the one let go"
         );

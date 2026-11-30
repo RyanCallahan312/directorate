@@ -41,7 +41,12 @@ import {
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
-import { Records, sameVersion, StoreVersion } from "../../records/records.ts";
+import {
+  Records,
+  ReportPublication,
+  sameVersion,
+  StoreVersion,
+} from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
@@ -638,7 +643,7 @@ export const notifyRecoveredReview = Effect.fnUntraced(
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* finish() {
-      const store = yield* Records;
+      const store = yield* ReportPublication;
       const { seal } = input;
 
       if (!seal) {

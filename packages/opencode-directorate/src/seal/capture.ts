@@ -14,7 +14,7 @@ import {
 } from "../platform/platform.ts";
 import type { LiveEntry } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import { linesOf, looksBinary } from "./content.ts";
 import { assemble, buildRegions, RawDiff, shown } from "./diff.ts";
 import type { Piece } from "./diff.ts";
@@ -565,7 +565,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   scope: readonly string[] | undefined,
   beforeCapture?: () => Effect.Effect<void>
 ) {
-  const store = yield* Records;
+  const store = yield* CaptureArtifacts;
   const wt = yield* Worktree;
   const top = seal.repo;
   const worktree = !seal.pinsCommit;

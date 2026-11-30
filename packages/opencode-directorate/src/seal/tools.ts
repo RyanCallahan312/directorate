@@ -11,7 +11,7 @@ import {
 } from "../platform/platform.ts";
 import type { DefineTool, Git } from "../platform/platform.ts";
 import { sealIdOf } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
+import type { CaptureArtifacts } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
 import {
   coverageSummary,
@@ -34,7 +34,9 @@ import {
 } from "./views.ts";
 
 export const readTools = (
-  tool: DefineTool<Sessions | Records | Git | FileSystem.FileSystem | Path.Path>
+  tool: DefineTool<
+    Sessions | CaptureArtifacts | Git | FileSystem.FileSystem | Path.Path
+  >
 ) => {
   tool({
     description:

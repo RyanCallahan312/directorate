@@ -43,7 +43,7 @@ import {
   str,
 } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
-import { Records, sealIdOf } from "../../records/records.ts";
+import { RecordDiscovery, Records, sealIdOf } from "../../records/records.ts";
 import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
@@ -520,7 +520,9 @@ const opening = Effect.fnUntraced(function* opening(
     (yield* sessions.directory(a.session)) ||
     host.location.directory;
 
-  yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
+  yield* RecordDiscovery.use((discovery) => discovery.gc()).pipe(
+    ignore("old seal cleanup failed", "Warn")
+  );
   yield* desk.checkCancelled(input.requestId);
   const configured = (yield* settings.load(repo)).effective;
 

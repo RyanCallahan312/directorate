@@ -39,7 +39,11 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Claims, Host, Mailroom } from "../src/platform/platform.ts";
-import { Records } from "../src/records/records.ts";
+import {
+  RecordDiscovery,
+  Records,
+  ReportPublication,
+} from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
@@ -345,7 +349,9 @@ test("retention keeps an aged review whose actor runs, here or in another activa
         age(path.join(store.root, seal.id), 32);
       }
 
-      yield* store.gc().pipe(Effect.provide(here));
+      yield* RecordDiscovery.use((discovery) => discovery.gc()).pipe(
+        Effect.provide(here)
+      );
 
       assert.ok(existsSync(path.join(store.root, live.id)), "held here");
       assert.ok(
@@ -392,7 +398,7 @@ test("boot finishes a filing whose epilogue a stop cut short: its running childr
 
       // As a stop right after the filing was published leaves it: reported, its epilogue not run.
       yield* store.create(id, store.saveBoth(open, emptyLedger));
-      yield* store.publish(
+      yield* (yield* ReportPublication).publish(
         Seal.make({ ...open, reportedAt: DateTime.add(T0, { minutes: 5 }) }),
         "# Directive"
       );
