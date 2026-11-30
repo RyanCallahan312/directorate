@@ -4,15 +4,12 @@ import { Predicate } from "effect";
 
 import {
   bindingOf,
-  calleeName,
   carriesValue,
   enclosingFunction,
   memberName,
   nameOf,
   unwrap,
 } from "./syntax.ts";
-
-const machineFactories = new Set(["createMachine", "createStateConfig"]);
 
 const transitionFields = new Set([
   "actions",
@@ -22,21 +19,100 @@ const transitionFields = new Set([
   "reenter",
 ]);
 
-const inMachineLiteral = (node: ESTree.Node) => {
+const isConst = (node: ESTree.VariableDeclarator) =>
+  node.parent.type === "VariableDeclaration" && node.parent.kind === "const";
+
+const importedXstatePath = (specifier: ESTree.Node) => {
+  if (
+    (specifier.type !== "ImportSpecifier" &&
+      specifier.type !== "ImportNamespaceSpecifier") ||
+    specifier.parent.type !== "ImportDeclaration" ||
+    specifier.parent.importKind === "type"
+  ) {
+    return;
+  }
+
+  const module = specifier.parent.source.value;
+
+  if (module !== "xstate" && module !== "@xstate/effect") {
+    return;
+  }
+
+  if (specifier.type === "ImportNamespaceSpecifier") {
+    return module;
+  }
+
+  if (specifier.importKind !== "type") {
+    return `${module}/${nameOf(specifier.imported)}`;
+  }
+};
+
+const xstatePath = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): string | undefined => {
+  const node = unwrap(expression);
+
+  if (seen.has(node)) {
+    return;
+  }
+
+  seen.add(node);
+
+  if (node.type === "MemberExpression") {
+    const base = xstatePath(source, node.object, seen);
+    const member = memberName(node);
+
+    return base && member ? `${base}/${member}` : undefined;
+  }
+
+  if (node.type === "CallExpression") {
+    const factory = xstatePath(source, node.callee, seen);
+
+    return factory === "xstate/setup" ||
+      factory === "@xstate/effect/setupEffect"
+      ? "setup"
+      : undefined;
+  }
+
+  if (node.type === "Identifier") {
+    for (const { node: def } of bindingOf(source, node)?.defs ?? []) {
+      if (def.type === "VariableDeclarator" && isConst(def) && def.init) {
+        return xstatePath(source, def.init, seen);
+      }
+
+      const path = importedXstatePath(def);
+
+      if (path) {
+        return path;
+      }
+    }
+  }
+};
+
+const configArgument = (source: SourceCode, call: ESTree.CallExpression) => {
+  const factory = xstatePath(source, call.callee);
+  const [first, region] = call.arguments;
+
+  if (factory === "xstate/createMachine" || factory === "setup/createMachine") {
+    return first;
+  }
+
+  if (
+    factory === "xstate/createStateConfig" ||
+    factory === "setup/createStateConfig"
+  ) {
+    return region ?? first;
+  }
+};
+
+const inMachineLiteral = (source: SourceCode, node: ESTree.Node) => {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
     if (ancestor.type === "CallExpression") {
-      const name = calleeName(ancestor.callee);
-      const [first, region] = ancestor.arguments;
-
-      const config =
-        name === "createStateConfig" &&
-        first &&
-        unwrap(first).type !== "ObjectExpression"
-          ? region
-          : first;
+      const config = configArgument(source, ancestor);
 
       if (
-        machineFactories.has(name ?? "") &&
         config &&
         unwrap(config).type === "ObjectExpression" &&
         config.range[0] <= node.range[0] &&
@@ -49,12 +125,6 @@ const inMachineLiteral = (node: ESTree.Node) => {
 
   return false;
 };
-
-const literalPathType = (type: ESTree.TSType): boolean =>
-  (type.type === "TSLiteralType" &&
-    type.literal.type === "Literal" &&
-    Predicate.isString(type.literal.value)) ||
-  (type.type === "TSUnionType" && type.types.some(literalPathType));
 
 const transitionType = (type: ESTree.TSType | undefined) => {
   if (type?.type !== "TSTypeReference") {
@@ -114,47 +184,7 @@ const domainTarget = (value: ESTree.Node) => {
   );
 };
 
-const explicitRoute = (value: ESTree.Node) => {
-  const node = unwrap(value);
-
-  return (
-    node.type === "Literal" &&
-    Predicate.isString(node.value) &&
-    /^[#.]/u.test(node.value)
-  );
-};
-
-const routePosition = (object: ESTree.ObjectExpression) => {
-  for (let node: ESTree.Node = object; node.parent; node = node.parent) {
-    const parent: ESTree.Node = node.parent;
-
-    if (
-      parent.type === "ReturnStatement" ||
-      (parent.type === "ArrowFunctionExpression" && parent.body === node)
-    ) {
-      const type = enclosingFunction(node)?.returnType?.typeAnnotation;
-
-      return !type || transitionType(type);
-    }
-
-    if (parent.type === "Property") {
-      return (
-        parent.parent.type === "ObjectExpression" &&
-        parent.parent.parent?.type === "Property" &&
-        ["after", "on"].includes(nameOf(parent.parent.parent.key) ?? "")
-      );
-    }
-
-    if (!carriesValue(parent, node)) {
-      return false;
-    }
-  }
-
-  return false;
-};
-
-// shortcut: infer bare state strings from return/config position; use a domain return type for ambiguous records.
-const statePath = (
+const explicitRoute = (
   source: SourceCode,
   value: ESTree.Node,
   seen = new Set<ESTree.Node>()
@@ -167,56 +197,160 @@ const statePath = (
 
   seen.add(node);
 
-  switch (node.type) {
-    case "Literal": {
-      return Predicate.isString(node.value);
+  if (node.type === "Identifier") {
+    return (
+      bindingOf(source, node)?.defs.some(
+        ({ node: def }) =>
+          def.type === "VariableDeclarator" &&
+          isConst(def) &&
+          def.init !== null &&
+          explicitRoute(source, def.init, seen)
+      ) ?? false
+    );
+  }
+
+  return (
+    node.type === "Literal" &&
+    Predicate.isString(node.value) &&
+    /^[#.]/u.test(node.value)
+  );
+};
+
+const directRoutes = new Set([
+  "always",
+  "choice",
+  "initial",
+  "onDone",
+  "onError",
+  "onTimeout",
+]);
+
+type Slot = "route" | "callback" | "routes" | "state" | "states" | "invoke";
+
+const containingSlots = (slot: Slot, field: string | undefined): Slot[] => {
+  switch (slot) {
+    case "route":
+    case "callback": {
+      const slots: Slot[] = ["routes"];
+
+      if (directRoutes.has(field ?? "")) {
+        slots.push("state");
+      }
+
+      if (["onDone", "onError", "onSnapshot"].includes(field ?? "")) {
+        slots.push("invoke");
+      }
+
+      return slots;
     }
 
-    case "TemplateLiteral": {
-      return true;
+    case "routes": {
+      return field === "on" || field === "after" ? ["state"] : [];
     }
 
-    case "ConditionalExpression": {
-      return (
-        statePath(source, node.consequent, seen) ||
-        statePath(source, node.alternate, seen)
-      );
+    case "invoke": {
+      return field === "invoke" ? ["state"] : [];
     }
 
-    case "LogicalExpression": {
-      return (
-        statePath(source, node.left, seen) ||
-        statePath(source, node.right, seen)
-      );
+    case "state": {
+      return ["states"];
     }
 
-    case "ArrayExpression": {
-      return node.elements.some(
-        (item) =>
-          item && item.type !== "SpreadElement" && statePath(source, item, seen)
-      );
-    }
-
-    case "Identifier": {
-      return (
-        bindingOf(source, node)?.defs.some(({ node: def, name }) => {
-          if (name.type === "Identifier" && name.typeAnnotation) {
-            return literalPathType(name.typeAnnotation.typeAnnotation);
-          }
-
-          return (
-            def.type === "VariableDeclarator" &&
-            def.init !== null &&
-            statePath(source, def.init, seen)
-          );
-        }) ?? false
-      );
+    case "states": {
+      return field === "states" ? ["state"] : [];
     }
 
     default: {
-      return false;
+      return [];
     }
   }
+};
+
+const declaredValue = (node: ESTree.Node, parent: ESTree.Node) => {
+  if (node.type === "FunctionDeclaration") {
+    return node;
+  }
+
+  if (
+    parent.type === "VariableDeclarator" &&
+    parent.init === node &&
+    parent.id.type === "Identifier" &&
+    isConst(parent)
+  ) {
+    return parent;
+  }
+};
+
+const returnedValue = (node: ESTree.Node, parent: ESTree.Node) =>
+  (parent.type === "ReturnStatement" && parent.argument === node) ||
+  (parent.type === "ArrowFunctionExpression" && parent.body === node);
+
+// shortcut: follow same-file const reads and direct returns/calls; expand only when another routing form needs it.
+const routePosition = (source: SourceCode, object: ESTree.ObjectExpression) => {
+  const seen = new Set<string>();
+
+  const usedAs = (node: ESTree.Node, slot: Slot): boolean => {
+    const key = `${node.range[0]}:${node.range[1]}:${slot}`;
+    const { parent } = node;
+
+    if (!parent || seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+
+    if (carriesValue(parent, node)) {
+      return usedAs(parent, slot);
+    }
+
+    const declaration = declaredValue(node, parent);
+
+    if (declaration) {
+      return source
+        .getDeclaredVariables(declaration)
+        .some(({ references }) =>
+          references.some((ref) => ref.isRead() && usedAs(ref.identifier, slot))
+        );
+    }
+
+    if (parent.type === "CallExpression") {
+      return (
+        (slot === "state" && configArgument(source, parent) === node) ||
+        (slot === "callback" &&
+          parent.callee === node &&
+          usedAs(parent, "route"))
+      );
+    }
+
+    if (slot === "route" && returnedValue(node, parent)) {
+      const fn = enclosingFunction(node);
+
+      return fn !== undefined && usedAs(fn, "callback");
+    }
+
+    if (slot === "invoke" && parent.type === "ArrayExpression") {
+      return usedAs(parent, "invoke");
+    }
+
+    if (
+      parent.type !== "Property" ||
+      parent.value !== node ||
+      parent.parent.type !== "ObjectExpression"
+    ) {
+      return false;
+    }
+
+    const field =
+      !parent.computed || parent.key.type === "Literal"
+        ? nameOf(parent.key)
+        : undefined;
+
+    return containingSlots(slot, field).some((next) =>
+      usedAs(parent.parent, next)
+    );
+  };
+
+  return usedAs(object, "route");
 };
 
 export const noTargetOutsideMachineRule = defineRule({
@@ -232,7 +366,7 @@ export const noTargetOutsideMachineRule = defineRule({
           node.kind !== "init" ||
           (node.computed && node.key.type !== "Literal") ||
           nameOf(node.key) !== "target" ||
-          inMachineLiteral(node)
+          inMachineLiteral(source, node)
         ) {
           return;
         }
@@ -247,8 +381,8 @@ export const noTargetOutsideMachineRule = defineRule({
           typedAsTransition(parent) ||
           (!domainTarget(node.value) &&
             (hasTransitionFields ||
-              explicitRoute(node.value) ||
-              (routePosition(parent) && statePath(source, node.value))))
+              explicitRoute(source, node.value) ||
+              routePosition(source, parent)))
         ) {
           context.report({ messageId: "target", node: node.key });
         }
