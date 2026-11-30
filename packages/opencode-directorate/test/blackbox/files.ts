@@ -165,7 +165,8 @@ export const snapshot = (root: string, archives: Recording["archives"]) => {
 export const recordingFs = (
   fs: FileSystem.FileSystem,
   root: string,
-  trace: Recording
+  trace: Recording,
+  track: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 ): FileSystem.FileSystem => {
   const record = <A>(
     action: string,
@@ -234,11 +235,15 @@ export const recordingFs = (
 
   return {
     ...fs,
+    copyFile: (...args) => track(fs.copyFile(...args)),
+    exists: (...args) => track(fs.exists(...args)),
     link: (from, to) =>
-      fs.link(from, to).pipe(Effect.tap(() => replaced("link", to))),
+      track(fs.link(from, to).pipe(Effect.tap(() => replaced("link", to)))),
+    lstat: (...args) => track(fs.lstat(...args)),
+    makeDirectory: (...args) => track(fs.makeDirectory(...args)),
     makeTempDirectoryScoped: (options) => {
       if (options?.prefix !== ".export-" || !options.directory) {
-        return fs.makeTempDirectoryScoped(options);
+        return track(fs.makeTempDirectoryScoped(options));
       }
 
       const stage = path.join(
@@ -247,67 +252,85 @@ export const recordingFs = (
       );
 
       return Effect.acquireRelease(
-        fs.makeDirectory(stage, { mode: 0o700 }).pipe(Effect.as(stage)),
+        track(fs.makeDirectory(stage, { mode: 0o700 })).pipe(Effect.as(stage)),
         (file) =>
-          fs.remove(file, { force: true, recursive: true }).pipe(Effect.orDie)
+          track(fs.remove(file, { force: true, recursive: true })).pipe(
+            Effect.orDie
+          )
       );
     },
+    makeTempFileScoped: (...args) => track(fs.makeTempFileScoped(...args)),
+    readDirectory: (...args) => track(fs.readDirectory(...args)),
+    readFile: (...args) => track(fs.readFile(...args)),
     readFileString: (file, options) =>
-      fs.readFileString(file, options).pipe(
-        Effect.tap((text) =>
-          Effect.sync(() => {
-            if (file.startsWith(`${root}${path.sep}`) && named(root, file)) {
-              trace.observe("fs.read", subjectOf(root, file), { file, text });
-            }
-          })
+      track(
+        fs.readFileString(file, options).pipe(
+          Effect.tap((text) =>
+            Effect.sync(() => {
+              if (file.startsWith(`${root}${path.sep}`) && named(root, file)) {
+                trace.observe("fs.read", subjectOf(root, file), { file, text });
+              }
+            })
+          )
         )
       ),
+    readLink: (...args) => track(fs.readLink(...args)),
+    realPath: (...args) => track(fs.realPath(...args)),
     remove: (file, options) =>
-      named(root, file)
-        ? Effect.sync(() => existsSync(file)).pipe(
-            Effect.flatMap((existed) =>
-              fs.remove(file, options).pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    if (existed) {
-                      record("remove", file);
-                    }
-                  })
+      track(
+        named(root, file)
+          ? Effect.sync(() => existsSync(file)).pipe(
+              Effect.flatMap((existed) =>
+                fs.remove(file, options).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      if (existed) {
+                        record("remove", file);
+                      }
+                    })
+                  )
                 )
               )
             )
-          )
-        : fs.remove(file, options),
+          : fs.remove(file, options)
+      ),
     rename: (from, to) =>
-      fs.rename(from, to).pipe(Effect.tap(() => replaced("rename", to))),
+      track(fs.rename(from, to).pipe(Effect.tap(() => replaced("rename", to)))),
+    stat: (...args) => track(fs.stat(...args)),
     utimes: (file, accessed, modified) =>
-      fs.utimes(file, accessed, modified).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (named(root, file)) {
-              record("utimes", file, { modified });
-            }
-          })
+      track(
+        fs.utimes(file, accessed, modified).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (named(root, file)) {
+                record("utimes", file, { modified });
+              }
+            })
+          )
         )
       ),
     writeFile: (file, data, options) =>
-      fs.writeFile(file, data, options).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (named(root, file)) {
-              record("write", file, contents(Buffer.from(data)));
-            }
-          })
+      track(
+        fs.writeFile(file, data, options).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (named(root, file)) {
+                record("write", file, contents(Buffer.from(data)));
+              }
+            })
+          )
         )
       ),
     writeFileString: (file, text, options) =>
-      fs.writeFileString(file, text, options).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (named(root, file)) {
-              record("write", file, { text });
-            }
-          })
+      track(
+        fs.writeFileString(file, text, options).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (named(root, file)) {
+                record("write", file, { text });
+              }
+            })
+          )
         )
       ),
   };
