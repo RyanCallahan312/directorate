@@ -31,7 +31,12 @@ import { Host } from "../src/platform/platform.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  LaunchOrigins,
+  ReviewDoor,
+  SessionRouting,
+} from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
@@ -93,7 +98,8 @@ const lead = Actor.make({ agent: "directorate_liaison", session: LEAD });
 test("a launch's origin can be taken only once and disappears from the parent lookup", () =>
   runPromise(
     Effect.gen(function* takeOriginOnce() {
-      const launches = yield* Sessions;
+      const launches = yield* LaunchOrigins;
+      const door = yield* ReviewDoor;
       const store = yield* Records;
       const call = CallIdSchema.make("call");
       const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
@@ -105,7 +111,7 @@ test("a launch's origin can be taken only once and disappears from the parent lo
       );
 
       // A launch is recorded once the registration's write ran on its review, which then runs here.
-      yield* launches.mutate(seal, BackgroundWrite.make({}), () =>
+      yield* door.mutate(seal, BackgroundWrite.make({}), () =>
         Effect.succeed({ out: undefined })
       );
       yield* launches.launch(call, seal, LEAD);
@@ -169,11 +175,16 @@ const subagentCall = (id: string) => ({
 });
 
 /** The subagent tool returning for call `id`, naming the child session it started. */
-const subagentReturned = (id: string, session: string) => ({
+const subagentReturned = (
+  id: string,
+  session: string,
+  reported = "running",
+  text = reported
+) => ({
   id,
   result: {
-    content: `<subagent sessionID="${session}" state="running">`,
-    metadata: { metadata: { sessionID: session, status: "running" } },
+    content: `<subagent sessionID="${session}" state="${text}">`,
+    metadata: { metadata: { sessionID: session, status: reported } },
   },
   sessionID: LEAD,
   status: "completed",
@@ -190,9 +201,11 @@ const childCreated = (session: string, title: string) => ({
 
 type ChildCreated = ReturnType<typeof childCreated>;
 
+type EventData = ChildCreated | { reason: string; sessionID: string };
+
 interface BusEvent {
   created: number;
-  data: ChildCreated;
+  data: EventData;
   type: string;
 }
 
@@ -258,14 +271,14 @@ const fakeHost = Effect.gen(function* fakeHost() {
   };
 
   /** Resolves once the consumer has handled the event. */
-  const emit = (type: string, data: ChildCreated) =>
+  const emit = (type: string, data: EventData, created = 0) =>
     Effect.gen(function* emitted() {
       const handled = yield* Deferred.make<true>();
-      yield* Queue.offer(queue, { event: { created: 0, data, type }, handled });
+      yield* Queue.offer(queue, { event: { created, data, type }, handled });
       yield* Deferred.await(handled);
     });
 
-  // SAFETY: dispatch and Sessions touch only the host domains above.
+  // SAFETY: dispatch and the Review ports touch only the host domains above.
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
 
   return {
@@ -309,7 +322,11 @@ const withDispatch = <A, E>(
       failing: Ref.Ref<boolean>;
       seal: SealId;
     }
-  ) => Effect.Effect<A, E, Sessions | Records | ReportPublication>
+  ) => Effect.Effect<
+    A,
+    E,
+    LaunchOrigins | SessionRouting | Records | ReportPublication
+  >
 ) =>
   runPromise(
     Effect.gen(function* dispatchTest() {
@@ -325,8 +342,8 @@ const withDispatch = <A, E>(
       const fake = yield* fakeHost;
 
       return yield* Effect.gen(function* registered() {
-        const sessions = yield* Sessions;
-        yield* sessions.bind(LEAD, seal.id);
+        const routing = yield* SessionRouting;
+        yield* routing.hintSession(LEAD, seal.id);
         yield* dispatchConsumer;
 
         return yield* body({ ...fake, failing, seal: seal.id });
@@ -370,7 +387,7 @@ test("a child is bound to its review only once the seal saved its claim", () => 
 
   return withDispatch(({ emit, failing, hook, seal }) =>
     Effect.gen(function* claim() {
-      const sessions = yield* Sessions;
+      const routing = yield* SessionRouting;
       const store = yield* Records;
       yield* hook("execute.before")(subagentCall("c-1"));
 
@@ -379,7 +396,7 @@ test("a child is bound to its review only once the seal saved its claim", () => 
       yield* Ref.set(failing, false);
 
       assert.equal(
-        yield* sessions.boundTo(SessionIdSchema.make("ses_child")),
+        yield* routing.hintedSeal(SessionIdSchema.make("ses_child")),
         undefined
       );
       assert.equal((yield* store.load(seal)).children[0]?.session, undefined);
@@ -387,7 +404,7 @@ test("a child is bound to its review only once the seal saved its claim", () => 
       yield* emit("session.created", childCreated("ses_child", "probe · c-1"));
 
       assert.equal(
-        yield* sessions.boundTo(SessionIdSchema.make("ses_child")),
+        yield* routing.hintedSeal(SessionIdSchema.make("ses_child")),
         seal
       );
       assert.equal((yield* store.load(seal)).children[0]?.session, "ses_child");
@@ -402,7 +419,7 @@ test("a subagent result the seal failed to save does not bind the child it names
 
   return withDispatch(({ failing, hook, seal }) =>
     Effect.gen(function* result() {
-      const sessions = yield* Sessions;
+      const routing = yield* SessionRouting;
       yield* hook("execute.before")(subagentCall("c-1"));
 
       yield* Ref.set(failing, true);
@@ -410,28 +427,87 @@ test("a subagent result the seal failed to save does not bind the child it names
       yield* Ref.set(failing, false);
 
       assert.equal(
-        yield* sessions.boundTo(SessionIdSchema.make("ses_missed")),
+        yield* routing.hintedSeal(SessionIdSchema.make("ses_missed")),
         undefined
       );
 
       yield* hook("execute.after")(subagentReturned("c-1", "ses_missed"));
 
       assert.equal(
-        yield* sessions.boundTo(SessionIdSchema.make("ses_missed")),
+        yield* routing.hintedSeal(SessionIdSchema.make("ses_missed")),
         seal
       );
     })
   );
 });
 
+test("a successful subagent hook records completion text ahead of conflicting child failure metadata", () =>
+  withDispatch(({ hook, seal }) =>
+    Effect.gen(function* conflictingReturn() {
+      const store = yield* Records;
+      yield* hook("execute.before")(subagentCall("c-conflict"));
+      yield* hook("execute.after")(
+        subagentReturned("c-conflict", "ses_conflict", "failed", "completed")
+      );
+
+      const child = present((yield* store.load(seal)).children[0]);
+      assert.equal(child.session, "ses_conflict");
+      assert.equal(child.status, "completed", "completion text wins");
+    })
+  ));
+
+test("an owner session shutdown is not a custody halt, but a user stop is", () =>
+  withDispatch(({ emit, hook, seal }) =>
+    Effect.gen(function* stopped() {
+      const store = yield* Records;
+      const before = yield* store.load(seal);
+
+      yield* emit("session.execution.interrupted", {
+        reason: "shutdown",
+        sessionID: LEAD,
+      });
+
+      assert.deepEqual(
+        yield* store.load(seal),
+        before,
+        "shutdown preserves owner custody"
+      );
+
+      yield* hook("execute.before")(subagentCall("c-1"));
+      yield* emit("session.created", childCreated("ses_child", "probe · c-1"));
+      const running = present((yield* store.load(seal)).children[0]);
+      yield* emit(
+        "session.execution.interrupted",
+        { reason: "user", sessionID: "ses_child" },
+        DateTime.toEpochMillis(running.startedAt)
+      );
+
+      const childStopped = yield* store.load(seal);
+      assert.equal(childStopped.children[0]?.status, "failed");
+      assert.equal(
+        childStopped.halted,
+        before.halted,
+        "child stop does not halt"
+      );
+
+      yield* emit("session.execution.interrupted", {
+        reason: "user",
+        sessionID: LEAD,
+      });
+
+      assert.equal((yield* store.load(seal)).halted, true, "user stop halts");
+    })
+  ));
+
 test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
   withDispatch(({ emit, failing, hook, interrupted, seal }) =>
     Effect.gen(function* late() {
-      const sessions = yield* Sessions;
+      const launches = yield* LaunchOrigins;
+      const routing = yield* SessionRouting;
       const store = yield* Records;
       yield* hook("execute.before")(subagentCall("c-1"));
 
-      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set([seal]));
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set([seal]));
 
       const open = yield* store.load(seal);
 
@@ -447,13 +523,24 @@ test("a child that appears after its review was reported is stopped, not adopted
       yield* Ref.set(failing, false);
       yield* publish;
 
-      assert.equal(yield* sessions.lingering(seal), true);
+      assert.equal(yield* launches.lingering(seal), true);
+
+      yield* emit(
+        "session.created",
+        childCreated("ses_other", "probe · not-this-call")
+      );
+
+      assert.deepEqual(interrupted, [], "a different launch is not stopped");
 
       yield* emit("session.created", childCreated("ses_late", "probe · c-1"));
 
-      assert.deepEqual(interrupted, ["ses_late"]);
+      assert.deepEqual(
+        interrupted,
+        ["ses_late"],
+        "the exact late child is stopped"
+      );
       assert.equal(
-        yield* sessions.boundTo(SessionIdSchema.make("ses_late")),
+        yield* routing.hintedSeal(SessionIdSchema.make("ses_late")),
         undefined
       );
       assert.equal((yield* store.load(seal)).children[0]?.session, undefined);
@@ -462,7 +549,7 @@ test("a child that appears after its review was reported is stopped, not adopted
       yield* hook("execute.after")(subagentReturned("c-1", "ses_late"));
 
       assert.deepEqual(interrupted, ["ses_late", "ses_late"]);
-      assert.equal(yield* sessions.lingering(seal), false);
-      assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set());
+      assert.equal(yield* launches.lingering(seal), false);
+      assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
     })
   ));

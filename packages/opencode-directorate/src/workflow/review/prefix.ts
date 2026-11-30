@@ -6,7 +6,7 @@ import { Effect, Option } from "effect";
 import { agentNamed, Liaison } from "../../feature/agents/agent.ts";
 import {
   lockdown,
-  unconfirmed,
+  restrictUnconfirmedRequest,
   withholdHarness,
 } from "../../feature/agents/agents.ts";
 import { describe, SettingsStore } from "../../feature/settings/settings.ts";
@@ -116,7 +116,7 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
           );
 
         if (Option.isNone(found)) {
-          yield* unconfirmed(event);
+          yield* restrictUnconfirmedRequest(event);
 
           return;
         }

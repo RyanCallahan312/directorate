@@ -182,15 +182,30 @@ src/
 │   │   ├── agents.ts
 │   │   ├── agent.ts*
 │   │   ├── registration.ts
+│   │   ├── permission-policy.ts
 │   │   └── access.ts
 │   ├── dispatch/
 │   │   ├── dispatch.ts
 │   │   ├── lifecycle.ts*
+│   │   ├── run.ts*
+│   │   ├── panel.ts*
+│   │   ├── obligations.ts*
 │   │   ├── seat.ts*
 │   │   ├── events.ts
+│   │   ├── reconciliation.ts
+│   │   ├── session-evidence.ts
+│   │   ├── post.ts
 │   │   ├── launch.ts
+│   │   ├── assignment.ts
 │   │   ├── settlement.ts
-│   │   └── wait.ts
+│   │   ├── decision.ts
+│   │   ├── protocol.ts
+│   │   ├── machine/
+│   │   │   ├── machine.ts
+│   │   │   ├── outstanding.ts
+│   │   │   └── selectors.ts
+│   │   ├── wait.ts
+│   │   └── wait-summary.ts
 │   ├── ledger/
 │   │   ├── ledger.ts
 │   │   ├── entry.ts*

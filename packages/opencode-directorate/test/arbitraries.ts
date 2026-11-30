@@ -4,7 +4,7 @@ import type { EventFromLogic, InputFrom } from "xstate";
 import { Actor } from "../src/feature/agents/agent.ts";
 import {
   ModelRef,
-  Seat,
+  PanelSeat,
   SeatSpecSchema,
 } from "../src/feature/dispatch/seat.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
@@ -70,7 +70,9 @@ export const seatSpec = Arbitrary.all({ model, variant: maybeSegment }).pipe(
   )
 );
 
-export const seat = seatSpec.pipe(Arbitrary.map((spec) => Seat.make(spec)));
+export const seat = seatSpec.pipe(
+  Arbitrary.map((spec) => PanelSeat.make(spec))
+);
 
 const panelSettings = Arbitrary.all({
   enabled: Arbitrary.schema(Schema.UndefinedOr(Schema.Boolean)),

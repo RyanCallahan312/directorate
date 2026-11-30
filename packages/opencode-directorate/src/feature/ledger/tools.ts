@@ -23,7 +23,7 @@ import {
   done,
   ToolCall,
 } from "../../seal/seal.ts";
-import { Auditor, Compliance, Liaison, Seat } from "../agents/agent.ts";
+import { Auditor, Compliance, Liaison, SeatAgent } from "../agents/agent.ts";
 import { failedAuditorQuestions, questionText } from "../dispatch/lifecycle.ts";
 import {
   currentSeverity,
@@ -129,7 +129,7 @@ export const ledgerTools = (
             const evidence = yield* checkEvidence(seal, input.evidence);
             const ledger = yield* review.ledger;
             // Seats operate under memetic isolation: never reveal other entries' titles or ids.
-            const near = by.role === Seat ? [] : nearby(ledger, anchor);
+            const near = by.role === SeatAgent ? [] : nearby(ledger, anchor);
 
             const entry = Entry.make({
               anchor,
@@ -214,7 +214,7 @@ export const ledgerTools = (
           "Concrete input, state, timing, or actor that makes it happen.",
       }),
     }),
-    lockdown: [Auditor, Seat],
+    lockdown: [Auditor, SeatAgent],
     name: "directorate_ledger_add",
   });
 
@@ -435,7 +435,7 @@ export const ledgerTools = (
       );
     },
     input: Schema.Struct({ kind: NoteKindSchema, seal: str, text: str }),
-    lockdown: [Liaison, Auditor, Seat],
+    lockdown: [Liaison, Auditor, SeatAgent],
     name: "directorate_note",
   });
 };

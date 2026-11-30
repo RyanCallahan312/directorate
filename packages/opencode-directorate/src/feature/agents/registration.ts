@@ -20,7 +20,6 @@ const SkillFrontmatterSchema = Schema.Struct({
   name: Skill.Name,
 });
 
-/** A bundled agent or skill file that could not be read, has no YAML frontmatter, or whose frontmatter does not decode. */
 export class BundledFileInvalid extends Schema.TaggedError<
   BundledFileInvalid,
   { readonly brand: unique symbol }
@@ -36,7 +35,6 @@ export class BundledFileInvalid extends Schema.TaggedError<
 const invalid = (path: string) => (cause: unknown) =>
   new BundledFileInvalid({ cause, path });
 
-/** A bundled markdown file's text split into its parsed YAML frontmatter and its trimmed body. */
 export const parseMarkdown = Effect.fnUntraced(function* parseMarkdown(
   path: string,
   text: string
@@ -74,41 +72,39 @@ const readMarkdown = Effect.fn("Directorate.readMarkdown")(
   }
 );
 
-export const registerBundled = Effect.fn("Directorate.registerBundled")(
-  function* registerBundled() {
-    const host = yield* Host;
+const loadAgent = Effect.fnUntraced(function* loadAgent(
+  id: typeof AgentIdSchema.Type
+) {
+  const { data, content, path } = yield* readMarkdown(
+    new URL(`../../../agents/${id}.md`, import.meta.url)
+  );
 
-    const agents = yield* Effect.forEach([...AgentIdSchema.literals], (id) =>
-      Effect.gen(function* loadAgent() {
-        const { data, content, path } = yield* readMarkdown(
-          new URL(`../../../agents/${id}.md`, import.meta.url)
-        );
+  const fields = yield* Schema.decodeUnknownEffect(AgentFrontmatterSchema)(
+    data
+  ).pipe(Effect.mapError(invalid(path)));
 
-        const fields = yield* Schema.decodeUnknownEffect(
-          AgentFrontmatterSchema
-        )(data).pipe(Effect.mapError(invalid(path)));
+  return { fields, id, system: content };
+});
 
-        return { fields, id, system: content };
-      })
-    );
+const loadLenses = Effect.fnUntraced(function* loadLenses() {
+  const skill = yield* readMarkdown(
+    new URL("../../../skills/directorate-lenses/SKILL.md", import.meta.url)
+  );
 
-    const skill = yield* readMarkdown(
-      new URL("../../../skills/directorate-lenses/SKILL.md", import.meta.url)
-    );
+  const { name, description, metadata } = yield* Schema.decodeUnknownEffect(
+    SkillFrontmatterSchema
+  )(skill.data).pipe(Effect.mapError(invalid(skill.path)));
 
-    const { name, description, metadata } = yield* Schema.decodeUnknownEffect(
-      SkillFrontmatterSchema
-    )(skill.data).pipe(Effect.mapError(invalid(skill.path)));
+  return { description, metadata, name, skill };
+});
 
-    const skillID = Skill.ID.make("directorate-lenses");
-
-    yield* host.agent.transform((editor) => {
-      for (const { id, fields, system } of agents) {
-        if (editor.get(id)) {
-          continue;
-        }
-
-        // OpenCode's editor.update creates an agent when the ID is missing.
+const installAgentsIfMissing = (
+  host: Host["Service"],
+  agents: readonly Effect.Success<ReturnType<typeof loadAgent>>[]
+) =>
+  host.agent.transform((editor) => {
+    for (const { id, fields, system } of agents) {
+      if (!editor.get(id)) {
         editor.update(id, (agent) => {
           Object.assign(agent, fields, {
             permissions: fields.permissions.map((rule) => ({ ...rule })),
@@ -116,12 +112,21 @@ export const registerBundled = Effect.fn("Directorate.registerBundled")(
           });
         });
       }
-    });
-    yield* host.skill.transform((editor) => {
-      if (editor.get(skillID)) {
-        return;
-      }
+    }
+  });
 
+const installLensesIfMissing = (
+  host: Host["Service"],
+  skillID: Skill.ID,
+  {
+    description,
+    metadata,
+    name,
+    skill,
+  }: Effect.Success<ReturnType<typeof loadLenses>>
+) =>
+  host.skill.transform((editor) => {
+    if (!editor.get(skillID)) {
       editor.add(
         Skill.Info.make({
           autoinvoke: metadata["opencode/autoinvoke"],
@@ -132,7 +137,22 @@ export const registerBundled = Effect.fn("Directorate.registerBundled")(
           path: Skill.Info.fields.path.make(skill.path),
         })
       );
-    });
+    }
+  });
+
+export const registerBundled = Effect.fn("Directorate.registerBundled")(
+  function* registerBundled() {
+    const host = yield* Host;
+
+    const agents = yield* Effect.forEach([...AgentIdSchema.literals], (id) =>
+      loadAgent(id)
+    );
+
+    const lenses = yield* loadLenses();
+    const skillID = Skill.ID.make("directorate-lenses");
+
+    yield* installAgentsIfMissing(host, agents);
+    yield* installLensesIfMissing(host, skillID, lenses);
   },
   Effect.orDie
 );

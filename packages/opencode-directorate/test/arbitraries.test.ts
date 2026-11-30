@@ -7,7 +7,7 @@ import { initialTransition, StateMachine, transition } from "xstate";
 
 import {
   ModelRef,
-  Seat,
+  PanelSeat,
   SeatSpecSchema,
 } from "../src/feature/dispatch/seat.ts";
 import { SettingsJson } from "../src/feature/settings/file.ts";
@@ -264,7 +264,7 @@ const rootCounts = new Map(
 
 test("every real machine and registered logic schema decodes 1,000 generated values", async (t) => {
   const settlement = await inspectPrivate(
-    new URL("../src/feature/dispatch/settlement.ts", import.meta.url),
+    new URL("../src/feature/dispatch/machine/machine.ts", import.meta.url),
     "settlement",
     Schema.is(Schema.instanceOf(StateMachine))
   );
@@ -322,7 +322,7 @@ test("correlated high-filter and canonical path generators reach their real deco
   const results = await Promise.all([
     sampled("ModelRef", modelRef, codecRoundTrip(ModelRef)),
     sampled("SeatSpec", seatSpec, codecRoundTrip(SeatSpecSchema)),
-    sampled("Seat", seat, codecRoundTrip(Seat)),
+    sampled("PanelSeat", seat, codecRoundTrip(PanelSeat)),
     sampled("RepoPath", repoPath, codecRoundTrip(RepoPath)),
     sampled("LineRef", lineRef, codecRoundTrip(LineRef)),
     sampled("Window", window, codecRoundTrip(Window)),
