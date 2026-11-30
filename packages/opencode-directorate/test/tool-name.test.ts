@@ -21,13 +21,14 @@ import { ledgerTools } from "../src/feature/ledger/ledger.ts";
 import { registerReport } from "../src/feature/report/report.ts";
 import { configureTool } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
+import { isToolCall } from "../src/seal/door.ts";
 import type { ToolCall } from "../src/seal/door.ts";
 import {
   readTools,
   ReviewDoor,
+  ReviewObservation,
   SessionMarkers,
   SessionRouting,
   Sessions,
@@ -42,9 +43,6 @@ const state = mkdtempSync(path.join(tmpdir(), "directorate-tool-name-"));
 after(() => {
   rmSync(state, { force: true, recursive: true });
 });
-
-/** The services tool bodies run with, as the composition root names them. */
-type Services = Platform | Host | Sessions | ActiveSeal;
 
 type ToolEditor = Parameters<
   Parameters<Plugin.Context["tool"]["transform"]>[0]
@@ -102,15 +100,14 @@ test("every door-guarded tool hands the door the name it registered under", asyn
       Effect.andThen(Effect.die("stopped at the door"))
     );
 
-  // SAFETY: tool bodies reach Sessions only through the door (directorate_report through `report`, a command to the
-  // review's `filing` state), and a session's Binding coming up reads its marker (none here); any other method they
-  // touch is a defect the test ignores.
-  const sessions = Object.assign(Object.create(null) as Sessions["Service"], {
-    mutate: door,
+  const toolDoor = {
+    mutate: (id, writer) =>
+      isToolCall(writer)
+        ? door(id, writer)
+        : Effect.die("a guarded tool must reach the door with a ToolCall"),
     read: door,
-    recordedSeal: () => Effect.undefined,
     report: door,
-  });
+  } satisfies Partial<ReviewDoor["Service"]>;
 
   // SAFETY: registration and the adapter use only permission.assert; nothing here registers hooks.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -118,21 +115,11 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   });
 
   const layer = Layer.mergeAll(
-    Layer.succeed(Sessions, sessions),
-    Layer.succeed(ReviewDoor, sessions),
-    Layer.succeed(
-      SessionMarkers,
-      // SAFETY: the Binding only reads the marker before this fixture stops at the door.
-      Object.assign(Object.create(null) as SessionMarkers["Service"], {
-        recordedMarker: sessions.recordedSeal,
-      })
-    ),
-    Layer.succeed(SessionRouting, {
-      ...sessions,
-      hintSession: sessions.bind,
-      hintedSeal: sessions.boundTo,
-      hintedSeals: sessions.boundSeals,
-    }),
+    Layer.mock(Sessions, { ...toolDoor, recordedSeal: () => Effect.undefined }),
+    Layer.mock(ReviewDoor, toolDoor),
+    Layer.mock(ReviewObservation, {}),
+    Layer.mock(SessionMarkers, { recordedMarker: () => Effect.undefined }),
+    Layer.mock(SessionRouting, { directory: () => Effect.undefined }),
     Layer.succeed(Host, host),
     // SAFETY: a new review is captured through the bureau only after the door, which every tool here stops at; the
     // session bindings only hand it their marker clearer as they are built.
@@ -171,7 +158,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   await runPromise(
     Effect.gen(function* registerEvery() {
       yield* TestClock.setTime(Date.now());
-      const { tools } = yield* adapter<Services>();
+      const { tools } = yield* adapter<Layer.Success<typeof layer>>();
 
       const report = yield* registerReport();
 

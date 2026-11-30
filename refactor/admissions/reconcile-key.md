@@ -56,3 +56,24 @@ That mutation normalizes the write key to the actor's key before dispatch reconc
 | Let the reciprocal calls reach the real door timeout | All four original asks share a start instant. At +119,999 ms the ordinary callers are pending. At +120,000 ms both fail with `AskTimedOut` naming their own keys; neither entered, both files and holders are unchanged, and each recovery warned naming the opposite key. Fresh recovery work was observed at expiry. | Changing only `TOOL_DEADLINE` from 120s to 121s leaves both callers pending with no recovery warning at +120,001 ms. This is a deadline assertion under `TestClock`, not a harness timeout. Order among simultaneous expirations is not established. |
 
 A candidate cannot treat failed writes as successful commits, let the contender start early, or give it a fresh time budget when it leaves a queue. For reciprocal keys, the measured result is a bounded timeout for the original callers, not a permanent deadlock.
+
+## Handover after B admits the write
+
+An armed successor requested A while the old activation stayed open. A's claim transferred and the old recovery ask was interrupted in both cases. Changing **only where B was held** changed which writer committed:
+
+| Point at which the successor requested A | B's write |
+| --- | --- |
+| B was rereading history inside its admitted transition | Interruption stopped the reread before commit. The successor made the only seal rename. |
+| B's completed payload was in its temporary file, with the real rename held | The old B writer finished the rename after A handed over and before the successor received history. The successor made no second rename. |
+
+In both cases the successor's ordinary A transition saw A's original bytes, B's completed bytes, and the successor's A claim **at entry**. This is a matched pair of schedules, not a production mutant. Admission alone does not identify which side of the cancellation boundary B has reached.
+
+Closing the old activation's actual Layer scope at the held rename gave a separate observation: A's claim was released while B still held its claim and close was pending. The successor took A and began its own history read. At close return B's write had landed and its old claim was gone; the successor's ordinary A transition had still not entered. No clock advancement or forced drain was needed.
+
+`sem/evidence-recovery-unload` at `0619c3d11c961858cdc6f03b0ce17d420afe96f6` retains both probes, replay instructions and raw logs (`refactor/review-ordering-probes.md`, `refactor/review-unload-probe.md`). Its package `src` tree equals `sem-base`; an independent replay passed all three new cases and verified the six published SHA-256s. These cuts do not establish the ordering of a previously queued old A command or the behavior of an unarmed successor.
+
+## A posted write returns ownership before its transition runs
+
+With A's first evidence read held, a real post to A returned its receipt with both files unchanged and before either the transition or its callback entered. On mismatch the transition waited for B's writer and saw B's completed bytes on entry. On equal keys the posted transition and its callback finished while unrelated B stayed held. In both cases the settlement returned A's description only after the callback returned. An ordering mechanism that blocks the ownership receipt as well as admission breaks this distinction.
+
+The two schedules and a caller-side mutant that waits for settlement before exposing the receipt are preserved at `2c425bd1af8331ae672a04a8c5b721d1dd0becf0` on the same evidence ref (`refactor/review-post-probe.md`). Independent replay reproduced both schedules and the mutant's early-receipt assertion failure, without a timeout. This probe does not specify ordering among multiple posts.
