@@ -67,7 +67,7 @@ tester.run("directorate/no-raw-time", noRawTimeRule, {
       ],
     },
     {
-      code: 'const epoch = Schema.Finite; const ShipState = Schema.TaggedClass<ShipState>()("ShipState", { acquiredAt: epoch, ["deliveredAt"]: Schema.optionalKey(Schema.Finite), wokeAt: optional(Schema.Finite) });',
+      code: 'import { Schema as S } from "effect"; import { Finite as Raw, optional } from "effect/Schema"; const epoch = S.Finite; const ShipState = S.TaggedClass<ShipState>()("ShipState", { acquiredAt: epoch, ["deliveredAt"]: S.optionalKey(S.Finite), wokeAt: optional(Raw) });',
       errors: [
         { messageId: "rawTime" },
         { messageId: "rawTime" },
@@ -78,11 +78,30 @@ tester.run("directorate/no-raw-time", noRawTimeRule, {
       code: "type Replay = (until: number, deadline: number | null) => Result;",
       errors: [{ messageId: "rawTime" }, { messageId: "rawTime" }],
     },
+    {
+      code: 'import * as Kit from "effect"; import * as Shapes from "effect/Schema"; const Types = Kit.Schema; const optional = Shapes.optional; const row = Types.Struct({ now: optional(Types.Finite), beganAt: Shapes.Finite });',
+      errors: [{ messageId: "rawTime" }, { messageId: "rawTime" }],
+    },
+    {
+      code: 'import { Finite } from "effect/Schema"; const wire = { deadline: Finite };',
+      errors: [{ messageId: "rawTime" }],
+    },
+    {
+      code: "type Millis = number; type MaybeMillis = (Millis | undefined); const fallback = -20; const watch = <T>(value: T, until: MaybeMillis, now = fallback, delayMs = 1_000) => value;",
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
   ],
   valid: [
-    "const Owed = Schema.Struct({ at: Schema.Finite, deadline: EpochMillis, deliveredAt: Schema.optionalKey(EpochMillis), createdAt: Time, path: Schema.String });",
+    'import { Schema as S } from "effect"; const WireTime = EpochMillis; const Owed = S.Struct({ at: S.Finite, deadline: WireTime, deliveredAt: S.optionalKey(WireTime), createdAt: Time, path: S.String });',
     "interface OwedEntry { readonly at: number; readonly seenAt: number } const read = (at: number, until: DateTime.Utc, budgetMs: Duration.Duration) => at;",
-    "const WATCH = Duration.seconds(30); const input = Schema.Struct({ count: Schema.Finite, exportedAt: Schema.String });",
+    'import { Schema } from "effect"; const WATCH = Duration.seconds(30); const input = Schema.Struct({ count: Schema.Finite, exportedAt: Schema.String });',
+    'import { Schema } from "effect"; const Millis = Schema.Finite.pipe(Schema.brand("Millis")); const row = Schema.Struct({ deadline: Schema.optional(Millis) }); type Epoch = number & { readonly Epoch: unique symbol }; const read = (now: Epoch, until = 0 as Epoch, at = 0) => at;',
+    'import { Schema as S } from "effect"; const Schema = { Finite: DateTime.Utc }; const row = { now: Schema.Finite }; const another = (S: OtherSchema) => ({ now: S.Finite }); const optional = makeEpochCodec; const wire = { deliveredAt: optional(S.Finite) };',
+    'import { Finite } from "./shapes.ts"; const row = { now: Finite };',
   ],
 });
 
