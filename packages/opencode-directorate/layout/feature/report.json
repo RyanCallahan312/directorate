@@ -5,6 +5,10 @@
     "directive.ts*": "",
     "gates.ts*": "",
     "render.ts*": "",
-    "filing.ts": ""
+    "coverage-render.ts*": "",
+    "directive-markdown.ts*": "",
+    "findings-render.ts*": "",
+    "filing.ts": "",
+    "epilogue.ts": ""
   }
 }
