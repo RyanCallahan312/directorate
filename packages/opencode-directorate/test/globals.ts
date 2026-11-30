@@ -94,14 +94,39 @@ const empty = (name: string, fields: readonly string[]) => {
   }
 };
 
-/** The holdings in the lease registry, a record keyed `<pid>:<root>`. */
-const holdings = () => {
+/** The lease registry, keyed `<pid>:<root>`. */
+const leaseRegistry = () => {
   const found: unknown = Object.getOwnPropertyDescriptor(
     globalThis,
     Symbol.for("@rc312/opencode-directorate/lease@1")
   )?.value;
 
-  return Predicate.isObject(found) ? Object.keys(found) : [];
+  return Predicate.isObject(found) ? found : {};
+};
+
+/**
+ * Capture these while the leases are held: the last user removes a holding from the registry before it vacates
+ * the lease file. An empty registry is not a barrier for that filesystem work.
+ */
+export const leaseReleases = () => {
+  const registry = leaseRegistry();
+
+  return Object.keys(registry).map((key) => {
+    const holding: unknown = Object.getOwnPropertyDescriptor(
+      registry,
+      key
+    )?.value;
+
+    assert.ok(
+      Predicate.hasProperty(holding, "released") &&
+        Predicate.isFunction(holding.released)
+    );
+
+    const released: unknown = holding.released();
+    assert.ok(released instanceof Promise);
+
+    return released;
+  });
 };
 
 const LIVE_CLAIMS = ["holders", "epochs", "yields", "yielding", "fenced"];
@@ -111,12 +136,12 @@ const liveEntries = () => ({
   bulletin: keysOf("bulletin@1", ["entries"]),
   claims: keysOf("claims@1", LIVE_CLAIMS),
   inspection: keysOf("inspect@1", ["settled"]),
-  lease: holdings(),
+  lease: Object.keys(leaseRegistry()),
   permits: keysOf("permits@1", ["tails", "users"]),
   taps: keysOf("taps@1", ["locations"]),
 });
 
-/** Whether no writer or activation holds anything process-wide: every activation of the test has finished stopping. */
+/** Whether no writer or activation holds anything in the process-wide tables. This does not await lease I/O. */
 export const nothingLive = () =>
   Object.values(liveEntries()).every((keys) => keys.length === 0);
 
