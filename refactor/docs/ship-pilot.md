@@ -31,5 +31,15 @@ Two-argument `createStateConfig(path, config)` carries Effect actions, named inv
 ## Verification before integration
 
 - On `sem-base`, the exact command refusal, the 16-leaf priority matrix, the transient route with a live reply, and the controlled render/write order all passed. The matching defects were detected: no loading preemption, preemption during a commit, reply to the wrong request, and deletion without the permit.
-- `SEM_LANE=1 node tools/refactor/ship-pilot-equivalence.mjs` compares 10,000 fixed-seed (`0x51a7cafe`) five-event scripts, plus direct deletion and command-load completions, with pinned `sem-base`. It compares settled state, context, state inputs, tags, status, output, errors, child IDs, and ordered executable descriptors with invocation inputs, action args, and timer events. The state-value projection removes only the deliberate extra parent; it preserves refusal fields and compares stable actor IDs rather than live references. These are pure routing checks with seeded active leaves, not host or storage coverage.
+- Verifying commit `ad22f02d3b8e0c4689d5facfeb6f15051b9408e5` contains the temporary runner and the model it checked. The runner is removed in the next commit. To replay in a repository that contains the pinned `sem-base` object `e6e803f37e77c69426cb72983c4c773f323b34c8`:
+
+  ```sh
+  git worktree add --detach ../directorate-ship-replay ad22f02d3b8e0c4689d5facfeb6f15051b9408e5
+  cd ../directorate-ship-replay
+  bun install --frozen-lockfile
+  SEM_LANE=1 node tools/refactor/ship-pilot-equivalence.mjs
+  ```
+
+  The runner compared 10,000 fixed-seed (`0x51a7cafe`) five-event scripts, plus direct deletion and command-load completions. It compares settled state, context, state inputs, tags, status, output, errors, child IDs, and ordered executable descriptors with invocation inputs, action args, and timer events. The state-value projection removes only the deliberate extra parent; it preserves refusal fields and compares stable actor IDs rather than live references. These are pure routing checks with seeded active leaves, not host or storage coverage.
+
 - The candidate's routing, state validation, handover, and mutation checks do not substitute for §4.0 admission of the shared preservation suites, including the differential oracle.
