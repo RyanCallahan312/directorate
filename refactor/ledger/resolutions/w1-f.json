@@ -1093,7 +1093,7 @@
     "destination": "branch",
     "reason": "After probing the live process, an idle result rereads history; an orphan keeps the first history, since it has no end to read.",
     "proof": {
-      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
+      "digest": "dbe045d805f789afeeac5d79d5f40a9b31ed1ce01f6702d4853223b23b8c5246",
       "name": "observeEnding"
     }
   },
@@ -1102,7 +1102,7 @@
     "destination": "branch",
     "reason": "A purported orphan with no busy stamp never began and cannot be settled as a failed turn.",
     "proof": {
-      "digest": "50d8f299702fc44e1774a5ed5fbbad804bdfc0bdbfbe9775e24922ba9fc8d37b",
+      "digest": "dbe045d805f789afeeac5d79d5f40a9b31ed1ce01f6702d4853223b23b8c5246",
       "name": "observeEnding"
     }
   },

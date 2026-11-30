@@ -27,7 +27,7 @@ const event = Schema.decodeSync(Execution.Succeeded)({
   created: 0,
   data: { sessionID: child },
   durable: { aggregateID: child, seq: 1, version: 1 },
-  id: "evt-post-proof",
+  id: "evt_post_proof",
   type: "session.execution.succeeded",
 });
 

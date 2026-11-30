@@ -532,7 +532,7 @@
       "owner": "W1-b"
     },
     "H2": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -566,7 +566,7 @@
       "owner": "W1-f"
     },
     "H3": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -758,7 +758,7 @@
       "owner": "W2-b"
     },
     "L5b": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-markers.ts"],
       "guards": [
         {
           "file": "test/binding.test.ts",
@@ -946,7 +946,7 @@
       "owner": "W1-b"
     },
     "Q3": {
-      "edits": ["src/seal/sessions.ts"],
+      "edits": ["src/seal/session-routing.ts"],
       "guards": [
         {
           "file": "test/hook-bounds.test.ts",
@@ -1224,7 +1224,12 @@
         "usedBy": ["src/statecharts/24-review-budget.mmd"]
       },
       {
-        "sources": ["src/feature/dispatch/events.ts", "src/seal/sessions.ts"],
+        "sources": [
+          "src/feature/dispatch/events.ts",
+          "src/platform/session-hints.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts"
+        ],
         "usedBy": ["src/statecharts/08-session-binding.mmd"]
       },
       {
@@ -1415,10 +1420,6 @@
       {
         "sources": ["src/platform/reply-channel.ts"],
         "usedBy": ["src/statecharts/32-mailroom-ask.mmd"]
-      },
-      {
-        "sources": ["src/platform/session-hints.ts", "src/seal/sessions.ts"],
-        "usedBy": ["src/statecharts/08-session-binding.mmd"]
       },
       {
         "sources": [
@@ -2070,6 +2071,8 @@
           "src/seal/repo-path.ts",
           "src/seal/seal-id.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/target.ts",
           "src/seal/tools.ts",
@@ -2490,6 +2493,8 @@
           "src/seal/ends.ts",
           "src/seal/repo-path.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts",
           "src/seal/views.ts",
@@ -3541,7 +3546,7 @@
       },
       {
         "sources": ["test/dispatch-property-support.ts"],
-        "usedBy": ["A1", "A8", "F1", "P3b"]
+        "usedBy": ["A1", "A8", "F1", "F3b", "I1", "P3b", "Q6b", "V1", "W5"]
       },
       {
         "sources": ["test/env.ts", "test/git-fixture.ts"],
@@ -6423,9 +6428,14 @@
           "test/chaos.test.ts",
           "test/ci/run.test.ts",
           "test/contracts.test.ts",
+          "test/dispatch-claim.test.ts",
+          "test/dispatch-end-compat.test.ts",
+          "test/dispatch-event-boundary.test.ts",
           "test/dispatch-fixes.test.ts",
           "test/dispatch-hook-deadline.test.ts",
           "test/dispatch-origin.test.ts",
+          "test/dispatch-panel.test.ts",
+          "test/dispatch-post.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/dispatch-stands.test.ts",
           "test/dispatch-wait.test.ts",
@@ -6555,6 +6565,8 @@
         "sources": [
           "src/seal/capture.ts",
           "src/seal/seal.ts",
+          "src/seal/session-markers.ts",
+          "src/seal/session-routing.ts",
           "src/seal/sessions.ts",
           "src/seal/tools.ts"
         ],
@@ -7644,7 +7656,8 @@
           "test/dispatch-origin.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/review-reconcile-key.test.ts",
-          "test/review-rehydrate.test.ts"
+          "test/review-rehydrate.test.ts",
+          "test/tap-shares.test.ts"
         ]
       },
       {
@@ -8350,6 +8363,8 @@
     "src/seal/repo-path.ts": "W1-e",
     "src/seal/seal-id.ts": "W1-e",
     "src/seal/seal.ts": "W1-e",
+    "src/seal/session-markers.ts": "W1-e",
+    "src/seal/session-routing.ts": "W1-e",
     "src/seal/sessions.ts": "W1-e",
     "src/seal/target.ts": "W1-e",
     "src/seal/tools.ts": "W1-e",

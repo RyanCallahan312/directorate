@@ -116,14 +116,16 @@ src/
 │   ├── record-errors.ts         record damage and missing seal failures
 │   └── writes.ts                single-file writes that first apply a committed pair
 ├── seal/                        Containment: the Review aggregate root
-│   ├── seal.ts                  entry: Sessions and the door, its writers, openReview, read tools, capture
+│   ├── seal.ts                  entry: Review and session ports, door writers, openReview, read tools, capture
 │   ├── record.ts*
 │   ├── seal-id.ts*
 │   ├── target.ts*
 │   ├── region.ts*
 │   ├── coverage.ts*
 │   ├── door.ts*                 the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── sessions.ts              the Sessions port (session ↔ seal bindings, the door, observe, launch origins), the door's shared steps, done(), and openReview
+│   ├── sessions.ts              Review and session port contracts, the door's shared steps, session notices, and openReview
+│   ├── session-markers.ts       read the durable host marker and compare before Binding clears it
+│   ├── session-routing.ts       session-to-seal lookup, attendance, and cleanup of process hints
 │   ├── capture.ts
 │   ├── ends.ts
 │   ├── diff.ts
@@ -136,31 +138,58 @@ src/
 │   │   ├── agents.ts
 │   │   ├── agent.ts*
 │   │   ├── registration.ts
+│   │   ├── permission-policy.ts
 │   │   └── access.ts
 │   ├── dispatch/
 │   │   ├── dispatch.ts
 │   │   ├── lifecycle.ts*
+│   │   ├── run.ts*
+│   │   ├── panel.ts*
+│   │   ├── obligations.ts*
 │   │   ├── seat.ts*
 │   │   ├── events.ts
+│   │   ├── reconciliation.ts
+│   │   ├── session-evidence.ts
+│   │   ├── post.ts
 │   │   ├── launch.ts
+│   │   ├── assignment.ts
 │   │   ├── settlement.ts
-│   │   └── wait.ts
+│   │   ├── decision.ts
+│   │   ├── protocol.ts
+│   │   ├── machine/
+│   │   │   ├── machine.ts
+│   │   │   ├── outstanding.ts
+│   │   │   └── selectors.ts
+│   │   ├── wait.ts
+│   │   └── wait-summary.ts
 │   ├── ledger/
 │   │   ├── ledger.ts
 │   │   ├── entry.ts*
 │   │   ├── decide.ts*
 │   │   ├── show.ts*
-│   │   └── tools.ts
+│   │   ├── tools.ts
+│   │   ├── add.ts
+│   │   ├── verdict.ts
+│   │   ├── list.ts
+│   │   └── note.ts
 │   ├── report/
 │   │   ├── report.ts
 │   │   ├── directive.ts*
 │   │   ├── gates.ts*
 │   │   ├── render.ts*
-│   │   └── filing.ts
+│   │   ├── coverage-render.ts*
+│   │   ├── directive-markdown.ts*
+│   │   ├── findings-render.ts*
+│   │   ├── filing.ts
+│   │   └── epilogue.ts
 │   └── settings/
 │       ├── settings.ts
 │       ├── file.ts*
 │       ├── configure-flow.ts*
+│       ├── wizard-draft.ts*
+│       ├── wizard-editors.ts*
+│       ├── wizard-ports.ts*
+│       ├── wizard-seats.ts*
 │       ├── configure-client.ts*
 │       ├── rpc.ts*
 │       ├── store.ts

@@ -331,7 +331,7 @@ const childSucceeded = Schema.decodeSync(Execution.Succeeded)({
   created: 0,
   data: { sessionID: CHILD },
   durable: { aggregateID: CHILD, seq: 1, version: 1 },
-  id: "evt-tap-child",
+  id: "evt_tap_child",
   type: "session.execution.succeeded",
 });
 

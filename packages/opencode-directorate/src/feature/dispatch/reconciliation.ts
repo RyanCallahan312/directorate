@@ -2,13 +2,13 @@ import { DateTime, Effect, Option } from "effect";
 
 import type { SessionId } from "../../platform/host-id.ts";
 import {
-  activity,
   Host,
-  idleAt,
-  isIdle,
-  isOrphaned,
-  isRunning,
-  isSucceeded,
+  hostSessionIdleAt,
+  isHostOutcomeSucceeded,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
+  readHostSessionActivity,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import {
@@ -32,10 +32,10 @@ const observeEnding = Effect.fnUntraced(function* observeEnding(
   const before = yield* readHistory(host, session);
 
   const info = Option.isSome(before) ? yield* routing.info(session) : undefined;
-  const act = info ? yield* activity(host, info) : undefined;
+  const act = info ? yield* readHostSessionActivity(host, info) : undefined;
 
   const messages =
-    act && isIdle(act.state)
+    act && isHostSessionIdle(act)
       ? yield* readHistory(host, act.session.id)
       : before;
 
@@ -43,18 +43,17 @@ const observeEnding = Effect.fnUntraced(function* observeEnding(
     Option.isNone(messages) ||
     !info ||
     !act ||
-    isRunning(act.state) ||
-    (isOrphaned(act.state) && !act.session.time.busy)
+    isHostSessionRunning(act) ||
+    (isHostSessionOrphaned(act) && !act.session.time.busy)
   ) {
     return;
   }
 
-  const idle = idleAt(act);
-  const completed = Option.isSome(idle) && isSucceeded(act.session.outcome);
+  const idle = hostSessionIdleAt(act);
+  const completed =
+    Option.isSome(idle) && isHostOutcomeSucceeded(act.session.outcome);
 
-  const endedAt = Option.isSome(idle)
-    ? DateTime.makeUnsafe(idle.value)
-    : yield* DateTime.now;
+  const endedAt = Option.isSome(idle) ? idle.value : yield* DateTime.now;
 
   return { act, completed, endedAt, messages: messages.value };
 });
@@ -94,7 +93,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
                   now && Option.isSome(later)
                     ? sighted(now, later.value)
                     : undefined,
-                orphaned: isOrphaned(ending.act.state),
+                orphaned: isHostSessionOrphaned(ending.act),
                 read: sighted(ending.act.session, ending.messages),
               }
             ),
