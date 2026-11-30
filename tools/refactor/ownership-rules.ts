@@ -74,7 +74,10 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
     "W1-b",
     /^(?:claims|home-adoption|owed-events|review-bulletin|station(?:-tap(?:-schedules\.property)?)?|tap-shares)\.test\.ts$/u,
   ],
-  ["W1-c", /^(?:git-listing|host-activity|platform-git)\.test\.ts$/u],
+  [
+    "W1-c",
+    /^(?:git-listing|host-activity|host-invocation-context|platform-git)\.test\.ts$/u,
+  ],
   ["W1-d", /^records-(?:[\w-]+|lease-schedules\.property)\.test\.ts$/u],
   [
     "W1-e",

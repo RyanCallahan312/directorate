@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Layer, Schema } from "effect";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { isChildExecutableNotFound, runChildCommand } from "./command.ts";
 import { GitCommands, GitFailed } from "./git-command.ts";
@@ -65,7 +65,9 @@ const pr = Effect.fn("Git.pr")(function* pr(repo: string, id: string) {
 });
 
 const make = Effect.gen(function* make() {
-  const services = yield* Effect.context<ChildProcessSpawner | GitCommands>();
+  const services = yield* Effect.context<
+    ChildProcessSpawner | GitCommands
+  >().pipe(Effect.map(Context.pick(ChildProcessSpawner, GitCommands)));
 
   return {
     pr: (repo: string, id: string) =>
