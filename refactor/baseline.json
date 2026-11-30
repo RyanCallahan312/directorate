@@ -1,0 +1,1263 @@
+{
+  "baseline": "e6e803f37e77c69426cb72983c4c773f323b34c8",
+  "boundaryExportCollisions": [
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "BackgroundWrite"
+    },
+    {
+      "distinctDeclarations": 3,
+      "exports": ["gui.ts", "index.ts", "tui.ts"],
+      "name": "default"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["feature/settings/file.ts", "feature/settings/settings.ts"],
+      "name": "describe"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["feature/settings/rpc.ts", "rpc.ts"],
+      "name": "DirectorateRpc"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["platform/platform.ts", "records/records.ts"],
+      "name": "Granted"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["feature/report/directive.ts", "workflow/ship/state.ts"],
+      "name": "isComplete"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["feature/dispatch/lifecycle.ts", "platform/platform.ts"],
+      "name": "isFailed"
+    },
+    {
+      "distinctDeclarations": 3,
+      "exports": [
+        "feature/dispatch/lifecycle.ts",
+        "platform/platform.ts",
+        "workflow/ship/state.ts"
+      ],
+      "name": "isRunning"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": [
+        "feature/settings/configure-client.ts",
+        "feature/settings/configure-flow.ts"
+      ],
+      "name": "isWarning"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "ProseSchema"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "ProtocolHold"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "RecoveryWake"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/repo-path.ts", "seal/seal.ts"],
+      "name": "RepoPath"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/repo-path.ts", "seal/seal.ts"],
+      "name": "RepoScope"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["feature/agents/agent.ts", "feature/dispatch/seat.ts"],
+      "name": "Seat"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["feature/settings/rpc.ts", "rpc.ts"],
+      "name": "SettingsView"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["seal/seal.ts", "workflow/ship/state.ts"],
+      "name": "settled"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "ShipLink"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["workflow/review/custody.ts", "workflow/ship/state.ts"],
+      "name": "started"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "Takeover"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["seal/door.ts", "seal/seal.ts"],
+      "name": "ToolCall"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["feature/agents/agents.ts", "workflow/ship/handoff.ts"],
+      "name": "unconfirmed"
+    },
+    {
+      "distinctDeclarations": 2,
+      "exports": ["workflow/review/custody.ts", "workflow/ship/state.ts"],
+      "name": "woken"
+    },
+    {
+      "distinctDeclarations": 1,
+      "exports": ["feature/settings/rpc.ts", "rpc.ts"],
+      "name": "WriteResult"
+    }
+  ],
+  "examScopes": {
+    "feature/agents": {
+      "owners": ["W1-f"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "feature/dispatch": {
+      "owners": ["W1-f"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "feature/ledger": {
+      "owners": ["W1-g"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "feature/report": {
+      "owners": ["W1-g"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "feature/settings": {
+      "owners": ["W1-g"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "package": {
+      "owners": ["W3-a"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "platform": {
+      "owners": ["W1-a", "W1-b", "W1-c", "orchestrator"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "records": {
+      "owners": ["W1-d"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "seal": {
+      "owners": ["W1-e"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "workflow/review": {
+      "owners": ["W2-a", "W2-b", "W2-c", "orchestrator"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "workflow/ship": {
+      "owners": ["W2-d", "W2-e", "orchestrator"],
+      "score": null,
+      "status": "awaiting-independent-grading"
+    }
+  },
+  "totals": {
+    "G1": {
+      "blocks": 2053,
+      "heuristicOnly": 17,
+      "lines": 3726,
+      "normalizedBodies": 72,
+      "parsedOnly": 0
+    },
+    "G2": {
+      "outsideTargetProperties": 44,
+      "reviewedStateTargets": 30
+    },
+    "G3": {
+      "namedAccessCandidates": 460,
+      "violations": null
+    },
+    "G4": {
+      "resolvedSealCalls": 19,
+      "unownedCalls": 0
+    },
+    "G5": {
+      "capabilityCandidates": 113,
+      "resolvedLocalCandidates": 97,
+      "violations": null
+    },
+    "G6": {
+      "constructorSites": 87,
+      "moduleScopeSites": 0,
+      "nestedReferenceSites": 31,
+      "violations": null
+    },
+    "G7": {
+      "constants": 8,
+      "finiteFields": 9,
+      "numberParameters": 6
+    },
+    "G8": {
+      "distinctCollisionSites": 22,
+      "duplicateExportSites": 50
+    },
+    "G9": {
+      "score": null,
+      "status": "awaiting-independent-grading"
+    },
+    "L1": {
+      "largestLines": 2310,
+      "over400": 27
+    },
+    "L2": {
+      "largestNonBlankLines": 1317,
+      "over60": 78
+    },
+    "L3": {
+      "inlineMachines": 9,
+      "inlineRootStates": 52
+    },
+    "L4": {
+      "callableOver12": 5,
+      "largestCallable": 25,
+      "largestPublicMembers": 31,
+      "publicMembersOver12": 8,
+      "services": 24,
+      "violations": null
+    },
+    "lines": 33408,
+    "modules": 98
+  },
+  "units": {
+    "W1-a": {
+      "G1": {
+        "blocks": 159,
+        "heuristicOnly": 0,
+        "lines": 324,
+        "normalizedBodies": 14,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 66,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 5,
+        "resolvedLocalCandidates": 3,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 8,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 4,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 2310,
+        "over400": 1
+      },
+      "L2": {
+        "largestNonBlankLines": 959,
+        "over60": 4
+      },
+      "L3": {
+        "inlineMachines": 2,
+        "inlineRootStates": 11
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 11,
+        "largestPublicMembers": 15,
+        "publicMembersOver12": 1,
+        "services": 3,
+        "violations": null
+      },
+      "lines": 2440,
+      "modules": 2
+    },
+    "W1-b": {
+      "G1": {
+        "blocks": 153,
+        "heuristicOnly": 0,
+        "lines": 316,
+        "normalizedBodies": 2,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 38,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 5,
+        "resolvedLocalCandidates": 2,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 17,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 1,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 2
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 1383,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 268,
+        "over60": 5
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 6
+      },
+      "L4": {
+        "callableOver12": 1,
+        "largestCallable": 23,
+        "largestPublicMembers": 25,
+        "publicMembersOver12": 1,
+        "services": 4,
+        "violations": null
+      },
+      "lines": 1876,
+      "modules": 2
+    },
+    "W1-c": {
+      "G1": {
+        "blocks": 122,
+        "heuristicOnly": 0,
+        "lines": 183,
+        "normalizedBodies": 0,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 1,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 1,
+        "resolvedLocalCandidates": 1,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 5,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 2,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 659,
+        "over400": 1
+      },
+      "L2": {
+        "largestNonBlankLines": 465,
+        "over60": 4
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 1,
+        "largestCallable": 18,
+        "largestPublicMembers": 26,
+        "publicMembersOver12": 2,
+        "services": 5,
+        "violations": null
+      },
+      "lines": 1639,
+      "modules": 12
+    },
+    "W1-d": {
+      "G1": {
+        "blocks": 118,
+        "heuristicOnly": 2,
+        "lines": 261,
+        "normalizedBodies": 1,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 1,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 30,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 2,
+        "resolvedLocalCandidates": 2,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 2,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 1,
+        "violations": null
+      },
+      "G7": {
+        "constants": 3,
+        "finiteFields": 1,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 1,
+        "duplicateExportSites": 1
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 821,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 417,
+        "over60": 5
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 8
+      },
+      "L4": {
+        "callableOver12": 1,
+        "largestCallable": 25,
+        "largestPublicMembers": 27,
+        "publicMembersOver12": 1,
+        "services": 5,
+        "violations": null
+      },
+      "lines": 2215,
+      "modules": 9
+    },
+    "W1-e": {
+      "G1": {
+        "blocks": 276,
+        "heuristicOnly": 6,
+        "lines": 463,
+        "normalizedBodies": 1,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 8,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 5,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 5,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 2,
+        "resolvedLocalCandidates": 0,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 17,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 6,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 1,
+        "duplicateExportSites": 19
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 729,
+        "over400": 5
+      },
+      "L2": {
+        "largestNonBlankLines": 339,
+        "over60": 14
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 1,
+        "largestCallable": 22,
+        "largestPublicMembers": 23,
+        "publicMembersOver12": 1,
+        "services": 1,
+        "violations": null
+      },
+      "lines": 4762,
+      "modules": 16
+    },
+    "W1-f": {
+      "G1": {
+        "blocks": 178,
+        "heuristicOnly": 1,
+        "lines": 340,
+        "normalizedBodies": 16,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 4,
+        "reviewedStateTargets": 4
+      },
+      "G3": {
+        "namedAccessCandidates": 25,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 2,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 5,
+        "resolvedLocalCandidates": 4,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 7,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 2,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 5,
+        "duplicateExportSites": 5
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 606,
+        "over400": 3
+      },
+      "L2": {
+        "largestNonBlankLines": 268,
+        "over60": 9
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 5
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 2642,
+      "modules": 11
+    },
+    "W1-g": {
+      "G1": {
+        "blocks": 222,
+        "heuristicOnly": 6,
+        "lines": 312,
+        "normalizedBodies": 2,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 6,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 4,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 5,
+        "resolvedLocalCandidates": 2,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 9,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 3,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 3,
+        "duplicateExportSites": 13
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 875,
+        "over400": 4
+      },
+      "L2": {
+        "largestNonBlankLines": 312,
+        "over60": 9
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 3,
+        "largestPublicMembers": 3,
+        "publicMembersOver12": 0,
+        "services": 1,
+        "violations": null
+      },
+      "lines": 4338,
+      "modules": 20
+    },
+    "W2-a": {
+      "G1": {
+        "blocks": 130,
+        "heuristicOnly": 0,
+        "lines": 213,
+        "normalizedBodies": 11,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 3,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 67,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 7,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 9,
+        "resolvedLocalCandidates": 8,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 8,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 4,
+        "violations": null
+      },
+      "G7": {
+        "constants": 1,
+        "finiteFields": 2,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 2,
+        "duplicateExportSites": 2
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 1063,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 152,
+        "over60": 3
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 7
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 2057,
+      "modules": 5
+    },
+    "W2-b": {
+      "G1": {
+        "blocks": 184,
+        "heuristicOnly": 2,
+        "lines": 448,
+        "normalizedBodies": 11,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 5,
+        "reviewedStateTargets": 5
+      },
+      "G3": {
+        "namedAccessCandidates": 44,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 17,
+        "resolvedLocalCandidates": 15,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 7,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 5,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 1
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 1928,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 1317,
+        "over60": 12
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 6
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 7,
+        "largestPublicMembers": 14,
+        "publicMembersOver12": 1,
+        "services": 3,
+        "violations": null
+      },
+      "lines": 2900,
+      "modules": 5
+    },
+    "W2-c": {
+      "G1": {
+        "blocks": 80,
+        "heuristicOnly": 0,
+        "lines": 167,
+        "normalizedBodies": 1,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 2,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 40,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 1,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 28,
+        "resolvedLocalCandidates": 27,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 1,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 1,
+        "violations": null
+      },
+      "G7": {
+        "constants": 1,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 1667,
+        "over400": 1
+      },
+      "L2": {
+        "largestNonBlankLines": 122,
+        "over60": 4
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 6
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 8,
+        "largestPublicMembers": 8,
+        "publicMembersOver12": 0,
+        "services": 1,
+        "violations": null
+      },
+      "lines": 1709,
+      "modules": 3
+    },
+    "W2-d": {
+      "G1": {
+        "blocks": 221,
+        "heuristicOnly": 0,
+        "lines": 338,
+        "normalizedBodies": 3,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 21,
+        "reviewedStateTargets": 21
+      },
+      "G3": {
+        "namedAccessCandidates": 116,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 6,
+        "resolvedLocalCandidates": 6,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 0,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 0,
+        "violations": null
+      },
+      "G7": {
+        "constants": 2,
+        "finiteFields": 6,
+        "numberParameters": 2
+      },
+      "G8": {
+        "distinctCollisionSites": 6,
+        "duplicateExportSites": 6
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 2190,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 138,
+        "over60": 3
+      },
+      "L3": {
+        "inlineMachines": 1,
+        "inlineRootStates": 3
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 3369,
+      "modules": 4
+    },
+    "W2-e": {
+      "G1": {
+        "blocks": 193,
+        "heuristicOnly": 0,
+        "lines": 330,
+        "normalizedBodies": 6,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 21,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 25,
+        "resolvedLocalCandidates": 24,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 6,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 2,
+        "violations": null
+      },
+      "G7": {
+        "constants": 1,
+        "finiteFields": 0,
+        "numberParameters": 1
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 1781,
+        "over400": 2
+      },
+      "L2": {
+        "largestNonBlankLines": 530,
+        "over60": 5
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 1,
+        "largestCallable": 24,
+        "largestPublicMembers": 31,
+        "publicMembersOver12": 1,
+        "services": 1,
+        "violations": null
+      },
+      "lines": 3061,
+      "modules": 5
+    },
+    "W3-a": {
+      "G1": {
+        "blocks": 12,
+        "heuristicOnly": 0,
+        "lines": 23,
+        "normalizedBodies": 4,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 1,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 3,
+        "resolvedLocalCandidates": 3,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 0,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 0,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 1,
+        "duplicateExportSites": 1
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 220,
+        "over400": 0
+      },
+      "L2": {
+        "largestNonBlankLines": 106,
+        "over60": 1
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 220,
+      "modules": 1
+    },
+    "W3-b": {
+      "G1": {
+        "blocks": 0,
+        "heuristicOnly": 0,
+        "lines": 0,
+        "normalizedBodies": 0,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 0,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 0,
+        "resolvedLocalCandidates": 0,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 0,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 0,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 0,
+        "over400": 0
+      },
+      "L2": {
+        "largestNonBlankLines": 0,
+        "over60": 0
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 0,
+      "modules": 0
+    },
+    "orchestrator": {
+      "G1": {
+        "blocks": 5,
+        "heuristicOnly": 0,
+        "lines": 8,
+        "normalizedBodies": 0,
+        "parsedOnly": 0
+      },
+      "G2": {
+        "outsideTargetProperties": 0,
+        "reviewedStateTargets": 0
+      },
+      "G3": {
+        "namedAccessCandidates": 0,
+        "violations": null
+      },
+      "G4": {
+        "resolvedSealCalls": 0,
+        "unownedCalls": 0
+      },
+      "G5": {
+        "capabilityCandidates": 0,
+        "resolvedLocalCandidates": 0,
+        "violations": null
+      },
+      "G6": {
+        "constructorSites": 0,
+        "moduleScopeSites": 0,
+        "nestedReferenceSites": 0,
+        "violations": null
+      },
+      "G7": {
+        "constants": 0,
+        "finiteFields": 0,
+        "numberParameters": 0
+      },
+      "G8": {
+        "distinctCollisionSites": 3,
+        "duplicateExportSites": 3
+      },
+      "G9": {
+        "score": null,
+        "status": "awaiting-independent-grading"
+      },
+      "L1": {
+        "largestLines": 165,
+        "over400": 0
+      },
+      "L2": {
+        "largestNonBlankLines": 14,
+        "over60": 0
+      },
+      "L3": {
+        "inlineMachines": 0,
+        "inlineRootStates": 0
+      },
+      "L4": {
+        "callableOver12": 0,
+        "largestCallable": 0,
+        "largestPublicMembers": 0,
+        "publicMembersOver12": 0,
+        "services": 0,
+        "violations": null
+      },
+      "lines": 180,
+      "modules": 3
+    }
+  }
+}
