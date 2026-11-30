@@ -21,6 +21,19 @@ export class ExportFailed extends Schema.TaggedError<
 
 type ArchiveEntry = Zip.ContentEntry | Zip.Entry<PlatformError>;
 
+export const lstatRegularFileOrDirectory = (
+  fs: FileSystem.FileSystem,
+  source: string,
+  label: string
+) =>
+  fs.lstat(source).pipe(
+    Effect.filterOrFail(
+      (info) => isDirectory(info.type) || isFile(info.type),
+      () =>
+        new ExportFailed({ message: `Not a regular export artifact: ${label}` })
+    )
+  );
+
 const zipDeadline = Duration.minutes(2);
 
 export const zipRegularFileTree = Effect.fn("Directorate.writeArchive")(
@@ -38,7 +51,7 @@ export const zipRegularFileTree = Effect.fn("Directorate.writeArchive")(
       Stream.unwrap(
         Effect.gen(function* readArchiveEntryWithoutFollowingLinks() {
           const source = paths.join(root, name);
-          const info = yield* fs.lstat(source);
+          const info = yield* lstatRegularFileOrDirectory(fs, source, name);
           const mtime = Option.getOrUndefined(info.mtime);
 
           if (isDirectory(info.type)) {
@@ -53,12 +66,6 @@ export const zipRegularFileTree = Effect.fn("Directorate.writeArchive")(
                 )
               )
             );
-          }
-
-          if (!isFile(info.type)) {
-            return yield* new ExportFailed({
-              message: `Not a regular export artifact: ${name}`,
-            });
           }
 
           return Stream.make(

@@ -50,10 +50,10 @@ class LeaseContended extends Schema.TaggedError<
 >()("LeaseContended", { message: Schema.String }) {}
 
 const IncumbentSchema = Schema.TaggedUnion({
-  ForeignHolder: { holder: HeldElsewhere },
-  LocalPid: { pid: Schema.Finite },
+  ForeignHostRefusal: { holder: HeldElsewhere },
   OrphanedRecord: {},
   OwnLeftover: {},
+  SameHostPidProbe: { pid: Schema.Finite },
   StoppedHeartbeating: {},
 });
 
@@ -76,14 +76,14 @@ const judgeIncumbent = (
   }
 
   if (lease.host !== host) {
-    return IncumbentSchema.cases.ForeignHolder.make({
+    return IncumbentSchema.cases.ForeignHostRefusal.make({
       holder: new HeldElsewhere({ host: lease.host, pid: lease.pid }),
     });
   }
 
   return lease.pid === pid
     ? IncumbentSchema.cases.OwnLeftover.make({})
-    : IncumbentSchema.cases.LocalPid.make({ pid: lease.pid });
+    : IncumbentSchema.cases.SameHostPidProbe.make({ pid: lease.pid });
 };
 
 const leaseObservation = (fs: FileSystem.FileSystem) =>
@@ -154,8 +154,10 @@ const liveHolderCheck = (host: string, identity: ProcessIdentity["Service"]) =>
     );
 
     return yield* IncumbentSchema.match(incumbent, {
-      ForeignHolder: ({ holder }) => Effect.succeedSome(holder),
-      LocalPid: ({ pid }) =>
+      ForeignHostRefusal: ({ holder }) => Effect.succeedSome(holder),
+      OrphanedRecord: () => Effect.succeedNone,
+      OwnLeftover: () => Effect.succeedNone,
+      SameHostPidProbe: ({ pid }) =>
         identity
           .isAlive(pid)
           .pipe(
@@ -163,8 +165,6 @@ const liveHolderCheck = (host: string, identity: ProcessIdentity["Service"]) =>
               alive ? Option.some(new HeldElsewhere({ pid })) : Option.none()
             )
           ),
-      OrphanedRecord: () => Effect.succeedNone,
-      OwnLeftover: () => Effect.succeedNone,
       StoppedHeartbeating: () => Effect.succeedNone,
     });
   });

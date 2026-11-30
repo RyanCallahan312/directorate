@@ -868,7 +868,7 @@
     "destination": "branch",
     "reason": "The explicit decision distinguishes malformed, stale, remote, own leftover and local PID cases; the seeded check compared actual decisions.",
     "proof": {
-      "digest": "b7de2080b3b4d774eca31887121b04ac8f905c74ed9b20306bb3d614cd0c223e",
+      "digest": "bb494d7abc0203c3a1515bc1507fc99aa54ea947642fd16cb812154915bc33df",
       "name": "judgeIncumbent"
     }
   },
@@ -967,7 +967,7 @@
     "destination": "discard",
     "reason": "Creator-scope independence is enforced by the retained-user guard: Z1 is caught at ‘never vacated’ and the other copy still observes two real beats.",
     "proof": {
-      "digest": "fc05c9114fad00ae70bd6509dcf8fa468780e76101a9777ccf71eb63600c857e",
+      "digest": "b041e1dd9e3d46694b60e99dc017ed0e29c35d93e321883a47143970b71a2946",
       "name": "Z1"
     }
   },

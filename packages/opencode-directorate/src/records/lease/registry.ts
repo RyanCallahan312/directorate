@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 
-export interface LeaseHolding {
+export interface SharedHolding {
   readonly onLost: (listener: () => void) => () => void;
   readonly ready: () => Promise<boolean>;
   readonly release: () => Promise<void>;
@@ -15,7 +15,7 @@ export const holdingKey = (pid: number, root: string) => `${pid}:${root}`;
 
 const isLeaseRegistry = (
   found: unknown
-): found is Record<string, LeaseHolding> => Predicate.isObject(found);
+): found is Record<string, SharedHolding> => Predicate.isObject(found);
 
 const registryIn = (scope: typeof globalThis) =>
   Predicate.hasProperty(scope, SLOT) && isLeaseRegistry(scope[SLOT])
@@ -29,7 +29,7 @@ export const leaseRegistry = () => {
     return found;
   }
 
-  const made: Record<string, LeaseHolding> = {};
+  const made: Record<string, SharedHolding> = {};
 
   Reflect.set(globalThis, SLOT, made);
 

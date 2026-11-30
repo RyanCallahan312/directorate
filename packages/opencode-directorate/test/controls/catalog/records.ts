@@ -5,9 +5,8 @@ export const records = [
     edits: [
       {
         file: "src/records/lease/holding.ts",
-        find: "      if (retainedUsers > 0) {\n        return Promise.resolve();\n      }",
-        replace:
-          "      if (false) {\n        return Promise.resolve();\n      }",
+        find: "    if (retainedUsers > 0) {\n      return false;\n    }",
+        replace: "    if (false) {\n      return false;\n    }",
       },
     ],
     guards: [

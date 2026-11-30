@@ -1,5 +1,6 @@
 import { Effect, Equal, Option, Schema } from "effect";
 import type { FileSystem } from "effect";
+import type { PlatformError } from "effect/PlatformError";
 
 import { EpochMillis } from "../platform/stored.ts";
 import type { SealId } from "../seal/seal-id.ts";
@@ -40,7 +41,9 @@ export const versionOf = (
   fs: FileSystem.FileSystem,
   file: (id: SealId, name: string) => string
 ) => {
-  const stampOrNullIfMissing = (path: string) =>
+  const stampOrNullIfMissing = (
+    path: string
+  ): Effect.Effect<FileStamp | null, PlatformError> =>
     fs.stat(path).pipe(
       Effect.map(FileStamp.observed),
       Effect.catchReason("PlatformError", "NotFound", () =>
