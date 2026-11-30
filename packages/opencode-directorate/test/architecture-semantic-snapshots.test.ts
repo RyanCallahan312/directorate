@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
 import {
@@ -15,10 +17,18 @@ const selectors = "workflow/review/machine/selectors.ts";
 const observer = "workflow/review/observer/machine/regions/pilot.ts";
 const outside = "workflow/review/snapshot-surface.ts";
 const office = "platform/snapshot-office.ts";
-const lease = "records/lease.ts";
+const leaseSelectors = "records/lease/machine/selectors.ts";
+const holding = "records/lease/machine/machine.ts";
 const bureau = "workflow/review/bureau.ts";
 
 test("G3 follows machine creation and detects snapshot inspection through resolved types", () => {
+  const pilotSelectors = `import type { Pilot } from "${importedFrom(selectors, review)}";
+export const pilotValue = (snapshot: Pilot) => snapshot.context.value; // allow
+export const raw = (snapshot: Pilot) => snapshot; // allow
+const privateProjection = (_snapshot: Pilot) => 42;
+export const wrapped = (snapshot: Pilot) => privateProjection(snapshot); // allow
+`;
+
   const fixtures = {
     [review]: `import { setupEffect } from "@xstate/effect";
 import { Schema } from "effect";
@@ -32,12 +42,7 @@ export type Pilot = SnapshotFrom<typeof pilotMachine>;
 const copiedObserver = nestedMachine.provide({}).provide({});
 export const lookAtObserver = (snapshot: SnapshotFrom<typeof copiedObserver>) => snapshot.value; // deny
 `,
-    [selectors]: `import type { Pilot } from "${importedFrom(selectors, review)}";
-export const pilotValue = (snapshot: Pilot) => snapshot.context.value; // allow
-export const raw = (snapshot: Pilot) => snapshot; // allow
-const privateProjection = (_snapshot: Pilot) => 42;
-export const wrapped = (snapshot: Pilot) => privateProjection(snapshot); // allow
-`,
+    [selectors]: `${pilotSelectors}${existsSync(path.join(sourceRoot, selectors)) ? source(selectors) : ""}`,
     [observer]: `import { createMachine as makeMachine } from "xstate";
 import type { SnapshotFrom } from "xstate";
 import { pilotMachine } from "${importedFrom(observer, review)}";
@@ -64,11 +69,12 @@ export const unchecked = <S extends AnyMachineSnapshot, A>(snapshot: S, callback
 export const checked = <S extends AnyMachineSnapshot, A>(snapshot: S, select: (snapshot: S) => A) => select(snapshot);
 `,
     [outside]: `import { Effect, Schema } from "effect";
-import type { AnyMachineSnapshot } from "xstate";
+import type { AnyMachineSnapshot, SnapshotFrom } from "xstate";
 import type { Plugin } from "@opencode/plugin";
 import { pilotValue } from "${importedFrom(outside, selectors)}";
 import type { Pilot } from "${importedFrom(outside, review)}";
-import { snapshotRunning } from "${importedFrom(outside, lease)}";
+import type { holdingMachine } from "${importedFrom(outside, holding)}";
+import { holdingIsLive, snapshotRunning } from "${importedFrom(outside, leaseSelectors)}";
 import { snapshotRunning as bureauRunning } from "${importedFrom(outside, bureau)}";
 import { checked, makeOffice } from "${importedFrom(outside, office)}";
 const project = pilotValue;
@@ -95,6 +101,7 @@ export const generic = <S extends AnyMachineSnapshot>(snapshot: S) => snapshot.v
 export const schema = (snapshot: Pilot) => Schema.is(Schema.Struct({ status: Schema.Literal("active") }))(snapshot); // deny
 const alias = snapshotRunning;
 export const leaseRunning = (snapshot: Pilot) => alias(snapshot); // deny
+export const realHoldingSelector = (snapshot: SnapshotFrom<typeof holdingMachine>) => holdingIsLive(snapshot);
 export const reviewRunning = (snapshot: Pilot) => bureauRunning(snapshot); // deny
 export const read = (snapshot: Pilot) => checked(snapshot, pilotValue);
 export const box = ({ snapshot }: { snapshot: Pilot }) => ({ snapshot }); // deny
@@ -102,7 +109,7 @@ export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const match = (record: { matches: (s: string) => boolean }) => record.matches("ready");
 `,
-    [lease]: `${source(lease)}\nexport { isRunning as snapshotRunning };\n`,
+    [leaseSelectors]: `${source(leaseSelectors)}\nexport { activeStatus as snapshotRunning };\n`,
     [bureau]: `${source(bureau)}\nexport { isRunning as snapshotRunning };\n`,
   };
 
@@ -112,7 +119,11 @@ export const match = (record: { matches: (s: string) => boolean }) => record.mat
     [
       ...new Set(
         snapshotReads(project, sourceRoot, semanticFiles(project, sourceRoot))
-          .filter(({ file }) => probes.some((probe) => probe === file))
+          .filter(
+            ({ file, line }) =>
+              probes.some((probe) => probe === file) &&
+              (file !== selectors || line < pilotSelectors.split("\n").length)
+          )
           .map(({ file, line, allowed }) => `${file}:${line}:${allowed}`)
       ),
     ].toSorted()

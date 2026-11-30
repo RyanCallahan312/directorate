@@ -4,15 +4,19 @@ import type { FileSystem, Path } from "effect";
 
 import type { Actor } from "../feature/agents/agent.ts";
 import {
-  actor,
+  actorFromToolContext,
   optional,
   positiveInt,
   str,
   strArr,
 } from "../platform/platform.ts";
-import type { DefineTool, Git } from "../platform/platform.ts";
+import type {
+  DefineTool,
+  GitCommands,
+  GitHistory,
+} from "../platform/platform.ts";
 import { sealIdOf } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
+import type { CaptureArtifacts } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
 import { coverageSummary, dispose, markShown } from "./coverage.ts";
 import type { Shown } from "./coverage.ts";
@@ -33,7 +37,12 @@ import {
 } from "./views.ts";
 
 type ReadTool = DefineTool<
-  ReviewDoor | Records | Git | FileSystem.FileSystem | Path.Path
+  | ReviewDoor
+  | CaptureArtifacts
+  | GitCommands
+  | GitHistory
+  | FileSystem.FileSystem
+  | Path.Path
 >;
 
 const DiffInputSchema = Schema.Struct({
@@ -121,7 +130,7 @@ const diffTool = (tool: ReadTool) => {
     description:
       "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
     *execute(input, c, name) {
-      const a = actor(c);
+      const a = actorFromToolContext(c);
 
       // A step that began before lockdown must not record reads after it; a reported seal stays readable.
       return yield* (yield* ReviewDoor).mutate(
@@ -158,7 +167,7 @@ const fileTool = (tool: ReadTool) => {
           input.start,
           input.end
         ),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     files: (input) => [input.path],
@@ -186,7 +195,7 @@ const filesTool = (tool: ReadTool) => {
       return yield* withBudgetFooter(
         seal,
         yield* listFiles(seal, input.dir),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({ dir: optional(RepoScope), seal: str }),
@@ -211,7 +220,7 @@ const grepTool = (tool: ReadTool) => {
           ignoreCase: input.ignore_case,
           paths: input.paths,
         }),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({
@@ -238,7 +247,7 @@ const historyTool = (tool: ReadTool) => {
       return yield* withBudgetFooter(
         seal,
         yield* history(seal, input),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     files: (input) => [input.path],
@@ -263,7 +272,7 @@ const coverageTool = (tool: ReadTool) => {
       return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
-          actor: actor(c),
+          actor: actorFromToolContext(c),
           callers: "owner",
           tool: name,
         }),

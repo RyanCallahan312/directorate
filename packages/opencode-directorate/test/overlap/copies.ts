@@ -1,19 +1,32 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
+import { Effect } from "effect";
+import type { Context, Layer } from "effect";
+
 import type * as Entry from "../../src/index.ts";
+import type { claimKey as claimKeyOf } from "../../src/platform/claims.ts";
+import type { ProcessClaims } from "../process-claims.ts";
 
 const loadCandidate = async (entry: URL) => {
   const plugin: typeof Entry = await import(entry.href);
-  const { Claims, claimKey } = await import("../../src/platform/claims.ts");
-  const { processLock } = await import("../../src/platform/keyed-lock.ts");
+  const { claimKey } = await import("../../src/platform/claims.ts");
+
+  const { processClaims, writerCapabilities } =
+    await import("../process-claims.ts");
+
+  const { processLock } =
+    await import("../../src/platform/mailroom/permits.ts");
 
   const { oweEvent, takeOwed } =
     await import("../../src/platform/owed-events.ts");
 
   return {
     activate: plugin.default.effect,
-    claims: { Claims, claimKey },
+    claims: {
+      claimKey,
+      open: processClaims.pipe(Effect.provide(writerCapabilities)),
+    },
     oweEvent,
     processLock,
     takeOwed,
@@ -21,21 +34,20 @@ const loadCandidate = async (entry: URL) => {
 };
 
 // These paths and export names describe v0.2.0 (and the sem-base admission tag), not the current source layout.
-const loadReference = async (entry: URL): Promise<Copy> => {
+const loadReference = async (entry: URL): Promise<ReferenceCopy> => {
   const fromEntry = (relative: string) => new URL(relative, entry).href;
   const plugin: typeof Entry = await import(entry.href);
-  const claims: Copy["claims"] = await import(fromEntry("platform/claims.ts"));
+  const claims: ReferenceClaims = await import(fromEntry("platform/claims.ts"));
 
-  const { processLock }: { processLock: Copy["processLock"] } = await import(
-    fromEntry("platform/keyed-lock.ts")
-  );
+  const { processLock }: { processLock: CandidateCopy["processLock"] } =
+    await import(fromEntry("platform/keyed-lock.ts"));
 
   const {
     oweEvent,
     takeOwed,
   }: {
-    oweEvent: Copy["oweEvent"];
-    takeOwed: Copy["takeOwed"];
+    oweEvent: CandidateCopy["oweEvent"];
+    takeOwed: CandidateCopy["takeOwed"];
   } = await import(fromEntry("platform/station.ts"));
 
   return {
@@ -47,12 +59,26 @@ const loadReference = async (entry: URL): Promise<Copy> => {
   };
 };
 
-export type Copy = Awaited<ReturnType<typeof loadCandidate>>;
+interface ReferenceClaims {
+  readonly Claims: Context.Key<ProcessClaims, ProcessClaims> & {
+    readonly layer: Layer.Layer<ProcessClaims>;
+  };
+  readonly claimKey: typeof claimKeyOf;
+}
 
-export const loadCopies = async (
+type CandidateCopy = Awaited<ReturnType<typeof loadCandidate>>;
+
+type ReferenceCopy = Omit<CandidateCopy, "claims"> & {
+  claims: ReferenceClaims;
+};
+
+export type Copy = CandidateCopy | ReferenceCopy;
+
+export const loadCopies = async <A>(
   candidate: URL,
   reference: URL,
-  referenceFirst: boolean
+  referenceFirst: boolean,
+  betweenImports: (first: URL) => Promise<A>
 ) => {
   const [first, second] = referenceFirst
     ? [reference, candidate]
@@ -99,6 +125,8 @@ export const loadCopies = async (
       ? loadReference(first)
       : loadCandidate(first));
 
+    const observed = await betweenImports(first);
+
     const b = await (referenceFirst
       ? loadCandidate(second)
       : loadReference(second));
@@ -124,7 +152,7 @@ export const loadCopies = async (
       }
     }
 
-    return [a, b] as const;
+    return [a, b, observed] as const;
   } finally {
     hook.deregister();
   }

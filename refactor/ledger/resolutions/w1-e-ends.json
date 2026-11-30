@@ -67,7 +67,7 @@
     "destination": "branch",
     "reason": "autoEnds resolves HEAD and checks for changes against it. If Git cannot verify the resolved HEAD as a commit, autoEnds selects Ends.beforeFirstCommit before looking up a default branch or counting commits ahead. The live auto-target test seals an unborn trunk with a file and checks for local changes. Adding && !dirty to that branch makes the test fail with InvalidTarget asking for a default branch.",
     "proof": {
-      "digest": "8b4d4ecc95cfeb6f6a68e5c0d9277a9695414e51eb69373af2ab0ff58924f277",
+      "digest": "ebe4dc987b2870d7f857c7f651e7ab97176d3e1182d36727a25da5fec50ae87b",
       "name": "autoEnds"
     }
   },
@@ -76,7 +76,7 @@
     "destination": "branch",
     "reason": "Auto must resolve a default branch and augments that lookup failure with the explicit local-only option; it never falls back after this error.",
     "proof": {
-      "digest": "b1e1cf99fe3ece60e4e882bb5e0b91579b04d611d4935cadaded036a9944ca40",
+      "digest": "da7a70b646e969f0c42e1f2b6ca579ae6a4ba61010b6e9c5d8922a8526dbde2f",
       "name": "defaultBranchForAuto"
     }
   },

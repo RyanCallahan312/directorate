@@ -220,7 +220,7 @@
     "destination": "discard",
     "reason": "This existing integration guard moves the saved base ref to head and requires refresh to rebuild an empty diff. The target predicate guard separately checks that only range selects re-resolution of saved refs.",
     "proof": {
-      "digest": "260a03d003900a1af020b9b9187dbda51d634a0cc2c6a175a8ba5041e4bcce99",
+      "digest": "2731ce60c3730da6131395668fbe4538696c3bd07a29a43aee90742eb0e08547",
       "name": "range: base moved to head is stale; refresh rebuilds the empty target diff and reopens findings outside it"
     }
   }

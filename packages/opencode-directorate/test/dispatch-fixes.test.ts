@@ -28,7 +28,7 @@ import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
-import { Records } from "../src/records/records.ts";
+import { Records, ReportPublication } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
@@ -297,9 +297,8 @@ const failingRecords = (failing: Ref.Ref<boolean>) =>
         ),
     });
 
-    return yield* Records.pipe(
-      Effect.provide(Layer.fresh(Records.layer)),
-      Effect.provideService(FileSystem.FileSystem, fs)
+    return Layer.fresh(Records.layer).pipe(
+      Layer.provide(Layer.succeed(FileSystem.FileSystem, fs))
     );
   });
 
@@ -310,7 +309,7 @@ const withDispatch = <A, E>(
       failing: Ref.Ref<boolean>;
       seal: SealId;
     }
-  ) => Effect.Effect<A, E, Sessions | Records>
+  ) => Effect.Effect<A, E, Sessions | Records | ReportPublication>
 ) =>
   runPromise(
     Effect.gen(function* dispatchTest() {
@@ -333,8 +332,7 @@ const withDispatch = <A, E>(
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(
         Effect.scoped,
-        Effect.provide(bureauLayer),
-        Effect.provideService(Records, records),
+        Effect.provide(bureauLayer.pipe(Layer.provideMerge(records))),
         Effect.provideService(Host, fake.host)
       );
     }).pipe(Effect.provide(testPlatform))
@@ -427,7 +425,7 @@ test("a subagent result the seal failed to save does not bind the child it names
 });
 
 test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
-  withDispatch(({ emit, hook, interrupted, seal }) =>
+  withDispatch(({ emit, failing, hook, interrupted, seal }) =>
     Effect.gen(function* late() {
       const sessions = yield* Sessions;
       const store = yield* Records;
@@ -436,10 +434,18 @@ test("a child that appears after its review was reported is stopped, not adopted
       assert.deepEqual(yield* sessions.launchesBy(LEAD), new Set([seal]));
 
       const open = yield* store.load(seal);
-      yield* store.publish(
+
+      const publish = (yield* ReportPublication).publish(
         open.withProtocol({ reportedAt: yield* DateTime.now }),
         "the Directive"
       );
+
+      yield* Ref.set(failing, true);
+      const refused = yield* Effect.flip(publish);
+      assert.match(String(refused), /refused to replace .*seal\.json/u);
+      assert.equal((yield* store.load(seal)).reportedAt, undefined);
+      yield* Ref.set(failing, false);
+      yield* publish;
 
       assert.equal(yield* sessions.lingering(seal), true);
 

@@ -33,15 +33,19 @@ import type { EventFromLogic, SnapshotFrom, StateValue } from "xstate";
 
 import { isLaunching } from "../../feature/dispatch/lifecycle.ts";
 import { fileUnattended, issueDirective } from "../../feature/report/report.ts";
-import { orWarn, recover } from "../../platform/error.ts";
+import { orWarn, warnUnlessInterrupted } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
   beforeHookDeadline,
-  Claims,
-  Git,
+  ChangeBulletin,
+  SessionHints,
+  WriterCarryover,
+  WriterClaims,
+  GitCommands,
   Host,
   HOOK_DEADLINE,
   IO_CONCURRENCY,
+  KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   RequestIdSchema,
@@ -55,7 +59,10 @@ import type {
 } from "../../platform/platform.ts";
 import {
   ActiveSeal,
+  RecordDiscovery,
   Records,
+  RecordWrites,
+  ReportPublication,
   sameVersion,
   SealUnavailable,
   StoreVersion,
@@ -105,6 +112,12 @@ import type {
   OutcomeSchema,
   RefreshRequest,
 } from "./logic.ts";
+import {
+  committedSeal as selectCommittedSeal,
+  heldVersion,
+  writerPresent,
+  writerReaders,
+} from "./machine/selectors.ts";
 import { ObserverDesk, observerDeskOf } from "./observer/definition.ts";
 import { observerMachine } from "./observer/machine/machine.ts";
 import { budget, PhaseSchema } from "./window.ts";
@@ -243,9 +256,12 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const base = yield* sessionsBase;
   const { store } = base;
   const mailroom = yield* Mailroom;
-  const claims = yield* Claims;
+  const claims = yield* WriterClaims;
+  const hints = yield* SessionHints;
+  const carryover = yield* WriterCarryover;
+  const bulletin = yield* ChangeBulletin;
   const host = yield* Host;
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   // Outside a repository there is none to match; any other git failure leaves this Location with its own reviews only.
   const myRepo = yield* Effect.cached(
@@ -559,10 +575,11 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       }),
   });
 
-  const office = yield* mailroom
-    .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: (snapshot) => snapshot.hasTag("busy"),
+  const family = yield* KeyedActorFamily;
+
+  const office = yield* family
+    .register({
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: reviewClaim,
       hydrate: (id: SealId) =>
@@ -583,7 +600,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
           // A write its last writer queued and never applied: this writer reconciles at once (a quiet one leaves the mark
           // for the next).
-          const owed = !quiet && (yield* claims.takeReconcile(key));
+          const owed = !quiet && (yield* carryover.takeReconcile(key));
 
           const actor = yield* createEffectActor(reviewMachine, {
             input: {
@@ -611,15 +628,15 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
             Stream.changesWith(
               (a, b) => a.seal === b.seal && a.window === b.window
             ),
-            Stream.runForEach(() => claims.announce(key)),
+            Stream.runForEach(() => bulletin.announce(key)),
             Effect.forkScoped
           );
 
           return actor;
         }),
       // An out-of-band change to the stored seal (a repair, another process) is adopted before the next command.
-      stale: (id, snapshot) => {
-        const held = snapshot.context.version;
+      stale: (id, actor) => {
+        const held = heldVersion(actor);
 
         return held === undefined
           ? Effect.succeedNone
@@ -970,10 +987,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   /** The committed seal: the live actor's when this activation holds the review, the stored one otherwise. */
   const committed = (sealId: SealId) =>
     Effect.gen(function* committedSeal() {
-      const held = (yield* office.peek(sealId)).pipe(
-        Option.flatMap((snapshot) =>
-          Option.fromNullishOr(snapshot.context.seal)
-        )
+      const held = (yield* office.peekWith(sealId, selectCommittedSeal)).pipe(
+        Option.flatMap(Option.fromNullishOr)
       );
 
       return Option.isSome(held) ? held.value : yield* store.load(sealId);
@@ -1022,7 +1037,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         const key = reviewClaim(sealId);
         const heard = yield* Queue.sliding<true>(1);
 
-        const unsubscribe = yield* claims.subscribe(key, () => {
+        const unsubscribe = yield* bulletin.subscribe(key, () => {
           Queue.offerUnsafe(heard, true);
         });
 
@@ -1178,7 +1193,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           Effect.gen(function* announced() {
             const heard = yield* Queue.sliding<true>(1);
 
-            const unsubscribe = yield* claims.subscribe(key, () => {
+            const unsubscribe = yield* bulletin.subscribe(key, () => {
               Queue.offerUnsafe(heard, true);
             });
 
@@ -1272,7 +1287,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    * and hints the call process-wide, so the subagent tool's return finds the review without bringing any review up.
    */
   const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    claims
+    carryover
       .hintLaunch(call, seal)
       .pipe(
         Effect.andThen(toReview(seal, { call, parent, type: "LAUNCH" })),
@@ -1336,7 +1351,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const takeOrigin = (call: CallId) =>
     Effect.gen(function* take() {
       const reviews = yield* runningSnapshots;
-      const hinted = yield* claims.takeLaunchHint(call);
+      const hinted = yield* carryover.takeLaunchHint(call);
 
       const sealId = reviews.find((snapshot) =>
         snapshot.context.launches.some((l) => l.call === call)
@@ -1407,6 +1422,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
   // ---------- live writers ----------
 
+  const recordWrites = yield* RecordWrites;
+
   /**
    * Runs `body` while the review stands still: ActiveSeal's `quiesced`. It runs as the review's next command, once any
    * unfinished pair commit is finished. Failing to reach the review is SealUnavailable.
@@ -1418,7 +1435,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const held = yield* command(sealId, false, (guard) =>
         guard(
           Effect.exit(
-            store.settle(sealId).pipe(
+            recordWrites.applyPendingJournal(sealId).pipe(
               Effect.mapError(
                 (failure) =>
                   new SealUnavailable({
@@ -1454,7 +1471,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const claimed = (sealId: SealId) =>
     Effect.all([
       claims.holderOf(reviewClaim(sealId)),
-      office.peek(sealId),
+      office.peekWith(sealId, writerPresent),
       base.boundSeals,
     ]).pipe(
       Effect.map(
@@ -1472,7 +1489,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     mailroom.detach(
       office.tell(sealId, { type: "RECONCILE" as const }).pipe(
         Effect.catchTag("MailroomClosed", () => Effect.void),
-        recover(`could not reconcile review ${sealId}`)
+        warnUnlessInterrupted(`could not reconcile review ${sealId}`)
       )
     );
 
@@ -1487,7 +1504,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       Effect.flatMap((heard) =>
         heard
           ? Effect.void
-          : claims
+          : carryover
               .oweReconcile(reviewClaim(sealId))
               .pipe(Effect.andThen(told(sealId)))
       ),
@@ -1528,15 +1545,13 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    */
   const hinted = (sessionID: SessionId) =>
     Effect.gen(function* liveFirst() {
-      const hint = yield* claims.sealHint(sessionID);
+      const hint = yield* hints.sealHint(sessionID);
 
       const live =
         hint === undefined
           ? Option.none()
-          : (yield* office.peek(hint)).pipe(
-              Option.flatMap((snapshot) =>
-                Option.fromNullishOr(snapshot.context.seal)
-              )
+          : (yield* office.peekWith(hint, selectCommittedSeal)).pipe(
+              Option.flatMap(Option.fromNullishOr)
             );
 
       if (
@@ -1615,14 +1630,16 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    * This Location's open reviews: one sealed here (wherever its repository is), and any review of its repository. Other
    * Locations' records are read quietly.
    */
-  const home = isHome.pipe(Effect.flatMap(store.openSeals));
+  const discovery = yield* RecordDiscovery;
+  const publication = yield* ReportPublication;
+  const home = isHome.pipe(Effect.flatMap(discovery.openSeals));
 
   /** This Location's reported reviews whose filing's epilogue is still owed: a stop came between the two. */
   const owed = Effect.gen(function* owed() {
     const mine = yield* isHome;
 
     const seals = yield* Effect.forEach(
-      yield* store.owedEpilogues,
+      yield* publication.owedEpilogues,
       store.find,
       {
         concurrency: IO_CONCURRENCY,
@@ -1668,7 +1685,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               session ? [[session, seal.id] as const] : []
             )
           ),
-          ([session, sealId]) => claims.rehintSeal(session, sealId),
+          ([session, sealId]) => hints.rehintSeal(session, sealId),
           { discard: true }
         )
       ),
@@ -1681,7 +1698,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               Effect.as(false),
               // The activation took no new writer (it stood down or closes): the boot failed, and runs again.
               Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
-              recover(`could not adopt review ${seal.id}`),
+              warnUnlessInterrupted(`could not adopt review ${seal.id}`),
               Effect.map((refused) => refused === true)
             ),
           { concurrency: IO_CONCURRENCY }

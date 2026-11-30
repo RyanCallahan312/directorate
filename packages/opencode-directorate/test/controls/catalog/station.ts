@@ -5,9 +5,9 @@ export const station = [
     edits: [
       {
         file: "src/platform/claims.ts",
-        find: "        return Effect.promise(() => handover);",
+        find: "    return Effect.promise(() => handover);",
         replace:
-          '        return Effect.promise(() => handover).pipe(Effect.onInterrupt(() => Effect.sync(() => releaseUnsafe(key, table.holders.get(key) ?? ""))));',
+          '    return Effect.promise(() => handover).pipe(Effect.onInterrupt(() => Effect.sync(() => releaseUnsafe(table, key, table.holders.get(key) ?? ""))));',
       },
     ],
     guards: [
@@ -26,8 +26,8 @@ export const station = [
     edits: [
       {
         file: "src/platform/station.ts",
-        find: "        const desk = deskOf(\n          mailroom.afterDrain,",
-        replace: "        const desk = deskOf(\n          scope,",
+        find: "    const holding = leaseScopeUnder(mailroom.afterDrain);",
+        replace: "    const holding = leaseScopeUnder(stationScope);",
       },
     ],
     guards: [
@@ -45,9 +45,9 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "          ).pipe(Effect.andThen(missed(share, event)))",
-        replace: "          )",
+        file: "src/platform/station/tap-shares.ts",
+        find: "        ).pipe(Effect.andThen(missed(share, event)))",
+        replace: "        )",
       },
     ],
     guards: [
@@ -70,8 +70,8 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: /let first = Option\.some\(\n {8}yield\* pull\.pipe\([\s\S]*?\n {6}\);/u,
+        file: "src/platform/station/events-effect.ts",
+        find: /let first = Option\.some\(\n {6}yield\* readChunk\.pipe\([\s\S]*?\n {4}\);/u,
         replace: "let first = Option.none();",
       },
     ],
@@ -91,7 +91,7 @@ export const station = [
     edits: [
       {
         file: "src/platform/station.ts",
-        find: "        Effect.timeoutOrElse({\n          duration: TOOL_DEADLINE,\n          orElse: () => Effect.fail(starting),\n        }),\n",
+        find: "        Effect.timeoutOrElse({\n          duration: TOOL_DEADLINE,\n          orElse: () => Effect.fail(stationStarting),\n        }),\n",
         replace: "",
       },
       {
@@ -115,7 +115,7 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
+        file: "src/platform/station/boot-effect.ts",
         find: '    const opened = yield* mailroom.opened.pipe(\n      Effect.timeoutOrElse({\n        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),\n      })\n    );\n\n    if (!opened) {\n      return yield* new MailroomClosed({ key: "the Directorate" });\n    }\n',
         replace: "",
       },
@@ -135,9 +135,9 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/claims.ts",
-        find: "        if (table.seals.get(session) === seal) {\n          table.seals.delete(session);",
-        replace: "        if (true) {\n          table.seals.delete(session);",
+        file: "src/platform/session-hints.ts",
+        find: "      if (table.seals.get(session) === seal) {\n        table.seals.delete(session);",
+        replace: "      if (true) {\n        table.seals.delete(session);",
       },
     ],
     guards: [
@@ -155,9 +155,9 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "        if (superseded(location, activation)) {\n          return false;\n        }",
-        replace: "        if (false) {\n          return false;\n        }",
+        file: "src/platform/station/route-effect.ts",
+        find: "      if (superseded(input.location, input.activation)) {\n        return continueTap;\n      }",
+        replace: "      if (false) {\n        return continueTap;\n      }",
       },
     ],
     guards: [
@@ -175,9 +175,9 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "        if (Option.isSome(id) && !firstHearing(id.value.id)) {",
-        replace: "        if (false) {",
+        file: "src/platform/station/route-effect.ts",
+        find: "      if (Option.isSome(id) && !firstHearing(id.value.id)) {",
+        replace: "      if (false) {",
       },
     ],
     guards: [
@@ -220,10 +220,10 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "(yield* Clock.currentTimeMillis) + Duration.toMillis(SHARE_DEADLINE);\n\n        const gap",
+        file: "src/platform/station/mark-effect.ts",
+        find: "    const until = openReplayWindowAt(yield* DateTime.now);",
         replace:
-          "(yield* Clock.currentTimeMillis) + 2 * Duration.toMillis(SHARE_DEADLINE);\n\n        const gap",
+          "    const until = DateTime.addDuration(yield* DateTime.now, Duration.times(SHARE_DEADLINE, 2));",
       },
     ],
     guards: [
@@ -241,7 +241,7 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
+        file: "src/platform/station/boot-effect.ts",
         find: "        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),",
         replace:
           "        duration: Duration.times(CLOSE_DEADLINE, 2),\n        orElse: () => Effect.fail(stillStandingDown),",
@@ -263,8 +263,8 @@ export const station = [
     edits: [
       {
         file: "src/platform/claims.ts",
-        find: "    table.yields.delete(key);\n    table.yielding.delete(key);\n",
-        replace: "    table.yields.delete(key);\n",
+        find: "  table.yields.delete(key);\n  table.yielding.delete(key);\n",
+        replace: "  table.yields.delete(key);\n",
       },
     ],
     guards: [
@@ -301,8 +301,8 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/claims.ts",
-        find: "      hint(owed.launches, call, seal);",
+        file: "src/platform/writer-carryover.ts",
+        find: "      retainNewest(owed.launches, call, seal);",
         replace: "      owed.launches.set(call, seal);",
       },
     ],
@@ -320,10 +320,10 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "        const gap = yield* duties.gap(resubscribed).pipe(",
+        file: "src/platform/station/mark-effect.ts",
+        find: "    const gap = yield* duties\n      .gap(input.resubscribed)\n      .pipe(",
         replace:
-          "        yield* replay(until);\n\n        const gap = yield* (until <= (yield* Clock.currentTimeMillis)\n          ? Effect.void\n          : duties.gap(resubscribed)\n        ).pipe(",
+          "    yield* replay(input.location, until);\n\n    const gap = yield* (remainingReplay(until, yield* DateTime.now) <= 0\n      ? Effect.void\n      : duties.gap(input.resubscribed)\n    ).pipe(",
       },
     ],
     guards: [
@@ -341,15 +341,15 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
-        find: "          // Only once its share returned: a stop that interrupts it leaves the event in hand owed too.\n          next += 1;\n",
+        file: "src/platform/station/replay.ts",
+        find: "\n        handled += 1;\n",
         replace: "",
       },
       {
-        file: "src/platform/station.ts",
-        find: '          yield* shared(\n            "review",\n            entry.event,',
+        file: "src/platform/station/replay.ts",
+        find: '        yield* shared(\n          "review",\n          entry.event,',
         replace:
-          '          next += 1;\n\n          yield* shared(\n            "review",\n            entry.event,',
+          '        handled += 1;\n\n        yield* shared(\n          "review",\n          entry.event,',
       },
     ],
     guards: [

@@ -25,9 +25,8 @@ import {
 import { ignore } from "./platform/error.ts";
 import { SessionIdSchema } from "./platform/host-id.ts";
 import {
-  adapter,
-  Claims,
-  Git,
+  bindHostAdapter,
+  gitLayer,
   Host,
   isShipShare,
   Leased,
@@ -39,25 +38,30 @@ import {
   stationDuties,
   ToolCatalog,
   Worktree,
+  writerCapabilities,
 } from "./platform/platform.ts";
 import {
   exportCommand,
   exportTools,
-  Granted,
+  LeaseGranted,
   LeaseOutcomeSchema,
+  RecordDiscovery,
   Records,
   ServerLease,
   StateRoot,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import { readTools, Sessions } from "./seal/seal.ts";
+import {
+  readTools,
+  ReviewReconciliation,
+  SessionRouting,
+} from "./seal/seal.ts";
 import type {
   LaunchOrigins,
   ReviewDoor,
   ReviewObservation,
-  ReviewReconciliation,
   SessionMarkers,
-  SessionRouting,
+  Sessions,
 } from "./seal/seal.ts";
 import {
   armedBureauLayer,
@@ -78,10 +82,11 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const bureau = yield* ReviewBureau;
   const lease = yield* ServerLease;
   const station = yield* Station;
-  const store = yield* Records;
-  const sessions = yield* Sessions;
+  const store = yield* RecordDiscovery;
+  const routing = yield* SessionRouting;
+  const recovery = yield* ReviewReconciliation;
   const services = yield* Effect.context<Services>();
-  const { command, tools } = yield* adapter<Services>();
+  const { command, tools } = yield* bindHostAdapter<Services>();
 
   yield* registerBundled();
   yield* configureRpc();
@@ -135,7 +140,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
             })
           )
         ),
-        (token) => lease.lost(Granted.make({ token })),
+        (token) => lease.lost(LeaseGranted.make({ token })),
         Effect.all(
           [
             bureau.boot,
@@ -178,9 +183,9 @@ const register = Effect.fn("Directorate.register")(function* register() {
               })
             : sealsTouched(event).pipe(
                 Effect.flatMap((seals) =>
-                  Effect.forEach(seals, bureau.reconcile, { discard: true })
+                  Effect.forEach(seals, recovery.reconcile, { discard: true })
                 ),
-                Effect.provideService(Sessions, sessions),
+                Effect.provideService(SessionRouting, routing),
                 ignore("could not mark a review to reconcile", "Warn")
               )
       )
@@ -197,9 +202,9 @@ export const platformLayer = Layer.mergeAll(
   Worktree.layer,
   SettingsStore.layer,
   ToolCatalog.layer,
-  Mailroom.layer.pipe(Layer.provideMerge(Claims.layer))
+  Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities))
 ).pipe(
-  Layer.provideMerge(Layer.merge(Git.layer, StateRoot.layer)),
+  Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)
 );
 

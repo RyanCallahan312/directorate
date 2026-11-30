@@ -25,7 +25,7 @@ import {
   SettingsJson,
 } from "../src/feature/settings/file.ts";
 import { platformLayer } from "../src/index.ts";
-import { Records } from "../src/records/records.ts";
+import { Records, ReportPublication } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
@@ -400,16 +400,17 @@ test("epilogue.owed: the owed-epilogue note is the empty file a filing publishes
       const note = nodePath.join(store.root, seal.id, "epilogue.owed");
 
       yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
-      yield* store.publish(
+      const publication = yield* ReportPublication;
+      yield* publication.publish(
         seal.withProtocol({ reportedAt: seal.createdAt }),
         "# Directive"
       );
 
       assert.equal(yield* fs.readFileString(note), read("epilogue.owed"));
-      assert.deepEqual(yield* store.owedEpilogues, [seal.id]);
+      assert.deepEqual(yield* publication.owedEpilogues, [seal.id]);
 
-      yield* store.epilogueDone(seal.id);
-      assert.deepEqual(yield* store.owedEpilogues, []);
+      yield* publication.epilogueDone(seal.id);
+      assert.deepEqual(yield* publication.owedEpilogues, []);
     }).pipe(
       Effect.provide(
         platformLayer.pipe(

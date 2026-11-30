@@ -14,10 +14,15 @@ import {
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { LedgerJson, platformLayer, Records, SealJson } from "./bindings.ts";
+import * as bindings from "./bindings.ts";
 import type { PairChange } from "./protocol.ts";
 
 const { join } = nodePath;
+const { LedgerJson, platformLayer, Records, SealJson } = bindings;
+
+// The frozen binding only exports Records.
+export const RecordWrites = bindings.RecordWrites ?? Records;
+const ReportPublication = bindings.ReportPublication ?? Records;
 
 const decodeSeal = Schema.decodeSync(SealJson);
 const decodeLedger = Schema.decodeSync(LedgerJson);
@@ -55,12 +60,13 @@ export const writePair = (change: PairChange) => {
   return Effect.runPromise(
     Effect.gen(function* commitWithFault() {
       const records = yield* Records;
+      const writes = yield* RecordWrites;
       const seal = decodeSeal(change.seal);
       const ledger = decodeLedger(change.ledger);
       const source = join(change.root, seal.id);
       yield* records.create(
         seal.id,
-        records.saveBoth(
+        writes.saveBoth(
           decodeSeal(change.oldSeal),
           decodeLedger(change.oldLedger)
         )
@@ -110,7 +116,8 @@ export const writePair = (change: PairChange) => {
         .pipe(Effect.result);
 
       if (change.stop === "none") {
-        yield* records.publish(seal, report);
+        const publication = yield* ReportPublication;
+        yield* publication.publish(seal, report);
       }
 
       return {
@@ -144,6 +151,7 @@ export const readPair = (change: PairChange) =>
   Effect.runPromise(
     Effect.gen(function* reopenPair() {
       const records = yield* Records;
+      const writes = yield* RecordWrites;
       const { id } = decodeSeal(change.seal);
       const source = join(change.root, id);
       const before = bytesAt(source);
@@ -159,19 +167,20 @@ export const readPair = (change: PairChange) =>
         before,
         "reading a pending pair must not settle it"
       );
-      yield* records.save(record);
+      yield* writes.save(record);
       const settled = bytesAt(source);
 
       if (change.stop === "none") {
         const marker = join(source, "epilogue.owed");
         assert.equal(readFileSync(join(source, "report.md"), "utf-8"), report);
         assert.equal(readFileSync(marker).length, 0);
-        assert.deepEqual(yield* records.owedEpilogues, [id]);
-        yield* records.epilogueDone(id);
+        const publication = yield* ReportPublication;
+        assert.deepEqual(yield* publication.owedEpilogues, [id]);
+        yield* publication.epilogueDone(id);
         assert.equal(existsSync(marker), false);
       }
 
-      yield* records.save(decodeSeal(change.oldSeal));
+      yield* writes.save(decodeSeal(change.oldSeal));
 
       return { afterSingle: bytesAt(source), ledger, seal, settled };
     }).pipe(Effect.provide(atState(change.root)))

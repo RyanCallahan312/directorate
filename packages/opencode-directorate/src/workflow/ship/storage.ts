@@ -7,7 +7,7 @@ import { Effect, Option, Schema } from "effect";
 
 import { asSessionId } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import { locationKey } from "../../platform/platform.ts";
+import { hostLocationKey } from "../../platform/platform.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { ShipState, toStored } from "./state.ts";
@@ -28,7 +28,7 @@ const intentKey = (id: SessionId) => `ship-attach:${id}`;
 
 /** The ship store for this plugin instance, at its host's location. */
 export const shipStorage = (host: Plugin.Context) => {
-  const location = locationKey(host.location);
+  const location = hostLocationKey(host.location);
 
   const write = (sessionID: SessionId, state: ShipState) =>
     host.storage.set(storageKey(sessionID), toStored(state));

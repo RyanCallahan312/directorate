@@ -1,10 +1,5 @@
 import { Config, Context, Effect, Layer, Option, Path } from "effect";
 
-/**
- * The default state root, when the environment names one: $XDG_STATE_HOME/opencode-directorate, else
- * ~/.local/state/opencode-directorate. The single-server lease covers it even when DIRECTORATE_STATE_DIR moves the
- * seals elsewhere.
- */
 export const defaultStateRoot = Effect.gen(function* defaultStateRoot() {
   const path = yield* Path.Path;
 
@@ -22,7 +17,6 @@ export const defaultStateRoot = Effect.gen(function* defaultStateRoot() {
   );
 }).pipe(Effect.orDie);
 
-/** Where seals live: DIRECTORATE_STATE_DIR, else the default state root. */
 export class StateRoot extends Context.Service<StateRoot, string>()(
   "directorate/StateRoot"
 ) {

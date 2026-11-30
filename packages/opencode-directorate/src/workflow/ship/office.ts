@@ -30,21 +30,22 @@ import {
 
 import { Liaison } from "../../feature/agents/agent.ts";
 import type { SessionEvent } from "../../feature/dispatch/dispatch.ts";
-import { recover } from "../../platform/error.ts";
+import { warnUnlessInterrupted } from "../../platform/error.ts";
 import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { Channel, RequestId } from "../../platform/platform.ts";
 import {
-  adapter,
+  bindHostAdapter,
   asHook,
   beforeHookDeadline,
-  Claims,
+  WriterCarryover,
   HOOK_DEADLINE,
   Host,
   IO_CONCURRENCY,
   isShutdown,
   isUserStop,
-  locationKey,
+  hostLocationKey,
+  KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   pastHookDeadline,
@@ -68,12 +69,7 @@ import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
 import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
 import { shipMachine } from "./machine/machine.ts";
-import {
-  acceptedRequest,
-  committedShip,
-  handover,
-  isBusy,
-} from "./machine/selectors.ts";
+import { committedShip, handover, writerReaders } from "./machine/selectors.ts";
 import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
@@ -110,7 +106,7 @@ export const registerShip = Effect.fn("Ship.register")(
   function* registerShip() {
     const host = yield* Host;
     const mailroom = yield* Mailroom;
-    const claims = yield* Claims;
+    const carryover = yield* WriterCarryover;
     const desk = yield* ShipDesk;
     const { replies, storage } = desk;
     const { location } = storage;
@@ -121,9 +117,10 @@ export const registerShip = Effect.fn("Ship.register")(
     // A render, a host event, or the idle hook reaches the session's actor with the Office's `direct`, never behind the
     // job its FIFO serves; after a handover the Office never hands out the stopped actor, so the next send hydrates a
     // fresh one here, claiming the ship back.
-    const office = yield* mailroom.office({
-      accepted: acceptedRequest,
-      busy: isBusy,
+    const family = yield* KeyedActorFamily;
+
+    const office = yield* family.register({
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: shipClaim,
       hydrate: (sessionID: SessionId) =>
@@ -134,7 +131,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           // What the ship's last writer in the process left: the events its inbox never took up, taken up here first,
           // and a reconciliation owed for a job it was cut off in. Text another module copy can read the same way.
-          const text = yield* claims.takeLeft(key);
+          const text = yield* carryover.takeLeft(key);
 
           const left = Option.flatMap(
             Option.fromNullishOr(text),
@@ -143,7 +140,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           // A handover this copy cannot read (another release's) is reconciled from the host's record instead.
           const owed =
-            (yield* claims.takeReconcile(key)) ||
+            (yield* carryover.takeReconcile(key)) ||
             (text !== undefined && Option.isNone(left));
 
           // Every plugin-storage step the actor started is joined once it has stopped (registered before it, so it
@@ -170,11 +167,11 @@ export const registerShip = Effect.fn("Ship.register")(
               const { owesReconcile, payload } = handover(actor.getSnapshot());
 
               if (payload.inbox.length || Object.keys(payload.kinds).length) {
-                yield* claims.leave(key, encodeHandover(payload));
+                yield* carryover.leave(key, encodeHandover(payload));
               }
 
               if (owesReconcile) {
-                yield* claims.oweReconcile(key);
+                yield* carryover.oweReconcile(key);
               }
             })
           );
@@ -303,15 +300,17 @@ export const registerShip = Effect.fn("Ship.register")(
         if (
           !(yield* office.direct(sessionID, { type: "RECONCILE" as const }))
         ) {
-          yield* claims.oweReconcile(shipClaim(sessionID));
+          yield* carryover.oweReconcile(shipClaim(sessionID));
           yield* mailroom.detach(
             office.tell(sessionID, { type: "RECONCILE" as const }).pipe(
               Effect.catchTag("MailroomClosed", () => Effect.void),
-              recover(`could not reconcile ship in ${sessionID}`)
+              warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
             )
           );
         }
-      }).pipe(recover(`could not reconcile ship in ${sessionID}`));
+      }).pipe(
+        warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
+      );
 
     // ---------- the command ----------
     const execute = ({ sessionID, prompt, delivery }: CommandInvocation) =>
@@ -339,12 +338,12 @@ export const registerShip = Effect.fn("Ship.register")(
 
           const held = Option.isSome(stored)
             ? Option.none()
-            : yield* office.peek(sessionID);
+            : yield* office.peekWith(sessionID, committedShip);
 
           return yield* statusOf(
             Option.isSome(stored)
               ? stored.value.ship
-              : held.pipe(Option.map(committedShip), Option.getOrUndefined)
+              : Option.getOrUndefined(held)
           );
         }
 
@@ -404,7 +403,7 @@ export const registerShip = Effect.fn("Ship.register")(
         ship: shipID,
         type: "SEALED" as const,
       }));
-    }, recover("could not associate seal with ship"));
+    }, warnUnlessInterrupted("could not associate seal with ship"));
 
     // ---------- hooks ----------
     // Only idle observes background work. Ordered parent inbox deliveries consume its completion notices.
@@ -437,7 +436,7 @@ export const registerShip = Effect.fn("Ship.register")(
             true
           );
         }
-      }).pipe(recover("ship idle hook failed"));
+      }).pipe(warnUnlessInterrupted("ship idle hook failed"));
 
     // The synthetic admission only wakes the ship; it does not wait for a model request.
     const renderPlan = ({ sessionID, messages }: SessionContext) =>
@@ -496,7 +495,7 @@ export const registerShip = Effect.fn("Ship.register")(
             content: [{ text: shown.value.text, type: "text" }],
           };
         }
-      }).pipe(recover("could not render ship continuation"));
+      }).pipe(warnUnlessInterrupted("could not render ship continuation"));
 
     // ---------- recovery ----------
     /** This location's running ships, by session, from the page of plugin storage after `after` and every one after it. */
@@ -529,7 +528,7 @@ export const registerShip = Effect.fn("Ship.register")(
      * the activation refused (it stood down or closes) fails the boot, which runs again; any other failure is logged.
      */
     const adopt = runningShips.pipe(
-      recover("could not adopt this location's ships"),
+      warnUnlessInterrupted("could not adopt this location's ships"),
       Effect.flatMap((found) =>
         Effect.forEach(
           found ?? [],
@@ -539,7 +538,7 @@ export const registerShip = Effect.fn("Ship.register")(
               Stream.runDrain,
               Effect.as(false),
               Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
-              recover(`could not adopt ship in ${sessionID}`),
+              warnUnlessInterrupted(`could not adopt ship in ${sessionID}`),
               Effect.map((refused) => refused === true)
             ),
           { concurrency: IO_CONCURRENCY }
@@ -564,7 +563,7 @@ export const registerShip = Effect.fn("Ship.register")(
         concurrency: IO_CONCURRENCY,
         discard: true,
       });
-    }).pipe(recover("could not reconcile this location's ships"));
+    }).pipe(warnUnlessInterrupted("could not reconcile this location's ships"));
 
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
@@ -652,7 +651,7 @@ export const registerShip = Effect.fn("Ship.register")(
             type: "ENQUEUED" as const,
           })),
         "session.moved": ({ data }) =>
-          locationKey(data.location) === location
+          hostLocationKey(data.location) === location
             ? Effect.void
             : tell(data.sessionID, (requestId) => ({
                 requestId,
@@ -661,7 +660,7 @@ export const registerShip = Effect.fn("Ship.register")(
       })
     );
 
-    const { hook } = yield* adapter<never>();
+    const { hook } = yield* bindHostAdapter<never>();
 
     yield* host.session.hook(
       "experimental.idle",

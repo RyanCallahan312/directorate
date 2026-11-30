@@ -26,42 +26,141 @@ src/
 ├── rpc.ts                       package entry; re-exports feature/settings/rpc.ts by name
 ├── exclusions.ts*               shared kernel: withheld paths, dependency directories, scope matching
 ├── platform/                    process and host capabilities, and the OpenCode adapter
-│   ├── platform.ts              entry: nodeLayer, Git, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
-│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · invalid
+│   ├── platform.ts              entry: nodeLayer, Git capabilities, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
+│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · failInvalidSchemaValue
 │   ├── error.ts*
 │   ├── utf8.ts*
 │   ├── hash.ts
 │   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
 │   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
-│   ├── git.ts
+│   ├── git-command.ts           bounded Git invocation and exit interpretation
+│   ├── git-history.ts           GitHistory: roots, refs, ancestry and merge bases
+│   ├── git-listing.ts           GitListing: tracked, untracked and hidden changes
+│   ├── github.ts                GitHub: pull request metadata and fetched-state probes
+│   ├── hook.ts                  hook serving, bound services and supervision
+│   ├── git.ts                   Git capability layers wired over one GitCommands service
 │   ├── command.ts
 │   ├── worktree.ts
 │   ├── host.ts
 │   ├── process-identity.ts
-│   ├── host-record.ts           activity · turns · locationKey · createdAt
+│   ├── host-record.ts           readHostSessionActivity · hostIdleMessages · hostLocationKey · hostMessageCreatedAt
 │   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
-│   ├── claims.ts                the process-wide Claims table on globalThis: one live writer per review, ship, and session binding, each activation's fence, bounded session and launch hints, what a stopped writer left owed, and the change bulletin
+│   ├── claims.ts                WriterClaims: authority, fencing, release and native handover; one process layer supplies all four capabilities
+│   ├── claims-table.ts          native process slot for claims and session hints
+│   ├── change-bulletin.ts       lazy process-wide change invalidation; native subscriber thunks
+│   ├── session-hints.ts         non-authoritative session parent and seal hints
+│   ├── writer-carryover.ts      native process slot for consumable launch hints, handover bodies and reconciliation marks
+│   ├── retained-entries.ts      bounded insertion-recency updates for hints and carryover
 │   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
 │   ├── hook-deadline.ts         a hook's one deadline (asHook, beforeHookDeadline)
-│   ├── mailroom.ts              Mailroom: Offices of Pump machines fronting each activation's actors, the activation machine, typed ask over reply Channels, post, tell, direct, actor, peek, observe, detach, opened
+│   ├── mailroom.ts              one activation's Mailroom, KeyedActorFamily registration, and local telemetry
+│   ├── activation/
+│   │   ├── desk.ts              the activation actor's family drain capability
+│   │   ├── effect/
+│   │   │   └── drain.ts         join the registered family drains
+│   │   ├── machine/
+│   │   │   ├── machine.ts       the activation's command admission and drain lifecycle
+│   │   │   ├── selectors.ts     activation readiness, quiescence, and drain completion
+│   │   │   └── standing-down.ts stand-down drain and the latest reopen or suspend intent
+│   │   ├── protocol.ts          activation command, internal drain-completion, and effect schemas
+│   │   └── registration.ts      family drains, quiet probes, active submissions, and ingress closers
+│   ├── mailroom/
+│   │   ├── command-paths.ts     ask, tell, and root-owned post: command deadline, actual reply, and completion wait
+│   │   ├── deadlines.ts         command, close, and writer flush budgets
+│   │   ├── inspect.ts           process-native inspect@1 telemetry and quiescence probes
+│   │   ├── keyed-actor-family.ts family protocol and per-key Pump registration, lookup, and drain
+│   │   ├── local-family.ts      lookup, direct receipt, and eviction without starting a writer
+│   │   ├── permits.ts           native process-wide keyed permit chains and registered-user counts
+│   │   ├── posted-work.ts       activation-owned posted fibers, callback entry, and callback joins
+│   │   └── request-failures.ts  typed request deadline, admission, writer stop, and contention failures
 │   ├── pump/
-│   │   └── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
-│   ├── station.ts               Station: the activation's lease, boot scan, and backpressured event tap with bounded shares and the events owed again; the Gate tools, commands, and hooks pass
+│   │   ├── desk.ts              Pump runtime capability bindings
+│   │   ├── delivery.ts          refresh, offer, cancellation, and settlement through a registered writer
+│   │   ├── effect/
+│   │   │   ├── answer.ts        race the admitted request's actual reply against writer stop
+│   │   │   ├── attempt.ts       attempt to acquire the process claim
+│   │   │   ├── flush.ts         tell a yielding writer, then bound its flush
+│   │   │   ├── fresh.ts         check whether the writer needs to adopt authoritative evidence
+│   │   │   ├── hydrate.ts       build and publish an aggregate after acquiring its claim
+│   │   │   ├── idle.ts          wait for the aggregate's next admissible turn
+│   │   │   ├── offer.ts         offer one envelope and observe delivery or admission
+│   │   │   ├── stop.ts          close the actor resource and release its writer claim
+│   │   │   └── wait.ts          wait for the incumbent holder's bounded handover
+│   │   ├── envelopes.ts         one Pump's queued envelope bodies and attempt settlement handles
+│   │   ├── handle.ts            one Pump's owner, resource scope, aggregate reference, and stop signal
+│   │   ├── machine/
+│   │   │   ├── claiming.ts      claim attempt and bounded handover retry routing
+│   │   │   ├── hydrating.ts     publish the writer or settle startup failure
+│   │   │   ├── live.ts          watcher delivery, FIFO admission, cancellation, and reply routing
+│   │   │   ├── machine.ts       Pump root and setup
+│   │   │   ├── queue.ts         queued request membership and removal
+│   │   │   ├── selectors.ts     whether a Pump accepts, serves, or is quiet
+│   │   │   ├── stopping.ts      requeue unserved envelopes and stop the writer
+│   │   │   └── yielding.ts      requeue unserved envelopes and flush the old writer
+│   │   ├── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
+│   │   ├── pumps.ts             one family activation's registered Pump handles
+│   │   ├── release.ts           resource closure, claim release, bulletin, unregister, then stop signal
+│   │   ├── runtime.ts           the per-key writer and delivery operations invoked by a Pump
+│   │   └── submit.ts            install, cancel, and retry independent per-envelope attempt budgets
+│   ├── station.ts               Station installation and the admission gate for tools, commands and hooks
+│   ├── station/
+│   │   ├── duties.ts            lease, boot and tap ports, composed from host/workflow duties
+│   │   ├── protocol.ts          lease outcomes, standby reason, tap verdict, and machine contracts
+│   │   ├── lease-scope.ts       held grant scope owned under the Mailroom drain
+│   │   ├── lease-effect.ts      acquire, watch, depose and drain an activation's lease
+│   │   ├── boot-effect.ts       boot only after Mailroom reopens
+│   │   ├── events-effect.ts     open a host pull and gate each item
+│   │   ├── mark-effect.ts       mark the subscription gap before replay
+│   │   ├── route-effect.ts      route a leased Location's next event
+│   │   ├── replay.ts            bounded ordered replay of a Location's owed Review events
+│   │   ├── stream-items.ts      activation-local event envelopes and pull gates
+│   │   ├── tap-shares.ts        bounded Ship and Review shares with detached reconciliation on failure
+│   │   ├── machine/
+│   │   │   ├── machine.ts       Station activation lifecycle and composition of its three active regions
+│   │   │   ├── boot.ts          Station boot region
+│   │   │   ├── lease.ts         Station lease holding region
+│   │   │   ├── tap.ts           Station stream region
+│   │   │   └── selectors.ts     tool/hook dispositions and Station quiescence
+│   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
 │   ├── heard.ts                 process-wide ring of heard host event ids
 │   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap
-│   ├── station/
-│   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
-│   └── tool.ts                  adapter (tools and hooks) · DefineTool · ToolCatalog · actor · error → model text
+│   └── tool.ts                  bindHostAdapter · ActivationAdmission · DefineTool · ToolCatalog · actorFromToolContext · error → model text
 ├── records/                     review records: where they live, how long they stay, how they leave
-│   ├── records.ts               entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command
-│   ├── repository.ts            atomic replace, the commit.json pair journal, open · commit · version · settle; it takes no lock
+│   ├── records.ts               entries for the Record, discovery, artifact, report, lease and export capabilities
+│   ├── repository.ts            read and commit a review under the caller's authority
+│   ├── record-files.ts          scoped same-filesystem replacements
+│   ├── version.ts               equality over the seal, ledger, and journal stat observations
 │   ├── retention.ts
 │   ├── state-root.ts
-│   ├── lease.ts                 single-server lease (default root + StateRoot) and its holding machine
+│   ├── lease.ts                 multi-root server lease, acquiring the resolved default root first
 │   ├── active-seal.ts           the ActiveSeal port (the Review bureau provides it)
 │   ├── export.ts
+│   ├── export-list.ts           project and worktree selection with cursor pagination
 │   ├── export-tools.ts
-│   └── archive.ts
+│   ├── archive.ts
+│   ├── artifacts.ts             generation-specific diff and snapshot files
+│   ├── discovery.ts             enumerate review records and supply retention evidence
+│   ├── export-copy.ts           copying committed artifacts while the review is quiesced
+│   ├── export-sessions.ts       transcript and event log collection and acceptance
+│   ├── journal.ts               the authoritative commit.json pair; apply in order and retire
+│   ├── lease/
+│   │   ├── effect/
+│   │   │   ├── beat.ts          the holding's mtime refresh
+│   │   │   ├── place.ts         whole-file lease placement
+│   │   │   └── vacate.ts        token-qualified file removal
+│   │   ├── file.ts              durable lease authority, incumbent observation and heartbeat
+│   │   ├── holding.ts           the creating copy's holding scope and synchronous users
+│   │   ├── loss-listeners.ts    holding loss notification capability
+│   │   ├── machine/
+│   │   │   ├── machine.ts       holding lifecycle routing
+│   │   │   ├── placing.ts       settle placement without preempting the hard link on release
+│   │   │   └── selectors.ts     holding readiness, placement outcome and retainability
+│   │   ├── protocol.ts          typed holding logic inputs, outputs and placement outcomes
+│   │   └── registry.ts          the process-native lease@1 registry
+│   ├── publication.ts           report publication and epilogue markers
+│   ├── reads.ts                 authoritative record reads and bounded open
+│   ├── record-errors.ts         record damage and missing seal failures
+│   └── writes.ts                single-file writes that first apply a committed pair
 ├── seal/                        Containment: the Review aggregate root
 │   ├── seal.ts                  entry: Sessions and the door, its writers, openReview, read tools, capture
 │   ├── record.ts*
@@ -120,6 +219,8 @@ src/
     │   ├── request.ts*
     │   ├── ship-link.ts*
     │   ├── actor.ts
+    │   ├── machine/
+    │   │   └── selectors.ts     Review writer receipt, liveness, and committed-seal projections
     │   ├── logic.ts
     │   ├── bureau.ts
     │   ├── observer/
@@ -128,6 +229,8 @@ src/
     │   │       └── machine.ts
     │   ├── binding.ts
     │   ├── binding/
+    │   │   ├── machine/
+    │   │   │   └── selectors.ts Binding writer receipt and liveness projections
     │   │   ├── intent.ts
     │   │   └── summary.ts
     │   ├── lifecycle.ts

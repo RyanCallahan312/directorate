@@ -1,7 +1,7 @@
 import { Bytes, Effect, FileSystem, Path, Schema } from "effect";
 
 import { exclusionReason } from "../exclusions.ts";
-import { Git, Worktree } from "../platform/platform.ts";
+import { GitCommands, Worktree } from "../platform/platform.ts";
 import type { LiveEntry } from "../platform/platform.ts";
 import { shown } from "./diff.ts";
 import type { Piece } from "./raw-diff.ts";
@@ -66,7 +66,7 @@ const baseMode = Effect.fnUntraced(function* baseMode(
   base: string,
   path: string
 ) {
-  const out = yield* (yield* Git).run(repo, [
+  const out = yield* (yield* GitCommands).run(repo, [
     "ls-tree",
     "-z",
     base,
@@ -86,7 +86,9 @@ const baseVersion = Effect.fnUntraced(function* baseVersion(
   const mode = yield* baseMode(repo, base, path);
 
   const buf =
-    mode === undefined ? undefined : yield* (yield* Git).blob(repo, base, path);
+    mode === undefined
+      ? undefined
+      : yield* (yield* GitCommands).blob(repo, base, path);
 
   return mode === undefined || buf === undefined
     ? undefined
@@ -108,7 +110,7 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
       return;
     }
 
-    const git = yield* Git;
+    const git = yield* GitCommands;
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 

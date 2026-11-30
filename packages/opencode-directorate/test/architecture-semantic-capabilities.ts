@@ -164,13 +164,19 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "local",
     mode: "post",
     names: ["post"],
-    paths: ["platform/mailroom.ts"],
+    paths: ["platform/mailroom/command-paths.ts"],
   },
   {
     destination: "local",
     mode: "wait",
-    names: ["ask", "tell", "observe"],
-    paths: ["platform/mailroom.ts"],
+    names: ["ask", "tell"],
+    paths: ["platform/mailroom/command-paths.ts"],
+  },
+  {
+    destination: "local",
+    mode: "wait",
+    names: ["observe"],
+    paths: ["platform/mailroom/keyed-actor-family.ts"],
   },
   {
     destination: "local",
@@ -224,13 +230,13 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "station",
     mode: "adapter",
     names: ["stationDuties", "gap", "hear", "apply"],
-    paths: ["platform/station.ts"],
+    paths: ["platform/station/duties.ts"],
   },
   {
     destination: "station",
     mode: "adapter",
     names: ["missed"],
-    paths: ["platform/station.ts"],
+    paths: ["platform/station/duties.ts"],
     shorthand: true,
   },
   {

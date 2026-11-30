@@ -33,9 +33,10 @@ import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   bindingClaim,
-  Claims,
+  SessionHints,
   Host,
-  locationKey,
+  hostLocationKey,
+  KeyedActorFamily,
   Mailroom,
   optional,
   ProcessIdentity,
@@ -43,7 +44,7 @@ import {
   str,
 } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
-import { Records, sealIdOf } from "../../records/records.ts";
+import { RecordDiscovery, Records, sealIdOf } from "../../records/records.ts";
 import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
@@ -65,6 +66,7 @@ import {
   linksRecheck,
   linksShip,
 } from "./binding/intent.ts";
+import { writerReaders } from "./binding/machine/selectors.ts";
 import { recheckSummary, sealSummary } from "./binding/summary.ts";
 import { ReviewBureau } from "./bureau.ts";
 import { AbandonRefused, resumedBy } from "./custody.ts";
@@ -396,7 +398,7 @@ const reserveLogic = createEffectLogic({
             BindingIntent.make({
               kind: plan.resume ? "takeover" : "replace",
               link: linkOf(plan.earlier !== undefined, shipID),
-              location: locationKey((yield* Host).location),
+              location: hostLocationKey((yield* Host).location),
               priorOwner: plan.prior?.ownerSession,
               priorSeal: plan.prior?.id,
               proposed,
@@ -528,7 +530,9 @@ const opening = Effect.fnUntraced(function* opening(
     (yield* routing.directory(a.session)) ||
     host.location.directory;
 
-  yield* store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
+  yield* RecordDiscovery.use((discovery) => discovery.gc()).pipe(
+    ignore("old seal cleanup failed", "Warn")
+  );
   yield* desk.checkCancelled(input.requestId);
   const configured = (yield* settings.load(repo)).effective;
 
@@ -673,7 +677,7 @@ const markLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
       const bureau = yield* ReviewBureau;
-      const claims = yield* Claims;
+      const hints = yield* SessionHints;
       const desk = yield* BindingDesk;
       const routing = yield* SessionRouting;
       const markers = yield* SessionMarkers;
@@ -689,7 +693,7 @@ const markLogic = createEffectLogic({
         yield* bureau.markers.moveBinding(seal, previousOwner);
 
         if (previousOwner && previousOwner !== session) {
-          yield* claims.dropSealHint(previousOwner, seal.id);
+          yield* hints.dropSealHint(previousOwner, seal.id);
           yield* desk.clearMarker(previousOwner, seal.id);
         }
       } else {
@@ -697,7 +701,7 @@ const markLogic = createEffectLogic({
       }
 
       // The process-wide hint first, then the durable marker: every activation routes the session to the review.
-      yield* claims.hintSeal(session, seal.id);
+      yield* hints.hintSeal(session, seal.id);
 
       return yield* markers.putMarker(session, seal).pipe(
         Effect.timeoutOption(MARKER_TIMEOUT),
@@ -722,12 +726,12 @@ const clearLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* clear() {
       const markers = yield* SessionMarkers;
-      const claims = yield* Claims;
+      const hints = yield* SessionHints;
 
       yield* Effect.forEach(
         input.clears,
         (seal) =>
-          claims
+          hints
             .dropSealHint(input.session, seal)
             .pipe(
               Effect.andThen(
@@ -822,7 +826,8 @@ const finishLogic = createEffectLogic({
               ...kept,
               kind: kept?.kind ?? "repair",
               link: "none",
-              location: kept?.location ?? locationKey((yield* Host).location),
+              location:
+                kept?.location ?? hostLocationKey((yield* Host).location),
               proposed: opened.seal.id,
               session: input.session,
               version: 1,
@@ -871,7 +876,7 @@ const RecoveredSchema = Schema.Struct({
  * close cut off, say).
  */
 const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
-  const claims = yield* Claims;
+  const hints = yield* SessionHints;
   const markers = yield* SessionMarkers;
   const store = yield* Records;
 
@@ -895,7 +900,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
     ? yield* found(marked.value)
     : Option.none();
 
-  const hinted = Option.fromNullishOr(yield* claims.sealHint(session));
+  const hinted = Option.fromNullishOr(yield* hints.sealHint(session));
 
   const reported = Option.isSome(hinted)
     ? yield* found(hinted.value)
@@ -905,7 +910,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
     Option.isSome(hinted) &&
     Option.exists(reported, (seal) => seal.reportedAt !== undefined)
   ) {
-    yield* claims.dropSealHint(session, hinted.value);
+    yield* hints.dropSealHint(session, hinted.value);
   }
 
   const stale = named.pipe(
@@ -918,7 +923,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
 
   for (const seal of Option.toArray(named)) {
     if (seal.ownerSession === session) {
-      yield* claims.hintSeal(session, seal.id);
+      yield* hints.hintSeal(session, seal.id);
     }
   }
 
@@ -1390,10 +1395,11 @@ export const bindings = Effect.fnUntraced(function* bindings(
     )
   );
 
-  const office = yield* mailroom
-    .office({
-      accepted: (snapshot) => snapshot.context.accepted,
-      busy: (snapshot) => snapshot.hasTag("busy"),
+  const family = yield* KeyedActorFamily;
+
+  const office = yield* family
+    .register({
+      ...writerReaders,
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
       claim: bindingClaim,
       hydrate: (session: SessionId) =>
@@ -1427,7 +1433,7 @@ export const bindings = Effect.fnUntraced(function* bindings(
     intent: BindingIntent
   ) {
     if (intent.location !== undefined) {
-      return intent.location === locationKey(host.location);
+      return intent.location === hostLocationKey(host.location);
     }
 
     const mine = yield* bureau.mine;

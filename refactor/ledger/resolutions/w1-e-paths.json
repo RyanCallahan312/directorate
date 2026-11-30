@@ -76,7 +76,7 @@
     "destination": "discard",
     "reason": "The unchanged root contract is explicit in normalizeRelativePosixPath and the existing RepoScope test checks dot, empty, slash, parent, and escape inputs.",
     "proof": {
-      "digest": "83fe167a0fc82ef9a6cb7b06e731be57ed66578f0254ed967e7f965a2735b92c",
+      "digest": "b9a8e5f1c779a98f2e2d5c39e28a631670d038815f0ee8528233684c13f96835",
       "name": "RepoScope"
     }
   },

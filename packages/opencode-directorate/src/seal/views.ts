@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 
 import { inScope, isSecret, scopeOf } from "../exclusions.ts";
 import {
-  Git,
+  GitCommands,
   IO_CONCURRENCY,
   isDeletedSignature,
   isDirectory,
@@ -58,7 +58,7 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
       ...scope,
     ];
 
-    const out = yield* (yield* Git).run(seal.repo, args, [0, 1]);
+    const out = yield* (yield* GitCommands).run(seal.repo, args, [0, 1]);
     const copied = fromSecrets(seal);
 
     const rows = out
@@ -144,7 +144,7 @@ export const listFiles = Effect.fn("Directorate.listFiles")(function* listFiles(
   seal: Seal,
   dir?: string
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const scope = scopeOf(dir ? [dir] : undefined) ?? [];
 
   const filesAtRevision = (rev: string) =>

@@ -1,7 +1,7 @@
 import { Duration, Effect, Match, Schema } from "effect";
 
 import { scopeOf } from "../exclusions.ts";
-import { Git } from "../platform/platform.ts";
+import { GitHub } from "../platform/platform.ts";
 import type { Seal } from "./record.ts";
 import { CommitPair, Comparison } from "./resolved-ends.ts";
 import { prMergeBase, resolveEnds } from "./target-resolution.ts";
@@ -12,7 +12,7 @@ export class FreshnessUnchecked extends Schema.TaggedError<
 >()("FreshnessUnchecked", { message: Schema.String }) {}
 
 type PullRequestObservation = Effect.Success<
-  ReturnType<(typeof Git.Service)["pr"]>
+  ReturnType<(typeof GitHub.Service)["pr"]>
 >;
 
 const PullRequestFreshnessSchema = Schema.Literals([
@@ -107,7 +107,7 @@ const currentPullRequest = Effect.fnUntraced(function* currentPullRequest(
   seal: Seal,
   selector: string
 ) {
-  const pr = yield* (yield* Git).pr(seal.repo, selector);
+  const pr = yield* (yield* GitHub).pr(seal.repo, selector);
 
   const atBase = (baseSha: string) =>
     Current.commit(

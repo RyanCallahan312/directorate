@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { IO_CONCURRENCY } from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import { sealedFile } from "./content.ts";
 import { Shown } from "./coverage.ts";
 import { onNewSide, onOldSide, patchLine } from "./diff.ts";
@@ -267,7 +267,7 @@ export const renderRegions = Effect.fn("Directorate.renderRegions")(
     reader: Reader,
     start?: number
   ) {
-    const lines = (yield* (yield* Records).readDiff(seal)).split("\n");
+    const lines = (yield* (yield* CaptureArtifacts).readDiff(seal)).split("\n");
 
     const loaded = yield* Effect.forEach(
       regions,

@@ -8,7 +8,7 @@ import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { command } from "../src/platform/command.ts";
-import { Git } from "../src/platform/git.ts";
+import { gitLayer } from "../src/platform/git.ts";
 import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import { assemble, buildRegions } from "../src/seal/diff.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
@@ -625,7 +625,7 @@ test("reading a sealed blob fails when git fails, instead of reading as a missin
   );
 
   // git exits 1 for cat-file here, which is not git's "no such path" (128). Fresh: the suite's Git is already built.
-  const failingGit = Layer.fresh(Git.layer).pipe(
+  const failingGit = Layer.fresh(gitLayer).pipe(
     Layer.provide(
       Layer.effect(
         ChildProcessSpawner,

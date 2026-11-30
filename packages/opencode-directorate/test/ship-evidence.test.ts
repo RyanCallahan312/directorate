@@ -6,7 +6,8 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Result } from "effect";
 
 import { MessageIdSchema } from "../src/platform/host-id.ts";
-import type { Activity } from "../src/platform/platform.ts";
+import { HostActivitySchema } from "../src/platform/platform.ts";
+import type { HostSessionActivity } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
@@ -276,10 +277,18 @@ test("proven: a failed turn among later successes is reported", () => {
 // SAFETY: held reads only an activity's state and idle time, never its session.
 const session = Object.create(null) as Session.Info;
 
-const running = { session, state: "running" } satisfies Activity;
+const running = {
+  activity: HostActivitySchema.cases.HostRunning.make({}),
+  session,
+} satisfies HostSessionActivity;
 
 const idleSince = (at: number) =>
-  ({ at, session, state: "idle" }) satisfies Activity;
+  ({
+    activity: HostActivitySchema.cases.HostIdle.make({
+      end: DateTime.makeUnsafe(at),
+    }),
+    session,
+  }) satisfies HostSessionActivity;
 
 test("held: a running subagent is busy; an idle one's notice gets a 30 s grace", () => {
   assert.equal(held(running, EpochMillis.make(100_000), false), "busy");
@@ -297,7 +306,11 @@ test("held: a running subagent is busy; an idle one's notice gets a 30 s grace",
     undefined
   );
   assert.equal(
-    held({ session, state: "orphaned" }, EpochMillis.make(200_000), true),
+    held(
+      { activity: HostActivitySchema.cases.HostOrphaned.make({}), session },
+      EpochMillis.make(200_000),
+      true
+    ),
     undefined,
     "an orphaned subagent neither runs nor has settled"
   );

@@ -4,7 +4,7 @@
     "destination": "discard",
     "reason": "The original banner only listed read views. The retained facade lists their names directly and grepSealed itself owns the search reply.",
     "proof": {
-      "digest": "91487ee9a5799e5a8f8aa98bf8f79f3eeaad0aad3afce936a5b2490a6f2f0203",
+      "digest": "69445f3f8609e0b62706370957722120d082bf4e961a536bc4c8983aeb0444c2",
       "name": "grepSealed"
     }
   },
@@ -148,7 +148,7 @@
     "destination": "branch",
     "reason": "The effect explicitly chooses the pinned head or the captured overlay on base, then falls back to one installed dependency directory only if no sealed names match.",
     "proof": {
-      "digest": "aa7b6bac69ad70b54db395c079b96129c3436c6eeb39c163b63f211f810d428a",
+      "digest": "6a550d9238292ce9e3e138c7382db9d835867ee13b6e74d05f0332b12abb6893",
       "name": "listFiles"
     }
   },
@@ -175,7 +175,7 @@
     "destination": "branch",
     "reason": "Only GitFailed becomes InvalidRead; its message passes through untouched. The existing real blame failure test checks the original Git text.",
     "proof": {
-      "digest": "90b6b2bfb4dc2ae91fe98172c8f4fb6c4db2468e0b66989f2cefc7e629f44073",
+      "digest": "8afb5d780c85e2a93a75c1ea1eecc094c317dd9e162235d1da1772315c30f7be",
       "name": "asInvalidHistoryRead"
     }
   },

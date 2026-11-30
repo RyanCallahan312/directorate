@@ -3,9 +3,9 @@ import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
-import { Git, UnreadableFile } from "../platform/platform.ts";
+import { GitCommands, UnreadableFile } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import { AnchorRejected, matchQuote } from "./quote.ts";
 import type { Seal } from "./record.ts";
 import { isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
@@ -59,11 +59,11 @@ const capturedSource = (seal: Seal, path: string, side: Side) => {
 };
 
 const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
-  git: Git["Service"],
+  git: GitCommands["Service"],
   seal: Seal,
   path: string
 ) {
-  const snapshot = yield* (yield* Records).readSnapshot(seal, path);
+  const snapshot = yield* (yield* CaptureArtifacts).readSnapshot(seal, path);
 
   if (snapshot !== undefined) {
     return snapshot;
@@ -81,7 +81,7 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   p: string,
   side: Side = "new"
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   return yield* Match.value(capturedSource(seal, p, side)).pipe(
     Match.when("base", () => git.blob(seal.repo, seal.baseSha, p)),
@@ -181,7 +181,7 @@ export const installed = Effect.fn("Directorate.installed")(function* installed(
     return yield* new Withheld({ message: `${p} resolves to a withheld path` });
   }
 
-  if (!(yield* (yield* Git).isIgnored(seal.repo, rel))) {
+  if (!(yield* (yield* GitCommands).isIgnored(seal.repo, rel))) {
     return yield* new NotInSeal({ message: `${p} not found at the seal` });
   }
 

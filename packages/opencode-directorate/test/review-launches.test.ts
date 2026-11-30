@@ -14,12 +14,7 @@ import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import {
-  Claims,
-  Host,
-  Mailroom,
-  reviewClaim,
-} from "../src/platform/platform.ts";
+import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {
@@ -30,6 +25,7 @@ import {
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -125,9 +121,9 @@ test("a launch heard in one activation is taken once in another, which never bri
         "taken once"
       );
       assert.equal(
-        (yield* Claims.use((claims) => claims.holderOf(reviewClaim(id))).pipe(
-          Effect.provide(second)
-        ))?.epoch,
+        (yield* useProcessClaims((claims) =>
+          claims.holderOf(reviewClaim(id))
+        ).pipe(Effect.provide(second)))?.epoch,
         firstEpoch,
         "the writer stays where it was"
       );

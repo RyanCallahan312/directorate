@@ -1,0 +1,1091 @@
+[
+  {
+    "destination": "property",
+    "id": "A1-055154bd43c16b44",
+    "proof": {
+      "digest": "70d4831f5a89443a79aca49350311a217318b46ea798030f0615f97b0fda5b16",
+      "name": "command accepts the exact cap and retains raw stdout and trimmed stderr on nonzero exit"
+    },
+    "reason": "The old nullable failure record included the exit code and printed output; this check requires raw bytes, trimmed stderr and the numeric fallback."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-6f1e323e537ff21a",
+    "proof": {
+      "digest": "fc3aa2d8cefccc5cfca2f503785012384723a68cb615f18bf91bb7f7b0472a24",
+      "name": "ChildExecutableNotFound"
+    },
+    "reason": "Executable-not-found is its own tagged outcome, not a numeric exit or another platform failure."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-4230971b3aceb76f",
+    "proof": {
+      "digest": "ca8be2dc412322423735c45f71da176e13823a1cbb3e85bed069ec663a0b4d88",
+      "name": "ChildCommandOptionsSchema"
+    },
+    "reason": "Child command input composes cwd, environment and per-stream cap with a required Duration deadline."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-aa6692f2bd2e9653",
+    "proof": {
+      "digest": "07b5b3152f4e5b8ff910719a50d69dae04e9de91d0f08a51e6b30da9cd95245a",
+      "name": "Child execution owns its process, not its callers"
+    },
+    "reason": "The OpenCode process API is not a plugin capability; the bounded child adapter gives Git and Seal a failure rather than a truncated diff."
+  },
+  {
+    "destination": "property",
+    "id": "A1-17c48c4fc7abde08",
+    "proof": {
+      "digest": "08d4c1d9b49fd74c2da75ecdb45a9cac161fbdfc4820e70c7a7a5f5502ee0264",
+      "name": "child stdout and stderr drain together with independent caps"
+    },
+    "reason": "The two pipe readers must start together and each may fill its own cap, not a combined allowance."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-508af29f4a9552cc",
+    "proof": {
+      "digest": "703252ec2f3c9c08be66066f6dd315691819a1e8c3dfd576b30fb9051a460606",
+      "name": "ignore"
+    },
+    "reason": "The unchanged helper directly requests Effect's logged-ignore policy at the supplied severity; the comment did not describe an additional branch."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-51d7d2561ada2950",
+    "proof": {
+      "digest": "071f2c2537c277032b404bb4f31b0ac2a5b4a2c994f9c4c41e39c5bd3afedd63",
+      "name": "orWarn"
+    },
+    "reason": "The unchanged helper directly logs the typed failure and recovers with the supplied (or omitted) fallback; Effect's typed handlers do not handle defects or interrupts."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5d53d7085f564b59",
+    "proof": {
+      "digest": "3324faa1e934f90b36c8577ec74b04a1dd85434848a9051e8ce47ebfc2a2621b",
+      "name": "hook supervision warns on failures, but a mixed cause keeps just the interrupt reasons"
+    },
+    "reason": "The guard observes the warning and requires precisely the original interrupt reasons with no mixed-cause warning."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-649903532d10aa88",
+    "proof": {
+      "digest": "6520036bc74c87e25ca3f1aefcffffd907e057b05d5433c3fa43fd94c9d2d39d",
+      "name": "Git invocation and history evidence"
+    },
+    "reason": "This explains why the plugin uses the bounded process capability instead of host VCS for pinned pairs, renames, blobs, grep, logs and blame."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-d85d33e07c8c2681",
+    "proof": {
+      "digest": "d369dddec9b4cdc5bfd53390afc9c2f9c9208a50c77c323977e2f0d0a43e7d96",
+      "name": "GitFailed"
+    },
+    "reason": "The same generic Git/gh failure tag and message payload already document the result; `GitFailed` does not distinguish a malformed response from a failed invocation."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-7ee31fe112a343cc",
+    "proof": {
+      "digest": "46e6f7b3ff5af2aced95d859349bd0ac3f21b9b3088abafdbb714ee7222dfd0f",
+      "name": "MissingHistory"
+    },
+    "reason": "The unchanged named tag is already the unavailable-history outcome; the operations that return it name the unresolved parent, ref, default branch or merge base."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-98e0586a11e43e0b",
+    "proof": {
+      "digest": "742c0a0ba0fe22db280cb677ec79aafac4647189da5216e0642b9b223ddb9ff9",
+      "name": "UnreadableFile"
+    },
+    "reason": "The unchanged tag and payload already describe read failure, with an optional revision for a Git blob failure."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-f78ebe217c64fb66",
+    "proof": {
+      "digest": "5021dd3ee4fc89f1d0dc313e85c71258ebb3b9cb81c3603b087528e885eccddf",
+      "name": "isShallow"
+    },
+    "reason": "The `true` reply is used as the shallow-clone decision in the merge-base diagnostic, not a generic Git boolean parser."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-445c8b415588a85f",
+    "proof": {
+      "digest": "49b02ecc6fc976d127b2ccfa5d559f92bbc2ee1f0561111ef400ae60406c6eb3",
+      "name": "isSkipWorktree"
+    },
+    "reason": "The unchanged predicate explicitly accepts both `S` and `s`."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-b915b9872d36d398",
+    "proof": {
+      "digest": "a0cbb7222b9dfc281256b4af47fdd3d90e0ab1c74a549b27f5aa0f0b63b2365c",
+      "name": "ChangeCodeSchema"
+    },
+    "reason": "The exact unchanged literal set is the list of supported raw and name-status codes."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-f2370499792c9fe5",
+    "proof": {
+      "digest": "fcde685cbf8ee14450ac35a5ecf8edc104effd1fb69e192857f47e328c3264d0",
+      "name": "isDeletion"
+    },
+    "reason": "The unchanged predicate labels Git `D` as deletion."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-ba29d037a37a9bac",
+    "proof": {
+      "digest": "135f974ff4dbc3e49e76c4a8ba3b1ff6de89a8a81bb746cc96a5e043ac247590",
+      "name": "isRename"
+    },
+    "reason": "The unchanged predicate labels Git `R` as rename."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-8c7f72fa337f91bc",
+    "proof": {
+      "digest": "43473c8f74e40dbfacbfd704f01556bb6e208652a374892640efcae779186755",
+      "name": "raw diff: rename and copy records name both paths; a typechange owns two patch sections"
+    },
+    "reason": "The existing raw-diff guard already requires both paths for rename and copy, not for other statuses."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-20d6ba39e24f21bb",
+    "proof": {
+      "digest": "82bb31fc58a0901c7908c6e35f03eeff8559f012a931c14be4b04abcf71dddf3",
+      "name": "isTypechange"
+    },
+    "reason": "The unchanged predicate labels Git `T` as type change; the kind pair was an example, not an exclusive list."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f0231d017897681d",
+    "proof": {
+      "digest": "0fd463c38b2aab4cad99600d4836b9b458382dc21446393d770752fe3ab438ea",
+      "name": "merge-base failures use the caller's labels without substituting an endpoint"
+    },
+    "reason": "Diagnostic labels remain distinct from the commit arguments and are used when Git supplies no shared base."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3fe5015d6682dcdc",
+    "proof": {
+      "digest": "ccb124ceaf1dcc90e7fa7e1ec974d78f8ae3c9244493d7f9347f5f88b02c16fd",
+      "name": "hidden listing compares both live and indexed entries and does not turn sparse absence into deletion"
+    },
+    "reason": "Lowercase and skip flags select index entries; the fixture discriminates parsing their mode and object fields before the tab from merely listing tracked changes."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-adcfaca04c12ebe2",
+    "proof": {
+      "digest": "58bf1514a610b96510bc95cec1237aa173ba0cb1ccc67d1f5f88dba16a09ef85",
+      "name": "PullRequestSchema"
+    },
+    "reason": "The unchanged incoming `gh pr view --json` schema already requires both ends by name and object ID as well as the PR metadata."
+  },
+  {
+    "destination": "property",
+    "id": "A1-2159f4d6d6ed4907",
+    "proof": {
+      "digest": "07327a084c9e564e4e5f75b92801d64ff6ed03db7abe5dcfbc7ea44648bad878",
+      "name": "git accepts exit 128 by operation without discarding allowed stdout"
+    },
+    "reason": "The test distinguishes accepted nonzero bytes from strict failures on the same exit."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-8662b46138de8915",
+    "proof": {
+      "digest": "3b7f81387abf9c1525f24470549abc90ea49446a20b9cc98b10b80c758e11dfc",
+      "name": "runWithEnv"
+    },
+    "reason": "The unchanged operation already passes the extra environment and the singleton allowed exit list `[0]`."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3c545ae3dc27fcfe",
+    "proof": {
+      "digest": "07327a084c9e564e4e5f75b92801d64ff6ed03db7abe5dcfbc7ea44648bad878",
+      "name": "git accepts exit 128 by operation without discarding allowed stdout"
+    },
+    "reason": "The blob read intentionally treats even `bad object` on exit 128 as missing; another existing read guard separately refuses exit 1."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-cc0bc88934476aa3",
+    "proof": {
+      "digest": "6520036bc74c87e25ca3f1aefcffffd907e057b05d5433c3fa43fd94c9d2d39d",
+      "name": "Git invocation and history evidence"
+    },
+    "reason": "`check-ignore` takes a pathname where the conventional literal-pathspec environment is invalid: this is a Git CLI contract, not a generic Git runner rule."
+  },
+  {
+    "destination": "property",
+    "id": "A1-b193f26e0d0441b3",
+    "proof": {
+      "digest": "07327a084c9e564e4e5f75b92801d64ff6ed03db7abe5dcfbc7ea44648bad878",
+      "name": "git accepts exit 128 by operation without discarding allowed stdout"
+    },
+    "reason": "The optional-root rule requires the repository-absence diagnostic, not merely 128; the neighboring nonrepository test checks that real Git returns none."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c313c0543d723c60",
+    "proof": {
+      "digest": "298a1b0247c2f558dc0219a4c282f1bdb2fd653b94d18722a7b85b4c644b78f6",
+      "name": "SHA-256 repositories: a first-commit-to-be and a root commit seal against their own empty tree"
+    },
+    "reason": "The existing guard already checks both uses of the empty tree in a non-default object format."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-21b13edcd449e7e7",
+    "proof": {
+      "digest": "03f43fffc04cc7a2e17d76a2749bfa06a7b46d8bb3bb470198a339df059d3534",
+      "name": "revParse"
+    },
+    "reason": "The old sentence was attached to ref resolution; unresolved arbitrary refs actually fail. `revParse` distinguishes a resolved commit from MissingHistory and never substitutes the empty tree."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-1018a638be5a42d5",
+    "proof": {
+      "digest": "dfc011dc12966f4aaebc1efae6da4a6683178239ac08f57f9dd7a18e4aa491e9",
+      "name": "a shallow boundary is not a root commit when sealing a commit review"
+    },
+    "reason": "The existing test already detects replacing a shallow parent by the empty tree."
+  },
+  {
+    "destination": "property",
+    "id": "A1-0ff400dd41b8589b",
+    "proof": {
+      "digest": "0fd463c38b2aab4cad99600d4836b9b458382dc21446393d770752fe3ab438ea",
+      "name": "merge-base failures use the caller's labels without substituting an endpoint"
+    },
+    "reason": "The traced merge-base command is empty, and the result must be a failure naming the labels, not an endpoint."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-88a060291aa54caa",
+    "proof": {
+      "digest": "6c2b17dc3c0cd5df1873068f9f511a83fe9e275d112312fc1755f682da83cb1a",
+      "name": "listUnignoredUntracked"
+    },
+    "reason": "The named untracked listing uses Git's standard excludes and keeps the supplied scope."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-26fa359b070ea51d",
+    "proof": {
+      "digest": "fa52537a8a275e9135ffcaf60778ade662405221f29c23d4fc3a7e9a9f7ce9e0",
+      "name": "combined listing retries with independent legacy caps only on stdout overflow"
+    },
+    "reason": "The existing guard already distinguishes stdout eligibility from stderr failure and requires the fallbacks to keep their scope."
+  },
+  {
+    "destination": "property",
+    "id": "A1-9a8e2e4da20e1a3e",
+    "proof": {
+      "digest": "0974dfd7d031f7384fa0ba2b29950055dd7bbd3bf0d72d69e65434f0ac063142",
+      "name": "split listing spends the remainder of the original deadline"
+    },
+    "reason": "The split begins at virtual second 119 and must finish with a typed timeout at second 120."
+  },
+  {
+    "destination": "property",
+    "id": "A1-58e766187bcaf95d",
+    "proof": {
+      "digest": "ccb124ceaf1dcc90e7fa7e1ec974d78f8ae3c9244493d7f9347f5f88b02c16fd",
+      "name": "hidden listing compares both live and indexed entries and does not turn sparse absence into deletion"
+    },
+    "reason": "The hidden set must include live-only and restored-live staged mode/object changes, but exclude a missing skip-worktree path."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-77b219a4083da580",
+    "proof": {
+      "digest": "a87806c069eb7778f4a0ff983a9f83a70d7953abe073716920317f032f108dbf",
+      "name": "baseTreeEntries"
+    },
+    "reason": "The named NUL parser separates the path at the tab and projects mode and oid from the tree header."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-7bbc3df2484513ad",
+    "proof": {
+      "digest": "0625e7e03346ad4dacc01ee14376cc2e492f670a5c0c00bec41008679a2b083b",
+      "name": "listedWorktree"
+    },
+    "reason": "The hidden-entry procedure explicitly accepts 128 for `hash-object`; it uses Git's filtered object hash and passes the result to the sparse/missing decision."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-29db6351bcfe91c4",
+    "proof": {
+      "digest": "a4809cb0de393c9cc017a153da49007e12431b1cd2ef5426a96b0706f390c132",
+      "name": "a staged deletion whose only working copy is ignored has no new side"
+    },
+    "reason": "The ignored-copy guard and its unignored-recreation sibling already pin when a tracked deletion remains gone; `postImageChanges` carries the distinct names, gone and hidden outputs."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-9070d067b6eeac51",
+    "proof": {
+      "digest": "06043afb3b9622e370d9ff7821224e9b3b25c9f95ef7d961003ac1253f959e73",
+      "name": "postImageChanges"
+    },
+    "reason": "The named post-image parser consumes exactly status/path pairs; its caller explicitly disables rename detection."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-358391be9e737bba",
+    "proof": {
+      "digest": "11a3b65df8f8266d6839583a260a064fa555c39fc28b21ca146b548154e11b0e",
+      "name": "changedNames"
+    },
+    "reason": "The unchanged projection already reads `changes(...).names`, which contains names from the combined tracked/untracked post-image."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-099232e995054fe7",
+    "proof": {
+      "digest": "6520036bc74c87e25ca3f1aefcffffd907e057b05d5433c3fa43fd94c9d2d39d",
+      "name": "Git invocation and history evidence"
+    },
+    "reason": "This combines GitHub CLI metadata with Git's two local object-existence probes; a returned ref name alone is not proof it was fetched."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-fa9258730a280178",
+    "proof": {
+      "digest": "298a1b0247c2f558dc0219a4c282f1bdb2fd653b94d18722a7b85b4c644b78f6",
+      "name": "SHA-256 repositories: a first-commit-to-be and a root commit seal against their own empty tree"
+    },
+    "reason": "The existing guard requires an unborn HEAD to use the repository-format empty tree."
+  },
+  {
+    "destination": "property",
+    "id": "A1-1f71b948c3b4fa96",
+    "proof": {
+      "digest": "72fed104e11ccf190f57453a31a333b0881a87a1ab193e09abda2b542735de8c",
+      "name": "host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use the exact input bytes"
+    },
+    "reason": "The expected 64-digit hex vector proves SHA-256 hashes the actual bytes, not the replacement text or another encoding."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-ebf22507bf6dfd65",
+    "proof": {
+      "digest": "7e9208e83148bd6520d7150e0a853d1b0c58294f69eec443c99867740bceeb90",
+      "name": "Identity and frozen primitives"
+    },
+    "reason": "The mirrors must agree with OpenCode's three distinct branded types and decode untyped inputs at ingress without importing host runtime services."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-46c4dcbd668443a9",
+    "proof": {
+      "digest": "d74f242e0fe46d46b3a1a3d209803813a1f1a501589827c2d2f3ce1c8559b0e4",
+      "name": "SessionIdSchema"
+    },
+    "reason": "The unchanged schema already encodes the `ses` validator and the host `Session.ID` brand."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-bf8a53f8096b04a1",
+    "proof": {
+      "digest": "e777b043d2eebdc2b169a0b53c16a03a14d5d07b241966ad0c06c18667b0c9e6",
+      "name": "asSessionId"
+    },
+    "reason": "The unchanged `decodeUnknownOption(SessionIdSchema)` directly states that a mismatch returns none."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9d32e2bdf7f08f1c",
+    "proof": {
+      "digest": "80214a093cef1cd512c9bb6f1dd09e2f2a194ad6e05e60ce284c2548ac9d2cf9",
+      "name": "MessageIdSchema"
+    },
+    "reason": "The unchanged schema gives the `msg_` validator and host message-ID brand shared by message and inbox input."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-d4faf02b7f2bf826",
+    "proof": {
+      "digest": "a15c4a7835ccf0b927d3db97af7d9b74eb6a22a0692dd425986bc87ff9ad3916",
+      "name": "CallIdSchema"
+    },
+    "reason": "The unchanged host call-ID brand imposes no restriction beyond being a string."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-96e9a1543505387c",
+    "proof": {
+      "digest": "ed678e8d25880297ae4ff29392422894f4904754c66dbda12493ed4b88c81453",
+      "name": "Session observation and host markers"
+    },
+    "reason": "OpenCode owns the recovery evidence; the workflow owners consume host observations rather than deriving outcomes from model text."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-f35b1717d2c55158",
+    "proof": {
+      "digest": "e1956c5b157e3a15dbe5be8357106b25e4c92862b8665e19f51a63ad6dc720e7",
+      "name": "HostActivitySchema"
+    },
+    "reason": "The observation has three named cases: idle (with end), executing here and orphaned."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-075392e3856f7ed8",
+    "proof": {
+      "digest": "e1956c5b157e3a15dbe5be8357106b25e4c92862b8665e19f51a63ad6dc720e7",
+      "name": "HostActivitySchema"
+    },
+    "reason": "Separate tagged constructors preserve each case's discriminant and its own data, replacing the older single literal schema plus projections."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-d0755ef604c6585a",
+    "proof": {
+      "digest": "ed678e8d25880297ae4ff29392422894f4904754c66dbda12493ed4b88c81453",
+      "name": "Session observation and host markers"
+    },
+    "reason": "The host must answer whether it is executing before workflows can interpret busy/idle stamps; millisecond and restart behavior explain why a fresh record alone is insufficient."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e6dac510b6dc861f",
+    "proof": {
+      "digest": "f3bf7b7ff57dbeee874a415b97784e06d75308ba8e4571cd91d72228dbe404c3",
+      "name": "a start within the millisecond of two ends is executing, not idle"
+    },
+    "reason": "The existing executing-host fixture holds the quiet probe until its deadline; its misleading timestamps must not be taken for idle."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-bb2f93f90cedb18b",
+    "proof": {
+      "digest": "f70e39614a00bb9160d83e90f737af4fa6656520e1f39c190c4b110251a9b78f",
+      "name": "a record read before a later turn ended answers with that turn's end"
+    },
+    "reason": "The existing guard passes a prior snapshot and requires the later record and its end. Fresh-read failure has a separate guard and is not evidence of freshness by itself."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-6d76a0c88ab40884",
+    "proof": {
+      "digest": "b112184e6424de4bd159dd1caa3f24b7c1957a8a9db20ddf3b69faa117fd6a9b",
+      "name": "HostIdle"
+    },
+    "reason": "Only the idle observation has a required UTC end; running and orphaned observations cannot carry that field."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-4134324567f163d3",
+    "proof": {
+      "digest": "2e2dd17edfe90b7709163437cec93018a43780a83dbcf6582d7858e344f71679",
+      "name": "isHostOutcomeSucceeded"
+    },
+    "reason": "The `succeeded` predicate is explicitly a host-outcome guard, not a Dispatch result."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-6ded8bc5109976c4",
+    "proof": {
+      "digest": "6aa79635d3804103c9f924bf4ec528731fafeef8978419ba3acc3da453d25de5",
+      "name": "isHostOutcomeFailed"
+    },
+    "reason": "The `failed` predicate is explicitly a host-outcome guard, not a Dispatch result."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-93d0a14eed0c4412",
+    "proof": {
+      "digest": "2d30c96c08fdcb7e96351b1432f86628faf61ca916dd9e06c3b9187d70c9a3f2",
+      "name": "isHostOutcomeInterrupted"
+    },
+    "reason": "The named guard classifies the host's `interrupted` outcome before interpreting its reason."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-a91eae80b5cc3420",
+    "proof": {
+      "digest": "ed678e8d25880297ae4ff29392422894f4904754c66dbda12493ed4b88c81453",
+      "name": "Session observation and host markers"
+    },
+    "reason": "Shutdown interruption is an OpenCode restart/resumption contract, not equivalent to explicitly stopping a turn."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-43202663e980f807",
+    "proof": {
+      "digest": "e701c49cfe4131ac7ac644451f1e53bbb4c9182fd3ee282ade5fbe9e8972a2b7",
+      "name": "isUserStop"
+    },
+    "reason": "The exact unchanged predicate already distinguishes the user reason from shutdown."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-8d54e85c4ced7915",
+    "proof": {
+      "digest": "45d1bc725d5527401e93fd5a3af346eb010e128e26bd2458e6997d91edd5c9f3",
+      "name": "isUserInput"
+    },
+    "reason": "The exact unchanged message discriminator already names actual user input rather than a synthetic notice."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-72a17037a5e6e689",
+    "proof": {
+      "digest": "450d118c18f894ebb47984b909ea62c4ece2dd467e166bcef369d7486ffa8c5d",
+      "name": "isSynthetic"
+    },
+    "reason": "The exact unchanged synthetic discriminator already distinguishes host/plugin notices from actual user input."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-d184dafb53d3883b",
+    "proof": {
+      "digest": "3ab1d945cb3a6c840348bbd4090a2c120a5f0ef9e6b285c1db22efbc34117216",
+      "name": "idleMessage"
+    },
+    "reason": "The named selector emits the message only for the host's `idle` variant."
+  },
+  {
+    "destination": "property",
+    "id": "A1-40e1d7b6532aab8c",
+    "proof": {
+      "digest": "bee521f9a9d9e3075c667868c689638f6ec988cc8ae189d6657573af3210352b",
+      "name": "turns select idle messages only, preserving input order rather than sorting by timestamp"
+    },
+    "reason": "The filter selects by message type, including interrupted idle markers; it neither sorts by time nor independently filters interruption reasons."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-1ed7ed63ab9e3676",
+    "proof": {
+      "digest": "7cda47ba6d5a9784ed20e790adb20d29bebf99a11d5905d6c1c6f943c5bd2c0e",
+      "name": "Host"
+    },
+    "reason": "The unchanged service is typed as the injected `Plugin.Context`, not a second host abstraction."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a66b71a5266635dd",
+    "proof": {
+      "digest": "299fac308dbe7db154d63089c9db84ab44da3b359c7706f12dac0c3ba5ac1f54",
+      "name": "isNoSuchProcess"
+    },
+    "reason": "The unchanged named predicate gives Node's actual `ESRCH` code."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-768877b5d67d1809",
+    "proof": {
+      "digest": "7e9208e83148bd6520d7150e0a853d1b0c58294f69eec443c99867740bceeb90",
+      "name": "Identity and frozen primitives"
+    },
+    "reason": "Node can check an arbitrary PID independently of Effect's child handle; Records, not the probe, owns lease reclaim."
+  },
+  {
+    "destination": "property",
+    "id": "A1-15a9c562aebdb3ce",
+    "proof": {
+      "digest": "b6ed8d64fa45b2da844ed29a58577a75b80cf76c4a647672810f6e9c3ace9c0b",
+      "name": "only ESRCH from the local PID probe proves the process is gone"
+    },
+    "reason": "The guard requires success, ESRCH, EPERM and unrecognized errors to have distinct conservative outcomes where appropriate."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-572bf43869c25590",
+    "proof": {
+      "digest": "1aae0d7e56503d4b3b43790024f49f77dc67f7e8fb04724a67bd9b784274476d",
+      "name": "Stored field order and time"
+    },
+    "reason": "Seal and Ledger share the stored field codec contract; both wire readers must retain their representations."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c748a6ffea8c1cb7",
+    "proof": {
+      "digest": "993d3dc8dc1675fc5d30dca73d05206f02695f5bf09c4fc6b24dd753ec6ce44e",
+      "name": "Count"
+    },
+    "reason": "The unchanged integer/nonnegative check explicitly includes zero; the zero-new-lines region was an example of that value."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-292077c0d73f51d0",
+    "proof": {
+      "digest": "f6f5a427e44c759f94226cb411799abac104b8ece98f029b4be7bc94339fd5af",
+      "name": "Time"
+    },
+    "reason": "The unchanged `DateTimeUtcFromString` codec specifies the UTC string representation without adding a second codec."
+  },
+  {
+    "destination": "property",
+    "id": "A1-d9cee815a924b415",
+    "proof": {
+      "digest": "fe52ffaa92b40e26698ff29994eabc06a2f6809df7d3d86cb78bf24ad287ca80",
+      "name": "sorting a stored struct preserves checked fields and omitted keys"
+    },
+    "reason": "The exact encoded JSON checks declaration order together with optional-key omission."
+  },
+  {
+    "destination": "property",
+    "id": "A1-688e5954fa8d686f",
+    "proof": {
+      "digest": "fe52ffaa92b40e26698ff29994eabc06a2f6809df7d3d86cb78bf24ad287ca80",
+      "name": "sorting a stored struct preserves checked fields and omitted keys"
+    },
+    "reason": "The guard verifies field schemas are retained by rejecting an invalid original field and preserving omission when reordered."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-245256c8acbd6933",
+    "proof": {
+      "digest": "3b5c90a3c7e5968fbc5041e1ec24d32251a75a0c2c26475b0d0870678afca2b6",
+      "name": "Tool registration and execution"
+    },
+    "reason": "The OpenCode/Directorate adapter owns authorization and failure adaptation; host invocations own fibers while the plugin supplies services."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e744826fdf26c9cb",
+    "proof": {
+      "digest": "10b7ea4f26868ca3dd99040353a4562639bc24c0892f1978b5a261bdd4906783",
+      "name": "Body"
+    },
+    "reason": "The unchanged generator signature already describes effect results and required services."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-936c057713bd72c0",
+    "proof": {
+      "digest": "1ebb5ea26866d0d7939bf3c4925fbfd53c5bfa4c5730fb4f53773e5849976990",
+      "name": "ToolReplySchema"
+    },
+    "reason": "The unchanged `content` string is the model text contract; this is not a structured data response."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-641abed4fc353e01",
+    "proof": {
+      "digest": "020c2012f3a0182623003a95e09326390901ee6f630ec3a2f9ee445ebd811de0",
+      "name": "isSubagentTool"
+    },
+    "reason": "The unchanged named predicate is exactly the host's `subagent` tool/action literal."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-54886623b3b66b33",
+    "proof": {
+      "digest": "8c08a524ec4a89165678efa176b9acf6bc85fa9a74f09647421248a1efb23a5b",
+      "name": "every door-guarded tool hands the door the name it registered under"
+    },
+    "reason": "The existing door test already compares the actual authorized call name with the registration name."
+  },
+  {
+    "destination": "property",
+    "id": "A1-c06614ff75c150e4",
+    "proof": {
+      "digest": "db70a2ef36df675259cfd8d0ee2ac483058867554b56584356a9078ad361dba6",
+      "name": "tool admission, permission and execution preserve an existing host tool error"
+    },
+    "reason": "The invocation trace asserts the file resources are sent along with the seal before the body starts."
+  },
+  {
+    "destination": "property",
+    "id": "A1-2b823edba50d3d64",
+    "proof": {
+      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
+    },
+    "reason": "An omitted lockdown list retains no caller; a replacement can allow a recognized agent, but cannot allow an unrelated host agent."
+  },
+  {
+    "destination": "property",
+    "id": "A1-18049e6b0aecb316",
+    "proof": {
+      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
+    },
+    "reason": "Registration defaults a Directorate tool to harness participation, respects an explicit false, and never treats another namespace as harness."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-809ad1302117d817",
+    "proof": {
+      "digest": "d8aab0922667f7bbb945133388db6d29b010cf5009f48e9076f5f2fac2e0f0bd",
+      "name": "ToolDeclaration"
+    },
+    "reason": "The unchanged typed declaration already contains the tool name, harness flag and recognized lockdown agents."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3713566d053cda82",
+    "proof": {
+      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
+    },
+    "reason": "Publishing a second declaration with the same name replaces both policy fields immediately rather than keeping the first declaration."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-baabe6b1aef2930c",
+    "proof": {
+      "digest": "a41f759c785ceda509210e35bfbbefc6fd6ec9437a131ce5d8b21b7689143f3e",
+      "name": "harness"
+    },
+    "reason": "The unchanged named catalog query explicitly requires the namespace and the harness flag; running the call is a separate permission decision."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-3ed10e9bde4ea45d",
+    "proof": {
+      "digest": "7a586141c6f8e513d6bf9cc7435084290c46580ffb38f88a0ea55cae28404963",
+      "name": "keeps"
+    },
+    "reason": "The unchanged named catalog query resolves the caller to a recognized agent and checks explicit membership, false otherwise."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-6994031818223153",
+    "proof": {
+      "digest": "3b5c90a3c7e5968fbc5041e1ec24d32251a75a0c2c26475b0d0870678afca2b6",
+      "name": "Tool registration and execution"
+    },
+    "reason": "The catalog publishes at registration; hook/tool consumers use the published declarations rather than re-registering."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-058e81b7f374f297",
+    "proof": {
+      "digest": "2b36b128c5ecde09f7cae8d42432670b091f47c658a612b739c3658aed58203a",
+      "name": "Hook admission and failure supervision"
+    },
+    "reason": "Station provides admission for tool/command dispatch and serving for hooks; in its absence the adapter uses the open default."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-faeaf913f4e7dcd2",
+    "proof": {
+      "digest": "98ba01a0c1255bd32a177b6e078cb3b16880569678cec4a826e2ab52ffe246ec",
+      "name": "optional"
+    },
+    "reason": "The unchanged alias explicitly selects `optionalKey`, not a nullable alternative codec for model-facing tool schemas."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-9ea8eae4169fad74",
+    "proof": {
+      "digest": "33a9db9c324ff1191a6507c35423cb3c4acc77b60e5b9861bd1ff7b49536d1b7",
+      "name": "actorFromToolContext"
+    },
+    "reason": "The named conversion constructs an Actor from the host tool's agent and session inputs."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-9526780bc54e3f05",
+    "proof": {
+      "digest": "3b5c90a3c7e5968fbc5041e1ec24d32251a75a0c2c26475b0d0870678afca2b6",
+      "name": "Tool registration and execution"
+    },
+    "reason": "The composition root provides activation services to callbacks; they are not taken from the host request context."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f6cd5e0a31ce76f7",
+    "proof": {
+      "digest": "db70a2ef36df675259cfd8d0ee2ac483058867554b56584356a9078ad361dba6",
+      "name": "tool admission, permission and execution preserve an existing host tool error"
+    },
+    "reason": "The trace requires admission then permission on the registered action/seal/files then the body. There is no separate role guard in this adapter."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-72ecb19331434cdf",
+    "proof": {
+      "digest": "da6ace154f95420c46c74484b564032cf021103b1ed92b6039ca30b7d301dd84",
+      "name": "wrapHostCommand"
+    },
+    "reason": "The command wrapper sequences the injected admission effect before the actual command and does not apply tool error mapping."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-e26fd20b3bc0d019",
+    "proof": {
+      "digest": "2b36b128c5ecde09f7cae8d42432670b091f47c658a612b739c3658aed58203a",
+      "name": "Hook admission and failure supervision"
+    },
+    "reason": "Host owns invocation; Station serves inside the shared hook budget and each caller owns its fallback under `beforeHookDeadline`. Interrupts still propagate."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-51f2e37139a7475c",
+    "proof": {
+      "digest": "3b5c90a3c7e5968fbc5041e1ec24d32251a75a0c2c26475b0d0870678afca2b6",
+      "name": "Tool registration and execution"
+    },
+    "reason": "The host decodes inputs before invoking permission checks, and may apply the retained editor transform repeatedly without republishing the catalog."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-b38331747ef17bab",
+    "proof": {
+      "digest": "6170938f0ef1c32201c3a62692f448ec9183cd4e7fcb9f91ea0b6939048e8dba",
+      "name": "the tool transform registers once and adds the same tools, in order, to every editor"
+    },
+    "reason": "The existing transform test checks fresh object identity on subsequent editors, not merely the same names."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-d9462bd4c7cbfa29",
+    "proof": {
+      "digest": "d8d769f589b050ec50f6f33543108ec977153c8347d85f9ea85600b1aa04c71f",
+      "name": "Working-tree observation and signatures"
+    },
+    "reason": "Worktree provides a consistent live-path and signature contract to Seal and its freshness readers."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-aff2d9f80b2c9c88",
+    "proof": {
+      "digest": "d9cdb0fd33c0952280753fb7129fbfcdcbcb940899537e64d373416bc44de9ca",
+      "name": "IO_CONCURRENCY"
+    },
+    "reason": "The unchanged named fan-out value is exactly 16."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9a13bfd593742985",
+    "proof": {
+      "digest": "c274af093c1347e87cda1e0f9176507e377bb5bab8eba0d191df9ba995cc0355",
+      "name": "FileTypeSchema"
+    },
+    "reason": "The unchanged schema is the literal list of `FileSystem.File.Type` values, not Git modes."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c8ad638b8ef0a3d0",
+    "proof": {
+      "digest": "ddcc4a927fadd9556d54d90f33a0e35228d000142ec285c4e1f90eddce000322",
+      "name": "isFileOrLink"
+    },
+    "reason": "The unchanged predicate explicitly allows file or symlink, not directories and special files."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-eb64d74d06ab563b",
+    "proof": {
+      "digest": "d88f931b8a50823c50cb38a9db6e9662c5ca535fd4f4b0fc59814180bf991e0c",
+      "name": "EntryModeSchema"
+    },
+    "reason": "The existing literal schema directly enumerates absent, link, executable, ordinary and Git link; these are not filesystem stat types."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9b08aeab0ed4b3c0",
+    "proof": {
+      "digest": "e7c3f9f38d53bebf14d56a00909f63c66b4f76abd0944a6ec2156acf13770b0b",
+      "name": "GIT_MODES"
+    },
+    "reason": "The unchanged mapping includes the default plain-file diff mode for absence."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-af21ae9a87968320",
+    "proof": {
+      "digest": "76ccd1db707ca8b39f530550eb53415592cce0c52a7c8789823bbac32e01fdd0",
+      "name": "linkEntry"
+    },
+    "reason": "The unchanged byte construction already concatenates the named prefix, bare target and final newline."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-09772c681a9181dc",
+    "proof": {
+      "digest": "d48d02c07db7f63ecf527a0c85e38a8a121c3d547c4167307d227de5ee566bb9",
+      "name": "LiveEntry"
+    },
+    "reason": "The unchanged class names the capture and specifies its optional bytes and mode; the concrete constructors identify how symlinks and gitlinks are rendered."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9838ed5c31e1a847",
+    "proof": {
+      "digest": "eb2946e2836d727cfc94552a1a67a5339381c70bd414856f7adedcf241046600",
+      "name": "gitMode"
+    },
+    "reason": "The unchanged getter indexes the Git mode mapping with this entry's mode."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a488f02381d251a7",
+    "proof": {
+      "digest": "1362f2cf8512a566ad65333c3ffafa47e3a5b02540396d201fef494a153c6e1e",
+      "name": "isSubmodule"
+    },
+    "reason": "The unchanged getter identifies gitlink mode; commit bytes are constructed by the worktree reader, not by this predicate."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-b0b8f116d8a25ff8",
+    "proof": {
+      "digest": "e9947d6f0e594b67efa928d9ecc10d2fc62aea89631803bb230211eb0419f789",
+      "name": "isLink"
+    },
+    "reason": "The unchanged getter identifies symbolic-link mode; `linkEntry` constructs its bytes separately."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-ee327bb74ddb839b",
+    "proof": {
+      "digest": "fa23ea26aa5ad1ba971dcb810d77b47f6144ce230ff519402fa4e02cdff46a5a",
+      "name": "linkTarget"
+    },
+    "reason": "The unchanged getter returns only the bare target from link bytes, not the diff decoration or bytes of another entry kind."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-3578cc163f67ede0",
+    "proof": {
+      "digest": "71c5b35d433e9430534a61bca692e4c7f36efc5fc601a68a1f1f5993fdcbdcc2",
+      "name": "isDeletedSignature"
+    },
+    "reason": "The unchanged literal predicate already tests the deleted sentinel; `signature` carries the mode/hash and withheld alternatives."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-ab1052e662a8941b",
+    "proof": {
+      "digest": "18e1011add2a97a38a0f95237d0ec74bca42f1136508f6a2b9b6998530774e5d",
+      "name": "orMissing"
+    },
+    "reason": "The unchanged narrow catch only turns the filesystem's NotFound reason into absence, not permission or other I/O failures."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3d919abaf0f1e15a",
+    "proof": {
+      "digest": "7705edc78b458a9cd511980f4c10455ab2ff9de59740a54fea99c7be95d57cc4",
+      "name": "working tree does not follow parent symlinks or treat a non-directory parent as a path"
+    },
+    "reason": "The direct guard sees both an existing symlink target and a regular-file parent; neither allows a descendant entry."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-7d9f7acac6c09aff",
+    "proof": {
+      "digest": "fac53c0743ff5307acd433b19e6df0650bb2ef8668efe5eb5d2baf9b5e64eefa",
+      "name": "present"
+    },
+    "reason": "The presence query applies the shared observation and file/link predicate, with no content read."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-d8125ce6753c82a1",
+    "proof": {
+      "digest": "0a4c945eca3291b257e468243a446718b81279397d3ec4a6acde4e56516993e7",
+      "name": "readSubmodule"
+    },
+    "reason": "The named gitlink constructor emits commit text only if `submoduleHead` identifies a checkout with a HEAD."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-1eacdd9f12529762",
+    "proof": {
+      "digest": "2fa8c28ac0cc1961ebfc9c31553a1af0ea791d4246ea6270417a4bae1178cc6d",
+      "name": "worktree read errors fail the capture; withheld files are never read and secrets stay secrets"
+    },
+    "reason": "The live-capture guard already rejects a read failure instead of marking it deleted; other direct entry witnesses cover path policy, links and gitlinks separately."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5d3b23ca0b3b93aa",
+    "proof": {
+      "digest": "1af6c04a6d4a61e2ff71a6c04ee3754557919ad39e4d82436fbfedb33ffee9d9",
+      "name": "a trailing slash is not a checked-out gitlink"
+    },
+    "reason": "The same nested checkout yields commit bytes under its bare path and no entry under its trailing-slash listing name."
+  },
+  {
+    "destination": "property",
+    "id": "A1-64c0aa595684b568",
+    "proof": {
+      "digest": "5a38ffbc2fefb278f42a578ee506eaab84bd78d89cd91bd5428e5a082c641177",
+      "name": "text checkouts take executable and symlink modes from the Git index on Windows"
+    },
+    "reason": "The fixture supplies Windows path semantics without relying on the runner OS; plain live bytes produce index-driven executable and symlink entries."
+  },
+  {
+    "destination": "property",
+    "id": "A1-229aba0e664e939f",
+    "proof": {
+      "digest": "f8ddf5d55ca3b51c66c8bf0bd2e4916f92e327aa030052201b16b6c07e7a87cc",
+      "name": "any of the three execute bits sets Git's executable mode; write bits alone do not"
+    },
+    "reason": "The fixture varies owner, group and other execute bits independently against a plain file."
+  },
+  {
+    "destination": "property",
+    "id": "A1-2f921b86c44da78b",
+    "proof": {
+      "digest": "3b418106a3a735f18d6c98cef4b733709d0d21073b2db88ba482ae01afdd2216",
+      "name": "gone paths outrank withheld presence, and ordinary signatures retain entry, mode and bytes"
+    },
+    "reason": "The ordinary result includes captured bytes and the exact mode/hash; a genuinely absent ordinary entry signs as deleted without bytes, even when it was not in the gone set."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9801e1362f98168f",
+    "proof": {
+      "digest": "2fa8c28ac0cc1961ebfc9c31553a1af0ea791d4246ea6270417a4bae1178cc6d",
+      "name": "worktree read errors fail the capture; withheld files are never read and secrets stay secrets"
+    },
+    "reason": "The existing capture guard instruments file reads and already requires no reads of withheld bytes."
+  },
+  {
+    "destination": "property",
+    "id": "A1-b56349af75c1b826",
+    "proof": {
+      "digest": "3b418106a3a735f18d6c98cef4b733709d0d21073b2db88ba482ae01afdd2216",
+      "name": "gone paths outrank withheld presence, and ordinary signatures retain entry, mode and bytes"
+    },
+    "reason": "The same surviving disk files are classified differently by gone, withheld and readable paths; only the readable path has an entry."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-da458e53fd0ace80",
+    "proof": {
+      "digest": "f604574937ab36f0ff30ba74ed559a5c82fa44f4c42a9fc94b4a04941620f441",
+      "name": "sigs"
+    },
+    "reason": "The named operation uses the post-image names and gone set and emits exactly the per-path signature mapping."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f195cb9c11f5644d",
+    "proof": {
+      "digest": "172d6598d3ff183d4fdbd9740c08e4f2418bb8bff351faa287b3326e253c270d",
+      "name": "worktree fingerprint includes the base and all signatures in sorted path order"
+    },
+    "reason": "The guard varies the base, insertion order, and a constituent signature independently."
+  }
+]

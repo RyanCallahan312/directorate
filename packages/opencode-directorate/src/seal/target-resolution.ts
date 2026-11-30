@@ -1,13 +1,18 @@
 import { Effect, Match, Schema } from "effect";
 
-import { Git } from "../platform/platform.ts";
+import {
+  GitCommands,
+  GitHistory,
+  GitHub,
+  GitListing,
+} from "../platform/platform.ts";
 import type { PullRequest } from "../platform/platform.ts";
 import { CommitPair, Ends, InvalidTarget } from "./resolved-ends.ts";
 import { TargetKindSchema } from "./target.ts";
 import type { Target } from "./target.ts";
 
 const defaultBranchForAuto = (repo: string) =>
-  Git.use((git) => git.defaultBranch(repo)).pipe(
+  GitHistory.use((git) => git.defaultBranch(repo)).pipe(
     Effect.mapError(
       (cause) =>
         new InvalidTarget({
@@ -17,10 +22,12 @@ const defaultBranchForAuto = (repo: string) =>
   );
 
 const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
-  const git = yield* Git;
+  const git = yield* GitHistory;
   const head = yield* git.head(repo);
-  const dirty = (yield* git.changedNames(repo, head)).length > 0;
-  const hasFirstCommit = yield* git.hasCommit(repo, head);
+  const dirty =
+    (yield* (yield* GitListing).changedNames(repo, head)).length > 0;
+  const commands = yield* GitCommands;
+  const hasFirstCommit = yield* commands.hasCommit(repo, head);
 
   if (!hasFirstCommit) {
     return yield* Effect.fromResult(Ends.beforeFirstCommit(head, dirty));
@@ -37,7 +44,7 @@ const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
     mergeBase === head
       ? 0
       : Number(
-          (yield* git.run(repo, [
+          (yield* commands.run(repo, [
             "rev-list",
             "--count",
             `${mergeBase}..${head}`,
@@ -50,7 +57,7 @@ const autoEnds = Effect.fnUntraced(function* autoEnds(repo: string) {
 });
 
 export const prMergeBase = (repo: string, pr: PullRequest) =>
-  Git.use((git) =>
+  GitHistory.use((git) =>
     git.mergeBase(repo, pr.baseRefOid, pr.headRefOid, {
       base: pr.baseRefName,
       head: pr.headRefName,
@@ -63,7 +70,7 @@ const commitEnds = Effect.fnUntraced(function* commitEnds(
   repo: string,
   target: Target
 ) {
-  const git = yield* Git;
+  const git = yield* GitHistory;
 
   const headSha = yield* git.revParse(
     repo,
@@ -86,7 +93,7 @@ const rangeEnds = Effect.fnUntraced(function* rangeEnds(
     });
   }
 
-  const git = yield* Git;
+  const git = yield* GitHistory;
 
   const base =
     target.base === "@default" ? yield* git.defaultBranch(repo) : target.base;
@@ -109,7 +116,7 @@ const prEnds = Effect.fnUntraced(function* prEnds(
     });
   }
 
-  const pr = yield* (yield* Git).pr(repo, target.pr);
+  const pr = yield* (yield* GitHub).pr(repo, target.pr);
 
   if (!pr.headFetched) {
     return yield* new InvalidTarget({
@@ -132,7 +139,7 @@ const prEnds = Effect.fnUntraced(function* prEnds(
   );
 });
 
-const worktreeHead = (repo: string) => Git.use((git) => git.head(repo));
+const worktreeHead = (repo: string) => GitHistory.use((git) => git.head(repo));
 
 export const resolveEnds = Effect.fn("Directorate.resolveEnds")(
   function* resolveEnds(repo: string, target: Target) {

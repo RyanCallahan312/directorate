@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 
 import { exclusionReason } from "../exclusions.ts";
-import { Git, IO_CONCURRENCY, sha256, Worktree } from "../platform/platform.ts";
+import {
+  GitCommands,
+  GitListing,
+  IO_CONCURRENCY,
+  sha256,
+  Worktree,
+} from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { linesOf, looksBinary } from "./content.ts";
 import { FileEntry, Region } from "./region.ts";
@@ -15,13 +21,13 @@ export const capturePaths = Effect.fn("Directorate.capturePaths")(
     scope: readonly string[] | undefined,
     changed: ReadonlySet<string>
   ) {
-    const git = yield* Git;
+    const git = yield* GitCommands;
     const wt = yield* Worktree;
 
     const [tracked, extra] = yield* Effect.all(
       [
         git.run(top, ["ls-files", "-z", "--", ...(scope ?? [])]),
-        git.untracked(top, scope),
+        (yield* GitListing).untracked(top, scope),
       ],
       { concurrency: 2 }
     );

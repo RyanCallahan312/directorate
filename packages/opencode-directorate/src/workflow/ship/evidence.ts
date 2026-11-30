@@ -1,21 +1,29 @@
 // What the host's records prove to Ship: which inputs are its own, the user's, or a subagent's notice, and what a session's history says about the ship's last input.
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import type { SessionMessage } from "@opencode/schema/session-message";
-import { Duration, Option, Predicate, Result, Schema, Struct } from "effect";
+import {
+  DateTime,
+  Duration,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Struct,
+} from "effect";
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
-  createdAt,
-  idleAt,
-  isFailed,
-  isRunning as isExecuting,
-  isSucceeded,
+  hostMessageCreatedAt,
+  hostSessionIdleAt,
+  isHostOutcomeFailed,
+  isHostSessionRunning,
+  isHostOutcomeSucceeded,
   isSynthetic,
   isUserInput,
-  turns,
+  hostIdleMessages,
 } from "../../platform/platform.ts";
-import type { Activity } from "../../platform/platform.ts";
+import type { HostSessionActivity } from "../../platform/platform.ts";
 import type { EpochMillis } from "../../platform/stored.ts";
 import { ShipIdSchema } from "../review/ship-link.ts";
 import type { ShipId } from "../review/ship-link.ts";
@@ -176,7 +184,7 @@ export const BLOCKED = Schema.Record(
 });
 
 const turnFailure = (turn: SessionMessage.Idle) =>
-  isFailed(turn.outcome)
+  isHostOutcomeFailed(turn.outcome)
     ? `The session failed${turn.error ? `: ${turn.error.message}` : ""}.`
     : "The session was interrupted.";
 
@@ -205,7 +213,7 @@ export const proven = (
   }
 
   const after = messages.slice(messages.indexOf(input) + 1);
-  const ended = turns(after);
+  const ended = hostIdleMessages(after);
 
   // The host's times say idle, yet no turn has settled since the input: do not guess.
   if (!ended.length) {
@@ -213,7 +221,7 @@ export const proven = (
   }
 
   // Every turn since the input, not only the last: a later success must not hide an interruption.
-  const turn = ended.find(({ outcome }) => !isSucceeded(outcome));
+  const turn = ended.find(({ outcome }) => !isHostOutcomeSucceeded(outcome));
 
   const reason =
     plan && checkpointHidesPlan(messages, plan)
@@ -229,22 +237,23 @@ export const proven = (
 
 /** Why a subagent holds the next step back, if it does. An orphaned one neither runs nor sends a notice. */
 export const held = (
-  act: Activity,
+  act: HostSessionActivity,
   now: typeof EpochMillis.Type,
   unnoticed: boolean
 ) => {
-  if (isExecuting(act.state)) {
+  if (isHostSessionRunning(act)) {
     return HoldSchema.make("busy");
   }
 
-  const idle = idleAt(act);
+  const idle = hostSessionIdleAt(act);
 
   if (Option.isNone(idle) || !unnoticed) {
     return;
   }
 
   // The notice follows the subagent's settling; give the host a moment to deliver it.
-  return now - idle.value <= Duration.toMillis(NOTICE_GRACE)
+  return now - DateTime.toEpochMillis(idle.value) <=
+    Duration.toMillis(NOTICE_GRACE)
     ? HoldSchema.make("busy")
     : HoldSchema.make("unnoticed");
 };
@@ -266,7 +275,8 @@ export const noticed = (
   const kind = messageKind(message);
 
   return Predicate.isObject(kind) &&
-    createdAt(message) >= (awaiting[kind.child] ?? Infinity)
+    DateTime.toEpochMillis(hostMessageCreatedAt(message)) >=
+      (awaiting[kind.child] ?? Infinity)
     ? kind.child
     : undefined;
 };

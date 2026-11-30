@@ -26,22 +26,27 @@ import {
 } from "../../feature/report/report.ts";
 import { describe } from "../../feature/settings/file.ts";
 import { SettingsStore } from "../../feature/settings/settings.ts";
-import { ignore, recover } from "../../platform/error.ts";
+import { ignore, warnUnlessInterrupted } from "../../platform/error.ts";
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import {
-  activity,
+  readHostSessionActivity,
   Host,
-  idleAt,
-  isOrphaned,
-  isSucceeded,
+  hostSessionIdleAt,
+  isHostSessionOrphaned,
+  isHostOutcomeSucceeded,
   isSynthetic,
-  locationKey,
+  hostLocationKey,
   Mailroom,
   ProcessIdentity,
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
-import { Records, sameVersion, StoreVersion } from "../../records/records.ts";
+import {
+  Records,
+  ReportPublication,
+  sameVersion,
+  StoreVersion,
+} from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
@@ -398,7 +403,7 @@ const stalledOwner = Effect.fnUntraced(function* stalledOwner(seal: Seal) {
 
   if (
     !session ||
-    locationKey(session.location) !== locationKey(host.location) ||
+    hostLocationKey(session.location) !== hostLocationKey(host.location) ||
     !Liaison.is(session.agent) ||
     session.time.archived ||
     session.revert
@@ -406,15 +411,15 @@ const stalledOwner = Effect.fnUntraced(function* stalledOwner(seal: Seal) {
     return;
   }
 
-  const act = yield* activity(host, session);
+  const act = yield* readHostSessionActivity(host, session);
 
   const stalled =
-    isOrphaned(act.state) ||
+    isHostSessionOrphaned(act) ||
     Option.exists(
-      idleAt(act),
+      hostSessionIdleAt(act),
       (at) =>
-        isSucceeded(act.session.outcome) &&
-        at >= DateTime.toEpochMillis(seal.createdAt)
+        isHostOutcomeSucceeded(act.session.outcome) &&
+        DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(seal.createdAt)
     );
 
   return stalled ? session.id : undefined;
@@ -613,7 +618,7 @@ export const notifyRecoveredReview = Effect.fnUntraced(
     const parent = yield* host.session.get({ sessionID: parentID });
 
     if (
-      locationKey(parent.location) === locationKey(host.location) &&
+      hostLocationKey(parent.location) === hostLocationKey(host.location) &&
       !parent.time.archived &&
       !parent.revert
     ) {
@@ -626,7 +631,7 @@ export const notifyRecoveredReview = Effect.fnUntraced(
       });
     }
   },
-  recover("could not deliver the recovered Directive")
+  warnUnlessInterrupted("could not deliver the recovered Directive")
 );
 
 /**
@@ -640,7 +645,7 @@ export const notifyRecoveredReview = Effect.fnUntraced(
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* finish() {
-      const store = yield* Records;
+      const store = yield* ReportPublication;
       const { seal } = input;
 
       if (!seal) {

@@ -11,7 +11,7 @@ import {
 } from "../../feature/agents/agents.ts";
 import { describe, SettingsStore } from "../../feature/settings/settings.ts";
 import {
-  adapter,
+  bindHostAdapter,
   beforeHookDeadline,
   Host,
   pastHookDeadline,
@@ -27,7 +27,7 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const routing = yield* SessionRouting;
   const settings = yield* SettingsStore;
   const bureau = yield* ReviewBureau;
-  const { hook } = yield* adapter<ToolCatalog>();
+  const { hook } = yield* bindHostAdapter<ToolCatalog>();
 
   /**
    * The configured defaults for the session's directory, read now; a read that fails says so, for this request only.

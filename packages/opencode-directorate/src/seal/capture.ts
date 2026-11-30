@@ -4,14 +4,15 @@ import { Effect, Predicate, Schema } from "effect";
 
 import { exclusionReason, scopeOf } from "../exclusions.ts";
 import {
-  Git,
+  GitCommands,
+  GitListing,
   IO_CONCURRENCY,
   isDeletedSignature,
   isDeletion,
   isRename,
   Worktree,
 } from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import { capturePaths } from "./capture-paths.ts";
 import { assemble, buildRegions } from "./diff.ts";
 import { endsFingerprint } from "./ends.ts";
@@ -79,7 +80,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   unwatched: readonly string[],
   sigs: Readonly<Record<string, string>> | undefined
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const worktree = !seal.pinsCommit;
 
   const tracked = yield* decodeRawDiff(
@@ -102,7 +103,9 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     )
   );
 
-  const untracked = worktree ? yield* git.untracked(seal.repo, scope) : [];
+  const untracked = worktree
+    ? yield* (yield* GitListing).untracked(seal.repo, scope)
+    : [];
   const untrackedNames = new Set(untracked);
 
   const replacements = new Map(
@@ -174,7 +177,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   scope: readonly string[] | undefined,
   beforeCapture?: () => Effect.Effect<void>
 ) {
-  const store = yield* Records;
+  const store = yield* CaptureArtifacts;
   const wt = yield* Worktree;
   const top = seal.repo;
   const worktree = !seal.pinsCommit;
@@ -185,7 +188,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     hidden,
     names: changed,
   } = worktree
-    ? yield* (yield* Git).changes(top, seal.baseSha, scope)
+    ? yield* (yield* GitListing).changes(top, seal.baseSha, scope)
     : { gone: new Set<string>(), hidden: [], names: [] };
 
   // Sign every changed path (see Worktree.signature), snapshotting the bytes read for those not excluded from the diff.
@@ -284,7 +287,7 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
       });
     }
 
-    const git = yield* Git;
+    const git = yield* GitListing;
 
     const [heads, bases] = yield* Effect.all(
       [

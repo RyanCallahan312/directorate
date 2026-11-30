@@ -3,8 +3,8 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
 import {
-  actor,
-  Git,
+  actorFromToolContext,
+  GitCommands,
   Host,
   optional,
   positiveInt,
@@ -12,7 +12,8 @@ import {
   strArr,
 } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
-import { Records, sealIdOf } from "../../records/records.ts";
+import { RecordDiscovery, Records, sealIdOf } from "../../records/records.ts";
+import type { CaptureArtifacts } from "../../records/records.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
@@ -85,14 +86,21 @@ class NoteRefused extends Schema.TaggedError<
 
 export const ledgerTools = (
   tool: DefineTool<
-    Sessions | Records | Git | Host | FileSystem.FileSystem | Path.Path
+    | Sessions
+    | Records
+    | RecordDiscovery
+    | CaptureArtifacts
+    | GitCommands
+    | Host
+    | FileSystem.FileSystem
+    | Path.Path
   >
 ) => {
   tool({
     description:
       "File a candidate finding to the dossier the moment you find it. The quote must contain at least one complete line (8+ non-space characters) of the code at the anchor on the sealed side; the anchor snaps to the nearest place it is. Evidence is path:line refs you read. Entries stay unverified until a different session clears them.",
     *execute(input, c, name) {
-      const by = actor(c);
+      const by = actorFromToolContext(c);
 
       return yield* (yield* Sessions).mutate(
         yield* sealIdOf(input.seal, "door"),
@@ -213,7 +221,7 @@ export const ledgerTools = (
   tool({
     description: `Decide a dossier (ledger) entry: confirmed (you retraced trigger → path → consequence; evidence = deciding lines), refuted (evidence = counterevidence), duplicate (of an open or confirmed entry), or, in a re-check, resolved (a finding carried from the earlier review no longer holds; evidence = the lines that fix it). ${Liaison.id} decides only minor entries raised by others and may withdraw its own open entries; ${Compliance.id} decides everything else, including every carried verified finding, and may re-decide. Refuting or resolving an entry reopens its duplicates. Pass path/line/quote (and side) to re-anchor a reopened entry.`,
     *execute(input, c, name) {
-      const by = actor(c);
+      const by = actorFromToolContext(c);
 
       return yield* (yield* Sessions).mutate(
         yield* sealIdOf(input.seal, "door"),
@@ -338,11 +346,13 @@ export const ledgerTools = (
           (yield* Host).location.directory;
 
         // Not a repository: no seals. Any other git failure fails the tool rather than claiming there are none.
-        const repo = yield* (yield* Git).rootOption(dir);
+        const repo = yield* (yield* GitCommands).rootOption(dir);
 
         return {
           content: sealIndex(
-            Option.isSome(repo) ? yield* store.list({ repo: repo.value }) : []
+            Option.isSome(repo)
+              ? yield* (yield* RecordDiscovery).list({ repo: repo.value })
+              : []
           ),
         };
       }
@@ -363,7 +373,7 @@ export const ledgerTools = (
       return yield* done(
         seal,
         ledgerShown(seal, ledger, pick, input.brief ?? false),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({
@@ -379,7 +389,7 @@ export const ledgerTools = (
   tool({
     description: `Record a coverage limit, an unanswered question (such as an Auditor that failed twice, or a candidate you could not anchor), or an assumption. Limits and unanswered questions render under Outside Containment (Not Reviewed); unanswered questions make the report partial. ${Liaison.id} only: kind answered, with text = a failed Auditor's question: line verbatim, records that you answered it yourself, so it no longer counts as unanswered.`,
     *execute(input, c, name) {
-      const by = actor(c);
+      const by = actorFromToolContext(c);
 
       return yield* (yield* Sessions).mutate(
         yield* sealIdOf(input.seal, "door"),

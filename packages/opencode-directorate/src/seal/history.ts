@@ -1,7 +1,7 @@
 import { Effect, Match, Schema } from "effect";
 
 import { isSecret } from "../exclusions.ts";
-import { Git } from "../platform/platform.ts";
+import { GitCommands, GitHistory } from "../platform/platform.ts";
 import { isWithheld, Withheld } from "./content.ts";
 import { clip, fitting } from "./page-budget.ts";
 import type { Seal } from "./record.ts";
@@ -16,7 +16,11 @@ const isGitBlob = Schema.is(Schema.Literal("blob"));
 const REV = /^(?!-)[0-9A-Za-z._/~^@{}-]+$/u;
 
 const asInvalidHistoryRead = <A, R>(
-  self: Effect.Effect<A, Effect.Error<ReturnType<Git["Service"]["run"]>>, R>
+  self: Effect.Effect<
+    A,
+    Effect.Error<ReturnType<GitCommands["Service"]["run"]>>,
+    R
+  >
 ) =>
   self.pipe(
     Effect.catchTag("GitFailed", (e) =>
@@ -34,7 +38,7 @@ const historyShow = Effect.fnUntraced(function* historyShow(
     return yield* new InvalidRead({ message: "show needs rev" });
   }
 
-  const git = yield* Git;
+  const git = yield* GitCommands;
 
   if (path) {
     const isFile = (commit: string) =>
@@ -92,7 +96,7 @@ const HistoryRequestSchema = Schema.Struct({
 type HistoryRequest = typeof HistoryRequestSchema.Type;
 
 const historyOutput = (
-  git: Git["Service"],
+  git: GitCommands["Service"],
   repo: string,
   rev: string,
   input: HistoryRequest
@@ -142,7 +146,7 @@ export const history = Effect.fn("Directorate.history")(function* history(
   seal: Seal,
   input: HistoryRequest
 ) {
-  const git = yield* Git;
+  const git = yield* GitCommands;
   const { path } = input;
 
   if (path && isSecret(path)) {
@@ -168,7 +172,7 @@ export const history = Effect.fn("Directorate.history")(function* history(
     : undefined;
 
   const rev = input.rev
-    ? yield* git.revParse(seal.repo, input.rev)
+    ? yield* (yield* GitHistory).revParse(seal.repo, input.rev)
     : committedHead;
 
   if (!rev) {

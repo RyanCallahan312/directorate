@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
 
-import { activationMachine } from "../../src/platform/mailroom.ts";
+import { activationMachine } from "../../src/platform/activation/machine/machine.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
@@ -36,10 +36,12 @@ test("routing: activation remembers a resume during drain and fences permanently
 
       // Mailroom suspend/resume and the permanent fence are independent of drain completion.
       assert.ok(
-        (yield* trace.send({ type: "SUSPEND" })).matches("standingDown")
+        (yield* trace.send({ type: "SUSPEND" })).matches(
+          "standingDown.remainSuspended"
+        )
       );
       assert.equal(
-        (yield* trace.send({ type: "RESUME" })).context.resume,
+        (yield* trace.send({ type: "RESUME" })).matches("standingDown.reopen"),
         true,
         "activation must remember a resume requested during drain"
       );

@@ -88,34 +88,51 @@ const reference = () => {
   return ref;
 };
 
-for (const order of ["reference first", "candidate first"] as const) {
-  test(
-    `mixed-revision reload: ${order}`,
-    { timeout: 30_000 },
-    async ({ signal }) => {
-      await withRevision(
-        {
-          candidatePackageRoot,
-          mode: "overlap",
-          ref: reference(),
-          repoRoot,
-          signal,
-        },
-        async ({ entry }) => {
-          const stdout = await withWorkerRoot((root) =>
-            runWorker(root, [worker, candidate.href, entry.href, order], signal)
-          );
-
-          assert.match(
-            stdout,
-            /(?:ℹ|#) pass 1\b/u,
-            "the worker completed its check"
-          );
-        }
+const reload = (
+  order: "reference first" | "candidate first",
+  signal: AbortSignal
+) =>
+  withRevision(
+    {
+      candidatePackageRoot,
+      mode: "overlap",
+      ref: reference(),
+      repoRoot,
+      signal,
+    },
+    async ({ entry }) => {
+      const stdout = await withWorkerRoot((root) =>
+        runWorker(root, [worker, candidate.href, entry.href, order], signal)
       );
+
+      assert.match(
+        stdout,
+        /(?:ℹ|#) pass 1\b/u,
+        "the worker completed its check"
+      );
+
+      return stdout;
     }
   );
-}
+
+test(
+  "mixed-revision reload: reference first",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    await reload("reference first", signal);
+  }
+);
+
+test(
+  "mixed-revision reload: candidate first",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    assert.match(
+      await reload("candidate first", signal),
+      /live cross-copy reload/u
+    );
+  }
+);
 
 const ready = async (file: string, signal: AbortSignal): Promise<string> => {
   try {

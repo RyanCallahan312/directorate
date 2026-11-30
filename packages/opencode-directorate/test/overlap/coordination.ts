@@ -22,11 +22,11 @@ export const until = async (
   await until(ready, message, signal, remaining - 1);
 };
 
-export const claimsOf = (copy: Copy) =>
+export const claimsOf = ({ claims }: Copy) =>
   Effect.runPromise(
-    Effect.service(copy.claims.Claims).pipe(
-      Effect.provide(copy.claims.Claims.layer)
-    )
+    "open" in claims
+      ? claims.open
+      : Effect.service(claims.Claims).pipe(Effect.provide(claims.Claims.layer))
   );
 
 export const queuedPermit = (a: Copy, b: Copy) =>

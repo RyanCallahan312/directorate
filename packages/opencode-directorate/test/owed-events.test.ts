@@ -14,6 +14,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Ref,
   Schema,
@@ -22,7 +23,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
+import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { oweEvent, OWED_FOR, takeOwed } from "../src/platform/owed-events.ts";
@@ -37,6 +38,8 @@ import type { HostEvent } from "../src/platform/station.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { reload, repo, sealOf, settled, twoLocations } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 let unique = 0;
 
@@ -79,7 +82,7 @@ const activate = (
     const services = yield* Layer.buildWithScope(
       Station.layerAt(location).pipe(
         Layer.provideMerge(Mailroom.layer),
-        Layer.provideMerge(Claims.layer)
+        Layer.provideMerge(writerCapabilities)
       ),
       scope
     );
@@ -127,8 +130,8 @@ const keyOf = (directory: string) =>
 const appliedLog = Ref.make<readonly (readonly [id: string, at: number])[]>([]);
 
 /** Runs `effect` on the process-wide Claims table. */
-const onClaims = <A>(effect: (claims: Claims["Service"]) => Effect.Effect<A>) =>
-  runPromise(Claims.use(effect).pipe(Effect.provide(Claims.layer)));
+const onClaims = <A>(effect: (claims: ProcessClaims) => Effect.Effect<A>) =>
+  runPromise(useProcessClaims(effect).pipe(Effect.provide(writerCapabilities)));
 
 const ids = (applied: Ref.Ref<readonly (readonly [string, number])[]>) =>
   Effect.map(Ref.get(applied), (seen) => seen.map(([id]) => id));
@@ -192,6 +195,95 @@ test("an owed event whose Location never comes back is kept OWED_FOR at most", (
         [recent],
         "a younger one stays"
       );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
+test("owed payload expires at ten minutes while its writer reconciliation mark remains", () =>
+  runPromise(
+    Effect.gen(function* expiryAndMark() {
+      const location = `loc-expiry-${(unique += 1)}`;
+
+      const claim = reviewClaim(
+        SealIdSchema.make("directorate-20260101000000-101010")
+      );
+
+      const event = hostEvent("session.idle");
+
+      yield* useProcessClaims((carryover) => carryover.oweReconcile(claim));
+      yield* oweEvent(location, event);
+      yield* TestClock.adjust(Duration.minutes(10));
+      assert.deepEqual(yield* takeOwed(location), []);
+      assert.equal(
+        yield* useProcessClaims((carryover) => carryover.takeReconcile(claim)),
+        true
+      );
+    }).pipe(Effect.provide([writerCapabilities, TestClock.layer()]))
+  ));
+
+test("interrupted replay restores the native owed rows ahead of new arrivals without refreshing them", () =>
+  runPromise(
+    Effect.gen(function* restoreRows() {
+      const location = `loc-native-putback-${(unique += 1)}`;
+      const applied = yield* appliedLog;
+
+      const [first, second, later] = [1, 2, 3].map(() =>
+        hostEvent("session.idle")
+      );
+
+      assert.ok(first && second && later);
+
+      const at = yield* Clock.currentTimeMillis;
+      yield* oweEvent(location, first);
+      yield* oweEvent(location, second);
+
+      const descriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("@rc312/opencode-directorate/owed-events@2")
+      );
+
+      assert.ok(descriptor);
+      assert.deepEqual(
+        [descriptor.enumerable, descriptor.writable, descriptor.configurable],
+        [false, false, false]
+      );
+      const slot: unknown = descriptor.value;
+      assert.ok(Predicate.hasProperty(slot, "layout"));
+      assert.equal(slot.layout, 2);
+      assert.ok(
+        Predicate.hasProperty(slot, "entries") && Array.isArray(slot.entries)
+      );
+      const original = [...slot.entries];
+      const a = yield* activate(location, applied, () => Effect.never);
+
+      yield* flush;
+      yield* TestClock.adjust("1 second");
+      yield* oweEvent(location, later);
+      yield* a.close;
+
+      const restored = yield* takeOwed(location);
+      assert.deepEqual(
+        restored.map(({ at: stamp }) => stamp),
+        [at, at, at + 1000]
+      );
+      assert.deepEqual(
+        restored.map((row) => row.location),
+        [location, location, location]
+      );
+      assert.equal(
+        restored[0],
+        original.find(
+          (row) => Predicate.hasProperty(row, "event") && row.event === first
+        )
+      );
+      assert.equal(
+        restored[1],
+        original.find(
+          (row) => Predicate.hasProperty(row, "event") && row.event === second
+        )
+      );
+      assert.equal(restored[0]?.event, first);
+      assert.equal(restored[1]?.event, second);
+      assert.equal(restored[2]?.event, later);
     }).pipe(Effect.provide(TestClock.layer()))
   ));
 
@@ -402,8 +494,8 @@ test(
     await settled();
 
     const holder = await runPromise(
-      Claims.use((claims) => claims.holderOf(reviewClaim(seal))).pipe(
-        Effect.provide(Claims.layer)
+      useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
+        Effect.provide(writerCapabilities)
       )
     );
 

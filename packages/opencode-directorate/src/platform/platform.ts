@@ -10,18 +10,22 @@ import { nodeProcessIdentity } from "./process-identity.ts";
 
 export {
   bindingClaim,
+  ChangeBulletin,
   ClaimFamilySchema,
+  ClaimGranted,
   ClaimHolder,
   claimKey,
   ClaimKeySchema,
   ClaimResultSchema,
-  Claims,
   Fenced,
-  Granted,
   HeldBy,
-  isGranted,
+  isClaimGranted,
   reviewClaim,
+  SessionHints,
   shipClaim,
+  writerCapabilities,
+  WriterCarryover,
+  WriterClaims,
 } from "./claims.ts";
 
 export type {
@@ -31,11 +35,16 @@ export type {
   YieldThunk,
 } from "./claims.ts";
 
-export { command } from "./command.ts";
+export { command, runChildCommand } from "./command.ts";
+
+export { GitCommands } from "./git-command.ts";
 
 export {
   ChangeCodeSchema,
-  Git,
+  gitLayer,
+  GitHistory,
+  GitHub,
+  GitListing,
   isDeletion,
   isRename,
   isRenameOrCopy,
@@ -52,22 +61,37 @@ export { Host } from "./host.ts";
 export {
   activity,
   createdAt,
+  HostActivitySchema,
+  hostIdleMessages,
+  hostLocationKey,
+  HostLocationKeySchema,
+  hostMessageCreatedAt,
+  hostSessionIdleAt,
   idleAt,
-  isFailed,
+  isHostOutcomeFailed,
+  isHostOutcomeInterrupted,
+  isHostOutcomeSucceeded,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
   isIdle,
   isInterrupted,
   isOrphaned,
-  isRunning,
   isShutdown,
   isSucceeded,
   isSynthetic,
   isUserInput,
   isUserStop,
   locationKey,
+  readHostSessionActivity,
   turns,
 } from "./host-record.ts";
 
-export type { Activity } from "./host-record.ts";
+export type {
+  Activity,
+  HostLocationKey,
+  HostSessionActivity,
+} from "./host-record.ts";
 
 export {
   asHook,
@@ -83,6 +107,7 @@ export {
   AskTimedOut,
   ClaimContested,
   CLOSE_DEADLINE,
+  KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   NotAdmitted,
@@ -115,10 +140,13 @@ export {
 export type { HostEvent } from "./station.ts";
 
 export {
+  ActivationAdmission,
   actor,
+  actorFromToolContext,
   adapter,
   Gate,
   isSubagentTool,
+  bindHostAdapter,
   optional,
   positiveInt,
   str,

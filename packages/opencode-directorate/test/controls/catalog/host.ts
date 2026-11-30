@@ -5,9 +5,8 @@ export const host = [
     edits: [
       {
         file: "src/platform/host-record.ts",
-        find: '  if (Option.isNone(quiet)) {\n    return { session, state: RunningState.make("running") };\n  }',
-        replace:
-          '  if (false) {\n    return { session, state: RunningState.make("running") };\n  }',
+        find: "    if (Option.isNone(quiet)) {",
+        replace: "    if (false) {",
       },
     ],
     guards: [
@@ -19,7 +18,7 @@ export const host = [
     ],
     id: "P3b",
     mutation:
-      "`activity` ignores the host's answer that the session still executes and classifies it from its times alone, as before the same-millisecond fix (061461c)",
+      "`readHostSessionActivity` ignores the host's answer that the session still executes and classifies it from its times alone, as before the same-millisecond fix (061461c)",
     rule: "a turn that began in the millisecond two others ended is still running (plan §7 control 3, seed 20261127)",
   }),
 ];

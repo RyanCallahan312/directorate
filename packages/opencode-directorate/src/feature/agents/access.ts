@@ -4,7 +4,7 @@ import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Duration, Effect, Option } from "effect";
 
 import {
-  adapter,
+  bindHostAdapter,
   beforeHookDeadline,
   HOOK_DEADLINE,
   Host,
@@ -153,7 +153,7 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
   const host = yield* Host;
   const sessions = yield* Sessions;
   const catalog = yield* ToolCatalog;
-  const { hook } = yield* adapter<never>();
+  const { hook } = yield* bindHostAdapter<never>();
 
   yield* host.permission.hook(
     "evaluate",

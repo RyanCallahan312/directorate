@@ -83,8 +83,17 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     }
   );
 
-  const fixtureReads = result.snapshots.filter(({ file }) =>
-    Object.hasOwn(snapshotProbes, file)
+  const fixtureReads = result.snapshots.filter(
+    ({ file, line }) =>
+      Object.hasOwn(snapshotProbes, file) &&
+      (file !== "workflow/review/machine/selectors.ts" || line <= 3)
+  );
+
+  assert.ok(
+    result.snapshots
+      .filter(({ file }) => file === "workflow/review/machine/selectors.ts")
+      .every(({ allowed }) => allowed),
+    "the fixture preserves the owning selector module"
   );
 
   assert.deepEqual(
@@ -94,6 +103,7 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     [
       ["platform/snapshot-probe.ts", 2, false],
       ["platform/snapshot-probe.ts", 3, false],
+      ["platform/station/route-snapshot-probe.ts", 2, false],
       ["workflow/review/machine/selectors.ts", 3, true],
       ["workflow/review/observer/machine/snapshot-probe.ts", 4, false],
       ["workflow/ship/snapshot-probe.ts", 11, false],
@@ -106,6 +116,19 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     fixtureReads.find(({ file }) => file.includes("/observer/"))
       ?.snapshotOwners,
     ["workflow/review/machine/"]
+  );
+  assert.deepEqual(
+    fixtureReads.find(
+      ({ file }) => file === "platform/station/route-snapshot-probe.ts"
+    )?.snapshotOwners,
+    ["platform/station/machine/"]
+  );
+  assert.ok(
+    result.snapshots.some(
+      ({ file, allowed }) =>
+        file === "platform/station/machine/selectors.ts" && allowed
+    ),
+    "the real Station selectors read the relocated machine"
   );
   assert.deepEqual(
     fixtureReads.find(
@@ -197,7 +220,7 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(match("index.ts", "station", "ship", "wait", "sessionEvent"));
   assert.ok(match("index.ts", "station", "review", "wait", "post"));
   assert.ok(match("index.ts", "station", "ship", "notify", "tell"));
-  assert.ok(match("index.ts", "station", "review", "notify", "tell"));
+  assert.ok(match("index.ts", "station", "review", "notify", "reconcile"));
   assert.ok(
     match("workflow/ship/office.ts", "external", "ship", "wait", "observe")
   );
@@ -437,6 +460,7 @@ test("G5 rejects joining a detached marker fiber under a deadline", () => {
 test("G5 recognizes waits and notifications through the existing post and Ship wrappers", () => {
   const post = "workflow/review/observer/post-probe.ts";
   const ship = "workflow/review/ask-probe.ts";
+  const office = "workflow/ship/office.ts";
 
   const posted = `import { Effect } from "effect";
 import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/events.ts")}";
@@ -466,10 +490,36 @@ export const wait = (ship: Ship, seal: Seal) => Effect.gen(function* () {
   const room = yield* Mailroom;
   yield* room.detach(Effect.void);
   yield* ship.sealed(seal);
+  yield* Effect.flatMap(Effect.succeed(seal), ship.sealed); // callback
 });`;
 
-  const rows = withFixtures({ [post]: posted, [ship]: sealed }, (project) =>
-    proofWaits(project, post, ship)
+  const rows = withFixtures(
+    {
+      [post]: posted,
+      [ship]: sealed,
+      [office]: substitute(
+        source(office),
+        "      yield* office.ask(replies.events, parentID, (requestId) => ({",
+        "      const ask = office.ask;\n      yield* ask(replies.events, parentID, (requestId) => ({"
+      ),
+    },
+    (project) => proofWaits(project, post, ship)
+  );
+
+  const callback =
+    sealed.split("\n").findIndex((line) => line.endsWith("// callback")) + 1;
+
+  assert.deepEqual(
+    rows
+      .filter((row) => row.file === ship && row.line === callback)
+      .map(({ allowed, caller, destination, mode, operation }) => [
+        allowed,
+        caller,
+        destination,
+        mode,
+        operation,
+      ]),
+    [[false, "review", "ship", "wait", "ask"]]
   );
 
   for (const [file, destination] of [

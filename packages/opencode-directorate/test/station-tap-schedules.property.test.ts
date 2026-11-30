@@ -21,7 +21,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims } from "../src/platform/claims.ts";
+import { writerCapabilities } from "../src/platform/claims.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { oweEvent } from "../src/platform/owed-events.ts";
 import {
@@ -65,7 +65,6 @@ const run = (schedule: typeof Schedule.Type) =>
     }
 
     const parent = yield* Scope.Scope;
-    const claims = yield* Claims;
     const clock = yield* Clock.Clock;
     const shared = hostEvent("shared");
     const other = hostEvent("other");
@@ -111,10 +110,7 @@ const run = (schedule: typeof Schedule.Type) =>
         };
 
         const services = yield* Layer.buildWithScope(
-          Station.layerAt(location).pipe(
-            Layer.provideMerge(Mailroom.layer),
-            Layer.provide(Layer.succeed(Claims, claims))
-          ),
+          Station.layerAt(location).pipe(Layer.provideMerge(Mailroom.layer)),
           scope
         ).pipe(Effect.provideService(Clock.Clock, observedClock));
 
@@ -235,7 +231,10 @@ const run = (schedule: typeof Schedule.Type) =>
     );
 
     return true;
-  }).pipe(Effect.scoped, Effect.provide([Claims.layer, TestClock.layer()]));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([writerCapabilities, TestClock.layer()])
+  );
 
 test("Station schedules scope live dedupe to the process and owed replay to the Location", () =>
   runPromise(

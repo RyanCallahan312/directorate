@@ -18,19 +18,20 @@ import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import {
-  activity,
+  readHostSessionActivity,
   AskTimedOut,
   beforeHookDeadline,
   ClaimContested,
-  Claims,
+  SessionHints,
+  WriterCarryover,
   HOOK_DEADLINE,
   Host,
-  idleAt,
-  isIdle,
-  isOrphaned,
-  isRunning,
+  hostSessionIdleAt,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
   isShutdown,
-  isSucceeded,
+  isHostOutcomeSucceeded,
   isUserInput,
   isUserStop,
   MailroomClosed,
@@ -45,7 +46,14 @@ import type { Revision } from "../../seal/door.ts";
 import type { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../../seal/seal.ts";
+import {
+  BackgroundWrite,
+  LaunchOrigins,
+  ReviewDoor,
+  ReviewReconciliation,
+  SessionRouting,
+  Sessions,
+} from "../../seal/seal.ts";
 import type { DoorReview } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
@@ -141,7 +149,6 @@ export class TapWriteFailed extends Schema.TaggedError<
  * record does not show everything it carried; its review is marked owed a reconciliation too.
  */
 export const tapWrite = <T extends Revision<unknown>, E>(
-  sessions: typeof Sessions.Service,
   event: SessionEvent,
   sealId: SealId,
   label: string,
@@ -149,15 +156,17 @@ export const tapWrite = <T extends Revision<unknown>, E>(
   after: (out: T["out"] | undefined) => Effect.Effect<void> = nothingAfter
 ) =>
   Effect.gen(function* tapped() {
+    const door = yield* ReviewDoor;
+    const recovery = yield* ReviewReconciliation;
     const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
-    const claims = yield* Claims;
+    const carryover = yield* WriterCarryover;
     const tappedAt = yield* TappedAt;
 
     /**
      * Owes `event` again to the tap of the Location that heard it, and marks the review owed a reconciliation: its next
      * writer reconciles from the host's record even if that Location's tap never comes back to apply it.
      */
-    const owe = claims.oweReconcile(reviewClaim(sealId)).pipe(
+    const owe = carryover.oweReconcile(reviewClaim(sealId)).pipe(
       Effect.andThen(
         Option.match(tappedAt, {
           onNone: () => Effect.void,
@@ -166,7 +175,7 @@ export const tapWrite = <T extends Revision<unknown>, E>(
       )
     );
 
-    const { settled: writing } = yield* sessions.post(
+    const { afterHandled: writing } = yield* door.post(
       sealId,
       BackgroundWrite.make({}),
       transition,
@@ -184,7 +193,7 @@ export const tapWrite = <T extends Revision<unknown>, E>(
                       ? Effect.void
                       : Effect.logWarning(
                           `[directorate] ${label}: ${Cause.pretty(cause)}`
-                        ).pipe(Effect.andThen(sessions.reconcile(sealId)))
+                        ).pipe(Effect.andThen(recovery.reconcile(sealId)))
                   )
                 ),
           onSuccess: after,
@@ -240,12 +249,12 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
           ? yield* sessions.info(session)
           : undefined;
 
-      const act = info ? yield* activity(host, info) : undefined;
+      const act = info ? yield* readHostSessionActivity(host, info) : undefined;
 
       // A settled session's record was read again after the wait: read its history again too, which ends with that turn
       // unless another began since. An orphaned turn has no end to show, so its history stays the one read first.
       const messages =
-        act && isIdle(act.state) ? yield* history(act.session.id) : before;
+        act && isHostSessionIdle(act) ? yield* history(act.session.id) : before;
 
       // A run that never began has not been orphaned; one that began and will never end has failed.
       if (
@@ -253,19 +262,18 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         Option.isNone(messages) ||
         !info ||
         !act ||
-        isRunning(act.state) ||
-        (isOrphaned(act.state) && !act.session.time.busy)
+        isHostSessionRunning(act) ||
+        (isHostSessionOrphaned(act) && !act.session.time.busy)
       ) {
         continue;
       }
 
-      const idle = idleAt(act);
+      const idle = hostSessionIdleAt(act);
 
-      const completed = Option.isSome(idle) && isSucceeded(act.session.outcome);
+      const completed =
+        Option.isSome(idle) && isHostOutcomeSucceeded(act.session.outcome);
 
-      const endedAt = Option.isSome(idle)
-        ? DateTime.makeUnsafe(idle.value)
-        : yield* DateTime.now;
+      const endedAt = Option.isSome(idle) ? idle.value : yield* DateTime.now;
 
       // The session's last outcome is not proof of how an exact follow-up ended. Read the record and its history again
       // inside the door: an end the run resumed after, or any turn since, no longer settles it.
@@ -287,7 +295,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
                   now && Option.isSome(later)
                     ? sighted(now, later.value)
                     : undefined,
-                orphaned: isOrphaned(act.state),
+                orphaned: isHostSessionOrphaned(act),
                 read: sighted(act.session, messages.value),
               }
             ),
@@ -340,13 +348,14 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     return;
   }
 
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
+  const origins = yield* LaunchOrigins;
   const store = yield* Records;
-  const seal = yield* sessions.active(parentID);
+  const seal = yield* routing.active(parentID);
 
   // Reported between launch and link, even if the Liaison has sealed another review since: stop the child, which no
   // review owns now.
-  for (const id of yield* sessions.launchesBy(parentID)) {
+  for (const id of yield* origins.launchesBy(parentID)) {
     if (id === seal?.id) {
       continue;
     }
@@ -354,7 +363,7 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     const reported = yield* store.find(id);
 
     if (reported?.reportedAt && claimed(reported, sessionID, agent, title)) {
-      yield* sessions.interrupt(sessionID);
+      yield* routing.interrupt(sessionID);
 
       return;
     }
@@ -366,7 +375,6 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
 
   // Linked once the seal saved the claim, or if it already held the child; the tap waits at most HOOK_DEADLINE.
   yield* tapWrite(
-    sessions,
     event,
     seal.id,
     `could not link ${agent} ${sessionID} to ${seal.id}`,
@@ -379,7 +387,7 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
         seal: next,
       });
     },
-    (linked) => (linked ? sessions.bind(sessionID, seal.id) : Effect.void)
+    (linked) => (linked ? routing.hintSession(sessionID, seal.id) : Effect.void)
   );
 });
 
@@ -388,11 +396,11 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   sessionID: SessionId,
   change: (s: Seal) => Seal | undefined
 ) {
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
 
   const id =
-    (yield* sessions.boundTo(sessionID)) ??
-    (yield* sessions.active(sessionID))?.id;
+    (yield* routing.hintedSeal(sessionID)) ??
+    (yield* routing.active(sessionID))?.id;
 
   if (!id) {
     return;
@@ -400,7 +408,6 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
 
   // The tap waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
   yield* tapWrite(
-    sessions,
     event,
     id,
     `could not update ${sessionID} in ${id}`,
@@ -443,14 +450,14 @@ const forRuns = Match.type<SessionEvent>().pipe(
         : Effect.void,
     // A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
     "session.deleted": ({ data: { sessionID } }) =>
-      Claims.use((claims) =>
-        claims
+      SessionHints.use((hints) =>
+        hints
           .sealHint(sessionID)
           .pipe(
             Effect.flatMap((seal) =>
               seal === undefined
                 ? Effect.void
-                : claims.dropSealHint(sessionID, seal)
+                : hints.dropSealHint(sessionID, seal)
             )
           )
       ),
@@ -523,7 +530,7 @@ const decodeNamed = Schema.decodeUnknownOption(
  */
 export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
   function* sealsTouched(event: HostEvent) {
-    const sessions = yield* Sessions;
+    const routing = yield* SessionRouting;
 
     const named = Option.match(decodeNamed(event), {
       onNone: () => [],
@@ -538,8 +545,8 @@ export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
       (sessionID) =>
         Effect.gen(function* touched() {
           return (
-            (yield* sessions.boundTo(sessionID)) ??
-            (yield* sessions.active(sessionID))?.id
+            (yield* routing.hintedSeal(sessionID)) ??
+            (yield* routing.active(sessionID))?.id
           );
         }),
       { concurrency: "unbounded" }

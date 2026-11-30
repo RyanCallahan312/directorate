@@ -16,10 +16,10 @@ import {
 } from "../../platform/host-id.ts";
 import type { CallId, MessageId, SessionId } from "../../platform/host-id.ts";
 import {
-  createdAt,
-  isSucceeded,
+  hostMessageCreatedAt,
+  isHostOutcomeSucceeded,
   isUserInput,
-  turns,
+  hostIdleMessages,
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import {
@@ -94,7 +94,7 @@ export const sighted = (
   messages: readonly SessionMessage.Info[]
 ) => ({
   busy: info.time.busy,
-  ended: turns(messages.slice(-1)).length > 0,
+  ended: hostIdleMessages(messages.slice(-1)).length > 0,
   idle: info.time.idle,
   last: messages.at(-1)?.id,
 });
@@ -156,7 +156,8 @@ const promotedInput = (
       (inbox
         ? message.id === inbox
         : message.text === followUpPrompt(run) &&
-          createdAt(message) >= DateTime.toEpochMillis(run.startedAt))
+          DateTime.toEpochMillis(hostMessageCreatedAt(message)) >=
+            DateTime.toEpochMillis(run.startedAt))
   );
 
   const found = messages[input];
@@ -166,14 +167,14 @@ const promotedInput = (
   }
 
   // A promoted follow-up belongs to the first terminal marker after that exact input.
-  const [turn] = turns(messages.slice(input + 1));
+  const [turn] = hostIdleMessages(messages.slice(input + 1));
 
   return {
     ended:
       turn &&
       RunEndSchema.make({
         endedAt: turn.time.created,
-        status: isSucceeded(turn.outcome) ? "completed" : "failed",
+        status: isHostOutcomeSucceeded(turn.outcome) ? "completed" : "failed",
       }),
     inbox: found.id,
   };

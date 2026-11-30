@@ -8,18 +8,31 @@ import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,
+  Cause,
+  DateTime,
+  Deferred,
   Effect,
   Equal,
+  Exit,
+  Fiber,
   FileSystem,
   Layer,
+  Option,
+  Result,
   Schema,
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { LedgerJson } from "../src/feature/ledger/entry.ts";
+import { Ledger, LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
-import { Records, sameVersion } from "../src/records/records.ts";
+import {
+  Records,
+  ReportPublication,
+  sameVersion,
+  StateRoot,
+} from "../src/records/records.ts";
+import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -149,6 +162,116 @@ test("a create that fails before committing anything removes the directory", asy
   assert.equal(existsSync(review), false);
 });
 
+test("invalid in-memory seals and ledgers defect before any stored document is replaced", async () => {
+  const { review, run } = fresh();
+  const seal = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
+  const badLedger = Ledger.make({ entries: [], notes: [] });
+
+  await run(
+    Effect.gen(function* encoding() {
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      const sealPath = join(review, "seal.json");
+      const ledgerPath = join(review, "ledger.json");
+      const beforeSeal = readFileSync(sealPath, "utf-8");
+      const beforeLedger = readFileSync(ledgerPath, "utf-8");
+      Object.defineProperty(seal, "gen", { value: "not a number" });
+      Object.defineProperty(badLedger, "entries", { value: "not a list" });
+
+      for (const write of [
+        store.save(seal),
+        store.saveBoth(seal, emptyLedger),
+        store.saveLedger(ID, badLedger),
+        store.saveBoth(g0, badLedger),
+      ]) {
+        const exit = yield* Effect.exit(write);
+        assert.ok(
+          Exit.isFailure(exit) && Cause.hasDies(exit.cause),
+          "invalid encoding must defect"
+        );
+        assert.equal(existsSync(join(review, "commit.json")), false);
+        assert.equal(readFileSync(sealPath, "utf-8"), beforeSeal);
+        assert.equal(readFileSync(ledgerPath, "utf-8"), beforeLedger);
+      }
+    })
+  );
+});
+
+test("the journal rename commits both texts, and replay retires it only after both canonical replacements", async () => {
+  const { review, run } = fresh();
+  const journal = join(review, "commit.json");
+  const ledger = join(review, "ledger.json");
+  const seal = join(review, "seal.json");
+  const operations: string[] = [];
+
+  expectWarnings(/finishing the pair commit of \S+: [\s\S]*injected stop/u);
+
+  await run(
+    Effect.gen(function* journalOrder() {
+      const native = yield* FileSystem.FileSystem;
+      const stopped = yield* stoppingAt("seal.json");
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      let interrupted = true;
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...native,
+          remove: (path, options) =>
+            native.remove(path, options).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (path === journal) {
+                    operations.push("retire journal");
+                  }
+                })
+              )
+            ),
+          rename: (from, to) =>
+            (interrupted ? stopped : native).rename(from, to).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (to === journal || to === ledger || to === seal) {
+                    operations.push(nodePath.basename(to));
+                  }
+                })
+              )
+            ),
+        })
+      );
+
+      yield* observed.saveBoth(g1, fixtureLedger);
+      assert.deepEqual(operations, ["commit.json", "ledger.json"]);
+      assert.match(readFileSync(seal, "utf-8"), /"gen": 0/u);
+      assert.deepEqual(ledgerFile(review), fixtureLedger);
+
+      const texts = yield* Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({ ledger: Schema.String, seal: Schema.String })
+        )
+      )(readFileSync(journal, "utf-8"));
+
+      assert.equal(texts.ledger, readFileSync(ledger, "utf-8"));
+      assert.equal(texts.seal, yield* Schema.encodeEffect(SealJson)(g1));
+      assert.equal((yield* observed.load(ID)).gen, 1);
+      assert.deepEqual(yield* observed.loadLedger(ID), fixtureLedger);
+      assert.deepEqual(operations, ["commit.json", "ledger.json"]);
+
+      interrupted = false;
+      yield* observed.settle(ID);
+      assert.deepEqual(operations, [
+        "commit.json",
+        "ledger.json",
+        "ledger.json",
+        "seal.json",
+        "retire journal",
+      ]);
+      assert.equal(readFileSync(seal, "utf-8"), texts.seal);
+      assert.equal(existsSync(journal), false);
+    })
+  );
+});
+
 for (const stop of STOPS) {
   test(`a pair commit stopped at ${stop} reads as the new pair and is finished by the next single-file write`, async () => {
     const { review, run } = fresh();
@@ -202,6 +325,11 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
       );
 
       yield* st.saveLedger(ID, emptyLedger);
+      assert.deepEqual(
+        yield* st.loadLedger(ID),
+        emptyLedger,
+        "the new standalone ledger is visible before any later replay"
+      );
       // A later settle finds no journal to replay over the ledger just saved.
       yield* st.settle(ID);
 
@@ -230,7 +358,7 @@ test("a report published after an unsettled journal keeps the journal's ledger",
         g1,
         fixtureLedger
       );
-      yield* st.publish(g2, "# Directive\n");
+      yield* (yield* ReportPublication).publish(g2, "# Directive\n");
     })
   );
 
@@ -241,6 +369,72 @@ test("a report published after an unsettled journal keeps the journal's ledger",
     "# Directive\n"
   );
   assert.deepEqual(ledgerFile(review), fixtureLedger);
+});
+
+test("filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement", async () => {
+  const { review, run, state } = fresh();
+  const operations: string[] = [];
+  const text = "# Final Directive\n";
+  const reported = g2.withProtocol({ reportedAt: DateTime.makeUnsafe(42) });
+
+  expectWarnings(/finishing the pair commit of \S+: [\s\S]*injected stop/u);
+
+  await run(
+    Effect.gen(function* filing() {
+      const st = yield* Records;
+      yield* st.create(ID, st.saveBoth(g0, emptyLedger));
+      yield* (yield* recordsWith(yield* stoppingAt("seal.json"))).saveBoth(
+        g1,
+        fixtureLedger
+      );
+
+      const native = yield* FileSystem.FileSystem;
+
+      const files = FileSystem.FileSystem.of({
+        ...native,
+        rename: (from, to) =>
+          native.rename(from, to).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                operations.push(nodePath.basename(to));
+              })
+            )
+          ),
+      });
+
+      yield* Effect.gen(function* publishing() {
+        const publication = yield* ReportPublication;
+        assert.equal(
+          yield* publication.readReport(ID),
+          `${ID} was reported, but its report file is missing.`
+        );
+        assert.deepEqual(yield* publication.owedEpilogues, []);
+        yield* publication.publish(reported, text);
+        assert.deepEqual(operations, [
+          "ledger.json",
+          "seal.json",
+          "epilogue.owed",
+          "report.md",
+          "seal.json",
+        ]);
+        assert.equal(yield* publication.readReport(ID), text);
+        assert.equal(readFileSync(join(review, "epilogue.owed"), "utf-8"), "");
+        assert.equal(
+          readFileSync(join(review, "seal.json"), "utf-8"),
+          yield* Schema.encodeEffect(SealJson)(reported)
+        );
+        assert.deepEqual(yield* publication.owedEpilogues, [ID]);
+        yield* publication.epilogueDone(ID);
+        assert.deepEqual(yield* publication.owedEpilogues, []);
+        assert.equal(existsSync(join(review, "epilogue.owed")), false);
+        assert.equal(yield* publication.readReport(ID), text);
+      }).pipe(
+        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provideService(FileSystem.FileSystem, files),
+        Effect.provideService(StateRoot, state)
+      );
+    })
+  );
 });
 
 test("open reads the seal, the ledger and the version they came from, preferring an unsettled journal", async () => {
@@ -275,6 +469,52 @@ test("open reads the seal, the ledger and the version they came from, preferring
     journal: true,
   });
 });
+
+test(
+  "interrupting a started revision commit leaves its completed single-file write on disk",
+  { timeout: 10_000 },
+  async () => {
+    const { review, run } = fresh();
+
+    await run(
+      Effect.gen(function* interruptedCommit() {
+        const records = yield* Records;
+        yield* records.create(ID, records.saveBoth(g0, fixtureLedger));
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+
+        const writer = yield* recordsWith(
+          FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              to === join(review, "seal.json")
+                ? Deferred.succeed(entered, true).pipe(
+                    Effect.andThen(Deferred.await(proceed)),
+                    Effect.andThen(real.rename(from, to))
+                  )
+                : real.rename(from, to),
+          })
+        );
+
+        const commit = yield* writer
+          .commit(ID, { out: undefined, seal: g1 })
+          .pipe(Effect.forkChild);
+
+        yield* Deferred.await(entered);
+        commit.interruptUnsafe();
+        yield* Deferred.succeed(proceed, true);
+        yield* Fiber.await(commit);
+        assert.equal(
+          (yield* records.open(ID)).seal.gen,
+          1,
+          "the started revision must reach disk"
+        );
+        assert.deepEqual(ledgerFile(review), fixtureLedger);
+      })
+    );
+  }
+);
 
 test("commit writes what a revision changed by the door's rule and returns the version after it", async () => {
   const { review, run } = fresh();
@@ -372,4 +612,223 @@ test("the version changes with every committed write, even one that keeps the fi
   );
 
   assert.deepEqual(same, { rewritten: false, stable: true });
+});
+
+test("load and open keep a stored seal's embedded identity rather than the directory identity", async () => {
+  const { review, run } = fresh();
+  const embedded = SealIdSchema.make("directorate-20260101000000-fedcba");
+  const other = bareSeal({ gen: 2, id: embedded, postImage: "worktree" });
+  const text = Schema.encodeSync(SealJson)(other);
+
+  await run(
+    Records.use((store) => store.create(ID, store.saveBoth(g0, fixtureLedger)))
+  );
+  fs.writeFileSync(join(review, "seal.json"), text);
+
+  await run(
+    Records.use((store) =>
+      Effect.gen(function* read() {
+        assert.equal((yield* store.load(ID)).id, embedded);
+        const opened = yield* store.open(ID);
+        assert.equal(opened.seal.id, embedded);
+        assert.deepEqual(opened.ledger, fixtureLedger);
+        assert.equal(opened.version.commit, null);
+      })
+    )
+  );
+});
+
+test("version distinguishes a missing file, unreported mtime and other stat failures", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+
+  const denied = badArgument({
+    description: "injected seal stat failure",
+    method: "stat",
+    module: "FileSystem",
+  });
+
+  await run(
+    Effect.gen(function* versions() {
+      const store = yield* Records;
+      yield* store.create(ID, store.save(g0));
+      const real = yield* FileSystem.FileSystem;
+
+      const unknown = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            real
+              .stat(path)
+              .pipe(
+                Effect.map((info) =>
+                  path === sealPath ? { ...info, mtime: Option.none() } : info
+                )
+              ),
+        })
+      );
+
+      const observed = yield* unknown.version(ID);
+      assert.equal(observed.seal?.mtime, null);
+      assert.equal(observed.ledger, null);
+      assert.equal(observed.commit, null);
+
+      const blocked = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            path === sealPath ? Effect.fail(denied) : real.stat(path),
+        })
+      );
+
+      assert.equal(yield* blocked.version(ID).pipe(Effect.flip), denied);
+      assert.deepEqual(
+        yield* blocked.commit(ID, { out: undefined }).pipe(Effect.result),
+        Result.fail(denied),
+        "even a no-write commit must sample the store version"
+      );
+    })
+  );
+});
+
+test("store version compares all three stat stamps by equality without reading record bytes", async () => {
+  const { run, state } = fresh();
+  const names = ["commit.json", "ledger.json", "seal.json"];
+
+  await run(
+    Effect.gen(function* stampEquality() {
+      const real = yield* FileSystem.FileSystem;
+      yield* real.makeDirectory(state, { recursive: true });
+      const sample = yield* real.stat(state);
+      const requests: string[] = [];
+      let changed = "";
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: () => Effect.die("version must not read a record"),
+          stat: (path) =>
+            Effect.sync(() => {
+              const name = nodePath.basename(path);
+              requests.push(name);
+
+              return {
+                ...sample,
+                ino: Option.some(name === changed ? 17n : 9n),
+                mtime: Option.some(new Date(1234)),
+              };
+            }),
+        })
+      );
+
+      const original = yield* observed.version(ID);
+      assert.deepEqual(requests.splice(0).toSorted(), names);
+      assert.ok(sameVersion(original, yield* observed.version(ID)));
+
+      for (const name of names) {
+        changed = name;
+        const different = yield* observed.version(ID);
+        assert.equal(sameVersion(original, different), false, name);
+        assert.equal(sameVersion(different, original), false, name);
+      }
+    })
+  );
+});
+
+test("open stops at the first agreeing stamps and reads the optional ledger eagerly", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+  const ledgerPath = join(review, "ledger.json");
+  const sampled: string[] = [];
+
+  await run(
+    Effect.gen(function* stable() {
+      const st = yield* Records;
+      yield* st.create(ID, st.save(g0));
+      const real = yield* FileSystem.FileSystem;
+
+      const observed = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            Effect.suspend(() => {
+              if (path === sealPath || path === ledgerPath) {
+                sampled.push(nodePath.basename(path));
+              }
+
+              return real.readFileString(path, encoding);
+            }),
+          stat: (path) =>
+            Effect.suspend(() => {
+              if (path === sealPath) {
+                sampled.push("version");
+              }
+
+              return real.stat(path);
+            }),
+        })
+      );
+
+      const opened = yield* observed.open(ID);
+      assert.deepEqual(sampled, [
+        "version",
+        "seal.json",
+        "ledger.json",
+        "version",
+      ]);
+      assert.deepEqual(opened.ledger, emptyLedger);
+      assert.equal(opened.seal.id, ID);
+      assert.ok(sameVersion(opened.version, yield* observed.version(ID)));
+    })
+  );
+});
+
+test("open returns the third read and its after-stamps when every attempt races a write", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+  const encode = Schema.encodeSync(SealJson);
+  const observed = [g0, g1, g2].map((seal) => encode(seal));
+
+  await run(
+    Effect.gen(function* racing() {
+      const store = yield* Records;
+      yield* store.create(ID, store.saveBoth(g0, fixtureLedger));
+      const real = yield* FileSystem.FileSystem;
+      let samples = 0;
+      let reads = 0;
+
+      const racingStore = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            path === sealPath
+              ? Effect.sync(() => {
+                  const text = observed[reads] ?? "";
+                  reads += 1;
+
+                  return text;
+                })
+              : real.readFileString(path, encoding),
+          stat: (path) =>
+            real.stat(path).pipe(
+              Effect.map((info) => {
+                if (path !== sealPath) {
+                  return info;
+                }
+
+                samples += 1;
+
+                return { ...info, ino: Option.some(BigInt(samples)) };
+              })
+            ),
+        })
+      );
+
+      const opened = yield* racingStore.open(ID);
+      assert.equal(reads, 3);
+      assert.equal(samples, 6);
+      assert.equal(opened.seal.gen, 2);
+      assert.equal(opened.version.seal?.ino, "6");
+    })
+  );
 });

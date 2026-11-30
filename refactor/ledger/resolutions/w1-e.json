@@ -4,7 +4,7 @@
     "destination": "branch",
     "reason": "sealedBytes selects the source by side and passes the repository-form path through unchanged to Git or the snapshot. At the tool boundary, directorate_read takes its path through RepoPath rather than normalizing an already validated path inside the byte reader.",
     "proof": {
-      "digest": "7b54e9be182cd7d4163a7a10978cd7f7b242aa173181b21d898989af06ebf185",
+      "digest": "a679cc8b2571c18a46160365abe01f690e62db4483a7c0dcaa16a976b80ea75c",
       "name": "sealedBytes"
     }
   },
@@ -13,7 +13,7 @@
     "destination": "branch",
     "reason": "capturedWorktree returns any present snapshot, including an empty byte array. When a snapshot is missing, a recorded changed path returns no bytes; only a path not recorded as changed falls back to the pinned base.",
     "proof": {
-      "digest": "653571a30b1d049a6c0af0f33a2fcac9379a7a8b5193d32c164ffc1e50364573",
+      "digest": "f7b630ea6b8272f8e532f63f753740d654c4332d7472711ac9eec0445b52bf47",
       "name": "capturedWorktree"
     }
   },

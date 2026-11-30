@@ -3,20 +3,15 @@ import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
-import {
-  Context,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Schema,
-  Scope,
-} from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Host } from "../../src/platform/host.ts";
-import { AskTimedOut, WriterStopped } from "../../src/platform/mailroom.ts";
+import {
+  AskTimedOut,
+  Mailroom,
+  WriterStopped,
+} from "../../src/platform/mailroom.ts";
 import { locationKey, ProcessIdentity } from "../../src/platform/platform.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { bureauLayer } from "../../src/workflow/review/bureau.ts";
@@ -62,12 +57,16 @@ const cuts = [
   "storage timeout",
   "caller interrupt",
   "stop before",
+  "stop before after Mailroom drain",
   "stop during",
   "stop after",
   "stop with accepted reply",
 ] as const;
 
 for (const cut of cuts) {
+  const afterDrain = cut === "stop before after Mailroom drain";
+  const beforeWrite = cut === "stop before" || afterDrain;
+
   test(`Ship protocol: ${cut}`, { timeout: 5000 }, (t) =>
     runProtocol(
       t,
@@ -92,7 +91,7 @@ for (const cut of cuts) {
             session: {
               context: () => Effect.succeed([]),
               get: () =>
-                (cut === "stop before" ? gate.wait : Effect.void).pipe(
+                (beforeWrite ? gate.wait : Effect.void).pipe(
                   Effect.as({ agent: "build", location, time: {} })
                 ),
               hook: () => Effect.void,
@@ -150,20 +149,34 @@ for (const cut of cuts) {
 
         const context = yield* build();
         const { pid } = Context.get(context, ProcessIdentity);
-        values.set(
-          key,
-          toStored(
-            started({
-              boot: BootIdSchema.make("prior-boot"),
-              id,
-              location: locationKey(location),
-              pid,
-              request: "",
-              startedAt: EpochMillis.make(0),
-              step: ReviewStep.make({}),
-            })
-          )
+
+        const stored = toStored(
+          started({
+            boot: BootIdSchema.make("prior-boot"),
+            id,
+            location: locationKey(location),
+            pid,
+            request: "",
+            startedAt: EpochMillis.make(0),
+            step: ReviewStep.make({}),
+          })
         );
+
+        values.set(key, stored);
+
+        const checkAfterDrain = (caller: Fiber.Fiber<unknown, unknown>) =>
+          Effect.gen(function* checkDrained() {
+            if (!afterDrain) {
+              return;
+            }
+
+            // Stand-down drains behind the admitted command without expiring the ask.
+            yield* Context.get(context, Mailroom).suspend;
+            assert.ok(
+              caller.pollUnsafe(),
+              "Office settles a stopped writer that attempted no reply after Mailroom drain"
+            );
+          });
 
         yield* Effect.gen(function* pauseAndCut() {
           const ship = yield* withShip(context);
@@ -201,23 +214,12 @@ for (const cut of cuts) {
           if (cut === "stop with accepted reply") {
             // The stop won the Office wait. Hold its forget finalizer so the channel can still accept.
             yield* forget.entered;
-          } else if (cut === "stop before") {
-            assert.ok(closing);
-            yield* Fiber.join(closing);
-
-            const hearing = yield* Fiber.await(caller).pipe(
-              Effect.timeoutOption(1),
-              Effect.forkChild
-            );
-
-            yield* TestClock.adjust(1);
-            const heard = yield* Fiber.join(hearing);
-            assert.ok(
-              Option.isSome(heard),
-              "Office settles a stopped writer that attempted no reply"
-            );
-            expectFailure(heard.value, isStopped);
           } else if (closing) {
+            if (beforeWrite) {
+              yield* Fiber.join(closing);
+              yield* checkAfterDrain(caller);
+            }
+
             expectFailure(yield* Fiber.await(caller), isStopped);
           } else if (cut === "timeout") {
             yield* TestClock.adjust("5 seconds");
@@ -244,7 +246,7 @@ for (const cut of cuts) {
             expectInterrupt(yield* Fiber.await(caller));
           }
 
-          if (cut !== "stop before") {
+          if (!beforeWrite) {
             yield* gate.letGo;
           }
 
@@ -275,9 +277,9 @@ for (const cut of cuts) {
                 event.channel === opened.channel
             );
 
-          if (cut === "stop before") {
+          if (beforeWrite) {
             assert.deepEqual(replies(), []);
-            assert.ok(isActive(decode(values.get(key))));
+            assert.deepEqual(values.get(key), stored);
 
             return;
           }

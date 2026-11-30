@@ -87,10 +87,21 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   yield* sessions.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
   const origins = yield* LaunchOrigins;
   yield* origins.takeOrigin(call); // narrow launch port: wait
+  yield* Fx.forEach([call], origins.takeOrigin); // launch callback: wait
   const recovery = yield* ReviewReconciliation;
   yield* recovery.reconcile(id); // notify
+  const retainedCallback = Fx.forEach([id], recovery.reconcile);
+  const retainedEffect = yield* Fx.succeed(retainedCallback); // no edge
+  void retainedEffect;
+  void Fx.forEach([id], (key) => recovery.reconcile(key)); // no edge
+  const lookalike = { reconcile: (_id: SealId) => Fx.void };
+  yield* Fx.forEach([id], lookalike.reconcile); // no edge
+  yield* Fx.forEach([id], recovery.reconcile); // notify
   const door = yield* ReviewDoor;
   const posted = yield* door.post(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true }), () => Fx.void); // notify
+  const unusedCompletion = posted.afterHandled; // no edge
+  void unusedCompletion;
+  yield* posted.afterHandled; // narrow posted completion: wait
   yield* posted.settled; // narrow posted completion: wait
   yield* door.mutate(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true })); // narrow door: wait
 });`,
@@ -149,6 +160,10 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
         `${file}:${line}`
       );
     }
+
+    for (const line of linesWith(fixture, "// no edge")) {
+      assert.ok(!seen.some((row) => row.line === line), `${file}:${line}`);
+    }
   }
 });
 
@@ -158,7 +173,7 @@ test("G5 follows afterHandled only when the caller runs the posted completion", 
   const probe = `import { Effect } from "effect";
 declare const queue: { readonly post: () => Effect.Effect<{ readonly afterHandled: Effect.Effect<void> }> };
 export const observe = Effect.gen(function* () {
-  const receipt = yield* queue.post(); // notify
+  const receipt = yield* Effect.flatMap(Effect.void, queue.post); // notify
   const completion = receipt.afterHandled;
   yield* Effect.void;
   yield* completion.pipe(Effect.timeoutOption("2 seconds")); // wait
@@ -189,7 +204,7 @@ export const observe = Effect.gen(function* () {
 test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
   const office = "workflow/ship/office.ts";
   const idle = '\n    yield* host.session.hook(\n      "experimental.idle",';
-  const station = "platform/station.ts";
+  const station = "platform/station/tap-shares.ts";
   const root = "index.ts";
 
   withFixtures(
@@ -240,7 +255,7 @@ ${idle}`
         ["external", "ship", false, "wait", "observe"],
       ]);
       assert.deepEqual(trace("station.missed"), [
-        ["station", "review", true, "notify", "tell"],
+        ["station", "review", true, "notify", "reconcile"],
         ["station", "ship", true, "notify", "sessionEvent"],
         ["station", "ship", true, "notify", "tell"],
       ]);

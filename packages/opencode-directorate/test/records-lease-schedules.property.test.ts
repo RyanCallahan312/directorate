@@ -24,7 +24,7 @@ import { TestClock } from "effect/testing";
 
 import { ProcessIdentity } from "../src/platform/process-identity.ts";
 import {
-  Granted,
+  LeaseGranted,
   HeldElsewhere,
   LEASE_FILE,
   ServerLease,
@@ -43,7 +43,7 @@ const Schedule = Schema.Struct({
   reverse: Schema.Boolean,
 });
 
-const isGranted = Schema.is(Granted);
+const isGranted = Schema.is(LeaseGranted);
 const isHeldElsewhere = Schema.is(HeldElsewhere);
 
 const leasePid = Schema.decodeUnknownEffect(
