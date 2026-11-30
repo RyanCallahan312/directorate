@@ -127,6 +127,25 @@ test("abort reaps a running child and discards all provisional rows", async () =
   assert.ok(await child.closed);
 });
 
+test(
+  "abandonment reaps a child even when its reader stops mid-batch",
+  { timeout: 5000 },
+  async () => {
+    const controller = new AbortController();
+
+    const child = childBatch(
+      'process.stdout.write("x".repeat(2 ** 20)); setInterval(() => {}, 1000);',
+      controller.signal
+    );
+
+    const first = await child.rows.next();
+
+    assert.equal(first.done, false);
+    controller.abort();
+    assert.ok(await child.closed);
+  }
+);
+
 const taskScript: Script = {
   steps: [
     {

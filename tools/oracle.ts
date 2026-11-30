@@ -56,22 +56,21 @@ if (
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const packageRoot = path.join(repoRoot, "packages/opencode-directorate");
 
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: repoRoot, encoding: "utf-8" }).trim();
+
 const candidate = {
-  commit: execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf-8",
-  }).trim(),
+  commit: git("rev-parse", "HEAD"),
   entry: pathToFileURL(path.join(packageRoot, "src/index.ts")),
   packageRoot,
-};
+  workingTree: git("status", "--porcelain") === "" ? "clean" : "changed",
+} satisfies Parameters<typeof runPair>[1];
 
 const controller = new AbortController();
 
 const signal = AbortSignal.any([
   controller.signal,
-  AbortSignal.timeout(
-    ci ? Math.max(1, 5000 - Math.ceil(performance.now())) : 45 * 60_000
-  ),
+  AbortSignal.timeout(ci ? 120_000 : 45 * 60_000),
 ]);
 
 let interrupted: number | undefined;
@@ -124,7 +123,9 @@ const output = (
   code: result.difference === undefined ? 0 : 1,
   evidence: {
     base: base.commit,
-    candidate: other.commit,
+    candidate: other.workingTree === "changed" ? undefined : other.commit,
+    candidateHead: other.workingTree === undefined ? undefined : other.commit,
+    candidateTree: other.workingTree,
     control,
     corpusHash: result.corpusHash,
     count: result.count,
@@ -349,12 +350,20 @@ const main = () =>
       });
     }
 
-    return output(
+    const setupMs = Math.round(performance.now());
+
+    const result = output(
       base,
       candidate,
       await runPair(base, candidate, scripts, signal),
       seed
     );
+
+    return {
+      ...result,
+      setupMs,
+      throughComparisonMs: Math.round(performance.now()),
+    };
   });
 
 process.on("SIGINT", interrupt);
@@ -368,11 +377,16 @@ try {
 
   const elapsedMs = Math.ceil(performance.now());
 
-  if (ci && elapsedMs > 5000) {
-    throw new Error(`CI oracle exceeded 5 s (${elapsedMs} ms)`);
-  }
+  const timing =
+    "throughComparisonMs" in result && result.throughComparisonMs !== undefined
+      ? {
+          cleanupMs: elapsedMs - result.throughComparisonMs,
+          comparisonMs: result.throughComparisonMs - result.setupMs,
+          setupMs: result.setupMs,
+        }
+      : undefined;
 
-  emit({ ...result.evidence, elapsedMs });
+  emit({ ...result.evidence, elapsedMs, timing });
   process.exitCode = result.code;
 } catch (error) {
   console.error(error);

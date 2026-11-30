@@ -25,6 +25,7 @@ interface Side {
   readonly commit: string;
   readonly entry: URL;
   readonly packageRoot: string;
+  readonly workingTree?: "clean" | "changed";
 }
 
 export interface Difference {

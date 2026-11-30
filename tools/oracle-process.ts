@@ -50,6 +50,9 @@ export const startBatch = ({
         }
       }
     }
+
+    // Close an unread pipe even if its result iterator is paused at a yield.
+    child.stdout.destroy();
   };
 
   child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
@@ -94,12 +97,17 @@ export const startBatch = ({
 
     const batch = receiveBatch(pid, hashes);
 
-    for await (const line of oracleLines(child.stdout.setEncoding("utf-8"))) {
-      const result = batch.receive(line);
+    try {
+      for await (const line of oracleLines(child.stdout.setEncoding("utf-8"))) {
+        const result = batch.receive(line);
 
-      if (result !== undefined) {
-        yield result;
+        if (result !== undefined) {
+          yield result;
+        }
       }
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     }
 
     const [exitError, writeError] = await Promise.all([
