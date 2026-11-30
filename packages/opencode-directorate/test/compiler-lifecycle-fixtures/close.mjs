@@ -7,15 +7,14 @@ import { fileURLToPath } from "node:url";
 import { API } from "typescript/unstable/sync";
 
 const watch = (api) => once(api.client.channel.child, "close");
+const config = fileURLToPath(new URL("../../tsconfig.json", import.meta.url));
 
 const failPipeClose = async () => {
   const healthy = new API();
   const healthyExit = watch(healthy);
 
   try {
-    healthy.parseConfigFile(
-      fileURLToPath(new URL("../../tsconfig.json", import.meta.url))
-    );
+    healthy.parseConfigFile(config);
 
     const broken = new API();
     const brokenExit = watch(broken);
@@ -70,6 +69,57 @@ const ignoreEof = () => {
   setTimeout(() => process.exit(7), 10_000);
 };
 
+const after = async (until, resume) => {
+  await until;
+  resume();
+};
+
+const delayNotifications = (child, until, onExit) => {
+  const emit = child.emit.bind(child);
+
+  child.emit = (event, ...args) => {
+    if (event === "exit") {
+      onExit();
+    }
+
+    if (event === "exit" || event === "close") {
+      void after(until, () => emit(event, ...args));
+
+      return true;
+    }
+
+    return emit(event, ...args);
+  };
+};
+
+const delayEof = (stdin, until) => {
+  const destroy = stdin.destroy.bind(stdin);
+
+  stdin.destroy = (...args) => {
+    void after(until, () => {
+      stdin.destroy = destroy;
+      destroy(...args);
+    });
+
+    return stdin;
+  };
+};
+
+const closeHealthy = (until, delay) => {
+  const api = new API();
+  const { child } = api.client.channel;
+  const closed = watch(api);
+
+  try {
+    api.parseConfigFile(config);
+    delay(child, until);
+  } finally {
+    api.close();
+  }
+
+  return closed;
+};
+
 const closeStuckProcess = async () => {
   const { SyncRpcChannel } = await import(
     new URL(
@@ -84,10 +134,33 @@ const closeStuckProcess = async () => {
   ]);
 
   const exited = once(channel.child, "close");
+  const healthyExited = Promise.withResolvers();
+  const healthy = [];
 
-  channel.close();
+  try {
+    // Confirm the real exit, but hold its JS notifications through the deadline.
+    healthy.push(
+      closeHealthy(exited, (child, until) =>
+        delayNotifications(child, until, healthyExited.resolve)
+      )
+    );
+    await healthyExited.promise;
+
+    if (process.platform !== "win32") {
+      healthy.push(
+        closeHealthy(exited, (child, until) => delayEof(child.stdin, until))
+      );
+    }
+  } finally {
+    channel.close();
+  }
+
   assert.deepEqual(await exited, [null, "SIGKILL"]);
-  process.stdout.write("stuck child reaped\n");
+  assert.deepEqual(
+    await Promise.all(healthy),
+    healthy.map(() => [0, null])
+  );
+  process.stdout.write("healthy children drained; stuck child reaped\n");
 };
 
 const [mode] = process.argv.slice(2);

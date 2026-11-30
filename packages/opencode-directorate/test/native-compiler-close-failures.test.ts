@@ -28,15 +28,19 @@ test("a native compiler pipe-close error propagates and both sessions reap", () 
   assert.equal(stdout, "original EBADF propagated; both children reaped\n");
 });
 
-test("a native compiler that ignores EOF is reaped and fails a normal CLI", () => {
+test("delayed healthy shutdowns drain; only the child ignoring EOF fails the CLI", () => {
   const { error, status, signal, stdout, stderr } = closeInCli("stuck");
 
   assert.ifError(error);
   assert.equal(signal, null);
   assert.equal(status, 1, stderr);
-  assert.equal(stdout, "stuck child reaped\n");
+  assert.equal(
+    stdout,
+    "healthy children drained; stuck child reaped\n",
+    stderr
+  );
   assert.match(
     stderr,
-    /^fixture received EOF\nSyncRpcChannel: native TypeScript process \d+ did not close within \d+ ms after EOF; forcing shutdown\n$/u
+    /^fixture received EOF\nSyncRpcChannel: native TypeScript process \d+ did not exit within \d+ ms after EOF; forcing shutdown\n$/u
   );
 });
