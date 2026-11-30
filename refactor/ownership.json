@@ -409,7 +409,7 @@
       "owner": "W2-a"
     },
     "D8": {
-      "edits": ["src/workflow/review/bureau.ts"],
+      "edits": ["src/workflow/review/observer/definition.ts"],
       "guards": [
         {
           "file": "test/review-observe-handover.test.ts",
@@ -1516,6 +1516,20 @@
         ]
       },
       {
+        "sources": ["src/workflow/review/observer/definition.ts"],
+        "usedBy": ["src/statecharts/36-review-observer.mmd"]
+      },
+      {
+        "sources": [
+          "src/workflow/review/observer/machine/machine.ts",
+          "test/review-observe-handover.test.ts"
+        ],
+        "usedBy": [
+          "src/statecharts/21-dispatch-wait.mmd",
+          "src/statecharts/36-review-observer.mmd"
+        ]
+      },
+      {
         "sources": [
           "src/workflow/review/prefix.ts",
           "test/settings-prefix.test.ts"
@@ -1776,13 +1790,6 @@
         "usedBy": ["src/statecharts/30-review-actor.mmd"]
       },
       {
-        "sources": ["test/review-observe-handover.test.ts"],
-        "usedBy": [
-          "src/statecharts/21-dispatch-wait.mmd",
-          "src/statecharts/36-review-observer.mmd"
-        ]
-      },
-      {
         "sources": ["test/review-recheck.test.ts"],
         "usedBy": [
           "src/statecharts/08-session-binding.mmd",
@@ -1955,6 +1962,8 @@
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/lifecycle.ts",
           "src/workflow/review/logic.ts",
+          "src/workflow/review/observer/definition.ts",
+          "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
           "src/workflow/review/request.ts",
           "src/workflow/review/review.ts",
@@ -2086,6 +2095,8 @@
           "src/workflow/review/command.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/logic.ts",
+          "src/workflow/review/observer/definition.ts",
+          "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
@@ -3962,6 +3973,8 @@
           "src/workflow/review/binding.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
+          "src/workflow/review/observer/definition.ts",
+          "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
@@ -7626,6 +7639,8 @@
     "src/workflow/review/interrupted.ts": "W2-c",
     "src/workflow/review/lifecycle.ts": "W2-a",
     "src/workflow/review/logic.ts": "W2-b",
+    "src/workflow/review/observer/definition.ts": "W2-b",
+    "src/workflow/review/observer/machine/machine.ts": "W2-b",
     "src/workflow/review/prefix.ts": "W2-b",
     "src/workflow/review/request.ts": "W2-a",
     "src/workflow/review/review.ts": "orchestrator",

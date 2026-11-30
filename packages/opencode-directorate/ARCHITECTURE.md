@@ -122,6 +122,10 @@ src/
     │   ├── actor.ts
     │   ├── logic.ts
     │   ├── bureau.ts
+    │   ├── observer/
+    │   │   ├── definition.ts
+    │   │   └── machine/
+    │   │       └── machine.ts
     │   ├── binding.ts
     │   ├── lifecycle.ts
     │   ├── interrupted.ts

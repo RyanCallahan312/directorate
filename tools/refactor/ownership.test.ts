@@ -188,7 +188,7 @@ test("split machine specs belong to their lanes while the matrix and conformance
     ["activation", "src/platform/mailroom.ts", "W1-a"],
     ["binding", "src/workflow/review/binding.ts", "W2-c"],
     ["holding", "src/records/lease.ts", "W1-d"],
-    ["observer", "src/workflow/review/bureau.ts", "W2-b"],
+    ["observer", "src/workflow/review/observer/machine/machine.ts", "W2-b"],
     ["pump", "src/platform/mailroom.ts", "W1-a"],
     ["review", "src/workflow/review/actor.ts", "W2-a"],
     ["ship", "src/workflow/ship/machine/machine.ts", "W2-d"],

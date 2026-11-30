@@ -6,7 +6,7 @@ import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
-import { observerMachine } from "../../src/workflow/review/bureau.ts";
+import { observerMachine } from "../../src/workflow/review/observer/machine/machine.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
