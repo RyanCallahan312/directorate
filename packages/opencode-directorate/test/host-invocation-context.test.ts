@@ -14,11 +14,20 @@ import {
 } from "../src/platform/platform.ts";
 import { runPromise } from "./logs.ts";
 
-const clockAt = (millis: number): Clock.Clock => ({
-  ...Clock.Clock.defaultValue(),
-  currentTimeMillis: Effect.succeed(millis),
-  currentTimeMillisUnsafe: () => millis,
-});
+const clockAt = (millis: number): Clock.Clock => {
+  const nanos = BigInt(millis) * 1_000_000n;
+  const live = Clock.Clock.defaultValue();
+
+  return {
+    currentTimeMillis: Effect.succeed(millis),
+    currentTimeMillisUnsafe: () => millis,
+    currentTimeNanos: Effect.succeed(nanos),
+    currentTimeNanosUnsafe: () => nanos,
+    monotonicTimeNanos: live.monotonicTimeNanos,
+    monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+    sleep: (duration) => live.sleep(duration),
+  };
+};
 
 const builtAt = <S, E, R>(layer: Layer.Layer<S, E, R>) =>
   Layer.build(layer).pipe(Effect.provideService(Clock.Clock, clockAt(100)));
