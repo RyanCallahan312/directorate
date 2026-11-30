@@ -6010,13 +6010,18 @@
       },
       {
         "sources": ["test/blackbox/corpus.ts"],
-        "usedBy": ["test/blackbox/corpus.test.ts", "test/blackbox/host.test.ts"]
+        "usedBy": [
+          "test/blackbox/corpus.test.ts",
+          "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts"
+        ]
       },
       {
         "sources": ["test/blackbox/dispatch-scenarios.ts"],
         "usedBy": [
           "test/blackbox/corpus.test.ts",
           "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/dispatch-settlement.property.test.ts"
         ]
       },
@@ -6073,6 +6078,7 @@
         "usedBy": [
           "test/blackbox/corpus.test.ts",
           "test/blackbox/host.test.ts",
+          "test/blackbox/oracle-child.test.ts",
           "test/ship-handoff.property.test.ts"
         ]
       },
