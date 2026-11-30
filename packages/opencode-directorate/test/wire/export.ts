@@ -12,17 +12,13 @@ import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import {
-  ActiveSeal,
-  exportReview,
-  Host,
-  Records,
-  SealJson,
-} from "./bindings.ts";
-import { atState } from "./pair.ts";
+import * as bindings from "./bindings.ts";
+import { atState, RecordWrites } from "./pair.ts";
 import type { Request } from "./protocol.ts";
 
 const { join } = nodePath;
+const { ActiveSeal, exportReview, Host, SealJson } = bindings;
+const pendingJournalMethod = bindings.pendingJournalMethod ?? "settle";
 
 const script = `
 const [command, action, value] = process.argv.slice(1);
@@ -82,7 +78,7 @@ export const exportArchive = ({
       writeFileSync(join(review, "diff.g2.patch"), "generation two\n");
       writeFileSync(join(review, "diff.g3.patch"), "uncommitted\n");
 
-      const records = yield* Records;
+      const writes = yield* RecordWrites;
       const fs = yield* FileSystem.FileSystem;
 
       // SAFETY: exportReview only reads app.version on the Host port.
@@ -99,7 +95,10 @@ export const exportArchive = ({
             claimed: () => Effect.succeed(false),
             directory: () => Effect.undefined,
             quiesced: (seal, copy) =>
-              records.settle(seal).pipe(Effect.orDie, Effect.andThen(copy)),
+              writes[pendingJournalMethod](seal).pipe(
+                Effect.orDie,
+                Effect.andThen(copy)
+              ),
           })
         ),
         Effect.provide(cli)

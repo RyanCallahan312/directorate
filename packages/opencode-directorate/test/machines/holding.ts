@@ -1,4 +1,4 @@
-import { holdingMachine } from "../../src/records/lease.ts";
+import { holdingMachine } from "../../src/records/lease/machine/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const holding = {

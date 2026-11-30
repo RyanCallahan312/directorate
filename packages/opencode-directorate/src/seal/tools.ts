@@ -15,7 +15,7 @@ import type {
   GitHistory,
 } from "../platform/platform.ts";
 import { sealIdOf } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
+import type { CaptureArtifacts } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
 import {
   coverageSummary,
@@ -40,7 +40,7 @@ import {
 export const readTools = (
   tool: DefineTool<
     | Sessions
-    | Records
+    | CaptureArtifacts
     | GitCommands
     | GitHistory
     | FileSystem.FileSystem

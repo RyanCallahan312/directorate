@@ -58,7 +58,10 @@ import type {
 } from "../../platform/platform.ts";
 import {
   ActiveSeal,
+  RecordDiscovery,
   Records,
+  RecordWrites,
+  ReportPublication,
   sameVersion,
   SealUnavailable,
   StoreVersion,
@@ -1413,6 +1416,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
   // ---------- live writers ----------
 
+  const recordWrites = yield* RecordWrites;
+
   /**
    * Runs `body` while the review stands still: ActiveSeal's `quiesced`. It runs as the review's next command, once any
    * unfinished pair commit is finished. Failing to reach the review is SealUnavailable.
@@ -1424,7 +1429,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const held = yield* command(sealId, false, (guard) =>
         guard(
           Effect.exit(
-            store.settle(sealId).pipe(
+            recordWrites.applyPendingJournal(sealId).pipe(
               Effect.mapError(
                 (failure) =>
                   new SealUnavailable({
@@ -1621,14 +1626,16 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    * This Location's open reviews: one sealed here (wherever its repository is), and any review of its repository. Other
    * Locations' records are read quietly.
    */
-  const home = isHome.pipe(Effect.flatMap(store.openSeals));
+  const discovery = yield* RecordDiscovery;
+  const publication = yield* ReportPublication;
+  const home = isHome.pipe(Effect.flatMap(discovery.openSeals));
 
   /** This Location's reported reviews whose filing's epilogue is still owed: a stop came between the two. */
   const owed = Effect.gen(function* owed() {
     const mine = yield* isHome;
 
     const seals = yield* Effect.forEach(
-      yield* store.owedEpilogues,
+      yield* publication.owedEpilogues,
       store.find,
       {
         concurrency: IO_CONCURRENCY,

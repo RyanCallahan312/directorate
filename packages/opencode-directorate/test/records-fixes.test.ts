@@ -8,21 +8,38 @@ import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,
+  DateTime,
   Effect,
   FileSystem,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { badArgument } from "effect/PlatformError";
+import { TestClock } from "effect/testing";
 
+import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { copyReview } from "../src/records/export.ts";
-import { ActiveSeal, Records } from "../src/records/records.ts";
+import {
+  ActiveSeal,
+  CaptureArtifacts,
+  RecordDiscovery,
+  Records,
+} from "../src/records/records.ts";
+import {
+  diffName,
+  generationOf,
+  isRecordFile,
+  replacer,
+  snapshotName,
+} from "../src/records/repository.ts";
+import { Region } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -62,6 +79,12 @@ const DEAD_PID = 2 ** 22 + 1;
 /** A Records instance over `fs`, separate from the platform's own. */
 const recordsWith = (files: FileSystem.FileSystem) =>
   Records.pipe(
+    Effect.provide(Layer.fresh(Records.layer)),
+    Effect.provideService(FileSystem.FileSystem, files)
+  );
+
+const discoveryWith = (files: FileSystem.FileSystem) =>
+  RecordDiscovery.pipe(
     Effect.provide(Layer.fresh(Records.layer)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
@@ -167,6 +190,130 @@ test("export copies only generations up to the committed one", async () => {
   assert.equal(existsSync(join(staging, "seal", "snapshot.g1")), false);
 });
 
+test("the export copy excludes journal and epilogue records even when present", async () => {
+  const { run, state } = fresh();
+  const seal = sealed(state);
+  const records = join(state, ID);
+  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+
+  const out = await run(
+    Effect.gen(function* copy() {
+      const store = yield* Records;
+      yield* store.saveBoth(seal, emptyLedger);
+
+      fs.writeFileSync(join(records, "epilogue.owed"), "");
+      fs.writeFileSync(
+        join(records, "commit.json"),
+        JSON.stringify({
+          ledger: readFileSync(join(records, "ledger.json"), "utf-8"),
+          seal: readFileSync(join(records, "seal.json"), "utf-8"),
+        })
+      );
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
+    })
+  );
+
+  assert.deepEqual(out.artifacts, ["seal/ledger.json", "seal/seal.json"]);
+  assert.deepEqual(fs.readdirSync(join(staging, "seal")).toSorted(), [
+    "ledger.json",
+    "seal.json",
+  ]);
+});
+
+test("export includes owner histories and real readers once but never treats owner receipts as sessions", async () => {
+  const { dir, run } = fresh();
+  const staging = join(dir, "copy");
+  mkdirSync(staging);
+  const owner = SessionIdSchema.make("ses_owner");
+  const former = SessionIdSchema.make("ses_former");
+  const child = SessionIdSchema.make("ses_child");
+  const reader = SessionIdSchema.make("ses_reader");
+  const unlinked = CallIdSchema.make("call_unlinked");
+
+  const launch = Dispatch.make({
+    agent: "directorate_auditor",
+    call: CallIdSchema.make("call_child"),
+    prompt: "review",
+    session: child,
+    startedAt: DateTime.makeUnsafe(0),
+    status: "running",
+  });
+
+  const seal = bareSeal({
+    children: [
+      launch,
+      Dispatch.make({
+        agent: launch.agent,
+        call: unlinked,
+        prompt: launch.prompt,
+        startedAt: launch.startedAt,
+        status: "launching",
+      }),
+    ],
+    id: ID,
+    ownerSession: owner,
+    previousOwnerSessions: [former, owner],
+    regions: [
+      Region.make({
+        file: "a.ts",
+        id: "R1",
+        newEnd: 2,
+        newStart: 1,
+        patchEnd: 2,
+        patchStart: 1,
+        readBy: ["owner", reader, child, former],
+      }),
+    ],
+  });
+
+  const result = await run(
+    Effect.gen(function* copySessions() {
+      const store = yield* Records;
+      yield* store.create(ID, store.save(seal));
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal())
+      );
+    })
+  );
+
+  assert.deepEqual(result.sessionIds, [owner, former, child, reader]);
+  assert.deepEqual(result.runsWithoutSession, [unlinked]);
+});
+
+test("copying a saved snapshot rejects symlinks instead of following them", async () => {
+  const { run, state } = fresh();
+  const seal = sealed(state);
+  const records = join(state, ID);
+  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const snapshot = join(records, "snapshot");
+
+  mkdirSync(snapshot);
+  fs.symlinkSync(join(records, "ledger.json"), join(snapshot, "link"));
+
+  const failure = await run(
+    Effect.gen(function* copy() {
+      const store = yield* Records;
+      yield* store.saveBoth(seal, emptyLedger);
+
+      return yield* copyReview(ID, staging).pipe(
+        Effect.provideService(ActiveSeal, activeSeal()),
+        Effect.result
+      );
+    })
+  );
+
+  assert.ok(Result.isFailure(failure), "copying a symlink must fail");
+  assert.match(
+    failure.failure.message,
+    /Not a regular export artifact: .*\/link/u
+  );
+  assert.equal(existsSync(join(staging, "seal", "snapshot", "link")), false);
+});
+
 test("a ledger and seal pair whose seal.json replacement fails is saved, reads as the new pair, and settling finishes it", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
@@ -184,13 +331,40 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
       yield* failing.saveBoth(next, fixtureLedger);
 
       // A new Records, as after a restart.
-      const st = yield* recordsWith(yield* FileSystem.FileSystem);
+      const real = yield* FileSystem.FileSystem;
+      let journalReads = 0;
 
-      return {
-        entries: (yield* st.loadLedger(ID)).entries.length,
-        gen: (yield* st.load(ID)).gen,
-        list: (yield* st.list()).map((s) => s.gen),
-      };
+      return yield* Effect.gen(function* reopen() {
+        const st = yield* Records;
+        const discovery = yield* RecordDiscovery;
+        const entries = (yield* st.loadLedger(ID)).entries.length;
+        const { gen } = yield* st.load(ID);
+        const list = (yield* discovery.list()).map((s) => s.gen);
+
+        assert.equal(
+          journalReads,
+          3,
+          "all three reads used the injected filesystem"
+        );
+
+        return { entries, gen, list };
+      }).pipe(
+        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...real,
+            readFileString: (file, encoding) =>
+              Effect.suspend(() => {
+                if (file === join(review, "commit.json")) {
+                  journalReads += 1;
+                }
+
+                return real.readFileString(file, encoding);
+              }),
+          })
+        )
+      );
     })
   );
 
@@ -256,7 +430,7 @@ test("retention removes an aged review", async () => {
 
   await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
   age(state);
-  await run(Records.use((st) => st.gc()));
+  await run(RecordDiscovery.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
 });
 
@@ -265,8 +439,146 @@ test("retention uses the directory's age when no record files exist", async () =
 
   sealed(state);
   age(state);
-  await run(Records.use((st) => st.gc()));
+  await run(RecordDiscovery.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
+});
+
+test("retention observes directory age, then the writer, then write evidence before removal", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const unrelated = join(state, "not-a-seal");
+  const old = new Date(0);
+  const observed: string[] = [];
+
+  sealed(state);
+  mkdirSync(unrelated);
+  utimesSync(unrelated, old, old);
+  utimesSync(review, old, old);
+
+  await run(
+    Effect.gen(function* sweepOrder() {
+      yield* TestClock.setTime(32 * 86_400_000);
+      const real = yield* FileSystem.FileSystem;
+
+      const denied = badArgument({
+        description: "injected directory stat failure",
+        method: "stat",
+        module: "FileSystem",
+      });
+
+      let info: "missing mtime" | "fault" | "old" = "missing mtime";
+      let claimed = true;
+
+      const filesystem = FileSystem.FileSystem.of({
+        ...real,
+        remove: (path, options) =>
+          real.remove(path, options).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (path === review) {
+                  observed.push("remove review");
+                }
+              })
+            )
+          ),
+        stat: (path) =>
+          Effect.suspend(() => {
+            observed.push(
+              path === review ? "directory" : nodePath.basename(path)
+            );
+
+            if (path !== review || info === "old") {
+              return real.stat(path);
+            }
+
+            return info === "fault"
+              ? Effect.fail(denied)
+              : real
+                  .stat(path)
+                  .pipe(
+                    Effect.map((value) => ({ ...value, mtime: Option.none() }))
+                  );
+          }),
+      });
+
+      const scan = yield* discoveryWith(filesystem);
+
+      const sweep = scan.gc().pipe(
+        Effect.provideService(
+          ActiveSeal,
+          activeSeal(() => {
+            observed.push("writer");
+
+            return claimed;
+          })
+        )
+      );
+
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory"]);
+      info = "fault";
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory"]);
+      info = "old";
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory", "writer"]);
+      assert.ok(existsSync(review));
+      claimed = false;
+      yield* sweep;
+      assert.deepEqual(observed.slice(0, 2), ["directory", "writer"]);
+      assert.deepEqual(observed.slice(2, -1).toSorted(), [
+        "commit.json",
+        "ledger.json",
+        "report.md",
+        "seal.json",
+      ]);
+      assert.equal(observed.at(-1), "remove review");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  assert.equal(existsSync(review), false);
+  assert.equal(existsSync(unrelated), true);
+});
+
+test("retention keeps write evidence with an unreported mtime or at the exact cutoff", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const journal = join(review, "commit.json");
+  const cutoff = new Date("2026-01-01T00:00:00.000Z");
+  const earlier = new Date(cutoff.getTime() - 1000);
+  sealed(state);
+  fs.writeFileSync(journal, "committed pair write evidence");
+  utimesSync(review, earlier, earlier);
+  utimesSync(journal, cutoff, cutoff);
+
+  await run(
+    Effect.gen(function* sweep() {
+      yield* TestClock.setTime(cutoff.getTime() + 31 * 86_400_000);
+      const real = yield* FileSystem.FileSystem;
+
+      const missingMtime = FileSystem.FileSystem.of({
+        ...real,
+        stat: (path) =>
+          real
+            .stat(path)
+            .pipe(
+              Effect.map((info) =>
+                path === journal ? { ...info, mtime: Option.none() } : info
+              )
+            ),
+      });
+
+      yield* (yield* discoveryWith(real)).gc();
+      assert.ok(existsSync(review), "equality does not make a write old");
+
+      utimesSync(journal, earlier, earlier);
+      yield* (yield* discoveryWith(missingMtime)).gc();
+      assert.ok(existsSync(review), "unknown mtime does not mean missing file");
+
+      yield* (yield* discoveryWith(real)).gc();
+      assert.ok(!existsSync(review), "earlier known mtime permits removal");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
 });
 
 test("retention keeps an aged review that a writer made current after retention first saw it", async () => {
@@ -305,7 +617,7 @@ test("retention keeps an aged review that a writer made current after retention 
           ),
       });
 
-      yield* (yield* recordsWith(pausing)).gc();
+      yield* (yield* discoveryWith(pausing)).gc();
       assert.ok(paused);
     })
   );
@@ -345,7 +657,7 @@ test("retention keeps a newly committed pair even if its first canonical replace
           ),
       });
 
-      yield* (yield* recordsWith(pausing)).gc();
+      yield* (yield* discoveryWith(pausing)).gc();
     })
   );
 
@@ -381,7 +693,7 @@ test("retention keeps an aged review that ActiveSeal says has a live writer, and
   age(state, other);
 
   await run(
-    Records.use((st) => st.gc()).pipe(
+    RecordDiscovery.use((st) => st.gc()).pipe(
       Effect.provideService(
         ActiveSeal,
         activeSeal((id) => {
@@ -436,7 +748,7 @@ for (const fault of ["stat fails", "mtime is missing"]) {
           stat: (at) => (at === path ? faulted : real.stat(at)),
         });
 
-        yield* (yield* recordsWith(unreadable)).gc();
+        yield* (yield* discoveryWith(unreadable)).gc();
       })
     );
     assert.equal(existsSync(path), true);
@@ -460,6 +772,63 @@ test("an unreadable ledger is damage naming its seal, not an empty dossier", asy
 
   assert.equal(error._tag, "RecordDamaged");
   assert.match(error.message, new RegExp(`Cannot read ledger for ${ID}`, "u"));
+});
+
+test("replacement writes a complete private sibling before renaming and cleans up on refusal", async () => {
+  const { dir, run } = fresh();
+  const target = join(dir, "record.json");
+  fs.writeFileSync(target, "old");
+
+  await run(
+    Effect.gen(function* replacing() {
+      const real = yield* FileSystem.FileSystem;
+
+      const refused = badArgument({
+        description: "injected replacement refusal",
+        method: "rename",
+        module: "FileSystem",
+      });
+
+      let refuse = true;
+      let renames = 0;
+
+      const replace = yield* replacer.pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              Effect.suspend(() => {
+                const sibling = nodePath.dirname(from);
+                assert.equal(nodePath.dirname(sibling), dir);
+                assert.match(nodePath.basename(sibling), /^\.replacement-/u);
+                assert.equal(to, target);
+                assert.equal(readFileSync(target, "utf-8"), "old");
+                assert.equal(readFileSync(from, "utf-8"), "complete new text");
+                assert.equal(fs.statSync(from).mode % 0o1000, 0o600);
+                renames += 1;
+
+                return refuse ? Effect.fail(refused) : real.rename(from, to);
+              }),
+          })
+        )
+      );
+
+      const write = replace(target, "complete new text", {
+        mode: 0o600,
+        prefix: ".replacement-",
+      });
+
+      assert.equal(yield* write.pipe(Effect.flip), refused);
+      assert.deepEqual(fs.readdirSync(dir), ["record.json"]);
+      assert.equal(readFileSync(target, "utf-8"), "old");
+      refuse = false;
+      yield* write;
+      assert.equal(renames, 2);
+      assert.deepEqual(fs.readdirSync(dir), ["record.json"]);
+      assert.equal(readFileSync(target, "utf-8"), "complete new text");
+    })
+  );
 });
 
 test("records and settings files are replaced whole, with the settings newline, leaving no temporary files", async () => {
@@ -486,6 +855,71 @@ test("records and settings files are replaced whole, with the settings newline, 
   );
 });
 
+test("canonical record names are disjoint from the first and numbered capture generations", () => {
+  for (const [name, isCanonical, generation] of [
+    ["seal.json", true, undefined],
+    ["ledger.json", true, undefined],
+    ["report.md", true, undefined],
+    ["commit.json", false, undefined],
+    ["epilogue.owed", false, undefined],
+    ["snapshot.g-1", false, undefined],
+    ["diff.g2.patch.bak", false, undefined],
+    ["diff.patch", false, 0],
+    ["snapshot", false, 0],
+    ["diff.g7.patch", false, 7],
+    ["snapshot.g7", false, 7],
+  ] as const) {
+    assert.equal(isRecordFile(name), isCanonical, name);
+    assert.equal(generationOf(name), generation, name);
+  }
+
+  for (const [gen, diff, snapshot] of [
+    [0, "diff.patch", "snapshot"],
+    [1, "diff.g1.patch", "snapshot.g1"],
+    [37, "diff.g37.patch", "snapshot.g37"],
+  ] as const) {
+    assert.equal(diffName(gen), diff);
+    assert.equal(snapshotName(gen), snapshot);
+    assert.equal(generationOf(diff), gen);
+    assert.equal(generationOf(snapshot), gen);
+  }
+});
+
+test("writing the current generation diff leaves the earlier capture at its original path", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const original = sealed(state);
+  const current = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
+
+  await run(
+    Effect.gen(function* captureDiffs() {
+      const artifacts = yield* CaptureArtifacts;
+      yield* artifacts.writeDiff(original, "first");
+      yield* artifacts.writeDiff(current, "current");
+      yield* artifacts.writeSnapshot(
+        original,
+        "src/file",
+        Buffer.from("before")
+      );
+      yield* artifacts.writeSnapshot(current, "src/file", Buffer.from("after"));
+      assert.equal(artifacts.diffFile(current), join(review, "diff.g1.patch"));
+      assert.equal(yield* artifacts.readDiff(current), "current");
+      assert.equal(yield* artifacts.readDiff(original), "first");
+    })
+  );
+
+  assert.equal(readFileSync(join(review, "diff.patch"), "utf-8"), "first");
+  assert.equal(readFileSync(join(review, "diff.g1.patch"), "utf-8"), "current");
+  assert.equal(
+    readFileSync(join(review, "snapshot/src/file"), "utf-8"),
+    "before"
+  );
+  assert.equal(
+    readFileSync(join(review, "snapshot.g1/src/file"), "utf-8"),
+    "after"
+  );
+});
+
 test("export reads numbered generations by the names the repository writes", async () => {
   const { run, state } = fresh();
   const seal = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
@@ -505,7 +939,10 @@ test("export reads numbered generations by the names the repository writes", asy
     Effect.gen(function* exported() {
       const st = yield* Records;
       yield* st.saveBoth(seal, emptyLedger);
-      assert.equal(st.diffFile(seal), join(review, "diff.g1.patch"));
+      assert.equal(
+        (yield* CaptureArtifacts).diffFile(seal),
+        join(review, "diff.g1.patch")
+      );
 
       return yield* copyReview(ID, staging).pipe(
         Effect.provideService(ActiveSeal, activeSeal())

@@ -43,8 +43,9 @@ import {
 import {
   exportCommand,
   exportTools,
-  Granted,
+  LeaseGranted,
   LeaseOutcomeSchema,
+  RecordDiscovery,
   Records,
   ServerLease,
   StateRoot,
@@ -81,7 +82,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const bureau = yield* ReviewBureau;
   const lease = yield* ServerLease;
   const station = yield* Station;
-  const store = yield* Records;
+  const store = yield* RecordDiscovery;
   const routing = yield* SessionRouting;
   const recovery = yield* ReviewReconciliation;
   const services = yield* Effect.context<Services>();
@@ -139,7 +140,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
             })
           )
         ),
-        (token) => lease.lost(Granted.make({ token })),
+        (token) => lease.lost(LeaseGranted.make({ token })),
         Effect.all(
           [
             bureau.boot,
