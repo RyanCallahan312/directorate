@@ -1,18 +1,14 @@
 // Directorate sealed content: a file as the seal pinned it, and the checks that tie quotes and evidence to that content.
-import { Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
-import type { Entry } from "../feature/ledger/entry.ts";
-import { Git, IO_CONCURRENCY, UnreadableFile } from "../platform/platform.ts";
+import { Git, UnreadableFile } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
 import { Records } from "../records/records.ts";
 import type { Seal } from "./record.ts";
 import { Anchor, isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
 import type { Side } from "./region.ts";
-import { LineRef } from "./repo-path.ts";
-
-const isUrl = (ref: string) => /^https?:\/\//u.test(ref.trim());
 
 export const outsideWorktreeScope = (seal: Seal, path: string) =>
   !seal.pinsCommit && !inScope(path, scopeOf(seal.target.paths));
@@ -103,16 +99,6 @@ class AnchorRejected extends Schema.TaggedError<
   AnchorRejected,
   { readonly brand: unique symbol }
 >()("AnchorRejected", { message: Schema.String }) {}
-
-/** Evidence refs that do not fit the sealed files, each with its reason. */
-class EvidenceRejected extends Schema.TaggedError<
-  EvidenceRejected,
-  { readonly brand: unique symbol }
->()("EvidenceRejected", { problems: Schema.Array(Schema.String) }) {
-  override get message() {
-    return `Rejected evidence: ${this.problems.join("; ")}`;
-  }
-}
 
 /** A path missing on disk is not in the seal; any other filesystem error (permissions, I/O) leaves `path` unreadable. */
 const orNotInSeal =
@@ -355,94 +341,3 @@ export const checkQuote = Effect.fn("Directorate.checkQuote")(
     });
   }
 );
-
-const decodeLineRef = Schema.decodeUnknownEffect(LineRef);
-const encodeLineRef = Schema.encodeEffect(LineRef);
-
-/**
- * URLs pass as-is; a path:line or path:start-end ref (decoded by LineRef) must fit the file on the sealed side or,
- * failing that, the base. Returns the refs in normal form, or fails with every bad ref at once.
- */
-export const checkEvidence = Effect.fn("Directorate.checkEvidence")(
-  function* checkEvidence(seal: Seal, refs: readonly string[]) {
-    // Each ref passes or is rejected with its reason; a file that could not be read fails the whole check instead.
-    const checked = yield* Effect.forEach(
-      refs,
-      (raw) => {
-        const ref = raw.trim();
-
-        if (isUrl(ref)) {
-          return Effect.succeed(Result.succeed(ref));
-        }
-
-        const rejected = (e: Schema.SchemaError | NotInSeal | Withheld) =>
-          Effect.succeed(Result.fail(`${ref}: ${e.message}`));
-
-        return Effect.gen(function* checkReference() {
-          const r = yield* decodeLineRef(ref);
-
-          const fits = (side: Side) =>
-            readable(seal, r.path, side).pipe(
-              Effect.flatMap(({ content }) => {
-                const n = linesOf(content).length;
-
-                return r.end <= n
-                  ? Effect.void
-                  : Effect.fail(
-                      new NotInSeal({
-                        message: `line outside file (${n} lines)`,
-                      })
-                    );
-              })
-            );
-
-          // When neither side fits, the sealed side's reason is the one to report.
-          const orBase = (error: NotInSeal | Withheld) =>
-            fits("old").pipe(
-              Effect.catchTags({
-                NotInSeal: () => Effect.fail(error),
-                Withheld: () => Effect.fail(error),
-              })
-            );
-
-          yield* fits("new").pipe(
-            Effect.catchTags({ NotInSeal: orBase, Withheld: orBase })
-          );
-
-          return Result.succeed(yield* encodeLineRef(r).pipe(Effect.orDie));
-        }).pipe(
-          Effect.catchTags({
-            NotInSeal: rejected,
-            SchemaError: rejected,
-            Withheld: rejected,
-          })
-        );
-      },
-      { concurrency: IO_CONCURRENCY }
-    );
-
-    const problems = checked.flatMap((r) =>
-      Result.isFailure(r) ? [r.failure] : []
-    );
-
-    if (problems.length) {
-      return yield* new EvidenceRejected({ problems });
-    }
-
-    return checked.flatMap((r) => (Result.isSuccess(r) ? [r.success] : []));
-  }
-);
-
-const refFile = Schema.decodeUnknownOption(LineRef);
-
-/** Files an entry rests on: its anchor and every path:line ref in its evidence and verdicts. */
-export const depsOf = (e: Entry) =>
-  new Set([
-    e.anchor.path,
-    ...[...e.evidence, ...e.verdicts.flatMap((v) => v.evidence)].flatMap(
-      (ref) =>
-        isUrl(ref)
-          ? []
-          : Option.toArray(Option.map(refFile(ref), (r) => r.path))
-    ),
-  ]);

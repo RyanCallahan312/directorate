@@ -25,13 +25,7 @@ import {
 import { assess } from "../src/feature/report/directive.ts";
 import { renderReport } from "../src/feature/report/render.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import {
-  checkEvidence,
-  checkQuote,
-  depsOf,
-  readable,
-  sealedFile,
-} from "../src/seal/content.ts";
+import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import {
   coverageSummary,
   dispose,
@@ -39,6 +33,7 @@ import {
   Shown,
   nextRegions,
 } from "../src/seal/coverage.ts";
+import { checkEvidence, depsOf } from "../src/seal/evidence.ts";
 import { Seal } from "../src/seal/record.ts";
 import { readerOf, Region } from "../src/seal/region.ts";
 import {

@@ -9,13 +9,9 @@ export {
   settled,
 } from "./capture.ts";
 
-export {
-  checkEvidence,
-  checkQuote,
-  depsOf,
-  inDependencyDir,
-  readable,
-} from "./content.ts";
+export { checkQuote, inDependencyDir, readable } from "./content.ts";
+
+export { checkEvidence, depsOf } from "./evidence.ts";
 
 export { currentFingerprint, FreshnessUnchecked, resolveEnds } from "./ends.ts";
 
