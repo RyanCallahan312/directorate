@@ -32,6 +32,7 @@ export interface LintFinding {
   readonly gate: LintGate;
   readonly line: number;
   readonly column: number;
+  readonly offset: number;
   readonly message: string;
 }
 

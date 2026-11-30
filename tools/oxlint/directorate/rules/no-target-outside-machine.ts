@@ -7,6 +7,7 @@ import {
   calleeName,
   carriesValue,
   enclosingFunction,
+  memberName,
   nameOf,
   unwrap,
 } from "./syntax.ts";
@@ -23,13 +24,19 @@ const transitionFields = new Set([
 
 const inMachineLiteral = (node: ESTree.Node) => {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
-    if (
-      ancestor.type === "CallExpression" &&
-      machineFactories.has(calleeName(ancestor.callee) ?? "")
-    ) {
-      const [config] = ancestor.arguments;
+    if (ancestor.type === "CallExpression") {
+      const name = calleeName(ancestor.callee);
+      const [first, region] = ancestor.arguments;
+
+      const config =
+        name === "createStateConfig" &&
+        first &&
+        unwrap(first).type !== "ObjectExpression"
+          ? region
+          : first;
 
       if (
+        machineFactories.has(name ?? "") &&
         config &&
         unwrap(config).type === "ObjectExpression" &&
         config.range[0] <= node.range[0] &&
@@ -96,7 +103,57 @@ const typedAsTransition = (object: ESTree.ObjectExpression) => {
   return false;
 };
 
-// shortcut: use local literal and transition-type evidence, resolve call results if routing becomes opaque.
+const domainTarget = (value: ESTree.Node) => {
+  const node = unwrap(value);
+
+  return (
+    node.type === "CallExpression" &&
+    node.callee.type === "MemberExpression" &&
+    memberName(node.callee) === "make" &&
+    nameOf(node.callee.object) === "Target"
+  );
+};
+
+const explicitRoute = (value: ESTree.Node) => {
+  const node = unwrap(value);
+
+  return (
+    node.type === "Literal" &&
+    Predicate.isString(node.value) &&
+    /^[#.]/u.test(node.value)
+  );
+};
+
+const routePosition = (object: ESTree.ObjectExpression) => {
+  for (let node: ESTree.Node = object; node.parent; node = node.parent) {
+    const parent: ESTree.Node = node.parent;
+
+    if (
+      parent.type === "ReturnStatement" ||
+      (parent.type === "ArrowFunctionExpression" && parent.body === node)
+    ) {
+      const type = enclosingFunction(node)?.returnType?.typeAnnotation;
+
+      return !type || transitionType(type);
+    }
+
+    if (parent.type === "Property") {
+      return (
+        parent.parent.type === "ObjectExpression" &&
+        parent.parent.parent?.type === "Property" &&
+        ["after", "on"].includes(nameOf(parent.parent.parent.key) ?? "")
+      );
+    }
+
+    if (!carriesValue(parent, node)) {
+      return false;
+    }
+  }
+
+  return false;
+};
+
+// shortcut: infer bare state strings from return/config position; use a domain return type for ambiguous records.
 const statePath = (
   source: SourceCode,
   value: ESTree.Node,
@@ -187,9 +244,11 @@ export const noTargetOutsideMachineRule = defineRule({
         );
 
         if (
-          hasTransitionFields ||
           typedAsTransition(parent) ||
-          statePath(source, node.value)
+          (!domainTarget(node.value) &&
+            (hasTransitionFields ||
+              explicitRoute(node.value) ||
+              (routePosition(parent) && statePath(source, node.value))))
         ) {
           context.report({ messageId: "target", node: node.key });
         }

@@ -10,7 +10,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { API } from "typescript/unstable/sync";
+
 import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
+import { observeTypedRawTime } from "./lint-gates-typed.ts";
 import { observeLintGates } from "./lint-gates.ts";
 
 test("rejects invalid source counts and diagnostic locations", () => {
@@ -31,8 +34,9 @@ test("rejects invalid source counts and diagnostic locations", () => {
 
   for (const labels of [
     [],
-    [{ span: { column: 1, line: 0 } }],
-    [{ span: { column: Infinity, line: 1 } }],
+    [{ span: { column: 1, line: 0, offset: 0 } }],
+    [{ span: { column: Infinity, line: 1, offset: 0 } }],
+    [{ span: { column: 1, line: 1, offset: -1 } }],
   ]) {
     assert.throws(
       () =>
@@ -108,6 +112,56 @@ test("observes actual lint findings and clean files without changing the budget"
       ["src/other.tsx", 1],
     ]
   );
+
+  const config = path.join(project, "tsconfig.json");
+
+  writeFileSync(
+    config,
+    JSON.stringify({
+      compilerOptions: { module: "nodenext", strict: true },
+      include: ["packages/opencode-directorate/src/typed*.ts"],
+    })
+  );
+  writeFileSync(
+    path.join(src, "typed-types.ts"),
+    "export type Millis = number; export type Epoch = number & { readonly epoch: unique symbol };"
+  );
+  writeFileSync(
+    path.join(src, "typed.ts"),
+    [
+      'import type { Epoch, Millis } from "./typed-types.js";',
+      "export const external = (until: Millis, validAt: Epoch) => until;",
+      "export const contextual: (value: number | undefined) => void = (now) => {};",
+      "export const record: (time: { startedAt: number; wokeAt: Epoch }) => void = ({ startedAt: start, wokeAt }) => {};",
+      'export const prefix = "🐴"; export const duplicate = (deadline: number) => deadline;',
+      "export const inferred = (at: number, timeoutMs = Date.now()) => at + timeoutMs;",
+      "type DurationInput = number | readonly [number, number] | string; export const bounded = (deadline: DurationInput) => deadline;",
+    ].join("\n")
+  );
+
+  const syntax = observeLintGates(project);
+  const compiler = new API({ cwd: project });
+
+  try {
+    using snapshot = compiler.updateSnapshot({ openProjects: [config] });
+
+    const tsProject = snapshot.getProject(config);
+
+    assert.ok(tsProject);
+
+    const typed = observeTypedRawTime(tsProject, syntax, project);
+    const sample = typed.find((row) => row.file === "src/typed.ts");
+
+    assert.ok(sample);
+    assert.equal(sample.counts.G7, 5);
+    assert.deepEqual(
+      sample.findings.map(({ line }) => line),
+      [2, 3, 4, 5, 6]
+    );
+    assert.deepEqual(observeTypedRawTime(tsProject, typed, project), typed);
+  } finally {
+    compiler.close();
+  }
 
   writeFileSync(
     path.join(src, "suppressed.ts"),

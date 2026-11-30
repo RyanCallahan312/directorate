@@ -46,6 +46,10 @@ const retainedBy = (
   receiver: ESTree.Node,
   owner: ESTree.Node
 ) => {
+  if (receiver.type === "ThisExpression") {
+    return true;
+  }
+
   if (receiver.type === "MemberExpression") {
     return retainedBy(source, receiver.object, owner);
   }
@@ -60,6 +64,28 @@ const retainedBy = (
     !binding?.defs.length ||
     binding.defs.some(({ node }) => isOutside(node, owner) || node === owner)
   );
+};
+
+const exportedDeclaration = (node: ESTree.Node) =>
+  node.parent?.type === "ExportNamedDeclaration" ||
+  node.parent?.type === "ExportDefaultDeclaration" ||
+  node.parent?.parent?.type === "ExportNamedDeclaration";
+
+const globalCollection = (source: SourceCode, callee: ESTree.Node) => {
+  const root = callee.type === "MemberExpression" ? callee.object : callee;
+
+  const kind =
+    callee.type === "MemberExpression" ? memberName(callee) : nameOf(callee);
+
+  if (
+    kind &&
+    collections.has(kind) &&
+    root.type === "Identifier" &&
+    (callee.type !== "MemberExpression" || root.name === "globalThis") &&
+    !bindingOf(source, root)?.defs.length
+  ) {
+    return kind;
+  }
 };
 
 const processKey = (source: SourceCode, key: ESTree.Node | undefined) => {
@@ -128,6 +154,27 @@ const tableEvidence = (
           .map((ref) => ref.identifier)
       );
 
+  const bareAllocation = (node: ESTree.Node) => {
+    if (allocation.arguments.length !== 0) {
+      return false;
+    }
+
+    if (node === allocation) {
+      return true;
+    }
+
+    return (
+      node.type === "Identifier" &&
+      (bindingOf(source, node)?.defs.some(
+        ({ node: declaration }) =>
+          declaration.type === "VariableDeclarator" &&
+          declaration.init === allocation &&
+          usesOf(declaration).every((use) => use === node)
+      ) ??
+        false)
+    );
+  };
+
   const consumedHere = (node: ESTree.Node): boolean => {
     const { parent } = node;
 
@@ -170,9 +217,7 @@ const tableEvidence = (
       !declaration ||
       (declaration.type !== "FunctionDeclaration" &&
         declaration.type !== "VariableDeclarator") ||
-      declaration.parent?.type === "ExportNamedDeclaration" ||
-      declaration.parent?.type === "ExportDefaultDeclaration" ||
-      declaration.parent?.parent?.type === "ExportNamedDeclaration"
+      exportedDeclaration(declaration)
     ) {
       return false;
     }
@@ -237,7 +282,14 @@ const tableEvidence = (
       }
     },
     binding(parent: ESTree.VariableDeclarator, closure: boolean) {
-      if (!closure && !isOutside(parent, owner ?? allocation.parent)) {
+      const moduleBinding = !enclosingFunction(parent);
+
+      longLived ||= moduleBinding;
+
+      if (
+        !closure &&
+        (moduleBinding || !isOutside(parent, owner ?? allocation.parent))
+      ) {
         remember(parent.id);
       }
 
@@ -298,6 +350,23 @@ const tableEvidence = (
         retainedBy(source, parent.left, owner)
       ) {
         longLived = true;
+
+        if (
+          !closure &&
+          parent.left.type === "MemberExpression" &&
+          parent.left.object.type === "ThisExpression"
+        ) {
+          remember(parent.left.property);
+        }
+      } else if (
+        parent.type === "PropertyDefinition" &&
+        parent.value === node
+      ) {
+        longLived = true;
+
+        if (!closure) {
+          remember(parent.key);
+        }
       }
     },
     pipe(member: ESTree.MemberExpression, closure: boolean) {
@@ -337,11 +406,27 @@ const tableEvidence = (
           ? returnedFrom
           : returnedFrom.parent;
 
+      if (
+        !closure &&
+        bareAllocation(node) &&
+        (exportedDeclaration(declaration) || exportedDeclaration(returnedFrom))
+      ) {
+        longLived = true;
+      }
+
       const uses =
         declaration.type === "FunctionDeclaration" ||
         declaration.type === "VariableDeclarator"
           ? usesOf(declaration)
           : [returnedFrom];
+
+      if (
+        !closure &&
+        bareAllocation(node) &&
+        uses.some((use) => use.parent?.type === "ExportSpecifier")
+      ) {
+        longLived = true;
+      }
 
       for (const use of uses) {
         if (
@@ -390,16 +475,9 @@ export const noAnonymousTableRule = defineRule({
   createOnce(context) {
     return {
       NewExpression(node) {
-        const kind = nameOf(node.callee);
+        const kind = globalCollection(context.sourceCode, node.callee);
 
-        if (kind === undefined || !collections.has(kind)) {
-          return;
-        }
-
-        if (
-          node.callee.type === "Identifier" &&
-          bindingOf(context.sourceCode, node.callee)?.defs.length
-        ) {
+        if (kind === undefined) {
           return;
         }
 
