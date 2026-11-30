@@ -2,8 +2,13 @@
 // the files and primitive modules its Layout block lists.
 // Modules are named by their path under src/ ("seal/record.ts"). The scanner is a regex over oxfmt-formatted source; the
 // checker takes the graph in memory, so architecture.test.ts can exercise it on tiny graphs as well as on src/.
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Schema } from "effect";
+import { API, SymbolFlags } from "typescript/unstable/sync";
+import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
 
 export interface ImportRef {
   /** A module path under src/ for relative imports (it may start with "../" if it escapes src/), else the bare specifier. */
@@ -21,42 +26,6 @@ export interface Module {
   readonly namespaceExports: readonly string[];
 }
 
-/** The `*`-marked modules of ARCHITECTURE.md's Layout (architecture.test.ts holds the two equal). Extend it deliberately. */
-export const PRIMITIVE_MODULES: readonly string[] = [
-  "exclusions.ts",
-  "platform/stored.ts",
-  "platform/error.ts",
-  "platform/utf8.ts",
-  "platform/host-id.ts",
-  "seal/record.ts",
-  "seal/seal-id.ts",
-  "seal/target.ts",
-  "seal/region.ts",
-  "seal/coverage.ts",
-  "seal/repo-path.ts",
-  "seal/door.ts",
-  "feature/agents/agent.ts",
-  "feature/dispatch/lifecycle.ts",
-  "feature/dispatch/seat.ts",
-  "feature/ledger/entry.ts",
-  "feature/ledger/decide.ts",
-  "feature/ledger/show.ts",
-  "feature/report/directive.ts",
-  "feature/report/gates.ts",
-  "feature/report/render.ts",
-  "feature/settings/file.ts",
-  "feature/settings/configure-flow.ts",
-  "feature/settings/configure-client.ts",
-  "feature/settings/rpc.ts",
-  "workflow/review/window.ts",
-  "workflow/review/custody.ts",
-  "workflow/review/request.ts",
-  "workflow/review/ship-link.ts",
-  "workflow/ship/state.ts",
-  "workflow/ship/step.ts",
-  "workflow/ship/handoff.ts",
-];
-
 /** Bare specifiers a primitive may import beyond effect: the settings RPC definition is built with Rpc.define. */
 export const PRIMITIVE_EXTRA_SPECIFIERS: ReadonlyMap<
   string,
@@ -72,20 +41,6 @@ export const ROOT_MODULES: readonly string[] = [
   "exclusions.ts",
 ];
 
-/** Dependency bands, lowest first. Features share one band: they are siblings. */
-export const SLICE_BANDS: ReadonlyMap<string, number> = new Map([
-  ["platform", 0],
-  ["records", 1],
-  ["seal", 2],
-  ["feature/agents", 3],
-  ["feature/dispatch", 3],
-  ["feature/ledger", 3],
-  ["feature/report", 3],
-  ["feature/settings", 3],
-  ["workflow/review", 4],
-  ["workflow/ship", 5],
-]);
-
 /** Top-level directories under src/ that are slices themselves; feature/ and workflow/ hold one slice per directory. */
 export const TOP_SLICES: ReadonlySet<string> = new Set([
   "platform",
@@ -100,12 +55,6 @@ export interface Rules {
   readonly primitiveExtras: ReadonlyMap<string, readonly string[]>;
   readonly bands: ReadonlyMap<string, number>;
 }
-
-export const RULES: Rules = {
-  bands: SLICE_BANDS,
-  primitiveExtras: PRIMITIVE_EXTRA_SPECIFIERS,
-  primitives: PRIMITIVE_MODULES,
-};
 
 // ---------------------------------------------------------------------------
 // Scanning
@@ -205,22 +154,22 @@ export const scanModule = (modulePath: string, source: string): Module => {
   };
 };
 
-const listTs = (root: string, dir: string): string[] =>
+const listSources = (root: string, dir: string): string[] =>
   readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap(
     (entry) => {
       const relative = dir === "" ? entry.name : `${dir}/${entry.name}`;
 
       if (entry.isDirectory()) {
-        return listTs(root, relative);
+        return listSources(root, relative);
       }
 
-      return entry.name.endsWith(".ts") ? [relative] : [];
+      return /\.[cm]?[jt]sx?$/u.test(entry.name) ? [relative] : [];
     }
   );
 
-/** Every .ts module under srcRoot, scanned. */
+/** Every source module under srcRoot, including unsupported extensions the inventory must reject. */
 export const scanTree = (srcRoot: string): Module[] =>
-  listTs(srcRoot, "")
+  listSources(srcRoot, "")
     .toSorted()
     .map((p) => scanModule(p, readFileSync(path.join(srcRoot, p), "utf-8")));
 
@@ -371,7 +320,7 @@ const placementViolations = (rules: Rules, m: Module) => {
 
   if (placement.slice !== undefined && !rules.bands.has(placement.slice)) {
     violations.push(
-      `${m.path}: slice ${placement.slice} has no band; add it to SLICE_BANDS`
+      `${m.path}: slice ${placement.slice} has no band; add layout/${placement.slice}.json`
     );
   }
 
@@ -520,10 +469,7 @@ export const valueCycles = (modules: readonly Module[]) => {
 };
 
 /** Every broken rule, one line each: `<importer> -> <imported>: <rule>` or `<module>: <rule>`. */
-export const checkBoundaries = (
-  modules: readonly Module[],
-  rules: Rules = RULES
-) => {
+export const checkBoundaries = (modules: readonly Module[], rules: Rules) => {
   const known = new Set(modules.map((m) => m.path));
 
   const violations = modules.flatMap((m) => [
@@ -573,86 +519,372 @@ export const valueClosure = (modules: readonly Module[], start: string) => {
 };
 
 // ---------------------------------------------------------------------------
-// The Layout block
+// Layout manifests and generated block
 
-export interface Layout {
-  /** Every module the block lists, as a path under src/. */
-  readonly files: readonly string[];
-  /** The `*`-marked ones. */
-  readonly primitives: readonly string[];
+interface Manifest {
+  readonly slice: string;
+  readonly band: number | undefined;
+  readonly description: string;
+  readonly files: ReadonlyMap<string, string>;
 }
 
-const TREE_LINE = /^(?<indent>(?:│ {3}| {4})*)(?:├──|└──) (?<body>.*)$/u;
+const ManifestFile = Schema.fromJsonString(
+  Schema.Struct({
+    band: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+    ),
+    description: Schema.optionalKey(Schema.String),
+    files: Schema.Record(
+      Schema.String.check(Schema.isPattern(/^(?:[\w-]+\/)*[\w.-]+\.ts\*?$/u)),
+      Schema.String
+    ),
+  })
+);
 
-const NAME = String.raw`[\w.-]+\.ts\*?`;
+const decodeManifest = Schema.decodeUnknownSync(ManifestFile);
 
-/** A `·`-separated run of module names at the start of a string. */
-const NAME_LIST = new RegExp(String.raw`^${NAME}(?: · ${NAME})*`, "u");
+const readManifest = (directory: string, name: string): Manifest => {
+  const file = path.join(directory, name);
+  const slice = name === "root.json" ? "" : name.slice(0, -5);
 
-const DIRECTORY = /^(?<dir>[\w-]+)\/(?<rest>.*)$/u;
+  const {
+    band,
+    description = "",
+    files,
+  } = decodeManifest(readFileSync(file, "utf-8"), {
+    onExcessProperty: "error",
+  });
 
-/**
- * The modules ARCHITECTURE.md's fenced Layout block lists. Each tree line holds a directory (`seal/`), optionally followed
- * by its modules, or a `·`-separated run of modules; whatever follows the names is a comment.
- */
-export const parseLayout = (markdown: string): Layout => {
-  const section = markdown.split(/^## Layout$/mu)[1] ?? "";
-  const block = /```text\n(?<tree>[\s\S]*?)```/u.exec(section)?.groups?.tree;
-
-  if (block === undefined) {
-    throw new Error("ARCHITECTURE.md has no ```text block under ## Layout");
+  if (
+    slice === ""
+      ? band !== undefined
+      : band === undefined || sliceOf(`${slice}/entry.ts`) !== slice
+  ) {
+    throw new Error(
+      `${file}: expected a band on a slice manifest, not on root.json`
+    );
   }
 
-  const dirs: string[] = [];
-  const files: string[] = [];
-  const primitives: string[] = [];
+  const entries = new Map(Object.entries(files));
 
-  const add = (depth: number, names: string) => {
-    for (const name of names.split(" · ")) {
-      const file = [...dirs.slice(0, depth), name.replace(/\*$/u, "")].join(
-        "/"
-      );
+  if (
+    slice === "" &&
+    [...entries.keys()].some((module) => module.includes("/"))
+  ) {
+    throw new Error(`${file}: root.json can list only root modules`);
+  }
 
-      files.push(file);
+  if (entries.size === 0) {
+    throw new Error(`${file}: no modules listed`);
+  }
 
-      if (name.endsWith("*")) {
-        primitives.push(file);
-      }
-    }
+  return {
+    band,
+    description,
+    files: entries,
+    slice,
   };
+};
 
-  for (const line of block.split("\n")) {
-    const match = TREE_LINE.exec(line);
+export const readLayout = (packageRoot: string) => {
+  const directory = path.join(packageRoot, "layout");
+  const names = globSync("**/*.json", { cwd: directory }).toSorted();
 
-    if (!match?.groups) {
-      continue;
-    }
-
-    const depth = (match.groups.indent ?? "").length / 4;
-    const body = match.groups.body ?? "";
-    const directory = DIRECTORY.exec(body)?.groups;
-
-    if (directory) {
-      dirs.length = depth;
-      dirs.push(directory.dir ?? "");
-
-      const listed = NAME_LIST.exec((directory.rest ?? "").trim())?.[0];
-
-      if (listed !== undefined) {
-        add(depth + 1, listed);
-      }
-
-      continue;
-    }
-
-    const listed = NAME_LIST.exec(body)?.[0];
-
-    if (listed === undefined) {
-      throw new Error(`ARCHITECTURE.md Layout: cannot read line "${line}"`);
-    }
-
-    add(depth, listed);
+  if (!names.includes("root.json")) {
+    throw new Error(`${directory}: missing root.json`);
   }
 
-  return { files, primitives };
+  return names
+    .map((name) => readManifest(directory, name))
+    .toSorted((a, b) => (a.band ?? -1) - (b.band ?? -1));
+};
+
+const modulePath = (slice: string, marked: string) =>
+  path.posix.join(slice, marked.replace(/\*$/u, ""));
+
+const rulesFrom = (layout: readonly Manifest[]): Rules => ({
+  bands: new Map(
+    layout.flatMap(({ band, slice }) =>
+      band === undefined ? [] : [[slice, band]]
+    )
+  ),
+  primitiveExtras: PRIMITIVE_EXTRA_SPECIFIERS,
+  primitives: layout.flatMap(({ files, slice }) =>
+    [...files.keys()].flatMap((marked) =>
+      marked.endsWith("*") ? [modulePath(slice, marked)] : []
+    )
+  ),
+});
+
+export const LAYOUT = readLayout(fileURLToPath(new URL("..", import.meta.url)));
+export const RULES = rulesFrom(LAYOUT);
+export const SLICE_BANDS = RULES.bands;
+
+const inventoryViolations = (
+  graph: readonly Module[],
+  layout: readonly Manifest[]
+) => {
+  const known = new Set(graph.map((module) => module.path));
+  const listed = new Set<string>();
+  const problems: string[] = [];
+
+  for (const { files, slice } of layout) {
+    for (const marked of files.keys()) {
+      const file = modulePath(slice, marked);
+
+      if (listed.has(file)) {
+        problems.push(`${file}: listed more than once in the Layout manifests`);
+      }
+
+      listed.add(file);
+
+      if (!known.has(file)) {
+        problems.push(
+          `${file}: listed in a Layout manifest but not under src/`
+        );
+      }
+    }
+  }
+
+  return [
+    ...problems,
+    ...[...known].flatMap((file) =>
+      listed.has(file) ? [] : [`${file}: missing from the Layout manifests`]
+    ),
+  ];
+};
+
+interface TreeNode {
+  readonly children: Map<string, TreeNode>;
+  description: string;
+}
+
+const treeNode = (): TreeNode => ({ children: new Map(), description: "" });
+
+const insert = (
+  root: TreeNode,
+  segments: readonly string[],
+  description: string
+) => {
+  let node = root;
+
+  for (const segment of segments) {
+    let child = node.children.get(segment);
+
+    if (child === undefined) {
+      child = treeNode();
+      node.children.set(segment, child);
+    }
+
+    node = child;
+  }
+
+  node.description = description;
+};
+
+const treeLines = (node: TreeNode, indent: string): string[] =>
+  [...node.children].flatMap(([name, child], index) => {
+    const last = index === node.children.size - 1;
+    const label = `${indent}${last ? "└──" : "├──"} ${name}`;
+
+    return [
+      child.description === ""
+        ? label
+        : `${label.padEnd(32)} ${child.description}`,
+      ...treeLines(child, `${indent}${last ? "    " : "│   "}`),
+    ];
+  });
+
+const LAYOUT_SECTION = /^## Layout\n[\s\S]*?(?=^## |(?![\s\S]))/gmu;
+
+export const renderLayout = (markdown: string, layout: readonly Manifest[]) => {
+  if ([...markdown.matchAll(LAYOUT_SECTION)].length !== 1) {
+    throw new Error("ARCHITECTURE.md must have exactly one ## Layout section");
+  }
+
+  const root = treeNode();
+
+  for (const { description, files, slice } of layout) {
+    const segments =
+      slice === "" ? [] : slice.split("/").map((name) => `${name}/`);
+
+    insert(root, segments, description);
+
+    for (const [marked, note] of files) {
+      const parts = marked
+        .split("/")
+        .map((name, index, names) =>
+          index === names.length - 1 ? name : `${name}/`
+        );
+
+      insert(root, [...segments, ...parts], note);
+    }
+  }
+
+  return markdown.replace(LAYOUT_SECTION, () =>
+    [
+      "## Layout",
+      "",
+      "<!-- Generated by tools/refactor/layout.ts from the layout/ manifests. -->",
+      "",
+      "```text",
+      "src/",
+      ...treeLines(root, ""),
+      "```",
+      "",
+      "`*` marks a **primitive module**. In each slice directory, the module named for the directory is its **entry**; every other unmarked module is **internal** to the slice. The layout manifests list all source modules and assign each slice its dependency band.",
+      "",
+      "",
+    ].join("\n")
+  );
+};
+
+/** Lane mode omits only the Markdown read and comparison. */
+export const checkLayout = (
+  graph: readonly Module[],
+  layout: readonly Manifest[],
+  readMarkdown?: () => string,
+  lane = false
+) => {
+  const problems = [
+    ...inventoryViolations(graph, layout),
+    ...checkBoundaries(graph, rulesFrom(layout)),
+  ];
+
+  if (!lane && readMarkdown !== undefined) {
+    const markdown = readMarkdown();
+
+    if (renderLayout(markdown, layout) !== markdown) {
+      problems.push(
+        "ARCHITECTURE.md Layout is stale; run node tools/refactor/layout.ts"
+      );
+    }
+  }
+
+  return problems;
+};
+
+/** Share one project snapshot between all symbol-aware architecture checks in a run. */
+export const withArchitectureProject = <T>(
+  packageRoot: string,
+  check: (project: Project) => T
+): T => {
+  const config = path.join(packageRoot, "tsconfig.json");
+  const api = new API({ cwd: packageRoot });
+
+  try {
+    using snapshot = api.updateSnapshot({ openProjects: [config] });
+    const project = snapshot.getProject(config);
+
+    if (project === undefined) {
+      throw new Error(`TypeScript project not found: ${config}`);
+    }
+
+    return check(project);
+  } finally {
+    api.close();
+  }
+};
+
+const HOST_DEFAULTS = new Set(["index.ts", "tui.ts", "gui.ts"]);
+
+interface BoundarySymbol {
+  readonly modules: string[];
+  readonly symbol: TsSymbol;
+}
+
+/** One G8 observation per distinct colliding symbol; `file` is package-relative for the ownership ratchet. */
+export const boundaryExportObservations = (
+  project: Project,
+  srcRoot: string,
+  modules: readonly Module[],
+  rules: Rules
+) => {
+  const { checker, program } = project;
+  const exportsByName = new Map<string, Map<number, BoundarySymbol>>();
+
+  for (const { path: module } of modules) {
+    const { kind, primitive } = placementOf(rules, module);
+
+    if (!primitive && kind !== "entry" && kind !== "root") {
+      continue;
+    }
+
+    const file = program.getSourceFile(path.resolve(srcRoot, module));
+
+    if (file === undefined) {
+      throw new Error(`G8: ${module} is not in the TypeScript project`);
+    }
+
+    const fileSymbol = checker.getSymbolAtLocation(file);
+
+    for (const exported of fileSymbol
+      ? checker.getExportsOfModule(fileSymbol)
+      : []) {
+      const { name } = exported;
+
+      if (
+        name === "make" ||
+        name === "layer" ||
+        (name === "default" && HOST_DEFAULTS.has(module))
+      ) {
+        continue;
+      }
+
+      const symbol =
+        exported.flags === SymbolFlags.Alias
+          ? checker.getAliasedSymbol(exported)
+          : exported;
+
+      if (checker.isUnknownSymbol(symbol)) {
+        throw new Error(`G8: ${module} exports an unresolved ${name}`);
+      }
+
+      const symbols =
+        exportsByName.get(name) ?? new Map<number, BoundarySymbol>();
+
+      const existing = symbols.get(symbol.id);
+
+      exportsByName.set(name, symbols);
+
+      if (existing === undefined) {
+        symbols.set(symbol.id, { modules: [module], symbol });
+      } else {
+        existing.modules.push(module);
+      }
+    }
+  }
+
+  return [...exportsByName.keys()].toSorted().flatMap((name) => {
+    const symbols = exportsByName.get(name);
+
+    if (symbols === undefined || symbols.size < 2) {
+      return [];
+    }
+
+    return [...symbols.values()].map(({ modules: boundaries, symbol }) => {
+      const declaredIn = [
+        ...new Set(
+          symbol.declarations.flatMap((declaration) => {
+            const source = declaration
+              .resolve(project)
+              ?.getSourceFile().fileName;
+
+            return source === undefined ? [] : [path.relative(srcRoot, source)];
+          })
+        ),
+      ].toSorted();
+
+      const origin = declaredIn.find((file) => !file.startsWith("../"));
+      const sorted = boundaries.toSorted();
+
+      return {
+        boundaries: sorted,
+        declaredIn,
+        file: `src/${origin ?? sorted[0]}`,
+        gate: "G8" as const,
+        name,
+      };
+    });
+  });
 };

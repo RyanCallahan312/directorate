@@ -1,0 +1,19 @@
+{
+  "band": 4,
+  "files": {
+    "review.ts": "",
+    "window.ts*": "",
+    "custody.ts*": "",
+    "request.ts*": "",
+    "ship-link.ts*": "",
+    "actor.ts": "",
+    "logic.ts": "",
+    "bureau.ts": "",
+    "binding.ts": "",
+    "lifecycle.ts": "",
+    "interrupted.ts": "",
+    "tools.ts": "",
+    "command.ts": "",
+    "prefix.ts": ""
+  }
+}
