@@ -923,7 +923,7 @@
       "owner": "W2-d"
     },
     "Q1": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/owed-events.ts"],
       "guards": [
         {
           "file": "test/owed-events.test.ts",
@@ -1124,7 +1124,7 @@
       "owner": "W2-d"
     },
     "V1": {
-      "edits": ["src/platform/station.ts"],
+      "edits": ["src/platform/owed-events.ts"],
       "guards": [
         {
           "file": "test/tap-shares.test.ts",
@@ -1336,6 +1336,17 @@
       {
         "sources": ["src/platform/command.ts", "src/platform/platform.ts"],
         "usedBy": ["src/statecharts/26-child-process.mmd"]
+      },
+      {
+        "sources": [
+          "src/platform/heard.ts",
+          "src/platform/owed-events.ts",
+          "src/platform/station/taps.ts",
+          "test/owed-events.test.ts",
+          "test/plugin-gap.test.ts",
+          "test/xstate-effect-stream.test.ts"
+        ],
+        "usedBy": ["src/statecharts/13-event-subscription.mmd"]
       },
       {
         "sources": [
@@ -1683,14 +1694,6 @@
         ]
       },
       {
-        "sources": [
-          "test/owed-events.test.ts",
-          "test/plugin-gap.test.ts",
-          "test/xstate-effect-stream.test.ts"
-        ],
-        "usedBy": ["src/statecharts/13-event-subscription.mmd"]
-      },
-      {
         "sources": ["test/plugin-review-recovery.test.ts"],
         "usedBy": [
           "src/statecharts/07-watchdog.mmd",
@@ -1898,15 +1901,18 @@
           "src/platform/error.ts",
           "src/platform/git.ts",
           "src/platform/hash.ts",
+          "src/platform/heard.ts",
           "src/platform/host-id.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
           "src/platform/keyed-lock.ts",
           "src/platform/mailroom.ts",
+          "src/platform/owed-events.ts",
           "src/platform/platform.ts",
           "src/platform/process-identity.ts",
           "src/platform/reply-channel.ts",
           "src/platform/station.ts",
+          "src/platform/station/taps.ts",
           "src/platform/stored.ts",
           "src/platform/tool.ts",
           "src/platform/utf8.ts",
@@ -2729,9 +2735,12 @@
       {
         "sources": [
           "src/platform/error.ts",
+          "src/platform/heard.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
+          "src/platform/owed-events.ts",
           "src/platform/station.ts",
+          "src/platform/station/taps.ts",
           "src/platform/tool.ts"
         ],
         "usedBy": [
@@ -5104,9 +5113,12 @@
       {
         "sources": [
           "src/platform/error.ts",
+          "src/platform/heard.ts",
           "src/platform/host-record.ts",
           "src/platform/host.ts",
+          "src/platform/owed-events.ts",
           "src/platform/station.ts",
+          "src/platform/station/taps.ts",
           "src/platform/tool.ts"
         ],
         "usedBy": [
@@ -7512,15 +7524,18 @@
     "src/platform/error.ts": "W1-c",
     "src/platform/git.ts": "W1-c",
     "src/platform/hash.ts": "W1-c",
+    "src/platform/heard.ts": "W1-b",
     "src/platform/host-id.ts": "W1-c",
     "src/platform/host-record.ts": "W1-c",
     "src/platform/host.ts": "W1-c",
     "src/platform/keyed-lock.ts": "W1-a",
     "src/platform/mailroom.ts": "W1-a",
+    "src/platform/owed-events.ts": "W1-b",
     "src/platform/platform.ts": "orchestrator",
     "src/platform/process-identity.ts": "W1-c",
     "src/platform/reply-channel.ts": "W1-a",
     "src/platform/station.ts": "W1-b",
+    "src/platform/station/taps.ts": "W1-b",
     "src/platform/stored.ts": "W1-c",
     "src/platform/tool.ts": "W1-c",
     "src/platform/utf8.ts": "W1-c",

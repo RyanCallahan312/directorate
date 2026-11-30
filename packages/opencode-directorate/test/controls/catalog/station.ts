@@ -195,7 +195,7 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
+        file: "src/platform/owed-events.ts",
         find: "    owed.entries = kept.filter((entry) => entry.location !== location);\n\n    return kept.filter((entry) => entry.location === location);",
         replace: "    owed.entries = [];\n\n    return kept;",
       },
@@ -282,7 +282,7 @@ export const station = [
   control({
     edits: [
       {
-        file: "src/platform/station.ts",
+        file: "src/platform/owed-events.ts",
         find: "const OWED_KEPT = 512;",
         replace: "const OWED_KEPT = 1024;",
       },

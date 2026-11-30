@@ -25,15 +25,13 @@ import { TestClock } from "effect/testing";
 import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
+import { oweEvent, OWED_FOR, takeOwed } from "../src/platform/owed-events.ts";
 import {
   Leased,
-  oweEvent,
-  OWED_FOR,
   SHARE_DEADLINE,
   Station,
   StationDuties,
   stationDuties,
-  takeOwed,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";

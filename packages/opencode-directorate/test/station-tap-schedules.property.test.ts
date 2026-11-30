@@ -23,9 +23,9 @@ import { TestClock } from "effect/testing";
 
 import { Claims } from "../src/platform/claims.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
+import { oweEvent } from "../src/platform/owed-events.ts";
 import {
   Leased,
-  oweEvent,
   Station,
   StationDuties,
   stationDuties,
