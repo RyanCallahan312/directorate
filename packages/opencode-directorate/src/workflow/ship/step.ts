@@ -15,7 +15,7 @@ import {
 } from "../../feature/ledger/decide.ts";
 import { Ledger } from "../../feature/ledger/entry.ts";
 import type { Entry } from "../../feature/ledger/entry.ts";
-import { isComplete as isCompleteDirective } from "../../feature/report/directive.ts";
+import { isDirectiveComplete } from "../../feature/report/directive.ts";
 import { Count } from "../../platform/stored.ts";
 import { Seal } from "../../seal/record.ts";
 import { isBaseSide } from "../../seal/region.ts";
@@ -321,7 +321,7 @@ export const decideShip = (
     );
   }
 
-  if (isCompleteDirective(seal.directive?.status) && leads.length === 0) {
+  if (isDirectiveComplete(seal.directive?.status) && leads.length === 0) {
     if (!reviewedContent(seal, ledger)) {
       return empty();
     }

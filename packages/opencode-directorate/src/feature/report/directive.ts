@@ -75,8 +75,6 @@ export const isDirectiveComplete = Schema.is(
   DirectiveStatusSchema.pick(["complete"])
 );
 
-export const isComplete = isDirectiveComplete;
-
 const VERDICT_BY_SEVERITY = Schema.Record(SeveritySchema, Schema.String).make({
   blocking: "<Hold/Blocking — Do Not Merge>",
   important: "<Changes Required/Remediation Needed>",
