@@ -1,5 +1,3 @@
-// The configure flow's host adapter: runs the dialog walk from an OpenCode command callback (tui.ts, gui.ts), turning host
-// promises and throws into SettingsError and a failed walk into the alert the user sees.
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 
 import { backend, configure, SettingsError } from "./configure-flow.ts";
@@ -9,11 +7,9 @@ import type { SettingsView, WriteInput, WriteResult } from "./rpc.ts";
 
 export { isWarning } from "./configure-flow.ts";
 
-/** What /directorate-configure does, as both apps list the command. */
 export const CONFIGURE_DESCRIPTION =
   "Default review scope and mode, Directorate Seats (panel models) and thinking levels, time budgets, and disabled lenses";
 
-/** A settings RPC rejection carries why the server refused. */
 const rejectionOf = Schema.decodeUnknownOption(
   Schema.Struct({ data: Schema.Struct({ reason: SettingsFailureSchema }) })
 );
@@ -35,7 +31,6 @@ export const fromHost = <A>(call: () => Promise<A>) =>
 export const showToast = (show: () => void) =>
   Effect.try({ catch: hostError, try: show });
 
-/** The settings RPC's promise client (`client.rpc(DirectorateRpc)` in either app), called with the same options each time. */
 export const rpcBackend = <O>(
   rpc: {
     readonly settings: (input: undefined, options: O) => Promise<SettingsView>;
@@ -48,7 +43,6 @@ export const rpcBackend = <O>(
     (input) => fromHost(() => rpc.write(input, options))
   );
 
-/** The OpenCode command callback owns this run; an interrupted walk ends quietly. */
 export const configureFromHost = async (
   dialogs: Dialogs,
   directorate: Backend,

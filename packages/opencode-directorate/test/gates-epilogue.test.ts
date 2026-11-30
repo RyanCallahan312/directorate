@@ -2,11 +2,12 @@
 // safe to run twice for one seal: it never fails, and it tells no one twice (each notice carries one host message id,
 // which the host admits once).
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 
 import {
   epilogue,
@@ -18,7 +19,7 @@ import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { SessionMarkers, SessionRouting } from "../src/seal/seal.ts";
 import { Recovery } from "../src/workflow/review/custody.ts";
 import { bareSeal } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -27,8 +28,42 @@ afterEach(verifyLogs);
 
 const LEAD = SessionIdSchema.make("ses_lead");
 
+test("the notice ID is derived from persisted filing time, seal and notice kind", async () => {
+  const timestamp = 1_767_225_600_123;
+
+  const seal = bareSeal({
+    id: SealIdSchema.make("directorate-20260101000000-e91a01"),
+    reportedAt: DateTime.makeUnsafe(timestamp),
+  });
+
+  const base62 =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+  const prefix = (BigInt(timestamp) * 4096n + 1n).toString(16).slice(-12);
+
+  await runPromise(
+    Effect.all(
+      (["recovered", "unattended"] as const).map((kind) =>
+        Effect.gen(function* compareNotice() {
+          const digest = createHash("sha256")
+            .update(`${seal.id}:${kind}`)
+            .digest();
+
+          const suffix = [...digest.subarray(0, 14)]
+            .map((byte) => base62.charAt(byte % 62))
+            .join("");
+
+          const first = yield* noticeId(seal, kind);
+          assert.equal(first, `msg_${prefix}${suffix}`);
+          assert.equal(yield* noticeId(seal, kind), first);
+        })
+      )
+    ).pipe(Effect.provide(NodeCrypto.layer))
+  );
+});
+
 /**
- * A fresh Sessions that logs what the epilogue asks of it, and a host that admits each notice's message id once (a
+ * Markers and routing that log what the epilogue asks of it, and a host that admits each notice's message id once (a
  * notice sent again under an admitted id shows nothing new); `closing` fails a close when it says so.
  */
 const recording = (closing: () => boolean = () => true) => {
@@ -47,15 +82,16 @@ const recording = (closing: () => boolean = () => true) => {
       }
     });
 
-  const sessions = Sessions.of({
-    // SAFETY: the epilogue uses only close and notify.
-    ...(Object.create(null) as Sessions["Service"]),
+  const markers = Layer.mock(SessionMarkers, {
     close: (seal: Seal) =>
       Effect.sync(() => calls.push(`close ${seal.id}`)).pipe(
         Effect.andThen(
           closing() ? Effect.void : Effect.die(new Error("host gone"))
         )
       ),
+  });
+
+  const routing = Layer.mock(SessionRouting, {
     notify: (seal: Seal, text: string, id?: string) =>
       once(id, `notify ${seal.id}: ${text.split(":")[0]}`),
   });
@@ -70,7 +106,7 @@ const recording = (closing: () => boolean = () => true) => {
   const run = (seal: Seal, filing: Parameters<typeof after>[2]) =>
     runPromise(
       after(seal, "# Directive", filing).pipe(
-        Effect.provideService(Sessions, sessions),
+        Effect.provide(Layer.merge(markers, routing)),
         // SAFETY: the recorded `recovered` never reads the host.
         Effect.provideService(Host, Object.create(null) as Plugin.Context),
         // A notice's host message id hashes the seal.

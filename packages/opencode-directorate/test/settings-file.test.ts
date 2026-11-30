@@ -8,11 +8,35 @@ import {
   describe,
   isUnset,
   merge,
+  normalizeSettings,
   resolve,
   sameSettings,
 } from "../src/feature/settings/file.ts";
 import type { Settings } from "../src/feature/settings/file.ts";
 import { DEFAULT_MODE } from "../src/workflow/review/request.ts";
+
+test("normalization removes empty model drafts but retains explicit panel-off and lens-clear overrides in canonical order", () => {
+  const draft = normalizeSettings({
+    budget_minutes: {},
+    lenses: { disabled: [] },
+    mode: "full",
+    panel: { enabled: false, models: [] },
+  });
+
+  assert.equal(
+    JSON.stringify(draft),
+    '{"lenses":{"disabled":[]},"mode":"full","panel":{"enabled":false}}'
+  );
+  assert.deepEqual(normalizeSettings(draft), draft);
+});
+
+test("omitted project preferences inherit the global file before review defaults", () => {
+  const project = normalizeSettings({ budget_minutes: {}, panel: {} });
+
+  assert.equal(JSON.stringify(project), "{}");
+  assert.equal(resolve(merge({ mode: "full" }, project), {}).mode, "full");
+  assert.equal(resolve(merge({}, project), {}).mode, DEFAULT_MODE);
+});
 
 test("merge: the project's keys override the global ones, key by key within each section", () => {
   const cases: [string, Settings, Settings, Settings][] = [

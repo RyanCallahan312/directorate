@@ -1,15 +1,9 @@
-// Filing the Directive: directorate_report through its protocol gates, and automatic reporting for abandoned or expired
-// reviews. Either way the report is rendered and saved once, and the seal is reported from then on.
-import { SessionMessage } from "@opencode/schema/session-message";
-import { Clock, DateTime, Effect, Result, Schema } from "effect";
-import type { Digest } from "effect/crypto";
+import { Clock, DateTime, Duration, Effect, Result, Schema } from "effect";
 
-import { warnUnlessInterrupted } from "../../platform/error.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import {
   actorFromToolContext,
   optional,
-  sha256,
   str,
 } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
@@ -21,7 +15,7 @@ import {
   currentFingerprint,
   FreshnessUnchecked,
   ProtocolHold,
-  Sessions,
+  ReviewDoor,
   ToolCall,
 } from "../../seal/seal.ts";
 import type { Current, ProseSchema } from "../../seal/seal.ts";
@@ -31,23 +25,19 @@ import { Liaison } from "../agents/agent.ts";
 import type { Ledger } from "../ledger/entry.ts";
 import {
   assess,
-  Directive,
   directiveFiled,
   freshnessChecked,
-  isComplete,
   pushedBack,
 } from "./directive.ts";
 import type { Freshness } from "./directive.ts";
 import { heldAfterFreshness, heldBeforeFreshness } from "./gates.ts";
-import { renderReport, ReportSchema } from "./render.ts";
+import { ReportSchema } from "./render.ts";
 
-/** A freshness check's outcome: the target's current ends, or why they could not be told. */
 type CurrentCheck = Result.Result<
   Current,
   Effect.Error<ReturnType<typeof currentFingerprint>>
 >;
 
-/** What directorate_report answers: the report, and the seal it reported now (none if the seal was reported before). */
 const ReportedSchema = Schema.Struct({
   md: Schema.String,
   seal: Schema.UndefinedOr(Seal),
@@ -55,15 +45,12 @@ const ReportedSchema = Schema.Struct({
 
 type Reported = typeof ReportedSchema.Type;
 
-/** directorate_report's answer: the report shown. */
 const shown = (reported: Reported): Result.Result<Reported, ProtocolHold> =>
   Result.succeed(reported);
 
-/** directorate_report's answer: a gate held. */
 const heldBack = (hold: ProtocolHold): Result.Result<Reported, ProtocolHold> =>
   Result.fail(hold);
 
-/** How a Directive is filed: with the Liaison's prose, or unattended (`auto`) with the reasons it was filed without it. */
 const FilingSchema = Schema.Struct({
   approach: ReportSchema.fields.approach,
   auto: Schema.optionalKey(Schema.Boolean),
@@ -71,8 +58,9 @@ const FilingSchema = Schema.Struct({
   synthesis: ReportSchema.fields.synthesis,
 });
 
-/** What changed since the seal; failures to check are reported as unverified, never raised. */
-const freshness = (seal: Seal, cur: CurrentCheck) =>
+const FRESHNESS_ENUMERATION_LIMIT = Duration.seconds(20);
+
+const observeFilingFreshness = (seal: Seal, cur: CurrentCheck) =>
   Result.match(cur, {
     onFailure: (e) => Effect.succeed<Freshness>({ unverified: e.message }),
     onSuccess: (c) =>
@@ -80,7 +68,7 @@ const freshness = (seal: Seal, cur: CurrentCheck) =>
         ? Effect.succeed<Freshness>({})
         : changesSinceSeal(seal, c).pipe(
             Effect.timeoutOrElse({
-              duration: 20_000,
+              duration: FRESHNESS_ENUMERATION_LIMIT,
               orElse: () =>
                 Effect.fail(
                   new FreshnessUnchecked({
@@ -100,17 +88,13 @@ const freshness = (seal: Seal, cur: CurrentCheck) =>
           ),
   });
 
-/**
- * Renders the report and the reported seal, for the door to save together; the seal is reported from then on. `cur` is
- * the freshness check the caller already ran, if any.
- */
 export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   seal: Seal,
   ledger: Ledger,
   opts: typeof FilingSchema.Type,
   cur?: CurrentCheck
 ) {
-  const { stale, unverified } = yield* freshness(
+  const { stale, unverified } = yield* observeFilingFreshness(
     seal,
     cur ?? (yield* Effect.result(currentFingerprint(seal)))
   );
@@ -118,23 +102,23 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   const assessed = freshnessChecked(seal, { stale, unverified });
   const { phase } = yield* budget(seal.window);
 
-  const a = assess(assessed, ledger, { stale, unverified }, phase);
+  const directive = assess(
+    assessed,
+    ledger,
+    { stale, unverified },
+    phase
+  ).forFiling(opts.auto, opts.extraReasons ?? []);
 
-  const status = opts.auto && isComplete(a.status) ? "partial" : a.status;
-  const reasons = [...a.reasons, ...(opts.extraReasons ?? [])];
-
-  const md = renderReport({
+  const md = directive.markdown({
     approach: opts.approach,
     ledger,
-    reasons,
     seal: assessed,
-    status,
     synthesis: opts.synthesis,
   });
 
   const reported = directiveFiled(
     assessed,
-    Directive.make({ reasons, status }),
+    directive,
     yield* DateTime.now,
     opts.auto
   );
@@ -142,17 +126,13 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   return { md, seal: reported };
 });
 
-/** The review a filing transition reads, as the door hands it over: the seal as loaded and its ledger when asked for. */
 interface FilingReview<E> {
   readonly ledger: Effect.Effect<Ledger, E>;
   readonly seal: Seal;
 }
 
-/**
- * Unattended filing, the door transition: the review was abandoned for a new one by `abandonedBy` (who must own it),
- * or is past its deadline and the grace period, checked again now. Files with the Directorate's own `reason`; hands back
- * nothing while the grace period runs.
- */
+const UNATTENDED_GRACE = Duration.millis(GRACE_MS);
+
 export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
   function* fileUnattended<E>(
     review: FilingReview<E>,
@@ -168,7 +148,8 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
     if (
       !abandonedBy &&
       (yield* Clock.currentTimeMillis) <
-        DateTime.toEpochMillis(seal.deadline) + GRACE_MS
+        DateTime.toEpochMillis(seal.deadline) +
+          Duration.toMillis(UNATTENDED_GRACE)
     ) {
       return { out: undefined };
     }
@@ -183,11 +164,6 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
   }
 );
 
-/**
- * The Liaison's filing, the door transition: a reported seal shows its saved report; otherwise the gates before the
- * freshness check, the check, the gates after it, and then the Directive with the Liaison's `prose`. A gate that holds
- * remembers its gaps on the seal and answers ProtocolHold.
- */
 export const issueDirective = Effect.fn("Directorate.issueDirective")(
   function* issueDirective<E>(
     review: FilingReview<E>,
@@ -195,7 +171,6 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
   ) {
     const { seal } = review;
 
-    // A reported seal shows its saved report to anyone allowed to ask.
     if (seal.reportedAt) {
       return {
         out: shown({
@@ -208,8 +183,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     const ledger = yield* review.ledger;
     const { phase } = yield* budget(seal.window);
 
-    /** The gate's gaps are remembered on the seal; the Liaison reads why, and calling again proceeds. */
-    const pushBack = ({
+    const heldRevision = ({
       message,
       remembered,
     }: NonNullable<ReturnType<typeof heldBeforeFreshness>>) => ({
@@ -220,7 +194,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     const held = heldBeforeFreshness(seal, phase);
 
     if (held) {
-      return pushBack(held);
+      return heldRevision(held);
     }
 
     const cur = yield* Effect.result(currentFingerprint(seal));
@@ -233,7 +207,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     );
 
     if (heldAfter) {
-      return pushBack(heldAfter);
+      return heldRevision(heldAfter);
     }
 
     const reported = yield* finalize(
@@ -251,133 +225,23 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
   }
 );
 
-/** Filed unattended, for `reason`: abandoned for a new review, or past the deadline and its grace period. */
-export class UnattendedFiling extends Schema.TaggedClass<
-  UnattendedFiling,
-  { readonly brand: unique symbol }
->()("Unattended", { reason: Schema.String }) {}
-
-/** Filed by the Liaison's directorate_report. */
-export class LiaisonFiling extends Schema.TaggedClass<
-  LiaisonFiling,
-  { readonly brand: unique symbol }
->()("Liaison", {}) {}
-
-/** What kind of filing reported a seal, which decides whom the epilogue tells. */
-export const FilingKindSchema = Schema.Union([
-  UnattendedFiling,
-  LiaisonFiling,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type FilingKind = typeof FilingKindSchema.Type;
-
-/** The wire the epilogue reports through: `recovered` tells the caller of a review its actor woke that the Liaison filed it. */
-interface EpilogueWires {
-  readonly recovered: (
-    seal: Seal,
-    md: string
-  ) => Effect.Effect<void, never, Host | Digest.Digest>;
-}
-
-const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/** Which notice a filing sends: the owner's of an unattended filing, or the caller's of a recovered review. */
-export const NoticeSchema = Schema.Literals(["unattended", "recovered"]);
-
-/**
- * The host message id of `notice` for the filed `seal`, the same every time it is derived: an ascending id at the
- * filing's time, its random part a hash of the seal and the notice. The host admits a message id once, so a notice sent
- * again, by a reload that runs the epilogue again, is the one already queued or shown.
- */
-export const noticeId = Effect.fnUntraced(function* noticeId(
-  seal: Seal,
-  notice: typeof NoticeSchema.Type
-) {
-  const at = BigInt(
-    seal.reportedAt ? DateTime.toEpochMillis(seal.reportedAt) : 0
-  );
-
-  const time = (at * 0x10_00n + 1n).toString(16).padStart(12, "0").slice(-12);
-  const digest = yield* sha256(`${seal.id}:${notice}`);
-
-  const random = Array.from({ length: 14 }, (_, index) =>
-    BASE62.charAt(
-      Number.parseInt(digest.slice(index * 2, index * 2 + 2), 16) % 62
-    )
-  ).join("");
-
-  return SessionMessage.ID.make(`msg_${time}${random}`);
-});
-
-/**
- * What follows a filing once the door has saved it, in order: the review's sessions close (running children stop,
- * bindings and the seal marker go), and then the notice its kind calls for: the owner hears of an unattended filing; the
- * caller of a recovered review hears the Liaison filed it. Safe to run twice for one seal: closing again changes nothing,
- * and each notice carries one host message id (`noticeId`), which the host admits once. Never fails: each step's failure
- * is logged and the next step still runs, and nothing here reopens the seal.
- */
-export const epilogue = (wires: EpilogueWires) =>
-  Effect.fn("Directorate.epilogue")(function* afterFiling(
-    seal: Seal,
-    md: string,
-    filing: FilingKind
-  ) {
-    const sessions = yield* Sessions;
-
-    yield* sessions
-      .close(seal)
-      .pipe(
-        warnUnlessInterrupted(`closing the sessions of the filed ${seal.id}`)
-      );
-
-    const notice = FilingKindSchema.match(filing, {
-      Liaison: () =>
-        seal.recovery?.ownerSession === seal.ownerSession
-          ? wires.recovered(seal, md)
-          : undefined,
-      Unattended: ({ reason }) =>
-        noticeId(seal, "unattended").pipe(
-          Effect.flatMap((id) =>
-            sessions.notify(
-              seal,
-              `The Directorate <intervened/filed> the directive for ${seal.id} (${reason}):\n\n${md}`,
-              id
-            )
-          )
-        ),
-    });
-
-    if (notice) {
-      yield* notice.pipe(
-        warnUnlessInterrupted(`telling of the filing of ${seal.id}`)
-      );
-    }
-  });
-
-/**
- * Directive filing for this plugin instance: directorate_report, and the unattended filer. Both are commands to the
- * review's actor, which files in its own `filing` state (`issueDirective` or `fileUnattended`); what follows a filing (the
- * epilogue) is its to run, once the filing is committed and its caller answered.
- */
 export const registerReport = Effect.fnUntraced(function* registerReport() {
-  const sessions = yield* Sessions;
+  const door = yield* ReviewDoor;
 
-  /** Reported, without the Liaison: abandoned for a new review, or past the deadline and its grace period. */
   const autoReport = Effect.fn("Directorate.autoReport")(function* autoReport(
     id: SealId,
     reason: string,
     abandonedBy?: SessionId
   ) {
-    yield* sessions.autoReport(id, reason, abandonedBy);
+    yield* door.autoReport(id, reason, abandonedBy);
   });
 
   const reportTool = (tool: DefineTool<Host>) => {
-    // Reported: each gate pushes back once per new gap; locked budgets pass every gate.
     tool({
       description:
         "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
       *execute(input, c, name) {
-        const md = yield* sessions.report(
+        const md = yield* door.report(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
             actor: actorFromToolContext(c),

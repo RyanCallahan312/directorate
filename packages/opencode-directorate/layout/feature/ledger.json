@@ -5,6 +5,10 @@
     "entry.ts*": "",
     "decide.ts*": "",
     "show.ts*": "",
-    "tools.ts": ""
+    "tools.ts": "",
+    "add.ts": "",
+    "verdict.ts": "",
+    "list.ts": "",
+    "note.ts": ""
   }
 }

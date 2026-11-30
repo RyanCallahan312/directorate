@@ -211,17 +211,29 @@ src/
 │   │   ├── entry.ts*
 │   │   ├── decide.ts*
 │   │   ├── show.ts*
-│   │   └── tools.ts
+│   │   ├── tools.ts
+│   │   ├── add.ts
+│   │   ├── verdict.ts
+│   │   ├── list.ts
+│   │   └── note.ts
 │   ├── report/
 │   │   ├── report.ts
 │   │   ├── directive.ts*
 │   │   ├── gates.ts*
 │   │   ├── render.ts*
-│   │   └── filing.ts
+│   │   ├── coverage-render.ts*
+│   │   ├── directive-markdown.ts*
+│   │   ├── findings-render.ts*
+│   │   ├── filing.ts
+│   │   └── epilogue.ts
 │   └── settings/
 │       ├── settings.ts
 │       ├── file.ts*
 │       ├── configure-flow.ts*
+│       ├── wizard-draft.ts*
+│       ├── wizard-editors.ts*
+│       ├── wizard-ports.ts*
+│       ├── wizard-seats.ts*
 │       ├── configure-client.ts*
 │       ├── rpc.ts*
 │       ├── store.ts
