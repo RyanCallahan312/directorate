@@ -1,5 +1,3 @@
-// Directorate capture: a target's diff, snapshot, and regions captured into a seal's generation, and the drift check that
-// tells whether the sealed code moved since.
 import { Effect, Predicate, Schema } from "effect";
 
 import { exclusionReason, scopeOf } from "../exclusions.ts";
@@ -22,7 +20,6 @@ import type { Seal } from "./record.ts";
 import { Changes } from "./region.ts";
 import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
 
-/** Raw records (exact names) and the patch, in one run so they describe the same tree. */
 const RAW_DIFF = [
   "diff",
   "--no-color",
@@ -37,7 +34,6 @@ const RAW_DIFF = [
 
 const decodeRawDiff = Schema.decodeEffect(RawDiff);
 
-/** An edit landed while capturing, or so it seemed for the reason given; the capture is retried. */
 export class CaptureDrift extends Schema.TaggedError<
   CaptureDrift,
   { readonly brand: unique symbol }
@@ -45,7 +41,6 @@ export class CaptureDrift extends Schema.TaggedError<
 
 const isCaptureDrift = Schema.is(CaptureDrift);
 
-/** The target could not be captured consistently. */
 class CaptureFailed extends Schema.TaggedError<
   CaptureFailed,
   { readonly brand: unique symbol }
@@ -168,7 +163,6 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   };
 });
 
-/** The seal's next generation, re-pinned to ends that moved; capture fills it. */
 export const repinned = (
   seal: Seal,
   ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
@@ -195,11 +189,6 @@ const signAndSnapshot = (
     { concurrency: IO_CONCURRENCY }
   );
 
-/**
- * The seal's ends captured into its current generation: signatures and snapshot, then the diff, file list, regions, and
- * tombstones. Worktree files are read twice: once to sign and snapshot them, once for the closing fingerprint. Any edit
- * after signing shows up as a difference between the two, which fails with CaptureDrift so the caller retries.
- */
 export const capture = Effect.fn("Directorate.capture")(function* capture(
   seal: Seal,
   scope: readonly string[] | undefined,
@@ -231,7 +220,6 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
     ? yield* captureWholeFiles(top, scope, new Set(changed))
     : yield* captureDiff(seal, scope, hidden, sigs);
 
-  // A file renamed from a withheld path is withheld too: its content came from there.
   yield* Effect.forEach(
     files.filter((f) => f.oldPath && exclusionReason(f.oldPath)),
     (f) => store.dropSnapshot(seal, f.path),
@@ -274,7 +262,6 @@ const changedSignatures = (
     .filter((path) => before[path] !== after[path])
     .toSorted();
 
-/** What differs between the seal and `cur`: the files, and for commit pairs whether the base moved. */
 export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   function* changesSinceSeal(
     seal: Seal,
@@ -319,7 +306,6 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   }
 );
 
-/** What differs between a seal and a later capture of the same target. */
 export const changedBetween = (seal: Seal, captured: Seal) =>
   seal.pinsCommit
     ? changesSinceSeal(seal, captured)

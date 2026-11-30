@@ -1,0 +1,227 @@
+[
+  {
+    "id": "A1-8bd47bdae571059f",
+    "destination": "discard",
+    "reason": "The entry and its adjacent changesSinceSeal and changedBetween declarations already name generation artifacts and drift queries.",
+    "proof": {
+      "digest": "28a1560151d9c8d196f359a0245d0c63ca8c9f92071e121ef35cd2dd77791e63",
+      "name": "changedBetween"
+    }
+  },
+  {
+    "id": "A1-efc0068831e09a53",
+    "destination": "protocol",
+    "reason": "Preserve one Git run for exact raw names and patch sections, paired in order.",
+    "proof": {
+      "digest": "c834e72e509cbcc700e6f5d73e8cb2a0b06c9db08ab7084ec2dd1d50e6a0665d",
+      "name": "Compare pinned ends or the worktree"
+    }
+  },
+  {
+    "id": "A1-d13d1a29487cccd7",
+    "destination": "discard",
+    "reason": "The tagged error has a reason and retryCaptureOnDrift names the only retry classification; the retry and closing-fingerprint guards keep their admitted witnesses.",
+    "proof": {
+      "digest": "4b9d2d356302c217479474d8440a701d6ddc9abe934b8d8aa54ed58dff6e5609",
+      "name": "CaptureDrift"
+    }
+  },
+  {
+    "id": "A1-cdc1fbbf2de62d6a",
+    "destination": "discard",
+    "reason": "The separate CaptureFailed class and message distinguish final failure from retryable CaptureDrift.",
+    "proof": {
+      "digest": "376189f7bd8a83297077bd65896bf1b66351818dd2c02e2ce6e398037152a9e2",
+      "name": "CaptureFailed"
+    }
+  },
+  {
+    "id": "A1-4730239618795108",
+    "destination": "protocol",
+    "reason": "Preserve the difference between patch bytes, Git mode and a captured symlink’s bare target.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-9b90e51820a384fa",
+    "destination": "protocol",
+    "reason": "Version.matches compares equal modes and base bytes against the live bare link target when present, not its decorated display.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-485b5c6166e100be",
+    "destination": "discard",
+    "reason": "The two undefined checks already express when an absent side is equal; they defer to the tested byte/version guard only for two present versions.",
+    "proof": {
+      "digest": "96c58ee5b1d3240411826a91c140adcec74ce82dd2f4ead1d2d49160f08f2d5a",
+      "name": "sameVersion"
+    }
+  },
+  {
+    "id": "A1-8e398e234f321a39",
+    "destination": "protocol",
+    "reason": "Mode reads only ls-tree metadata; a missing mode skips the blob read.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-dd202b889b16754c",
+    "destination": "protocol",
+    "reason": "A base version needs a mode and a blob; a gitlink lacks the latter.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-e82f15cccab0801d",
+    "destination": "protocol",
+    "reason": "Equal captured versions skip the patch, absent versions use /dev/null, and only the captured buffers go to the scoped scratch paths.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-e7888921340df453",
+    "destination": "protocol",
+    "reason": "The patch preserves the real path, mode and binary labels rather than leaking the scoped scratch paths and modes.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-5d3650fb157a7841",
+    "destination": "discard",
+    "reason": "The buf check and Version.make already show when a live entry is absent and what it carries.",
+    "proof": {
+      "digest": "475a64314cd9ef6ae536030dd0977e9a38a4a8c9eb6e6e0a28b60a9bdb1b86af",
+      "name": "liveVersion"
+    }
+  },
+  {
+    "id": "A1-6e078bcceed1dfa9",
+    "destination": "protocol",
+    "reason": "An excluded untracked path is a stub; otherwise the staged deletion is replaced by a net comparison when its base exists, and a missing live replacement preserves the deletion.",
+    "proof": {
+      "digest": "ecc16adfef91c3d5c6ebe827e010d0de3a6a31ba06b4fd1e8d28aed00e443b66",
+      "name": "Compare captured file versions"
+    }
+  },
+  {
+    "id": "A1-5d8c0fe4f83c5512",
+    "destination": "protocol",
+    "reason": "The unwatched index entry does not stand in for captured content; rediff from the versions and include the removed source of a rediffed rename.",
+    "proof": {
+      "digest": "c834e72e509cbcc700e6f5d73e8cb2a0b06c9db08ab7084ec2dd1d50e6a0665d",
+      "name": "Compare pinned ends or the worktree"
+    }
+  },
+  {
+    "id": "A1-2f2c13f908c8b81f",
+    "destination": "property",
+    "reason": "The scoped fixture asserts both tracked and untracked membership, no regions for withheld/deleted rows, exact chunk limits and patch sentinel coordinates; the temporary proof also forbids excluded byte reads.",
+    "proof": {
+      "digest": "cb5392b19337a2b0fce37427c72c256054c3e4b60743837761cb0b50abf777b9",
+      "name": "paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty"
+    }
+  },
+  {
+    "id": "A1-451bc6ff15f14b92",
+    "destination": "property",
+    "reason": "R1 through R3 prove numbering spans all the sorted files, including a file with two chunks. Removing the sort was caught on sem-base.",
+    "proof": {
+      "digest": "cb5392b19337a2b0fce37427c72c256054c3e4b60743837761cb0b50abf777b9",
+      "name": "paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty"
+    }
+  },
+  {
+    "id": "A1-5760d72cac174c56",
+    "destination": "protocol",
+    "reason": "Diff assembly consumes retained tracked pieces, untracked pieces and locally rediffed pieces in that order; withholding/value comparison stay with their own steps.",
+    "proof": {
+      "digest": "c834e72e509cbcc700e6f5d73e8cb2a0b06c9db08ab7084ec2dd1d50e6a0665d",
+      "name": "Compare pinned ends or the worktree"
+    }
+  },
+  {
+    "id": "A1-89e026f8e3fa19e9",
+    "destination": "protocol",
+    "reason": "Decode mismatch is CaptureDrift for worktrees but final CaptureFailed for a pinned pair. Git command errors bypass the decode error mapper.",
+    "proof": {
+      "digest": "c834e72e509cbcc700e6f5d73e8cb2a0b06c9db08ab7084ec2dd1d50e6a0665d",
+      "name": "Compare pinned ends or the worktree"
+    }
+  },
+  {
+    "id": "A1-e60622d3b140b6f1",
+    "destination": "branch",
+    "reason": "Rediff unwatched names and tracked non-deletions when the worktree signature says deleted, including blocked directory junction descendants.",
+    "proof": {
+      "digest": "7193e0a1654ad9c723ed0c285fd07b4799da7d4b6adccb53264e28d0cc0b03eb",
+      "name": "pathsGitReadDifferently"
+    }
+  },
+  {
+    "id": "A1-a09c28808333a212",
+    "destination": "property",
+    "reason": "Moving the branch during capture cannot replace the resolved head. The next generation takes the new pair and increments both counters even when the re-pinned range is empty.",
+    "proof": {
+      "digest": "4df7a6cbcf21b27e140bc77197c47b62e147302d6e97a5f54257e08153ba8686",
+      "name": "range capture keeps the resolved commit during capture and repins an empty refresh"
+    }
+  },
+  {
+    "id": "A1-8fcd1c38ab669682",
+    "destination": "protocol",
+    "reason": "Retain the ordered attempt: reset, sign and snapshot, hook, patch, tombstones, closing fingerprint, and only then hand back captured Containment.",
+    "proof": {
+      "digest": "52fc421f7c3c5fe8ee5f4f572c2eb0c9147b9e419017cc16293f340a1bd01474",
+      "name": "Snapshot and publish the generation"
+    }
+  },
+  {
+    "id": "A1-f8124822eccbb236",
+    "destination": "protocol",
+    "reason": "Sign every changed path, writing eligible bytes only when the signature read returned a buffer and the path is not excluded.",
+    "proof": {
+      "digest": "52fc421f7c3c5fe8ee5f4f572c2eb0c9147b9e419017cc16293f340a1bd01474",
+      "name": "Snapshot and publish the generation"
+    }
+  },
+  {
+    "id": "A1-a9a167ea3c10fcd3",
+    "destination": "protocol",
+    "reason": "Drop snapshots at rename destinations when the source was withheld, before writing the patch. Reused the baseline rename fixture with a matched omitted-drop mutant.",
+    "proof": {
+      "digest": "52fc421f7c3c5fe8ee5f4f572c2eb0c9147b9e419017cc16293f340a1bd01474",
+      "name": "Snapshot and publish the generation"
+    }
+  },
+  {
+    "id": "A1-1663a4440fd9fd2f",
+    "destination": "protocol",
+    "reason": "Live worktrees compare signatures; commit pairs compare both SHAs and report base movement separately. An unfetched result does not trigger reads.",
+    "proof": {
+      "digest": "52fc421f7c3c5fe8ee5f4f572c2eb0c9147b9e419017cc16293f340a1bd01474",
+      "name": "Snapshot and publish the generation"
+    }
+  },
+  {
+    "id": "A1-83604014de40b351",
+    "destination": "protocol",
+    "reason": "Comparing captures of a worktree uses the signatures already on each seal instead of reading live files again.",
+    "proof": {
+      "digest": "52fc421f7c3c5fe8ee5f4f572c2eb0c9147b9e419017cc16293f340a1bd01474",
+      "name": "Snapshot and publish the generation"
+    }
+  }
+]

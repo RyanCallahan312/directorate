@@ -39,7 +39,6 @@ const diffModeLines = (
     : [`old mode ${oldMode}`, `new mode ${newMode}`];
 };
 
-/** A path's bytes and git mode on one side of a change; a captured symlink also keeps its bare link target. */
 class Version extends Schema.Class<Version, { readonly brand: unique symbol }>(
   "directorate/Version"
 )({
@@ -47,7 +46,6 @@ class Version extends Schema.Class<Version, { readonly brand: unique symbol }>(
   linkTarget: Schema.optional(Schema.Uint8Array),
   mode: Schema.String,
 }) {
-  /** Whether `now` matches this base version; a base symlink's blob is its bare link target. */
   matches(now: Version) {
     return (
       this.mode === now.mode &&
@@ -56,11 +54,9 @@ class Version extends Schema.Class<Version, { readonly brand: unique symbol }>(
   }
 }
 
-/** Whether two versions, either of which may be absent, match. */
 const sameVersion = (old: Version | undefined, now: Version | undefined) =>
   old === undefined || now === undefined ? old === now : old.matches(now);
 
-/** A path's git mode at the base, without reading it, or undefined when the base has no such entry. */
 const baseMode = Effect.fnUntraced(function* baseMode(
   repo: string,
   base: string,
@@ -77,7 +73,6 @@ const baseMode = Effect.fnUntraced(function* baseMode(
   return out.split(" ", 1)[0] || undefined;
 });
 
-/** A path's version at the base, or undefined when the base has no such blob (a submodule has none). */
 const baseVersion = Effect.fnUntraced(function* baseVersion(
   repo: string,
   base: string,
@@ -93,10 +88,6 @@ const baseVersion = Effect.fnUntraced(function* baseVersion(
     : Version.make({ buf, mode });
 });
 
-/**
- * One path's patch from `old` to `now`, either of which may be absent, or undefined when they match. It diffs the captured
- * bytes, not the live path, so a symlink stays its link text.
- */
 const versionPatch = Effect.fn("Directorate.versionPatch")(
   function* versionPatch(
     repo: string,
@@ -150,7 +141,6 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
       .replace(/\n$/u, "")
       .split("\n");
 
-    // Use the real names and modes in place of those of the scratch files.
     const start = body.findIndex(
       (l) => l.startsWith("--- ") || l.startsWith("Binary files")
     );
@@ -178,13 +168,11 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
   Effect.scoped
 );
 
-/** A captured worktree entry as a version, or undefined when absent. */
 const liveVersion = (e: LiveEntry) =>
   e.buf === undefined
     ? undefined
     : Version.make({ buf: e.buf, linkTarget: e.linkTarget, mode: e.gitMode });
 
-/** An untracked file as an addition or a net diff when it replaces a staged deletion. */
 export const untrackedPiece = Effect.fn("Directorate.untrackedPiece")(
   function* untrackedPiece(
     repo: string,
@@ -225,10 +213,6 @@ const changeCode = (old: boolean, now: boolean) => {
   return now ? "M" : "D";
 };
 
-/**
- * A tracked file git is told not to check (see Git.unwatched), from its base version to its captured one: git's diff shows
- * its index entry instead. `removed` diffs the source of a rename into such a file, which is deleted.
- */
 export const unwatchedPiece = Effect.fn("Directorate.unwatchedPiece")(
   function* unwatchedPiece(
     repo: string,
