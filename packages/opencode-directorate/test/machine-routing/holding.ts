@@ -29,7 +29,7 @@ import type { EventObject, EventRejection, SnapshotFrom } from "xstate";
 
 import { nodeProcessIdentity } from "../../src/platform/process-identity.ts";
 import {
-  Granted,
+  LeaseGranted,
   HEARTBEAT_MS,
   HeldElsewhere,
   holdingMachine,
@@ -154,7 +154,7 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
         assert.deepEqual(lease.roots, [normal]);
         const scope = yield* Scope.fork(yield* Effect.scope);
         const grant = yield* lease.acquire.pipe(Scope.provide(scope));
-        assert.ok(Schema.is(Granted)(grant));
+        assert.ok(Schema.is(LeaseGranted)(grant));
         const file = join(normal, LEASE_FILE);
         const mtime = statSync(file).mtimeMs;
         yield* TestClock.adjust(HEARTBEAT_MS);
@@ -194,7 +194,7 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
         const other = yield* server(lost);
         const owned = yield* Scope.fork(yield* Effect.scope);
         const grantLost = yield* other.acquire.pipe(Scope.provide(owned));
-        assert.ok(Schema.is(Granted)(grantLost));
+        assert.ok(Schema.is(LeaseGranted)(grantLost));
         rmSync(join(lost, LEASE_FILE));
         yield* TestClock.adjust(HEARTBEAT_MS);
         yield* other.lost(grantLost);

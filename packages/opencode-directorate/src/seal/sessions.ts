@@ -29,7 +29,8 @@ import type {
   HookDeadlinePassed,
   MailroomError,
 } from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
+import { RecordDiscovery, Records } from "../records/records.ts";
+import type { ReportPublication } from "../records/records.ts";
 import type { AbandonRefused } from "../workflow/review/custody.ts";
 import { budget, PhaseSchema } from "../workflow/review/window.ts";
 import {
@@ -75,6 +76,7 @@ export const takesPart = (s: Seal, sessionID: SessionId) =>
 export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
   const store = yield* Records;
+  const discovery = yield* RecordDiscovery;
   const catalog = yield* ToolCatalog;
   /**
    * The process-wide session hints, every activation's fast path from a session to its review: session -> seal id, for
@@ -195,10 +197,13 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   const active = Effect.fn("Sessions.active")(function* active(
     sessionID: SessionId
   ) {
-    return yield* lookup<never, Effect.Error<ReturnType<typeof store.list>>>(
+    return yield* lookup<
+      never,
+      Effect.Error<ReturnType<typeof discovery.list>>
+    >(
       sessionID,
       (_, wait) => wait,
-      store
+      discovery
         .list()
         .pipe(
           Effect.map((seals) =>
@@ -492,7 +497,7 @@ interface Mutate {
 /** What reading a review's ledger or its saved report may fail with, inside a filing. */
 type FilingReadError =
   | Effect.Error<ReturnType<Base["store"]["loadLedger"]>>
-  | Effect.Error<ReturnType<Base["store"]["readReport"]>>;
+  | Effect.Error<ReturnType<ReportPublication["Service"]["readReport"]>>;
 
 /** What the live review adds to `sessionsBase`: its live views, the launches in flight, and closing a reported seal. */
 interface LiveSessions {

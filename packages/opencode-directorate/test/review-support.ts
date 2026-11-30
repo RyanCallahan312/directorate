@@ -17,7 +17,11 @@ import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/host.ts";
-import { StateRoot, Records } from "../src/records/records.ts";
+import {
+  CaptureArtifacts,
+  StateRoot,
+  Records,
+} from "../src/records/records.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { Seal } from "../src/seal/record.ts";
 import { Anchor, readerOf, Region } from "../src/seal/region.ts";
@@ -77,7 +81,7 @@ export const withGh = (script: string) => {
 export const store = Effect.service(Records);
 
 export const diffFile = (s: Seal) =>
-  store.pipe(Effect.map((st) => st.diffFile(s)));
+  CaptureArtifacts.use((artifacts) => Effect.succeed(artifacts.diffFile(s)));
 
 /** The session of `lead`, the Liaison these tests seal as. */
 const LEAD_SESSION = SessionIdSchema.make("ses_lead");

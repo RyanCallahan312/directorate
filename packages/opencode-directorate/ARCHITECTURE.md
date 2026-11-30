@@ -80,15 +80,41 @@ src/
 │   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap
 │   └── tool.ts                  bindHostAdapter · ActivationAdmission · DefineTool · ToolCatalog · actorFromToolContext · error → model text
 ├── records/                     review records: where they live, how long they stay, how they leave
-│   ├── records.ts               entry: Records, StateRoot, ServerLease, the ActiveSeal port, export tools and command
-│   ├── repository.ts            atomic replace, the commit.json pair journal, open · commit · version · settle; it takes no lock
+│   ├── records.ts               entries for the Record, discovery, artifact, report, lease and export capabilities
+│   ├── repository.ts            read and commit a review under the caller's authority
+│   ├── record-files.ts          scoped same-filesystem replacements
+│   ├── version.ts               equality over the seal, ledger, and journal stat observations
 │   ├── retention.ts
 │   ├── state-root.ts
-│   ├── lease.ts                 single-server lease (default root + StateRoot) and its holding machine
+│   ├── lease.ts                 multi-root server lease, acquiring the resolved default root first
 │   ├── active-seal.ts           the ActiveSeal port (the Review bureau provides it)
 │   ├── export.ts
+│   ├── export-list.ts           project and worktree selection with cursor pagination
 │   ├── export-tools.ts
-│   └── archive.ts
+│   ├── archive.ts
+│   ├── artifacts.ts             generation-specific diff and snapshot files
+│   ├── discovery.ts             enumerate review records and supply retention evidence
+│   ├── export-copy.ts           copying committed artifacts while the review is quiesced
+│   ├── export-sessions.ts       transcript and event log collection and acceptance
+│   ├── journal.ts               the authoritative commit.json pair; apply in order and retire
+│   ├── lease/
+│   │   ├── effect/
+│   │   │   ├── beat.ts          the holding's mtime refresh
+│   │   │   ├── place.ts         whole-file lease placement
+│   │   │   └── vacate.ts        token-qualified file removal
+│   │   ├── file.ts              durable lease authority, incumbent observation and heartbeat
+│   │   ├── holding.ts           the creating copy's holding scope and synchronous users
+│   │   ├── loss-listeners.ts    holding loss notification capability
+│   │   ├── machine/
+│   │   │   ├── machine.ts       holding lifecycle routing
+│   │   │   ├── placing.ts       settle placement without preempting the hard link on release
+│   │   │   └── selectors.ts     holding readiness, placement outcome and retainability
+│   │   ├── protocol.ts          typed holding logic inputs, outputs and placement outcomes
+│   │   └── registry.ts          the process-native lease@1 registry
+│   ├── publication.ts           report publication and epilogue markers
+│   ├── reads.ts                 authoritative record reads and bounded open
+│   ├── record-errors.ts         record damage and missing seal failures
+│   └── writes.ts                single-file writes that first apply a committed pair
 ├── seal/                        Containment: the Review aggregate root
 │   ├── seal.ts                  entry: Sessions and the door, its writers, openReview, read tools, capture
 │   ├── record.ts*

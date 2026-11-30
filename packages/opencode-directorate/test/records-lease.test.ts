@@ -5,11 +5,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -17,16 +20,20 @@ import {
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, test } from "node:test";
+import type { TestContext } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Clock,
   ConfigProvider,
+  Deferred,
   Duration,
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
   Option,
   Predicate,
@@ -34,17 +41,20 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
+import { ServerElsewhere } from "../src/platform/platform.ts";
 import {
   nodeProcessIdentity,
   ProcessIdentity,
 } from "../src/platform/process-identity.ts";
 import {
-  Granted,
   HEARTBEAT_MS,
   HeldElsewhere,
   LEASE_FILE,
+  LeaseGranted,
+  LeaseUnplaced,
   ServerLease,
   STALE_MS,
 } from "../src/records/lease.ts";
@@ -56,13 +66,31 @@ afterEach(verifyLogs);
 
 type LeaseModule = typeof LeaseCopy;
 
-/** A fresh evaluation of lease.ts, as a reload's copy of the module loads it. */
-const loadCopy = (copy: string): Promise<LeaseModule> =>
-  import(`../src/records/lease.ts?copy=${copy}`);
-
 const { join } = nodePath;
 
-const isGranted = Schema.is(Granted);
+const loadCopy = async (t: TestContext): Promise<LeaseModule> => {
+  const copy = mkdtempSync(join(tmpdir(), "directorate-lease-copy-"));
+
+  t.after(() => rmSync(copy, { force: true, recursive: true }));
+  symlinkSync(
+    fileURLToPath(new URL("../node_modules", import.meta.url)),
+    join(copy, "node_modules"),
+    "junction"
+  );
+  cpSync(new URL("../src", import.meta.url), join(copy, "src"), {
+    recursive: true,
+  });
+
+  const replica: LeaseModule = await import(
+    pathToFileURL(join(copy, "src/records/lease.ts")).href
+  );
+
+  assert.notEqual(replica.ServerLease, ServerLease);
+
+  return replica;
+};
+
+const isGranted = Schema.is(LeaseGranted);
 const isHeldElsewhere = Schema.is(HeldElsewhere);
 
 /** A fresh temporary directory, removed with `cleanup`. */
@@ -187,6 +215,55 @@ const withTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
     }).pipe(Effect.provide(TestClock.layer()))
   );
 
+test("the lease covers the default state root before the selected override without duplicate roots", async () => {
+  const { cleanup, dir } = fresh();
+  const home = join(dir, "home");
+  const profile = join(dir, "profile");
+  const xdg = join(dir, "xdg");
+  const identity = fakeProcess(1001);
+  const override = join(dir, "override");
+  const xdgRoot = join(xdg, "opencode-directorate");
+
+  const local = (root: string) =>
+    join(root, ".local", "state", "opencode-directorate");
+
+  const roots = (env: Record<string, string>) =>
+    runPromise(
+      leaseFor(env, identity).pipe(Effect.map((lease) => lease.roots))
+    );
+
+  try {
+    assert.deepEqual(await roots({ HOME: home, USERPROFILE: profile }), [
+      local(home),
+    ]);
+    assert.deepEqual(await roots({ USERPROFILE: profile }), [local(profile)]);
+    assert.deepEqual(await roots({ DIRECTORATE_STATE_DIR: "", HOME: home }), [
+      local(home),
+    ]);
+    assert.deepEqual(await roots({ HOME: home, XDG_STATE_HOME: xdg }), [
+      xdgRoot,
+    ]);
+    assert.deepEqual(
+      await roots({
+        DIRECTORATE_STATE_DIR: override,
+        HOME: home,
+        XDG_STATE_HOME: xdg,
+      }),
+      [xdgRoot, override]
+    );
+    assert.deepEqual(
+      await roots({ DIRECTORATE_STATE_DIR: xdgRoot, XDG_STATE_HOME: xdg }),
+      [xdgRoot]
+    );
+    assert.deepEqual(await roots({ DIRECTORATE_STATE_DIR: override }), [
+      override,
+    ]);
+    await assert.rejects(roots({}), /Cannot find a state directory/u);
+  } finally {
+    cleanup();
+  }
+});
+
 test("activations in one process share the lease and release it with the last scope", async () => {
   const { cleanup, state } = fresh();
 
@@ -272,24 +349,25 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
         );
       });
 
-      const nextBeat = Effect.gen(function* beat() {
-        yield* TestClock.adjust(HEARTBEAT_MS);
+      const beatAt = (expectedMtime?: number) =>
+        Effect.gen(function* beat() {
+          yield* TestClock.adjust(HEARTBEAT_MS);
 
-        const now = yield* Clock.currentTimeMillis;
-        const deadline = yield* armed;
-        const file = join(state, LEASE_FILE);
+          const now = yield* Clock.currentTimeMillis;
+          const deadline = yield* armed;
+          const file = join(state, LEASE_FILE);
 
-        assert.equal(
-          existsSync(file) ? statSync(file).mtimeMs : undefined,
-          now,
-          `the heartbeat at ${now} ms refreshed the lease`
-        );
-        assert.equal(
-          Option.getOrUndefined(deadline),
-          now + HEARTBEAT_MS,
-          "the next heartbeat is armed before advancing time"
-        );
-      });
+          assert.equal(
+            existsSync(file) ? statSync(file).mtimeMs : undefined,
+            expectedMtime ?? now,
+            `the heartbeat at ${now} ms refreshed the lease`
+          );
+          assert.equal(
+            Option.getOrUndefined(deadline),
+            now + HEARTBEAT_MS,
+            "the next heartbeat is armed before advancing time"
+          );
+        });
 
       // The placing holder captures this clock; neither contenders nor test deadlines use it.
       const acquire = acquireScopedIn(lease).pipe(
@@ -311,7 +389,7 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
         })
       );
 
-      return { acquire, firstBeatArmed, nextBeat };
+      return { acquire, beatAt, firstBeatArmed, nextBeat: beatAt() };
     })
   );
 
@@ -367,6 +445,54 @@ test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async 
   }
 });
 
+test("refused placement preserves the holder and supplies a host-qualified standby error only for a foreign host", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* refusal() {
+        const contender = yield* server(state, 2002);
+        alive.add(3005);
+
+        for (const host of [undefined, "elsewhere.example"]) {
+          plant(
+            state,
+            host === undefined ? { pid: 3005 } : { host, pid: 3005 },
+            0
+          );
+          const before = readFileSync(file, "utf-8");
+          const result = yield* acquireIn(contender);
+          assert.ok(
+            isHeldElsewhere(result.outcome),
+            "placement must be refused"
+          );
+          assert.equal(result.outcome.pid, 3005);
+          assert.equal(
+            Object.hasOwn(result.outcome, "host"),
+            host !== undefined
+          );
+          assert.equal(result.outcome.host, host);
+          const standby = result.outcome.error;
+          assert.ok(Schema.is(ServerElsewhere)(standby));
+          assert.equal(standby.pid, 3005);
+          assert.equal(Object.hasOwn(standby, "host"), host !== undefined);
+          assert.equal(standby.host, host);
+          const where = host === undefined ? "" : ` on ${host}`;
+          assert.equal(
+            standby.message,
+            `The Directorate is already running in OpenCode server process 3005${where}; this server stays on standby and takes over once that process exits. Use the Directorate in that server, or stop it.`
+          );
+          yield* result.release;
+          assert.equal(readFileSync(file, "utf-8"), before);
+        }
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("a holder whose pid is gone, or this process's own leftover, is reclaimed at once; another host's is not", async () => {
   const { cleanup, state } = fresh();
 
@@ -403,6 +529,352 @@ test("a holder whose pid is gone, or this process's own leftover, is reclaimed a
         yield* fromHost.release;
         assert.equal(holderPid(state), 3005, "a refusal leaves it in place");
       })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("lease freshness uses an unchanged holder payload and the exact 90-second mtime window", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, "server.lease");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* observation() {
+        const placing = yield* server(state, 1001);
+        const observer = yield* server(state, 2002);
+        const beats = yield* heartbeatsIn(state, placing);
+        const acquired = yield* beats.acquire;
+        const bytes = readFileSync(file, "utf-8");
+
+        assert.ok(isGranted(acquired.outcome));
+        assert.deepEqual(JSON.parse(bytes), {
+          acquiredAt: 0,
+          host: hostname(),
+          pid: 1001,
+          token: acquired.outcome.token,
+        });
+        yield* beats.firstBeatArmed;
+        yield* beats.nextBeat;
+        assert.equal(statSync(file).mtimeMs, 15_000);
+        assert.equal(readFileSync(file, "utf-8"), bytes);
+        yield* acquired.release;
+
+        writeFileSync(
+          file,
+          JSON.stringify({
+            acquiredAt: 0,
+            host: "outside.example",
+            pid: 3001,
+            token: "foreign",
+          })
+        );
+        utimesSync(file, new Date(1000), new Date(1000));
+        yield* TestClock.setTime(91_000);
+        const boundary = yield* observer.holder;
+        assert.ok(Option.isSome(boundary));
+        assert.equal(boundary.value.pid, 3001);
+        yield* TestClock.setTime(91_001);
+        assert.ok(Option.isNone(yield* observer.holder));
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("reclaim restores the lease moved after judgment unless a third owner already won the file", async () => {
+  const { cleanup, dir } = fresh();
+  const now = 2 * STALE_MS;
+
+  try {
+    await withTestClock(
+      Effect.gen(function* reclaim() {
+        yield* TestClock.setTime(now);
+        const real = yield* FileSystem.FileSystem;
+
+        for (const winner of ["replacement", "third"] as const) {
+          const root = join(dir, winner);
+          const file = join(root, "server.lease");
+          const pid = winner === "replacement" ? 3002 : 3003;
+          let moved = false;
+
+          plant(root, { pid: 3001 }, 0);
+
+          const racing = FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              Effect.gen(function* move() {
+                if (from === file && !moved) {
+                  rmSync(file);
+                  plant(root, { host: "elsewhere.example", pid: 3002 }, now);
+                  yield* real.rename(from, to);
+                  moved = true;
+
+                  if (winner === "third") {
+                    plant(root, { host: "elsewhere.example", pid: 3003 }, now);
+                  }
+                } else {
+                  yield* real.rename(from, to);
+                }
+              }),
+          });
+
+          const lease = yield* ServerLease.pipe(
+            Effect.provide(ServerLease.layer),
+            Effect.provideService(FileSystem.FileSystem, racing),
+            Effect.provideService(StateRoot, root),
+            Effect.provide(
+              Layer.merge(
+                fakeProcess(1001),
+                ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+              )
+            )
+          );
+
+          const { outcome } = yield* acquireScopedIn(lease);
+
+          assert.ok(moved);
+          assert.ok(isHeldElsewhere(outcome), `${winner} must keep the lease`);
+          assert.equal(outcome.pid, pid);
+          assert.equal(holderPid(root), pid);
+          assert.deepEqual(readdirSync(root), ["server.lease"]);
+        }
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("placement removes each raced orphan and reports the third failed link, then cleans its staged file", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* contention() {
+        const real = yield* FileSystem.FileSystem;
+        const links: string[] = [];
+
+        const racing = FileSystem.FileSystem.of({
+          ...real,
+          link: (from, to) =>
+            Effect.suspend(() => {
+              assert.equal(to, file);
+              assert.ok(from.startsWith(`${state}${nodePath.sep}`), from);
+              assert.ok(readFileSync(from, "utf-8").includes('"pid":2002'));
+              assert.equal(
+                existsSync(file),
+                false,
+                "previous orphan was removed"
+              );
+              links.push(from);
+              plant(state, { pid: 2002 }, 0);
+
+              return Effect.fail(
+                badArgument({
+                  description: `raced link ${links.length}`,
+                  method: "link",
+                  module: "FileSystem",
+                })
+              );
+            }),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, racing),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(2002),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const failure = yield* lease.acquire.pipe(Effect.flip);
+        assert.ok(Schema.is(LeaseUnplaced)(failure));
+        assert.equal(links.length, 3, failure.message);
+        assert.equal(new Set(links).size, 1);
+        assert.match(failure.message, /raced link 3/u);
+        assert.doesNotMatch(failure.message, /raced link [12]/u);
+        assert.deepEqual(readdirSync(state), []);
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("the last release removes only its token from the canonical lease file", async () => {
+  const { cleanup, dir } = fresh();
+
+  try {
+    await withTestClock(
+      Effect.gen(function* vacate() {
+        const original = join(dir, "original");
+        const replaced = join(dir, "replaced");
+        const a = yield* acquireIn(yield* server(original, 1001));
+        const b = yield* acquireIn(yield* server(replaced, 1001));
+
+        assert.ok(isGranted(a.outcome));
+        assert.ok(isGranted(b.outcome));
+        assert.deepEqual(readdirSync(original), ["server.lease"]);
+        assert.deepEqual(readdirSync(replaced), ["server.lease"]);
+
+        plant(replaced, { pid: 1001 }, 0);
+        const other = readFileSync(join(replaced, "server.lease"), "utf-8");
+
+        yield* a.release;
+        yield* b.release;
+        assert.deepEqual(readdirSync(original), []);
+        assert.equal(
+          readFileSync(join(replaced, "server.lease"), "utf-8"),
+          other
+        );
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("an existing lease with unreported mtime is fresh, not absent or as old as its payload", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+  plant(state, { host: "elsewhere.example", pid: 3005 }, 0);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* incumbent() {
+        yield* TestClock.setTime(2 * STALE_MS);
+        const fs = yield* FileSystem.FileSystem;
+
+        const unreported = FileSystem.FileSystem.of({
+          ...fs,
+          stat: (path) =>
+            fs
+              .stat(path)
+              .pipe(Effect.map((info) => ({ ...info, mtime: Option.none() }))),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, unreported),
+          Effect.provideService(ProcessIdentity, {
+            isAlive: () => Effect.die("foreign host must not probe local PID"),
+            pid: 2002,
+          }),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({})))
+        );
+
+        assert.ok(Option.exists(yield* lease.holder, isHeldElsewhere));
+        const acquired = yield* acquireScopedIn(lease);
+        assert.ok(isHeldElsewhere(acquired.outcome));
+        assert.equal(holderPid(state), 3005);
+        yield* acquired.release;
+
+        yield* fs.remove(file);
+        assert.ok(Option.isNone(yield* lease.holder));
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("heartbeat read and write faults keep the owner until a stale takeover is observed", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* interruptedRefresh() {
+        alive.add(1001);
+        const real = yield* FileSystem.FileSystem;
+
+        const fault = badArgument({
+          description: "cannot refresh lease",
+          method: "utimes",
+          module: "FileSystem",
+        });
+
+        let failing: "read" | "write" | undefined;
+
+        const unreliable = FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            failing === "read" && path === file
+              ? Effect.fail(fault)
+              : real.readFileString(path, encoding),
+          utimes: (path, atime, mtime) =>
+            failing === "write" && path === file
+              ? Effect.fail(fault)
+              : real.utimes(path, atime, mtime),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, unreliable),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(1001),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const beats = yield* heartbeatsIn(state, lease);
+        const active = yield* beats.acquire;
+        assert.ok(isGranted(active.outcome));
+        const waiting = yield* Effect.forkChild(lease.lost(active.outcome));
+        yield* beats.firstBeatArmed;
+
+        failing = "read";
+        yield* beats.beatAt(0);
+        failing = "write";
+
+        for (let beat = 1; beat <= 5; beat += 1) {
+          yield* beats.beatAt(0);
+          assert.equal(
+            waiting.pollUnsafe(),
+            undefined,
+            "a fault did not report loss"
+          );
+        }
+
+        const contender = yield* server(state, 2002);
+        assert.ok(Option.exists(yield* contender.holder, isHeldElsewhere));
+        yield* TestClock.adjust(1);
+        const replacement = yield* acquireScopedIn(contender);
+        assert.ok(isGranted(replacement.outcome));
+        assert.equal(holderPid(state), 2002);
+        assert.equal(waiting.pollUnsafe(), undefined);
+
+        failing = undefined;
+        yield* TestClock.adjust(HEARTBEAT_MS - 1);
+        yield* Fiber.join(waiting);
+        yield* active.release;
+        assert.equal(holderPid(state), 2002);
+        yield* replacement.release;
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
     );
   } finally {
     cleanup();
@@ -448,6 +920,39 @@ test("a holder learns at its next heartbeat that its lease was taken or removed"
         yield* TestClock.adjust(HEARTBEAT_MS);
         yield* Fiber.join(gone);
         yield* again.release;
+      })
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("holder returns the first live foreign lease across covered roots and ignores this process's leftover", async () => {
+  const { cleanup, dir, state } = fresh();
+  const xdg = join(dir, "xdg");
+  const defaultRoot = join(xdg, "opencode-directorate");
+
+  try {
+    await withTestClock(
+      Effect.gen(function* inspectRoots() {
+        const lease = yield* leaseFor(
+          { DIRECTORATE_STATE_DIR: state, XDG_STATE_HOME: xdg },
+          fakeProcess(1001)
+        );
+
+        assert.ok(Option.isNone(yield* lease.holder));
+        plant(state, { host: "custom.example", pid: 3002 }, 0);
+        assert.equal(Option.getOrUndefined(yield* lease.holder)?.pid, 3002);
+
+        plant(defaultRoot, { host: "default.example", pid: 3001 }, 0);
+        const first = Option.getOrUndefined(yield* lease.holder);
+        assert.equal(first?.pid, 3001);
+        assert.equal(first.host, "default.example");
+
+        plant(defaultRoot, { pid: 1001 }, 0);
+        assert.equal(Option.getOrUndefined(yield* lease.holder)?.pid, 3002);
+        rmSync(join(state, LEASE_FILE));
+        assert.ok(Option.isNone(yield* lease.holder));
       })
     );
   } finally {
@@ -581,10 +1086,10 @@ test(
   }
 );
 
-test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async (t) => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
-  const copy = await loadCopy("hand-off");
+  const copy = await loadCopy(t);
 
   try {
     await withTestClock(
@@ -612,9 +1117,9 @@ test("a holding placed by one module copy outlives that copy's activation while 
         const b = yield* acquireScopedIn(joining);
 
         assert.ok(isGranted(a.outcome));
-        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
         assert.equal(
-          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
           a.outcome.token,
           "the other copy joined the same holding"
         );
@@ -645,7 +1150,7 @@ test("a holding placed by one module copy outlives that copy's activation while 
 });
 
 /** The holding this process keeps of `state`'s lease for `pid`, as every module copy finds it in the registry. */
-const registered = (state: string, pid: number) => {
+const holdingAt = (state: string, pid: number) => {
   const registry: unknown = Object.getOwnPropertyDescriptor(
     globalThis,
     Symbol.for("@rc312/opencode-directorate/lease@1")
@@ -653,10 +1158,16 @@ const registered = (state: string, pid: number) => {
 
   const key = `${pid}:${nodePath.resolve(state)}`;
 
-  const holding: unknown =
+  const holding =
     Predicate.isObject(registry) && Predicate.hasProperty(registry, key)
       ? registry[key]
       : undefined;
+
+  return Predicate.isObject(holding) ? holding : undefined;
+};
+
+const registered = (state: string, pid: number) => {
+  const holding = holdingAt(state, pid);
 
   const retain = Predicate.hasProperty(holding, "retain")
     ? holding.retain
@@ -667,63 +1178,488 @@ const registered = (state: string, pid: number) => {
     : Option.none<() => boolean>();
 };
 
-test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+test(
+  "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release",
+  { timeout: 10_000 },
+  async () => {
+    const { cleanup, state } = fresh();
+    const pid = 1001;
+    const file = join(state, LEASE_FILE);
+    const calls: string[] = [];
+
+    try {
+      await withTestClock(
+        Effect.gen(function* listen() {
+          const lease = yield* server(state, pid);
+          const beats = yield* heartbeatsIn(state, lease);
+          const active = yield* beats.acquire;
+          assert.ok(isGranted(active.outcome));
+          const holding = holdingAt(state, pid);
+          const retain = Option.getOrThrow(registered(state, pid));
+          assert.ok(
+            Predicate.hasProperty(holding, "onLost") &&
+              Predicate.isFunction(holding.onLost)
+          );
+          const unsubscribe = holding.onLost(() => calls.push("removed"));
+          assert.ok(Predicate.isFunction(unsubscribe));
+          unsubscribe();
+          holding.onLost(() => calls.push("lost"));
+
+          const waiting = yield* Effect.forkChild(lease.lost(active.outcome), {
+            startImmediately: true,
+          });
+
+          yield* beats.firstBeatArmed;
+          rmSync(file);
+          yield* TestClock.adjust(HEARTBEAT_MS);
+          yield* Fiber.join(waiting);
+          assert.equal(
+            retain(),
+            false,
+            "a terminal lost holding refuses retain"
+          );
+          assert.deepEqual(calls, ["lost"]);
+          holding.onLost(() => calls.push("late"));
+          assert.deepEqual(calls, ["lost", "late"]);
+          yield* active.release;
+          assert.deepEqual(calls, ["lost", "late"]);
+
+          const ordinary = yield* acquireScopedIn(lease);
+          assert.ok(isGranted(ordinary.outcome));
+          const current = holdingAt(state, pid);
+          assert.ok(
+            Predicate.hasProperty(current, "onLost") &&
+              Predicate.isFunction(current.onLost)
+          );
+          current.onLost(() => calls.push("ordinary release"));
+          yield* ordinary.release;
+          assert.deepEqual(calls, ["lost", "late"]);
+          yield* lease.lost(ordinary.outcome);
+        }).pipe(Effect.scoped)
+      );
+    } finally {
+      cleanup();
+    }
+  }
+);
+
+test("pending placement shares one native holding and readiness waits for the actual link", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* pendingPlacement() {
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+        let links = 0;
+
+        const files = FileSystem.FileSystem.of({
+          ...real,
+          link: (from, to) =>
+            to === file
+              ? Effect.sync(() => {
+                  links += 1;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(entered, true)),
+                  Effect.andThen(Deferred.await(proceed)),
+                  Effect.andThen(real.link(from, to))
+                )
+              : real.link(from, to),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, files),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(pid),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const first = yield* acquireScopedIn(lease).pipe(Effect.forkChild);
+        yield* Deferred.await(entered);
+        const holding = holdingAt(state, pid);
+
+        const ready =
+          Predicate.hasProperty(holding, "ready") &&
+          Predicate.isFunction(holding.ready)
+            ? holding.ready
+            : undefined;
+
+        const observed: unknown = ready?.();
+
+        const other = yield* acquireScopedIn(lease).pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+
+        const before = yield* Effect.promise(() =>
+          Promise.race([Promise.resolve(observed), Promise.resolve("pending")])
+        );
+
+        const existing = existsSync(file);
+        yield* Deferred.succeed(proceed, true);
+
+        assert.ok(
+          holding,
+          "placement publishes the shared entry while the link is blocked"
+        );
+        assert.equal(
+          before,
+          "pending",
+          "ready does not settle before placement"
+        );
+        assert.equal(existing, false);
+        assert.ok(observed instanceof Promise);
+        assert.equal(yield* Effect.promise(() => observed), true);
+        const a = yield* Fiber.join(first);
+        const b = yield* Fiber.join(other);
+        assert.ok(isGranted(a.outcome) && isGranted(b.outcome));
+        assert.equal(a.outcome.token, b.outcome.token);
+        assert.equal(holdingAt(state, pid), holding);
+        assert.equal(links, 1);
+        assert.deepEqual(JSON.parse(readFileSync(file, "utf-8")), {
+          acquiredAt: 0,
+          host: hostname(),
+          pid,
+          token: a.outcome.token,
+        });
+        yield* a.release;
+        assert.equal(holderPid(state), pid);
+        yield* b.release;
+        assert.ok(ready);
+        assert.equal(
+          yield* Effect.promise(() => Promise.resolve(ready())),
+          false
+        );
+        assert.equal(existsSync(file), false);
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("last release fences the native holding before vacate and waits for the file to be removed", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await runPromise(
+      Effect.gen(function* lastRelease() {
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+        let moves = 0;
+
+        const files = FileSystem.FileSystem.of({
+          ...real,
+          rename: (from, to) =>
+            from === file
+              ? Effect.sync(() => {
+                  moves += 1;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(entered, true)),
+                  Effect.andThen(Deferred.await(proceed)),
+                  Effect.andThen(real.rename(from, to))
+                )
+              : real.rename(from, to),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, files),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(pid),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const first = yield* acquireScopedIn(lease);
+        const last = yield* acquireScopedIn(lease);
+        assert.ok(isGranted(first.outcome) && isGranted(last.outcome));
+        const holding = holdingAt(state, pid);
+        const retain = Option.getOrThrow(registered(state, pid));
+
+        yield* first.release;
+        assert.ok(holding);
+        assert.equal(holdingAt(state, pid), holding);
+        assert.equal(moves, 0);
+        assert.ok(existsSync(file));
+
+        const done = yield* last.release.pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+
+        const afterFence = holdingAt(state, pid);
+        const accepted = retain();
+
+        yield* Deferred.await(entered);
+        const pending = done.pollUnsafe();
+        const stillThere = existsSync(file);
+        yield* Deferred.succeed(proceed, true);
+        yield* Fiber.join(done);
+        assert.equal(
+          afterFence,
+          undefined,
+          "the last release forgets synchronously"
+        );
+        assert.equal(accepted, false, "last release fences further retain");
+        assert.equal(
+          pending,
+          undefined,
+          "release waits for the blocked vacate"
+        );
+        assert.equal(stillThere, true);
+        assert.equal(moves, 1);
+        assert.equal(existsSync(file), false);
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("lease acquisition installs the native registry lazily and reuses its existing object", async () => {
+  const { cleanup, dir, state } = fresh();
+  const slot = Symbol.for("@rc312/opencode-directorate/lease@1");
+  const saved = Object.getOwnPropertyDescriptor(globalThis, slot);
+  const second = join(dir, "second");
+  const pid = 1001;
+
+  try {
+    assert.ok(Reflect.deleteProperty(globalThis, slot));
+
+    await runPromise(
+      Effect.gen(function* registrySlot() {
+        const first = yield* server(state, pid);
+        const other = yield* server(second, pid);
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot),
+          undefined
+        );
+
+        const a = yield* acquireScopedIn(first);
+        assert.ok(isGranted(a.outcome));
+        const installed = Object.getOwnPropertyDescriptor(globalThis, slot);
+        assert.ok(installed, "acquire installs the slot");
+        assert.equal(installed.configurable, true);
+        assert.equal(installed.enumerable, true);
+        assert.equal(installed.writable, true);
+        const current = holdingAt(state, pid);
+        assert.ok(current);
+        assert.deepEqual(Object.keys(current).toSorted(), [
+          "onLost",
+          "ready",
+          "release",
+          "released",
+          "retain",
+          "token",
+        ]);
+
+        const b = yield* acquireScopedIn(other);
+        assert.ok(isGranted(b.outcome));
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
+          installed.value
+        );
+        assert.equal(holdingAt(state, pid), current);
+        assert.ok(holdingAt(second, pid));
+        yield* a.release;
+        yield* b.release;
+        assert.equal(
+          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
+          installed.value
+        );
+        assert.equal(holdingAt(state, pid), undefined);
+        assert.equal(holdingAt(second, pid), undefined);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    if (saved) {
+      Object.defineProperty(globalThis, slot, saved);
+    } else {
+      Reflect.deleteProperty(globalThis, slot);
+    }
+
+    cleanup();
+  }
+});
+
+test("releasing a lost holding cannot forget the fresh holding at the same registry key", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* replaceLost() {
+        const service = yield* server(state, pid);
+        const beats = yield* heartbeatsIn(state, service);
+        const old = yield* beats.acquire;
+        assert.ok(isGranted(old.outcome));
+        const before = holdingAt(state, pid);
+        assert.ok(before);
+        const lost = yield* Effect.forkChild(service.lost(old.outcome));
+        yield* beats.firstBeatArmed;
+        rmSync(file);
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Fiber.join(lost);
+        assert.equal(holdingAt(state, pid), undefined);
+
+        const renewed = yield* acquireScopedIn(service);
+        assert.ok(isGranted(renewed.outcome));
+        assert.notEqual(renewed.outcome.token, old.outcome.token);
+        const replacement = holdingAt(state, pid);
+        assert.ok(replacement);
+        assert.notEqual(replacement, before);
+
+        yield* old.release;
+        assert.equal(holdingAt(state, pid), replacement);
+        assert.equal(holderPid(state), pid);
+        yield* renewed.release;
+        assert.equal(holdingAt(state, pid), undefined);
+        assert.equal(existsSync(file), false);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module, which joins the holding the first copy placed.
-  const copy = await loadCopy("let-go");
+  const copy = await loadCopy(t);
 
   try {
     await runPromise(
       Effect.gen(function* letGo() {
         alive.add(1001);
+        const file = join(state, LEASE_FILE);
+        const real = yield* FileSystem.FileSystem;
+        const firstStep = Promise.withResolvers<string>();
+        const allowVacate = Promise.withResolvers<true>();
+        const events: string[] = [];
+        let leaseAtFreshPlacement: boolean | undefined;
 
-        const placing = yield* server(state, 1001);
+        const placing = yield* Effect.service(ServerLease).pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(fakeProcess(1001)),
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...real,
+              rename: (from, to) =>
+                from === file
+                  ? Effect.promise(() => allowVacate.promise).pipe(
+                      Effect.andThen(real.rename(from, to)),
+                      Effect.tap(() =>
+                        Effect.sync(() => events.push("vacated"))
+                      )
+                    )
+                  : real.rename(from, to),
+            })
+          )
+        );
 
         const joining = yield* Effect.service(copy.ServerLease).pipe(
-          Effect.provide(
-            copy.ServerLease.layer.pipe(
-              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
-              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
-                )
-              )
-            )
+          Effect.provide(copy.ServerLease.layer),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(fakeProcess(1001)),
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...real,
+              makeDirectory: (path, options) =>
+                Effect.sync(() => {
+                  leaseAtFreshPlacement = existsSync(file);
+                  events.push("placing");
+                  firstStep.resolve("placing");
+                }).pipe(Effect.andThen(real.makeDirectory(path, options))),
+            })
           )
         );
 
         const a = yield* acquireIn(placing);
-
         assert.ok(isGranted(a.outcome));
-
-        // The other copy finds the holding in the registry, as its `take` does first...
+        const holding = holdingAt(state, 1001);
         const retain = Option.getOrThrow(registered(state, 1001));
+        assert.ok(
+          Predicate.hasProperty(holding, "released") &&
+            Predicate.isFunction(holding.released)
+        );
+        const { released } = holding;
+        const runRelease = Effect.runForkWith(yield* Effect.context<never>());
 
-        // ...then the last user lets it go, before the other copy's `retain`, its next step, runs.
-        const releasing = yield* Effect.forkChild(a.release, {
-          startImmediately: true,
+        Object.defineProperties(holding, {
+          released: {
+            value: () => {
+              firstStep.resolve("waiting");
+
+              return released();
+            },
+          },
+          retain: {
+            value: () => {
+              runRelease(a.release);
+              const accepted = retain();
+
+              if (accepted) {
+                firstStep.resolve("retained");
+              }
+
+              return accepted;
+            },
+          },
         });
 
-        assert.equal(
-          retain(),
-          false,
-          "a holding its last user let go is not retained: its lease is being vacated"
+        const acquiring = yield* acquireScopedIn(joining).pipe(
+          Effect.forkChild
         );
 
-        yield* Fiber.join(releasing);
+        const step = yield* Effect.promise(() => firstStep.promise).pipe(
+          Effect.ensuring(Effect.sync(() => allowVacate.resolve(true)))
+        );
+
+        assert.notEqual(
+          step,
+          "retained",
+          "a holding its last user let go is not retained: its lease is being vacated"
+        );
         assert.equal(
-          existsSync(join(state, LEASE_FILE)),
+          step,
+          "waiting",
+          "the joining copy waits before fresh placement"
+        );
+
+        const b = yield* Fiber.join(acquiring);
+        assert.deepEqual(events, ["vacated", "placing"]);
+        assert.equal(
+          leaseAtFreshPlacement,
           false,
           "the last release vacated it"
         );
 
-        // The other copy takes the lease afresh: a holding of its own, under a new token.
-        const b = yield* acquireIn(joining);
-
-        assert.equal(Schema.is(copy.Granted)(b.outcome), true);
+        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
         assert.notEqual(
-          Schema.is(copy.Granted)(b.outcome) ? b.outcome.token : "",
+          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
           a.outcome.token,
           "a fresh holding, not the one let go"
         );
@@ -731,7 +1667,17 @@ test("a module copy that found the shared holding just before its last user let 
 
         yield* b.release;
         assert.equal(existsSync(join(state, LEASE_FILE)), false);
-      })
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            NodePath.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+          )
+        ),
+        Effect.timeout("5 seconds")
+      )
     );
   } finally {
     cleanup();

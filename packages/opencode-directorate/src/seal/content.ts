@@ -10,7 +10,7 @@ import {
   UnreadableFile,
 } from "../platform/platform.ts";
 import { decodeUtf8 } from "../platform/utf8.ts";
-import { Records } from "../records/records.ts";
+import { CaptureArtifacts } from "../records/records.ts";
 import type { Seal } from "./record.ts";
 import { Anchor, isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
 import type { Side } from "./region.ts";
@@ -64,7 +64,7 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
     return;
   }
 
-  const snap = yield* (yield* Records).readSnapshot(seal, p);
+  const snap = yield* (yield* CaptureArtifacts).readSnapshot(seal, p);
 
   if (snap !== undefined) {
     return snap;

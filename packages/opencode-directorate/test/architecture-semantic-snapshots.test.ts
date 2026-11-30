@@ -15,7 +15,8 @@ const selectors = "workflow/review/machine/selectors.ts";
 const observer = "workflow/review/observer/machine/regions/pilot.ts";
 const outside = "workflow/review/snapshot-surface.ts";
 const office = "platform/snapshot-office.ts";
-const lease = "records/lease.ts";
+const leaseSelectors = "records/lease/machine/selectors.ts";
+const holding = "records/lease/machine/machine.ts";
 const bureau = "workflow/review/bureau.ts";
 
 test("G3 follows machine creation and detects snapshot inspection through resolved types", () => {
@@ -64,11 +65,12 @@ export const unchecked = <S extends AnyMachineSnapshot, A>(snapshot: S, callback
 export const checked = <S extends AnyMachineSnapshot, A>(snapshot: S, select: (snapshot: S) => A) => select(snapshot);
 `,
     [outside]: `import { Effect, Schema } from "effect";
-import type { AnyMachineSnapshot } from "xstate";
+import type { AnyMachineSnapshot, SnapshotFrom } from "xstate";
 import type { Plugin } from "@opencode/plugin";
 import { pilotValue } from "${importedFrom(outside, selectors)}";
 import type { Pilot } from "${importedFrom(outside, review)}";
-import { snapshotRunning } from "${importedFrom(outside, lease)}";
+import type { holdingMachine } from "${importedFrom(outside, holding)}";
+import { holdingIsLive, snapshotRunning } from "${importedFrom(outside, leaseSelectors)}";
 import { snapshotRunning as bureauRunning } from "${importedFrom(outside, bureau)}";
 import { checked, makeOffice } from "${importedFrom(outside, office)}";
 const project = pilotValue;
@@ -95,6 +97,7 @@ export const generic = <S extends AnyMachineSnapshot>(snapshot: S) => snapshot.v
 export const schema = (snapshot: Pilot) => Schema.is(Schema.Struct({ status: Schema.Literal("active") }))(snapshot); // deny
 const alias = snapshotRunning;
 export const leaseRunning = (snapshot: Pilot) => alias(snapshot); // deny
+export const realHoldingSelector = (snapshot: SnapshotFrom<typeof holdingMachine>) => holdingIsLive(snapshot);
 export const reviewRunning = (snapshot: Pilot) => bureauRunning(snapshot); // deny
 export const read = (snapshot: Pilot) => checked(snapshot, pilotValue);
 export const box = ({ snapshot }: { snapshot: Pilot }) => ({ snapshot }); // deny
@@ -102,7 +105,7 @@ export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const match = (record: { matches: (s: string) => boolean }) => record.matches("ready");
 `,
-    [lease]: `${source(lease)}\nexport { isRunning as snapshotRunning };\n`,
+    [leaseSelectors]: `${source(leaseSelectors)}\nexport { activeStatus as snapshotRunning };\n`,
     [bureau]: `${source(bureau)}\nexport { isRunning as snapshotRunning };\n`,
   };
 

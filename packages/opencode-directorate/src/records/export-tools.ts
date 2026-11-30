@@ -1,11 +1,11 @@
-// Records leaving: the export tools and /directorate-export, which hand a past review to the user as an unredacted ZIP.
 import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect, Schema } from "effect";
 
 import { optional, str } from "../platform/platform.ts";
 import type { DefineTool } from "../platform/platform.ts";
-import { exportReview, listExportReviews } from "./export.ts";
+import { listExportReviews } from "./export-list.ts";
+import { exportReview } from "./export.ts";
 
 type ExportServices =
   | Effect.Services<ReturnType<typeof exportReview>>

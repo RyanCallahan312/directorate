@@ -12,7 +12,8 @@ import {
   strArr,
 } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
-import { Records, sealIdOf } from "../../records/records.ts";
+import { RecordDiscovery, Records, sealIdOf } from "../../records/records.ts";
+import type { CaptureArtifacts } from "../../records/records.ts";
 import { SideSchema } from "../../seal/region.ts";
 import {
   RepoPath,
@@ -85,7 +86,14 @@ class NoteRefused extends Schema.TaggedError<
 
 export const ledgerTools = (
   tool: DefineTool<
-    Sessions | Records | GitCommands | Host | FileSystem.FileSystem | Path.Path
+    | Sessions
+    | Records
+    | RecordDiscovery
+    | CaptureArtifacts
+    | GitCommands
+    | Host
+    | FileSystem.FileSystem
+    | Path.Path
   >
 ) => {
   tool({
@@ -342,7 +350,9 @@ export const ledgerTools = (
 
         return {
           content: sealIndex(
-            Option.isSome(repo) ? yield* store.list({ repo: repo.value }) : []
+            Option.isSome(repo)
+              ? yield* (yield* RecordDiscovery).list({ repo: repo.value })
+              : []
           ),
         };
       }

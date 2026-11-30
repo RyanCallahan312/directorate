@@ -52,7 +52,7 @@ export const seal = [
         file: "src/seal/sessions.ts",
         find: "    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>\n      wait.pipe(beforeHookDeadline(waited))\n    );",
         replace:
-          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      store\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
+          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      discovery\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
       },
     ],
     guards: [

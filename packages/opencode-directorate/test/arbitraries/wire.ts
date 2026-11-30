@@ -13,8 +13,8 @@ const privateRoots = {
   bindingIntent: ["workflow/review/binding/intent.ts", "IntentJson"],
   exportManifest: ["records/export.ts", "ExportManifest"],
   handover: ["workflow/ship/office.ts", "HandoverText"],
-  journal: ["records/repository.ts", "PendingCommit"],
-  lease: ["records/lease.ts", "StoredLease"],
+  journal: ["records/journal.ts", "PendingCommit"],
+  lease: ["records/lease/file.ts", "StoredLease"],
 } as const;
 
 const privateCodec = async (key: keyof typeof privateRoots) => {

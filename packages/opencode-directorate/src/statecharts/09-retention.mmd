@@ -6,9 +6,11 @@ stateDiagram-v2
     %% Question: `claimed` is asked just before removal, and a review may gain a writer just after. Should retention claim `review:<sealId>` itself while it removes the directory?
     %% Source: export const retentionOf
     %% Source: const retentionFiles
+    %% Source: const claimed = yield* Option.match(active, {
     %% Source: const claimed = (sealId
     %% Source: store.gc().pipe(ignore("old seal cleanup failed", "Warn")),
     %% Tests: retention removes an aged review
+    %% Tests: retention keeps write evidence with an unreported mtime or at the exact cutoff
     %% Tests: test("retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one", () =>
     state "Observe directory age" as Observe
     state "Ask for a live writer" as Claimed

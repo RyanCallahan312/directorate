@@ -33,7 +33,7 @@ import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { adapter, Host } from "../src/platform/platform.ts";
-import { Records } from "../src/records/records.ts";
+import { Records, ReportPublication } from "../src/records/records.ts";
 import type { ActiveSeal } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
 import type { Seal } from "../src/seal/record.ts";
@@ -357,7 +357,7 @@ test("directorate_wait returns the Directive once the review is reported", () =>
       yield* observing(shown);
 
       const seal = yield* store.load(id);
-      yield* store.publish(
+      yield* (yield* ReportPublication).publish(
         seal.withProtocol({ reportedAt: yield* DateTime.now }),
         "the Directive"
       );

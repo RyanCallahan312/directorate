@@ -1,5 +1,6 @@
 import {
   ByteSize,
+  Duration,
   Effect,
   FileSystem,
   Option,
@@ -11,14 +12,16 @@ import { Zip } from "effect/encoding";
 import type { PlatformError } from "effect/PlatformError";
 
 import { isDirectory, isFile } from "../platform/platform.ts";
+import type { SealId } from "../seal/seal-id.ts";
 
-/** A review could not be exported: an artifact that is not a regular file or directory, or an archive that failed. */
 export class ExportFailed extends Schema.TaggedError<
   ExportFailed,
   { readonly brand: unique symbol }
 >()("ExportFailed", { message: Schema.String }) {}
 
 type ArchiveEntry = Zip.ContentEntry | Zip.Entry<PlatformError>;
+
+const zipDeadline = Duration.minutes(2);
 
 export const writeArchive = Effect.fn("Directorate.writeArchive")(
   function* writeArchive(
@@ -29,11 +32,11 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
-    const entry = (
+    const archiveRegularFileOrDirectory = (
       name: string
     ): Stream.Stream<ArchiveEntry, PlatformError | ExportFailed> =>
       Stream.unwrap(
-        Effect.gen(function* readEntry() {
+        Effect.gen(function* readArchiveEntryWithoutFollowingLinks() {
           const source = paths.join(root, name);
           const info = yield* fs.lstat(source);
           const mtime = Option.getOrUndefined(info.mtime);
@@ -44,7 +47,9 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
             return Stream.make(Zip.directory(name, { mtime })).pipe(
               Stream.concat(
                 Stream.fromIterable(children.toSorted()).pipe(
-                  Stream.flatMap((child) => entry(`${name}/${child}`))
+                  Stream.flatMap((child) =>
+                    archiveRegularFileOrDirectory(`${name}/${child}`)
+                  )
                 )
               )
             );
@@ -66,7 +71,7 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
       );
 
     return yield* Stream.fromIterable(entries).pipe(
-      Stream.flatMap(entry),
+      Stream.flatMap(archiveRegularFileOrDirectory),
       Stream.pipeThroughChannel(
         Zip.encode<PlatformError | ExportFailed, unknown, ArchiveEntry>()
       ),
@@ -82,7 +87,7 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
     );
   },
   Effect.timeoutOrElse({
-    duration: "2 minutes",
+    duration: zipDeadline,
     orElse: () =>
       Effect.fail(
         new ExportFailed({
@@ -90,4 +95,26 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
         })
       ),
   })
+);
+
+export const publishFinishedArchive = Effect.fnUntraced(
+  function* publishFinishedArchive(
+    id: SealId,
+    output: string,
+    staging: string
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const zip = paths.join(staging, "archive.zip");
+    yield* writeArchive(staging, zip, ["manifest.json", "seal", "sessions"]);
+
+    const archive = paths.join(
+      output,
+      `${id}-${paths.basename(staging).slice(".export-".length)}.zip`
+    );
+
+    yield* fs.link(zip, archive);
+
+    return archive;
+  }
 );

@@ -13,13 +13,21 @@ export { Host } from "../../src/platform/platform.ts";
 export { exportReview } from "../../src/records/export.ts";
 
 export {
-  Granted,
   HeldElsewhere,
   LEASE_FILE,
+  LeaseGranted as Granted,
   ServerLease,
 } from "../../src/records/lease.ts";
 
-export { ActiveSeal, Records, StateRoot } from "../../src/records/records.ts";
+export {
+  ActiveSeal,
+  Records,
+  RecordWrites,
+  ReportPublication,
+  StateRoot,
+} from "../../src/records/records.ts";
+
+export const pendingJournalMethod = "applyPendingJournal";
 
 export { SealJson } from "../../src/seal/record.ts";
 
