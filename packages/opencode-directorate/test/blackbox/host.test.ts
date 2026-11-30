@@ -389,6 +389,53 @@ test("held Ship submission keeps its own answer while same-session commands run"
   );
 });
 
+test("identical overlapping Ship calls are measured only when the hold separates their intents", async () => {
+  const session = "ses_lead";
+
+  const command = {
+    delivery: "queue",
+    name: "directorate-ship",
+    op: "command",
+    session,
+    text: "--scope local",
+  } as const;
+
+  const overlap = (
+    point: Extract<Script["steps"][number], { op: "hold" }>["point"]
+  ) =>
+    runScript(entry, {
+      steps: [
+        { op: "activate" },
+        { agent: "build", notification: "emit", op: "sessionCreate", session },
+        { op: "hold", point, slot: "submit" },
+        { ...command, task: "first" },
+        { op: "entered", slot: "submit" },
+        { ...command, task: "second" },
+        { op: "release", slot: "submit" },
+        { op: "join", task: "first" },
+        { op: "join", task: "second" },
+        { op: "barrier" },
+        { op: "close" },
+      ],
+    });
+
+  const trace = await overlap({ kind: "admission", session });
+
+  const answers = trace.events.filter(({ causal }) =>
+    causal?.some(({ phase }) => phase === "answer")
+  );
+
+  assert.deepEqual(
+    answers.map(({ step }) => step),
+    [3]
+  );
+  assert.equal(compareTraces(trace, trace), undefined);
+  await assert.rejects(
+    overlap({ key: `ship:${session}`, kind: "storageWrite" }),
+    /Ship witness ambiguous: .*command steps 3, 5/u
+  );
+});
+
 test("repeated same-seal resumes each depend on their own custody write", async () => {
   const session = "ses_liaison";
 

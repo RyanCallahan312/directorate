@@ -24,9 +24,6 @@ type Prompt = Parameters<Context["session"]["prompt"]>[0];
 
 type Synthetic = Parameters<Context["session"]["synthetic"]>[0];
 
-// Ship forwards this prompt through its actor mailbox; fiber context need not follow it.
-export const promptAttempt = Symbol("oracle.promptAttempt");
-
 type Item = SessionInbox.User | SessionInbox.Synthetic;
 
 type Idle = SessionMessage.Idle;
@@ -316,9 +313,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
     const admitted = (
       type: "prompt" | "synthetic",
-      input: (Prompt | Synthetic) & {
-        readonly [promptAttempt]?: (key: string) => void;
-      }
+      input: Prompt | Synthetic
     ) =>
       Effect.gen(function* admit() {
         const { sessionID, text } = input;
@@ -331,10 +326,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
         const filingEvent = (phase: FilingNotice["phase"]) =>
           filing ? { filing: { ...filing, id, phase } } : undefined;
-
-        if (ship && type === "prompt") {
-          input[promptAttempt]?.(key);
-        }
 
         trace.observe(
           "inbox.attempt",

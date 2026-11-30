@@ -441,6 +441,7 @@ export const driver = (
       await runtime.remove(file, signal);
       trace.observe("host.leaseLoss", file, { file });
     },
+    measure: operations.measure,
     open,
     release: (point: string) => {
       required(world.gates.get(point), `hold ${point}`).release.resolve(true);
