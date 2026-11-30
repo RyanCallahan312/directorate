@@ -516,7 +516,7 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
 test(
   "the deadline filing reads a reported seal once and still files an overdue one",
   { timeout: 10_000 },
-  async () => {
+  async (t) => {
     const dir = repo();
     const start = Date.now();
 
@@ -572,7 +572,10 @@ test(
         );
 
         // Advancing past the tap's opening gap would time out real filesystem work unrelated to the filing.
-        const afterSweep = Effect.promise(() => settled());
+        const afterSweep = Effect.promise((signal) =>
+          settled(undefined, signal)
+        );
+
         yield* afterSweep;
 
         const notices = (
@@ -603,7 +606,8 @@ test(
         );
         assert.equal(sealJson(done).reportedAt, undefined);
         yield* Scope.close(reloaded.scope, Exit.void);
-      }).pipe(Effect.provide(TestClock.layer()))
+      }).pipe(Effect.provide(TestClock.layer())),
+      { signal: t.signal }
     );
   }
 );

@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { harness, reload, repo, sealOf, twoLocations } from "./harness.ts";
+import {
+  harness,
+  reload,
+  repo,
+  sealOf,
+  settled,
+  twoLocations,
+} from "./harness.ts";
 import type { Harness } from "./harness.ts";
 
 const seal = async (h: Harness) => {
@@ -44,4 +51,11 @@ test("a reload closes the old activation and the new one resumes its review; an 
   const again = await overlapped.call("directorate_ledger_list", { seal: id });
 
   assert.equal(again.content, read.content);
+});
+
+test("ending a test cancels its wait for quiescence", async () => {
+  const controller = new AbortController();
+  const waiting = settled(undefined, controller.signal);
+  controller.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
 });

@@ -44,7 +44,7 @@ if (bytecode === undefined) {
     assert.equal(result.stderr, "");
     assert.equal(
       result.stdout,
-      "2 tests: 2 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo\n"
+      "3 tests: 3 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo\n"
     );
   });
 } else {

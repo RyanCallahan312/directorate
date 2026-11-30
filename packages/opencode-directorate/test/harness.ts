@@ -375,10 +375,14 @@ export const quiet = () =>
  * runs in between). A check of an executing session waits out its timeout: `adjust` moves a virtual clock past it.
  */
 export const settled = async (
-  adjust?: (duration: Duration.Input) => Promise<void>
+  adjust?: (duration: Duration.Input) => Promise<void>,
+  signal?: AbortSignal
 ): Promise<void> => {
+  signal?.throwIfAborted();
+
   if (quiet()) {
     await delay(1);
+    signal?.throwIfAborted();
 
     if (quiet()) {
       return;
@@ -391,7 +395,7 @@ export const settled = async (
 
   await delay(1);
 
-  return settled(adjust);
+  return settled(adjust, signal);
 };
 
 /** False once `left` turns of the event loop have passed. */
