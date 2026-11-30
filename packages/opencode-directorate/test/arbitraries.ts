@@ -20,11 +20,9 @@ import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { reviewMachine } from "../src/workflow/review/actor.ts";
-import {
-  BindingIntent,
-  SealInputSchema,
-} from "../src/workflow/review/binding.ts";
+import { SealInputSchema } from "../src/workflow/review/binding.ts";
 import type { bindingMachine } from "../src/workflow/review/binding.ts";
+import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { Window } from "../src/workflow/review/window.ts";
 import { InboxKindSchema } from "../src/workflow/ship/handoff.ts";
 import {

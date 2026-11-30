@@ -136,7 +136,7 @@ const classified = [
   "json:records/lease.ts#StoredLease",
   "json:records/repository.ts#PendingCommit",
   "json:seal/record.ts#SealJson",
-  "json:workflow/review/binding.ts#IntentJson",
+  "json:workflow/review/binding/intent.ts#IntentJson",
   "json:workflow/ship/office.ts#HandoverText",
   "storage:workflow/ship/storage.ts#ship-attach:*",
   "storage:workflow/ship/storage.ts#ship:*",

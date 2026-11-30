@@ -20,7 +20,7 @@ import { bindingClaim, Claims } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { locationKey } from "../src/platform/platform.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BindingIntent } from "../src/workflow/review/binding.ts";
+import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import {
   entries,
   failingEntries,

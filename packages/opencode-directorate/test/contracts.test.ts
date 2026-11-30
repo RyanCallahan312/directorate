@@ -28,7 +28,7 @@ import { platformLayer } from "../src/index.ts";
 import { Records } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BindingIntent } from "../src/workflow/review/binding.ts";
+import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { ShipState, toStored } from "../src/workflow/ship/state.ts";
 import { AttachIntent } from "../src/workflow/ship/storage.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
