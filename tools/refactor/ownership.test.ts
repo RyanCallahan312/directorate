@@ -12,10 +12,13 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
-import { chartOwner } from "./ownership-rules.ts";
+import { rootInputs } from "./ownership-dependencies.ts";
+import { chartOwner, fileOwner } from "./ownership-rules.ts";
+import type { Owner } from "./ownership-rules.ts";
 import {
   buildOwnership,
   checkOwnership,
+  getLiveOwnership,
   packageDir,
   root,
   trackedPaths,
@@ -25,20 +28,21 @@ const tracked = trackedPaths(root);
 
 const read = (file: string) =>
   readFileSync(
-    path.join(
-      root,
-      file === "oxlint.config.ts" ? file : `${packageDir}/${file}`
-    ),
+    path.join(root, rootInputs.includes(file) ? file : `${packageDir}/${file}`),
     "utf-8"
   );
 
-test("the committed manifest covers the Git inventory and follows actual source dependencies", () => {
-  execFileSync(
-    process.execPath,
-    [path.join(root, "tools/refactor/ownership.ts"), "--check"],
-    { cwd: path.join(root, packageDir) }
-  );
+type Ownership = ReturnType<typeof buildOwnership>;
 
+const usedBy = (
+  ownership: Ownership,
+  kind: keyof Ownership["dependents"],
+  input: string
+) =>
+  ownership.dependents[kind].find(({ sources }) => sources.includes(input))
+    ?.usedBy ?? [];
+
+test("live ownership covers the Git inventory without consulting the generated manifest", () => {
   const inventory = execFileSync(
     "git",
     ["ls-files", "-z", "--", "src", "test"],
@@ -51,12 +55,8 @@ test("the committed manifest covers the Git inventory and follows actual source 
     .filter(Boolean)
     .toSorted();
 
-  const {
-    owners,
-    dependents,
-    controls: catalog,
-    chartTests,
-  } = buildOwnership(tracked, read, controls);
+  const live = getLiveOwnership();
+  const { owners, controls: catalog, chartTests } = live;
 
   assert.deepEqual(Object.keys(owners), inventory);
   assert.deepEqual(
@@ -80,40 +80,349 @@ test("the committed manifest covers the Git inventory and follows actual source 
   assert.equal(owners["src/statecharts/33-pump.mmd"], "W1-a");
 
   assert.equal(catalog.D1?.owner, "W1-b");
-  assert.equal(catalog.D1?.guards[0]?.file, "test/claims.test.ts");
-  assert.deepEqual(dependents.config, [
-    {
-      sources: ["src/feature/agents/agent.ts"],
-      usedBy: ["oxlint.config.ts"],
-    },
+  assert.ok(
+    live.dependents.config.some(({ usedBy: users }) =>
+      users.includes("oxlint.config.ts")
+    )
+  );
+  assert.ok(
+    usedBy(live, "tests", "src/index.ts").includes("test/smoke-bun.test.ts")
+  );
+  assert.ok(
+    !usedBy(live, "tests", "src/index.ts").includes("test/keyed-lock.test.ts")
+  );
+});
+
+test("foundation block paths have a single owner without admitting unrelated paths", () => {
+  const planned = {
+    "src/platform/heard.ts": "W1-b",
+    "src/platform/hook.ts": "W1-c",
+    "src/platform/pump/machine/machine.ts": "W1-a",
+    "src/platform/reply-channel.ts": "W1-a",
+    "src/workflow/review/capture.ts": "W2-b",
+    "src/workflow/review/door.ts": "W2-b",
+    "src/workflow/review/effect/file.ts": "W2-b",
+    "src/workflow/ship/outstanding-writes.ts": "W2-e",
+    "test/arbitraries.test.ts": "orchestrator",
+    "test/arbitraries.ts": "orchestrator",
+    "test/blackbox/host.ts": "orchestrator",
+    "test/layout/platform.json": "orchestrator",
+    "test/machine-protocol.ts": "orchestrator",
+    "test/machine-routing.ts": "orchestrator",
+  } satisfies Record<string, Owner>;
+
+  for (const [file, owner] of Object.entries(planned)) {
+    assert.equal(fileOwner(file), owner, file);
+  }
+
+  for (const file of [
+    "src/platform/unknown.ts",
+    "src/workflow/review/unknown.ts",
+    "test/machines/unknown.ts",
+    "test/unknown.test.ts",
+    "other/test/harness.ts",
+  ]) {
+    assert.throws(() => fileOwner(file), /expected one owner, found none/u);
+  }
+});
+
+test("catalog splits keep the runner shared and assign each control catalog to its lane", () => {
+  const catalogs = {
+    "dispatch-agents": "W1-f",
+    host: "W1-c",
+    mailroom: "W1-a",
+    records: "W1-d",
+    "review-binding": "W2-c",
+    "review-bureau": "W2-b",
+    "review-machine": "W2-a",
+    seal: "W1-e",
+    settings: "W1-g",
+    "ship-machine": "W2-d",
+    "ship-office": "W2-e",
+    station: "W1-b",
+  } satisfies Record<string, Owner>;
+
+  for (const [file, owner] of Object.entries(catalogs)) {
+    assert.equal(fileOwner(`test/controls/catalog/${file}.ts`), owner);
+  }
+
+  assert.equal(fileOwner("test/controls/catalog.ts"), "orchestrator");
+  assert.equal(fileOwner("test/controls/run.ts"), "orchestrator");
+  assert.throws(
+    () => fileOwner("test/controls/catalog/unknown.ts"),
+    /found none/u
+  );
+});
+
+test("split machine specs belong to their lanes while the matrix and conformance harness reach them transitively", () => {
+  const specs = [
+    ["activation", "src/platform/mailroom.ts", "W1-a"],
+    ["binding", "src/workflow/review/binding.ts", "W2-c"],
+    ["holding", "src/records/lease.ts", "W1-d"],
+    ["observer", "src/workflow/review/bureau.ts", "W2-b"],
+    ["pump", "src/platform/mailroom.ts", "W1-a"],
+    ["review", "src/workflow/review/actor.ts", "W2-a"],
+    ["ship", "src/workflow/ship/actor.ts", "W2-d"],
+    ["station", "src/platform/station.ts", "W1-b"],
+  ] as const;
+
+  const matrix = "test/machines-matrix.test.ts";
+  const conformance = "test/statecharts-conformance.test.ts";
+  const fixtures = "test/machines/fixtures.ts";
+  const rules = "test/machines/rules.ts";
+  const chart = "src/statecharts/33-pump.mmd";
+
+  const modules = new Map<string, string>([
+    [
+      matrix,
+      'import "./machines/fixtures.ts";\ntest("matrix witness", () => {});',
+    ],
+    [conformance, 'import "./machines/fixtures.ts";'],
+    [fixtures, specs.map(([name]) => `import "./${name}.ts";`).join("\n")],
+    [rules, ""],
+    [chart, '%% Source: "const pumpMachine ="\n%% Tests: "matrix witness"\n'],
   ]);
 
-  const usedBy = (kind: keyof typeof dependents, source: string) =>
-    dependents[kind].find(({ sources }) => sources.includes(source))?.usedBy ??
-    [];
+  for (const [name, source] of specs) {
+    modules.set(source, "");
+    modules.set(
+      `test/machines/${name}.ts`,
+      `import "../../${source}";\nimport "./rules.ts";`
+    );
+  }
 
-  // D1 mutates only Claims; its guard also depends on the host ids.
-  assert.ok(!catalog.D1?.edits.includes("src/platform/host-id.ts"));
-  assert.ok(usedBy("controls", "src/platform/host-id.ts").includes("D1"));
+  modules.set("src/platform/mailroom.ts", "export const pumpMachine = {};");
+
+  const build = (paths: readonly string[]) =>
+    buildOwnership(paths, (file) => modules.get(file) ?? "", []);
+
+  const live = build([...modules.keys()]);
+
+  assert.deepEqual(live, build([...modules.keys()].toReversed()));
+  assert.equal(live.owners[fixtures], "orchestrator");
+  assert.equal(live.owners[rules], "orchestrator");
+  assert.equal(live.owners[chart], "W1-a");
+  assert.deepEqual(live.chartTests[chart], [matrix]);
+  assert.deepEqual(usedBy(live, "charts", "src/platform/mailroom.ts"), [chart]);
+  assert.deepEqual(usedBy(live, "charts", matrix), [chart]);
+
+  for (const [name, source, owner] of specs) {
+    const spec = `test/machines/${name}.ts`;
+    assert.equal(live.owners[spec], owner);
+    assert.deepEqual(usedBy(live, "tests", spec), [matrix, conformance]);
+    assert.ok(usedBy(live, "tests", source).includes(matrix), source);
+  }
+});
+
+test("package exports, Vite entry and OpenCode registration follow the tracked package wiring", () => {
+  const live = getLiveOwnership();
+
+  for (const input of [
+    "src/index.ts",
+    "src/tui.ts",
+    "src/rpc.ts",
+    "dist/gui-experimental.cjs",
+  ]) {
+    assert.ok(usedBy(live, "config", input).includes("package.json"), input);
+  }
+
+  const viteInputs = live.dependents.config.flatMap(
+    ({ sources, usedBy: users }) =>
+      users.includes("vite.config.ts") ? sources : []
+  );
+
+  assert.equal(viteInputs.length, 1);
+
+  for (const entry of viteInputs) {
+    assert.ok(usedBy(live, "config", entry).includes("package.json"));
+    assert.ok(
+      usedBy(live, "tests", entry).includes("test/plugin-settings.test.ts")
+    );
+  }
+
+  assert.ok(usedBy(live, "config", "src/index.ts").includes("opencode.jsonc"));
+  assert.ok(!usedBy(live, "config", "src/tui.ts").includes("opencode.jsonc"));
+
+  const files = new Map([
+    [
+      "package.json",
+      '{"exports":{".":"./src/index.ts","./gui-experimental":"./dist/gui-experimental.cjs"}}',
+    ],
+    [
+      "opencode.jsonc",
+      '{\n  "plugins": ["./packages/opencode-directorate"],\n}',
+    ],
+    ["vite.config.ts", 'gui({ entry: "src/tui.ts" })'],
+    ["src/index.ts", ""],
+    ["src/tui.ts", ""],
+    ["src/gui.ts", ""],
+  ]);
+
+  const build = () =>
+    buildOwnership([...files.keys()], (file) => files.get(file) ?? "", []);
+
+  const retargeted = build();
+  assert.deepEqual(usedBy(retargeted, "config", "src/tui.ts"), [
+    "package.json",
+    "vite.config.ts",
+  ]);
+  assert.deepEqual(usedBy(retargeted, "config", "src/gui.ts"), []);
+  files.set("opencode.jsonc", '{\n  "plugins": ["other-package"],\n}');
+  assert.deepEqual(usedBy(build(), "config", "src/index.ts"), ["package.json"]);
+  files.delete("src/tui.ts");
+  assert.throws(build, /vite.config.ts: src\/tui.ts is not tracked/u);
+});
+
+test("the live reverse index includes real runtime reads, subprocesses and reloads", () => {
+  const live = getLiveOwnership();
+
+  const edges = [
+    ["dist/gui-experimental.cjs", "test/plugin-settings.test.ts"],
+    ["dist/gui-experimental.cjs", "test/architecture.test.ts"],
+    ["vite.config.ts", "test/plugin-settings.test.ts"],
+    ["directorate.example.json", "test/plugin-settings.test.ts"],
+    ["ARCHITECTURE.md", "test/architecture.test.ts"],
+    ["test/architecture-fixtures/noisy.mjs", "test/architecture.test.ts"],
+    ["src/statecharts/33-pump.mmd", "test/statecharts-conformance.test.ts"],
+    ["src/statecharts/33-pump.mmd", "test/statecharts-citations.test.ts"],
+    ["test/machines-matrix.test.ts", "test/statecharts-citations.test.ts"],
+    ["test/stored/ledger.json", "test/contracts.test.ts"],
+    ["test/stored/ledger.json", "test/records-fixes.test.ts"],
+    ["test/stored/ledger.json", "test/records-journal.test.ts"],
+    ["test/stored/surface.json", "test/surface.test.ts"],
+    ["test/stored/directorate.sparse.expected.json", "test/contracts.test.ts"],
+    ["test/stored/epilogue.owed", "test/contracts.test.ts"],
+    ["test/controls/run.ts", "test/controls/harness.test.ts"],
+    ["test/controls/reporter.ts", "test/controls/harness.test.ts"],
+    ["test/changed.ts", "test/controls/harness.test.ts"],
+    ["test/ci/node-diagnostic.ts", "test/controls/harness.test.ts"],
+    ["test/harness.test.ts", "test/ci/run.test.ts"],
+    ["agents/directorate_auditor.md", "test/plugin-review-children.test.ts"],
+    ["skills/directorate-lenses/SKILL.md", "test/plugin-setup.test.ts"],
+    [
+      "skills/directorate-lenses/references/triage.md",
+      "test/plugin-setup.test.ts",
+    ],
+    ["test/records-lease-holder.ts", "test/records-lease.test.ts"],
+    ["test/smoke-bun.ts", "test/smoke-bun.test.ts"],
+    ["tools/ci-bun-test.ts", "test/smoke-bun.test.ts"],
+    ["package.json", "test/smoke-bun.test.ts"],
+  ] as const;
+
+  for (const [input, dependent] of edges) {
+    assert.ok(
+      usedBy(live, "tests", input).includes(dependent),
+      `${input} -> ${dependent}`
+    );
+  }
+
   assert.ok(
-    usedBy("tests", "src/workflow/review/actor.ts").includes(
-      "test/smoke-bun.test.ts"
+    !usedBy(live, "tests", "test/stored/surface.json").includes(
+      "test/contracts.test.ts"
     )
   );
   assert.ok(
-    !usedBy("tests", "src/workflow/review/actor.ts").includes(
-      "test/keyed-lock.test.ts"
+    !usedBy(live, "tests", "dist/gui-experimental.cjs").includes(
+      "test/plugin-setup.test.ts"
     )
   );
   assert.ok(
-    usedBy("charts", "src/workflow/review/binding.ts").includes(
-      "src/statecharts/06-review-custody.mmd"
-    )
+    usedBy(
+      live,
+      "config",
+      "test/dispatch-settlement.property.test.ts"
+    ).includes("test/ci/run.ts")
   );
-  assert.ok(
-    !usedBy("charts", "src/workflow/review/binding.ts").includes(
-      "src/statecharts/01-ship-prompt.mmd"
-    )
+});
+
+test("computed reloads follow the imported module, including when a control depends on it through its guard", () => {
+  const guard = "test/review-bulletin.test.ts";
+  const producer = "src/platform/station/claims.ts";
+  const target = "src/platform/host-id.ts";
+  const d1 = controls.find(({ id }) => id === "D1");
+  assert.ok(d1);
+
+  const files = new Map([
+    [
+      guard,
+      `const reload = (copy: string) => import(\`../${producer}?bulletin=\${copy}\`);`,
+    ],
+    [producer, ""],
+    [target, ""],
+  ]);
+
+  const live = buildOwnership(
+    [...files.keys()],
+    (file) => files.get(file) ?? "",
+    [
+      {
+        ...d1,
+        edits: [{ file: target, find: "old", replace: "new" }],
+        guards: [{ file: guard, title: "bulletin reload" }],
+      },
+    ]
+  );
+
+  assert.deepEqual(usedBy(live, "tests", producer), [guard]);
+  assert.deepEqual(usedBy(live, "controls", producer), ["D1"]);
+  assert.deepEqual(live.controls.D1?.edits, [target]);
+});
+
+test("compile controls index both twins and their imports and preserve their lane", () => {
+  const negative = "test/controls/fixtures/negative.ts.txt";
+  const positive = "test/controls/fixtures/positive.ts.txt";
+  const namedNegative = "test/controls/fixtures/ship-machine/negative.ts.txt";
+  const namedPositive = "test/controls/fixtures/ship-machine/positive.ts.txt";
+  const source = "src/workflow/ship/state.ts";
+  const nested = "src/platform/host-id.ts";
+  const compile = { code: 18_048, line: 1, negative, positive };
+
+  const named = {
+    ...compile,
+    negative: namedNegative,
+    positive: namedPositive,
+  };
+
+  const files = new Map([
+    [negative, 'import "../../../src/workflow/ship/state.ts";'],
+    [positive, 'import "../../../src/workflow/ship/state.ts";'],
+    [namedNegative, ""],
+    [namedPositive, ""],
+    [source, 'import "../../platform/host-id.ts";'],
+    [nested, ""],
+  ]);
+
+  const generate = () =>
+    buildOwnership([...files.keys()], (file) => files.get(file) ?? "", [
+      { compile, edits: [], guards: [], id: "A1" },
+      { compile: named, id: "A2" },
+    ]);
+
+  const live = generate();
+
+  assert.deepEqual(live.controls.A1, {
+    compile,
+    edits: [],
+    guards: [],
+    owner: "W2-d",
+  });
+  assert.equal(live.controls.A2?.owner, "W2-d");
+  assert.equal(live.owners[namedPositive], "W2-d");
+
+  for (const input of [positive, negative, source, nested]) {
+    assert.deepEqual(usedBy(live, "controls", input), ["A1"], input);
+  }
+
+  assert.deepEqual(usedBy(live, "controls", namedNegative), ["A2"]);
+  assert.deepEqual(usedBy(live, "controls", namedPositive), ["A2"]);
+
+  files.set(positive, "");
+  files.set(negative, "");
+  assert.throws(generate, /A1: put compile twins in a lane/u);
+  files.delete(negative);
+  assert.throws(
+    generate,
+    /A1 compile fixture: .*negative\.ts\.txt is not tracked/u
   );
 });
 
@@ -180,7 +489,7 @@ test("the Git index drives path additions, and the check rejects drift without a
   assert.throws(generate, /src\/unknown\.ts: expected one owner, found none/u);
 });
 
-test("anchor-only citations reject an ambiguous source, and a control cannot lose its named guard file", () => {
+test("anchor-only citations reject global ambiguity including test controls, and controls keep their guard files", () => {
   const chart = "src/statecharts/example.mmd";
   const src = "src/seal/target.ts";
   const duplicate = "src/seal/record.ts";
@@ -204,6 +513,12 @@ test("anchor-only citations reject an ambiguous source, and a control cannot los
   assert.throws(
     generate,
     /must name exactly one line.*src\/seal\/record\.ts:1.*src\/seal\/target\.ts:1/u
+  );
+  files.delete(duplicate);
+  files.set("test/controls/catalog.ts", 'const duplicate = "an exact title";');
+  assert.throws(
+    generate,
+    /must name exactly one line.*test\/controls\/catalog\.ts:1.*test\/seal-units\.test\.ts:1/u
   );
 
   const d1 = controls.find(({ id }) => id === "D1");

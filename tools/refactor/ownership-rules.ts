@@ -21,11 +21,17 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
     "orchestrator",
     /^(?:AGENTS\.md|platform\/platform\.ts|workflow\/review\/review\.ts|workflow\/ship\/ship\.ts|statecharts\/(?:README\.md|build\.py|index\.html|walkthrough\.html\.in))$/u,
   ],
-  ["W1-a", /^platform\/(?:mailroom(?:[./-]|$)|keyed-lock\.ts$)/u],
-  ["W1-b", /^platform\/(?:station(?:[./-]|$)|claims\.ts$)/u],
+  [
+    "W1-a",
+    /^platform\/(?:mailroom(?:[./-]|$)|(?:activation|pump)\/|(?:hook-deadline|keyed-lock|office|reply-channel)\.ts$)/u,
+  ],
+  [
+    "W1-b",
+    /^platform\/(?:station(?:[./-]|$)|(?:claims|heard|owed-events)\.ts$)/u,
+  ],
   [
     "W1-c",
-    /^platform\/(?:git|command|worktree|tool|host|host-record|process-identity|stored|error|utf8|hash|host-id)\.ts$/u,
+    /^platform\/(?:git|command|worktree|tool|hook|host|host-record|process-identity|stored|error|utf8|hash|host-id)\.ts$/u,
   ],
   ["W1-d", /^records\//u],
   ["W1-e", /^(?:seal\/|exclusions\.ts$)/u],
@@ -37,7 +43,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-b",
-    /^workflow\/review\/(?:(?:bureau|logic|prefix|tools|command)\.ts$|observer(?:[./-]|$))/u,
+    /^workflow\/review\/(?:(?:bureau|capture|command|door|launches|logic|observation|prefix|reconciliation|tools)\.ts$|effect\/|observer(?:[./-]|$))/u,
   ],
   [
     "W2-c",
@@ -49,7 +55,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-e",
-    /^workflow\/ship\/(?:(?:logic|office|evidence|command|storage|desk)\.ts$|effect\/)/u,
+    /^workflow\/ship\/(?:(?:logic|office|outstanding-writes|evidence|command|storage|desk)\.ts$|effect\/)/u,
   ],
   ["W3-a", /^index\.ts$/u],
 ]);
@@ -58,7 +64,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
 const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   [
     "orchestrator",
-    /^(?:(?:architecture-fixtures|ci|controls|stored)\/|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
+    /^(?:(?:architecture-fixtures|blackbox|ci|layout|stored)\/|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
   ],
   ["W1-a", /^(?:keyed-lock|mailroom|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u],
   [
@@ -96,14 +102,73 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ["W3-b", /^(?:git-fixture|harness)\.test\.ts$/u],
 ]);
 
+const MACHINE_SPEC_OWNERS: ReadonlyMap<string, Owner> = new Map([
+  ["activation", "W1-a"],
+  ["binding", "W2-c"],
+  ["fixtures", "orchestrator"],
+  ["holding", "W1-d"],
+  ["observer", "W2-b"],
+  ["pump", "W1-a"],
+  ["review", "W2-a"],
+  ["rules", "orchestrator"],
+  ["ship", "W2-d"],
+  ["station", "W1-b"],
+]);
+
+const TREE_RULES = new Map([
+  ["src", SOURCE],
+  ["test", TEST],
+]);
+
+const CONTROL_OWNERS: ReadonlyMap<string, Lane> = new Map([
+  ["dispatch-agents", "W1-f"],
+  ["host", "W1-c"],
+  ["mailroom", "W1-a"],
+  ["records", "W1-d"],
+  ["review-binding", "W2-c"],
+  ["review-bureau", "W2-b"],
+  ["review-machine", "W2-a"],
+  ["seal", "W1-e"],
+  ["settings", "W1-g"],
+  ["ship-machine", "W2-d"],
+  ["ship-office", "W2-e"],
+  ["station", "W1-b"],
+]);
+
+export const isCompileFixture = (file: string) =>
+  /^test\/controls\/fixtures\/.+\.ts\.txt$/u.test(file);
+
+const controlsOwner = (file: string): Owner | undefined => {
+  const catalog = /^test\/controls\/catalog\/(?<name>[^/]+)\.ts$/u.exec(file);
+
+  if (catalog) {
+    return CONTROL_OWNERS.get(catalog.groups?.name ?? "");
+  }
+
+  if (file.startsWith("test/controls/fixtures/")) {
+    const lane = /^test\/controls\/fixtures\/(?<name>[^/]+)\//u.exec(file);
+
+    return CONTROL_OWNERS.get(lane?.groups?.name ?? "") ?? "orchestrator";
+  }
+};
+
 export const fileOwner = (file: string): Owner => {
-  const [tree, ...parts] = file.split("/");
-  const rules = tree === "src" ? SOURCE : TEST;
+  const [tree = "", ...parts] = file.split("/");
+  const rules = TREE_RULES.get(tree) ?? [];
   const local = parts.join("/");
 
   const matches = [...rules].flatMap(([owner, pattern]) =>
     pattern.test(local) ? [owner] : []
   );
+
+  const machineSpec = /^test\/machines\/(?<name>[^/]+)\.ts$/u.exec(file);
+  const machineOwner = MACHINE_SPEC_OWNERS.get(machineSpec?.groups?.name ?? "");
+
+  for (const owner of [machineOwner, controlsOwner(file)]) {
+    if (owner !== undefined) {
+      matches.push(owner);
+    }
+  }
 
   if (matches.length !== 1 || matches[0] === undefined) {
     throw new Error(
