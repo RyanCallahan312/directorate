@@ -45,3 +45,22 @@ At `1dd09ec`, ordinary post-reload callers wait at an explicit script barrier. T
 `node tools/oracle.ts --base-base --deep` then completed **2,000 distinct scripts with zero differences** against two independent frozen installs of `sem-base`. Seed: `207283022600667`; corpus SHA-256: `c4bd14f4690a169b9f9eac35eb4fa2d985880a734e712891c3fb96691cc62b69`; child PIDs: `49585`, `49586`; elapsed: 1,226.453 s. Repeat with `--base-base --deep --seed 207283022600667` on that assembly. This result covers the pristine comparison, not the mutation campaign or the Ship candidate.
 
 The subsequent complete warm `--ci` run matched both fixed scripts but took **5.096 s**, above the five-second sizing target: 1.915 s to materialize and install, 1.501 s to compare, 1.680 s to clean up. The measurement includes cleanup.
+
+## Final baseline admission
+
+On exact driver `bb7ba708486aea74eb798d4465613998b8673ec5`, both fixed public-plugin scripts matched in three serial warm `--ci` trials: **4.77 s, 4.34 s, and 3.89 s** wall time, including the nested frozen install, both children, and cleanup. Fixed corpus SHA-256: `d9f5de53ffeaceb42d66ffe5b32608077f3c171ba29cb2068738164266898b98`.
+
+The final base/base run completed **2,000 distinct scripts with zero differences** on two independently installed `sem-base` revisions (`e6e803f37e77c69426cb72983c4c773f323b34c8`). Seed: `206090837815731`; corpus SHA-256: `67309b1a1c7eed6bcebfca576106e776117a5e9a33f4009b1f298d0dd7bae2f2`; child PIDs: `37594`, `37595`; wall time: **1,226.68 s** (runner elapsed: 1,226.623 s). The retained deep JSONL capture has SHA-256 `b8c85c14447a06b0155dee1ce162358d2b81acc2cd30fb06b16493b661e0e217`; a replay keeps the corpus digest, not the PIDs, timing, or capture digest.
+
+To reproduce, use a clean checkout of the driver above (Node 24.11.0, Bun 1.3.14). Resolve the warm Bun cache before switching to isolated HOME/XDG/TMPDIR, and run the trials serially:
+
+```sh
+bun install --frozen-lockfile
+export BUN_INSTALL_CACHE_DIR="$(bun pm cache)"
+for trial in 1 2 3; do
+  /usr/bin/time -p node tools/oracle.ts --ci
+done
+/usr/bin/time -p node tools/oracle.ts --base-base --deep --seed 206090837815731
+```
+
+The separate [sensitivity campaign](../oracle-sensitivity.md) killed **6 of 86 original controls**, with 80 survivors and no invalid runs. It also killed the extra `fresh-on-replay` mutant, which is not included in the 86.
