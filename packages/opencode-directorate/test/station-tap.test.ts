@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import { Location } from "@opencode/schema/location";
 import { createEffectActor, setupEffect } from "@xstate/effect";
 import {
   Context,
@@ -24,6 +25,7 @@ import { TestClock } from "effect/testing";
 
 import { Claims, claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { locationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
@@ -155,6 +157,42 @@ const gapsReach = (world: World, n: number) =>
     Effect.andThen(Ref.get(world.gaps)),
     Effect.repeat({ until: (gaps) => gaps >= n })
   );
+
+test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches a share", () =>
+  scenario((world) =>
+    Effect.gen(function* addressedShutdown() {
+      const location = Schema.decodeUnknownEffect(Location.Ref);
+      const here = yield* location({ directory: "/w1b/shutdown" });
+
+      const foreign = yield* location({
+        directory: here.directory,
+        workspaceID: "wrk_station-foreign",
+      });
+
+      const live = hostEvent("session.idle");
+      const a = yield* activate(locationKey(here), duties(world));
+
+      yield* gapsReach(world, 1);
+      yield* PubSub.publish(
+        world.host,
+        Object.assign(hostEvent("location.shutdown"), { location: foreign })
+      );
+      yield* PubSub.publish(world.host, live);
+      yield* flush;
+      assert.deepEqual(yield* Ref.get(world.heard), [idOf(live)]);
+      assert.deepEqual(yield* Ref.get(world.applied), [idOf(live)]);
+
+      yield* PubSub.publish(
+        world.host,
+        Object.assign(hostEvent("location.shutdown"), { location: here })
+      );
+      yield* flush;
+      assert.equal(yield* a.mailroom.opened, false);
+      assert.deepEqual(yield* Ref.get(world.heard), [idOf(live)]);
+      assert.deepEqual(yield* Ref.get(world.applied), [idOf(live)]);
+      yield* a.close;
+    })
+  ));
 
 test("the tap subscribes before it reconciles the gap: an event the host sends meanwhile is heard", () =>
   scenario((world) =>

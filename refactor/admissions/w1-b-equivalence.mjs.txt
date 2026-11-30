@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+
+const root = new URL("./packages/opencode-directorate/", pathToFileURL(`${process.argv[2]}/`));
+const oldRoot = new URL("./packages/opencode-directorate/", pathToFileURL(`${process.argv[3]}/`));
+const { DateTime, Effect, Option } = await import(new URL("node_modules/effect/dist/index.js", root).href);
+const Old = await import(new URL("src/platform/claims.ts", oldRoot).href);
+const New = await import(new URL("src/platform/claims.ts", root).href);
+const { replayUntil, remainingReplay } = await import(new URL("src/platform/station/replay.ts", root).href);
+const { SealIdSchema } = await import(new URL("src/seal/seal-id.ts", root).href);
+const { SessionIdSchema } = await import(new URL("src/platform/host-id.ts", root).href);
+const { ActivationIdSchema } = await import(new URL("src/platform/activation-id.ts", root).href);
+
+let seed = 0x571b09;
+const pick = (n) => {
+  seed ^= seed << 13;
+  seed ^= seed >>> 17;
+  seed ^= seed << 5;
+  return (seed >>> 0) % n;
+};
+
+const seals = ["000001", "000002"].map(
+  (suffix) => SealIdSchema.make(`directorate-20260101000000-${suffix}`),
+);
+
+const text = ["", "original", " \n旧 ", "@@", "writer🪪"];
+const claimValue = (o) => [o?._tag, o?.epoch, o?.holder];
+const asSession = (id) => SessionIdSchema.make(`ses_proof-${id}`);
+
+const probe = ({ claims, hints, carryover, bulletin }, i, test) =>
+  Effect.gen(function* () {
+    const results = [];
+    const [holder, , follow, value, fence] = test;
+    const epoch = ActivationIdSchema.make(text[test[1]]);
+    const peerEpoch = ActivationIdSchema.make(`competing@${i}`);
+    const key = New.reviewClaim(seals[0]);
+    const competing = New.bindingClaim(asSession(i));
+    const owner = text[holder];
+    const another = `${owner}ß`;
+    let yielded = 0;
+    let heard = 0;
+    const first = () => (yielded += 1, Promise.resolve());
+    const next = () => {
+      yielded += 2;
+      return follow === 0 ? Promise.reject(Error("refusal")) : Promise.resolve();
+    };
+
+    const unsubscribe = yield* bulletin.subscribe(key, () => heard += 1);
+    results.push(claimValue(yield* claims.claim(key, owner, epoch, first)));
+    if (fence === 1) yield* claims.fence(epoch);
+    results.push(claimValue(yield* claims.claim(key, owner, epoch, next)));
+    results.push(claimValue(yield* claims.claim(key, another, peerEpoch, first)));
+    results.push(yield* claims.release(key, another));
+    results.push(claimValue(yield* claims.holderOf(key)));
+    results.push(yield* claims.claimed("review"));
+    yield* claims.claim(competing, another, peerEpoch, first);
+    yield* claims.requestHandover(key);
+    yield* bulletin.announce(key);
+    unsubscribe();
+    yield* bulletin.announce(key);
+    results.push(yielded, heard);
+    results.push(yield* claims.releaseAll(epoch));
+    results.push(yield* claims.isFenced(epoch));
+    results.push(claimValue(yield* claims.holderOf(competing)));
+    results.push(yield* claims.release(competing, another));
+    results.push(yield* claims.holderOf(key));
+
+    const kid = asSession(i);
+    const parent = asSession(i + 1);
+    yield* hints.hintParent(kid, parent);
+    yield* hints.hintSeal(kid, seals[value]);
+    yield* hints.rehintSeal(kid, seals[1 - value]);
+    yield* hints.dropSealHint(kid, seals[1 - value]);
+    results.push(yield* hints.parentHint(kid), yield* hints.sealHint(kid));
+    yield* hints.dropSealHint(kid, seals[value]);
+    yield* hints.dropParentHint(kid);
+    results.push(yield* hints.parentHint(kid), yield* hints.sealHint(kid));
+
+    yield* carryover.hintLaunch(kid, seals[value]);
+    yield* carryover.leave(key, text[test[1]]);
+    yield* carryover.oweReconcile(key);
+    results.push(yield* carryover.takeLaunchHint(kid), yield* carryover.takeLaunchHint(kid));
+    results.push(yield* carryover.takeLeft(key), yield* carryover.takeLeft(key));
+    results.push(yield* carryover.takeReconcile(key), yield* carryover.takeReconcile(key));
+    return results;
+  });
+
+const old = await Effect.runPromise(Old.Claims.pipe(Effect.provide(Old.Claims.layer)));
+
+await Effect.runPromise(Effect.gen(function* () {
+  const writers = yield* New.WriterClaims;
+  const hints = yield* New.SessionHints;
+  const carryover = yield* New.WriterCarryover;
+  const bulletin = yield* New.ChangeBulletin;
+  const pairs = [
+    {
+      claims: { ...old, requestHandover: old.yield },
+      hints: old,
+      carryover: old,
+      bulletin: old,
+    },
+    {
+      claims: {
+        ...writers,
+        claim: (key, holder, epoch, fn) =>
+          writers.claim(key, New.ClaimHolder.make({ holder, epoch }), fn),
+      },
+      hints,
+      carryover,
+      bulletin,
+    },
+  ];
+
+  const extremes = [-0, Number.MIN_VALUE, -1.25, 1.25, 8.64e15, 8.64e15 + 17, Number.MAX_VALUE];
+  const utc = (epoch) => DateTime.mapEpochMillis(DateTime.makeUnsafe(1), () => epoch);
+  let windowPairs = 0;
+  for (let i = 0; i < 10_000; i++) {
+    const test = [pick(text.length), pick(text.length), pick(2), pick(2), pick(2)];
+    const original = yield* probe(pairs[0], i, test);
+    const candidate = yield* probe(pairs[1], i, test);
+    assert.deepEqual(candidate, original, `claims case ${i} [${test}]`);
+
+    const now = pick(3) === 0 ? extremes[pick(extremes.length)] : (pick(250_000) - 125_000) / 4;
+    const span = [-0.25, 0, 0.25, 29_999.75, 30_000, 30_000.25][pick(6)];
+    const prior = pick(3) === 0 ? undefined : now + span;
+    const expected = prior !== undefined && now <= prior ? prior : now + 30_000;
+    const actual = replayUntil(prior === undefined ? undefined : utc(prior), utc(now));
+    assert.ok(Object.is(DateTime.toEpochMillis(actual), expected), `window ${i}`);
+    assert.equal(remainingReplay(actual, utc(now)), expected - now);
+    windowPairs += 1;
+  }
+  assert.equal(windowPairs, 10_000);
+}).pipe(Effect.provide(New.Claims.layer)));
+process.stdout.write("10,000 Claims protocol comparisons; 10,000 Station replay-window comparisons; seed 0x571b09\n");

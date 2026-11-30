@@ -66,3 +66,19 @@ One 30-second opening window is shared by gap marking and replay; the first live
 The owed queue is for Review work which did not run during drain, stand-down, or handover. A host-record scan cannot recover every callback's input (for example, inbox queueing, delivery or cancellation); the raw event survives because reapplying the Review share is safe if it turns out the write already ran. Replaying a foreign Location's row could start a writer no local demand requested. The queue is distinct from live deduplication and from the claim-key reconciliation mark.
 
 `taps@1` stores registration order of native activation strings per Location. Registration of an existing epoch retains its place. Unregister removes only the named epoch and drops its empty bucket. The newest eligible tap is checked before starting replay, not held as a lock across any await. These three slots are lazy and install once with frozen descriptor flags; their layout checks alone determine acceptance.
+
+## Named shutdown fixture admission
+
+`a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches a share` passed with `node --test --test-name-pattern='whole Location' packages/opencode-directorate/test/station-tap.test.ts` on `sem-base`. A foreign workspace on the same directory is not the activated Location. Changing only the named-shutdown classification to return `true` failed: the foreign message drained the Station and leaked neither later live share; the first share log was `[]` instead of the live event ID. The local message must fence and reach neither share.
+
+## Pre-switch comparison
+
+The temporary comparison driver `refactor/admissions/w1-b-equivalence.mjs.txt` ran against actual `sem-base` Claims and the draft split capabilities instantiated on the same installed Effect runtime: 10,000 cases with seed `0x571b09`. Each case ran old then new using the same keys after exact cleanup, comparing grants, incumbent/fenced outcomes, hinted and consumed values, bulletin delivery, and native handover requests. It separately compared 10,000 windows computed by the old numeric decision and the draft `DateTime.Utc` decision, including equality, expiry, fractions, `-0`, and finite epochs outside JavaScript Date's printable range. All comparisons passed. The test is sequential and does not substitute for the real reload and interruption suites.
+
+To repeat, copy the driver to a `.mjs` in scratch and run `node <driver> <candidate repository root> <sem-base archived root>` with both package installations resolving to the same Effect package, as in the existing overlap admission.
+
+The second temporary driver, `refactor/admissions/w1-b-live-route-equivalence.mjs.txt`, runs the real Station actor from each copy on one 10,000-event schedule (seed `0x5e71b0`). It varies named foreign shutdown, child creation and deletion, absence/duplication of live IDs, and duplicates crossing the FIFO horizon. It compares the ordered Ship and Review share traces, including whether the parent hint was visible to each share. Both sides held an empty-but-valid lease token. The old and cutover copy produced 15,477 equal records. Run this driver with the archive root first, then the candidate root. It does not generate failed shares or reload handovers, which the permanent fixtures cover.
+
+## Draft control evidence
+
+The exact re-pinned cases `D1,D4,A2,A4,A6,F2,H1,N7,N7b,Q1,Q2,Q7,Q9,V1,V2,W1,W2` reported 17 caught from a green scratch candidate baseline. The shared cutover additionally re-pins `I3` (stop announcement after claim release) and `H4` (boot restores dispatch hints), without changing their guarding tests.
