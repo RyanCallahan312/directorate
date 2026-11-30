@@ -2210,6 +2210,8 @@
           "layout/workflow/review.json",
           "layout/workflow/ship.json",
           "package.json",
+          "src/seal/page-budget.ts",
+          "src/seal/region-page.ts",
           "test/arbitraries/boundaries.ts",
           "test/arbitraries/private.ts",
           "test/arbitraries/wire.ts",
@@ -6047,6 +6049,19 @@
         ]
       },
       {
+        "sources": ["src/seal/page-budget.ts", "src/seal/region-page.ts"],
+        "usedBy": [
+          "test/arbitraries.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts",
+          "test/seal-units.test.ts",
+          "test/statecharts-conformance.test.ts"
+        ]
+      },
+      {
         "sources": ["src/seal/repo-path.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
@@ -7610,8 +7625,10 @@
     "src/seal/door.ts": "W1-e",
     "src/seal/ends.ts": "W1-e",
     "src/seal/freshness.ts": "W1-e",
+    "src/seal/page-budget.ts": "W1-e",
     "src/seal/raw-diff.ts": "W1-e",
     "src/seal/record.ts": "W1-e",
+    "src/seal/region-page.ts": "W1-e",
     "src/seal/region.ts": "W1-e",
     "src/seal/repo-path.ts": "W1-e",
     "src/seal/resolved-ends.ts": "W1-e",
