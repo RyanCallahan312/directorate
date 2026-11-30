@@ -7,8 +7,8 @@ import { scanModule } from "../../packages/opencode-directorate/test/architectur
 import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
 import type { Control } from "../../packages/opencode-directorate/test/controls/control.ts";
 import {
-  citationsFor,
   isModule,
+  ownershipCitations,
   requireTracked,
 } from "./ownership-citations.ts";
 import { chartOwner, fileOwner } from "./ownership-rules.ts";
@@ -230,16 +230,16 @@ export const buildOwnership = (
     { owner: Owner; sources: string[]; tests: string[] }
   >();
 
+  const citationsFor = ownershipCitations(files, read);
+
   for (const file of paths.filter(isChart)) {
-    const sources = citationsFor("Source", file, files, read);
+    const sources = citationsFor("Source", file);
 
     charts.set(file, {
       owner: chartOwner(path.posix.basename(file), sources),
       sources: sorted(sources.map((citation) => citation.file)),
       tests: sorted(
-        citationsFor("Tests", file, files, read).map(
-          (citation) => citation.file
-        )
+        citationsFor("Tests", file).map((citation) => citation.file)
       ),
     });
   }

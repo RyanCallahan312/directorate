@@ -18,25 +18,22 @@ export const requireTracked = (
   return file;
 };
 
-const resolvers = new WeakMap<
-  (file: string) => string,
-  ReturnType<typeof citationResolver>
->();
-
-export const citationsFor = (
-  kind: CitationKind,
-  chart: string,
+export const ownershipCitations = (
   files: ReadonlySet<string>,
   read: (file: string) => string
-): Citation[] => {
-  // The generator shares one read snapshot for the entire inventory.
-  const resolve = resolvers.get(read) ?? citationResolver(files, read);
+) => {
+  let resolve: ReturnType<typeof citationResolver> | undefined;
 
-  resolvers.set(read, resolve);
+  return (kind: CitationKind, chart: string): Citation[] => {
+    resolve ??= citationResolver(files, read);
 
-  return [
-    ...new Map(
-      resolve(kind, chart).map(({ anchor, file }) => [anchor, { anchor, file }])
-    ).values(),
-  ];
+    return [
+      ...new Map(
+        resolve(kind, chart).map(({ anchor, file }) => [
+          anchor,
+          { anchor, file },
+        ])
+      ).values(),
+    ];
+  };
 };
