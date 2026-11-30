@@ -6,16 +6,18 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Layer } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Layer, Result } from "effect";
+import { TestClock } from "effect/testing";
 
 import { EntryIdSchema } from "../src/feature/ledger/entry.ts";
 import { finalize } from "../src/feature/report/filing.ts";
+import { Worktree } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { readable, sealedFile } from "../src/seal/content.ts";
-import { currentFingerprint } from "../src/seal/ends.ts";
+import { currentFingerprint, FreshnessUnchecked } from "../src/seal/ends.ts";
 import { changesSinceSeal } from "../src/seal/seal.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
-import { createSeal, emptyLedger } from "./fixtures.ts";
+import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise } from "./logs.ts";
 import {
@@ -47,6 +49,40 @@ import {
   write,
   writeFileSync,
 } from "./review-support.ts";
+
+test("freshness stays pending before 20 seconds and reports its exact timeout at the deadline", async () => {
+  await run(
+    Effect.gen(function* freshnessDeadline() {
+      const wt = yield* Worktree;
+      const entered = yield* Deferred.make<true>();
+      const seal = bareSeal({ postImage: "worktree" });
+
+      const checking = yield* currentFingerprint(seal).pipe(
+        Effect.provideService(Worktree, {
+          ...wt,
+          fingerprint: () =>
+            Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never)),
+        }),
+        Effect.result,
+        Effect.forkChild
+      );
+
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("19999 millis");
+      assert.equal(checking.pollUnsafe(), undefined);
+
+      yield* TestClock.adjust("1 millis");
+      assert.deepEqual(
+        yield* Fiber.join(checking),
+        Result.fail(
+          new FreshnessUnchecked({
+            message: "freshness check timed out after 20s",
+          })
+        )
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
 
 test("auto target: local changes if any, else the branch against the default branch", async () => {
   const dir = repo();

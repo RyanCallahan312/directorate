@@ -23,6 +23,19 @@ Admission of a tool call handles a reported seal first, then an owner-only restr
 
 Loading and admission precede a transition. Its ledger read is lazy, and write admission enables checkpoints. Read admission runs the body but disables both checkpoints and the final write; skip admission does not call the body. A write-admitted empty revision still asks Records for the version. The Review provider owns cancellation and replies; the Seal steps do not move that authority or register a new request.
 
+## Field groups and storage
+
+`SealJson` is flat: each field group contributes its fields, with one alphabetical order across the root and 2-space JSON. Spreading the stored window's fields does not carry its cross-field check; the root reapplies it. Every transition constructs a new Seal through that root schema. The receiving slice composes another owner's transition rather than editing that owner's group.
+
+| Group | Lifetime and write owner |
+| --- | --- |
+| Containment pins | Seal pins the review identity and repository, selected target, resolved base and post-image, description, question and mode. `lensesOff` records the lenses settings disabled for this review, and `panel` records one configured model per seat. `recheckOf` names the earlier reported seal whose findings are carried and re-decided. A worktree post-image refers to its saved snapshot, not the live worktree; a commit post-image refers to its pinned commit. |
+| Captured containment | Seal writes the generation's deletions, file entries, fingerprint, signatures and regions. New review creation begins at generation and refresh count zero with no capture, dispatches or gate holds. Repinning increments both generation and refresh count; coverage changes receipts and dispositions in regions without changing the captured geometry. |
+| Window and custody | Review owns the clock and holder transitions. The clock is derived from the seal's budget, creation time and deadline. Ownership state, including takeover and wake bookkeeping, belongs to the custody transitions. |
+| Protocol and Directive | Report owns gates, freshness evidence and the filed Directive. |
+| Dispatches | Dispatch owns rebuilding the `children` array for launch and settlement; Review provides the write door. |
+| Ship link | Review stamps the Ship ID it receives from Ship on a seal without an existing link. Only the linked Ship continues that review, even after it is stopped. |
+
 ## Baseline capture retry evidence
 
 The fixed `test/seal-fixes.test.ts` capture retry schedules ran against `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`) in a scratch archive with the lane's installed runtime. The driver used `settled`, the old name. Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'capture retries' test/seal-fixes.test.ts`.
@@ -35,3 +48,14 @@ The fixed `test/seal-fixes.test.ts` capture retry schedules ran against `sem-bas
 ## Baseline freshness deadline evidence
 
 The fixed `freshness stays pending before 20 seconds and reports its exact timeout at the deadline` schedule ran in the same `sem-base` archive. Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'freshness stays pending' test/review-targets.test.ts`. A Worktree fingerprint that never answers leaves the check pending after 19,999 ms; at 20,000 ms the result is `FreshnessUnchecked` with `freshness check timed out after 20s`. A one-site change from `duration: timeoutMs` to `duration: timeoutMs - 1` was caught by the pending assertion one millisecond before the deadline.
+
+## Baseline Git transport evidence
+
+Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern 'transport refuses encoding' test/seal-units.test.ts`. On `sem-base`, the new driver decodes empty Git output into no files, then verifies that even this value cannot be encoded by `RawDiff`. Replacing only `SchemaGetter.forbidden` in `src/seal/diff.ts` with `SchemaGetter.transform(() => "")` failed the same test with `Missing expected exception`.
+
+The existing `raw diff: rename and copy records name both paths; a typechange owns two patch sections` fixture also passed on `sem-base` (`--test-name-pattern 'raw diff: rename' test/seal-units.test.ts`). Changing only `sectionsOf` to count one section for a typechange rejected that otherwise valid fixture with `git listed 3 patch sections but wrote 4`.
+
+## Baseline generation and wire evidence
+
+- `seal race: an edit during capture forces a retry, so the diff and snapshot agree` passed on `sem-base` (`--test-name-pattern 'seal race:' test/review-capture.test.ts`). Changing only the closing comparison from `!== fingerprint` to `=== ""` passed the first attempt through; the sealed snapshot still contained `// edit one` instead of the asserted `edit two`.
+- `seal.json: current fixtures decode and re-encode byte for byte` and `seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode` passed on `sem-base` (`--test-name-pattern 'seal.json: current fixtures|seal.json: the root' test/contracts.test.ts`). Removing only root `sortedFields` was caught by the byte comparison (the encoded object started at `baseSha`, not `abandoned`). Separately removing only the root `.check(windowCheck)` was caught by `Missing expected exception` on the reversed window fixture.

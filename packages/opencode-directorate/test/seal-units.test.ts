@@ -28,6 +28,14 @@ afterEach(verifyLogs);
 
 const decodeRaw = Schema.decodeSync(RawDiff);
 
+test("Git raw-and-patch transport refuses encoding even an empty file list", () => {
+  assert.deepEqual(decodeRaw(""), []);
+  assert.throws(
+    () => Schema.encodeSync(RawDiff)([]),
+    /The Directorate never writes git's raw diff format/u
+  );
+});
+
 test("hunk headers: old and new starts, with or without counts; anything else is not one", () => {
   assert.deepEqual(hunkHeader("@@ -12,7 +14,9 @@ function f() {"), {
     newStart: 14,
