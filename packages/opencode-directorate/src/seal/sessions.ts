@@ -36,8 +36,8 @@ import {
   admit,
   AdmissionFactsSchema,
   isToolCall,
-  skips,
-  writes,
+  runsAndCommits,
+  skipsBody,
 } from "./door.ts";
 import type {
   ProseSchema,
@@ -344,13 +344,13 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     const seal = yield* loaded(sealId, writer);
     const admission = yield* admitted(seal, writer);
 
-    if (skips(admission)) {
+    if (skipsBody(admission)) {
       return { admission, revision: undefined, seal };
     }
 
     const revision = yield* transition(
       reviewOf(seal, (r) =>
-        writes(admission) ? persist(sealId, r) : Effect.void
+        runsAndCommits(admission) ? persist(sealId, r) : Effect.void
       )
     );
 
@@ -365,7 +365,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     sealId: SealId,
     staged: Effect.Success<ReturnType<typeof stage>>
   ) =>
-    staged.revision && writes(staged.admission)
+    staged.revision && runsAndCommits(staged.admission)
       ? persist(sealId, staged.revision).pipe(
           Effect.map((version) => ({
             seal: staged.revision?.seal ?? staged.seal,

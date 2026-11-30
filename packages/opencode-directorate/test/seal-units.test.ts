@@ -29,8 +29,8 @@ import {
   admit,
   AdmissionDecisionSchema,
   AdmissionFactsSchema,
-  decideAdmission,
   isToolCall,
+  legacyAdmit,
   WriterSchema,
 } from "../src/seal/door.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
@@ -67,9 +67,9 @@ test("named admission outcomes preserve the old writer, phase, and refusal polic
           reportedAt: reported ? reportedAt : undefined,
         });
 
-        const old = admit(seal, writer, facts);
+        const old = legacyAdmit(seal, writer, facts);
 
-        const current = decideAdmission(seal, writer, facts).pipe(
+        const current = admit(seal, writer, facts).pipe(
           Result.map((outcome) =>
             AdmissionDecisionSchema.match(outcome, {
               RunAndCommit: () => "write",

@@ -7,6 +7,7 @@ import { Dispatch } from "../../../src/feature/dispatch/lifecycle.ts";
 import { Directive, Gates } from "../../../src/feature/report/directive.ts";
 import {
   admit,
+  AdmissionDecisionSchema,
   BackgroundWrite,
   Lockdown,
   NotOwner,
@@ -196,7 +197,12 @@ test("P-CLOCK: reversed window is rejected, equality is accepted", () => {
 const admission = (result: ReturnType<typeof admit>) =>
   Result.match(result, {
     onFailure: (failure) => failure,
-    onSuccess: (value) => value,
+    onSuccess: (value) =>
+      AdmissionDecisionSchema.match(value, {
+        RunAndCommit: () => "write",
+        RunReadOnly: () => "read",
+        SkipBody: () => "skip",
+      }),
   });
 
 type Facts = Parameters<typeof admit>[2];

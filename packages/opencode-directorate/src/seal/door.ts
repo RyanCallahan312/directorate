@@ -203,10 +203,6 @@ export const AdmissionSchema = Schema.Literals(["write", "read", "skip"]);
 
 export type Admission = typeof AdmissionSchema.Type;
 
-export const writes = Schema.is(AdmissionSchema.pick(["write"]));
-
-export const skips = Schema.is(AdmissionSchema.pick(["skip"]));
-
 class RunAndCommit extends Schema.TaggedClass<
   RunAndCommit,
   { readonly brand: unique symbol }
@@ -227,6 +223,10 @@ export const AdmissionDecisionSchema = Schema.Union([
   RunReadOnly,
   SkipBody,
 ]).pipe(Schema.toTaggedUnion("_tag"));
+
+export const runsAndCommits = AdmissionDecisionSchema.isAnyOf(["RunAndCommit"]);
+
+export const skipsBody = AdmissionDecisionSchema.isAnyOf(["SkipBody"]);
 
 const runAndCommit = RunAndCommit.make({});
 const runReadOnly = RunReadOnly.make({});
@@ -284,7 +284,7 @@ const called = (
  * Whether `writer` may change `seal`, given `facts`: "write" runs the transition and saves what it hands back, "read" runs
  * it on a reported seal and saves nothing, "skip" leaves a reported seal alone without running it; or why it may not.
  */
-export const admit = (
+export const legacyAdmit = (
   seal: Seal,
   writer: Writer,
   facts: typeof AdmissionFactsSchema.Type
@@ -331,7 +331,7 @@ const decideToolAdmission = (
   return Result.succeed(runAndCommit);
 };
 
-export const decideAdmission = (
+export const admit = (
   seal: Seal,
   writer: Writer,
   facts: typeof AdmissionFactsSchema.Type
