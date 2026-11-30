@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { withArchitectureProject } from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import { observeSize } from "./size.ts";
+
+const sourceDependencies = fileURLToPath(
+  new URL("../../packages/opencode-directorate/node_modules", import.meta.url)
+);
+
+const fixture = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-size-"));
+  const files: string[] = [];
+
+  symlinkSync(sourceDependencies, path.join(root, "node_modules"), "dir");
+  writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
+  writeFileSync(
+    path.join(root, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        allowImportingTsExtensions: true,
+        module: "NodeNext",
+        noEmit: true,
+        skipLibCheck: true,
+        strict: true,
+        target: "ESNext",
+      },
+      include: ["src/**/*.ts"],
+    })
+  );
+
+  const write = (file: string, text: string) => {
+    const destination = path.join(root, file);
+
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, `${text}\n`);
+    files.push(file);
+  };
+
+  return { files, root, write };
+};
+
+const effectStatements = (count: number) =>
+  Array.from({ length: count }, (_, index) => `  result += ${index};`).join(
+    "\n\n"
+  );
+
+const functionWith = (count: number) =>
+  `export function sized() {\n  let result = 0;\n${effectStatements(count)}\n  return result;\n}`;
+
+const serviceMethods = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `  op${index}: () => ${index},`
+  ).join("\n");
+
+test("size compares formatted line thresholds and resolved service operations, not fields", (t) => {
+  const { root, files, write } = fixture();
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  write("src/module-under.ts", "\n".repeat(399));
+  write("src/module-over.ts", "\n".repeat(400));
+  write("src/function-under.ts", functionWith(56));
+  write("src/function-over.ts", functionWith(57));
+  write(
+    "src/service.ts",
+    `
+import { Context, Effect } from "effect";
+import type { Plugin } from "@opencode/plugin/effect";
+
+const make = () => ({
+${serviceMethods(11)}
+  read: Effect.succeed(0),
+  plainData: 17,
+});
+export class WithinCap extends Context.Service<WithinCap, ReturnType<typeof make>>()("within") {}
+
+const wide = () => ({ nested: make(), more: () => 0 });
+export class TooMany extends Context.Service<TooMany, ReturnType<typeof wide>>()("over") {}
+export class Host extends Context.Service<Host, Plugin.Context>()("host") {}
+
+type Names = ${Array.from({ length: 13 }, (_, index) => `"op${index}"`).join(" | ")};
+export const Mapped = Context.Service<Record<Names, () => void>>("mapped");
+`
+  );
+
+  withArchitectureProject(root, (project) => {
+    const findings = observeSize(project, root, files);
+
+    assert.deepEqual(
+      findings.map(({ file, gate }) => [file, gate]),
+      [
+        ["src/module-over.ts", "L1"],
+        ["src/function-over.ts", "L2"],
+        ["src/service.ts", "L4"],
+        ["src/service.ts", "L4"],
+      ]
+    );
+
+    assert.match(findings[2]?.message ?? "", /^13 operations.*nested\.read/u);
+    assert.match(findings[3]?.message ?? "", /^13 operations.*op9/u);
+  });
+});
+
+test("L3 resolves region factories from separate files, not inline states or reused region modules", (t) => {
+  const { root, files, write } = fixture();
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+
+  const region = `
+import type { EffectSetupReturn } from "@xstate/effect";
+
+export const child = (setup: EffectSetupReturn) => setup.createStateConfig({
+  initial: "state0",
+  states: {
+${Array.from({ length: 70 }, (_, index) => `    state${index}: {},`).join("\n")}
+  },
+});
+
+export const second = (setup: EffectSetupReturn) => setup.createStateConfig({});
+`;
+
+  write("src/good/machine/child.ts", region);
+  write(
+    "src/good/machine/machine.ts",
+    `
+import { setupEffect as prepare } from "@xstate/effect";
+import { child } from "./child.ts";
+
+const setup = prepare();
+export const machine = setup.createMachine({ initial: "child", states: { child: child(setup) } });
+`
+  );
+  write("src/bad/machine/child.ts", region);
+  write(
+    "src/bad/machine/machine.ts",
+    `
+import { setupEffect } from "@xstate/effect";
+import { child, second } from "./child.ts";
+
+const setup = setupEffect();
+export const machine = setup.createMachine({
+  initial: "child",
+  states: { child: child(setup), alias: second(setup), inline: {} },
+});
+`
+  );
+  write(
+    "src/misplaced.ts",
+    `
+import { setupEffect } from "@xstate/effect";
+
+export const machine = setupEffect().createMachine({});
+`
+  );
+
+  withArchitectureProject(root, (project) => {
+    assert.deepEqual(
+      observeSize(project, root, files).map(({ file, gate, message }) => [
+        file,
+        gate,
+        message,
+      ]),
+      [
+        [
+          "src/bad/machine/machine.ts",
+          "L3",
+          "alias shares region module child.ts",
+        ],
+        [
+          "src/bad/machine/machine.ts",
+          "L3",
+          "inline must use createStateConfig from its own sibling module",
+        ],
+        [
+          "src/misplaced.ts",
+          "L3",
+          "machine root belongs in machine/machine.ts",
+        ],
+      ]
+    );
+  });
+});
