@@ -65,6 +65,7 @@ import {
   present,
   repo,
   sealOf,
+  settleOnClock,
   settled,
   secondsToSettle,
   storage,
@@ -149,6 +150,74 @@ const holdElsewhere = async (
 
   return () => handover.resolve(null);
 };
+
+test("malformed host epochs stop the Ship writer and the tap still handles the next event", () => {
+  expectWarnings(
+    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u,
+    /the review's share of a session\.execution\.failed event failed[\s\S]*Invalid date/u
+  );
+
+  return onTestClock(async ({ adjust, load }) => {
+    const h = await load();
+    const lead = h.S("lead");
+
+    await h.createSession("lead", "build");
+    await h.ship("");
+
+    const waiting = shipOf(lead);
+    assert.equal(waiting.status, "waiting");
+    assert.ok(waiting.inbox);
+    const key = shipClaim(lead);
+    assert.ok(await onClaims((claims) => claims.holderOf(key)));
+
+    const inbox = h.bus.emit({
+      created: Number.NaN,
+      data: { inboxID: waiting.inbox.id, sessionID: lead },
+      type: "session.inbox.delivered",
+    });
+
+    assert.ok(
+      (await secondsToSettle(inbox, adjust, 3)) < 3,
+      "malformed inbox does not stall the tap"
+    );
+    await inbox;
+    await settled(adjust);
+    assert.equal(shipOf(lead).status, "waiting");
+    const afterInbox = await onClaims((claims) => claims.holderOf(key));
+
+    await settleOnClock(h.deliver(), adjust, "250 millis");
+    assert.equal(
+      shipOf(lead).status,
+      "active",
+      "the next valid event is heard"
+    );
+    assert.ok(await onClaims((claims) => claims.holderOf(key)));
+
+    const execution = h.bus.emit({
+      created: Infinity,
+      data: {
+        error: { message: "not a valid execution event" },
+        sessionID: lead,
+      },
+      type: "session.execution.failed",
+    });
+
+    assert.ok(
+      (await secondsToSettle(execution, adjust, 3)) < 3,
+      "malformed execution does not stall the tap"
+    );
+    await execution;
+    await settled(adjust);
+    assert.equal(shipOf(lead).status, "active");
+    const afterExecution = await onClaims((claims) => claims.holderOf(key));
+
+    assert.deepEqual(
+      [afterInbox !== undefined, afterExecution !== undefined],
+      [false, false],
+      "the rejected inbox and execution events each retire their writer"
+    );
+  });
+});
 
 test(
   "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",

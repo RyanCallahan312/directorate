@@ -51,7 +51,7 @@ import {
   RequestIdSchema,
   shipClaim,
 } from "../../platform/platform.ts";
-import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
+import { currentEpochMillis } from "../../platform/stored.ts";
 import type { Seal } from "../../seal/record.ts";
 import type { ReviewScope } from "../review/request.ts";
 import type { ShipId } from "../review/ship-link.ts";
@@ -569,7 +569,7 @@ export const registerShip = Effect.fn("Ship.register")(
     // ---------- host events ----------
     const terminal = (sessionID: SessionId, at: number, reason?: string) =>
       tell(sessionID, (requestId) => ({
-        at: EpochMillis.make(at),
+        at,
         reason,
         requestId,
         type: "TERMINAL" as const,
@@ -582,7 +582,7 @@ export const registerShip = Effect.fn("Ship.register")(
       at: number
     ) =>
       tell(sessionID, (requestId) => ({
-        at: EpochMillis.make(at),
+        at,
         delivered,
         id,
         requestId,
