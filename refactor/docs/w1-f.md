@@ -17,6 +17,9 @@ The root linter, CI, and the oracle import `AgentIdSchema` from `feature/agents/
 | A withdrawal alone does not wake `directorate_wait`. | `directorate_wait observes a withdrawn launch without treating it as a finish` | Add disappearance of a watched call to the wake predicate. The returned body omits `The budget moved to drain` and says the phase is `normal`. |
 | Completion text beats conflicting failure metadata for a completed hook. | `a successful subagent hook records completion text ahead of conflicting child failure metadata` | Gate the completion branch on `!reportsFailed(reported)`. The `completion text wins` assertion receives `failed` instead of `completed`. |
 | A shutdown interruption leaves custody unchanged; a user stop of the owner halts it. | `an owner session shutdown is not a custody halt, but a user stop is` | Replace `Effect.void` in the `isShutdown` branch with `ended(event, "failed", "execution", true)`. The `shutdown preserves owner custody` assertion sees a newly set `halted: true` instead of the unchanged seal. |
+| A failure callback winning the race still owns its receipt when the tap timer fires. | `a tap deadline cannot take failure ownership back from the posted callback` | Replace `Option.isNone(ended) && (yield* Deferred.succeed(answers, "tap"))` with `Option.isNone(ended)` in `tapWrite`. The assertion that the tap is still waiting sees a completed fiber. |
+| A seat cannot credit the union of partial region reads by different completed sessions. | `panel seats require one completed reader of every region and allocate in configured order` | In the unread-region count, check a region against every completed session rather than only the candidate. The split-reader assertion receives `completed` instead of `partial`. |
+| Invalid bundled lenses abort both transform installations. | `an invalid bundled skill prevents installation of both editor transforms` | Install the agent transform immediately before reading the skill. The no-transform assertion receives an agent registration. |
 
 Reproduce with a `git archive sem-base` copy, linked frozen workspace `node_modules`, and the two lane test files overlaid, from the package:
 
@@ -26,6 +29,8 @@ node --test --test-name-pattern='conflicting child failure|withdrawn launch|owne
 ```
 
 The already-admitted D1–D4 tests and mutants are recorded in [pure policy admission](../admissions/policy.md); cross-key reconciliation is separately pinned by [reconcile-key admission](../admissions/reconcile-key.md).
+
+The pure settlement pre-switch proof is `ea2201a`: 10,000 fixed-seed child lists across eight operations, including exact output, order, retained run identity, and recovery with varied history. The switched tree adds the pure `restoring` branch-edge test; swapping only the launch restore target to running fails `restore chose the stored status`.
 
 ## Lifetime and authority
 

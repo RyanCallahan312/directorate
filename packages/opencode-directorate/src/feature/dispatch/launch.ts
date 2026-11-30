@@ -30,7 +30,6 @@ import {
   DispatchableIdSchema,
   Seat as SeatAgent,
 } from "../agents/agent.ts";
-import { answered, hookWrite } from "./events.ts";
 import {
   Dispatch,
   followUpPrompt,
@@ -39,6 +38,7 @@ import {
   openSeat,
   seatName,
 } from "./lifecycle.ts";
+import { answered, hookWrite } from "./post.ts";
 import { launched, resumed, returned } from "./settlement.ts";
 
 /** An Auditor, Seat, or Compliance launch, as the subagent tool's input; with a sessionID it continues an existing child. */

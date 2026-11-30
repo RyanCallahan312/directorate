@@ -24,7 +24,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
+        file: "src/feature/dispatch/post.ts",
         find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
           '    Effect.timeoutOption("11 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
@@ -45,7 +45,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
+        file: "src/feature/dispatch/post.ts",
         find: "              : (undelivered(cause) ? owe : Effect.void).pipe(",
         replace: "              : Effect.void.pipe(",
       },
@@ -85,7 +85,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
+        file: "src/feature/dispatch/post.ts",
         find: "            Cause.hasInterruptsOnly(cause)\n              ? owe\n",
         replace:
           "            Cause.hasInterruptsOnly(cause)\n              ? Effect.void\n",

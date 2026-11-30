@@ -219,7 +219,7 @@ test("the package project includes the .mts reader and G5 observes the real wire
     ]
   );
   assert.ok(
-    match("feature/dispatch/events.ts", "dispatch", "review", "wait", "post")
+    match("feature/dispatch/post.ts", "dispatch", "review", "wait", "post")
   );
   assert.ok(
     match("feature/dispatch/launch.ts", "dispatch", "review", "wait", "post")
@@ -305,6 +305,7 @@ export const probeSameHolder = createEffectLogic({
     const observed = new Set([
       "feature/dispatch/events.ts",
       "feature/dispatch/launch.ts",
+      "feature/dispatch/post.ts",
       logic,
     ]);
 
@@ -335,7 +336,7 @@ export const probeSameHolder = createEffectLogic({
     assert.ok(
       rows.some(
         (row) =>
-          row.file === "feature/dispatch/events.ts" &&
+          row.file === "feature/dispatch/post.ts" &&
           row.operation === "reconcile" &&
           row.destination === "review" &&
           row.mode === "notify"
@@ -437,7 +438,7 @@ test("G5 recognizes waits and notifications through the existing post and Ship w
   const ship = "workflow/review/ask-probe.ts";
 
   const posted = `import { Effect } from "effect";
-import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/events.ts")}";
+import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/post.ts")}";
 import type { SealId } from "${importedFrom(post, "seal/seal-id.ts")}";
 import { Sessions } from "${importedFrom(post, "seal/sessions.ts")}";
 export const discarded = (id: SealId) => Effect.gen(function* () {

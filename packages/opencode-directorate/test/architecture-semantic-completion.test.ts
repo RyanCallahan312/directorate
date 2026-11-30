@@ -55,7 +55,7 @@ export const probe = (ship: Ship, seal: Seal) => Fx.gen(function* () { // summar
   yield* finishAll(group); // join group: wait
 });`,
   [observer]: `import { Data, Effect as Fx } from "effect";
-import { hookWrite } from "${importedFrom(observer, "feature/dispatch/events.ts")}";
+import { hookWrite } from "${importedFrom(observer, "feature/dispatch/post.ts")}";
 import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
 import { BackgroundWrite } from "${importedFrom(observer, "seal/door.ts")}";

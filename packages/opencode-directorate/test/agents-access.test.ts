@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { afterEach, test } from "node:test";
 
-import { Exit } from "effect";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import type { Plugin } from "@opencode/plugin/effect";
+import { Cause, Effect, Exit, FileSystem } from "effect";
 
 import { refusesCaller } from "../src/feature/agents/access.ts";
 import {
@@ -15,7 +19,9 @@ import {
 import {
   BundledFileInvalid,
   parseMarkdown,
+  registerBundled,
 } from "../src/feature/agents/registration.ts";
+import { Host } from "../src/platform/platform.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -87,3 +93,64 @@ test("parseMarkdown: a bundled file without or with broken frontmatter fails nam
     path: "/p.md",
   });
 });
+
+test("an invalid bundled skill prevents installation of both editor transforms", () =>
+  runPromise(
+    Effect.gen(function* invalidBundle() {
+      const real = yield* FileSystem.FileSystem;
+      const files: string[] = [];
+      const transforms: string[] = [];
+
+      const fs = FileSystem.FileSystem.of({
+        ...real,
+        readFileString: (file, options) => {
+          files.push(path.basename(file));
+
+          return file.endsWith("SKILL.md")
+            ? Effect.succeed("---\nname: invalid\n---\nbody\n")
+            : real.readFileString(file, options);
+        },
+      });
+
+      // SAFETY: registration uses only these host transform registrations.
+      const host = Object.assign(Object.create(null) as Plugin.Context, {
+        agent: {
+          transform: () =>
+            Effect.sync(() => {
+              transforms.push("agent");
+            }),
+        },
+        skill: {
+          transform: () =>
+            Effect.sync(() => {
+              transforms.push("skill");
+            }),
+        },
+      });
+
+      const exit = yield* Effect.exit(
+        registerBundled().pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Host, host)
+        )
+      );
+
+      assert.ok(Exit.isFailure(exit));
+      assert.match(
+        Cause.pretty(exit.cause),
+        /Invalid bundled file .*SKILL\.md/u
+      );
+      assert.deepEqual(files, [
+        ...AgentIdSchema.literals.map((id) => `${id}.md`),
+        "SKILL.md",
+      ]);
+      assert.deepEqual(
+        transforms,
+        [],
+        "no transform installed before bundle validation"
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeFileSystem.layer, NodePath.layer])
+    )
+  ));

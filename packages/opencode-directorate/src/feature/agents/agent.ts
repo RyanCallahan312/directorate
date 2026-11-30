@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import {
   budget,
+  isNormal,
   PHASE_HEADERS,
   PhaseSchema,
 } from "../../workflow/review/window.ts";
@@ -43,11 +44,15 @@ export class Agent extends Schema.Class<
   orders: Schema.Record(PhaseSchema, Schema.String),
   title: Schema.String,
 }) {
+  mayDispatch(child: Agent) {
+    return this.dispatches.includes(child.id);
+  }
+
   /** Whether this agent may launch `child` in `phase`. */
-  mayLaunch(child: Agent, phase: Phase) {
-    return (
-      this.dispatches.includes(child.id) && child.launchableIn.includes(phase)
-    );
+  mayLaunch(child: Agent | undefined, phase: Phase) {
+    return child
+      ? this.mayDispatch(child) && child.launchableIn.includes(phase)
+      : isNormal(phase);
   }
 
   /** What this agent reads in `phase`. */
@@ -90,7 +95,7 @@ export const Auditor = Agent.make({
   title: "Auditor",
 });
 
-export const Seat = Agent.make({
+export const SeatAgent = Agent.make({
   dispatches: [],
   id: "directorate_seat",
   launchableIn: ["normal"],
@@ -120,8 +125,10 @@ const Agents = Schema.Record(AgentIdSchema, Agent).make({
   directorate_auditor: Auditor,
   directorate_compliance: Compliance,
   directorate_liaison: Liaison,
-  directorate_seat: Seat,
+  directorate_seat: SeatAgent,
 });
+
+export { SeatAgent as Seat };
 
 export const agentOf = (id: AgentId) => Agents[id];
 
