@@ -1,0 +1,506 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { Arbitrary, Effect, Option, Schema } from "effect";
+import { initialTransition, StateMachine } from "xstate";
+
+import {
+  ModelRef,
+  Seat,
+  SeatSpecSchema,
+} from "../src/feature/dispatch/seat.ts";
+import { SettingsJson } from "../src/feature/settings/file.ts";
+import { bindingClaim } from "../src/platform/claims.ts";
+import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { pumpMachine } from "../src/platform/mailroom.ts";
+import { stationMachine } from "../src/platform/station.ts";
+import { SealJson } from "../src/seal/record.ts";
+import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
+import { reviewMachine } from "../src/workflow/review/actor.ts";
+import {
+  bindingMachine,
+  SealInputSchema,
+} from "../src/workflow/review/binding.ts";
+import { Window } from "../src/workflow/review/window.ts";
+import {
+  handover,
+  HandoverSchema,
+  shipMachine,
+} from "../src/workflow/ship/actor.ts";
+import { parseShipCommand } from "../src/workflow/ship/command.ts";
+import {
+  CommandTrigger,
+  DeletedTrigger,
+  JobSchema,
+} from "../src/workflow/ship/logic.ts";
+import { ShipState, StepFromStored } from "../src/workflow/ship/state.ts";
+import {
+  bindingStart,
+  finiteEpochText,
+  lineRef,
+  machineSchemaRoots,
+  modelRef,
+  panelRequest,
+  pumpAsk,
+  repoPath,
+  reviewStart,
+  seat,
+  seatSpec,
+  shipStep,
+  stationSubscription,
+  window,
+} from "./arbitraries.ts";
+import { inspectPrivate } from "./arbitraries/private.ts";
+import {
+  assertJsonCodecInventory,
+  shipWriter,
+  wireRoots,
+} from "./arbitraries/wire.ts";
+import { machines } from "./machines/fixtures.ts";
+import { check } from "./property.ts";
+
+const runs = 1000;
+const seed = "directorate-arbitraries-v1";
+const size = 4;
+
+const samples = <A>(
+  name: string,
+  arbitrary: Arbitrary.Arbitrary<A>,
+  observe: (value: A) => void
+) => {
+  const rootSeed = `${seed}:${name}`;
+
+  return Arbitrary.sampleEffect(arbitrary, {
+    count: runs,
+    seed: rootSeed,
+    size,
+  }).pipe(
+    Effect.map((values) => {
+      assert.equal(values.length, runs);
+
+      for (const [index, value] of values.entries()) {
+        assert.doesNotThrow(
+          () => observe(value),
+          `${name}, seed=${rootSeed}, accepted sample ${index + 1}/${runs}`
+        );
+      }
+
+      return values;
+    }),
+    Effect.asVoid
+  );
+};
+
+const sampled = <A>(
+  name: string,
+  arbitrary: Arbitrary.Arbitrary<A>,
+  observe: (value: A) => void
+) =>
+  Effect.runPromise(
+    check(
+      arbitrary,
+      (value) =>
+        Effect.try(() => {
+          observe(value);
+
+          return true;
+        }),
+      { runs, seed: `${seed}:${name}`, size }
+    )
+  );
+
+const codecRoundTrip = <T, I>(
+  schema: Schema.Codec<T, I>,
+  options?: Parameters<typeof Schema.decodeUnknownSync>[1]
+) => {
+  const encode = Schema.encodeSync(schema);
+  const decode = Schema.decodeUnknownSync(schema, options);
+
+  return (value: T) => {
+    const wire = encode(value);
+
+    assert.deepEqual(encode(decode(wire)), wire);
+  };
+};
+
+test("stored codec inventory classifies every JSON text boundary", () => {
+  assertJsonCodecInventory();
+});
+
+test("each stored root generates 1,000 re-decodable canonical wire values", async (t) => {
+  const { ship, ...roots } = await wireRoots();
+
+  await Promise.all(
+    Object.entries(roots).map(([name, { arbitrary, schema }]) =>
+      t.test(name, () => {
+        const validate = codecRoundTrip(
+          Schema.make<Schema.Codec<unknown, unknown>>(schema.ast),
+          name === "settings" ? { onExcessProperty: "error" } : undefined
+        );
+
+        return Effect.runPromise(samples(name, arbitrary, validate));
+      })
+    )
+  );
+
+  await t.test("ship uses the plugin storage writer and reader shape", () => {
+    const decode = Schema.decodeUnknownSync(ShipState);
+    const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+    return Effect.runPromise(
+      samples("ship", ship.arbitrary, (value) => {
+        const wire = shipWriter(value);
+
+        assert.equal(shipWriter(decode(decodeJson(wire))), wire);
+      })
+    );
+  });
+});
+
+const rootCounts = new Map(
+  Object.entries({
+    activation: 4,
+    binding: 17,
+    dispatch: 10,
+    holding: 7,
+    observer: 3,
+    pump: 18,
+    review: 28,
+    ship: 57,
+    station: 11,
+  })
+);
+
+test("every real machine and registered logic schema decodes 1,000 generated values", async (t) => {
+  const settlement = await inspectPrivate(
+    new URL("../src/feature/dispatch/settlement.ts", import.meta.url),
+    "settlement",
+    Schema.is(Schema.instanceOf(StateMachine))
+  );
+
+  const all = [...machines.map((entry) => entry.machine), settlement];
+
+  assert.deepEqual(
+    all.map(({ id }) => id).toSorted(),
+    [...rootCounts.keys()].toSorted()
+  );
+
+  await Promise.all(
+    all.map((machine) =>
+      t.test(machine.id, async () => {
+        const { roots } = machineSchemaRoots(machine);
+
+        await Effect.runPromise(
+          Effect.forEach(
+            roots,
+            ({ name, schema }) => {
+              const decode = Schema.decodeUnknownSync(Schema.toType(schema));
+
+              return samples(name, Arbitrary.schema(schema), decode);
+            },
+            { discard: true }
+          )
+        );
+
+        assert.equal(roots.length, rootCounts.get(machine.id));
+      })
+    )
+  );
+});
+
+test("correlated high-filter and canonical path generators reach their real decoders", async () => {
+  const results = await Promise.all([
+    sampled("ModelRef", modelRef, codecRoundTrip(ModelRef)),
+    sampled("SeatSpec", seatSpec, codecRoundTrip(SeatSpecSchema)),
+    sampled("Seat", seat, codecRoundTrip(Seat)),
+    sampled("RepoPath", repoPath, codecRoundTrip(RepoPath)),
+    sampled("LineRef", lineRef, codecRoundTrip(LineRef)),
+    sampled("Window", window, codecRoundTrip(Window)),
+    sampled("ShipStep", shipStep, codecRoundTrip(StepFromStored)),
+    sampled(
+      "SealInput.panel_models",
+      panelRequest,
+      codecRoundTrip(SealInputSchema)
+    ),
+  ]);
+
+  assert.ok(results.every((result) => result.runs === runs));
+});
+
+test("reachable Review inputs and populated Binding START use correlated producer values", async () => {
+  const start = bindingMachine.schemas?.events?.START;
+  const review = reviewMachine.schemas?.input;
+
+  assert.ok(Schema.isSchema(start));
+  assert.ok(Schema.isSchema(review));
+
+  const decodeStart = Schema.decodeUnknownSync(Schema.toType(start));
+  const decodeReview = Schema.decodeUnknownSync(Schema.toType(review));
+
+  const binding = await sampled(
+    "Binding START with models",
+    bindingStart,
+    ({ event, input }) => {
+      assert.equal(event.actor.session, input.session);
+      assert.ok(event.request.panel_models?.length);
+      decodeStart(event);
+    }
+  );
+
+  const heldOrCapturing = await sampled(
+    "Review correlated start",
+    reviewStart,
+    ({ capture, held }) => {
+      assert.equal(held.id, held.seal.id);
+      assert.ok(held.version);
+      assert.equal(capture.seal, undefined);
+      assert.equal(capture.version, undefined);
+      decodeReview(capture);
+      decodeReview(held);
+    }
+  );
+
+  assert.equal(binding.runs, runs);
+  assert.equal(heldOrCapturing.runs, runs);
+});
+
+test("reachable Pump and Station events preserve their producer's identifiers", async () => {
+  const events = [pumpMachine, stationMachine].flatMap(
+    (machine) => machineSchemaRoots(machine).roots
+  );
+
+  const decode = (name: string) => {
+    const root = events.find((entry) => entry.name === name);
+
+    assert.ok(root, name);
+
+    return Schema.decodeUnknownSync(Schema.toType(root.schema));
+  };
+
+  const pumpInput = decode("pump.input");
+  const envelope = decode("pump.events.ENVELOPE");
+  const cancel = decode("pump.events.CANCEL");
+  const opened = decode("station.events.SUBSCRIBED");
+  const item = decode("station.events.ITEM");
+
+  const pump = await sampled("Pump ask and cancel", pumpAsk, (value) => {
+    pumpInput(value.input);
+    envelope(value.envelope);
+    cancel(value.cancel);
+    assert.equal(value.input.claim, bindingClaim(value.session));
+    assert.equal(value.cancel.id, value.envelope.id);
+  });
+
+  const station = await sampled(
+    "Station allocated tokens",
+    stationSubscription,
+    (value) => {
+      opened(value.opened);
+
+      for (const [offset, entry] of value.items.entries()) {
+        item(entry);
+        assert.equal(entry.item, value.opened.item + offset + 1);
+      }
+    }
+  );
+
+  assert.equal(pump.runs, runs);
+  assert.equal(station.runs, runs);
+});
+
+test("Ship handover retains hook jobs, not the raw command shape the wire rejects", async () => {
+  const {
+    handover: { schema },
+  } = await wireRoots();
+
+  const decode = Schema.decodeUnknownOption(schema);
+  const encode = Schema.encodeSync(schema);
+
+  const command = CommandTrigger.make({
+    attachments: false,
+    command: parseShipCommand("status"),
+  });
+
+  const job = JobSchema.make({
+    inquired: false,
+    kind: "command",
+    label: "status",
+    trigger: command,
+  });
+
+  const hook = JobSchema.make({
+    inquired: false,
+    kind: "hook",
+    label: "deleted",
+    trigger: DeletedTrigger.make({}),
+  });
+
+  const empty = HandoverSchema.make({ inbox: [], kinds: {} });
+
+  const [snapshot] = initialTransition(shipMachine, {
+    attaching: false,
+    handed: empty,
+    owed: false,
+    owned: true,
+    run: { boot: "boot", location: '["/work",""]', pid: 1 },
+    sessionID: SessionIdSchema.make("ses_handover"),
+  });
+
+  const actual = handover({ ...snapshot.context, inbox: [job, hook] }, false);
+
+  assert.deepEqual(actual.inbox, [hook]);
+  assert.ok(Option.isSome(decode(encode(actual))));
+  assert.ok(
+    Option.isNone(
+      decode(encode(HandoverSchema.make({ inbox: [job], kinds: {} })))
+    )
+  );
+});
+
+test("stored epoch fields accept exact finite numbers including raw negative zero", async () => {
+  const decodeJson = Schema.decodeSync(
+    Schema.fromJsonString(Schema.JsonObject)
+  );
+
+  const readShip = Schema.decodeUnknownSync(ShipState);
+  const tryShip = Schema.decodeUnknownOption(ShipState);
+  const { lease } = await wireRoots();
+  const leaseSchema = lease.schema;
+  const readLease = Schema.decodeSync(leaseSchema);
+  const tryLease = Schema.decodeOption(leaseSchema);
+  const writeLease = Schema.encodeSync(leaseSchema);
+
+  const acquiredAt = Schema.decodeUnknownSync(
+    Schema.Struct({ acquiredAt: Schema.Finite })
+  );
+
+  const readText = Schema.decodeUnknownSync(Schema.String);
+
+  const fixture = readFileSync(
+    new URL("stored/ship.json", import.meta.url),
+    "utf-8"
+  );
+
+  const raw = decodeJson(fixture);
+  const session = SessionIdSchema.make("ses_epoch");
+
+  for (const text of finiteEpochText) {
+    const value = Number(text);
+
+    const ship = readShip({
+      ...raw,
+      ...decodeJson(
+        `{"startedAt":${text},"wokeAt":${text},"inbox":{"id":"msg_epoch","deliveredAt":${text}},"awaiting":{"${session}":${text}}}`
+      ),
+    });
+
+    const holder = readLease(
+      `{"acquiredAt":${text},"host":"host","pid":1,"token":"token"}`
+    );
+
+    const shipWritten = readShip(decodeJson(shipWriter(ship)));
+    const leaseWritten = readText(writeLease(holder));
+    const canonical = value === 0 ? 0 : value;
+
+    assert.ok(
+      Object.is(acquiredAt(holder).acquiredAt, value),
+      `lease acquiredAt: ${text}`
+    );
+    assert.ok(Object.is(ship.startedAt, value), `ship startedAt: ${text}`);
+    assert.ok(Object.is(ship.wokeAt, value), `ship wokeAt: ${text}`);
+    assert.ok(
+      Object.is(ship.inbox?.deliveredAt, value),
+      `ship inbox deliveredAt: ${text}`
+    );
+    assert.ok(
+      Object.is(ship.awaiting?.[session], value),
+      `ship awaiting: ${text}`
+    );
+    assert.ok(Object.is(shipWritten.startedAt, canonical));
+    assert.ok(Object.is(shipWritten.wokeAt, canonical));
+    assert.ok(Object.is(shipWritten.inbox?.deliveredAt, canonical));
+    assert.ok(Object.is(shipWritten.awaiting?.[session], canonical));
+    assert.ok(Object.is(decodeJson(leaseWritten).acquiredAt, canonical));
+  }
+
+  for (const invalid of [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    null,
+  ]) {
+    assert.ok(Option.isNone(tryShip({ ...raw, startedAt: invalid })));
+  }
+
+  for (const invalid of ["1e309", "-1e309", "null"]) {
+    assert.ok(
+      Option.isNone(
+        tryLease(
+          `{"acquiredAt":${invalid},"host":"host","pid":1,"token":"token"}`
+        )
+      )
+    );
+  }
+});
+
+test("real wire decoders reject malformed models, settings and reversed windows", async () => {
+  const readModel = Schema.decodeUnknownOption(ModelRef);
+
+  const readSettings = Schema.decodeUnknownOption(SettingsJson, {
+    onExcessProperty: "error",
+  });
+
+  const readSeal = Schema.decodeUnknownOption(SealJson);
+  const encodeSeal = Schema.encodeSync(SealJson);
+
+  const decodeJson = Schema.decodeSync(
+    Schema.fromJsonString(Schema.JsonObject)
+  );
+
+  const badModels = Arbitrary.schema(
+    Schema.Literals([
+      "model",
+      "/model",
+      "provider/",
+      "provider/model#",
+      "p#r/model",
+      "p r/model",
+      "p/model#x#y",
+    ])
+  );
+
+  const models = await sampled("invalid ModelRef", badModels, (value) => {
+    assert.ok(Option.isNone(readModel(value)), value);
+  });
+
+  assert.equal(models.runs, runs);
+  assert.ok(Option.isNone(readSettings('{"panel":{"models":[]}}')));
+  assert.ok(
+    Option.isNone(
+      readSettings('{"panel":{"models":[{"model":"provider/model#x"}]}}')
+    )
+  );
+  assert.ok(Option.isNone(readSettings('{"mdoe":"full"}')));
+
+  const reversed = await sampled(
+    "inverted seal window",
+    reviewStart,
+    ({ held }) => {
+      const valid = decodeJson(encodeSeal(held.seal));
+      const created = Date.parse(String(valid.createdAt));
+      const deadline = new Date(created - 1).toISOString();
+
+      assert.ok(
+        Option.isNone(readSeal(JSON.stringify({ ...valid, deadline })))
+      );
+      assert.ok(
+        Option.isSome(
+          readSeal(JSON.stringify({ ...valid, deadline: valid.createdAt }))
+        )
+      );
+    }
+  );
+
+  assert.equal(reversed.runs, runs);
+});
