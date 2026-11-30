@@ -323,7 +323,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         const entered = yield* Latch.make();
         const release = yield* Latch.make();
 
-        const { afterHandled } = yield* door.post(
+        const { afterHandled, settled: legacyCompletion } = yield* door.post(
           seal.id,
           BackgroundWrite.make({}),
           () => Effect.succeed({ out: "written" }),
@@ -331,6 +331,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         );
 
         try {
+          assert.equal(legacyCompletion, afterHandled);
           yield* entered.await;
 
           const waiter = yield* Effect.forkChild(afterHandled, {

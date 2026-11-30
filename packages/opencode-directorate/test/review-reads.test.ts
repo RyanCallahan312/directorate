@@ -8,7 +8,7 @@ import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
-import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { reviewClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
@@ -31,6 +31,7 @@ import {
   stateConfig,
 } from "./harness.ts";
 import { runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 /** A host whose sessions record nothing and whose settings reads succeed: the reads below reach only these. */
 const quietHost = () =>
@@ -59,9 +60,9 @@ const quietHost = () =>
 
 const holderOf = (seal: string) =>
   runPromise(
-    Effect.flatMap(Effect.service(Claims), (claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 test("a read from another Location serves the stored seal and leaves the review with the activation that holds it", async () => {

@@ -99,6 +99,9 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   yield* Fx.forEach([id], recovery.reconcile); // notify
   const door = yield* ReviewDoor;
   const posted = yield* door.post(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true }), () => Fx.void); // notify
+  const unusedCompletion = posted.afterHandled; // no edge
+  void unusedCompletion;
+  yield* posted.afterHandled; // narrow posted completion: wait
   yield* posted.settled; // narrow posted completion: wait
   yield* door.mutate(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true })); // narrow door: wait
 });`,
@@ -201,7 +204,7 @@ export const observe = Effect.gen(function* () {
 test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
   const office = "workflow/ship/office.ts";
   const idle = '\n    yield* host.session.hook(\n      "experimental.idle",';
-  const station = "platform/station.ts";
+  const station = "platform/station/tap-shares.ts";
   const root = "index.ts";
 
   withFixtures(

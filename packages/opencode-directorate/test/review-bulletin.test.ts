@@ -5,17 +5,17 @@ import { afterEach, test } from "node:test";
 
 import { Effect } from "effect";
 
-import type * as ClaimsCopy from "../src/platform/claims.ts";
+import type * as BulletinCopy from "../src/platform/change-bulletin.ts";
+import { reviewClaim } from "../src/platform/claims.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
-type ClaimsModule = typeof ClaimsCopy;
+type BulletinModule = typeof BulletinCopy;
 
-/** A fresh evaluation of claims.ts, as a second module revision or a second plugin copy in the process loads it. */
-const loadCopy = (copy: string): Promise<ClaimsModule> =>
-  import(`../src/platform/claims.ts?bulletin=${copy}`);
+const loadCopy = (copy: string): Promise<BulletinModule> =>
+  import(`../src/platform/change-bulletin.ts?bulletin=${copy}`);
 
 let unique = 0;
 
@@ -24,18 +24,20 @@ const freshSeal = () =>
     `directorate-20261128000000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-const claimsOf = (copy: ClaimsModule) =>
+const bulletinOf = (copy: BulletinModule) =>
   runPromise(
-    Effect.service(copy.Claims).pipe(Effect.provide(copy.Claims.layer))
+    Effect.service(copy.ChangeBulletin).pipe(
+      Effect.provide(copy.ChangeBulletin.layer)
+    )
   );
 
 test("an announcement in one module copy wakes a subscriber in another, until it unsubscribes", async () => {
   const a = await loadCopy("a");
   const b = await loadCopy("b");
-  const inA = await claimsOf(a);
-  const inB = await claimsOf(b);
-  const key = a.reviewClaim(freshSeal());
-  const other = a.reviewClaim(freshSeal());
+  const inA = await bulletinOf(a);
+  const inB = await bulletinOf(b);
+  const key = reviewClaim(freshSeal());
+  const other = reviewClaim(freshSeal());
   let heard = 0;
 
   const unsubscribe = await runPromise(
@@ -57,8 +59,8 @@ test("an announcement in one module copy wakes a subscriber in another, until it
 
 test("a listener that throws breaks neither the announcer nor the other listeners", async () => {
   const a = await loadCopy("c");
-  const inA = await claimsOf(a);
-  const key = a.reviewClaim(freshSeal());
+  const inA = await bulletinOf(a);
+  const key = reviewClaim(freshSeal());
   let heard = 0;
 
   const failing = await runPromise(
@@ -78,4 +80,48 @@ test("a listener that throws breaks neither the announcer nor the other listener
 
   failing();
   counting();
+});
+
+test("repeated registration of one bulletin listener has independent unsubscribe identity", async () => {
+  const bulletin = await bulletinOf(await loadCopy("identity"));
+  const key = reviewClaim(freshSeal());
+  let deliveries = 0;
+
+  const listener = (...payload: readonly unknown[]) => {
+    assert.deepEqual(
+      payload,
+      [],
+      "a bulletin sends invalidation, not a payload"
+    );
+    deliveries += 1;
+  };
+
+  const first = await runPromise(bulletin.subscribe(key, listener));
+  const second = await runPromise(bulletin.subscribe(key, listener));
+  assert.notEqual(first, second);
+  await runPromise(bulletin.announce(key));
+  assert.equal(deliveries, 2, "each registration delivers");
+
+  first();
+  await runPromise(bulletin.announce(key));
+  assert.equal(
+    deliveries,
+    3,
+    "the second registration survives first unsubscribe"
+  );
+
+  second();
+  const replacement = await runPromise(bulletin.subscribe(key, listener));
+
+  first();
+  await runPromise(bulletin.announce(key));
+  assert.equal(
+    deliveries,
+    4,
+    "a stale unsubscribe cannot delete a replacement bucket"
+  );
+
+  replacement();
+  await runPromise(bulletin.announce(key));
+  assert.equal(deliveries, 4);
 });

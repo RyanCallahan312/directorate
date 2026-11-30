@@ -94,6 +94,7 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     [
       ["platform/snapshot-probe.ts", 2, false],
       ["platform/snapshot-probe.ts", 3, false],
+      ["platform/station/route-snapshot-probe.ts", 2, false],
       ["workflow/review/machine/selectors.ts", 3, true],
       ["workflow/review/observer/machine/snapshot-probe.ts", 4, false],
       ["workflow/ship/snapshot-probe.ts", 11, false],
@@ -106,6 +107,19 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
     fixtureReads.find(({ file }) => file.includes("/observer/"))
       ?.snapshotOwners,
     ["workflow/review/machine/"]
+  );
+  assert.deepEqual(
+    fixtureReads.find(
+      ({ file }) => file === "platform/station/route-snapshot-probe.ts"
+    )?.snapshotOwners,
+    ["platform/station/machine/"]
+  );
+  assert.ok(
+    result.snapshots.some(
+      ({ file, allowed }) =>
+        file === "platform/station/machine/selectors.ts" && allowed
+    ),
+    "the real Station selectors read the relocated machine"
   );
   assert.deepEqual(
     fixtureReads.find(

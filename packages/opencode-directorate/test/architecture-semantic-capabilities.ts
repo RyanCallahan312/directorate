@@ -224,13 +224,13 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "station",
     mode: "adapter",
     names: ["stationDuties", "gap", "hear", "apply"],
-    paths: ["platform/station.ts"],
+    paths: ["platform/station/duties.ts"],
   },
   {
     destination: "station",
     mode: "adapter",
     names: ["missed"],
-    paths: ["platform/station.ts"],
+    paths: ["platform/station/duties.ts"],
     shorthand: true,
   },
   {

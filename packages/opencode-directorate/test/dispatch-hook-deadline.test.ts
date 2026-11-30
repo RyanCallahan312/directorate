@@ -9,7 +9,6 @@ import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Ledger } from "../src/feature/ledger/entry.ts";
-import { Claims } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -21,6 +20,7 @@ import {
 } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -124,8 +124,8 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
 
       // The Liaison's hint names the review, whose actor runs here: everything the hook does before it waits is in
       // memory, so letting the plugin's fibers run (`flush`) brings it to its wait without any real time passing.
-      yield* Claims.use((claims) => claims.hintSeal(LEAD, SEAL)).pipe(
-        Effect.provide(Claims.layer)
+      yield* useProcessClaims((claims) => claims.hintSeal(LEAD, SEAL)).pipe(
+        Effect.provide(writerCapabilities)
       );
 
       const hooked = yield* host

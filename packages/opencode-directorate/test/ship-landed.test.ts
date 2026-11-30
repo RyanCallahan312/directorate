@@ -11,7 +11,7 @@ import { Effect, Exit, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, shipClaim } from "../src/platform/claims.ts";
+import { shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
 import { isolatedEnv } from "./env.ts";
@@ -25,15 +25,16 @@ import {
   state,
 } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
 /** Who holds the ship's writer in this process now, if anyone. */
 const shipHolder = (session: string) =>
   runPromise(
-    Claims.use((claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(shipClaim(SessionIdSchema.make(session)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 const leases = [

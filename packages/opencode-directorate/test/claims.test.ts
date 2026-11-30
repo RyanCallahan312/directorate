@@ -3,14 +3,24 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { Deferred, Effect, Exit, Fiber, Option, Ref } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Predicate,
+  Ref,
+  Schema,
+} from "effect";
 
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import {
   bindingClaim,
   claimKey,
-  Claims,
+  ClaimKeySchema,
   ClaimResultSchema,
+  familyOf,
   reviewClaim,
   shipClaim,
 } from "../src/platform/claims.ts";
@@ -18,6 +28,12 @@ import type * as ClaimsCopy from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import {
+  authorityFixture,
+  useProcessClaims,
+  writerCapabilities,
+} from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -42,8 +58,331 @@ const noYield = () => Promise.resolve();
 const activation = ActivationIdSchema.make;
 
 const withClaims = <A, E>(
-  body: (claims: Claims["Service"]) => Effect.Effect<A, E>
-) => runPromise(Claims.use(body).pipe(Effect.provide(Claims.layer)));
+  body: (claims: ProcessClaims) => Effect.Effect<A, E>
+) =>
+  runPromise(useProcessClaims(body).pipe(Effect.provide(writerCapabilities)));
+
+const descriptorOf = (suffix: string) =>
+  Object.getOwnPropertyDescriptor(
+    globalThis,
+    Symbol.for(`@rc312/opencode-directorate/${suffix}`)
+  );
+
+const nativeField = (suffix: string, field: string) => {
+  const value: unknown = descriptorOf(suffix)?.value;
+  assert.ok(Predicate.hasProperty(value, field), `${suffix}.${field}`);
+
+  return value[field];
+};
+
+test("the writer layer installs v1 authority and carryover with native, independent fields", async () => {
+  assert.equal(
+    descriptorOf("claims@1"),
+    undefined,
+    "authority is not installed by import"
+  );
+  assert.equal(
+    descriptorOf("owed@1"),
+    undefined,
+    "carryover is not installed by import"
+  );
+
+  await withClaims(
+    ({
+      claim,
+      fence,
+      holderOf,
+      hintLaunch,
+      isFenced,
+      leave,
+      oweReconcile,
+      releaseAll,
+      takeLaunchHint,
+      takeLeft,
+      takeReconcile,
+    }) =>
+      Effect.gen(function* nativeFields() {
+        const seal = freshSeal();
+        const key = reviewClaim(seal);
+        const epoch = activation("epoch:日本語");
+        const holder = "writer:⊙";
+        const call = "historic-call";
+        const payload = '{"step":0}';
+
+        for (const slot of ["claims@1", "owed@1"]) {
+          const descriptor = descriptorOf(slot);
+          assert.ok(descriptor);
+          assert.deepEqual(
+            [
+              descriptor.enumerable,
+              descriptor.configurable,
+              descriptor.writable,
+            ],
+            [false, false, false],
+            `${slot} is fixed`
+          );
+          assert.equal(nativeField(slot, "layout"), 1, `${slot} layout`);
+        }
+
+        yield* claim(key, holder, epoch, noYield);
+        yield* fence(epoch);
+
+        const epochs = nativeField("claims@1", "epochs");
+        const holders = nativeField("claims@1", "holders");
+        const fenced = nativeField("claims@1", "fenced");
+
+        assert.ok(
+          epochs instanceof Map &&
+            holders instanceof Map &&
+            fenced instanceof Set
+        );
+        assert.equal(
+          epochs.get(key),
+          epoch,
+          "epochs contains the native activation"
+        );
+        assert.equal(
+          holders.get(key),
+          holder,
+          "holders contains the native writer token"
+        );
+        assert.equal(
+          fenced.has(epoch),
+          true,
+          "fenced contains the native activation"
+        );
+        assert.equal(yield* isFenced(epoch), true);
+        assert.equal(yield* isFenced(activation(holder)), false);
+        assert.equal((yield* holderOf(key))?.holder, holder);
+
+        yield* hintLaunch(call, seal);
+        yield* leave(key, payload);
+        yield* oweReconcile(key);
+
+        const launches = nativeField("owed@1", "launches");
+        const left = nativeField("owed@1", "left");
+        const reconcile = nativeField("owed@1", "reconcile");
+
+        assert.ok(
+          launches instanceof Map &&
+            left instanceof Map &&
+            reconcile instanceof Set
+        );
+        assert.equal(
+          launches.get(call),
+          seal,
+          "launches contains the native seal ID"
+        );
+        assert.equal(
+          left.get(key),
+          payload,
+          "left contains the exact family payload"
+        );
+        assert.equal(
+          reconcile.has(key),
+          true,
+          "reconcile contains the native claim key"
+        );
+        assert.equal(yield* takeReconcile(key), true);
+        assert.equal(
+          yield* takeReconcile(key),
+          false,
+          "taking reconciliation consumes it"
+        );
+        assert.equal(yield* takeLaunchHint(call), seal);
+        assert.equal(
+          yield* takeLaunchHint(call),
+          undefined,
+          "taking a launch consumes its hint"
+        );
+        assert.equal(yield* takeLeft(key), payload);
+        assert.equal(
+          yield* takeLeft(key),
+          undefined,
+          "taking a handover consumes its text"
+        );
+
+        yield* releaseAll(epoch);
+        assert.equal(fenced.has(epoch), false);
+        assert.equal(holders.has(key), false);
+        assert.equal(epochs.has(key), false);
+      })
+  );
+
+  const authority = descriptorOf("claims@1")?.value;
+  const carryover = descriptorOf("owed@1")?.value;
+  await withClaims(() => Effect.void);
+  assert.equal(descriptorOf("claims@1")?.value, authority);
+  assert.equal(descriptorOf("owed@1")?.value, carryover);
+});
+
+test("each hint map evicts its oldest entry at 4096 and updating an entry refreshes its position", () =>
+  withClaims((hints) =>
+    Effect.gen(function* hintBounds() {
+      const refreshed = freshSession();
+      const evicted = freshSession();
+      const parent = freshSession();
+      const replacement = freshSession();
+      const seal = freshSeal();
+      const nextSeal = freshSeal();
+
+      for (const child of [
+        refreshed,
+        evicted,
+        ...Array.from({ length: 4094 }, freshSession),
+      ]) {
+        yield* hints.hintParent(child, parent);
+        yield* hints.hintSeal(child, seal);
+      }
+
+      assert.equal(yield* hints.parentHint(evicted), parent);
+      assert.equal(yield* hints.sealHint(evicted), seal);
+      yield* hints.hintParent(refreshed, replacement);
+      yield* hints.hintSeal(refreshed, nextSeal);
+
+      const overflow = freshSession();
+      yield* hints.hintParent(overflow, parent);
+      yield* hints.hintSeal(overflow, seal);
+      assert.equal(
+        yield* hints.parentHint(evicted),
+        undefined,
+        "parent hints evict the oldest"
+      );
+      assert.equal(
+        yield* hints.sealHint(evicted),
+        undefined,
+        "seal hints evict the oldest"
+      );
+      assert.equal(
+        yield* hints.parentHint(refreshed),
+        replacement,
+        "parent updates refresh recency"
+      );
+      assert.equal(
+        yield* hints.sealHint(refreshed),
+        nextSeal,
+        "seal updates refresh recency"
+      );
+    })
+  ));
+
+test("writer handover text replaces its predecessor, refreshes its retention and is consumed by key", () =>
+  withClaims((carryover) =>
+    Effect.gen(function* carryoverBounds() {
+      const refreshed = reviewClaim(freshSeal());
+      const evicted = reviewClaim(freshSeal());
+
+      const others = Array.from({ length: 4094 }, () =>
+        reviewClaim(freshSeal())
+      );
+
+      for (const key of [refreshed, evicted, ...others]) {
+        yield* carryover.leave(key, "old");
+      }
+
+      yield* carryover.leave(refreshed, "new opaque\ttext");
+      yield* carryover.leave(reviewClaim(freshSeal()), "overflow");
+      assert.equal(
+        yield* carryover.takeLeft(evicted),
+        undefined,
+        "the 4097th row evicts the oldest"
+      );
+      assert.equal(yield* carryover.takeLeft(refreshed), "new opaque\ttext");
+      assert.equal(
+        yield* carryover.takeLeft(refreshed),
+        undefined,
+        "only the first take receives the body"
+      );
+    })
+  ));
+
+test("claim keys use the three exact family prefixes, while family parsing does not require a valid claim", async () => {
+  const { ClaimFamilySchema } = await loadCopy("family-inventory");
+  const seal = freshSeal();
+  const session = freshSession();
+
+  assert.deepEqual(ClaimFamilySchema.literals, ["review", "ship", "binding"]);
+  assert.equal(reviewClaim(seal), `review:${seal}`);
+  assert.equal(shipClaim(session), `ship:${session}`);
+  assert.equal(bindingClaim(session), `binding:${session}`);
+  assert.equal(claimKey("review", "raw:値"), "review:raw:値");
+  assert.ok(Schema.is(ClaimKeySchema)("ship:raw:値"));
+  assert.ok(!Schema.is(ClaimKeySchema)("review:"));
+  assert.ok(!Schema.is(ClaimKeySchema)("other:some-id"));
+  assert.equal(Option.getOrUndefined(familyOf("review:")), "review");
+  assert.equal(Option.getOrUndefined(familyOf("ship:x:y")), "ship");
+  assert.equal(Option.getOrUndefined(familyOf("binding:x")), "binding");
+  assert.ok(Option.isNone(familyOf("review")));
+  assert.ok(Option.isNone(familyOf("other:some-id")));
+});
+
+test("retention sees held Review seal IDs, not invalid IDs, session keys or a session hint", () =>
+  withClaims((claims) =>
+    Effect.gen(function* retainedOwners() {
+      const live = freshSeal();
+      const hintedOnly = freshSeal();
+      const epoch = activation("retention-fixture");
+      const session = freshSession();
+
+      yield* claims.claim(reviewClaim(live), "retention", epoch, noYield);
+      yield* claims.claim(
+        claimKey("review", "not-a-seal"),
+        "retention",
+        epoch,
+        noYield
+      );
+      yield* claims.claim(shipClaim(session), "retention", epoch, noYield);
+      yield* claims.hintSeal(session, hintedOnly);
+
+      const kept = yield* claims.claimedSeals;
+      assert.ok(kept.has(live));
+      assert.ok(!kept.has(hintedOnly));
+      assert.deepEqual([...kept], [live]);
+      yield* claims.releaseAll(epoch);
+      yield* claims.dropSealHint(session, hintedOnly);
+    })
+  ));
+
+test("parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table", () =>
+  withClaims((hints) =>
+    Effect.gen(function* independentHints() {
+      const session = freshSession();
+      const parent = freshSession();
+      const older = freshSeal();
+      const newer = freshSeal();
+
+      yield* hints.hintParent(session, parent);
+      yield* hints.hintSeal(session, older);
+
+      const snapshot = yield* hints.sealHints;
+      yield* hints.hintSeal(session, newer);
+      assert.equal(
+        snapshot.get(session),
+        older,
+        "enumeration is an independent snapshot"
+      );
+      snapshot.delete(session);
+      assert.equal(yield* hints.parentHint(session), parent);
+      assert.equal(
+        yield* hints.parentHint(session),
+        parent,
+        "a parent lookup is not destructive"
+      );
+      assert.equal(yield* hints.sealHint(session), newer);
+      assert.equal(
+        yield* hints.sealHint(session),
+        newer,
+        "a seal lookup is not destructive"
+      );
+      assert.equal(
+        yield* hints.holderOf(reviewClaim(newer)),
+        undefined,
+        "the hint does not claim its review"
+      );
+      yield* hints.dropParentHint(session);
+      yield* hints.dropSealHint(session, newer);
+    })
+  ));
 
 test("a claim is exclusive: another holder sees who holds it until the holder releases it, and only the holder can", () =>
   withClaims((claims) =>
@@ -237,17 +576,31 @@ test("spike 6: two independently loaded copies of the module share one table, ex
   const a = await loadCopy("a");
   const b = await loadCopy("b");
 
-  assert.notEqual(a.Claims, b.Claims, "two evaluations of the module");
-  assert.notEqual(a.Granted, b.Granted, "each copy has its own classes");
+  assert.notEqual(
+    a.WriterClaims,
+    b.WriterClaims,
+    "two evaluations of the module"
+  );
+  assert.notEqual(
+    a.ClaimGranted,
+    b.ClaimGranted,
+    "each copy has its own classes"
+  );
 
   const key = a.reviewClaim(freshSeal());
 
   const inA = await runPromise(
-    Effect.service(a.Claims).pipe(Effect.provide(a.Claims.layer))
+    Effect.service(a.WriterClaims).pipe(
+      Effect.provide(a.WriterClaims.layer),
+      Effect.map(authorityFixture)
+    )
   );
 
   const inB = await runPromise(
-    Effect.service(b.Claims).pipe(Effect.provide(b.Claims.layer))
+    Effect.service(b.WriterClaims).pipe(
+      Effect.provide(b.WriterClaims.layer),
+      Effect.map(authorityFixture)
+    )
   );
 
   // Copy A's holder steps down when asked: it finishes, then releases its own claim, with its own runtime.
@@ -378,9 +731,15 @@ test("a holder whose step-down fails keeps its claim: its writer may still commi
   withClaims((claims) =>
     Effect.gen(function* rejected() {
       const key = shipClaim(freshSession());
+      const asked = yield* Ref.make(0);
+      const runtime = yield* Effect.context<never>();
 
       yield* claims.claim(key, "broken#1", activation("epoch-r"), () =>
-        Promise.reject(new Error("could not step down"))
+        Effect.runPromiseWith(runtime)(
+          Ref.update(asked, (n) => n + 1).pipe(
+            Effect.andThen(Effect.fail("could not step down"))
+          )
+        )
       );
       yield* claims.yield(key);
 
@@ -390,6 +749,13 @@ test("a holder whose step-down fails keeps its claim: its writer may still commi
           yield* claims.claim(key, "asker#1", activation("epoch-q"), noYield)
         )
       );
+      yield* claims.yield(key);
+      assert.equal(
+        yield* Ref.get(asked),
+        2,
+        "another request retries handover"
+      );
+      assert.equal((yield* claims.holderOf(key))?.holder, "broken#1");
       yield* claims.release(key, "broken#1");
     })
   ));
@@ -433,5 +799,80 @@ test("a handover that never settles is forgotten once its holder releases the cl
       );
       assert.ok(handedOver, "and its handover is the one waited for");
       assert.equal(yield* claims.holderOf(key), undefined);
+    })
+  ));
+
+test("late settlement of a released writer's handover leaves its successor's native handover shared", () =>
+  withClaims((claims) =>
+    Effect.gen(function* lateHandover() {
+      const key = reviewClaim(freshSeal());
+      const old = Promise.withResolvers<true>();
+      const next = Promise.withResolvers<true>();
+      const started = yield* Deferred.make<true>();
+      const context = yield* Effect.context<never>();
+      let successorRequests = 0;
+
+      yield* claims.claim(key, "old", activation("previous"), async () => {
+        await old.promise;
+      });
+
+      const previous = yield* Effect.forkChild(claims.yield(key), {
+        startImmediately: true,
+      });
+
+      assert.equal(yield* claims.release(key, "old"), true);
+
+      yield* claims.claim(key, "next", activation("successor"), async () => {
+        successorRequests += 1;
+        Effect.runSyncWith(context)(Deferred.succeed(started, true));
+
+        await next.promise;
+      });
+      const successor = yield* Effect.forkChild(claims.yield(key));
+      yield* Deferred.await(started);
+      yield* Effect.sync(() => old.resolve(true));
+      yield* Fiber.join(previous);
+
+      const joined = yield* Effect.forkChild(claims.yield(key), {
+        startImmediately: true,
+      });
+
+      yield* Effect.sync(() => next.resolve(true));
+      yield* Fiber.join(joined);
+      yield* Fiber.join(successor);
+      assert.equal(successorRequests, 1);
+      assert.equal(yield* claims.release(key, "next"), true);
+    })
+  ));
+
+test("the native authority slot distinguishes an empty holder token from absence and falls back for a missing epoch", () =>
+  withClaims((claims) =>
+    Effect.gen(function* missingEpoch() {
+      const key = reviewClaim(freshSeal());
+      const epoch = activation("fixture:ᚠ");
+      yield* claims.claim(key, "", epoch, noYield);
+
+      const slot: unknown = Object.getOwnPropertyDescriptor(
+        globalThis,
+        Symbol.for("@rc312/opencode-directorate/claims@1")
+      )?.value;
+
+      assert.ok(Predicate.hasProperty(slot, "epochs"));
+      assert.ok(slot.epochs instanceof Map);
+      assert.equal(slot.epochs.delete(key), true);
+
+      const kept = yield* claims.holderOf(key);
+
+      assert.deepEqual(
+        [kept?.epoch, kept?.holder],
+        ["", ""],
+        "missing epoch falls back to the historical empty value"
+      );
+
+      const incumbent = yield* claims.claim(key, "next", epoch, noYield);
+      assert.ok(ClaimResultSchema.guards.HeldBy(incumbent));
+      assert.deepEqual([incumbent.holder, incumbent.epoch], ["", ""]);
+      assert.deepEqual(yield* claims.releaseAll(activation("")), []);
+      assert.equal(yield* claims.release(key, ""), true);
     })
   ));

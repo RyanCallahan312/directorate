@@ -140,6 +140,8 @@ export const snapshotFixtures = () => {
   const observer = "workflow/review/observer/machine/snapshot-probe.ts";
   const office = "workflow/ship/snapshot-probe.ts";
   const generic = "platform/snapshot-probe.ts";
+  const station = "platform/station/route-snapshot-probe.ts";
+  const stationSelectors = "platform/station/machine/selectors.ts";
 
   const ship = citationResolver(
     globSync("src/workflow/ship/**/*.ts", { cwd: packageRoot }),
@@ -153,6 +155,9 @@ export const snapshotFixtures = () => {
   const shipModule = ship.file.slice("src/".length);
 
   return {
+    [station]: `import type { StationSnapshot } from "${importedFrom(station, stationSelectors)}";
+export const raw = (snapshot: StationSnapshot) => snapshot.context;
+`,
     [generic]: `import type { AnyStateMachine, SnapshotFrom } from "xstate"; import type { shipMachine } from "${importedFrom(generic, shipModule)}";
 export const read = <S extends SnapshotFrom<typeof shipMachine>>(snapshot: S) => snapshot.context;
 export const pick = <M extends AnyStateMachine, A>(snapshot: SnapshotFrom<M>, select: (value: SnapshotFrom<M>) => A) => select(snapshot);

@@ -20,7 +20,7 @@ import {
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { reviewClaim } from "../src/platform/claims.ts";
 import { nodeLayer } from "../src/platform/platform.ts";
 import { ProcessIdentity } from "../src/platform/process-identity.ts";
 import {
@@ -43,6 +43,7 @@ import {
   stateConfig,
 } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -224,9 +225,9 @@ test("closing the last activation mid commit keeps the server lease until the co
 /** Who holds `seal`'s review writer now, if anyone. */
 const reviewHolder = (seal: string) =>
   runPromise(
-    Effect.flatMap(Effect.service(Claims), (claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 test("past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after", () => {

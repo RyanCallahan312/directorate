@@ -7,7 +7,7 @@ import {
   createEffectLogic,
   waitFor,
 } from "@xstate/effect";
-import { Arbitrary, Deferred, Effect, Schema, Stream } from "effect";
+import { Arbitrary, DateTime, Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
@@ -19,6 +19,13 @@ import {
   stationMachine,
   TAP_BACKOFF,
 } from "../../src/platform/station.ts";
+import {
+  continueTap,
+  drainLocation,
+  MarkSubscriptionSchema,
+  RouteItemSchema,
+  StationAddressSchema,
+} from "../../src/platform/station/protocol.ts";
 import { machineSchemaRoots, stationSubscription } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";
@@ -163,8 +170,14 @@ test("routing: Station gates subscription items, retries, deposes and then drain
                 : Effect.undefined;
             })
           ),
-          depose: createEffectLogic(Effect.succeed(Refused.make({ pid: 101 }))),
-          drain: createEffectLogic(Effect.void),
+          depose: createEffectLogic({
+            effect: Effect.succeed(Refused.make({ pid: 101 })),
+            schemas: { input: StationAddressSchema },
+          }),
+          drain: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: StationAddressSchema },
+          }),
           events: createEffectEventStreamLogic(
             Stream.suspend(() => {
               subscriptions += 1;
@@ -202,22 +215,30 @@ test("routing: Station gates subscription items, retries, deposes and then drain
                   result = marks.length === 1 ? undefined : 789;
                 }
 
+                const receipt = {
+                  item: input.item,
+                  window:
+                    result === undefined
+                      ? undefined
+                      : DateTime.makeUnsafe(result),
+                };
+
                 assert.ok(
-                  Schema.is(Schema.toType(markOutput.schema))(result),
+                  Schema.is(Schema.toType(markOutput.schema))(receipt),
                   "Station mark output matches its declared schema"
                 );
                 marks.push(result);
 
-                return result;
+                return receipt;
               }),
-            schemas: { input: types<{ resubscribed: boolean }>() },
+            schemas: { input: MarkSubscriptionSchema },
           }),
           route: createEffectLogic({
             effect: ({ input }) =>
               Effect.gen(function* route() {
                 routes.push(input.item);
                 assert.equal(
-                  input.window,
+                  input.window && DateTime.toEpochMillis(input.window),
                   input.item === firstItem.item || input.item === shutdown.item
                     ? 456
                     : undefined
@@ -227,11 +248,13 @@ test("routing: Station gates subscription items, retries, deposes and then drain
                   yield* Deferred.await(handling);
                 }
 
-                return input.item === shutdown.item;
+                return {
+                  item: input.item,
+                  verdict:
+                    input.item === shutdown.item ? drainLocation : continueTap,
+                };
               }),
-            schemas: {
-              input: types<{ item: number; window: number | undefined }>(),
-            },
+            schemas: { input: RouteItemSchema },
           }),
         },
       });
@@ -281,13 +304,10 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const restarted = gates.get(afterFailure.item);
       assert.ok(restarted);
       yield* Deferred.await(restarted);
-      assert.ok(
-        Schema.is(Schema.toType(markOutput.schema))(
-          actor.getSnapshot().context.window
-        )
-      );
+      const { window } = actor.getSnapshot().context;
+      assert.ok(Schema.is(Schema.DateTimeUtc)(window));
       assert.equal(
-        actor.getSnapshot().context.window,
+        DateTime.toEpochMillis(window),
         789,
         "Station must recognize a resubscription after stream failure"
       );

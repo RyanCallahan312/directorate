@@ -8,17 +8,18 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 
-import { Claims, reviewClaim } from "../src/platform/claims.ts";
+import { reviewClaim } from "../src/platform/claims.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { harness, reload, repo, state } from "./harness.ts";
 import { runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 /** Who holds the review's claim in this process now. */
 const holderOf = (seal: string) =>
   runPromise(
-    Claims.use((claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 const readReceipts = (seal: string) => {

@@ -37,7 +37,10 @@ import { orWarn, recover } from "../../platform/error.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
   beforeHookDeadline,
-  Claims,
+  ChangeBulletin,
+  SessionHints,
+  WriterCarryover,
+  WriterClaims,
   Git,
   Host,
   HOOK_DEADLINE,
@@ -243,7 +246,10 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const base = yield* sessionsBase;
   const { store } = base;
   const mailroom = yield* Mailroom;
-  const claims = yield* Claims;
+  const claims = yield* WriterClaims;
+  const hints = yield* SessionHints;
+  const carryover = yield* WriterCarryover;
+  const bulletin = yield* ChangeBulletin;
   const host = yield* Host;
   const git = yield* Git;
 
@@ -583,7 +589,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
           // A write its last writer queued and never applied: this writer reconciles at once (a quiet one leaves the mark
           // for the next).
-          const owed = !quiet && (yield* claims.takeReconcile(key));
+          const owed = !quiet && (yield* carryover.takeReconcile(key));
 
           const actor = yield* createEffectActor(reviewMachine, {
             input: {
@@ -611,7 +617,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
             Stream.changesWith(
               (a, b) => a.seal === b.seal && a.window === b.window
             ),
-            Stream.runForEach(() => claims.announce(key)),
+            Stream.runForEach(() => bulletin.announce(key)),
             Effect.forkScoped
           );
 
@@ -1022,7 +1028,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         const key = reviewClaim(sealId);
         const heard = yield* Queue.sliding<true>(1);
 
-        const unsubscribe = yield* claims.subscribe(key, () => {
+        const unsubscribe = yield* bulletin.subscribe(key, () => {
           Queue.offerUnsafe(heard, true);
         });
 
@@ -1178,7 +1184,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           Effect.gen(function* announced() {
             const heard = yield* Queue.sliding<true>(1);
 
-            const unsubscribe = yield* claims.subscribe(key, () => {
+            const unsubscribe = yield* bulletin.subscribe(key, () => {
               Queue.offerUnsafe(heard, true);
             });
 
@@ -1272,7 +1278,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    * and hints the call process-wide, so the subagent tool's return finds the review without bringing any review up.
    */
   const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    claims
+    carryover
       .hintLaunch(call, seal)
       .pipe(
         Effect.andThen(toReview(seal, { call, parent, type: "LAUNCH" })),
@@ -1336,7 +1342,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const takeOrigin = (call: CallId) =>
     Effect.gen(function* take() {
       const reviews = yield* runningSnapshots;
-      const hinted = yield* claims.takeLaunchHint(call);
+      const hinted = yield* carryover.takeLaunchHint(call);
 
       const sealId = reviews.find((snapshot) =>
         snapshot.context.launches.some((l) => l.call === call)
@@ -1487,7 +1493,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       Effect.flatMap((heard) =>
         heard
           ? Effect.void
-          : claims
+          : carryover
               .oweReconcile(reviewClaim(sealId))
               .pipe(Effect.andThen(told(sealId)))
       ),
@@ -1528,7 +1534,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
    */
   const hinted = (sessionID: SessionId) =>
     Effect.gen(function* liveFirst() {
-      const hint = yield* claims.sealHint(sessionID);
+      const hint = yield* hints.sealHint(sessionID);
 
       const live =
         hint === undefined
@@ -1668,7 +1674,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               session ? [[session, seal.id] as const] : []
             )
           ),
-          ([session, sealId]) => claims.rehintSeal(session, sealId),
+          ([session, sealId]) => hints.rehintSeal(session, sealId),
           { discard: true }
         )
       ),
