@@ -24,7 +24,7 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { ToolCall } from "../src/seal/door.ts";
-import { Sessions } from "../src/seal/seal.ts";
+import { ReviewDoor } from "../src/seal/seal.ts";
 import { sealing } from "../src/workflow/review/lifecycle.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { orTestEnd, repo, stateConfig } from "./harness.ts";
@@ -204,13 +204,13 @@ test("directorate_report runs in the review's `filing` state: a gate that holds 
 
   return runPromise(
     Effect.gen(function* filing() {
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
       const store = yield* Records;
       const seal = yield* sealed(dir);
       const seen = yield* traced(seal.id);
 
       // Unread regions: the first report holds, remembering the gap, and the review stays open.
-      const held = yield* Effect.exit(sessions.report(seal.id, reportCall, {}));
+      const held = yield* Effect.exit(door.report(seal.id, reportCall, {}));
 
       assert.ok(Exit.isFailure(held), "the gate held");
       assert.match(String(Exit.isFailure(held) && held.cause), /ProtocolHold/u);
@@ -218,7 +218,7 @@ test("directorate_report runs in the review's `filing` state: a gate that holds 
       assert.equal((yield* store.load(seal.id)).reportedAt, undefined);
 
       // Calling again proceeds past the remembered gap: the report is published and the review closes.
-      const md = yield* sessions.report(seal.id, reportCall, {
+      const md = yield* door.report(seal.id, reportCall, {
         approach: "Fits.",
       });
 
@@ -230,7 +230,7 @@ test("directorate_report runs in the review's `filing` state: a gate that holds 
       );
 
       // A reported review shows its saved report, read-only, from `closing`.
-      assert.equal(yield* sessions.report(seal.id, reportCall, {}), md);
+      assert.equal(yield* door.report(seal.id, reportCall, {}), md);
     }).pipe(Effect.provide(bureauIn(dir)), Effect.scoped)
   );
 });
@@ -240,7 +240,7 @@ test("directorate_report and an unattended filing are each taken straight into t
 
   return runPromise(
     Effect.gen(function* filingFirst() {
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
       const store = yield* Records;
       const seal = yield* sealed(dir);
       const seen = yield* traced(seal.id);
@@ -249,7 +249,7 @@ test("directorate_report and an unattended filing are each taken straight into t
       const reportFrom = seen.length;
 
       const report = yield* Effect.exit(
-        sessions.report(seal.id, reportCall, {})
+        door.report(seal.id, reportCall, {})
       ).pipe(Effect.forkChild);
 
       assert.equal(
@@ -266,7 +266,7 @@ test("directorate_report and an unattended filing are each taken straight into t
       // So does an unattended filing: the review is abandoned for a new one by its owner.
       const autoFrom = seen.length;
 
-      const unattended = yield* sessions
+      const unattended = yield* door
         .autoReport(seal.id, "replaced by a new review", LEAD)
         .pipe(Effect.forkChild);
 

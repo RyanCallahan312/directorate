@@ -762,7 +762,9 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         heard
       );
 
-      return { settled: Deferred.await(settled) };
+      const afterHandled = Deferred.await(settled);
+
+      return { afterHandled, settled: afterHandled };
     });
 
   /**

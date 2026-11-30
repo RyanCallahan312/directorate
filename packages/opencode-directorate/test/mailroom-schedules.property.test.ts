@@ -252,11 +252,12 @@ const run = (schedule: typeof Schedule.Type) =>
       yield* settleQueueing;
       const posted = yield* post;
 
-      const waiter = yield* Effect.forkChild(posted.settled, {
+      const waiter = yield* Effect.forkChild(posted.afterHandled, {
         startImmediately: true,
       });
 
       yield* Fiber.interrupt(waiter);
+      assert.ok(Exit.hasInterrupts(yield* Fiber.await(waiter)));
       yield* settleQueueing;
       const told = before ?? (yield* tell);
       yield* settleQueueing;

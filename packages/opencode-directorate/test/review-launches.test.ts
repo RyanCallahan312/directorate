@@ -22,7 +22,11 @@ import {
 } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  LaunchOrigins,
+  ReviewDoor,
+} from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -86,17 +90,21 @@ test("a launch heard in one activation is taken once in another, which never bri
       ).pipe(Effect.provide(first));
 
       // The registration's write ran the review in the first activation, which recorded the launch.
-      yield* Sessions.use((sessions) =>
-        sessions
+      yield* ReviewDoor.use((door) =>
+        door
           .mutate(id, BackgroundWrite.make({}), () =>
             Effect.succeed({ out: undefined })
           )
-          .pipe(Effect.andThen(sessions.launch(CALL, id, LEAD)))
+          .pipe(
+            Effect.andThen(
+              LaunchOrigins.use((origins) => origins.launch(CALL, id, LEAD))
+            )
+          )
       ).pipe(Effect.provide(first));
 
       const firstEpoch = (yield* Mailroom.pipe(Effect.provide(first))).epoch;
       assert.equal(
-        yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
+        yield* LaunchOrigins.use((origins) => origins.lingering(id)).pipe(
           Effect.provide(first)
         ),
         true
@@ -105,8 +113,8 @@ test("a launch heard in one activation is taken once in another, which never bri
       // The subagent tool returns to the other activation.
       const taken = yield* Effect.all(
         [
-          Sessions.use((sessions) => sessions.takeOrigin(CALL)),
-          Sessions.use((sessions) => sessions.takeOrigin(CALL)),
+          LaunchOrigins.use((origins) => origins.takeOrigin(CALL)),
+          LaunchOrigins.use((origins) => origins.takeOrigin(CALL)),
         ],
         { concurrency: "unbounded" }
       ).pipe(Effect.provide(second));
@@ -124,14 +132,14 @@ test("a launch heard in one activation is taken once in another, which never bri
         "the writer stays where it was"
       );
       assert.equal(
-        yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
+        yield* LaunchOrigins.use((origins) => origins.lingering(id)).pipe(
           Effect.provide(second)
         ),
         false,
         "no review was brought up here"
       );
       assert.equal(
-        yield* Sessions.use((sessions) => sessions.lingering(id)).pipe(
+        yield* LaunchOrigins.use((origins) => origins.lingering(id)).pipe(
           Effect.provide(first)
         ),
         true,
