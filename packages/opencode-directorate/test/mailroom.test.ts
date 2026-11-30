@@ -719,6 +719,76 @@ const holderOf = (key: SealId) =>
 /** Lets the fibers a handover wakes, in this runtime and the holder's, run as far as they can. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
 
+test("ordinary asks on two keys spend their 120-second deadline in the queue", () =>
+  scenario((world) =>
+    Effect.gen(function* queueDeadline() {
+      const a = yield* activate(world);
+
+      const occupy = (key: SealId) =>
+        Effect.gen(function* occupyWriter() {
+          assert.equal(yield* a.add(key, 1), 1);
+          const gate = yield* world.hold;
+          yield* Effect.addFinalizer(() => gate.release);
+          assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
+          yield* gate.entered;
+
+          return gate;
+        });
+
+      const first = freshSeal();
+      const second = freshSeal();
+      const left = yield* occupy(first);
+      const right = yield* occupy(second);
+      const claims = [yield* holderOf(first), yield* holderOf(second)];
+      assert.ok(claims.every((claim) => claim?.epoch === a.mailroom.epoch));
+
+      const asks = [a.add(first, 100), a.add(second, 100)] as const;
+      yield* TestClock.adjust("1 second");
+      const one = yield* Effect.forkChild(Effect.flip(asks[0]));
+      const two = yield* Effect.forkChild(Effect.flip(asks[1]));
+      yield* flush;
+      yield* TestClock.adjust(119_999);
+      assert.equal(one.pollUnsafe(), undefined, "first still queued");
+      assert.equal(two.pollUnsafe(), undefined, "second still queued");
+
+      yield* TestClock.adjust(1);
+      yield* flush;
+
+      for (const [fiber, key] of [
+        [one, first],
+        [two, second],
+      ] as const) {
+        assert.ok(fiber.pollUnsafe(), "deadline checks the queued ask");
+        const error = yield* Fiber.join(fiber);
+        assert.ok(Predicate.isTagged(error, "AskTimedOut"));
+        assert.equal(error.key, reviewClaim(key));
+      }
+
+      assert.deepEqual(
+        [...world.disk],
+        [
+          [first, 1],
+          [second, 1],
+        ]
+      );
+      assert.deepEqual(
+        [yield* holderOf(first), yield* holderOf(second)],
+        claims
+      );
+      yield* left.release;
+      yield* right.release;
+      yield* flush;
+      yield* a.close;
+      assert.deepEqual(
+        [...world.disk],
+        [
+          [first, 1],
+          [second, 1],
+        ]
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  ));
+
 test("the latest stand-down intent wins without restarting the writer's drain", () =>
   scenario((world) =>
     Effect.gen(function* latestIntent() {

@@ -28,6 +28,8 @@
     "activation/machine/standing-down.ts": "one stand-down drain and its latest reopen or suspend intent",
     "activation/protocol.ts": "activation commands, internal drain completion, and effect schemas",
     "pump/protocol.ts": "the Pump's queue entries, attempt outcomes, and machine context",
+    "mailroom/posted-work.ts": "root-scoped posted work and callback completion",
+    "pump/release.ts": "resource closure, claim release, bulletin, unregister, then stop signal",
     "pump/desk.ts": "Pump runtime capability bindings",
     "pump/effect/answer.ts": "race the admitted request's actual reply against writer stop",
     "pump/effect/attempt.ts": "attempt to acquire the process claim",

@@ -2234,6 +2234,8 @@
           "layout/workflow/review.json",
           "layout/workflow/ship.json",
           "package.json",
+          "src/platform/mailroom/posted-work.ts",
+          "src/platform/pump/release.ts",
           "test/arbitraries/boundaries.ts",
           "test/arbitraries/private.ts",
           "test/arbitraries/wire.ts",
@@ -5655,6 +5657,32 @@
         ]
       },
       {
+        "sources": ["src/platform/mailroom/posted-work.ts"],
+        "usedBy": [
+          "test/arbitraries.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/xstate-effect-post-equivalence.test.ts"
+        ]
+      },
+      {
+        "sources": ["src/platform/pump/release.ts"],
+        "usedBy": [
+          "test/arbitraries.test.ts",
+          "test/architecture-semantic-completion.test.ts",
+          "test/architecture-semantic-seal.test.ts",
+          "test/architecture-semantic-snapshots.test.ts",
+          "test/architecture-semantic.test.ts",
+          "test/architecture.test.ts",
+          "test/statecharts-conformance.test.ts",
+          "test/xstate-effect-release-equivalence.test.ts"
+        ]
+      },
+      {
         "sources": ["src/platform/stored.ts"],
         "usedBy": [
           "test/agents-access.test.ts",
@@ -7064,6 +7092,8 @@
           "test/semantic-policy.test.ts",
           "test/ship-handoff.property.test.ts",
           "test/station-tap-schedules.property.test.ts",
+          "test/xstate-effect-post-equivalence.test.ts",
+          "test/xstate-effect-release-equivalence.test.ts",
           "test/xstate-effect.test.ts"
         ]
       },
@@ -7323,6 +7353,8 @@
           "test/tap-shares.test.ts",
           "test/tool-name.test.ts",
           "test/xstate-effect-lifecycle.test.ts",
+          "test/xstate-effect-post-equivalence.test.ts",
+          "test/xstate-effect-release-equivalence.test.ts",
           "test/xstate-effect-requirements.test.ts",
           "test/xstate-effect-shutdown.test.ts",
           "test/xstate-effect-stream.test.ts",
@@ -7477,6 +7509,8 @@
           "test/semantic-policy.test.ts",
           "test/ship-handoff.property.test.ts",
           "test/station-tap-schedules.property.test.ts",
+          "test/xstate-effect-post-equivalence.test.ts",
+          "test/xstate-effect-release-equivalence.test.ts",
           "test/xstate-effect.test.ts"
         ]
       },
@@ -7652,6 +7686,7 @@
     "src/platform/keyed-lock.ts": "W1-a",
     "src/platform/mailroom.ts": "W1-a",
     "src/platform/mailroom/permits.ts": "W1-a",
+    "src/platform/mailroom/posted-work.ts": "W1-a",
     "src/platform/owed-events.ts": "W1-b",
     "src/platform/platform.ts": "orchestrator",
     "src/platform/process-identity.ts": "W1-c",
@@ -7674,6 +7709,7 @@
     "src/platform/pump/machine/stopping.ts": "W1-a",
     "src/platform/pump/machine/yielding.ts": "W1-a",
     "src/platform/pump/protocol.ts": "W1-a",
+    "src/platform/pump/release.ts": "W1-a",
     "src/platform/reply-channel.ts": "W1-a",
     "src/platform/station.ts": "W1-b",
     "src/platform/station/taps.ts": "W1-b",
@@ -8083,6 +8119,8 @@
     "test/wire/v0.2.0-bindings.ts.txt": "orchestrator",
     "test/wire/worker.ts": "orchestrator",
     "test/xstate-effect-lifecycle.test.ts": "W1-a",
+    "test/xstate-effect-post-equivalence.test.ts": "W1-a",
+    "test/xstate-effect-release-equivalence.test.ts": "W1-a",
     "test/xstate-effect-requirements.test.ts": "W1-a",
     "test/xstate-effect-shutdown.test.ts": "W1-a",
     "test/xstate-effect-stream.test.ts": "W1-a",
