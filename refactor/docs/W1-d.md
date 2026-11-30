@@ -218,3 +218,5 @@ The real `holder` scan checks both roots, prefers the default when both have liv
 The capture witness performs both actual diff writes and reads and verifies the retained bytes at the two canonical generation paths. On `sem-base` the witness passes, but forcing both writes through the generation-zero path fails at the current-path assertion. See `w1d-closure-capture-diff-admission.log`.
 
 The archive failure witness tests the writer directly, independently of the copy's own symlink guard. It then waits for a stalled sink to consume the encoded entries before advancing the clock and checking the typed timeout diagnostic. On `sem-base`, following the symlink and substituting an untyped timeout failure are both caught. See `w1d-closure-archive-admission.log`.
+
+The CLI witness records the actual executable and arguments at the spawner before substituting a local child process. On `sem-base` and the candidate, export asks for the session transcript, then the non-following event log, only after releasing the review. Independent mutations changing the transcript subcommand or enabling log follow both fail. See `w1d-closure-cli-admission.log`.

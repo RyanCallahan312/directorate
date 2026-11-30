@@ -32,7 +32,6 @@ export class RecordDamaged extends Schema.TaggedError<
   }
 }
 
-/** What a caller hands a seal id to: the door, which changes the review, or a lookup, which only reads the seal. */
 const SealUseSchema = Schema.Literals(["door", "lookup"]);
 
 const UNKNOWN_SEAL_HINTS = Schema.Record(SealUseSchema, Schema.String).make({
@@ -41,10 +40,6 @@ const UNKNOWN_SEAL_HINTS = Schema.Record(SealUseSchema, Schema.String).make({
     "Call directorate_seal first, or directorate_ledger_list with no seal to list recent seals.",
 });
 
-/**
- * A seal id from outside (a tool's input, a re-check request): the one place a string becomes a SealId. A malformed id
- * is not found, with the hint for its `use`.
- */
 export const sealIdOf = (id: string, use: typeof SealUseSchema.Type) =>
   Effect.fromOption(asSealId(id)).pipe(
     Effect.mapError(

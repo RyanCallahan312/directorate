@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-a052906ed3bfc2c3",
+    "destination": "regression",
+    "reason": "The Records ingress policy exposes door and lookup as separate call sites with distinct guidance. The test invokes both and catches routing the lookup to the door hint.",
+    "proof": {
+      "digest": "ad6b1eafc7c813b1983ea4aee6cd42b9ef5ae597177d671767050c9a3a4e7127",
+      "name": "malformed seal IDs have caller-specific hints and a valid missing ID names the searched root"
+    }
+  },
+  {
+    "id": "A1-2b44a8296d0e1444",
+    "destination": "regression",
+    "reason": "The actual sealIdOf ingress preserves a valid ID and rejects a malformed string as SealNotFound with the selected call site's hint. Collapsing the caller-specific hints is caught; raw stored-codec decoding is a separate boundary.",
+    "proof": {
+      "digest": "ad6b1eafc7c813b1983ea4aee6cd42b9ef5ae597177d671767050c9a3a4e7127",
+      "name": "malformed seal IDs have caller-specific hints and a valid missing ID names the searched root"
+    }
+  },
+  {
+    "id": "A1-76e5dfa3509c4e23",
+    "destination": "regression",
+    "reason": "With a host that exposes only its app version, the real export asks the CLI for both session payloads after freeing the review. The witness pins both argv sequences, and catches changing either the transcript command or the non-following log request. The export protocol records why the host port is not used.",
+    "proof": {
+      "digest": "2f1b73cf6e2af792dd219266d7734a1ae554a573ab14963aa5dc0d8cdf8b692b",
+      "name": "export frees the review before it collects the transcript and non-following log from the OpenCode CLI"
+    }
+  },
+  {
     "id": "A1-0098d24f46d579ea",
     "destination": "regression",
     "reason": "The actual archive writer rejects a nonregular artifact with its name and produces the typed ExportFailed diagnostic when the archive stalls through its deadline. Following links and returning a raw timeout error both fail independently.",

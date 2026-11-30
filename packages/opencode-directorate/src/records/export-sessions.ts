@@ -67,7 +67,6 @@ const exportSession = Effect.fnUntraced(function* exportSession(
   const paths = yield* Path.Path;
   const timeout = Duration.toMillis(cliExportDeadline);
 
-  // shortcut: the plugin context doesn't expose transcript/log reads; use the OpenCode CLI until it does.
   const transcript = yield* command(
     "opencode",
     ["session", "export", session],

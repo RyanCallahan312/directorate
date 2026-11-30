@@ -20,6 +20,7 @@ import {
   Schema,
   Sink,
 } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
@@ -55,9 +56,10 @@ const tracing = (events: string[]) =>
       Effect.map((cli) => ({
         ...cli,
         spawn: (request: Parameters<typeof cli.spawn>[0]) =>
-          Effect.sync(() => events.push("trace")).pipe(
-            Effect.andThen(cli.spawn(request))
-          ),
+          Effect.sync(() => {
+            assert.ok(ChildProcess.isStandardCommand(request));
+            events.push([request.command, ...request.args].join(" "));
+          }).pipe(Effect.andThen(cli.spawn(request))),
       }))
     )
   ).pipe(Layer.provide(commandFixture("opencode", "process.exit(1)")));
@@ -110,14 +112,19 @@ const exported = (events: string[], busy?: string) => {
   );
 };
 
-test("export frees the review before it collects session traces", async () => {
+test("export frees the review before it collects the transcript and non-following log from the OpenCode CLI", async () => {
   const events: string[] = [];
   const out = await exported(events);
 
   assert.ok(Result.isSuccess(out));
   assert.match(out.success, /Some review data was unavailable/u);
   // One owner session: a transcript and an event log, each asked of the CLI only after the review was freed.
-  assert.deepEqual(events, ["hold", "free", "trace", "trace"]);
+  assert.deepEqual(events, [
+    "hold",
+    "free",
+    "opencode session export ses_lead",
+    "opencode api get /api/experimental/session/ses_lead/log?follow=false",
+  ]);
 });
 
 test("archive refuses nonregular entries and reports its deadline as an export failure", async () => {
