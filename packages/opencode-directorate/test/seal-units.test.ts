@@ -10,6 +10,14 @@ import { encodeUtf8 } from "../src/platform/utf8.ts";
 import { LiveEntry } from "../src/platform/worktree.ts";
 import { insideRoot, looksBinary } from "../src/seal/content.ts";
 import {
+  carryMarks,
+  coverageSummary,
+  dispose,
+  markShown,
+  nextRegions,
+  Shown,
+} from "../src/seal/coverage.ts";
+import {
   assemble,
   buildRegions,
   hunkHeader,
@@ -19,12 +27,178 @@ import {
 } from "../src/seal/diff.ts";
 import { endsPair, repinDescription } from "../src/seal/ends.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
-import { Changes, readerOf } from "../src/seal/region.ts";
+import { Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
 import { OUTPUT_MAX_LINES, pageRegions } from "../src/seal/views.ts";
+import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
+
+const coverageRegion = (id: string, fields: Partial<Region> = {}) =>
+  Region.make({
+    file: "file.ts",
+    id,
+    newEnd: 3,
+    newStart: 1,
+    patchEnd: 4,
+    patchStart: 2,
+    readBy: [],
+    ...fields,
+  });
+
+const leadSession = SessionIdSchema.make("ses_lead");
+const scoutSession = SessionIdSchema.make("ses_scout");
+
+test("coverage keeps reader receipts separate from owner obligations and coerces only unread reviewed regions", () => {
+  const seal = bareSeal({
+    regions: ["a", "b", "c"].map((id) => coverageRegion(id)),
+  });
+
+  const owner = readerOf(leadSession, seal.ownerSession);
+  const scout = readerOf(scoutSession, seal.ownerSession);
+
+  const scouted = markShown(
+    seal,
+    [
+      Shown.make({ complete: true, id: "a", next: 0 }),
+      Shown.make({ complete: false, id: "b", next: 4 }),
+      Shown.make({ complete: true, id: "c", missing: true, next: 0 }),
+    ],
+    scout
+  );
+
+  assert.deepEqual(
+    scouted.regions.map((r) => [r.readBy, r.offsets, r.ownerRead]),
+    [
+      [[scoutSession], { [scoutSession]: 0 }, undefined],
+      [[], { [scoutSession]: 4 }, undefined],
+      [[], undefined, undefined],
+    ]
+  );
+  assert.deepEqual(
+    nextRegions(scouted, owner, {}).picked.map((r) => r.id),
+    ["a", "b", "c"]
+  );
+  assert.deepEqual(
+    nextRegions(scouted, scout, {}).picked.map((r) => r.id),
+    ["b", "c"]
+  );
+
+  const disposed = dispose(scouted, ["b", "a", "c"], "reviewed", "assessed");
+
+  assert.deepEqual(disposed.coerced, ["b", "c"]);
+  assert.deepEqual(
+    disposed.seal.regions.map((r) => [r.disposition, r.note]),
+    [
+      ["reviewed", "assessed"],
+      ["skimmed", "assessed"],
+      ["skimmed", "assessed"],
+    ]
+  );
+  const summary = coverageSummary(disposed.seal);
+
+  assert.deepEqual(
+    [summary.assessed, summary.read, summary.unread.length],
+    [1, 1, 0]
+  );
+});
+
+test("the 600-line chunk counts both geometries in seal order and reports only explicit omissions", () => {
+  const first = coverageRegion("a", {
+    newEnd: 400,
+    patchEnd: 0,
+    patchStart: 0,
+  });
+
+  const second = coverageRegion("b", { patchEnd: 201 });
+  const third = coverageRegion("c", { file: "another.ts" });
+  const picked = [first, second];
+  const seal = bareSeal({ regions: [...picked, third] });
+  const owner = readerOf(leadSession, seal.ownerSession);
+
+  assert.deepEqual(
+    nextRegions(seal, owner, { file: "another.ts", ids: ["c", "b", "a"] }),
+    {
+      omitted: ["c"],
+      picked,
+    }
+  );
+  assert.deepEqual(nextRegions(seal, owner, {}), { omitted: [], picked });
+  assert.deepEqual(
+    nextRegions(
+      bareSeal({
+        regions: [coverageRegion("large", { patchEnd: 602 }), third],
+      }),
+      owner,
+      {}
+    ).picked.map((r) => r.id),
+    ["large"]
+  );
+});
+
+test("carry pairs all occurrences of nonempty equal-count keys before keeping receipts and never copies offsets", () => {
+  const earlier = bareSeal({
+    regions: [
+      coverageRegion("unread", { key: "dup" }),
+      coverageRegion("read", {
+        disposition: "reviewed",
+        key: "dup",
+        note: "verified",
+        offsets: { owner: 8 },
+        ownerRead: true,
+        readBy: ["owner"],
+      }),
+      coverageRegion("empty", { key: "", ownerRead: true }),
+      coverageRegion("absent", { ownerRead: true }),
+      coverageRegion("unique", { key: "changed-count", ownerRead: true }),
+    ],
+  });
+
+  const captured = bareSeal({
+    regions: [
+      coverageRegion("one", { key: "dup" }),
+      coverageRegion("empty-next", { key: "" }),
+      coverageRegion("count-1", { key: "changed-count" }),
+      coverageRegion("two", { key: "dup", newStart: 2, offsets: { owner: 3 } }),
+      coverageRegion("absent-next"),
+      coverageRegion("count-2", { key: "changed-count" }),
+    ],
+  });
+
+  const inspected: string[] = [];
+
+  const result = carryMarks(captured, earlier, (prior) => {
+    inspected.push(prior.id);
+
+    return prior.isRead;
+  });
+
+  assert.deepEqual(inspected, ["unread", "read"]);
+  assert.deepEqual(
+    result.regions.map((r) => [r.id, r.ownerRead]),
+    [
+      ["one", undefined],
+      ["empty-next", undefined],
+      ["count-1", undefined],
+      ["two", true],
+      ["absent-next", undefined],
+      ["count-2", undefined],
+    ]
+  );
+  const carried = result.regions.find((r) => r.id === "two");
+
+  assert.deepEqual(
+    [
+      carried?.disposition,
+      carried?.note,
+      carried?.readBy,
+      carried?.offsets,
+      carried?.newStart,
+    ],
+    ["reviewed", "verified", ["owner"], { owner: 3 }, 2]
+  );
+});
 
 const decodeRaw = Schema.decodeSync(RawDiff);
 
