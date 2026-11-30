@@ -102,7 +102,7 @@
     "destination": "mode",
     "id": "A1-708d04e4c61e48e1",
     "proof": {
-      "digest": "5c401a18021cf7acc710e5356a07882d924ab7f4b92d9156b446eac1e25f81b6",
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
       "name": "recordDecision"
     },
     "reason": "The old transition heading now corresponds to the pure Ledger operation composing Entry transitions without I/O."
@@ -120,7 +120,7 @@
     "destination": "branch",
     "id": "A1-bce79e24ffdb375b",
     "proof": {
-      "digest": "5c401a18021cf7acc710e5356a07882d924ab7f4b92d9156b446eac1e25f81b6",
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
       "name": "recordDecision"
     },
     "reason": "Only refuting or resolving the root starts duplicate reopening."
@@ -129,7 +129,7 @@
     "destination": "mode",
     "id": "A1-2ee659b1d4ba3f95",
     "proof": {
-      "digest": "5c401a18021cf7acc710e5356a07882d924ab7f4b92d9156b446eac1e25f81b6",
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
       "name": "recordDecision"
     },
     "reason": "Ledger places the new root before classifying and reopening descendants."
@@ -428,7 +428,7 @@
     "destination": "mode",
     "id": "A1-f1f31af2f245d326",
     "proof": {
-      "digest": "5c401a18021cf7acc710e5356a07882d924ab7f4b92d9156b446eac1e25f81b6",
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
       "name": "recordDecision"
     },
     "reason": "Entry corrections replace the list by rebuilding the Ledger value rather than mutating it."

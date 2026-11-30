@@ -297,32 +297,32 @@ export class Ledger extends Schema.Class<
   }
 
   recordDecision(entry: Entry) {
-    const decided = this.withEntries(
+    const beforeReopening = this.withEntries(
       this.entries.map((current) => (current.id === entry.id ? entry : current))
     );
 
     if (!entry.isRefuted && !entry.isResolved) {
-      return { ledger: decided, reopened: [] };
+      return { ledger: beforeReopening, reopened: [] };
     }
 
-    const descendants = decided.entries.filter(
+    const duplicatesToReopen = beforeReopening.entries.filter(
       (candidate) =>
         candidate.isDuplicate &&
-        decided.duplicateRoot(candidate)?.id === entry.id
+        beforeReopening.duplicateRoot(candidate)?.id === entry.id
     );
 
-    const reopening = new Set(descendants);
+    const reopening = new Set(duplicatesToReopen);
     const reason = `the entry it duplicated (${entry.id}) was ${entry.status}; decide it on its own`;
 
     return {
-      ledger: decided.withEntries(
-        decided.entries.map((candidate) =>
+      ledger: beforeReopening.withEntries(
+        beforeReopening.entries.map((candidate) =>
           reopening.has(candidate)
             ? candidate.reopenVerification(reason)
             : candidate
         )
       ),
-      reopened: descendants.map((candidate) => candidate.id),
+      reopened: duplicatesToReopen.map((candidate) => candidate.id),
     };
   }
 

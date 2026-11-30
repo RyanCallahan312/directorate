@@ -118,14 +118,14 @@ const executeLedgerAdd = function* executeLedgerAdd(
       Effect.gen(function* execute() {
         const { seal } = review;
 
-        const anchor = yield* candidateAnchor(seal, input);
+        const verifiedAnchor = yield* candidateAnchor(seal, input);
 
         const evidence = yield* checkEvidence(seal, input.evidence);
         const ledger = yield* review.ledger;
-        const near = by.role === Seat ? [] : nearby(ledger, anchor);
+        const near = by.role === Seat ? [] : nearby(ledger, verifiedAnchor);
 
         const entry = Entry.make({
-          anchor,
+          anchor: verifiedAnchor,
           brief: input.brief,
           consequence: input.consequence,
           createdAt: yield* DateTime.now,
@@ -144,9 +144,9 @@ const executeLedgerAdd = function* executeLedgerAdd(
         });
 
         const moved =
-          anchor.line === input.line
+          verifiedAnchor.line === input.line
             ? ""
-            : ` Anchor moved to line ${anchor.line}, where the quote is.`;
+            : ` Anchor moved to line ${verifiedAnchor.line}, where the quote is.`;
 
         return {
           ledger: ledger.filed(entry),
