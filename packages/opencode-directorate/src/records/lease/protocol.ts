@@ -30,7 +30,6 @@ export const LeaseOutcomeSchema = Schema.Union([
 
 export type LeaseOutcome = typeof LeaseOutcomeSchema.Type;
 
-/** Why it could not be placed. */
 export class LeaseUnplaced extends Schema.TaggedError<
   LeaseUnplaced,
   { readonly brand: unique symbol }

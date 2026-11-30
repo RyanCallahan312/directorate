@@ -44,7 +44,6 @@ const encodeLease = Schema.encodeSync(StoredLease);
 const isHeldBy = (text: string, token: string) =>
   Option.exists(decodeLease(text), (lease) => lease.token === token);
 
-/** Placing the lease raced reclaimers every time it tried: what the last link failed with. */
 class LeaseContended extends Schema.TaggedError<
   LeaseContended,
   { readonly brand: unique symbol }
@@ -212,10 +211,6 @@ const claimByLink = (
     return yield* new LeaseContended({ message: String(linked.failure) });
   });
 
-/**
- * Places this process's lease in `root`, or finds the live holder that keeps it. A link that loses to a lease it then
- * finds orphaned removes that lease and links again, PLACE_ATTEMPTS times in all.
- */
 const placeLeaseOf = (fs: FileSystem.FileSystem, steps: LeaseFileSteps) => {
   const { host, leaseIn, pid } = steps;
   const tryClaimByLink = claimByLink(fs, steps);

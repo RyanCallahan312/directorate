@@ -206,3 +206,5 @@ The replacement probe pauses at the actual rename to read both complete payloads
 ## Placement refusal
 
 The real contender tries a fresh live local lease and then a fresh remote lease. Both produce a refusal with the incumbent PID and leave its canonical bytes unchanged on release. Only the remote result and its typed standby error carry the host, and both messages are checked exactly. On `sem-base`, dropping the host from either boundary or mapping refusal to a grant fails independently. See `w1d-closure-refusal-admission.log`.
+
+The contention witness intercepts each actual link, confirms that the previous orphan is gone and that the same fully written source is staged under the root, then introduces a fresh orphan and a distinct link error. It checks exactly three attempts, the final `LeaseUnplaced` reason, and no on-disk remnants. The unchanged baseline passed; two attempts, skipping orphan removal, and discarding the last link diagnostic failed independently. See `w1d-closure-contention-admission.log`.

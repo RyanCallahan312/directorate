@@ -40,6 +40,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
 import { ServerElsewhere } from "../src/platform/platform.ts";
@@ -52,6 +53,7 @@ import {
   HeldElsewhere,
   LEASE_FILE,
   LeaseGranted,
+  LeaseUnplaced,
   ServerLease,
   STALE_MS,
 } from "../src/records/lease.ts";
@@ -637,6 +639,70 @@ test("reclaim restores the lease moved after judgment unless a third owner alrea
           assert.equal(holderPid(root), pid);
           assert.deepEqual(readdirSync(root), ["server.lease"]);
         }
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test("placement removes each raced orphan and reports the third failed link, then cleans its staged file", async () => {
+  const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* contention() {
+        const real = yield* FileSystem.FileSystem;
+        const links: string[] = [];
+
+        const racing = FileSystem.FileSystem.of({
+          ...real,
+          link: (from, to) =>
+            Effect.suspend(() => {
+              assert.equal(to, file);
+              assert.ok(from.startsWith(`${state}${nodePath.sep}`), from);
+              assert.ok(readFileSync(from, "utf-8").includes('"pid":2002'));
+              assert.equal(
+                existsSync(file),
+                false,
+                "previous orphan was removed"
+              );
+              links.push(from);
+              plant(state, { pid: 2002 }, 0);
+
+              return Effect.fail(
+                badArgument({
+                  description: `raced link ${links.length}`,
+                  method: "link",
+                  module: "FileSystem",
+                })
+              );
+            }),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, racing),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(2002),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const failure = yield* lease.acquire.pipe(Effect.flip);
+        assert.ok(Schema.is(LeaseUnplaced)(failure));
+        assert.equal(links.length, 3, failure.message);
+        assert.equal(new Set(links).size, 1);
+        assert.match(failure.message, /raced link 3/u);
+        assert.doesNotMatch(failure.message, /raced link [12]/u);
+        assert.deepEqual(readdirSync(state), []);
       }).pipe(
         Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
         Effect.scoped

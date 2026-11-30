@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-be084422172a5e33",
+    "destination": "regression",
+    "reason": "Three distinct link errors are injected at the real claim boundary. The resulting failure carries only the final link's message; replacing it with a generic reason fails.",
+    "proof": {
+      "digest": "d41e723cfc0d4e88e5a9617a97b6cd1fc39804d72d0f077ab6e1442ac8b5c032",
+      "name": "placement removes each raced orphan and reports the third failed link, then cleans its staged file"
+    }
+  },
+  {
+    "id": "A1-cef770a984b878d7",
+    "destination": "regression",
+    "reason": "The public placement failure is specifically LeaseUnplaced, carrying the underlying reason. Erasing the underlying link reason fails, and the holding failure test independently pins the distinct invoke-error diagnostic.",
+    "proof": {
+      "digest": "d41e723cfc0d4e88e5a9617a97b6cd1fc39804d72d0f077ab6e1442ac8b5c032",
+      "name": "placement removes each raced orphan and reports the third failed link, then cleans its staged file"
+    }
+  },
+  {
+    "id": "A1-600b5bc40d1364a2",
+    "destination": "regression",
+    "reason": "The real placement stages one full file at the requested root and removes every newly raced orphan before retrying. Stopping at two attempts or leaving an orphan both fail. The existing live-holder tests independently pin refusal without displacement.",
+    "proof": {
+      "digest": "d41e723cfc0d4e88e5a9617a97b6cd1fc39804d72d0f077ab6e1442ac8b5c032",
+      "name": "placement removes each raced orphan and reports the third failed link, then cleans its staged file"
+    }
+  },
+  {
     "id": "A1-9f2087d84e2f6433",
     "destination": "regression",
     "reason": "Actual placement is refused for a live local or remote holder, preserving its PID and unchanged file; the host is present only for the remote holder. Removing the foreign host fails.",
