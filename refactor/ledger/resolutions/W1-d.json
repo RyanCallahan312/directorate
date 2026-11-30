@@ -1,5 +1,23 @@
 [
   {
+    "id": "A1-f4df4033a8ef6aba",
+    "destination": "regression",
+    "reason": "The owned oldDirectory predicate preserves the useful legacy result: unreported mtime and read failure do not qualify a directory for deletion. The injected order test catches treating unknown age as old.",
+    "proof": {
+      "digest": "6dbe9f74d5331afbc5c879c973606bee7df56c5d43559a1b01b3017adf9195cf",
+      "name": "retention observes directory age, then the writer, then write evidence before removal"
+    }
+  },
+  {
+    "id": "A1-69b41d3275f36c4f",
+    "destination": "regression",
+    "reason": "The writer query takes place after the directory age check and before any canonical write-evidence stat or removal. Skipping the query causes the injected trace to show premature eviction and fails.",
+    "proof": {
+      "digest": "6dbe9f74d5331afbc5c879c973606bee7df56c5d43559a1b01b3017adf9195cf",
+      "name": "retention observes directory age, then the writer, then write evidence before removal"
+    }
+  },
+  {
     "id": "A1-e2e84c0f44817fc1",
     "destination": "regression",
     "reason": "The trace pins the old journal replay before filing writes, then the report before the final reported seal. Skipping the first apply or reversing the final two writes each fails.",

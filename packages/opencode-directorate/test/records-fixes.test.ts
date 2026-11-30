@@ -378,6 +378,99 @@ test("retention uses the directory's age when no record files exist", async () =
   assert.equal(existsSync(join(state, ID)), false);
 });
 
+test("retention observes directory age, then the writer, then write evidence before removal", async () => {
+  const { run, state } = fresh();
+  const review = join(state, ID);
+  const old = new Date(0);
+  const observed: string[] = [];
+
+  sealed(state);
+  utimesSync(review, old, old);
+
+  await run(
+    Effect.gen(function* sweepOrder() {
+      yield* TestClock.setTime(32 * 86_400_000);
+      const real = yield* FileSystem.FileSystem;
+
+      const denied = badArgument({
+        description: "injected directory stat failure",
+        method: "stat",
+        module: "FileSystem",
+      });
+
+      let info: "missing mtime" | "fault" | "old" = "missing mtime";
+      let claimed = true;
+
+      const filesystem = FileSystem.FileSystem.of({
+        ...real,
+        remove: (path, options) =>
+          real.remove(path, options).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (path === review) {
+                  observed.push("remove review");
+                }
+              })
+            )
+          ),
+        stat: (path) =>
+          Effect.suspend(() => {
+            observed.push(
+              path === review ? "directory" : nodePath.basename(path)
+            );
+
+            if (path !== review || info === "old") {
+              return real.stat(path);
+            }
+
+            return info === "fault"
+              ? Effect.fail(denied)
+              : real
+                  .stat(path)
+                  .pipe(
+                    Effect.map((value) => ({ ...value, mtime: Option.none() }))
+                  );
+          }),
+      });
+
+      const scan = yield* discoveryWith(filesystem);
+
+      const sweep = scan.gc().pipe(
+        Effect.provideService(
+          ActiveSeal,
+          activeSeal(() => {
+            observed.push("writer");
+
+            return claimed;
+          })
+        )
+      );
+
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory"]);
+      info = "fault";
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory"]);
+      info = "old";
+      yield* sweep;
+      assert.deepEqual(observed.splice(0), ["directory", "writer"]);
+      assert.ok(existsSync(review));
+      claimed = false;
+      yield* sweep;
+      assert.deepEqual(observed.slice(0, 2), ["directory", "writer"]);
+      assert.deepEqual(observed.slice(2, -1).toSorted(), [
+        "commit.json",
+        "ledger.json",
+        "report.md",
+        "seal.json",
+      ]);
+      assert.equal(observed.at(-1), "remove review");
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  assert.equal(existsSync(review), false);
+});
+
 test("retention keeps write evidence with an unreported mtime or at the exact cutoff", async () => {
   const { run, state } = fresh();
   const review = join(state, ID);

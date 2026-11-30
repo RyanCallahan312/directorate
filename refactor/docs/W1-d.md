@@ -186,3 +186,7 @@ Repair 02's locked CI passed the oracle and package tests, but the mutation runn
 ## Filing witness
 
 One injected filesystem records successful replacements during a real publication with a pending pair. The order is old ledger, old seal, owed marker, report, reported seal. The case also checks the absent-report diagnostic, exact published text and seal, and discovery before and after marker acknowledgement. It passed on `sem-base`; independent mutants for premature publication, sealing before the report, a no-op acknowledgement, and a missing diagnostic all failed. See `w1d-closure-publication-admission.log`.
+
+## Retention observation order
+
+One fresh filesystem records directory stat, writer query, each write-evidence stat, and removal. Missing mtime and stat failure end the scan before the query; a live writer ends it before the record stats; an unclaimed eligible directory is deleted only after those checks. The same witness passed on `sem-base`; assuming unknown age was old and skipping the writer query each failed at the observed sequence. See `w1d-closure-retention-order-admission.log`.
