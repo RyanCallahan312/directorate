@@ -88,6 +88,37 @@ const baseVersion = Effect.fnUntraced(function* baseVersion(
     : Version.make({ buf, mode });
 });
 
+const renderVersionPatch = (
+  path: string,
+  body: readonly string[],
+  old: Version | undefined,
+  now: Version | undefined
+) => {
+  const start = body.findIndex(
+    (l) => l.startsWith("--- ") || l.startsWith("Binary files")
+  );
+
+  const a = shown(`a/${path}`);
+  const b = shown(`b/${path}`);
+  const endOfHeader = body.findIndex((l) => l.startsWith("@@"));
+
+  const headers =
+    start === -1
+      ? []
+      : body
+          .slice(start, endOfHeader === -1 ? undefined : endOfHeader)
+          .map((l) =>
+            rewriteDiffHeader(l, old ? a : "/dev/null", now ? b : "/dev/null")
+          );
+
+  return [
+    `diff --git ${a} ${b}`,
+    ...diffModeLines(old?.mode, now?.mode),
+    ...headers,
+    ...(endOfHeader === -1 ? [] : body.slice(endOfHeader)),
+  ];
+};
+
 const versionPatch = Effect.fn("Directorate.versionPatch")(
   function* versionPatch(
     repo: string,
@@ -141,29 +172,7 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
       .replace(/\n$/u, "")
       .split("\n");
 
-    const start = body.findIndex(
-      (l) => l.startsWith("--- ") || l.startsWith("Binary files")
-    );
-
-    const a = shown(`a/${path}`);
-    const b = shown(`b/${path}`);
-    const endOfHeader = body.findIndex((l) => l.startsWith("@@"));
-
-    const headers =
-      start === -1
-        ? []
-        : body
-            .slice(start, endOfHeader === -1 ? undefined : endOfHeader)
-            .map((l) =>
-              rewriteDiffHeader(l, old ? a : "/dev/null", now ? b : "/dev/null")
-            );
-
-    return [
-      `diff --git ${a} ${b}`,
-      ...diffModeLines(old?.mode, now?.mode),
-      ...headers,
-      ...(endOfHeader === -1 ? [] : body.slice(endOfHeader)),
-    ];
+    return renderVersionPatch(path, body, old, now);
   },
   Effect.scoped
 );
