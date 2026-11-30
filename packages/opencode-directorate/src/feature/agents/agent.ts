@@ -114,8 +114,6 @@ const Agents = Schema.Record(AgentIdSchema, Agent).make({
   directorate_seat: SeatAgent,
 });
 
-export { SeatAgent as Seat };
-
 export const agentOf = (id: AgentId) => Agents[id];
 
 export const agentNamed = (name: string | undefined) =>

@@ -14,7 +14,7 @@ import {
   Auditor,
   Compliance,
   Liaison,
-  Seat,
+  SeatAgent,
 } from "../src/feature/agents/agent.ts";
 import {
   BundledFileInvalid,
@@ -28,7 +28,7 @@ afterEach(verifyLogs);
 
 test("Agent.is: true only for the agent's own id; false for another agent's, an unknown name, or none", () => {
   for (const id of AgentIdSchema.literals) {
-    for (const agent of [Liaison, Auditor, Seat, Compliance]) {
+    for (const agent of [Liaison, Auditor, SeatAgent, Compliance]) {
       assert.equal(agent.is(id), agentOf(id) === agent, `${agent.id} is ${id}`);
     }
   }

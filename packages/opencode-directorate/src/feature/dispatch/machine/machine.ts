@@ -6,7 +6,7 @@ import {
   isCompleted,
   isFailedStatus,
   isLaunching,
-  isRunning,
+  isDispatchRunning,
 } from "../lifecycle.ts";
 import {
   isRecordEnd,
@@ -57,7 +57,7 @@ export const settlement = setup.createMachine({
 
       const context = { run: next };
 
-      if (isRunning(next)) {
+      if (isDispatchRunning(next)) {
         return { context, target: "#dispatch-running" };
       }
 
@@ -107,7 +107,7 @@ export const settlement = setup.createMachine({
           return { target: "#dispatch-launching" };
         }
 
-        if (isRunning(run)) {
+        if (isDispatchRunning(run)) {
           return { target: "#dispatch-running" };
         }
 

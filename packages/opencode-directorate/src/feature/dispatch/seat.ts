@@ -38,8 +38,6 @@ export class PanelSeat extends Schema.Class<
   }
 }
 
-export { PanelSeat as Seat };
-
 const DEFAULT_SEATS = [
   PanelSeat.make({ model: "openai/gpt-6.2-astra", variant: "xhigh" }),
   PanelSeat.make({ model: "claude-agent/claude-fable-5-2", variant: "high" }),

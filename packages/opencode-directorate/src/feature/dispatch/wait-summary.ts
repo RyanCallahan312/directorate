@@ -2,7 +2,7 @@ import { DateTime } from "effect";
 import type { Stream } from "effect";
 
 import type { Seal } from "../../seal/record.ts";
-import type { Sessions } from "../../seal/seal.ts";
+import type { ReviewObservation } from "../../seal/seal.ts";
 import { isLocked } from "../../workflow/review/window.ts";
 import type { Phase } from "../../workflow/review/window.ts";
 import type { Ledger } from "../ledger/entry.ts";
@@ -27,7 +27,7 @@ export const finishedSince = (waiting: readonly Dispatch[], seal: Seal) => {
 export const isWaitReady = (
   waiting: readonly Dispatch[],
   phase: Phase,
-  seen: Stream.Success<ReturnType<Sessions["Service"]["observe"]>>
+  seen: Stream.Success<ReturnType<ReviewObservation["Service"]["observe"]>>
 ) =>
   seen.seal.reportedAt !== undefined ||
   seen.phase !== phase ||

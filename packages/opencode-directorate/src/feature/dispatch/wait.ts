@@ -3,7 +3,12 @@ import { Effect, Option, Schema, Stream } from "effect";
 import { actor, str } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
 import { Records, sealIdOf } from "../../records/records.ts";
-import { done, Sessions, ToolCall } from "../../seal/seal.ts";
+import {
+  ReviewDoor,
+  ReviewObservation,
+  ToolCall,
+  withBudgetFooter,
+} from "../../seal/seal.ts";
 import { budget, isLocked } from "../../workflow/review/window.ts";
 import { outstandingDispatches } from "./lifecycle.ts";
 import {
@@ -13,15 +18,18 @@ import {
   waitSummary,
 } from "./wait-summary.ts";
 
-export const waitTool = (tool: DefineTool<Sessions | Records>) => {
+export const waitTool = (
+  tool: DefineTool<ReviewDoor | ReviewObservation | Records>
+) => {
   tool({
     description:
       "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes or the budget phase changes. Returns who finished, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
     *execute(input, c, name) {
-      const sessions = yield* Sessions;
+      const door = yield* ReviewDoor;
+      const observation = yield* ReviewObservation;
       const store = yield* Records;
 
-      const start = yield* sessions.read(
+      const start = yield* door.read(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({
           actor: actor(c),
@@ -36,18 +44,18 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
       const waiting = outstandingDispatches(start);
 
       if (!waiting.length) {
-        return yield* done(
+        return yield* withBudgetFooter(
           start,
           "No Auditor, Seat, or Compliance runs are running. Decide or route the open entries, then call directorate_report."
         );
       }
 
       if (isLocked(phase)) {
-        return yield* done(start, LOCKED_WAIT_REPLY);
+        return yield* withBudgetFooter(start, LOCKED_WAIT_REPLY);
       }
 
       const { phase: phaseNow, seal } = Option.getOrElse(
-        yield* sessions.observe(start.id).pipe(
+        yield* observation.observe(start.id).pipe(
           Stream.takeUntil((seen) => isWaitReady(waiting, phase, seen)),
           Stream.runLast,
           Effect.withSpan("directorate_wait.follow")
@@ -63,7 +71,7 @@ export const waitTool = (tool: DefineTool<Sessions | Records>) => {
 
       const ledger = yield* store.loadLedger(seal.id);
 
-      return yield* done(
+      return yield* withBudgetFooter(
         seal,
         waitSummary(ledger, finishedSince(waiting, seal), seal, phase, phaseNow)
       );

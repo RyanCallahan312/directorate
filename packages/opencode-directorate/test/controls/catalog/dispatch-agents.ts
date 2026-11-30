@@ -46,8 +46,8 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
-        find: "              : (undelivered(cause) ? owe : Effect.void).pipe(",
-        replace: "              : Effect.void.pipe(",
+        find: "      : (undelivered(cause) ? owe : Effect.void).pipe(",
+        replace: "      : Effect.void.pipe(",
       },
     ],
     guards: [
@@ -86,9 +86,8 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
-        find: "            Cause.hasInterruptsOnly(cause)\n              ? owe\n",
-        replace:
-          "            Cause.hasInterruptsOnly(cause)\n              ? Effect.void\n",
+        find: "    Cause.hasInterruptsOnly(cause)\n      ? owe\n",
+        replace: "    Cause.hasInterruptsOnly(cause)\n      ? Effect.void\n",
       },
     ],
     guards: [
@@ -106,7 +105,7 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/dispatch/launch.ts",
-        find: / {12}beforeHookDeadline\(`the seal \$\{id\}`\),\n/u,
+        find: /^ {6}beforeHookDeadline\(`the seal \$\{id\}`\),\n/mu,
         replace: "",
       },
     ],

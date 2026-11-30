@@ -5,7 +5,7 @@ import { coverageSummary } from "../../seal/coverage.ts";
 import { Seal } from "../../seal/record.ts";
 import { isBaseSide } from "../../seal/region.ts";
 import type { Region } from "../../seal/region.ts";
-import { Seat as SeatAgent } from "../agents/agent.ts";
+import { SeatAgent } from "../agents/agent.ts";
 import type { Actor } from "../agents/agent.ts";
 import {
   actorName,
@@ -13,7 +13,7 @@ import {
   dispatchName,
   outstandingDispatches,
   dispatchQuestion,
-  isFailed,
+  isDispatchFailed,
   missingSeats,
   panelSeats,
   seatName,
@@ -186,7 +186,7 @@ const outsideContainment = (
   ]) {
     if (!seatless.some((s) => s.runs.includes(c))) {
       nr.push(
-        `- ${dispatchName(c)} did not ${isFailed(c) ? "complete" : "finish"}: ${dispatchQuestion(c)}`
+        `- ${dispatchName(c)} did not ${isDispatchFailed(c) ? "complete" : "finish"}: ${dispatchQuestion(c)}`
       );
     }
   }

@@ -439,7 +439,7 @@ test("G5 recognizes waits and notifications through the existing post and Ship w
   const office = "workflow/ship/office.ts";
 
   const posted = `import { Effect } from "effect";
-import { answered, hookWrite } from "${importedFrom(post, "feature/dispatch/post.ts")}";
+import { awaitPostedWrite, hookWrite } from "${importedFrom(post, "feature/dispatch/post.ts")}";
 import type { SealId } from "${importedFrom(post, "seal/seal-id.ts")}";
 import { Sessions } from "${importedFrom(post, "seal/sessions.ts")}";
 export const discarded = (id: SealId) => Effect.gen(function* () {
@@ -448,9 +448,9 @@ export const discarded = (id: SealId) => Effect.gen(function* () {
 });
 export const waiting = (id: SealId) => Effect.gen(function* () {
   const sessions = yield* Sessions;
-  const { settled: write } = yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
+  const { afterHandled: write } = yield* hookWrite(sessions, id, "proof", () => Effect.succeed({ out: undefined }));
   const completion = write;
-  yield* answered(completion).pipe(Effect.timeoutOption("1 second"));
+  yield* awaitPostedWrite(completion).pipe(Effect.timeoutOption("1 second"));
 });`;
 
   const sealed = `import { Effect } from "effect";

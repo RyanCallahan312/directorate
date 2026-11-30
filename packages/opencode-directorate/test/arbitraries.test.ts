@@ -7,7 +7,7 @@ import { initialTransition, StateMachine, transition } from "xstate";
 
 import {
   ModelRef,
-  Seat,
+  PanelSeat,
   SeatSpecSchema,
 } from "../src/feature/dispatch/seat.ts";
 import { SettingsJson } from "../src/feature/settings/file.ts";
@@ -302,7 +302,7 @@ test("correlated high-filter and canonical path generators reach their real deco
   const results = await Promise.all([
     sampled("ModelRef", modelRef, codecRoundTrip(ModelRef)),
     sampled("SeatSpec", seatSpec, codecRoundTrip(SeatSpecSchema)),
-    sampled("Seat", seat, codecRoundTrip(Seat)),
+    sampled("PanelSeat", seat, codecRoundTrip(PanelSeat)),
     sampled("RepoPath", repoPath, codecRoundTrip(RepoPath)),
     sampled("LineRef", lineRef, codecRoundTrip(LineRef)),
     sampled("Window", window, codecRoundTrip(Window)),

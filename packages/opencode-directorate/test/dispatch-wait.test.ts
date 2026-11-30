@@ -1,4 +1,4 @@
-// directorate_wait follows the review through Sessions.observe: a committed change or a budget phase move wakes it at
+// directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
 // once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
 // counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
@@ -39,7 +39,11 @@ import type { ToolCall } from "../src/seal/door.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  ReviewObservation,
+} from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -76,8 +80,8 @@ const running = (call: string, session: typeof A) =>
     status: "running",
   });
 
-/** The host as far as Sessions and the tool adapter reach it. */
-// SAFETY: Sessions and the adapter touch only the permission and session domains below.
+/** The host as far as Review and the tool adapter reach it. */
+// SAFETY: Review and the adapter touch only the permission and session domains below.
 const host = Object.assign(Object.create(null) as Plugin.Context, {
   permission: { assert: () => Effect.void },
   session: {
@@ -128,7 +132,7 @@ const setup = (
       DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
     );
 
-    const real = yield* Sessions;
+    const real = yield* ReviewDoor;
     const store = yield* Records;
 
     const id = SealIdSchema.make(
@@ -194,9 +198,10 @@ const setup = (
         Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
       );
 
-    const sessions = Sessions.of({
+    const observation = ReviewObservation.of({ observe });
+
+    const door = ReviewDoor.of({
       ...real,
-      observe,
       read: <X, E, R>(
         sealId: SealId,
         call: ToolCall,
@@ -219,7 +224,7 @@ const setup = (
 
     yield* Effect.gen(function* register() {
       const { tools } = yield* adapter<
-        Platform | Host | Sessions | ActiveSeal
+        Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
       >();
 
       const list = yield* tools((tool) => waitTool(tool));
@@ -231,7 +236,8 @@ const setup = (
         })
       );
     }).pipe(
-      Effect.provideService(Sessions, sessions),
+      Effect.provideService(ReviewDoor, door),
+      Effect.provideService(ReviewObservation, observation),
       Effect.provideService(Records, records)
     );
 

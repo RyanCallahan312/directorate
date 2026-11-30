@@ -1,8 +1,7 @@
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { Match, Schema } from "effect";
 import type { DateTime } from "effect";
-import { initialTransition, transition } from "xstate";
-import type { EventFromLogic } from "xstate";
+import { initialTransition } from "xstate";
 
 import type { CallId, MessageId, SessionId } from "../../platform/host-id.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -13,7 +12,8 @@ import type {
   TerminalStatus,
 } from "./lifecycle.ts";
 import { settlement } from "./machine/machine.ts";
-import { isRestoredLaunch, settlementRun } from "./machine/selectors.ts";
+import { isRestoredLaunch, stepRun } from "./machine/selectors.ts";
+import type { SettlementEvent } from "./machine/selectors.ts";
 import { EndEvidenceCases } from "./protocol.ts";
 import type { EndEvidence, Reread } from "./protocol.ts";
 
@@ -24,15 +24,6 @@ export type { Reread } from "./protocol.ts";
 const EndMarkerSchema = Schema.Literals(["idle", "execution", "record"]);
 
 type EndMarker = typeof EndMarkerSchema.Type;
-
-type SettlementEvent = EventFromLogic<typeof settlement>;
-
-const step = (run: Dispatch, event: SettlementEvent) => {
-  const [restored] = initialTransition(settlement, { run });
-  const [next] = transition(settlement, restored, event);
-
-  return settlementRun(next);
-};
 
 const settle = (
   seal: Seal,
@@ -46,7 +37,7 @@ const settle = (
 
   for (const run of seal.children) {
     const event = eventFor(run, children);
-    const next = event ? step(run, event) : run;
+    const next = event ? stepRun(run, event) : run;
 
     changed ||= next !== run;
 

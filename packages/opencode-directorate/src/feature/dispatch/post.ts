@@ -1,11 +1,18 @@
-import { Cause, Deferred, Effect, Exit, Option, Schema } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schema,
+} from "effect";
 
 import {
   AskTimedOut,
   beforeHookDeadline,
   ClaimContested,
   Claims,
-  HOOK_DEADLINE,
   MailroomClosed,
   NotAdmitted,
   oweEvent,
@@ -17,7 +24,11 @@ import type { Revision } from "../../seal/door.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { BackgroundWrite } from "../../seal/seal.ts";
-import type { DoorReview, Sessions } from "../../seal/seal.ts";
+import type {
+  DoorReview,
+  ReviewDoor,
+  ReviewReconciliation,
+} from "../../seal/seal.ts";
 import type { SessionEvent } from "./events.ts";
 
 const isMailroomFailure = Schema.is(
@@ -37,41 +48,91 @@ const undelivered = (cause: Cause.Cause<unknown>) =>
 
 const nothingAfter = () => Effect.void;
 
+const failedPost =
+  (
+    reconciliation: ReviewReconciliation["Service"],
+    seal: SealId,
+    label: string
+  ) =>
+  (cause: Cause.Cause<unknown>) =>
+    Effect.logWarning(`[directorate] ${label}: ${Cause.pretty(cause)}`).pipe(
+      Effect.andThen(reconciliation.reconcile(seal))
+    );
+
 export const hookWrite = <T extends Revision<unknown>, E>(
-  sessions: typeof Sessions.Service,
+  ports: Pick<ReviewDoor["Service"], "post"> & ReviewReconciliation["Service"],
   sealId: SealId,
   label: string,
   transition: (review: DoorReview) => Effect.Effect<T, E>,
   after: (out: T["out"] | undefined) => Effect.Effect<void> = nothingAfter
 ) =>
-  sessions.post(sealId, BackgroundWrite.make({}), transition, (exit) =>
+  ports.post(sealId, BackgroundWrite.make({}), transition, (exit) =>
     Exit.match(exit, {
       onFailure: (cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : Effect.logWarning(
-              `[directorate] ${label}: ${Cause.pretty(cause)}`
-            ).pipe(Effect.andThen(sessions.reconcile(sealId))),
+          : failedPost(ports, sealId, label)(cause),
       onSuccess: after,
     })
   );
 
-export const answered = <A, E>(write: Effect.Effect<A, E>) =>
+export const awaitPostedWrite = <A, E>(write: Effect.Effect<A, E>) =>
   write.pipe(
     Effect.asSome,
     beforeHookDeadline("the review"),
     Effect.orElseSucceed(() => Option.none<A>())
   );
 
-const AnswerableSchema = Schema.Literals(["tap", "write"]);
+const TapFailureRaceSchema = Schema.Literals([
+  "deadlineElapsed",
+  "failureObserved",
+]);
+
+type TapFailureRace = typeof TapFailureRaceSchema.Type;
+
+const TAP_WRITE_WAIT = Duration.seconds(10);
 
 export class TapWriteFailed extends Schema.TaggedError<
   TapWriteFailed,
   { readonly brand: unique symbol }
 >()("TapWriteFailed", { message: Schema.String, seal: SealIdSchema }) {}
 
+const awaitTapOutcome = <A, E>(
+  writing: Effect.Effect<A, E>,
+  answers: Deferred.Deferred<TapFailureRace>
+) =>
+  Effect.gen(function* tapOutcome() {
+    const ended = yield* Effect.exit(writing).pipe(
+      Effect.timeoutOption(TAP_WRITE_WAIT)
+    );
+
+    if (Option.isSome(ended)) {
+      return ended.value;
+    }
+
+    if (yield* Deferred.succeed(answers, "deadlineElapsed")) {
+      return;
+    }
+
+    return yield* Effect.exit(writing);
+  });
+
+const failedTap =
+  (
+    answers: Deferred.Deferred<TapFailureRace>,
+    owe: Effect.Effect<void>,
+    late: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
+  ) =>
+  (cause: Cause.Cause<unknown>) =>
+    Cause.hasInterruptsOnly(cause)
+      ? owe
+      : (undelivered(cause) ? owe : Effect.void).pipe(
+          Effect.andThen(Deferred.succeed(answers, "failureObserved")),
+          Effect.flatMap((tapWaits) => (tapWaits ? Effect.void : late(cause)))
+        );
+
 export const tapWrite = <T extends Revision<unknown>, E>(
-  sessions: typeof Sessions.Service,
+  ports: Pick<ReviewDoor["Service"], "post"> & ReviewReconciliation["Service"],
   event: SessionEvent,
   sealId: SealId,
   label: string,
@@ -79,11 +140,11 @@ export const tapWrite = <T extends Revision<unknown>, E>(
   after: (out: T["out"] | undefined) => Effect.Effect<void> = nothingAfter
 ) =>
   Effect.gen(function* tapped() {
-    const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
-    const claims = yield* Claims;
+    const answers = yield* Deferred.make<TapFailureRace>();
+    const carryover = yield* Claims;
     const tappedAt = yield* TappedAt;
 
-    const owe = claims.oweReconcile(reviewClaim(sealId)).pipe(
+    const owe = carryover.oweReconcile(reviewClaim(sealId)).pipe(
       Effect.andThen(
         Option.match(tappedAt, {
           onNone: () => Effect.void,
@@ -92,40 +153,22 @@ export const tapWrite = <T extends Revision<unknown>, E>(
       )
     );
 
-    const { settled: writing } = yield* sessions.post(
+    const { afterHandled: writing } = yield* ports.post(
       sealId,
       BackgroundWrite.make({}),
       transition,
       (exit) =>
         Exit.match(exit, {
-          onFailure: (cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? owe
-              : (undelivered(cause) ? owe : Effect.void).pipe(
-                  Effect.andThen(Deferred.succeed(answers, "write")),
-                  Effect.flatMap((tapWaits) =>
-                    tapWaits
-                      ? Effect.void
-                      : Effect.logWarning(
-                          `[directorate] ${label}: ${Cause.pretty(cause)}`
-                        ).pipe(Effect.andThen(sessions.reconcile(sealId)))
-                  )
-                ),
+          onFailure: failedTap(answers, owe, failedPost(ports, sealId, label)),
           onSuccess: after,
         })
     );
 
-    const ended = yield* Effect.exit(writing).pipe(
-      Effect.timeoutOption(HOOK_DEADLINE)
-    );
+    const exit = yield* awaitTapOutcome(writing, answers);
 
-    if (Option.isNone(ended) && (yield* Deferred.succeed(answers, "tap"))) {
+    if (!exit) {
       return;
     }
-
-    const exit = Option.isSome(ended)
-      ? ended.value
-      : yield* Effect.exit(writing);
 
     if (Exit.isSuccess(exit)) {
       return exit.value;

@@ -6,7 +6,7 @@ import { coverageSummary } from "../../seal/coverage.ts";
 import type { Seal } from "../../seal/record.ts";
 import { isDraining, isLocked } from "../../workflow/review/window.ts";
 import type { Phase } from "../../workflow/review/window.ts";
-import { Compliance, Seat } from "../agents/agent.ts";
+import { Compliance, SeatAgent } from "../agents/agent.ts";
 import {
   isPartialSeat,
   outstandingDispatches,
@@ -61,7 +61,7 @@ export const seatsGate = (seal: Seal, phase: Phase) => {
   return hold(
     "panel",
     missing.map((s) => `${s.model}:${s.runs.length}`),
-    `Protocol hold (Seats): ${missing.length} of ${seal.panel?.length ?? 0} Directorate Seats ${missing.some((s) => isPartialSeat(s.status)) ? "did not finish reading all regions" : "returned no review"}: ${missing.map((s) => `${seatName(s.model)} (${isPartialSeat(s.status) ? `${s.unread} regions unread` : s.status})`).join(", ")}. ${isDraining(phase) ? "Seats can no longer be launched or continued during drain." : `Continue a partial seat in its existing session or launch a new ${Seat.id} without a model (The Directorate assigns it); leave a seat that failed twice.`} Calling directorate_report again files a partial review.`
+    `Protocol hold (Seats): ${missing.length} of ${seal.panel?.length ?? 0} Directorate Seats ${missing.some((s) => isPartialSeat(s.status)) ? "did not finish reading all regions" : "returned no review"}: ${missing.map((s) => `${seatName(s.model)} (${isPartialSeat(s.status) ? `${s.unread} regions unread` : s.status})`).join(", ")}. ${isDraining(phase) ? "Seats can no longer be launched or continued during drain." : `Continue a partial seat in its existing session or launch a new ${SeatAgent.id} without a model (The Directorate assigns it); leave a seat that failed twice.`} Calling directorate_report again files a partial review.`
   );
 };
 

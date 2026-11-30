@@ -1,7 +1,7 @@
 export {
   lockdown,
   registerAccess,
-  unconfirmed,
+  restrictUnconfirmedRequest,
   withholdHarness,
 } from "./access.ts";
 

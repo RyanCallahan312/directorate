@@ -54,7 +54,9 @@ test("a tap deadline cannot take failure ownership back from the posted callback
               Effect.forkChild
             );
 
-            return { settled: Deferred.await(receipt) };
+            const afterHandled = Deferred.await(receipt);
+
+            return { afterHandled, settled: afterHandled };
           }),
         reconcile: () =>
           Effect.die("a late callback must not own this failure"),

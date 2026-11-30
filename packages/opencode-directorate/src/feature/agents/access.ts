@@ -93,16 +93,16 @@ export const lockdown = Effect.fnUntraced(function* lockdown(
   yield* keepAtLockdown(event);
 });
 
-export const unconfirmed = Effect.fnUntraced(function* unconfirmed(
-  event: SessionContext
-) {
-  event.system.push({
-    text: `[DIRECTORATE] This review's budget could not be confirmed in time for this request, so it offers only the tools kept at lockdown, as if the budget were locked. If it is not, the next request offers every tool again.`,
-    type: "text",
-  });
+export const restrictUnconfirmedRequest = Effect.fnUntraced(
+  function* restrictUnconfirmedRequest(event: SessionContext) {
+    event.system.push({
+      text: `[DIRECTORATE] This review's budget could not be confirmed in time for this request, so it offers only the tools kept at lockdown, as if the budget were locked. If it is not, the next request offers every tool again.`,
+      type: "text",
+    });
 
-  yield* keepAtLockdown(event);
-});
+    yield* keepAtLockdown(event);
+  }
+);
 
 export const refusesCaller = (
   caller: string | undefined,

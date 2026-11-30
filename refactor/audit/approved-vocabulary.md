@@ -44,7 +44,7 @@ Keep `restoreLogic` for a storage reload and `reconcile` for settling from host 
 | Host outcome predicates, dispatch `isFailed` | `isHostOutcomeSucceeded`, `isHostOutcomeFailed`, `isHostOutcomeInterrupted`; `isDispatchFailed` |
 | `isComplete` | `isDirectiveComplete`, `isShipComplete` |
 | Custody `started`, `woken`; Ship `started`, `woken` | `initialCustody`, `recordWakeAdmitted`; `startShip`, `markShipWoken` |
-| `unconfirmed` | `shapeUnconfirmedPrefix` (agent access); `UNCONFIRMED_PROMPT_REASON` (Ship pause reason) |
+| `unconfirmed` | `restrictUnconfirmedRequest` (agent access); `UNCONFIRMED_PROMPT_REASON` (Ship pause reason) |
 | Ship `attached` | `appendSealToChain` (pure transition); `attachSealLogic` (effect logic) |
 
 Keep `Seal`, `Ledger`, `Directive`, `Custody`, `Window`, `InnerDoor`, `Binding`, `Records`, `ServerLease`, `Worktree`, `ToolCatalog`, `Host`, and `ActiveSeal`. Move cross-slice consumers through the plan's expand-and-contract sequence. The internal names above do not change any published spelling: preserve tool and agent IDs, host markers and copy, stored fields and tagged values, process-table keys, and `inspect@1.settled`.

@@ -242,7 +242,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "review",
     mode: "adapter",
-    names: ["tapWrite", "hookWrite", "answered"],
+    names: ["tapWrite", "hookWrite", "awaitPostedWrite"],
     paths: ["feature/dispatch/post.ts"],
   },
   {

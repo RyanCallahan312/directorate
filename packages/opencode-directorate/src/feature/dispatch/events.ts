@@ -4,11 +4,16 @@ import type { Stream } from "effect";
 
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
-import type { HostEvent } from "../../platform/platform.ts";
 import { Claims } from "../../platform/platform.ts";
+import type { HostEvent } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
-import { Sessions } from "../../seal/seal.ts";
+import {
+  LaunchOrigins,
+  ReviewDoor,
+  ReviewReconciliation,
+  SessionRouting,
+} from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import { tapWrite } from "./post.ts";
@@ -53,11 +58,12 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     return;
   }
 
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
   const store = yield* Records;
-  const seal = yield* sessions.active(parentID);
+  const origins = yield* LaunchOrigins;
+  const seal = yield* routing.active(parentID);
 
-  for (const id of yield* sessions.launchesBy(parentID)) {
+  for (const id of yield* origins.launchesBy(parentID)) {
     if (id === seal?.id) {
       continue;
     }
@@ -65,7 +71,7 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     const reported = yield* store.find(id);
 
     if (reported?.reportedAt && claimed(reported, sessionID, agent, title)) {
-      yield* sessions.interrupt(sessionID);
+      yield* routing.interrupt(sessionID);
 
       return;
     }
@@ -75,8 +81,11 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     return;
   }
 
+  const { post } = yield* ReviewDoor;
+  const { reconcile } = yield* ReviewReconciliation;
+
   yield* tapWrite(
-    sessions,
+    { post, reconcile },
     event,
     seal.id,
     `could not link ${agent} ${sessionID} to ${seal.id}`,
@@ -89,27 +98,39 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
         seal: next,
       });
     },
-    (linked) => (linked ? sessions.bind(sessionID, seal.id) : Effect.void)
+    (linked) => (linked ? routing.hintSession(sessionID, seal.id) : Effect.void)
   );
 });
+
+const reviewForSession = (
+  routing: SessionRouting["Service"],
+  session: SessionId
+) =>
+  Effect.gen(function* findReview() {
+    return (
+      (yield* routing.hintedSeal(session)) ??
+      (yield* routing.active(session))?.id
+    );
+  });
 
 const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   event: SessionEvent,
   sessionID: SessionId,
   change: (s: Seal) => Seal | undefined
 ) {
-  const sessions = yield* Sessions;
+  const routing = yield* SessionRouting;
 
-  const id =
-    (yield* sessions.boundTo(sessionID)) ??
-    (yield* sessions.active(sessionID))?.id;
+  const id = yield* reviewForSession(routing, sessionID);
 
   if (!id) {
     return;
   }
 
+  const { post } = yield* ReviewDoor;
+  const { reconcile } = yield* ReviewReconciliation;
+
   yield* tapWrite(
-    sessions,
+    { post, reconcile },
     event,
     id,
     `could not update ${sessionID} in ${id}`,
@@ -196,7 +217,7 @@ const decodeNamed = Schema.decodeUnknownOption(
 
 export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
   function* sealsTouched(event: HostEvent) {
-    const sessions = yield* Sessions;
+    const routing = yield* SessionRouting;
 
     const named = Option.match(decodeNamed(event), {
       onNone: () => [],
@@ -208,13 +229,7 @@ export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
 
     const seals = yield* Effect.forEach(
       named,
-      (sessionID) =>
-        Effect.gen(function* touched() {
-          return (
-            (yield* sessions.boundTo(sessionID)) ??
-            (yield* sessions.active(sessionID))?.id
-          );
-        }),
+      (sessionID) => reviewForSession(routing, sessionID),
       { concurrency: "unbounded" }
     );
 
