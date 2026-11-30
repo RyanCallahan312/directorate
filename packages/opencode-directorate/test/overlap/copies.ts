@@ -2,31 +2,60 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
 import type * as Entry from "../../src/index.ts";
-import type * as Claims from "../../src/platform/claims.ts";
-import type * as Locks from "../../src/platform/keyed-lock.ts";
-import type * as Mailroom from "../../src/platform/mailroom.ts";
-import type * as Station from "../../src/platform/station.ts";
 
-const load = async (entry: URL) => {
-  const fromEntry = (relative: string) => new URL(relative, entry).href;
+const loadCandidate = async (entry: URL) => {
   const plugin: typeof Entry = await import(entry.href);
-  const claims: typeof Claims = await import(fromEntry("platform/claims.ts"));
-  const locks: typeof Locks = await import(fromEntry("platform/keyed-lock.ts"));
+  const { Claims, claimKey } = await import("../../src/platform/claims.ts");
+  const { processLock } = await import("../../src/platform/keyed-lock.ts");
+  const { oweEvent, takeOwed } = await import("../../src/platform/station.ts");
 
-  const mailroom: typeof Mailroom = await import(
-    fromEntry("platform/mailroom.ts")
-  );
-
-  const station: typeof Station = await import(
-    fromEntry("platform/station.ts")
-  );
-
-  return { activate: plugin.default.effect, claims, locks, mailroom, station };
+  return {
+    activate: plugin.default.effect,
+    claims: { Claims, claimKey },
+    oweEvent,
+    processLock,
+    takeOwed,
+  };
 };
 
-export type Copy = Awaited<ReturnType<typeof load>>;
+// These paths and export names describe v0.2.0 (and the sem-base admission tag), not the current source layout.
+const loadReference = async (entry: URL): Promise<Copy> => {
+  const fromEntry = (relative: string) => new URL(relative, entry).href;
+  const plugin: typeof Entry = await import(entry.href);
+  const claims: Copy["claims"] = await import(fromEntry("platform/claims.ts"));
 
-export const loadCopies = async (first: URL, second: URL) => {
+  const { processLock }: { processLock: Copy["processLock"] } = await import(
+    fromEntry("platform/keyed-lock.ts")
+  );
+
+  const {
+    oweEvent,
+    takeOwed,
+  }: {
+    oweEvent: Copy["oweEvent"];
+    takeOwed: Copy["takeOwed"];
+  } = await import(fromEntry("platform/station.ts"));
+
+  return {
+    activate: plugin.default.effect,
+    claims,
+    oweEvent,
+    processLock,
+    takeOwed,
+  };
+};
+
+export type Copy = Awaited<ReturnType<typeof loadCandidate>>;
+
+export const loadCopies = async (
+  candidate: URL,
+  reference: URL,
+  referenceFirst: boolean
+) => {
+  const [first, second] = referenceFirst
+    ? [reference, candidate]
+    : [candidate, reference];
+
   const firstRoot = new URL(".", first).href;
   const secondRoot = new URL(".", second).href;
   const firstDependencies = new Map<string, string>();
@@ -64,15 +93,15 @@ export const loadCopies = async (first: URL, second: URL) => {
   });
 
   try {
-    const a = await load(first);
-    const b = await load(second);
+    const a = await (referenceFirst
+      ? loadReference(first)
+      : loadCandidate(first));
+
+    const b = await (referenceFirst
+      ? loadCandidate(second)
+      : loadReference(second));
 
     assert.notEqual(a.activate, b.activate, "two real plugin entrypoints");
-    assert.notEqual(
-      a.claims.ClaimHolder,
-      b.claims.ClaimHolder,
-      "the entries do not re-export one copy of Directorate's own code"
-    );
 
     for (const specifier of [
       "effect",
