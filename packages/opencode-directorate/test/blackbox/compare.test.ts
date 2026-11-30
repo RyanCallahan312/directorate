@@ -341,9 +341,10 @@ const wireTrace = (
 
   return {
     ...trace(
-      event("fs.read", 0, file("server.lease"), {
+      event("fs.write", 0, file("server.lease"), {
+        action: "link",
         file: file("server.lease"),
-        text: change(lease),
+        value: { text: change(lease) },
       }),
       event("fs.write", 1, "review:seal", {
         file: file("seal/commit.json"),
@@ -400,4 +401,151 @@ const replyWithPid = (pid: number): RawTrace => ({
 
 test("a reply's unrelated PID and JSON-shaped prose are compared literally", () => {
   assert.equal(compareTraces(replyWithPid(10), replyWithPid(11))?.step, 1);
+});
+
+const entered = event("step", 3, "script", { op: "entered" });
+
+const heartbeat = event("fs.write", 2, "/state/server.lease", {
+  action: "utimes",
+  file: "/state/server.lease",
+  value: { modified: "2026-01-01T00:00:15.000Z" },
+});
+
+const storageRead = event("storage.read", 3, "ship:sesOne", {
+  key: "ship:sesOne",
+  value: { status: "waiting" },
+});
+
+const hostRead = event("session.read", 2, "sesTwo", { agent: "build" });
+
+test("ambient effects can straddle a step receipt, and native reads are diagnostic only", () => {
+  const nativeRead = event("fs.read", 2, heartbeat.subject, {
+    file: heartbeat.subject,
+    text: "lease holder record",
+  });
+
+  const base = trace(
+    nativeRead,
+    heartbeat,
+    hostRead,
+    entered,
+    storageRead,
+    barrier
+  );
+
+  const candidate = trace(
+    { ...storageRead, step: 2 },
+    entered,
+    { ...hostRead, step: 3 },
+    { ...heartbeat, step: 3 },
+    barrier
+  );
+
+  assert.equal(compareTraces(base, candidate), undefined);
+  assert.equal(
+    base.events[0]?.kind,
+    "fs.read",
+    "comparison leaves raw diagnostics intact"
+  );
+});
+
+test("heartbeat writes, host read outcomes and hold receipts remain observable", () => {
+  const base = trace(heartbeat, entered, hostRead, storageRead, barrier);
+
+  const changedBeat = event("fs.write", 2, heartbeat.subject, {
+    action: "utimes",
+    file: heartbeat.subject,
+    value: { modified: "2026-01-01T00:00:08.000Z" },
+  });
+
+  const variants = [
+    trace(entered, hostRead, storageRead, barrier, heartbeat),
+    trace(changedBeat, entered, hostRead, storageRead, barrier),
+    trace(
+      heartbeat,
+      entered,
+      { ...hostRead, data: null },
+      storageRead,
+      barrier
+    ),
+    trace(
+      heartbeat,
+      entered,
+      hostRead,
+      { ...storageRead, data: { key: "ship:sesOne" } },
+      barrier
+    ),
+    trace(
+      heartbeat,
+      { ...entered, data: { op: "release" } },
+      hostRead,
+      storageRead,
+      barrier
+    ),
+    trace(heartbeat, { ...entered, step: 4 }, hostRead, storageRead, barrier),
+    trace(heartbeat, entered, hostRead, storageRead, { ...barrier, step: 6 }),
+  ];
+
+  for (const candidate of variants) {
+    assert.ok(compareTraces(base, candidate));
+  }
+});
+
+test("same-name callbacks and replies retain their originating steps", () => {
+  const callback = event("hook.callback", 1, "session:sesOne", {
+    domain: "hook",
+    name: "session.context",
+  });
+
+  const finished = { ...callback, kind: "reply" };
+  const scan = event("storage.scan", 0, "ship:", { entries: [] });
+
+  const base = trace(
+    scan,
+    callback,
+    { ...callback, step: 2 },
+    finished,
+    { ...finished, step: 2 },
+    barrier
+  );
+
+  assert.ok(
+    compareTraces(
+      base,
+      trace(
+        scan,
+        { ...callback, step: 2 },
+        callback,
+        finished,
+        { ...finished, step: 2 },
+        barrier
+      )
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      trace(
+        scan,
+        callback,
+        { ...callback, step: 2 },
+        { ...finished, step: 2 },
+        { ...finished, step: 2 },
+        barrier
+      )
+    )
+  );
+  assert.ok(
+    compareTraces(
+      base,
+      trace(
+        { ...scan, step: 1 },
+        callback,
+        { ...callback, step: 2 },
+        finished,
+        { ...finished, step: 2 },
+        barrier
+      )
+    )
+  );
 });
