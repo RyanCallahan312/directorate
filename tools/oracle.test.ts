@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
+import type { Script } from "../packages/opencode-directorate/test/blackbox/script.ts";
+import type { RawEvent } from "../packages/opencode-directorate/test/blackbox/trace.ts";
+import { withMutation } from "./oracle-admission.ts";
 import { startBatch } from "./oracle-process.ts";
 import { oracleLines, receiveBatch } from "./oracle-protocol.ts";
+import { runPair } from "./oracle-run.ts";
+import { validateCompletion } from "./oracle-trace.ts";
 
 const hello = '{"op":"hello","pid":42,"version":1}';
 
@@ -105,4 +114,226 @@ test("abort reaps a running child and discards all provisional rows", async () =
   controller.abort(new Error("stop batch"));
   await assert.rejects(child.rows.next(), /stop batch/u);
   assert.ok(await child.closed);
+});
+
+const taskScript: Script = {
+  steps: [
+    {
+      delivery: "queue",
+      name: "directorate-ship",
+      op: "command",
+      session: "ses_lead",
+      task: "open",
+      text: "--scope local",
+    },
+    { op: "join", task: "open" },
+    {
+      action: "cancel",
+      message: "one",
+      notification: "emit",
+      op: "inboxSettle",
+      session: "ses_lead",
+    },
+    { op: "barrier" },
+  ],
+};
+
+const validate = (sample: readonly RawEvent[]) =>
+  validateCompletion(taskScript, {
+    deadLetters: 0,
+    events: sample,
+    freshIds: [],
+    roots: {},
+  });
+
+test("complete outcomes and join/cancel receipts must match the actual script", () => {
+  const events: readonly RawEvent[] = [
+    {
+      data: { op: "command", task: "open" },
+      kind: "step",
+      order: 0,
+      step: 0,
+      subject: "script",
+    },
+    {
+      data: { error: "ShipCommandRefused" },
+      kind: "reply",
+      order: 1,
+      step: 0,
+      subject: "ship:ses_lead",
+    },
+    {
+      data: { op: "join", task: "open" },
+      kind: "step",
+      order: 2,
+      step: 1,
+      subject: "script",
+    },
+    {
+      data: { action: "cancel", op: "inboxSettle" },
+      kind: "step",
+      order: 3,
+      step: 2,
+      subject: "script",
+    },
+    { data: null, kind: "barrier", order: 4, step: 3, subject: "script" },
+    {
+      data: { op: "barrier" },
+      kind: "step",
+      order: 5,
+      step: 3,
+      subject: "script",
+    },
+  ];
+
+  validate(events);
+  assert.throws(
+    () => validate(events.filter(({ kind }) => kind !== "reply")),
+    /completed command outcome/u
+  );
+  assert.throws(
+    () => validate(events.filter(({ kind }) => kind !== "barrier")),
+    /script barriers/u
+  );
+  assert.throws(
+    () => validate(events.filter(({ step }) => step !== 2)),
+    /step receipts/u
+  );
+  assert.throws(
+    () =>
+      validate(
+        events.map((event) =>
+          event.step === 2
+            ? { ...event, data: { action: "deliver", op: "inboxSettle" } }
+            : event
+        )
+      ),
+    /Receipt does not match inboxSettle/u
+  );
+  assert.throws(
+    () =>
+      validate(
+        events
+          .map((event) => ({
+            ...event,
+            order:
+              event.order === 1 || event.order === 2
+                ? 3 - event.order
+                : event.order,
+          }))
+          .toSorted((a, b) => a.order - b.order)
+      ),
+    /Join open did not observe a completed outcome/u
+  );
+});
+
+test("mutation matches exactly once, runs with replacement bytes, and restores on throw", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "directorate-oracle-test-"));
+
+  t.after(() => rm(root, { force: true, recursive: true }));
+
+  const file = "src/edit.ts";
+  const absolute = path.join(root, file);
+
+  await mkdir(path.dirname(absolute));
+  await writeFile(absolute, "const a = 0; // repeat repeat\n");
+
+  const control = {
+    edits: [{ file, find: "repeat", replace: "bad" }],
+    guards: [],
+    id: "probe",
+  };
+
+  await assert.rejects(
+    withMutation(root, control, () => {
+      throw new Error("ran after mismatched edit");
+    }),
+    /matched 2 times/u
+  );
+  await assert.rejects(
+    withMutation(
+      root,
+      { ...control, edits: [{ file, find: /0/u, replace: "1" }] },
+      async () => {
+        assert.match(await readFile(absolute, "utf-8"), /a = 1;/u);
+
+        throw new Error("child failed");
+      }
+    ),
+    /child failed/u
+  );
+  assert.equal(
+    await readFile(absolute, "utf-8"),
+    "const a = 0; // repeat repeat\n"
+  );
+});
+
+const fixtureSide = async (
+  root: string,
+  name: string,
+  boundary: number,
+  exitCode = 0
+) => {
+  const packageRoot = path.join(root, name);
+
+  const driver = path.join(packageRoot, "test/blackbox");
+
+  await mkdir(driver, { recursive: true });
+  await writeFile(
+    path.join(packageRoot, "package.json"),
+    '{"type":"module"}\n'
+  );
+  await writeFile(
+    path.join(driver, "oracle-child.ts"),
+    `
+    import { createInterface } from "node:readline";
+    const out = (row) => console.log(JSON.stringify(row));
+    out({op:"hello",version:1,pid:process.pid});
+    let count = 0;
+    for await (const line of createInterface({input:process.stdin})) {
+      const {seq,scriptHash} = JSON.parse(line);
+      const events = [
+        {data:${boundary},kind:"barrier",order:0,step:0,subject:"script"},
+        {data:{op:"barrier"},kind:"step",order:1,step:0,subject:"script"},
+      ];
+      out({op:"result",seq,scriptHash,trace:{deadLetters:0,events,freshIds:[],roots:{}}});
+      count++;
+    }
+    out({op:"done",count});
+    process.exitCode = ${exitCode};
+  `
+  );
+
+  return {
+    commit: name,
+    entry: pathToFileURL(path.join(packageRoot, "src/index.ts")),
+    packageRoot,
+  };
+};
+
+test("only a fully completed comparison can return a replayable difference", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "directorate-oracle-pair-"));
+
+  t.after(() => rm(root, { force: true, recursive: true }));
+
+  const [base, different, broken] = await Promise.all([
+    fixtureSide(root, "base", 0),
+    fixtureSide(root, "different", 1),
+    fixtureSide(root, "broken", 1, 2),
+  ]);
+
+  const script = { steps: [{ op: "barrier" }] } as const satisfies Script;
+  const signal = AbortSignal.timeout(5000);
+
+  const compared = await runPair(base, different, [script], signal);
+
+  assert.equal(compared.count, 1);
+  assert.notEqual(...compared.pids);
+  assert.deepEqual(compared.difference?.request.script, script);
+  assert.equal(compared.difference?.difference.candidate?.data, 1);
+  await assert.rejects(runPair(base, broken, [script], signal), /exited 2/u);
+  await assert.rejects(
+    runPair(base, different, [script, script], signal),
+    /Duplicate executable/u
+  );
 });

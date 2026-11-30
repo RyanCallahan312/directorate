@@ -1,0 +1,234 @@
+import { createHash } from "node:crypto";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { devNull, tmpdir } from "node:os";
+import path from "node:path";
+
+import { compareTraces } from "../packages/opencode-directorate/test/blackbox/compare.ts";
+import type { TraceDifference } from "../packages/opencode-directorate/test/blackbox/compare.ts";
+import { identity } from "../packages/opencode-directorate/test/blackbox/identity.ts";
+import {
+  decodeRunRequest,
+  hashScript,
+} from "../packages/opencode-directorate/test/blackbox/script.ts";
+import type {
+  RunRequest,
+  Script,
+} from "../packages/opencode-directorate/test/blackbox/script.ts";
+import { startBatch } from "./oracle-process.ts";
+import { decodeRawTrace, validateCompletion } from "./oracle-trace.ts";
+
+interface Side {
+  readonly commit: string;
+  readonly entry: URL;
+  readonly packageRoot: string;
+}
+
+export interface Difference {
+  readonly request: RunRequest;
+  readonly difference: TraceDifference;
+}
+
+const blackbox = "test/blackbox";
+
+/** Stage only test-side driver sources, into the revision where its runtime dependencies resolve. */
+export const stageDriver = (candidate: Side, target: Side) =>
+  cp(
+    path.join(candidate.packageRoot, blackbox),
+    path.join(target.packageRoot, blackbox),
+    {
+      errorOnExist: true,
+      force: false,
+      recursive: true,
+    }
+  );
+
+const requestsFor = (scripts: readonly Script[]): readonly RunRequest[] => {
+  const hashes = new Set<string>();
+
+  return scripts.map((script, seq) => {
+    const scriptHash = hashScript(script);
+
+    if (hashes.has(scriptHash)) {
+      throw new Error(
+        `Duplicate executable oracle script at index ${seq}: ${scriptHash}`
+      );
+    }
+
+    hashes.add(scriptHash);
+
+    return decodeRunRequest({ op: "run", script, scriptHash, seq });
+  });
+};
+
+const launch = (
+  side: Side,
+  home: string,
+  requests: readonly RunRequest[],
+  signal: AbortSignal
+) =>
+  startBatch({
+    args: [path.join(blackbox, "oracle-child.ts"), side.entry.href],
+    cwd: side.packageRoot,
+    env: {
+      ...process.env,
+      BUN_INSTALL_CACHE_DIR: undefined,
+      DIRECTORATE_SETTINGS: path.join(home, ".opencode/directorate.json"),
+      DIRECTORATE_STATE_DIR: path.join(home, "state"),
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+      HOME: home,
+      NODE_OPTIONS: undefined,
+      NODE_TEST_CONTEXT: undefined,
+      OPENCODE_CONFIG_DIR: path.join(home, ".opencode"),
+      TEMP: home,
+      TMP: home,
+      TMPDIR: home,
+      USERPROFILE: home,
+      XDG_CONFIG_HOME: path.join(home, ".config"),
+      XDG_STATE_HOME: path.join(home, ".local/state"),
+    },
+    hashes: requests.map(({ scriptHash }) => scriptHash),
+    input: requests.map((request) => `${JSON.stringify(request)}\n`),
+    signal,
+  });
+
+type Batch = ReturnType<typeof startBatch>;
+
+const pairedRows = (left: Batch, right: Batch) => ({
+  [Symbol.asyncIterator]() {
+    return {
+      async next() {
+        const [a, b] = await Promise.all([left.rows.next(), right.rows.next()]);
+
+        if (a.done && b.done) {
+          return { done: true, value: undefined } as const;
+        }
+
+        if (a.done || b.done) {
+          throw new Error("Oracle sides produced different numbers of results");
+        }
+
+        return { done: false, value: [a.value.trace, b.value.trace] } as const;
+      },
+    };
+  },
+});
+
+const verifyTrace = (
+  side: "base" | "candidate",
+  script: Script,
+  wire: Parameters<typeof decodeRawTrace>[0]
+) => {
+  try {
+    const trace = decodeRawTrace(wire);
+
+    validateCompletion(script, trace);
+
+    return trace;
+  } catch (error) {
+    throw new Error(`Invalid ${side} trace for ${hashScript(script)}`, {
+      cause: error,
+    });
+  }
+};
+
+/** Differences stay provisional until both independent batches finish cleanly. */
+export const runPair = async (
+  base: Side,
+  candidate: Side,
+  scripts: readonly Script[],
+  parentSignal: AbortSignal,
+  predecessor?: Script
+) => {
+  const requests = requestsFor(scripts);
+
+  const corpusHash = createHash("sha256")
+    .update(requests.map(({ scriptHash }) => scriptHash).join("\n"))
+    .digest("hex");
+
+  const candidateRequests =
+    predecessor === undefined
+      ? requests
+      : requestsFor([predecessor, ...scripts]);
+
+  const scratch = await mkdtemp(path.join(tmpdir(), "directorate-oracle-"));
+
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, parentSignal]);
+
+  let left: Batch | undefined;
+  let right: Batch | undefined;
+
+  try {
+    const homes = [
+      path.join(scratch, "base"),
+      path.join(scratch, "candidate"),
+    ] as const;
+
+    await Promise.all(homes.map((home) => mkdir(home)));
+    left = launch(base, homes[0], requests, signal);
+    right = launch(candidate, homes[1], candidateRequests, signal);
+
+    if (
+      left.pid === undefined ||
+      right.pid === undefined ||
+      left.pid === right.pid
+    ) {
+      throw new Error("Oracle sides did not start independent processes");
+    }
+
+    if (predecessor !== undefined) {
+      const first = await right.rows.next();
+
+      if (first.done) {
+        throw new Error("Oracle candidate did not complete its predecessor");
+      }
+
+      verifyTrace("candidate", predecessor, first.value.trace);
+    }
+
+    let difference: Difference | undefined;
+    let count = 0;
+
+    for await (const [a, b] of pairedRows(left, right)) {
+      const request = requests[count];
+
+      if (request === undefined) {
+        throw new Error(`Unexpected comparison at sequence ${count}`);
+      }
+
+      const old = verifyTrace("base", request.script, a);
+      const next = verifyTrace("candidate", request.script, b);
+
+      const found = compareTraces(old, next);
+
+      if (found !== undefined) {
+        const baseIssue = compareTraces(old, old);
+        const candidateIdentities = identity(next);
+
+        if (baseIssue !== undefined || "error" in candidateIdentities) {
+          throw new Error(
+            `Invalid baseline or identity evidence for ${request.scriptHash}: ${baseIssue?.reason ?? found.reason}`
+          );
+        }
+
+        difference ??= { difference: found, request };
+      }
+
+      count += 1;
+    }
+
+    signal.throwIfAborted();
+
+    return {
+      corpusHash,
+      count,
+      difference,
+      pids: [left.pid, right.pid] as const,
+    };
+  } finally {
+    controller.abort();
+    await Promise.all([left?.closed, right?.closed]);
+    await rm(scratch, { force: true, recursive: true });
+  }
+};
