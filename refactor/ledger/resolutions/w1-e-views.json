@@ -55,11 +55,11 @@
   },
   {
     "id": "A1-b8a421f1a81251e7",
-    "destination": "value",
-    "reason": "The old/new line counters start from the captured region and advance independently using the patch line's two side predicates.",
+    "destination": "discard",
+    "reason": "numberedHunkLines takes both starting numbers from the stored region and advances them by patch side. The retained renderRegions test checks both columns on a context line and only the new column on an addition. On sem-base, independently stopping either the old or new counter failed those assertions (old-hunk-counter-mutant.log and new-hunk-counter-mutant.log).",
     "proof": {
-      "digest": "9fe601e536a90c14d231d5cbe127d6f35eb20bc901f4e23e63cae94267af939f",
-      "name": "numberedHunkLines"
+      "digest": "8d3095d29e62ecd5989fb46d2d1a9ff472ddb2bba0bd55e7a02b88ef57c6c836",
+      "name": "renderRegions: old and new line numbers, a byte-bounded page with continuation"
     }
   },
   {
@@ -92,10 +92,10 @@
   {
     "id": "A1-f56313ef7bc01350",
     "destination": "branch",
-    "reason": "The named first-region branch permits initial progress; subsequent headings and bodies must fit. The retained first-line/first-offset guard caught disabling forced progress and applying from to later regions on sem-base; the new UTF-8 and receipt tests and frozen property pin the rest.",
+    "reason": "pageRegions walks in order and stops on a refused region or after a partial available body; missing bodies are marked unavailable and do not stop the page. showRegion checks the heading and first body line for later regions and marks a body complete only when its cursor reaches the end. The retained first-line/first-offset guard catches losing forced progress or applying the explicit start to later regions; the no-receipt guard catches continuing past a partial body (page-after-partial-mutant.log). Separately, the line-budget test pins the open continuation and the reported one-based from hint. The end-to-end reported-seal test pins no saved receipt or offset; that decision belongs to the door.",
     "proof": {
-      "digest": "d85f3c86c8c9989fd5b613499a62f9c266d2b941728895c913cfda1c570d52d2",
-      "name": "showRegion"
+      "digest": "446b7370356526b0a190bb67c8c1f8e335880420e7fa77d843d0921c548db086",
+      "name": "pageRegions"
     }
   },
   {
