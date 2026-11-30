@@ -4,8 +4,20 @@ stateDiagram-v2
     %% Owns: Context holds the committed seal and the store version it was read at (none only while `capturing`), when it was last read, what unattended work is due (a review brought up armed, not only for a read, owes `reconcile` at once if runs are outstanding, or if its input says `owed`: a write its previous writer queued never reached it, or a gap marked it while no writer here held it, so the Claims owed table named it as it came up), the command admitted last and the one in hand (the filing or refresh request as Schema data), recent cancels, the subagent calls still open (`launches`, heard as `LAUNCH` and `TAKE_ORIGIN` in every state; `closing` lingers 10 minutes while any is; a launch is also hinted process-wide, so the subagent tool's after-hook finds its review without bringing it up), the frozen settings line, and the requests waiting for it. The desk holds the pure mutations' door jobs (a hook's or the tap's write among them, posted on the review's Pump and owned by the activation, not its caller) and the capture by request id, each command's cancellation latch while its caller waits, and the reply Channels (door, report, auto-report, refresh, settings line). The flat files stay the only durable state.
     %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state, and `GET_SETTINGS_LINE` in every state that can be live (outside `open.settings` it answers "not served"); tag every state that cannot take a command `busy`.
     %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
-    %% Source: workflow/review/actor.ts#L1-L8@"// The live Review actor" workflow/review/actor.ts#L78-L112@"const ReviewInputSchema =" workflow/review/actor.ts#L281-L1063@"export const reviewMachine = setupEffect" workflow/review/logic.ts#L135-L273@"export class ReviewDesk" workflow/review/bureau.ts#L713-L788@"const office = yield* mailroom" workflow/review/bureau.ts#L852-L917@"const post = <T extends Revision" workflow/review/bureau.ts#L1373-L1383@"const toReview = ("
-    %% Tests: review-actor.test.ts#L181-L312@"the budget clock files an overdue review once, past the deadline" review-actor.test.ts#L459-L486@"a write cancelled before its commit commits nothing" review-actor-handover.test.ts#L38-L67@"two activations sharing a state root" review-launches.test.ts#L55-L141@"a launch heard in one activation is taken once" review-rehydrate.test.ts#L135-L157@"a review brought up again settles a run" review-filing.test.ts#L202-L358@"directorate_report runs in the review's `filing` state" machines-matrix.test.ts#L156-L162@"every event the ${name} machine can be sent"
+    %% Source: const ReviewContextSchema =
+    %% Source: const ReviewInputSchema =
+    %% Source: export const reviewMachine = setupEffect
+    %% Source: export class ReviewDesk
+    %% Source: claim: reviewClaim,
+    %% Source: const post = <T extends Revision
+    %% Source: const toReview = (
+    %% Tests: the budget clock files an overdue review once, past the deadline
+    %% Tests: a write cancelled before its commit commits nothing
+    %% Tests: test("two activations sharing a state root hand a review's writer over on demand, mid-review, and back", async () => {
+    %% Tests: a launch heard in one activation is taken once
+    %% Tests: test("a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still", () =>
+    %% Tests: directorate_report runs in the review's `filing` state
+    %% Tests: test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
     state open {
         state work {
             state "idle" as wIdle

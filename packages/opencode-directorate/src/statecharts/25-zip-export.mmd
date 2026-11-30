@@ -4,8 +4,12 @@ stateDiagram-v2
     %% Owns: Each export attempt owns a scoped staging directory and trace availability flags. `ActiveSeal.quiesced` holds the review still for the copy only. The archive becomes independent once hard-linked to its final path.
     %% Rule: Never publish a partial ZIP, and never hold the review during CLI trace lookups or compression.
     %% Question: Is a published ZIP without a returned path acceptable if the hard link overlaps interruption or staging cleanup defects?
-    %% Source: records/export.ts#L142-L218@"export const copyReview" records/export.ts#L220-L330@"export const exportReview" records/archive.ts#L23-L93@"export const writeArchive" workflow/review/bureau.ts#L1563-L1597@"const quiesced = <A, E, R>"
-    %% Tests: records-export.test.ts#L99-L117@"export frees the review before it collects" plugin-setup.test.ts#L258-L374@"directorate_export archives every generation"
+    %% Source: export const copyReview
+    %% Source: export const exportReview
+    %% Source: export const writeArchive
+    %% Source: const quiesced = <A, E, R>
+    %% Tests: export frees the review before it collects
+    %% Tests: directorate_export archives every generation
     state "Archive ready in staging" as Ready
     state "No successful reply" as NoReply
     [*] --> Staged: authorize and load seal / obtain scoped temp dir

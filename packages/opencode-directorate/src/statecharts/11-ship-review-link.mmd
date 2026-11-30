@@ -4,8 +4,18 @@ stateDiagram-v2
     %% Owns: The seal stores `ship` and `recheckOf`, written only by the review's actor (`shipStamp`, the `ShipLink` writer, idempotent: a seal that names no ship is stamped, one that names a ship keeps it, and either answers with the ship it names). Ship stores its ID, chain tip, step, requested scope, and location, and the seal of an attach in flight; its context says whether an attach is still undecided (`attachPending`).
     %% Rule: Only the intended kickoff review or a re-check of the current chain tip may join the chain. Ship asks the review; the review never asks Ship. The seal the attach record names is the single candidate, decided by the review: appended when the seal names this ship, the ship paused with why when it names another or is gone. A review that does not answer is read from its record; a record that names no ship yet decides nothing, and the attach stays pending until the watch's next reconciliation asks again, so a late stamp can never strand the ship.
     %% Question: An attach whose review never answers again (its activation wedged, its record never stamped) stays pending, and the ship's watch asks every 30 s for as long as the ship runs. Should a pending attach give up once its review is reported?
-    %% Source: workflow/ship/actor.ts#L773-L815@"const sealedFor = (" workflow/ship/actor.ts#L1485-L1513@"attaching: {" workflow/ship/actor.ts#L1855-L1868@"linking: {" workflow/ship/actor.ts#L1994-L2028@"repairing: {" workflow/ship/logic.ts#L849-L863@"const stamped = (" workflow/ship/logic.ts#L1513-L1590@"export const attached = createEffectLogic" workflow/ship/handoff.ts#L320-L359@"export const unlinked =" workflow/ship/storage.ts#L86-L106@"const intent = (sessionID" workflow/review/lifecycle.ts#L543-L554@"export const shipStamp"
-    %% Tests: ship-bounds.test.ts#L322-L567@"an attach whose review never answers" ship-transitions.test.ts#L157-L184@"an attached seal joins the chain" ship-actor.test.ts#L328-L392@"a ship is handed between two activations"
+    %% Source: const sealedFor = (
+    %% Source: src: "attached",
+    %% Source: src: "linked",
+    %% Source: src: "repaired",
+    %% Source: const stamped = (
+    %% Source: export const attached = createEffectLogic
+    %% Source: export const unlinked =
+    %% Source: const intent = (sessionID
+    %% Source: export const shipStamp
+    %% Tests: assert.equal(review.asked.length, 2, "asked once more, to decide");
+    %% Tests: an attached seal joins the chain
+    %% Tests: a ship is handed between two activations
     state "progress.resting" as resting
     state "progress.attaching" as attaching
     state "Intent recorded, stamp asked" as Asked

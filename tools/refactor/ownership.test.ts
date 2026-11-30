@@ -183,13 +183,20 @@ test("the Git index drives path additions, and the check rejects drift without a
 test("anchor-only citations reject an ambiguous source, and a control cannot lose its named guard file", () => {
   const chart = "src/statecharts/example.mmd";
   const src = "src/seal/target.ts";
+  const second = "src/seal/diff.ts";
   const duplicate = "src/seal/record.ts";
   const guard = "test/seal-units.test.ts";
+  const anotherGuard = "test/seal-fixes.test.ts";
 
   const files = new Map([
-    [chart, '%% Source: "const uniqueAnchor ="\n%% Tests: "an exact title"\n'],
+    [
+      chart,
+      '%% Source: const uniqueAnchor =\n%% Source: const secondAnchor =\n%% Tests: test("an exact title"\n%% Tests: test("a second title"\n',
+    ],
     [src, "export const uniqueAnchor = 1;\n"],
+    [second, "export const secondAnchor = 2;\n"],
     [guard, 'test("an exact title", () => {});\n'],
+    [anotherGuard, 'test("a second title", () => {});\n'],
   ]);
 
   const generate = () =>
@@ -199,7 +206,13 @@ test("anchor-only citations reject an ambiguous source, and a control cannot los
       []
     );
 
-  assert.equal(generate().owners[chart], "W1-e");
+  const resolved = generate();
+
+  assert.equal(resolved.owners[chart], "W1-e");
+  assert.deepEqual(resolved.chartTests[chart], [anotherGuard, guard]);
+  assert.deepEqual(resolved.dependents.charts, [
+    { sources: [second, src], usedBy: [chart] },
+  ]);
   files.set(duplicate, "export const uniqueAnchor = 2;\n");
   assert.throws(
     generate,
