@@ -9,10 +9,6 @@ import type {
   Settled,
 } from "./protocol.ts";
 
-/**
- * What a Pump's effects reach outside its context: the claim, the actor it fronts and that actor's Scope, the queued
- * entries' bodies and their callers' Deferreds, and why it failed, if it did. Each Pump has its own.
- */
 export class PumpDesk extends Context.Service<
   PumpDesk,
   {

@@ -6,6 +6,22 @@ A keyed family fronts one live writer per claim key. Its Pump is itself a scoped
 
 For an ask the Pump refreshes authoritative evidence, offers the request, and waits for the channel reply or writer stop. Offer retries use their own budget, and only a proved pre-admission stop can rehydrate. The writer's optional freshness probe supplies an event to adopt evidence from disk, and its optional yield event asks it to flush queued work before a flush stop. Explicit eviction does not flush. If the writer ends by itself, the Pump ends at its next idle point.
 
+## Command budgets and failure
+
+The tool deadline is 120 seconds from executing the ask, including admission and queueing. The Pump offers at most three times to a busy writer, requeues an unserved request at most three times and rehydrates once for a proven pre-admission stop. These budgets have distinct owners. The closer's 30 seconds bounds the wait, not ownership, and a requested flush gives the writer at most 10 seconds. After an actual reply, the Pump's settling wait can hold the next command; the caller only spends its remaining deadline on the epilogue.
+
+`AskTimedOut` identifies the claim and request and names the read-back appropriate to its family. A command already committing may still finish. `NotAdmitted` means the writer ignored or remained too busy to take the request. `WriterStopped` means the admitted writer stopped without answering; the committed outcome must be read back, never replayed on its behalf. `MailroomClosed` means admission was refused; `ClaimContested` means another writer kept authority through the handover attempts. Neither envelope failure nor a refusal substitutes for a typed hydration error or the reply's own Exit.
+
+## Pump queue and delivery
+
+The FIFO admits ask, tell, and watch envelopes by request ID, or a close or step-down marker. Only claiming, hydrating and live Pumps accept entries. Claiming stops immediately for a close or if the last queued caller cancels. Hydration joins the claimant's own lifecycle; a close or handover waits behind earlier work once live. At idle `END` takes precedence, otherwise FIFO chooses the entry; watches care about live writer readiness and are served without waiting for other commands.
+
+Cancellation removes only its queued ID; for a serving request it acts according to the serving leaf. A busy wait ends on cancellation rather than offering again. A tell counts as delivered after a send attempt even if its receipt stopped or was rejected; it is not replayed on that basis. An ask distinguishes delivery, actual admission, busyness and stop, then races the answer slot against writer stop. A settling Pump waits at most thirty seconds before the next offer. Stop or flush settles only the queued request IDs, requeueing those never served. Envelope bodies and completion signals stay outside context.
+
+## Native inspection
+
+The first copy installs `@rc312/opencode-directorate/inspect@1` as a fixed native slot. It records the aggregate dead-letter count and a map of activation IDs to synchronous quiescence thunks under `settled`, unchanged across module reloads. Rejected actor events increment both the local and process counters and produce one diagnostic. The probe does not wait for a posted callback, detached fiber, or pending writer's claim release.
+
 ## Serving a request
 
 Only an entered serving leaf carries the request ID. The next leaf gets the same ID from the invocation result or the current cancellation event; there is no fallback request. The Pump counts offers and remembers cancellation until a new request is selected. During freshness or delivery a cancellation marks the current entry without interrupting that step; after admission the Pump sends cooperative cancellation and waits for the writer's commit to leave its busy state before serving the next command.

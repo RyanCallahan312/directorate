@@ -16,7 +16,7 @@ import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Claims, shipClaim } from "../src/platform/claims.ts";
+import { shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { inspection } from "../src/platform/mailroom.ts";
 import { noProvenance } from "../src/workflow/ship/evidence.ts";
@@ -36,6 +36,7 @@ import {
 } from "./harness.ts";
 import type { Harness, SyntheticPrompt, SubmittedPrompt } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 const LIAISON = "directorate_liaison";
 
@@ -75,9 +76,9 @@ const rawOf = (sessionID: string) =>
 /** Who holds the ship's claim in the process-wide table, if anyone. */
 const holderOf = (sessionID: string) =>
   runPromise(
-    Claims.use((claims) =>
+    useProcessClaims((claims) =>
       claims.holderOf(shipClaim(SessionIdSchema.make(sessionID)))
-    ).pipe(Effect.provide(Claims.layer))
+    ).pipe(Effect.provide(writerCapabilities))
   );
 
 /** Waits, in real time, until `check` holds; the actors finish their work in the background. */

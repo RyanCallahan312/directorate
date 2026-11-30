@@ -26,7 +26,6 @@ import { ignore } from "./platform/error.ts";
 import { SessionIdSchema } from "./platform/host-id.ts";
 import {
   adapter,
-  Claims,
   Git,
   Host,
   isShipShare,
@@ -39,6 +38,7 @@ import {
   stationDuties,
   ToolCatalog,
   Worktree,
+  writerCapabilities,
 } from "./platform/platform.ts";
 import {
   exportCommand,
@@ -189,7 +189,7 @@ export const platformLayer = Layer.mergeAll(
   Worktree.layer,
   SettingsStore.layer,
   ToolCatalog.layer,
-  Mailroom.layer.pipe(Layer.provideMerge(Claims.layer))
+  Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities))
 ).pipe(
   Layer.provideMerge(Layer.merge(Git.layer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)

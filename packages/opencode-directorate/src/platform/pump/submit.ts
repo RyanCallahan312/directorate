@@ -19,12 +19,10 @@ import {
 } from "./protocol.ts";
 import type { KindSchema, Settled } from "./protocol.ts";
 
-/** How often a command is moved to a fresh Pump after the one it queued on stopped before it ran. */
 const REQUEUES = 3;
 
 const retryUnserved = <A, E>(attempt: Effect.Effect<A, E | Resubmit>) =>
   Effect.suspend(() => {
-    // Two budgets, spent independently: a requeue does not use up the rehydrate, nor the reverse.
     const left = { rehydrate: 1, requeue: REQUEUES };
 
     return attempt.pipe(
@@ -51,12 +49,6 @@ export const submitOnPump = <TLogic extends AnyActorLogic, K, HE>(
 ) => {
   type Handle = PumpHandle<TLogic, K, HE>;
 
-  /**
-   * Queues one entry on the key's Pump and waits for how it ends for its caller, with the Pump it ended on. A Pump
-   * that stopped before it ran the entry hands it to a fresh one; an actor that stopped before admitting it is
-   * hydrated again, once. Interrupting the caller takes the entry out of the queue, or marks the one in hand (an
-   * admitted command hears its family's cancel).
-   */
   return (
     key: K,
     kind: typeof KindSchema.Type,

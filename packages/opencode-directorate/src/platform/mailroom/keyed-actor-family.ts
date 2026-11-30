@@ -27,9 +27,7 @@ import {
 } from "./request-failures.ts";
 
 export interface FamilySpec<TLogic extends AnyActorLogic, K, HE, HR> {
-  /** The key's claim in the Claims table: `reviewClaim`, `shipClaim`, or `bindingClaim`. */
   readonly claim: (key: K) => ClaimKey;
-  /** Creates the key's actor with `createEffectActor`; the Scope it runs in is the Pump's. */
   readonly hydrate: (
     key: K
   ) => Effect.Effect<EffectActor<TLogic>, HE, HR | Scope.Scope>;
@@ -40,14 +38,11 @@ export interface FamilySpec<TLogic extends AnyActorLogic, K, HE, HR> {
   readonly receipt: <E>(
     received: Effect.Effect<SnapshotFrom<TLogic>, E>
   ) => Effect.Effect<typeof DeliveryReceiptSchema.Type, E>;
-  /** The family's cooperative cancel event for `requestId`. */
   readonly cancel: (requestId: RequestId) => EventFromLogic<TLogic>;
-  /** The event that adopts an out-of-band change to the key's stored record, if its version moved since the actor's. */
   readonly stale?: (
     key: K,
     actor: EffectActor<TLogic>
   ) => Effect.Effect<Option.Option<EventFromLogic<TLogic>>>;
-  /** The event the actor hears before it is stopped: a handover, an eviction, a drain, or a stand-down. */
   readonly yielding?: () => EventFromLogic<TLogic>;
 }
 
@@ -63,7 +58,6 @@ interface FamilyLifecycle<TLogic extends AnyActorLogic, K, HE, HR> {
   readonly spec: FamilySpec<TLogic, K, HE, HR>;
 }
 
-/** Fails `effect` with AskTimedOut once `deadline` passes, interrupting it (its entry is cancelled). */
 const withDeadline =
   <K>(claimOf: (key: K) => ClaimKey) =>
   <A, E>(
@@ -80,11 +74,6 @@ const withDeadline =
       })
     );
 
-/**
- * Asks `claim`'s holder to step down: a holder with no Pump of its own has no writer and gives the claim back if it
- * still has it; otherwise its Pump stops after what is queued ahead (a hydration in flight, the command in hand),
- * and only then releases.
- */
 const stepDown =
   <TLogic extends AnyActorLogic, K, HE>(
     pumps: Pumps<TLogic, K, HE>,
@@ -103,7 +92,6 @@ const stepDown =
       return Deferred.await(handle.stopped).pipe(Effect.asVoid);
     });
 
-/** Starts a Pump for `key` in a fresh Scope; it claims and hydrates on its own. */
 const start =
   <TLogic extends AnyActorLogic, K, HE, HR>(
     state: FamilyLifecycle<TLogic, K, HE, HR>
@@ -146,7 +134,6 @@ const start =
 
       handle.pump = Option.some(pump);
 
-      // A stopped Pump's own Scope closes: nothing of it outlives its claim.
       yield* Deferred.await(handle.stopped).pipe(
         Effect.andThen(Scope.close(scope, Exit.void)),
         Effect.forkIn(root)
@@ -155,7 +142,6 @@ const start =
       return handle;
     }).pipe(Effect.uninterruptible);
 
-// Quiet while every Pump of this family has stopped, or idles with nothing queued in front of an idle actor.
 const isQuiet =
   <TLogic extends AnyActorLogic, K, HE>(
     pumps: Pumps<TLogic, K, HE>,
@@ -173,8 +159,6 @@ const isQuiet =
       )
     );
 
-// Draining stops every Pump: its command in flight ends, its actor hears it is being stopped, then its Scope
-// closes and its claim goes. A Pump started meanwhile is caught by the next pass.
 const drainFamily = <TLogic extends AnyActorLogic, K, HE>(
   pumps: Pumps<TLogic, K, HE>
 ) => {
@@ -201,7 +185,6 @@ const drainFamily = <TLogic extends AnyActorLogic, K, HE>(
   return drain;
 };
 
-/** The key's Pump, starting one if none takes entries; one that is stopping is waited for first. */
 const pumpFor =
   <TLogic extends AnyActorLogic, K, HE, HR>(
     state: FamilyLifecycle<TLogic, K, HE, HR>
@@ -245,7 +228,6 @@ const observations = <TLogic extends AnyActorLogic, K, HE>(
   const bounded = withDeadline(claim);
   const { nextId } = runtime;
 
-  /** The key's live actor, claiming and hydrating it if none runs here: an observer's place in the key's queue. */
   const liveFor = (key: K, requestId: RequestId) =>
     submit(
       key,
@@ -263,10 +245,6 @@ const observations = <TLogic extends AnyActorLogic, K, HE>(
     );
 
   return {
-    /**
-     * A live Stream of the key's actor's snapshots, hydrating it if it does not run; it ends when the actor stops.
-     * Claiming and hydrating wait at most a tool's deadline.
-     */
     observe: (key: K) => {
       const requestId = nextId();
 

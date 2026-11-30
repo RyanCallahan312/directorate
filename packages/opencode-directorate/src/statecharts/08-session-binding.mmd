@@ -10,9 +10,9 @@ stateDiagram-v2
     %% Source: const { opened, session } = input;
     %% Source: const rehint = Effect.fnUntraced
     %% Source: markers: {
-    %% Source: claims.dropSealHint(sessionID, seal)
+    %% Source: hints.dropSealHint(sessionID, seal)
     %% Source: rehintSeal: (session
-    %% Source: ([session, sealId]) => claims.rehintSeal(session, sealId),
+    %% Source: ([session, sealId]) => hints.rehintSeal(session, sealId),
     %% Tests: test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", (t) =>
     %% Tests: test("abandoning files the old review without erasing the new review's marker", async () => {
     %% Tests: test("a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays", () =>

@@ -12,12 +12,6 @@ import { withPostCallback } from "./posted-work.ts";
 import { MailroomClosed } from "./request-failures.ts";
 import type { AskTimedOut, MailroomError } from "./request-failures.ts";
 
-/**
- * Sends the command `event(requestId)` to the key's actor and waits for its answer on `channel`, FIFO with the
- * key's other commands, within the channel's deadline (queueing included). Interrupting the caller sends the
- * family's cancel; a commit in flight still finishes before the key's next command. The caller has its answer as
- * soon as it is given: waiting for the actor to be idle again is the Pump's, not the caller's.
- */
 const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
   paths: CommandPaths<TLogic, K, HE>,
 
@@ -54,8 +48,6 @@ const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
     const elapsed =
       DateTime.toEpochMillis(now) - DateTime.toEpochMillis(started);
 
-    // What the command set going after its answer (a filing's epilogue) settles before the caller reads on,
-    // within what is left of its deadline; the Pump's own wait, not this one, holds the key's next command.
     yield* Option.match(liveActor(handle), {
       onNone: () => Effect.void,
       onSome: (actor) =>
@@ -70,18 +62,6 @@ const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
   }).pipe(Effect.ensuring(channel.forget(requestId)));
 };
 
-/**
- * Queues the command `event(requestId)` on the key's Pump, FIFO with its other commands, and hands it to the
- * activation: from now on the command is the Pump's and the activation's, never its caller's, so a caller that
- * stops waiting (a hook at its deadline) neither withdraws nor orphans it. It is served in its turn within the
- * channel's deadline (queueing included), moved to a fresh Pump if the one it queued on stops first, and `then`
- * hears how it ended, on the same fiber: its answer, or why it never got one (the activation closed or stood down
- * before it ran, its writer stopped, or it ran out of time), so its owner can mark what it carried owed. That
- * fiber runs in the activation's root scope, which closes only after every Pump has stopped and every posted
- * command was heard (that wait is capped at CLOSE_DEADLINE: one still unheard then is interrupted as the root
- * closes, and `then` hears the interruption): nothing of it outlives the activation, and none goes unheard.
- * `settled`: the command's outcome, for a caller that waits on it.
- */
 const post = <TLogic extends AnyActorLogic, K, HE, A, E>(
   paths: CommandPaths<TLogic, K, HE>,
 
@@ -115,7 +95,6 @@ const post = <TLogic extends AnyActorLogic, K, HE, A, E>(
       Effect.flatten
     );
 
-    // A closing activation's root scope may be gone: refused now, the owner hears it at once.
     if (yield* refusing) {
       const closed = new MailroomClosed({ key: claim(key) });
 
@@ -133,10 +112,6 @@ const post = <TLogic extends AnyActorLogic, K, HE, A, E>(
   });
 };
 
-/**
- * Sends `event` to the key's actor, FIFO with its commands, without waiting for any answer; claiming,
- * hydrating, and queueing wait at most a tool's deadline.
- */
 const tell = <TLogic extends AnyActorLogic, K, HE>(
   paths: CommandPaths<TLogic, K, HE>,
   key: K,

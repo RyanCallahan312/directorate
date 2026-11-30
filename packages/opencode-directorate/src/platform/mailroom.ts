@@ -25,7 +25,7 @@ import {
 } from "./activation/machine/selectors.ts";
 import type { ActivationSnapshot } from "./activation/machine/selectors.ts";
 import { activationRegistration } from "./activation/registration.ts";
-import { Claims } from "./claims.ts";
+import { ChangeBulletin, WriterClaims } from "./claims.ts";
 import { CLOSE_DEADLINE, TOOL_DEADLINE } from "./mailroom/deadlines.ts";
 import { inspection } from "./mailroom/inspect.ts";
 import { keyedActorFamily } from "./mailroom/keyed-actor-family.ts";
@@ -52,7 +52,8 @@ export {
 export type { MailroomError } from "./mailroom/request-failures.ts";
 
 const makeActivationScopes = Effect.gen(function* activationScopes() {
-  const claims = yield* Claims;
+  const claims = yield* WriterClaims;
+  const bulletin = yield* ChangeBulletin;
   const context = yield* Effect.context<never>();
   const run = Effect.runPromiseWith(context);
   const epoch = ActivationIdSchema.make(crypto.randomUUID());
@@ -68,6 +69,7 @@ const makeActivationScopes = Effect.gen(function* activationScopes() {
 
   return {
     afterDrain,
+    bulletin,
     claims,
     deadLetterCount,
     epoch,
@@ -218,7 +220,6 @@ const make = (runtime: ActivationRuntime) => {
     epoch: runtime.epoch,
     fence: runtime.fence,
     isQuiescent: runtime.isQuiescent,
-    office: keyedActorFamily(runtime),
     opened: runtime.opened,
     resume: runtime.resume,
     suspend: runtime.suspend,
@@ -257,7 +258,10 @@ export class Mailroom extends Context.Service<
         const room = make(runtime);
 
         return Context.make(Mailroom, room).pipe(
-          Context.add(KeyedActorFamily, makeFamilyRegistrar(room.office)),
+          Context.add(
+            KeyedActorFamily,
+            makeFamilyRegistrar(keyedActorFamily(runtime))
+          ),
           Context.add(MailroomTelemetry, makeTelemetry(runtime))
         );
       })

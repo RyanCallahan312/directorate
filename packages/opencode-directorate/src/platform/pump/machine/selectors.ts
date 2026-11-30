@@ -8,7 +8,6 @@ const isActive = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
 
 export const isPumpActive = (pump: PumpActor) => isActive(pump.getSnapshot());
 
-/** Whether a Pump still takes entries: it is claiming, hydrating, or live. */
 export const acceptsEntries = (pump: PumpActor) => {
   const snapshot = pump.getSnapshot();
 

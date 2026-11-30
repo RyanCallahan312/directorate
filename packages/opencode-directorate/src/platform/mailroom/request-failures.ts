@@ -3,7 +3,6 @@ import { Option, Schema } from "effect";
 import { ClaimFamilySchema, familyOf } from "../claims.ts";
 import { RequestIdSchema } from "../reply-channel.ts";
 
-/** How a caller finds out what a command it gave up on did, by the family of its key. */
 const READ_AGAIN = Schema.Record(ClaimFamilySchema, Schema.String).make({
   binding:
     "the session may hold a new review now: check with directorate_wait before starting another",
@@ -12,10 +11,6 @@ const READ_AGAIN = Schema.Record(ClaimFamilySchema, Schema.String).make({
   ship: "run /directorate-ship status before retrying",
 });
 
-/**
- * No answer within the channel's deadline. The command was asked to stop before its commit, but one already committing
- * finishes: it may still complete.
- */
 export class AskTimedOut extends Schema.TaggedError<
   AskTimedOut,
   { readonly brand: unique symbol }
@@ -33,7 +28,6 @@ export class AskTimedOut extends Schema.TaggedError<
   }
 }
 
-/** The actor ignored the command in a state that could take one, or stayed busy each time it was offered. */
 export class NotAdmitted extends Schema.TaggedError<
   NotAdmitted,
   { readonly brand: unique symbol }
@@ -43,7 +37,6 @@ export class NotAdmitted extends Schema.TaggedError<
   }
 }
 
-/** The actor stopped after admitting the command and before answering: whether its work committed is on disk. */
 export class WriterStopped extends Schema.TaggedError<
   WriterStopped,
   { readonly brand: unique symbol }
@@ -53,7 +46,6 @@ export class WriterStopped extends Schema.TaggedError<
   }
 }
 
-/** The activation is closing, or stands down: it takes no new commands. */
 export class MailroomClosed extends Schema.TaggedError<
   MailroomClosed,
   { readonly brand: unique symbol }
@@ -63,7 +55,6 @@ export class MailroomClosed extends Schema.TaggedError<
   }
 }
 
-/** Another activation kept the claim through every handover. */
 export class ClaimContested extends Schema.TaggedError<
   ClaimContested,
   { readonly brand: unique symbol }
@@ -73,7 +64,6 @@ export class ClaimContested extends Schema.TaggedError<
   }
 }
 
-/** What the Mailroom itself may fail an `ask`, `tell`, or `observe` with, besides hydrating and the answer's own error. */
 export type MailroomError =
   | AskTimedOut
   | NotAdmitted

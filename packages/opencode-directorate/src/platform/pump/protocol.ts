@@ -3,26 +3,22 @@ import { Schema } from "effect";
 import { ClaimKeySchema } from "../claims.ts";
 import { RequestIdSchema } from "../reply-channel.ts";
 
-/** What a queued entry asks of the actor: a command awaiting its answer, an event told, or only that it runs. */
 export const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
 
 export const isTell = Schema.is(KindSchema.pick(["tell"]));
 
 export const isWatch = Schema.is(KindSchema.pick(["watch"]));
 
-/** A command, a told event, or an observer, queued on a Pump; a command's body waits on the Pump's desk. */
 export class Queued extends Schema.TaggedClass<
   Queued,
   { readonly brand: unique symbol }
 >()("Queued", { id: RequestIdSchema, kind: KindSchema }) {}
 
-/** A handover another activation asked for: the Pump stops after what is queued ahead of it. */
 export class StepDown extends Schema.TaggedClass<
   StepDown,
   { readonly brand: unique symbol }
 >()("StepDown", {}) {}
 
-/** An eviction, or the activation draining or standing down: the Pump stops after what is queued ahead of it. */
 export class Close extends Schema.TaggedClass<
   Close,
   { readonly brand: unique symbol }
@@ -36,7 +32,6 @@ export type Entry = typeof EntrySchema.Type;
 
 export const isQueued = EntrySchema.isAnyOf(["Queued"]);
 
-/** How a queued entry ends for its caller. */
 export const SettledSchema = Schema.TaggedUnion({
   Answered: {},
   Cancelled: {},
@@ -61,10 +56,6 @@ export const Settlement = {
 
 export type Settled = typeof SettledSchema.Type;
 
-/**
- * The entry did not run and is submitted again: on a fresh Pump when the one it queued on stopped before it ran
- * (`requeue`), or on a freshly hydrated actor when the actor stopped before it admitted it (`rehydrate`, once).
- */
 const ResubmittedSchema = Schema.Literals(["requeue", "rehydrate"]);
 
 export const isResubmitted = SettledSchema.isAnyOf(["Requeue", "Rehydrate"]);
@@ -75,7 +66,6 @@ export const resubmission = (
   result: typeof Settlement.Requeue | typeof Settlement.Rehydrate
 ) => (isUnservedRequeue(result) ? "requeue" : "rehydrate");
 
-/** One attempt of `submit` ended without running its entry; `submit` retries it within that reason's budget. */
 export class Resubmit extends Schema.TaggedError<
   Resubmit,
   { readonly brand: unique symbol }
@@ -83,7 +73,6 @@ export class Resubmit extends Schema.TaggedError<
 
 export const isResubmit = Schema.is(Resubmit);
 
-/** What a freshness check found: nothing to adopt or adopted, the actor stopped, or the change refused. */
 export const FreshSchema = Schema.TaggedUnion({
   Current: {},
   RefreshRejected: {},
@@ -104,7 +93,6 @@ export const isStoppedFresh = FreshSchema.isAnyOf([
   "WriterStoppedDuringRefresh",
 ]);
 
-/** What offering a command found. */
 export const OfferSchema = Schema.TaggedUnion({
   Admitted: {},
   EventRejected: {},
@@ -133,7 +121,6 @@ export const isBusy = OfferSchema.isAnyOf(["WriterBusy"]);
 
 export const isStoppedOffer = OfferSchema.isAnyOf(["StoppedBeforeAdmission"]);
 
-/** What one claim attempt found: the claim, another holder, or a refusal (fenced, or standing down). */
 export const AttemptSchema = Schema.TaggedUnion({
   ActivationRefused: {},
   AlreadyHeld: {},
@@ -150,11 +137,6 @@ export const isGrantedAttempt = AttemptSchema.isAnyOf(["ClaimTaken"]);
 
 export const isHeld = AttemptSchema.isAnyOf(["AlreadyHeld"]);
 
-/**
- * A Pump: its key's claim and the token it holds it with, the claim attempts so far, the FIFO of what waits (entries by
- * request id, a handover, a close), the command in hand, whether the actor it fronts has ended, and whether stopping it
- * tells it first.
- */
 export const PumpContextSchema = Schema.Struct({
   cancelled: Schema.Boolean,
   claim: ClaimKeySchema,
@@ -194,12 +176,10 @@ export const IdleInputSchema = Schema.Struct({
   capped: Schema.Boolean,
 });
 
-/** The Pump's holder token, as its context names it. */
 export const HolderSchema = Schema.Struct({ holder: Schema.String });
 
 export const FlushInput = Schema.Struct({ flush: Schema.Boolean });
 
-/** The settle action's params: `ids` end as `outcome`. */
 export const SettleSchema = Schema.Struct({
   ids: Schema.Array(RequestIdSchema),
   outcome: SettledSchema,

@@ -22,7 +22,8 @@ import {
   AskTimedOut,
   beforeHookDeadline,
   ClaimContested,
-  Claims,
+  SessionHints,
+  WriterCarryover,
   HOOK_DEADLINE,
   Host,
   idleAt,
@@ -150,14 +151,14 @@ export const tapWrite = <T extends Revision<unknown>, E>(
 ) =>
   Effect.gen(function* tapped() {
     const answers = yield* Deferred.make<typeof AnswerableSchema.Type>();
-    const claims = yield* Claims;
+    const carryover = yield* WriterCarryover;
     const tappedAt = yield* TappedAt;
 
     /**
      * Owes `event` again to the tap of the Location that heard it, and marks the review owed a reconciliation: its next
      * writer reconciles from the host's record even if that Location's tap never comes back to apply it.
      */
-    const owe = claims.oweReconcile(reviewClaim(sealId)).pipe(
+    const owe = carryover.oweReconcile(reviewClaim(sealId)).pipe(
       Effect.andThen(
         Option.match(tappedAt, {
           onNone: () => Effect.void,
@@ -443,14 +444,14 @@ const forRuns = Match.type<SessionEvent>().pipe(
         : Effect.void,
     // A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
     "session.deleted": ({ data: { sessionID } }) =>
-      Claims.use((claims) =>
-        claims
+      SessionHints.use((hints) =>
+        hints
           .sealHint(sessionID)
           .pipe(
             Effect.flatMap((seal) =>
               seal === undefined
                 ? Effect.void
-                : claims.dropSealHint(sessionID, seal)
+                : hints.dropSealHint(sessionID, seal)
             )
           )
       ),

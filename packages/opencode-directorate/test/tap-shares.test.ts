@@ -33,7 +33,7 @@ import {
 } from "../src/feature/dispatch/dispatch.ts";
 import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
-import { Claims, reviewClaim, shipClaim } from "../src/platform/claims.ts";
+import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   AskTimedOut,
@@ -72,6 +72,8 @@ import {
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -81,10 +83,9 @@ const shipOf = (sessionID: string) =>
   );
 
 /** Runs `effect` on the process-wide Claims table, as another activation would. */
-const onClaims = <A>(effect: (claims: Claims["Service"]) => Effect.Effect<A>) =>
-  runPromise(Claims.use(effect).pipe(Effect.provide(Claims.layer)));
+const onClaims = <A>(effect: (claims: ProcessClaims) => Effect.Effect<A>) =>
+  runPromise(useProcessClaims(effect).pipe(Effect.provide(writerCapabilities)));
 
-/** Whether `promise` settles within `millis` of real time. */
 const settlesWithin = (promise: Promise<unknown>, millis = 500) =>
   Promise.race([
     promise.then(
@@ -116,7 +117,7 @@ const onTestClock = (
         body({
           adjust,
           load: async () => {
-            const loaded = await harness(repo(), "tap-shares", run);
+            const loaded = await harness(repo(), undefined, run);
             await settled(adjust);
 
             return loaded;
@@ -130,9 +131,7 @@ const onTestClock = (
  * Takes `key` from its holder for another activation, which keeps it until `handOver` is called and then gives it back:
  * whoever asks for the key meanwhile waits for that activation.
  */
-const holdElsewhere = async (
-  key: Parameters<Claims["Service"]["yield"]>[0]
-) => {
+const holdElsewhere = async (key: Parameters<ProcessClaims["yield"]>[0]) => {
   const handover = Promise.withResolvers<null>();
 
   await onClaims((claims) => claims.yield(key));
@@ -151,10 +150,47 @@ const holdElsewhere = async (
   return () => handover.resolve(null);
 };
 
-test("malformed host epochs stop the Ship writer and the tap still handles the next event", () => {
+const assertShipRetired = async (
+  h: Harness,
+  event: Parameters<Harness["bus"]["emit"]>[0],
+  adjust: (duration: Duration.Input) => Promise<void>
+) => {
+  const key = shipClaim(h.S("lead"));
+  const holder = () => onClaims((claims) => claims.holderOf(key));
+
+  await settled(adjust);
+  assert.ok(await holder(), `${event.type}: a Ship writer holds the claim`);
+
+  // The tap can return before the Pump releases its claim and announces the stop.
+  const stop = Promise.withResolvers<true>();
+
+  const unsubscribe = await onClaims((claims) =>
+    claims.subscribe(key, () => stop.resolve(true))
+  );
+
+  try {
+    const handled = h.bus.emit(event);
+    assert.ok(
+      (await secondsToSettle(handled, adjust, 3)) < 3,
+      `${event.type}: the malformed event does not stall the tap`
+    );
+    await handled;
+
+    const announced = (await secondsToSettle(stop.promise, adjust, 3)) < 3;
+    assert.equal(
+      await holder(),
+      undefined,
+      `${event.type}: the malformed event retires its Ship writer${announced ? "" : " (no stop bulletin)"}`
+    );
+    assert.ok(announced, `${event.type}: the Ship writer announces its stop`);
+  } finally {
+    unsubscribe();
+  }
+};
+
+test("malformed host epochs stop the Ship writer and the tap still handles the next event: inbox delivery", () => {
   expectWarnings(
-    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u,
-    /the review's share of a session\.execution\.failed event failed[\s\S]*Invalid date/u
+    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u
   );
 
   return onTestClock(async ({ adjust, load }) => {
@@ -167,54 +203,67 @@ test("malformed host epochs stop the Ship writer and the tap still handles the n
     const waiting = shipOf(lead);
     assert.equal(waiting.status, "waiting");
     assert.ok(waiting.inbox);
-    const key = shipClaim(lead);
-    assert.ok(await onClaims((claims) => claims.holderOf(key)));
 
-    const inbox = h.bus.emit({
-      created: Number.NaN,
-      data: { inboxID: waiting.inbox.id, sessionID: lead },
-      type: "session.inbox.delivered",
-    });
-
-    assert.ok(
-      (await secondsToSettle(inbox, adjust, 3)) < 3,
-      "malformed inbox does not stall the tap"
+    await assertShipRetired(
+      h,
+      {
+        created: Number.NaN,
+        data: { inboxID: waiting.inbox.id, sessionID: lead },
+        type: "session.inbox.delivered",
+      },
+      adjust
     );
-    await inbox;
-    await settled(adjust);
     assert.equal(shipOf(lead).status, "waiting");
-    const afterInbox = await onClaims((claims) => claims.holderOf(key));
 
     await settleOnClock(h.deliver(), adjust, "250 millis");
     assert.equal(
       shipOf(lead).status,
       "active",
-      "the next valid event is heard"
+      "the next valid inbox delivery activates the Ship"
     );
-    assert.ok(await onClaims((claims) => claims.holderOf(key)));
+  });
+});
 
-    const execution = h.bus.emit({
-      created: Infinity,
-      data: {
-        error: { message: "not a valid execution event" },
-        sessionID: lead,
-      },
-      type: "session.execution.failed",
-    });
+test("malformed host epochs stop the Ship writer and the tap still handles the next event: execution failure", () => {
+  expectWarnings(
+    /the review's share of a session\.execution\.failed event failed[\s\S]*Invalid date/u
+  );
 
-    assert.ok(
-      (await secondsToSettle(execution, adjust, 3)) < 3,
-      "malformed execution does not stall the tap"
-    );
-    await execution;
-    await settled(adjust);
+  return onTestClock(async ({ adjust, load }) => {
+    const h = await load();
+    const lead = h.S("lead");
+
+    await h.createSession("lead", "build");
+    await h.ship("");
+    await settleOnClock(h.deliver(), adjust, "250 millis");
     assert.equal(shipOf(lead).status, "active");
-    const afterExecution = await onClaims((claims) => claims.holderOf(key));
 
-    assert.deepEqual(
-      [afterInbox !== undefined, afterExecution !== undefined],
-      [false, false],
-      "the rejected inbox and execution events each retire their writer"
+    await assertShipRetired(
+      h,
+      {
+        created: Infinity,
+        data: {
+          error: { message: "not a valid execution event" },
+          sessionID: lead,
+        },
+        type: "session.execution.failed",
+      },
+      adjust
+    );
+    assert.equal(shipOf(lead).status, "active");
+
+    await settleOnClock(
+      h.bus.emit({
+        data: { error: { message: "the turn broke" }, sessionID: lead },
+        type: "session.execution.failed",
+      }),
+      adjust,
+      "250 millis"
+    );
+    assert.equal(
+      shipOf(lead).status,
+      "paused",
+      "the next valid execution failure pauses the Ship"
     );
   });
 });
@@ -339,7 +388,7 @@ const share = (sessions: Sessions["Service"]) =>
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
         Layer.succeed(Records, Object.create(null) as Records["Service"]),
-        Claims.layer
+        writerCapabilities
       )
     )
   );
@@ -372,8 +421,8 @@ for (const failure of failures) {
           "its event is owed again to its Location's tap: the write never reached its review"
         );
         assert.equal(
-          yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-            Effect.provide(Claims.layer)
+          yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+            Effect.provide(writerCapabilities)
           ),
           true,
           "and its review is owed a reconciliation, should that tap never come back"
@@ -409,8 +458,8 @@ test("a review write interrupted before it was answered (its activation closed f
         "its event is owed again to its Location's tap"
       );
       assert.equal(
-        yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-          Effect.provide(Claims.layer)
+        yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+          Effect.provide(writerCapabilities)
         ),
         true,
         "and its review is owed a reconciliation"
@@ -423,9 +472,9 @@ test("the process keeps 512 owed events: the 513th evicts the oldest, and the re
     Effect.gen(function* evicted() {
       const others = "loc-tap-shares-others";
 
-      const takeMark = Claims.use((claims) => claims.takeReconcile(key)).pipe(
-        Effect.provide(Claims.layer)
-      );
+      const takeMark = useProcessClaims((claims) =>
+        claims.takeReconcile(key)
+      ).pipe(Effect.provide(writerCapabilities));
 
       yield* owedAt(TAPPED);
       yield* takeMark;
@@ -599,7 +648,7 @@ test("a review write the tap stopped waiting for that never reached its review o
         Layer.succeed(Host, Object.create(null) as Plugin.Context),
         // SAFETY: as above, the records are never reached.
         Layer.succeed(Records, Object.create(null) as Records["Service"]),
-        Claims.layer
+        writerCapabilities
       );
 
       const scope = yield* Scope.make();
@@ -607,7 +656,7 @@ test("a review write the tap stopped waiting for that never reached its review o
       const built = yield* Layer.buildWithScope(
         Station.layerAt(location).pipe(
           Layer.provideMerge(Mailroom.layer),
-          Layer.provideMerge(Claims.layer)
+          Layer.provideMerge(writerCapabilities)
         ),
         scope
       );
@@ -662,8 +711,8 @@ test("a review write the tap stopped waiting for that never reached its review o
 
       assert.equal(posts, 2, "the owed event was applied again");
       assert.deepEqual(yield* owedAt(location), [], "and is owed no more");
-      yield* Claims.use((claims) => claims.takeReconcile(key)).pipe(
-        Effect.provide(Claims.layer)
+      yield* useProcessClaims((claims) => claims.takeReconcile(key)).pipe(
+        Effect.provide(writerCapabilities)
       );
       yield* Scope.close(scope, Exit.void);
     }).pipe(Effect.provide(TestClock.layer()))

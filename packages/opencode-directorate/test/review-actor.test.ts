@@ -39,7 +39,7 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../src/platform/mailroom.ts";
-import { Claims, Host } from "../src/platform/platform.ts";
+import { Host } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -52,6 +52,8 @@ import {
 } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
+import { processClaims } from "./process-claims.ts";
+import type { ProcessClaims } from "./process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -500,7 +502,7 @@ const firstSeal = (id: SealId, minutes = 60) =>
   });
 
 /** Whether this activation's Claims list the review as held: its actor runs. */
-const heldBy = (claims: typeof Claims.Service) => (id: SealId) =>
+const heldBy = (claims: ProcessClaims) => (id: SealId) =>
   claims.claimedSeals.pipe(Effect.map((seals) => seals.has(id)));
 
 test("a new review is captured and committed in its own actor, which then serves it open", () =>
@@ -521,7 +523,10 @@ test("a new review is captured and committed in its own actor, which then serves
 
       assert.equal(out, "sealed");
       assert.equal((yield* store.load(id)).id, id);
-      assert.ok(yield* heldBy(yield* Claims)(id), "the review's actor runs on");
+      assert.ok(
+        yield* heldBy(yield* processClaims)(id),
+        "the review's actor runs on"
+      );
 
       yield* describe(id, "next");
       assert.equal((yield* store.load(id)).description, "next");
@@ -536,7 +541,7 @@ test("a capture that fails before its commit leaves no directory, and its actor 
       const store = yield* Records;
       const id = freshId();
       const dir = path.join(store.root, id);
-      const held = heldBy(yield* Claims);
+      const held = heldBy(yield* processClaims);
 
       const failure = yield* bureau
         .capture(
@@ -592,7 +597,7 @@ test("cancelling a capture stops it before its commit: nothing is left, and its 
       const store = yield* Records;
       const id = freshId();
       const started = yield* Deferred.make<true>();
-      const held = heldBy(yield* Claims);
+      const held = heldBy(yield* processClaims);
 
       const capturing = yield* bureau
         .capture(

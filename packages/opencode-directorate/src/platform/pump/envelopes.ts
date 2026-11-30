@@ -5,7 +5,6 @@ import type { MailroomError } from "../mailroom/request-failures.ts";
 import type { RequestId } from "../reply-channel.ts";
 import type { KindSchema, Settled } from "./protocol.ts";
 
-/** One queued entry's body: its event, whether its answer is in (and waiting for it), and its caller's outcome. */
 export const envelopeOf = <Event, E>(
   kind: typeof KindSchema.Type,
   event: () => Option.Option<Event>,

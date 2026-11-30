@@ -4,8 +4,6 @@ import { queuedIds, queues, withoutQueued } from "./queue.ts";
 
 const CLAIM_ATTEMPTS = 3;
 
-// Claims the key, asking another holder to step down between tries (three tries at most, each wait capped at 30
-// seconds). A close here stops at once, and so does the last caller giving up: nobody waits for the key any more.
 export const claiming = (setup: PumpSetup) =>
   setup.createStateConfig("claiming", {
     initial: "asking",
@@ -59,7 +57,6 @@ export const claiming = (setup: PumpSetup) =>
           src: "attempt",
         },
       },
-      // The holder's step-down: this Pump stops waiting after the close cap, and the claim stays the holder's.
       waiting: {
         invoke: {
           input: ({ context }) => ({ holder: context.holder }),

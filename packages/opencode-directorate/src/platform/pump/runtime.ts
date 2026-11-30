@@ -4,7 +4,7 @@ import { Cause, Effect, Option, Ref, Scope, Stream } from "effect";
 import type { Context } from "effect";
 import type { AnyActorLogic } from "xstate";
 
-import { ClaimResultSchema } from "../claims.ts";
+import { ClaimHolder, ClaimResultSchema } from "../claims.ts";
 import type { ClaimKey } from "../claims.ts";
 import type { ActivationRuntime } from "../mailroom.ts";
 import { CLOSE_DEADLINE, FLUSH_DEADLINE } from "../mailroom/deadlines.ts";
@@ -28,7 +28,6 @@ import type { PumpHandle } from "./handle.ts";
 import { ClaimAttempt } from "./protocol.ts";
 import { closeClaimedWriter } from "./release.ts";
 
-/** The desk of one Pump. */
 const watchPublishedWriter = <Logic extends AnyActorLogic>(
   actor: EffectActor<Logic>,
   claim: ClaimKey,
@@ -37,7 +36,6 @@ const watchPublishedWriter = <Logic extends AnyActorLogic>(
   ended: () => void
 ) =>
   Effect.gen(function* watchWriter() {
-    // Undeliverable events are a protocol bug: each is counted and logged.
     yield* deadLetters(actor).pipe(
       Stream.runForEach((rejection) =>
         Ref.update(deadLetterCount, (n) => n + 1).pipe(
@@ -56,7 +54,6 @@ const watchPublishedWriter = <Logic extends AnyActorLogic>(
       Effect.forkIn(resource)
     );
 
-    // An actor that reaches a final state, or stops, ends its Pump.
     yield* snapshots(actor).pipe(
       Stream.runDrain,
       Effect.andThen(
@@ -105,7 +102,11 @@ const takeClaim = <TLogic extends AnyActorLogic, K, HE, HR>(
       return ClaimAttempt.ActivationRefused;
     }
 
-    const result = yield* claims.claim(claim, token, epoch, thunk);
+    const result = yield* claims.claim(
+      claim,
+      ClaimHolder.make({ epoch, holder: token }),
+      thunk
+    );
 
     return yield* ClaimResultSchema.match(result, {
       Fenced: () =>
@@ -232,12 +233,12 @@ const stopWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
 ) => {
   const { forget, handle, runtime } = bindings;
   const { claim } = handle;
-  const { claims } = runtime;
+  const { bulletin, claims } = runtime;
 
   return closeClaimedWriter(
     handle.resource,
     claims.release(claim, token),
-    claims.announce(claim),
+    bulletin.announce(claim),
     forget,
     handle.stopped
   );
@@ -251,7 +252,7 @@ const awaitHandover = <TLogic extends AnyActorLogic, K, HE, HR>(
   const { claims } = runtime;
 
   return claims
-    .yield(claim)
+    .requestHandover(claim)
     .pipe(Effect.timeoutOption(CLOSE_DEADLINE), Effect.asVoid);
 };
 

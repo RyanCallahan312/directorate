@@ -2,8 +2,6 @@ import { Settlement } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
 import { queuedIds } from "./queue.ts";
 
-// The actor hears it is being stopped and finishes what it queued (10 seconds at most); whatever still waits moves
-// to a fresh Pump.
 export const yielding = (setup: PumpSetup) =>
   setup.createStateConfig("yielding", {
     entry: ({ actions, context, self }, enq) => {

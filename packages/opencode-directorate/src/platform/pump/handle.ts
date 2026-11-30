@@ -51,17 +51,14 @@ export const withActor =
   ) =>
     Option.match(handle.aggregate, { onNone, onSome });
 
-/** The handle's actor, if it hydrated one that still runs. */
 export const liveActor = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>
 ) => handle.aggregate.pipe(Option.filter(handle.running));
 
-/** Whether the handle's Pump serves its actor now. */
 export const isLive = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>
 ) => Option.exists(handle.pump, isPumpLive);
 
-/** Sends `event` to the handle's Pump unless it has stopped. */
 export const send = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,
   event: PumpEvent

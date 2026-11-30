@@ -1,13 +1,13 @@
 stateDiagram-v2
     %% Title: Station: the activation's lease, boot, tap, and drain
     %% See: One Station per Location activation runs the activation's own lifecycle. It takes the server lease before any writer runs, boots, taps the host's session events, and guards the lease; closing the activation or the host's `location.shutdown` drains it. Each of its states commands the Mailroom's activation machine (chart 34), the one answer to whether the activation takes commands: granted, it resumes; deposed, it stands down; draining, it is fenced. OpenCode still owns activation, fallback, and scope teardown.
-    %% Owns: The Station's context holds the activation (the Mailroom's epoch), the Location, the lease token, why it stands by, the item in hand, and how often the tap subscribed; whether it drains is its state, and whether a review is home is the Review bureau's to say, so no `repo` is kept. Its desk holds the lease's scope and the tap's pull. What it does through the slices above it is the `StationDuties` port; the `Gate` every tool, command, and hook passes reads its snapshot.
+    %% Owns: The three active regions own boot readiness, tap progress and loss detection. Holding takes the lease token as input; standby takes the refusal; marking and handling take the item token. The Station holds the activation, Location, first-open/reopen mode and the opening replay window. StreamItems owns the activation-local envelopes and gates; a subscription owns its pull fiber and buffer; the Mailroom's afterDrain owns the lease scope. Separate lease, boot and tap duties come from the composition root. Selectors expose distinct tool and hook dispositions and quiescence.
     %% Rule: No writer runs before the lease is held and the boot scan is done, and the scan runs only once the activation takes commands again (it waits for a stand-down still draining at most 30 s, as every waiter on a writer's stop does, then fails and runs again 15 s later; the writers' own stop is not hurried): tools and commands wait at most 120 s, then run, or fail (`StationNotReady` while starting or while a failed boot scan waits to run again, `ServerElsewhere` on standby, `MailroomClosed` once the Station stopped); hooks wait at most 10 s and stay inert otherwise. Losing the lease stands the activation down at once (fail-stop) and stands by after at most 30 s; the lease is released only after every writer of the activation has stopped: on deposition once the stand-down ends, on close once the drain ends (its scope forks from the Mailroom's `afterDrain`), each even past the 30-second cap.
     %% Question: `location.shutdown` is not proven to arrive before the activation's scope closes, so the scope stays the primary fence. Can a request captured by the old activation still reach a tool after the new one boots?
     %% Source: export class Station extends Context.Service
-    %% Source: outlasting: Scope.Scope,
+    %% Source: const holding = leaseScopeUnder(mailroom.afterDrain);
     %% Source: const acquireLogic = createEffectLogic
-    %% Source: export const stationMachine = setupEffect
+    %% Source: export const stationMachine = setup.createMachine
     %% Source: const makeAt = (location
     %% Source: opened: until(
     %% Source: bureau.boot,
@@ -24,7 +24,7 @@ stateDiagram-v2
         state boot {
             [*] --> scanning
             scanning --> ready: once the activation takes commands (a stand-down still draining is waited for, 30 s at most), adopt home reviews and ships, repair bindings, clean old seals
-            scanning --> failed: the scan failed, a stand-down still drained after 30 s, or the activation refused an adoption (it stood down or closes) / warn; tools are refused, naming it
+            scanning --> failed: the scan failed, a stand-down still drained after 30 s, or the activation refused an adoption (it stood down or closes) / warn and refuse tools with the reason
             failed --> scanning: after 15 s
         }
         --
@@ -35,24 +35,24 @@ stateDiagram-v2
             state subscribing {
                 state "idle" as tIdle
                 [*] --> opening
-                opening --> marking: SUBSCRIBED, the subscription is open
-                marking --> tIdle: every aggregate marked to reconcile first, waiting for none to come up and never skipped, then this Location's owed events applied again with what is left of one 30 s share deadline (what the replay had no time for stays owed) (nothing once a newer activation taps this Location) / keep the window, settle, the stream pulls on
-                tIdle --> handling: ITEM, the gated stream's next event
-                handling --> tIdle: this Location's owed events applied again first, within what is left of the window kept in context; routed unless a newer activation taps this Location or another heard it first, each share bounded at 30 s, a failed one reported to missed(share, event) / settle the item so the stream pulls the next
+                opening --> marking: SUBSCRIBED records reopen for this grant / pass the token and this opening's first-or-reopen decision to marking
+                marking --> tIdle: first-open or reopen gap starts before replay / keep the window and settle the completed token to allow another pull
+                tIdle --> handling: ITEM makes its token the handling input
+                handling --> tIdle: replay local owed events within the live or fresh window, bound each live share and mark failures for recovery / settle the receipt and raise SHUTDOWN for DrainLocation
             }
         }
         --
         state lease {
-            [*] --> holding
+            [*] --> holding: watch the exact granted token
         }
     }
     [*] --> leasing
-    leasing --> active: lease granted / resume the Mailroom (it opens once a stand-down still draining ends)
+    leasing --> active: grant enters holding with its token, starting boot and tap in parallel / resume the Mailroom and reset tap to first-open
     leasing --> standby: another server holds it, or it cannot be taken / log the holder
     standby --> leasing: after 15 s
     active --> deposing: the guard finds the lease lost
-    deposing --> standby: the Mailroom stands down (every actor stops, a commit in flight first); waits 30 s at most, the lease goes once the last writer stopped; standing names the new holder
+    deposing --> standby: the Mailroom stands down (every actor stops, a commit in flight first), Station waits at most 30 s, the lease goes once the last writer stops, and standing names the new holder
     active --> draining: SHUTDOWN, the host's location.shutdown for this Location
-    draining --> closed: fence the epoch, every Pump stops; waits 30 s at most
+    draining --> closed: fence the epoch and wait at most 30 s for every Pump to stop
     active --> [*]: the activation's scope closes / tap stops, epoch fenced, Mailroom drains, lease released after the last writer stops
     closed --> [*]

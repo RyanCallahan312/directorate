@@ -249,7 +249,7 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "          ([session, sealId]) => claims.rehintSeal(session, sealId),\n",
+        find: "          ([session, sealId]) => hints.rehintSeal(session, sealId),\n",
         replace: "          () => Effect.void,\n",
       },
     ],

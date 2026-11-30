@@ -157,7 +157,6 @@ export const offerEnvelope = <TLogic extends AnyActorLogic, K, HE, HR>(
         Option.match(envelope.event(), {
           onNone: (): Effect.Effect<Offer> => Effect.succeed(OfferOutcome.Told),
           onSome: (event): Effect.Effect<Offer> => {
-            // A told event is delivered once; a stop after delivery leaves it delivered.
             if (isTell(envelope.kind)) {
               return sendAndAwait(actor, event).pipe(
                 Effect.as(OfferOutcome.Told),
@@ -168,7 +167,6 @@ export const offerEnvelope = <TLogic extends AnyActorLogic, K, HE, HR>(
               );
             }
 
-            // Stopping fails every receipt, even one for an event the actor took first: its snapshot tells.
             return spec.receipt(sendAndAwait(actor, event)).pipe(
               Effect.map(({ accepted, busy }) => {
                 if (accepted === id) {

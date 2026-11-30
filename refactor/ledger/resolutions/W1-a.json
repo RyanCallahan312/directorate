@@ -674,5 +674,743 @@
       "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
       "name": "Reading a writer"
     }
+  },
+  {
+    "id": "A1-8506bb7a471619af",
+    "destination": "protocol",
+    "reason": "The full command deadline includes waiting behind an incumbent.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-acc694db77707516",
+    "destination": "protocol",
+    "reason": "The close deadline caps only the wait, not the claim or lease.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-0bcba112583a882d",
+    "destination": "protocol",
+    "reason": "The flush budget starts when the requested yield is delivered.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-6868dfb31053a349",
+    "destination": "protocol",
+    "reason": "A busy writer gets three offers, separate from claim attempts.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-d2dca396644a67cb",
+    "destination": "protocol",
+    "reason": "Three requeues are allowed for an unserved command.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-37b82b6560a4208c",
+    "destination": "protocol",
+    "reason": "Each key family names how the caller can discover a timed-out command's result.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-877806bb4306f780",
+    "destination": "protocol",
+    "reason": "An unanswered command can still finish an already entered commit.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-c7a093241e994e6b",
+    "destination": "protocol",
+    "reason": "Only never-admitted commands are NotAdmitted.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-3142b97157c74ea5",
+    "destination": "protocol",
+    "reason": "A stopped admitted writer without a reply is not safe to replay.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-19ec85c5b64c21a3",
+    "destination": "protocol",
+    "reason": "A non-open activation refuses new commands.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-cf72263a605e702f",
+    "destination": "protocol",
+    "reason": "The handover budget can expire without taking the incumbent's claim.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-596c51c13d74975d",
+    "destination": "protocol",
+    "reason": "Envelope and Mailroom errors remain distinct from hydration and reply errors.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-bb37b95d1287fb52",
+    "destination": "protocol",
+    "reason": "The two resubmissions reflect distinct proof of non-delivery or non-admission.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-527856db20233691",
+    "destination": "protocol",
+    "reason": "Resubmission consumes only its own reason's budget.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-f3440a93624a905e",
+    "destination": "protocol",
+    "reason": "The bounded effect interrupts its entry and reports the key and request ID.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-a46baf61fb01e225",
+    "destination": "protocol",
+    "reason": "Submission owns an attempt until it settles and keeps the last handle alongside the result.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-974b0bbb827510ce",
+    "destination": "protocol",
+    "reason": "The two retries never spend each other's budgets.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-cdc92fa3dd57bf5d",
+    "destination": "protocol",
+    "reason": "Ask respects queue order, cooperative cancellation and the caller's remaining epilogue budget.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-9bd729771749b6b4",
+    "destination": "protocol",
+    "reason": "The Pump's settling wait is separate from the caller's remaining deadline.",
+    "proof": {
+      "digest": "2f23ecc6ec8ec64a52b01a4b372d5c4643132a43ed476ebe0d86886c79024ca4",
+      "name": "Command budgets and failure"
+    }
+  },
+  {
+    "id": "A1-7816d6d0a634d238",
+    "destination": "protocol",
+    "reason": "The process telemetry is namespaced by its exact versioned slot.",
+    "proof": {
+      "digest": "6cc25ec6d5b7259883bbe8e6bf68317165cd982c2f41434f9ab7677e36be9d25",
+      "name": "Native inspection"
+    }
+  },
+  {
+    "id": "A1-b10132e489feb18d",
+    "destination": "protocol",
+    "reason": "The slot retains plain native state and epoch-indexed probe thunks only.",
+    "proof": {
+      "digest": "6cc25ec6d5b7259883bbe8e6bf68317165cd982c2f41434f9ab7677e36be9d25",
+      "name": "Native inspection"
+    }
+  },
+  {
+    "id": "A1-63e07d3fb432da1e",
+    "destination": "protocol",
+    "reason": "The first copy installs the native slot; later copies reuse it.",
+    "proof": {
+      "digest": "6cc25ec6d5b7259883bbe8e6bf68317165cd982c2f41434f9ab7677e36be9d25",
+      "name": "Native inspection"
+    }
+  },
+  {
+    "id": "A1-43c55258134a00e8",
+    "destination": "protocol",
+    "reason": "Actor rejections are distinct diagnostics, counted and logged.",
+    "proof": {
+      "digest": "6cc25ec6d5b7259883bbe8e6bf68317165cd982c2f41434f9ab7677e36be9d25",
+      "name": "Native inspection"
+    }
+  },
+  {
+    "id": "A1-663b2727d6486b87",
+    "destination": "protocol",
+    "reason": "Envelope kinds distinguish ask, tell, and readiness-only watch.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-aeb0d6996a407991",
+    "destination": "protocol",
+    "reason": "Queue membership stores identity, not the event or caller's Deferred.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-ddc253bb7d64685b",
+    "destination": "protocol",
+    "reason": "A queued handover does not cut ahead of admitted work.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-607a1ef8c8793e6a",
+    "destination": "protocol",
+    "reason": "A queued close also waits behind prior work once live.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-d9d21d32d77b72f0",
+    "destination": "protocol",
+    "reason": "The explicit outcomes distinguish answers, delivery, cancellation, refusal, writer failure and retry.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-780d1ac080a05a4c",
+    "destination": "protocol",
+    "reason": "Freshness decides whether the actor may take the next command.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-9255fed31f7f7f5c",
+    "destination": "protocol",
+    "reason": "Offer outcomes distinguish receipt, delivery, busyness, stop and refusal.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-d4a88415434685d8",
+    "destination": "protocol",
+    "reason": "Claim attempts distinguish a granted claim, the incumbent, and activation refusal.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-931a58f75b3800d2",
+    "destination": "protocol",
+    "reason": "Context owns mode-independent FIFO and counters; state input owns the in-service ID.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-6f5133e024fbc672",
+    "destination": "protocol",
+    "reason": "The holder token is the same authority token used throughout claim and release.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-a3fa389219c62e9d",
+    "destination": "protocol",
+    "reason": "Shutting down settles queued request IDs, not handover or close markers.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-c644fda4a94673de",
+    "destination": "protocol",
+    "reason": "Cancellation first checks whether its ID is queued.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-03d500f9cffce029",
+    "destination": "protocol",
+    "reason": "Only the cancelled ID is removed from the queue.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-2a218b5fdb7a0d06",
+    "destination": "protocol",
+    "reason": "The settlement action pairs the affected IDs with one outcome.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-68a349dda768df5e",
+    "destination": "protocol",
+    "reason": "Queue order, cancellation withdrawal and END precedence are explicit.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-1ab61bf9073df25e",
+    "destination": "protocol",
+    "reason": "The bounded claiming phase has its own stop and retry rules.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-9e07a9c54d024e3c",
+    "destination": "protocol",
+    "reason": "A handover wait may end without transferring authority.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-ccce970aa3fdfd87",
+    "destination": "protocol",
+    "reason": "Watches observe writer readiness, not command completion.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-3353f85a1d5843a2",
+    "destination": "protocol",
+    "reason": "At idle, END wins; otherwise FIFO selects the next command or shutdown.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-b7a5254ab52b7dc6",
+    "destination": "protocol",
+    "reason": "An admitted request waits on reply versus stop and cancels without cutting off its commit.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-4ac9ecf5d920380e",
+    "destination": "protocol",
+    "reason": "Out-of-band freshness is applied before an ask is offered.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-d7e470901aefd9bf",
+    "destination": "protocol",
+    "reason": "Busy offer retry and pre-admission stop retry are separate.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-beea68ce3908bfcb",
+    "destination": "protocol",
+    "reason": "An answer is not the next idle turn; the Pump caps settling at thirty seconds.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-39a5f1e63d01cc93",
+    "destination": "protocol",
+    "reason": "Cancelling during a busy wait prevents the next offer.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-b1fed7c75cd4469f",
+    "destination": "protocol",
+    "reason": "A flush stops offering from the FIFO and resubmits remaining unserved entries.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-cc03844c5df7e14d",
+    "destination": "protocol",
+    "reason": "The desk keeps the body and actual completion of each queued envelope.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-ec9c92182e8a3304",
+    "destination": "protocol",
+    "reason": "Only claiming, hydrating and live Pumps accept envelopes.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-73cfc990a8522a1c",
+    "destination": "protocol",
+    "reason": "END is an aggregate lifecycle observation rather than admission or settlement.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-931dad5d753ca2ca",
+    "destination": "protocol",
+    "reason": "Tell does not get replayed on a stopped delivery receipt.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-3779c3831a14f2dc",
+    "destination": "protocol",
+    "reason": "The stopped receipt case checks the last admitted ID before choosing retry.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-2636a343eac5d375",
+    "destination": "protocol",
+    "reason": "Tell is FIFO-bounded but has no business reply wait.",
+    "proof": {
+      "digest": "1494499e49ab1cdc981f2235208d439dd256c5c008ab18b9eb46d43b7f116106",
+      "name": "Pump queue and delivery"
+    }
+  },
+  {
+    "id": "A1-53d0ae5c91bd42ad",
+    "destination": "protocol",
+    "reason": "The desk binds only the per-Pump effects, resource, bodies and failure.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-1295f62c7c19cd19",
+    "destination": "protocol",
+    "reason": "Release is on the writer's own timeline after resource closure.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-f4052181dcf0a2cb",
+    "destination": "protocol",
+    "reason": "The normal stop order lets only the next claimant hydrate the key.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-12f28ba96e0c711e",
+    "destination": "protocol",
+    "reason": "Each family supplies its own claim constructor.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-a5f44183656ed0b5",
+    "destination": "protocol",
+    "reason": "The Pump's resource scope owns each hydrated actor.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-c248ca3cf676f96c",
+    "destination": "protocol",
+    "reason": "The family constructs the cooperative cancellation event from the request ID.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-4f7dcbedf6984c50",
+    "destination": "protocol",
+    "reason": "Only the owning family prepares a freshness event from a changed store version.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-1a2e07b8c4d540bc",
+    "destination": "protocol",
+    "reason": "Only an explicit flush requests the family's yielding event.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-13dd2c424b4471ae",
+    "destination": "protocol",
+    "reason": "Aggregate lookup yields only live hydrated actors.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-4b56cae0b95771f5",
+    "destination": "protocol",
+    "reason": "Served lookup additionally requires a live Pump.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-d0479524c13794af",
+    "destination": "protocol",
+    "reason": "Pump commands are sent only to a still-active Pump.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-8bd8ce54e016d30c",
+    "destination": "protocol",
+    "reason": "Handover without a matching live handle releases only the thunk's own claim.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-9469504a2d9ad871",
+    "destination": "protocol",
+    "reason": "Every Pump uses distinct desk bindings for its handle.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-fe39e41a8300fb0c",
+    "destination": "protocol",
+    "reason": "A new Pump owns the scope that claims and hydrates its writer.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-7641964bb2c4695d",
+    "destination": "protocol",
+    "reason": "The root-owned stopped watcher closes the Pump's own scope.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-894b8efdbd47cea8",
+    "destination": "protocol",
+    "reason": "Quiescence accepts a stopped Pump or an empty idle Pump with an idle or absent writer.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-41776f7c9bc6111e",
+    "destination": "protocol",
+    "reason": "Family drains repeat to catch newly installed handles before returning.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-b21c2762763af7db",
+    "destination": "protocol",
+    "reason": "The per-key permit protects waiting out a stopping Pump and registering its successor.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-e0b1cd4afc04e5a9",
+    "destination": "protocol",
+    "reason": "A served lookup means an active writer fronted by a live Pump.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-1ea705566b39f985",
+    "destination": "protocol",
+    "reason": "Actor lookup can see a stopping family's still-active writer without claiming.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-4264bfad4ffae8d9",
+    "destination": "protocol",
+    "reason": "Evict stops a registered handle after earlier work, without a flush.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-c03ca97396f6d0bd",
+    "destination": "protocol",
+    "reason": "Keys enumerates locally served handles only.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
+  },
+  {
+    "id": "A1-a1bd8fb9f220de20",
+    "destination": "protocol",
+    "reason": "Observe joins writer readiness via its watch envelope.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-747671df0982fc20",
+    "destination": "protocol",
+    "reason": "Direct requires local service and never queues, hydrates or claims.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-3ce769514b6428bc",
+    "destination": "protocol",
+    "reason": "The watch deadline covers startup; the resulting stream ends with the actor.",
+    "proof": {
+      "digest": "5a6a48e8c70c062abe1016bbb01feeba655aa1f708a479c4012ccfdf84b78d49",
+      "name": "Reading a writer"
+    }
+  },
+  {
+    "id": "A1-ca94e733e3ba4881",
+    "destination": "protocol",
+    "reason": "A posted command's callback and join are owned by the activation rather than its caller.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-a2dffdcf14111721",
+    "destination": "protocol",
+    "reason": "Refusal calls the owner inline when the root cannot accept the post.",
+    "proof": {
+      "digest": "92b6a043ffdc7dbf797321a3527a9ac551b143282ca83e407c17d70e16f72cfd",
+      "name": "Posted work and the two close waits"
+    }
+  },
+  {
+    "id": "A1-0291bdf22de22834",
+    "destination": "protocol",
+    "reason": "Hydration remains in the Pump resource scope; publication rechecks admission and holder, and the queued handover cannot bypass it.",
+    "proof": {
+      "digest": "8887bd5502e2d6251d378210c362d6ff61f6919c46ec18c6b4e01da33e75eb9f",
+      "name": "Family and Pump ownership"
+    }
   }
 ]

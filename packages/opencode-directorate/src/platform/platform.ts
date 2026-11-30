@@ -13,18 +13,22 @@ import { nodeProcessIdentity } from "./process-identity.ts";
 
 export {
   bindingClaim,
+  ChangeBulletin,
   ClaimFamilySchema,
+  ClaimGranted,
   ClaimHolder,
   claimKey,
   ClaimKeySchema,
   ClaimResultSchema,
-  Claims,
   Fenced,
-  Granted,
   HeldBy,
-  isGranted,
+  isClaimGranted,
   reviewClaim,
+  SessionHints,
   shipClaim,
+  writerCapabilities,
+  WriterCarryover,
+  WriterClaims,
 } from "./claims.ts";
 
 export type {

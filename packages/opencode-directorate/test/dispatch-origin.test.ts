@@ -20,7 +20,7 @@ import { TestClock } from "effect/testing";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { Ledger } from "../src/feature/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { Claims, reviewClaim } from "../src/platform/platform.ts";
+import { reviewClaim } from "../src/platform/platform.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, openReview, Sessions } from "../src/seal/seal.ts";
@@ -31,6 +31,7 @@ import {
 } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
 afterEach(verifyLogs);
@@ -116,13 +117,13 @@ const returnedWhileHeld = (evicted: boolean) =>
     );
 
     if (evicted) {
-      yield* Claims.use((claims) =>
+      yield* useProcessClaims((claims) =>
         Effect.forEach(
           Array.from({ length: 4096 }, (_, n) => `call-origin-newer-${n}`),
           (call) => claims.hintLaunch(call, SEAL),
           { discard: true }
         )
-      ).pipe(Effect.provide(Claims.layer));
+      ).pipe(Effect.provide(writerCapabilities));
     }
 
     const entered = yield* Deferred.make<true>();
@@ -150,9 +151,9 @@ const returnedWhileHeld = (evicted: boolean) =>
     yield* Deferred.await(entered);
 
     // The process-wide claims table, as every activation shares it.
-    const holderOf = Claims.use((claims) =>
+    const holderOf = useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SEAL))
-    ).pipe(Effect.provide(Claims.layer));
+    ).pipe(Effect.provide(writerCapabilities));
 
     const held = yield* holderOf;
 

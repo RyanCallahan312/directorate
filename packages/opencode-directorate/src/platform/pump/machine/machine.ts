@@ -81,8 +81,6 @@ export const pumpMachine = setup.createMachine({
   }),
   id: "pump",
   initial: "claiming",
-  // Until it is live, and while it serves, everything waits in the FIFO in the order it came: an entry, a handover, a
-  // close. A caller that gives up takes its entry out of the queue; an actor that ends is noted, and stops the Pump.
   on: {
     CANCEL: ({ actions, context, event, self }, enq) => {
       if (!queues(context, event.id)) {
