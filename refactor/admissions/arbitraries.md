@@ -94,3 +94,39 @@ M6  [1,"directorate-arbitraries-v1:Binding START with models",0,0,[0,0,0],"Prope
 M7  [1,"directorate-arbitraries-v1:Pump ask and cancel",0,0,[0],"PropertyError"]
 M11 [1,"directorate-arbitraries-v1:RepoPath",0,0,[0],"PropertyError"]
 ```
+
+## Inventory follow-up: resolved declaration identities
+
+The inventory now keeps the same 12 baseline sites by identity: ten
+Effect `fromJsonString` declaration owners (including the two external
+readers) and the `ship:*` / `ship-attach:*` plugin-storage key families.
+It walks the package's TypeScript project, checks that all on-disk
+`.ts`, `.mts`, `.cts`, and `.tsx` sources were included, and resolves
+callees against the installed Effect and plugin-storage declarations.
+
+The existing `stored codec inventory classifies every JSON text boundary`
+test first accepts those exact live identities. One type-checked virtual
+project then adds the following controls:
+
+| Fixture | Required observation |
+|---|---|
+| Comment, fixture string, and real unrelated domain methods with the same names | No new identity |
+| Lease codec called through a renamed Effect import and local alias; Ship key helper renamed | Existing identities unchanged |
+| `.mts` with alias-imported `fromJsonString`, `.cts` with a destructured dynamic import, and `.tsx` with aliased host `storage.set` | Three exact new identities; addition rejected until registered |
+| Existing attach writer's key changes to `ship-checkpoint:*` | Registry fails even though the file still has two writers |
+
+All 28 checks still pass with `node --test test/arbitraries.test.ts` on the
+candidate and with its test driver, compiler configuration and layout
+manifests over archived `sem-base` production source. On this machine,
+the live inventory alone took **2.27 s**; live plus fixtures took
+**4.35 s** in the candidate's **7.46 s** full focused suite.
+
+Scope is deliberately the two installed APIs, not arbitrary persistence
+or dataflow. Direct named/property calls, element access, and typed
+callee aliases are checked. Codec identity is its file and named binding;
+writer identity is its file and literal/template key family, including
+a single-expression key helper. A recognized writer without one of
+those key forms fails for explicit classification. This does not follow
+general wrappers or reflective calls, or prove compatibility of changes
+within an existing wire identity; the codec and cross-revision checks
+cover wire behavior separately.

@@ -51,12 +51,21 @@ import {
   stationSubscription,
   window,
 } from "./arbitraries.ts";
+import {
+  assertRegisteredCodecs,
+  codecBoundaries,
+} from "./arbitraries/boundaries.ts";
 import { inspectPrivate } from "./arbitraries/private.ts";
 import {
   assertJsonCodecInventory,
   shipWriter,
   wireRoots,
 } from "./arbitraries/wire.ts";
+import {
+  source,
+  substitute,
+  withFixtures,
+} from "./architecture-semantic-fixtures.ts";
 import { machines } from "./machines/fixtures.ts";
 import { check } from "./property.ts";
 
@@ -126,6 +135,84 @@ const codecRoundTrip = <T, I>(
 
 test("stored codec inventory classifies every JSON text boundary", () => {
   assertJsonCodecInventory();
+
+  const lease = "records/lease.ts";
+  const ship = "workflow/ship/storage.ts";
+
+  const leaseProbe = substitute(
+    source(lease),
+    "const StoredLease = Schema.fromJsonString(",
+    "const wireText = fromText;\nconst StoredLease = wireText("
+  );
+
+  const renamedShip = source(ship).replaceAll(/\bstorageKey\b/gu, "renamedKey");
+
+  const found = withFixtures(
+    {
+      "records/boundary-probe.cts": `const codec = async () => {
+  const { fromJsonString, String } = await import("effect/Schema");
+  const legacy = fromJsonString(String);
+  return legacy;
+};
+void codec;
+`,
+      "records/boundary-probe.mts": `import { fromJsonString as fromText, String } from "effect/Schema";
+export const added = fromText(String);
+`,
+      "records/boundary-probe.tsx": `import type { Plugin } from "@opencode/plugin/effect";
+export const store = ({ storage }: Plugin.Context) => {
+  const { set: put } = storage;
+  return put("inventory-extra", null);
+};
+`,
+      [lease]: `import { fromJsonString as fromText } from "effect/Schema";
+${leaseProbe}
+// const ignored = Schema.fromJsonString(Schema.String);
+export const exampleText = "host.storage.set('example', null)";
+export const domain = (input: { fromJsonString: () => number; storage: { set: () => number } }) =>
+  [input.fromJsonString(), input.storage.set()];
+`,
+      [ship]: substitute(
+        renamedShip,
+        "=> `ship-attach:",
+        "=> `ship-checkpoint:"
+      ),
+    },
+    codecBoundaries
+  );
+
+  const additions = [
+    "json:records/boundary-probe.cts#legacy",
+    "json:records/boundary-probe.mts#added",
+    "storage:records/boundary-probe.tsx#inventory-extra",
+  ];
+
+  assert.throws(
+    () => assertRegisteredCodecs(found),
+    /Stored boundary inventory changed/u
+  );
+
+  for (const identity of additions) {
+    assert.ok(found.includes(identity), identity);
+  }
+
+  const replaced = "storage:workflow/ship/storage.ts#ship-checkpoint:*";
+  const original = "storage:workflow/ship/storage.ts#ship-attach:*";
+
+  assert.ok(found.includes(replaced));
+  assert.ok(!found.includes(original));
+
+  const sameCount = found.filter((identity) => !additions.includes(identity));
+
+  assert.throws(
+    () => assertRegisteredCodecs(sameCount),
+    /Stored boundary inventory changed/u
+  );
+  assertRegisteredCodecs(
+    sameCount
+      .map((identity) => (identity === replaced ? original : identity))
+      .toSorted()
+  );
 });
 
 test("each stored root generates 1,000 re-decodable canonical wire values", async (t) => {

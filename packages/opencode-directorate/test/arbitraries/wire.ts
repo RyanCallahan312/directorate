@@ -1,12 +1,11 @@
-import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
-
 import { Arbitrary, Schema } from "effect";
 
 import { normalizeSettings } from "../../src/feature/settings/file.ts";
 import { toStored } from "../../src/workflow/ship/state.ts";
 import { shipHandover, storedArbitraries } from "../arbitraries.ts";
 import { inspectPrivate } from "./private.ts";
+
+export { assertJsonCodecInventory } from "./boundaries.ts";
 
 const src = new URL("../../src/", import.meta.url);
 
@@ -17,36 +16,6 @@ const privateRoots = {
   journal: ["records/repository.ts", "PendingCommit"],
   lease: ["records/lease.ts", "StoredLease"],
 } as const;
-
-// The two non-writer uses read data from outside the plugin: a host transcript and `gh pr view`.
-const jsonBoundaries = {
-  "feature/ledger/entry.ts": 1,
-  "feature/settings/file.ts": 1,
-  "platform/git.ts": 1,
-  "records/export.ts": 2,
-  "records/lease.ts": 1,
-  "records/repository.ts": 1,
-  "seal/record.ts": 1,
-  "workflow/review/binding.ts": 1,
-  "workflow/ship/office.ts": 1,
-  "workflow/ship/storage.ts": 2,
-};
-
-export const assertJsonCodecInventory = () => {
-  const found = Object.fromEntries(
-    globSync("**/*.ts", { cwd: src }).flatMap((file) => {
-      const uses = [
-        ...readFileSync(new URL(file, src), "utf-8").matchAll(
-          /\b(?:Schema\.fromJsonString|storage\.set)\s*\(/gu
-        ),
-      ].length;
-
-      return uses === 0 ? [] : [[file, uses]];
-    })
-  );
-
-  assert.deepEqual(found, jsonBoundaries);
-};
 
 const privateCodec = async (key: keyof typeof privateRoots) => {
   const [file, declaration] = privateRoots[key];
