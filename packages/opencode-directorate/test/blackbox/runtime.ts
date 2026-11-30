@@ -19,6 +19,7 @@ import { WebCrypto } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { recordingFs, startTime } from "./files.ts";
+import { processLayer } from "./process.ts";
 import type { Recording, Roots } from "./recording.ts";
 
 const slot = Symbol.for("@rc312/opencode-directorate/inspect@1");
@@ -173,6 +174,7 @@ export const withRuntime = <A>(
         Layer.mergeAll(
           ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
           NodeFileSystem.layer,
+          processLayer(roots, trace),
           TestClock.layer(),
           Logger.layer([]),
           WebCrypto.layer(seededCrypto())

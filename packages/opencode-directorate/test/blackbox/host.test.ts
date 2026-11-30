@@ -70,6 +70,67 @@ test("the registered settings RPC accepts the omitted input", async () => {
   );
 });
 
+test("public export records the published ZIP entries before the reply", async () => {
+  const session = "ses_liaison";
+
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate" },
+      {
+        agent: "directorate_liaison",
+        notification: "emit",
+        op: "sessionCreate",
+        session,
+      },
+      {
+        agent: "directorate_liaison",
+        bindSeal: "saved",
+        input: { mode: "default", target: { kind: "local" } },
+        name: "directorate_seal",
+        op: "tool",
+        session,
+      },
+      {
+        agent: "directorate_liaison",
+        input: { seal: "$saved" },
+        name: "directorate_export",
+        op: "tool",
+        session,
+      },
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const link = trace.events.find(
+    (event) =>
+      event.kind === "fs.write" &&
+      String(field(event.data, "file")).endsWith(".zip")
+  );
+
+  const reply = trace.events.find(
+    (event) =>
+      event.kind === "reply" &&
+      field(event.data, "name") === "directorate_export"
+  );
+
+  assert.ok(link && reply && link.order < reply.order);
+  const archive = field(field(link.data, "value"), "archive");
+  assert.ok(Array.isArray(archive));
+  assert.ok(archive.some((item) => field(item, "path") === "manifest.json"));
+  assert.ok(
+    archive.some(
+      (item) =>
+        field(item, "path") === "sessions/" &&
+        field(item, "type") === "Directory"
+    )
+  );
+  assert.ok(
+    archive.some((item) => field(item, "path") === `sessions/${session}.json`)
+  );
+  assert.equal(link.causal?.at(0)?.key, reply.causal?.at(0)?.key);
+});
+
 test("public Ship sends only after visible exact-ID intent and answers after acknowledgement", async () => {
   const [, script] = ciScripts;
   assert.ok(script);

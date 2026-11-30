@@ -58,6 +58,32 @@ const decode = async (
   throw new Error("Unsupported codec registered on blackbox host");
 };
 
+const toolAnswer = <A>(name: string, value: A): readonly Causal[] => {
+  const content = field(value, "content");
+
+  if (!Predicate.isString(content)) {
+    return [];
+  }
+
+  if (name === "directorate_seal") {
+    const seal = /Containment sealed `(?<id>directorate-[^`]+)`/u.exec(content)
+      ?.groups?.id;
+
+    return seal ? [{ key: `seal:${seal}`, phase: "answer" }] : [];
+  }
+
+  if (name === "directorate_export") {
+    const file =
+      /^Exported directorate-\d{14}-[\da-f]{6} to (?<path>.+?\.zip)\./u.exec(
+        content
+      )?.groups?.path;
+
+    return file ? [{ key: `export:${file}`, phase: "answer" }] : [];
+  }
+
+  return [];
+};
+
 export const callbacks = (
   runtime: Runtime,
   trace: Recording,
@@ -70,12 +96,12 @@ export const callbacks = (
     name: string,
     effect: Effect.Effect<A, E>,
     kind = "reply",
-    causal?: () => readonly Causal[]
+    causal?: (value: A) => readonly Causal[]
   ) => {
     const result = await runtime.runExit(effect, { signal });
 
     if (Exit.isSuccess(result)) {
-      const edges = causal?.();
+      const edges = causal?.(result.value);
       trace.observe(
         kind,
         subject,
@@ -132,7 +158,9 @@ export const callbacks = (
         messageID: SessionMessage.ID.make(`msg_oracle_call_${step}`),
         progress: () => Effect.void,
         sessionID: Session.ID.make(input.sessionID),
-      })
+      }),
+      "reply",
+      (value) => toolAnswer(input.name, value)
     );
   };
 

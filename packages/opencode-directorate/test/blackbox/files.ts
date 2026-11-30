@@ -11,8 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import type { FileSystem } from "effect";
+import { Zip } from "effect/encoding";
 
 import type { Recording, Roots } from "./recording.ts";
 
@@ -79,6 +80,7 @@ const named = (root: string, file: string) => {
     !parts.some(
       (part) =>
         part === ".git" ||
+        part.startsWith(".export-") ||
         part.startsWith(".directorate-write-") ||
         part.startsWith(".server.lease-") ||
         part.startsWith("server.lease.stale-")
@@ -87,10 +89,9 @@ const named = (root: string, file: string) => {
 };
 
 const subjectOf = (root: string, file: string) =>
-  path
-    .relative(root, file)
-    .split(path.sep)
-    .find((part) => part.startsWith("directorate-")) ?? file;
+  /(?:^|[/\\])(?<seal>directorate-\d{14}-[\da-f]{6})(?=[/\\.-]|$)/u.exec(
+    path.relative(root, file)
+  )?.groups?.seal ?? file;
 
 const contents = (bytes: Buffer) => {
   const text = bytes.toString("utf-8");
@@ -99,6 +100,23 @@ const contents = (bytes: Buffer) => {
     ? { text }
     : { base64: bytes.toString("base64") };
 };
+
+/** Include directories and repeated entries; neither ZIP timestamps nor compressed bytes are the contract. */
+const archiveContents = (bytes: Buffer) =>
+  Stream.make(bytes).pipe(
+    Stream.pipeThroughChannel(Zip.decode()),
+    Stream.mapEffect(({ body, header }) =>
+      Stream.runCollect(body).pipe(
+        Effect.map((chunks) => ({
+          ...contents(Buffer.concat(chunks)),
+          path: header.path,
+          type: header.type,
+        }))
+      )
+    ),
+    Stream.runCollect,
+    Effect.orDie
+  );
 
 const leaseFrom = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -117,7 +135,7 @@ const filingFrom = Schema.decodeUnknownOption(
   )
 );
 
-export const snapshot = (root: string) => {
+export const snapshot = (root: string, archives: Recording["archives"]) => {
   const walk = (directory: string): string[] =>
     readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
       const file = path.join(directory, entry.name);
@@ -135,7 +153,13 @@ export const snapshot = (root: string) => {
 
   return walk(root)
     .toSorted()
-    .map((file) => ({ file, ...contents(readFileSync(file)) }));
+    .map((file) => {
+      const archive = archives.get(file);
+
+      return archive
+        ? { archive, file }
+        : { file, ...contents(readFileSync(file)) };
+    });
 };
 
 export const recordingFs = (
@@ -143,16 +167,31 @@ export const recordingFs = (
   root: string,
   trace: Recording
 ): FileSystem.FileSystem => {
-  const record = <A>(action: string, file: string, value?: A) => {
+  const record = <A>(
+    action: string,
+    file: string,
+    value?: A,
+    receipt?: string
+  ) => {
     const subject = subjectOf(root, file);
     const lane = subject === file ? file : `review:${subject}`;
-    trace.observe("fs.write", lane, { action, file, value });
+    trace.observe(
+      "fs.write",
+      lane,
+      { action, file, value },
+      receipt
+        ? {
+            causal: [{ key: receipt, phase: "commit" }],
+          }
+        : undefined
+    );
   };
 
   const placed = new Map<string, number>();
+  let exports = 0;
 
   const replaced = (action: string, file: string) =>
-    Effect.sync(() => {
+    Effect.gen(function* observeReplacement() {
       if (named(root, file)) {
         const bytes = readFileSync(file);
 
@@ -176,7 +215,20 @@ export const recordingFs = (
           }
         }
 
-        record(action, file, contents(bytes));
+        if (file.endsWith(".zip")) {
+          const archive = yield* archiveContents(bytes);
+          trace.archives.set(file, archive);
+          record(action, file, { archive }, `export:${file}`);
+        } else {
+          const fileSeal = subjectOf(root, file);
+
+          const receipt =
+            path.basename(file) === "seal.json" && fileSeal !== file
+              ? `seal:${fileSeal}`
+              : undefined;
+
+          record(action, file, contents(bytes), receipt);
+        }
       }
     });
 
@@ -184,6 +236,22 @@ export const recordingFs = (
     ...fs,
     link: (from, to) =>
       fs.link(from, to).pipe(Effect.tap(() => replaced("link", to))),
+    makeTempDirectoryScoped: (options) => {
+      if (options?.prefix !== ".export-" || !options.directory) {
+        return fs.makeTempDirectoryScoped(options);
+      }
+
+      const stage = path.join(
+        options.directory,
+        `.export-oracle-${(exports += 1)}`
+      );
+
+      return Effect.acquireRelease(
+        fs.makeDirectory(stage, { mode: 0o700 }).pipe(Effect.as(stage)),
+        (file) =>
+          fs.remove(file, { force: true, recursive: true }).pipe(Effect.orDie)
+      );
+    },
     readFileString: (file, options) =>
       fs.readFileString(file, options).pipe(
         Effect.tap((text) =>

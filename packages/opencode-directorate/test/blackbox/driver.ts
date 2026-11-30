@@ -325,7 +325,7 @@ export const driver = (
     barrier: async (name?: string) => {
       await checkpoint(Boolean(current), signal, current?.pending);
       trace.observe("barrier", "world", {
-        files: snapshot(roots.world),
+        files: snapshot(roots.world, trace.archives),
         history: Object.fromEntries(world.history),
         inbox: [...world.queued].map((id) => world.inbox.get(id)),
         name,

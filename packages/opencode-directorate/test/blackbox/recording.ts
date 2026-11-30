@@ -27,11 +27,13 @@ const wire = <A>(data: A): TraceValue => {
 
 export const recording = () => {
   const events: RawEvent[] = [];
+  const archives = new Map<string, TraceValue>();
   const freshIds: FreshId[] = [];
   const filings = new Map<string, Filing>();
   let position = 0;
 
   return {
+    archives,
     events,
     filings,
     fresh: (kind: FreshId["kind"], value: string | number, origin: string) => {
