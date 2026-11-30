@@ -11,7 +11,6 @@ import {
   isFunctionDeclaration,
   isFunctionExpression,
   isIdentifier,
-  isIfStatement,
   isMethodDeclaration,
   isObjectLiteralExpression,
   isParenthesizedExpression,
@@ -36,18 +35,20 @@ import { SymbolFlags } from "typescript/unstable/sync";
 import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
 
 import {
+  capabilityAnchors,
   familyOf,
   leafName,
   operation,
+  registeredCapability,
+  resolveCapabilities,
 } from "./architecture-semantic-capabilities.ts";
 import type { Family, Mode } from "./architecture-semantic-capabilities.ts";
+import { hasProvenHolder } from "./architecture-semantic-holder.ts";
 import { declarationIn, walk } from "./architecture-semantic-project.ts";
 import type { SemanticFile } from "./architecture-semantic-project.ts";
 
 const effectDeclaration =
   /\/effect\/(?:dist|src)\/(?:Effect|Fiber|Deferred|Pipeable)\./iu;
-
-const mailroom = /\/platform\/mailroom\.ts$/u;
 
 export interface Reach {
   readonly destination: Family;
@@ -91,6 +92,7 @@ const forward = new Set([
   "catchCause",
   "catchCauseIf",
   "catchIf",
+  "catchTag",
   "catchTags",
   "exit",
   "ignore",
@@ -172,10 +174,7 @@ const referenceSymbols = (project: Project, files: readonly SemanticFile[]) => {
   for (const [i, ref] of mapped.entries()) {
     const typeSymbol = mappedTypes[i]?.getSymbol();
 
-    if (
-      typeSymbol?.name === "Mutate" &&
-      declarationIn(typeSymbol, /\/seal\/sessions\.ts$/u)
-    ) {
+    if (typeSymbol?.name === "Mutate") {
       symbols.set(ref, typeSymbol);
     }
   }
@@ -183,39 +182,32 @@ const referenceSymbols = (project: Project, files: readonly SemanticFile[]) => {
   return symbols;
 };
 
-const hasHolderGuard = (
-  files: readonly SemanticFile[],
-  symbols: ReadonlyMap<Node, TsSymbol>
-) =>
-  files.some(
-    ({ source, nodes }) =>
-      source.fileName.endsWith("/workflow/review/bureau.ts") &&
-      nodes.some(
-        (node) =>
-          isIfStatement(node) &&
-          isCallExpression(node.expression) &&
-          symbols.get(node.expression.expression)?.name === "holds" &&
-          declarationIn(
-            symbols.get(node.expression.expression),
-            /\/workflow\/review\/logic\.ts$/u
-          )
-      )
-  );
-
 const evaluator = (
   project: Project,
   root: string,
   files: readonly SemanticFile[],
-  rules: FlowRules
+  rules: FlowRules,
+  anchors: typeof capabilityAnchors
 ) => {
+  const operations = resolveCapabilities(project, root, files, anchors);
   const symbols = referenceSymbols(project, files);
   const symbolOf = (node: Node) => symbols.get(node);
-  const hasInlineDoor = hasHolderGuard(files, symbols);
 
-  const holdsDoor = (name: string | undefined, symbol: TsSymbol | undefined) =>
-    hasInlineDoor &&
-    name === "behindInnerDoor" &&
-    declarationIn(symbol, /\/workflow\/review\/logic\.ts$/u);
+  const registered = (symbol: TsSymbol | undefined) =>
+    registeredCapability(symbol, operations);
+
+  const hasInlineDoor = hasProvenHolder(files, symbolOf);
+
+  const holdsDoor = (symbol: TsSymbol | undefined) =>
+    hasInlineDoor && registered(symbol)?.name === "behindInnerDoor";
+
+  const recoversBinding = (symbol: TsSymbol) => {
+    const capability = registered(symbol);
+
+    return (
+      capability?.name === "recover" && capability.destination === "binding"
+    );
+  };
 
   const local = new Set(
     files.map(({ source }) => source.fileName.toLowerCase())
@@ -269,7 +261,7 @@ const evaluator = (
       const name = leafName(callee);
       const [first, second] = node.arguments;
 
-      if (holdsDoor(name, symbol)) {
+      if (holdsDoor(symbol)) {
         const held = get(first).key;
 
         return effect(
@@ -281,7 +273,7 @@ const evaluator = (
         );
       }
 
-      if (name === "detach" && declarationIn(symbol, mailroom)) {
+      if (registered(symbol)?.name === "detach") {
         return detached(runOf(get(first)));
       }
 
@@ -361,9 +353,8 @@ const evaluator = (
         arg ? engine.read(arg, scope, stack) : empty;
 
       const symbol = symbolOf(callee);
-      const name = leafName(callee);
       const caller = families.get(node.getSourceFile().fileName) ?? "external";
-      const cap = operation(symbol, caller);
+      const cap = operation(symbol, caller, operations);
 
       if (cap) {
         const edge = { destination: cap.destination, operation: cap.name };
@@ -383,7 +374,7 @@ const evaluator = (
         ]);
       }
 
-      const port = name && rules.portOf(symbol, name);
+      const port = rules.portOf(registered(symbol));
 
       if (port) {
         const target = ports.get(port);
@@ -626,10 +617,7 @@ const evaluator = (
         return bound;
       }
 
-      if (
-        symbol.name === "recover" &&
-        declarationIn(symbol, /\/workflow\/review\/(?:binding|tools)\.ts$/u)
-      ) {
+      if (recoversBinding(symbol)) {
         return effect([
           { destination: "binding", mode: "wait", operation: "recover" },
         ]);
@@ -703,25 +691,28 @@ const evaluator = (
     }
   }
 
-  return { ports, read: engine.read, symbolOf };
+  return { ports, read: engine.read, registered, symbolOf };
 };
 
-const portOf = (symbol: TsSymbol | undefined, name: string) => {
+const portOf = (capability: ReturnType<typeof registeredCapability>) => {
+  if (!capability) {
+    return;
+  }
+
+  const { destination, name } = capability;
+
   if (
-    declarationIn(symbol, /\/workflow\/review\/binding\.ts$/u) &&
+    destination === "binding" &&
     ["autoReport", "clearMarker", "sealed"].includes(name)
   ) {
     return `binding.${name}`;
   }
 
-  if (
-    declarationIn(symbol, /\/platform\/station\.ts$/u) &&
-    ["apply", "hear"].includes(name)
-  ) {
+  if (destination === "station" && ["apply", "gap", "hear"].includes(name)) {
     return `station.${name}`;
   }
 
-  if (name === "close" && declarationIn(symbol, /\/seal\/sessions\.ts$/u)) {
+  if (name === "close" && destination === "review") {
     return "review.clearMarker";
   }
 };
@@ -829,5 +820,13 @@ interface FlowRules {
 export const analyzeFlow = (
   project: Project,
   root: string,
-  files: readonly SemanticFile[]
-) => evaluator(project, root, files, { combinator, functionSteps, portOf });
+  files: readonly SemanticFile[],
+  anchors = capabilityAnchors
+) =>
+  evaluator(
+    project,
+    root,
+    files,
+    { combinator, functionSteps, portOf },
+    anchors
+  );

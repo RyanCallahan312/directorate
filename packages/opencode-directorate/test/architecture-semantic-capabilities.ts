@@ -1,11 +1,23 @@
-import {
-  isIdentifier,
-  isPropertyAccessExpression,
-} from "typescript/unstable/ast";
-import type { Expression } from "typescript/unstable/ast";
-import type { Symbol as TsSymbol } from "typescript/unstable/sync";
+import assert from "node:assert/strict";
+import path from "node:path";
 
-import { declarationIn } from "./architecture-semantic-project.ts";
+import {
+  isFunctionDeclaration,
+  isIdentifier,
+  isInterfaceDeclaration,
+  isMethodDeclaration,
+  isParameterDeclaration,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isPropertySignatureDeclaration,
+  isReturnStatement,
+  isShorthandPropertyAssignment,
+  isVariableDeclaration,
+} from "typescript/unstable/ast";
+import type { Expression, Node } from "typescript/unstable/ast";
+import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
+
+import type { SemanticFile } from "./architecture-semantic-project.ts";
 
 export type Family =
   | "binding"
@@ -71,11 +83,10 @@ export const leafName = (node: Expression): string | undefined => {
   return isIdentifier(node) ? node.text : undefined;
 };
 
-const sessions = /\/seal\/sessions\.ts$/u;
-const bureau = /\/workflow\/review\/bureau\.ts$/u;
-const binding = /\/workflow\/review\/binding\.ts$/u;
-const shipOffice = /\/workflow\/ship\/office\.ts$/u;
-const mailroom = /\/platform\/mailroom\.ts$/u;
+const sessions = "seal/sessions.ts";
+const bureau = "workflow/review/bureau.ts";
+const binding = "workflow/review/binding.ts";
+const shipOffice = "workflow/ship/office.ts";
 
 interface Capability {
   readonly name: string;
@@ -83,13 +94,27 @@ interface Capability {
   readonly mode: Mode | "post" | "door";
 }
 
-const capabilities = [
+interface CapabilityAnchor {
+  readonly names: readonly string[];
+  readonly mode: Capability["mode"] | "adapter";
+  readonly destination: Family | "local";
+  readonly paths: readonly string[];
+  readonly returned?: boolean;
+}
+
+export const capabilityAnchors: readonly CapabilityAnchor[] = [
   { destination: "review", mode: "post", names: ["post"], paths: [sessions] },
   {
     destination: "review",
     mode: "door",
-    names: ["Mutate", "mutate"],
-    paths: [sessions, bureau],
+    names: ["Mutate"],
+    paths: [sessions],
+  },
+  {
+    destination: "review",
+    mode: "door",
+    names: ["mutate"],
+    paths: [bureau],
   },
   {
     destination: "review",
@@ -107,7 +132,7 @@ const capabilities = [
     destination: "review",
     mode: "notify",
     names: ["reconcile"],
-    paths: [sessions, bureau],
+    paths: [sessions],
   },
   {
     destination: "ship",
@@ -118,48 +143,207 @@ const capabilities = [
   {
     destination: "binding",
     mode: "wait",
-    names: ["start", "recover", "recovered"],
+    names: ["start", "recover"],
+    paths: [binding],
+    returned: true,
+  },
+  {
+    destination: "binding",
+    mode: "wait",
+    names: ["recovered"],
     paths: [binding],
   },
-] satisfies readonly {
-  names: readonly string[];
-  mode: Capability["mode"];
-  destination: Family;
-  paths: readonly RegExp[];
-}[];
+  {
+    destination: "local",
+    mode: "post",
+    names: ["post"],
+    paths: ["platform/mailroom.ts"],
+  },
+  {
+    destination: "local",
+    mode: "wait",
+    names: ["ask", "tell", "observe"],
+    paths: ["platform/mailroom.ts"],
+  },
+  {
+    destination: "local",
+    mode: "adapter",
+    names: ["detach"],
+    paths: ["platform/mailroom.ts"],
+  },
+  {
+    destination: "review",
+    mode: "adapter",
+    names: ["behindInnerDoor"],
+    paths: ["workflow/review/logic.ts"],
+  },
+  {
+    destination: "review",
+    mode: "adapter",
+    names: ["shipStamp"],
+    paths: ["workflow/review/lifecycle.ts"],
+  },
+  {
+    destination: "review",
+    mode: "adapter",
+    names: ["close"],
+    paths: [sessions],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["clearWith"],
+    paths: [bureau],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["reviewTools", "recover"],
+    paths: ["workflow/review/tools.ts"],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["autoReport", "sealed", "clearMarker"],
+    paths: [binding],
+  },
+  {
+    destination: "ship",
+    mode: "adapter",
+    names: ["sealed"],
+    paths: [shipOffice],
+  },
+  {
+    destination: "station",
+    mode: "adapter",
+    names: ["stationDuties", "gap", "hear", "apply"],
+    paths: ["platform/station.ts"],
+  },
+  {
+    destination: "review",
+    mode: "adapter",
+    names: ["applySessionEvent", "tapWrite", "hookWrite", "answered"],
+    paths: ["feature/dispatch/events.ts"],
+  },
+  {
+    destination: "review",
+    mode: "adapter",
+    names: ["autoReport"],
+    paths: ["feature/report/filing.ts"],
+  },
+];
+
+const namedDeclaration = (node: Node) =>
+  isFunctionDeclaration(node) ||
+  isVariableDeclaration(node) ||
+  isInterfaceDeclaration(node) ||
+  isMethodDeclaration(node) ||
+  isParameterDeclaration(node) ||
+  isPropertyAssignment(node) ||
+  isPropertySignatureDeclaration(node) ||
+  isShorthandPropertyAssignment(node)
+    ? node.name
+    : undefined;
+
+const handleKey = (handle: { path: string; index: number }) =>
+  `${handle.path}:${handle.index}`;
+
+export const resolveCapabilities = (
+  project: Project,
+  root: string,
+  files: readonly SemanticFile[],
+  anchors: readonly CapabilityAnchor[]
+) => {
+  const byFile = new Map(
+    files.map((file) => [path.relative(root, file.source.fileName), file])
+  );
+
+  const operations = new Map<
+    string,
+    Pick<CapabilityAnchor, "destination" | "mode"> & Pick<Capability, "name">
+  >();
+
+  const namesToResolve = [];
+
+  for (const { destination, mode, names, paths, returned } of anchors) {
+    for (const name of names) {
+      for (const file of paths) {
+        const nodes = byFile.get(file)?.nodes ?? [];
+
+        const ids = nodes.flatMap((node) => {
+          if (
+            returned &&
+            (!isPropertyAssignment(node) ||
+              !isReturnStatement(node.parent.parent))
+          ) {
+            return [];
+          }
+
+          const id = namedDeclaration(node);
+
+          return id && isIdentifier(id) && id.text === name ? [id] : [];
+        });
+
+        namesToResolve.push({ destination, file, ids, mode, name });
+      }
+    }
+  }
+
+  const resolved = project.checker.getSymbolAtLocation(
+    namesToResolve.flatMap(({ ids }) => ids)
+  );
+
+  let offset = 0;
+
+  for (const { destination, file, ids, mode, name } of namesToResolve) {
+    const handles = resolved
+      .slice(offset, offset + ids.length)
+      .flatMap((symbol) => symbol?.declarations ?? []);
+
+    offset += ids.length;
+    assert.ok(
+      handles.length > 0,
+      `Missing capability declaration ${file}#${name}; update capabilityAnchors when moving or retiring it`
+    );
+
+    for (const handle of handles) {
+      operations.set(handleKey(handle), {
+        destination,
+        mode,
+        name: name === "Mutate" ? "mutate" : name,
+      });
+    }
+  }
+
+  return operations;
+};
+
+export const registeredCapability = (
+  symbol: TsSymbol | undefined,
+  operations: ReturnType<typeof resolveCapabilities>
+) => {
+  for (const handle of symbol?.declarations ?? []) {
+    const capability = operations.get(handleKey(handle));
+
+    if (capability) {
+      return capability;
+    }
+  }
+};
 
 export const operation = (
   symbol: TsSymbol | undefined,
-  caller: Family
+  caller: Family,
+  operations: ReturnType<typeof resolveCapabilities>
 ): Capability | undefined => {
-  if (!symbol) {
+  const capability = registeredCapability(symbol, operations);
+
+  if (!capability || capability.mode === "adapter") {
     return undefined;
   }
 
-  const { name } = symbol;
+  const destination =
+    capability.destination === "local" ? caller : capability.destination;
 
-  const capability = capabilities.find(
-    ({ names, paths }) =>
-      names.includes(name) && paths.some((path) => declarationIn(symbol, path))
-  );
-
-  if (capability) {
-    return {
-      destination: capability.destination,
-      mode: capability.mode,
-      name: name === "Mutate" ? "mutate" : name,
-    };
-  }
-
-  if (caller !== "external" && declarationIn(symbol, mailroom)) {
-    if (name === "post") {
-      return { destination: caller, mode: "post", name };
-    }
-
-    if (["ask", "tell", "observe"].includes(name)) {
-      return { destination: caller, mode: "wait", name };
-    }
-  }
-
-  return undefined;
+  return { destination, mode: capability.mode, name: capability.name };
 };
