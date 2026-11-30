@@ -138,6 +138,32 @@ test("observes actual lint findings and clean files without changing the budget"
       "type DurationInput = number | readonly [number, number] | string; export const bounded = (deadline: DurationInput) => deadline;",
     ].join("\n")
   );
+  symlinkSync(
+    fileURLToPath(
+      new URL(
+        "../../packages/opencode-directorate/node_modules",
+        import.meta.url
+      )
+    ),
+    path.join(src, "../node_modules"),
+    "dir"
+  );
+  const routes = path.join(src, "typed-routes.ts");
+
+  writeFileSync(
+    routes,
+    [
+      'import { createMachine as make, setup } from "xstate";',
+      'type Next = "resting" | "working";',
+      'const resume = { target: "resting" } as const;',
+      'const retry = { target: "resting" } as const;',
+      "const select = (target: Next) => ({ target });",
+      'const draft = { target: "branch" };',
+      "const describe = () => draft;",
+      'export const machine = setup({}).createMachine({ initial: "resting", states: { resting: { on: { RESUME: resume, NEXT: () => retry, WORK: () => select("working") } }, working: {} } });',
+      'export const inline = make({ context: () => describe(), initial: "resting", states: { resting: { on: { WORK: () => ({ target: "working" }) } }, working: {} } });',
+    ].join("\n")
+  );
 
   const syntax = observeLintGates(project);
   const compiler = new API({ cwd: project });
@@ -148,6 +174,21 @@ test("observes actual lint findings and clean files without changing the budget"
     const tsProject = snapshot.getProject(config);
 
     assert.ok(tsProject);
+    const { program } = tsProject;
+
+    assert.ok(program.getSourceFile(routes));
+    assert.deepEqual(program.getSyntacticDiagnostics(routes), []);
+    assert.deepEqual(program.getSemanticDiagnostics(routes), []);
+    assert.deepEqual(
+      syntax
+        .find(({ file }) => file === "src/typed-routes.ts")
+        ?.findings.map(({ gate, line }) => [gate, line]),
+      [
+        ["G2", 3],
+        ["G2", 4],
+        ["G2", 5],
+      ]
+    );
 
     const typed = observeTypedRawTime(tsProject, syntax, project);
     const sample = typed.find((row) => row.file === "src/typed.ts");
