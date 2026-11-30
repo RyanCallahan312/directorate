@@ -1,5 +1,3 @@
-// Dispatch's host-event side: the review's share of each session event the Station's tap hears, and what OpenCode's
-// session records say about the runs a review dispatched.
 import type { Plugin } from "@opencode/plugin/effect";
 import { Effect, Match, Option, Predicate, Schema } from "effect";
 import type { Stream } from "effect";
@@ -19,7 +17,6 @@ import { sessionEvidence } from "./session-evidence.ts";
 import type { SessionEvidenceSchema } from "./session-evidence.ts";
 import { claimed, enqueued, finishedFrom, inboxSettled } from "./settlement.ts";
 
-/** The host's session events the tap reads: every one a review's runs or the ship loop act on. */
 export const SessionEventTypeSchema = Schema.Literals([
   "session.created",
   "session.deleted",
@@ -33,23 +30,18 @@ export const SessionEventTypeSchema = Schema.Literals([
   "session.execution.interrupted",
 ]);
 
-/** The host's stream of the session events the Station's tap reads. */
 export const subscribeSessionEvents = (host: Plugin.Context) =>
   host.event.subscribe({ types: SessionEventTypeSchema.literals });
 
-/** One of the session events the tap reads, in the order the host emits them. */
 export type SessionEvent = Stream.Success<
   ReturnType<typeof subscribeSessionEvents>
 >;
 
 const isSessionEventType = Schema.is(SessionEventTypeSchema);
 
-/** Whether one of the host's events is a session event the review and the ship loop act on. */
 export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
   isSessionEventType(event.type);
 
-// Running: a child's session is created by the subagent tool before it runs; link it to its launch now, so every later
-// event for it finds the review.
 const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   event: SessionEvent,
   sessionID: SessionId,
@@ -65,8 +57,6 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   const store = yield* Records;
   const seal = yield* sessions.active(parentID);
 
-  // Reported between launch and link, even if the Liaison has sealed another review since: stop the child, which no
-  // review owns now.
   for (const id of yield* sessions.launchesBy(parentID)) {
     if (id === seal?.id) {
       continue;
@@ -85,7 +75,6 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
     return;
   }
 
-  // Linked once the seal saved the claim, or if it already held the child; the tap waits at most HOOK_DEADLINE.
   yield* tapWrite(
     sessions,
     event,
@@ -119,7 +108,6 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
     return;
   }
 
-  // The tap waits at most HOOK_DEADLINE; a write still queued then commits in its turn.
   yield* tapWrite(
     sessions,
     event,
@@ -129,7 +117,6 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   );
 });
 
-// A deleted session works on no review: its process-wide hint goes (the Station prunes its parent hint).
 const forgetDeletedSession = (sessionID: SessionId) =>
   Claims.use((claims) =>
     claims
@@ -143,14 +130,6 @@ const forgetDeletedSession = (sessionID: SessionId) =>
       )
   );
 
-/**
- * The review's share of one session event: done once what the event changed in the review is committed, or its write
- * is queued on the review's Pump and owned by the activation (one that fails later reconciles the review, and one that
- * never reaches it owes the event again, for the next tap to apply). It fails when it is neither:
- * the review could not be found or reached, or its write failed while the tap waited; the Station then marks the
- * review to reconcile from the host's record (`sealsTouched`). Apply events one at a time, in the host's order: a
- * child's session.created must be applied before its terminal events.
- */
 export const applySessionEvent = (event: SessionEvent) => {
   const { sessionID } = event.data;
 
@@ -206,7 +185,6 @@ export const applySessionEvent = (event: SessionEvent) => {
   return apply(sessionEvidence(event));
 };
 
-/** The sessions a host event names: its own, and a new child's parent. */
 const decodeNamed = Schema.decodeUnknownOption(
   Schema.Struct({
     data: Schema.Struct({
@@ -216,10 +194,6 @@ const decodeNamed = Schema.decodeUnknownOption(
   })
 );
 
-/**
- * The reviews a host event's share may have touched: the review each session it names is bound to, or works on, each
- * once. What the Station marks to reconcile when that share failed.
- */
 export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
   function* sealsTouched(event: HostEvent) {
     const sessions = yield* Sessions;

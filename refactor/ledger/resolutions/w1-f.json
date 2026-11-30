@@ -1150,5 +1150,446 @@
       "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
       "name": "Dispatch host-event decisions"
     }
+  },
+  {
+    "id": "A1-44a6c4385f61047d",
+    "destination": "protocol",
+    "reason": "The Dispatch entry exposes hooks, ordered session evidence, wait, and across-gap settlement, but does not own the Review writer.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-d3b6e26e7e6eca15",
+    "destination": "protocol",
+    "reason": "The subagent hook uses the Review's launch-origin port; it does not track a second registry.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-06d129f9acbfe738",
+    "destination": "protocol",
+    "reason": "Dispatch supplies the Review side of the Station share and interprets event evidence separately from recovery records.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-ff3b6a120b213f34",
+    "destination": "protocol",
+    "reason": "Typed Mailroom errors indicate that the post may never have reached its writer or that the writer stopped before the receipt.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-1da61603707cc97f",
+    "destination": "protocol",
+    "reason": "Observe typed undelivered causes, not arbitrary defects, before owing a share's replay.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-4fa119e9b013e95e",
+    "destination": "protocol",
+    "reason": "A successful post runs the supplied outcome callback only once the operation is handled; the default callback has no work.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-a0ea5cc282b2f70f",
+    "destination": "protocol",
+    "reason": "A hook waits on activation-owned work only within its own deadline; failure reporting/notification comes from the posted callback.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-926daff9769e5932",
+    "destination": "protocol",
+    "reason": "The hook's bounded completion wait can return an answer including undefined versus no answer yet or failure.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-89eb073c559e5856",
+    "destination": "protocol",
+    "reason": "Only one side owns invocation failure reporting; this is independent of write ownership.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-41481bb68c48edea",
+    "destination": "protocol",
+    "reason": "The tap may return a typed TapWriteFailed to Station, which then marks the exact Review.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-57501bbcac7f413e",
+    "destination": "protocol",
+    "reason": "The tap deadline releases only the waiter, leaves the queued writer under activation ownership, and arbitrates late errors and missed-event replay.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-50afbbe5c63f04e4",
+    "destination": "protocol",
+    "reason": "The Review key's debt and replay of the original Location event are distinct; the next writer should reconcile even if there is never a tap there again.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-65b9a6bb35dd80e2",
+    "destination": "protocol",
+    "reason": "Interruption-only close can cut off a post before its outcome, which owes the evidence rather than giving a false completed receipt.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-1a18372e19e7c65a",
+    "destination": "protocol",
+    "reason": "When the relative tap deadline wins, a later failure belongs to the posted callback, not the caller already released.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-426e3fb7bf5de8e0",
+    "destination": "protocol",
+    "reason": "A fired timer cannot take failure ownership back once the callback already won; join the completion receipt and expose that failure.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-18cb01bbfb18f35f",
+    "destination": "protocol",
+    "reason": "Keep the subscription's event subset and order shared with Ship.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-17b253ee9b300a52",
+    "destination": "protocol",
+    "reason": "The event stream subscribes to the exact declared host types; Station supplies ordering in production.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-4930984ac4998da1",
+    "destination": "protocol",
+    "reason": "Each delivered observation retains its original host event for ordered processing and owed replay.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-1de9160cd41f915e",
+    "destination": "protocol",
+    "reason": "Membership in the host-event literal set gives the subscription and consumer the same admitted surface.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-1af5570ffe0eac70",
+    "destination": "protocol",
+    "reason": "Creation links the launched child before later events need to locate its Review, guarded by the exact parent and role.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-9aa6fde4be8d015a",
+    "destination": "protocol",
+    "reason": "Child creation looks for previously reported launches as well as the current review; a matching late child is stopped rather than adopted.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-f1479fd76bbc878a",
+    "destination": "protocol",
+    "reason": "Creation only installs the child hint after saved or already-existing linkage, regardless of whether the tap is still waiting.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-2246a662772ce2d6",
+    "destination": "protocol",
+    "reason": "The tap waits only up to its relative deadline unless the failure won; releasing a queued post does not remove it from FIFO.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-15c2c961e6e628ec",
+    "destination": "protocol",
+    "reason": "Deletion clears the session's matching seal hint rather than touching the saved run; Station prunes its parent hint separately.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-66dfd6096f535064",
+    "destination": "protocol",
+    "reason": "Applying a share is committed work or activation-owned recoverable work, with failed delivery marking exact keys; Station preserves the event order.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-df6b2d23fff293b5",
+    "destination": "protocol",
+    "reason": "Find affected reviews using the named session and optional parent.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-2422c24e95dd3136",
+    "destination": "protocol",
+    "reason": "Each touched lookup prefers a hint over active lookup and returns deduplicated review IDs for failure reconciliation.",
+    "proof": {
+      "digest": "3b7f5d9b8e6b0a3655f810de7a733e455ef725ba43e987816eeb527e64453dc8",
+      "name": "Dispatch host-event decisions"
+    }
+  },
+  {
+    "id": "A1-bb1ac3d8ffc91e07",
+    "destination": "protocol",
+    "reason": "Before-hook registration precedes fast child linking; a return can settle its run even if creation was missed.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-35e73abc5418ed68",
+    "destination": "protocol",
+    "reason": "The call-local latch records whether seat selection entered first or the hook moved on.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-76e73b2bb681cd92",
+    "destination": "protocol",
+    "reason": "Child session and completion metadata are optional host evidence and decode without changing host shape.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-697b0da8cd49afc9",
+    "destination": "protocol",
+    "reason": "Returned child metadata and text supply status with preserved precedence, not a changed model protocol.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-15de48d018e3b074",
+    "destination": "protocol",
+    "reason": "Distinguish an errored hook from one that returned result content and optional nested metadata.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-c3c90bf2811f6d6e",
+    "destination": "protocol",
+    "reason": "Return error precedes completion; completed status/text precedes failure; no evidence leaves the child running.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-fa0d289221776be2",
+    "destination": "protocol",
+    "reason": "Launch origins are recorded only after save; a late reported child may need to be stopped by either hook/event path.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-17e0c8c3569e464e",
+    "destination": "protocol",
+    "reason": "Separate ordinary child tool resume from before-hook launch, pre-checking an inexpensive read before posting a likely no-op.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-8d3f350e5f239b4d",
+    "destination": "protocol",
+    "reason": "A bounded pre-read may leave work to a later child tool call rather than holding the hook past its deadline.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-39217dcb174b7f10",
+    "destination": "protocol",
+    "reason": "An unanswered hook write keeps its queue position and applies in its turn.",
+    "proof": {
+      "digest": "07211e34bee8dc8d7911cf42e1463d5bf38eee67ca9cdabe939126344fdb8a43",
+      "name": "Posted writes and failure reporting"
+    }
+  },
+  {
+    "id": "A1-37b5df24463c8d35",
+    "destination": "protocol",
+    "reason": "The hook leaves input untouched when no Review is found or the bounded lookup fails.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-97b120aebe408231",
+    "destination": "protocol",
+    "reason": "Seat allocation reads the admitted record; if the hook wins the timeout latch the pending post uses input without automatic model assignment.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-f5478d148e3d68ed",
+    "destination": "protocol",
+    "reason": "The launch-origin notification follows saved registration and is not made for a failed save.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-c30fa03db7566b67",
+    "destination": "protocol",
+    "reason": "An unassigned timeout fallback correlates its title with the queued registration; the hook cannot pretend it assigned nothing if registration won.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-adece534bb2c77b0",
+    "destination": "protocol",
+    "reason": "The late-return stop path interrupts only a matching reported origin's still-launching child.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-687014b763d25345",
+    "destination": "protocol",
+    "reason": "When the reported seal read misses the hook deadline the return path does not attempt a late stop.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-cca2a8e637b661c7",
+    "destination": "protocol",
+    "reason": "A matching return can supply the missing child session even when no creation event reached this activation.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-13a87dcf35ff63a1",
+    "destination": "protocol",
+    "reason": "Origin take does not hydrate a review, claim its writer, or scan records; the bounded return can fall back to matching the current review.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-45c363621a2c3b1a",
+    "destination": "protocol",
+    "reason": "An unconfirmed current Review leaves result recovery with the known launching Review, if any.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-7850f6ea4b649c23",
+    "destination": "protocol",
+    "reason": "When the call's origin isn't the currently found Review, stop only a corresponding late reported child rather than recording against the new review.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-2ca47512bccbaff5",
+    "destination": "protocol",
+    "reason": "The posted return supplies the surviving child's session, if any; a queued post may complete after the hook moves on, and a failed one owes reconciliation.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
+  },
+  {
+    "id": "A1-4b964ef664f63bb8",
+    "destination": "protocol",
+    "reason": "The success callback may bind the saved child and take this activation's remaining actor origin, distinct from the earlier process hint.",
+    "proof": {
+      "digest": "b28a98f2b8ad9dbc9f2672ea4e5da2d68983592c6958787a4b6cc3efbe631d02",
+      "name": "Launch registration, return, and origin"
+    }
   }
 ]
