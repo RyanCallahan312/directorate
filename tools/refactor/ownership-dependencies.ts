@@ -17,6 +17,7 @@ export const packageInputs = [
   "ARCHITECTURE.md",
   "agents",
   "directorate.example.json",
+  "layout",
   "package.json",
   "skills",
   "tsconfig.json",
@@ -126,13 +127,14 @@ export const runtimeDependencies = (
     ],
     ["test/plugin-settings.test.ts", ["directorate.example.json", guiBundle]],
     [
+      "test/architecture-graph.ts",
+      [...files].filter(
+        (file) => file.startsWith("layout/") && file.endsWith(".json")
+      ),
+    ],
+    [
       "test/architecture.test.ts",
-      [
-        "ARCHITECTURE.md",
-        guiBundle,
-        "test/architecture-fixtures/noisy.mjs",
-        ...[...files].filter((file) => file.startsWith("test/layout/")),
-      ],
+      ["ARCHITECTURE.md", guiBundle, "test/architecture-fixtures/noisy.mjs"],
     ],
     ["test/contracts.test.ts", fixtures],
     [
