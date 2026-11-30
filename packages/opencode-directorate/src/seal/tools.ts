@@ -1,4 +1,3 @@
-// Directorate reading tools: how the Liaison, Auditors, Seats, and Compliance read the sealed code, and how the Liaison accounts for what it did not.
 import { Effect, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
@@ -92,7 +91,6 @@ const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
 
   const { picked, omitted } = page.select(seal, reader);
 
-  // A reported seal saves no offsets, so its reader names where a long region continues.
   if (!page.acceptsBodyOffset(seal)) {
     return yield* new InvalidRead({
       message: seal.reportedAt
@@ -132,7 +130,6 @@ const diffTool = (tool: ReadTool) => {
     *execute(input, c, name) {
       const a = actorFromToolContext(c);
 
-      // A step that began before lockdown must not record reads after it; a reported seal stays readable.
       return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),
         ToolCall.make({

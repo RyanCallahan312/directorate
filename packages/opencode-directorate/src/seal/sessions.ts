@@ -48,6 +48,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   const hints = yield* SessionHints;
   const discovery = yield* RecordDiscovery;
   const markers = sessionMarkers(host);
+
   const routing = sessionRouting(
     host,
     hints,
@@ -257,8 +258,6 @@ export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
       : `${text}\n\n${yield* budgetLine(by?.role ?? Liaison, seal.window)}`,
   };
 });
-
-export { withBudgetFooter as done };
 
 const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 

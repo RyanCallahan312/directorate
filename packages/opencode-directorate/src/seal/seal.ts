@@ -1,5 +1,3 @@
-// Containment: the Review aggregate root, what is under review, frozen, and who has read which part of it. The slice's
-// entry: Sessions and the door, the read tools, capture and the drift check, sealed content, and repository paths.
 export {
   capture,
   changedBetween,
@@ -29,7 +27,6 @@ export {
 } from "./door.ts";
 
 export {
-  done,
   LaunchOrigins,
   LaunchSchema,
   ObservedSchema,

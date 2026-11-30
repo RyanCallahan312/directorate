@@ -1,4 +1,3 @@
-// Directorate sealed content: a file as the seal pinned it, and the checks that tie quotes and evidence to that content.
 import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -14,7 +13,6 @@ import type { Anchor, Side } from "./region.ts";
 export const outsideWorktreeScope = (seal: Seal, path: string) =>
   !seal.pinsCommit && !inScope(path, scopeOf(seal.target.paths));
 
-/** The sealed files renamed or copied from a secret-like path: their content came from there. */
 export const fromSecrets = (seal: Seal) =>
   new Set(
     seal.files.flatMap((f) =>
@@ -22,10 +20,6 @@ export const fromSecrets = (seal: Seal) =>
     )
   );
 
-/**
- * Content withheld from every tool: a secret-like path, or on the sealed side a file renamed or copied from one. Pass
- * `fromSecrets(seal)` as `copied` when checking many paths.
- */
 export const isWithheld = (
   seal: Seal,
   p: string,
@@ -92,7 +86,6 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   );
 });
 
-/** A file's lines: a final newline ends the last line rather than starting another. */
 export const linesOf = (content: string) =>
   content.replace(/\n$/u, "").split("\n");
 
@@ -101,22 +94,18 @@ export const sealedFile = (seal: Seal, path: string, side: Side = "new") =>
     Effect.map((bytes) => bytes && decodeUtf8(bytes))
   );
 
-/** Whether a repository path lies in a dependency directory (node_modules, vendor, venv, …); a directory counts too. */
 export const inDependencyDir = (p: string) => DEPENDENCY_DIRS.test(`${p}/`);
 
-/** A path, region, or line the seal does not hold. */
 export class NotInSeal extends Schema.TaggedError<
   NotInSeal,
   { readonly brand: unique symbol }
 >()("NotInSeal", { message: Schema.String }) {}
 
-/** A secret-like path, or one renamed or copied from one: never shown. An installed file too large or binary to read. */
 export class Withheld extends Schema.TaggedError<
   Withheld,
   { readonly brand: unique symbol }
 >()("Withheld", { message: Schema.String }) {}
 
-/** A path missing on disk is not in the seal; any other filesystem error (permissions, I/O) leaves `path` unreadable. */
 const orNotInSeal =
   (message: string, path: string) =>
   <A, R>(self: Effect.Effect<A, PlatformError, R>) =>
@@ -129,14 +118,11 @@ const orNotInSeal =
       )
     );
 
-/** Whether bytes look binary, as git judges it: a NUL byte in the first 8,000. */
 export const looksBinary = (buf: Uint8Array) =>
   buf.subarray(0, 8000).includes(0);
 
-/** The largest installed dependency file read from disk: 4 MiB. */
 const LIVE_READ_MAX_BYTES = 4 * 1024 * 1024;
 
-/** The repository form of `abs`, relative to `root`, or none when it lies outside `root`. */
 export const insideRoot = (paths: Path.Path, root: string, abs: string) => {
   const rel = paths.relative(root, abs).split(paths.sep).join("/");
 
@@ -145,11 +131,6 @@ export const insideRoot = (paths: Path.Path, root: string, abs: string) => {
     : Option.some(rel);
 };
 
-/**
- * An installed dependency file or directory on disk, which is outside the seal: allowed only when its resolved path is in
- * the repository, in a gitignored dependency directory, and not secret-like. It is resolved before git sees it: package
- * managers such as Bun and pnpm link packages into a store, and git refuses a path beyond a symbolic link.
- */
 export const installed = Effect.fn("Directorate.installed")(function* installed(
   seal: Seal,
   p: string
@@ -188,7 +169,11 @@ export const installed = Effect.fn("Directorate.installed")(function* installed(
   return { abs, missing, rel, root };
 });
 
-/** Sealed content, else an installed dependency on disk (see installed). Secrets are withheld. */
+const mayReadLiveDependency = (seal: Seal, path: string, side: Side) =>
+  !isBaseSide(side) &&
+  !seal.deleted.includes(path) &&
+  !seal.files.some((file) => file.path === path);
+
 export const readable = Effect.fn("Directorate.readable")(function* readable(
   seal: Seal,
   p: string,
@@ -210,11 +195,7 @@ export const readable = Effect.fn("Directorate.readable")(function* readable(
     return { content: sealed, live: false };
   }
 
-  if (
-    isBaseSide(side) ||
-    seal.deleted.includes(p) ||
-    seal.files.some((f) => f.path === p)
-  ) {
+  if (!mayReadLiveDependency(seal, p, side)) {
     return yield* new NotInSeal({
       message: `${p} does not exist on the ${SIDE_NAMES[side]} side`,
     });

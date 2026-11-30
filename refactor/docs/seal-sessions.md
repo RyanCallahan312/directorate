@@ -113,3 +113,9 @@ Run `bun run --cwd packages/opencode-directorate test:file --test-name-pattern '
 ## Captured content source equivalence
 
 `8305b83616a5828475bc23395f0f5cb8359fe113` compares the original reader and the named sources on 10,000 cases with seed `w1-e/content-source-v1`, checking decoded output and ordered Git and snapshot reads. `6c608ac9e9cf83c7bb93450e001abe19e081fc7b` repeats that comparison through the switched production reader. Bypassing only the candidate's deleted-path guard returned an empty snapshot where the original returned no content. The sparse absence, Git failure, and secret-rename tests remain live; the side-by-side comparison does not.
+
+## Seal read and registration boundaries
+
+The Seal entry exports capture and freshness, repo path codecs, quote and evidence reads, and the six Review and session ports. The read-tool registration uses the registered tool name at the door. Listing, history, grep, and source reads load the seal without a revision; diff and coverage go through admission because they can write coverage receipts. A reported diff may render read-only; its continuation comes from the caller rather than a saved offset.
+
+The byte reader selects the pinned base, pinned head, or saved snapshot; its live dependency fallback is restricted to uncaptured new-side paths. Quote matching turns those chosen lines into an anchor. Evidence validation uses the same reader but keeps the sealed-side error when a reference also fails on the base.

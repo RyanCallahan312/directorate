@@ -295,5 +295,212 @@
       "digest": "58f6679ffcaaf99ad799b1ad3d5aec931934a82ac0b91ece36ea24738e86b77a",
       "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
+  },
+  {
+    "id": "A1-b17d352b570f30cd",
+    "destination": "protocol",
+    "reason": "The entry note identifies the pinned byte sources, live fallback, quote anchoring and evidence validation after they move into separate modules.",
+    "proof": {
+      "digest": "2b0e255af3cbd93c148480b518e5dd34825581c3a2c4a86ae622751e22175041",
+      "name": "Seal read and registration boundaries"
+    }
+  },
+  {
+    "id": "A1-ef5cd7e568063cd1",
+    "destination": "discard",
+    "reason": "The live test forces the rename to be withheld on the new side while preserving the readable old side.",
+    "proof": {
+      "digest": "6b46d896b55a8e31cfddc3d1b21c78ed3eab6b5e8e9b3059d94db0bbe7c2ce37",
+      "name": "a file renamed from a secret-like path is withheld on the sealed side only, from one lookup"
+    }
+  },
+  {
+    "id": "A1-a80b507659f46059",
+    "destination": "discard",
+    "reason": "The retained test passes the reusable origin set to isWithheld and checks both sides; direct secret names still use the same isSecret branch.",
+    "proof": {
+      "digest": "6b46d896b55a8e31cfddc3d1b21c78ed3eab6b5e8e9b3059d94db0bbe7c2ce37",
+      "name": "a file renamed from a secret-like path is withheld on the sealed side only, from one lookup"
+    }
+  },
+  {
+    "id": "A1-c65bed9719e99030",
+    "destination": "discard",
+    "reason": "The retained test distinguishes a terminal separator from an extra blank line.",
+    "proof": {
+      "digest": "d49958f443b83510629bb73165a0c17ba5b6c9c7d27e53a8d2a53f2257383f66",
+      "name": "lines: a final newline ends the last line rather than starting another"
+    }
+  },
+  {
+    "id": "A1-072321b375ac17cc",
+    "destination": "discard",
+    "reason": "The policy test distinguishes an eligible dependency directory and its descendants from arbitrary paths.",
+    "proof": {
+      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
+      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+    }
+  },
+  {
+    "id": "A1-9419f2d456d9b968",
+    "destination": "branch",
+    "reason": "The named eligibility branch emits NotInSeal on an absent base, captured, or deleted path before opening a live dependency.",
+    "proof": {
+      "digest": "02b565bea511cbe4288e6527dc2e94b90286cb24c561e1c019804b6d0eedf637",
+      "name": "readable"
+    }
+  },
+  {
+    "id": "A1-aa16614835e351bb",
+    "destination": "branch",
+    "reason": "The branch refuses secrets before fetching sealed bytes, rejects oversized files before reading live bytes, and separately refuses binary content.",
+    "proof": {
+      "digest": "02b565bea511cbe4288e6527dc2e94b90286cb24c561e1c019804b6d0eedf637",
+      "name": "readable"
+    }
+  },
+  {
+    "id": "A1-d277732ce51c0765",
+    "destination": "branch",
+    "reason": "The pure matcher returns AnchorRejected when location or quote cannot identify captured lines; successful matches build a snapped Anchor.",
+    "proof": {
+      "digest": "dd68fa83a5643fb091ab13acae0eae0ca285c7e946be8fea065c2ef3f53c3b97",
+      "name": "matchQuote"
+    }
+  },
+  {
+    "id": "A1-b42b8b74cdce4f1d",
+    "destination": "branch",
+    "reason": "The caller collects every per-reference failure into the EvidenceRejected problems array.",
+    "proof": {
+      "digest": "ee9f45f788ac60230ec5b14f8f125d7060171707efd2123684dfd6cc596bdc9a",
+      "name": "checkEvidence"
+    }
+  },
+  {
+    "id": "A1-7aafed6b57753516",
+    "destination": "discard",
+    "reason": "The unchanged adapter catches NotFound as NotInSeal and maps other PlatformError reasons to UnreadableFile. The retained installed dependency test discriminates missing from PermissionDenied through read, quote and evidence.",
+    "proof": {
+      "digest": "d44a24f1a96548a8eb66a8d68c5da84293b270e6ad2831ba54657a8a6b59060c",
+      "name": "orNotInSeal"
+    }
+  },
+  {
+    "id": "A1-d1be3f3b907ce4a7",
+    "destination": "discard",
+    "reason": "The retained test distinguishes plain text, a NUL inside the prefix and a NUL just after byte 8000.",
+    "proof": {
+      "digest": "9be866825a7329f1c187068eb7e05ff30b546ef9520b3001c741bf599b704f94",
+      "name": "content: binary bytes, and paths inside the repository root"
+    }
+  },
+  {
+    "id": "A1-bf140c42db584fb4",
+    "destination": "discard",
+    "reason": "The retained size witness creates a file of 4 MiB plus one byte and checks the exact refusal threshold.",
+    "proof": {
+      "digest": "b32903d2b41371147e482cb673ed83920e1c479f0674cf3c19de398571381fd5",
+      "name": "an installed dependency read from disk is withheld when binary or over 4 MiB"
+    }
+  },
+  {
+    "id": "A1-6bffd6c167d1516a",
+    "destination": "discard",
+    "reason": "The retained fixture checks the relative spelling, the root, escape paths and a contained path beginning with two dots.",
+    "proof": {
+      "digest": "9be866825a7329f1c187068eb7e05ff30b546ef9520b3001c741bf599b704f94",
+      "name": "content: binary bytes, and paths inside the repository root"
+    }
+  },
+  {
+    "id": "A1-22defdf8a0f43328",
+    "destination": "discard",
+    "reason": "The real path branch resolves both names before the Git ignore query and checks containment, dependency membership and secrecy on the resolved name. The live symlink and ignore witness distinguishes allowed and refused paths.",
+    "proof": {
+      "digest": "0a3e84c404a2b73fd91450cde1b1160c42ba184305d928db3d237c2e27e670ac",
+      "name": "installed"
+    }
+  },
+  {
+    "id": "A1-c794b7470f69b30f",
+    "destination": "branch",
+    "reason": "The named branch refuses withheld paths, prefers an available sealed source, then permits only eligible new-side dependency misses.",
+    "proof": {
+      "digest": "02b565bea511cbe4288e6527dc2e94b90286cb24c561e1c019804b6d0eedf637",
+      "name": "readable"
+    }
+  },
+  {
+    "id": "A1-01e575feea36c246",
+    "destination": "branch",
+    "reason": "The extracted rule accepts trimmed URLs, decodes and re-encodes line references, and checks sealed content before the base. The caller aggregates bad references.",
+    "proof": {
+      "digest": "78966162839ee8bddb4ce0e3be565f0a48369c4cb4b6a0036641eef87da84358",
+      "name": "checkReference"
+    }
+  },
+  {
+    "id": "A1-de80bedbe9184cc7",
+    "destination": "branch",
+    "reason": "Only schema, missing and withheld errors become per-reference refusals. UnreadableFile stays in the Effect error channel and fails the check.",
+    "proof": {
+      "digest": "78966162839ee8bddb4ce0e3be565f0a48369c4cb4b6a0036641eef87da84358",
+      "name": "checkReference"
+    }
+  },
+  {
+    "id": "A1-84deab39cb25f8ce",
+    "destination": "property",
+    "reason": "The retained sem-base positive and mutant return different exact line-count errors when the base error replaces the sealed-side error.",
+    "proof": {
+      "digest": "231faedd53f251fa9809b57572f3f5a5c259d67d7e6c87f326a742847fb917a7",
+      "name": "evidence reports the sealed side's line count when neither side fits"
+    }
+  },
+  {
+    "id": "A1-a8ee1b8fd9cd22f7",
+    "destination": "discard",
+    "reason": "The traversal includes the anchor and evidence on the entry and every verdict, decodes path references, excludes URLs, and deduplicates paths. The retained evidence scenario checks the normalized reference and anchor.",
+    "proof": {
+      "digest": "d457b8131c75c9eca4cf965515413598edae2382e3f3f124281b69fbea3b1824",
+      "name": "depsOf"
+    }
+  },
+  {
+    "id": "A1-26a24b431de75ace",
+    "destination": "protocol",
+    "reason": "The read and registration boundary distinguishes the guarded diff and coverage writes from source reads.",
+    "proof": {
+      "digest": "2b0e255af3cbd93c148480b518e5dd34825581c3a2c4a86ae622751e22175041",
+      "name": "Seal read and registration boundaries"
+    }
+  },
+  {
+    "id": "A1-fdb9e3d7be633b59",
+    "destination": "branch",
+    "reason": "Diff submits the actual registered name and a reported-shown ToolCall through ReviewDoor.mutate, leaving lockdown to admission and allowing reported read-only rendering.",
+    "proof": {
+      "digest": "5c591c51dc0334f0ca2848fcf095a3c240cdc4b18b3015b61935fcfb67bd8ac1",
+      "name": "diffTool"
+    }
+  },
+  {
+    "id": "A1-f3771882176a96ac",
+    "destination": "branch",
+    "reason": "The page uses the caller offset only through the reported continuation policy and does not run markShown on reported seals.",
+    "proof": {
+      "digest": "fd0f107c2d2311a71cbe60fc527a948315b94d87b39d6facec09d01e38b8389d",
+      "name": "renderDiffPage"
+    }
+  },
+  {
+    "id": "A1-ada1b011709b423a",
+    "destination": "protocol",
+    "reason": "The boundary lists the actual narrow entry, without the retired Sessions service, and describes capture, read and coverage ownership.",
+    "proof": {
+      "digest": "2b0e255af3cbd93c148480b518e5dd34825581c3a2c4a86ae622751e22175041",
+      "name": "Seal read and registration boundaries"
+    }
   }
 ]

@@ -2,7 +2,6 @@ import { Result, Schema } from "effect";
 
 import { Anchor, SIDE_NAMES } from "./region.ts";
 
-/** An anchor or quote that does not tie to the sealed code. */
 export class AnchorRejected extends Schema.TaggedError<
   AnchorRejected,
   { readonly brand: unique symbol }
