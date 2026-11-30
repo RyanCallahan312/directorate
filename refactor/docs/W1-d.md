@@ -242,3 +242,9 @@ The last-release witness holds the real rename. A nonlast close does not start v
 The listener witness removes the actual file, advances the real holding through its heartbeat, and checks unsubscribe, once-only callbacks, late delivery, and the grant waiter. Ordinary release does not notify an existing native listener, but a new `lost` call against the old token completes. That distinction is baseline behavior, not a new release policy. On `sem-base`, removing unsubscribe or late delivery fails independently. See `w1d-closure-loss-listener-admission.log`.
 
 The pending-placement witness also checks the canonical root and full payload with a fixed clock. The token on disk must equal the token in both grants. The updated test passes on `sem-base`; substituting a failure for successful placement or substituting a different token at the placement invoke each fails. See `w1d-closure-placement-input-admission.log`.
+
+## Records entry and consumers
+
+`src/records/records.ts` is the Records entry used by the plugin composition root and Review. Records owns the repository, state root, retention, lease and ZIP; Review supplies the `ActiveSeal` port instead of Records owning a Review actor. The composition root installs the Records layer, uses the lease to gate activation, and registers the export command and tools. The three narrow read-facing capabilities and `RecordWrites` are built with the repository from one filesystem and state root.
+
+The export tool and `/directorate-export` meet different contracts: the tool writes an unredacted ZIP locally for one existing seal and returns its path; the slash command forwards a prompt for selection and tool use, never an upload. The existing plugin setup tests passed against `sem-base`; bypassing the tool's actual export or renaming the command fails at the missing rejection or missing registration respectively. See `w1d-closure-export-entry-admission.log`.

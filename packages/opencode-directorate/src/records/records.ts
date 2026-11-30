@@ -1,5 +1,3 @@
-// Records: where review records live, how long they stay, and how they leave. The slice's entry: the repository, the
-// state root, the single-server lease, the ActiveSeal port, and the export ZIP with its tools and command.
 export { ActiveSeal, SealUnavailable } from "./active-seal.ts";
 
 export { CaptureArtifacts } from "./artifacts.ts";

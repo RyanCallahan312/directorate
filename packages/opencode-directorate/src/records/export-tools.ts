@@ -11,7 +11,6 @@ type ExportServices =
   | Effect.Services<ReturnType<typeof exportReview>>
   | Effect.Services<ReturnType<typeof listExportReviews>>;
 
-// Records leaving: the export tools and /directorate-export, which hand a past review to the user as an unredacted ZIP.
 export const exportTools = (tool: DefineTool<ExportServices>) => {
   tool({
     description:

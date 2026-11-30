@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-c18570d95b36dd55",
+    "destination": "protocol",
+    "reason": "Documents the composition-root, Records and Review ownership agreement, including which entry exports the services, who provides ActiveSeal, and who registers the local export surfaces.",
+    "proof": {
+      "digest": "0f4d1eca99b6274809ec397a2fe7449f51fcf70725acd55a9a68d8f2bd61ddaa",
+      "name": "Records entry and consumers"
+    }
+  },
+  {
+    "id": "A1-970a27df831c3cca",
+    "destination": "discard",
+    "reason": "The existing real plugin cases pin ZIP generation plus CLI/command registration, request forwarding and project selection. Bypassing the tool implementation or renaming the slash command each fails on sem-base.",
+    "proof": {
+      "digest": "79edc64d5d0cb41e0396bc9c6dabbd6c268ab2a2127a322ca72d604a9a886ce6",
+      "name": "directorate_export archives every generation and available session trace for one seal"
+    }
+  },
+  {
+    "id": "A1-c3c0fba877e45366",
+    "destination": "mode",
+    "reason": "LeaseFile identifies the actual file service shared by place, beat and vacate; the separately injected HoldingLoss action reaches only local listeners. Real placement, heartbeat, vacate and loss-listener witnesses exercise these producers, including their matched fault and notification negatives.",
+    "proof": {
+      "digest": "bc49887dd206dbeb2a0269d1279e309e500919a740bf0ccd362475ae6aa8616c",
+      "name": "LeaseFile"
+    }
+  },
+  {
     "id": "A1-9b138f54d6b21475",
     "destination": "regression",
     "reason": "The actual successful link makes the holding ready and produces both grants. Replacing the successful placement evidence with LeaseUnplaced fails at readiness despite the link succeeding.",

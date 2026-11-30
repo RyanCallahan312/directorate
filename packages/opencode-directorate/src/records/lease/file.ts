@@ -317,7 +317,6 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
   };
 });
 
-/** What the holding machine's effects reach: the lease file's steps, and the holding's listeners for its loss. */
 export class LeaseFile extends Context.Service<
   LeaseFile,
   Effect.Success<typeof openLeaseFile>
