@@ -1,5 +1,194 @@
 [
   {
+    "id": "A1-8197332c7dac2673",
+    "destination": "property",
+    "reason": "The fixed drift schedule checks two retries and the exact final reason from a distinct third attempt. The adjacent terminal-error witness checks that a non-drift failure is not retried or relabelled. Both schedules and their caught sem-base mutations are recorded under Baseline capture retry evidence in refactor/docs/seal-sessions.md.",
+    "proof": {
+      "digest": "ce8494db6496271bcc6b32acc73577e1016a0013a1a695fb8b177afd887aca74",
+      "name": "capture retries: the final failure carries the last attempt's reason"
+    }
+  },
+  {
+    "id": "A1-a509f5a1e1a60ede",
+    "destination": "protocol",
+    "reason": "The boundary now names the Host marker writer, the routing reader, and the one Review family serving the live capabilities; the split does not add an actor or a competing write path.",
+    "proof": {
+      "digest": "d2325e56e7baf91effb5ed8f1322ae71f6da58db9fd7fc8e79df73de567823d1",
+      "name": "Session marker authority"
+    }
+  },
+  {
+    "id": "A1-e548153bd17f21d3",
+    "destination": "protocol",
+    "reason": "Participation means the Liaison or a dispatched child; it is checked when accepting a candidate and when deciding attendance.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-7b1a7acbf18923ec",
+    "destination": "protocol",
+    "reason": "The composition boundary now says which existing capabilities it captures, which module receives each, and that none adds a finalizer or changes the door's Review provider.",
+    "proof": {
+      "digest": "d2325e56e7baf91effb5ed8f1322ae71f6da58db9fd7fc8e79df73de567823d1",
+      "name": "Session marker authority"
+    }
+  },
+  {
+    "id": "A1-94fb96dcc262fb69",
+    "destination": "protocol",
+    "reason": "The routing order distinguishes process-wide seal and parent hints, their producers, and the persisted sources checked when a hint cannot prove participation.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-3a7574db53586144",
+    "destination": "protocol",
+    "reason": "The named durable host entry is read by routing, contains the recorded seal ID, and has Binding as its only writer.",
+    "proof": {
+      "digest": "d2325e56e7baf91effb5ed8f1322ae71f6da58db9fd7fc8e79df73de567823d1",
+      "name": "Session marker authority"
+    }
+  },
+  {
+    "id": "A1-384bfd083c4631a3",
+    "destination": "protocol",
+    "reason": "The documented fallback order separates the shared hint and marker checks from the optional takeover scan and the bounded hook reads.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-f134179443785fe3",
+    "destination": "protocol",
+    "reason": "A stale hint is dropped only if it still names the exact rejected seal, so a different hint acquired during the read is not erased.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-54f2612ae9104152",
+    "destination": "protocol",
+    "reason": "Routing consults the session's persisted host marker after rejecting the volatile hint rather than treating the hint as durable authority.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-503726c4f039febb",
+    "destination": "protocol",
+    "reason": "Takeover does not rewrite a child's host parent link. An unresolved child with an old parent may therefore require the active-only takeover fallback.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-435e18d8b965dbfa",
+    "destination": "protocol",
+    "reason": "The active lookup confirms participation in an open seal from persisted state and alone may scan for a still-dispatched session after takeover.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-159f08e4e8847982",
+    "destination": "protocol",
+    "reason": "The hook uses the same ordered lookup but bounds each host/disk read and never scans. Open home reviews rebuild their hints on boot. The retained H2, H3 and Q3 controls separately guard the two deadline sources and no-scan rule.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-6a8565082f72e7a4",
+    "destination": "protocol",
+    "reason": "Attendance returns the same seal and hints only a participating session on an unreported review.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-52fab9f82c2654c9",
+    "destination": "protocol",
+    "reason": "Open participation determines the attendance hint; the seal itself is returned unchanged whether or not that hint is written.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-ff64e7cda88f5174",
+    "destination": "protocol",
+    "reason": "The host marker is visible to the model and usable after reload, while write failure remains Binding's repair responsibility.",
+    "proof": {
+      "digest": "d2325e56e7baf91effb5ed8f1322ae71f6da58db9fd7fc8e79df73de567823d1",
+      "name": "Session marker authority"
+    }
+  },
+  {
+    "id": "A1-bace45ad2729d25a",
+    "destination": "protocol",
+    "reason": "The host lacks an atomic compare-and-remove, so Binding serializes the read and guarded removal to preserve a later seal's marker. L5b still mutates the exact comparison.",
+    "proof": {
+      "digest": "d2325e56e7baf91effb5ed8f1322ae71f6da58db9fd7fc8e79df73de567823d1",
+      "name": "Session marker authority"
+    }
+  },
+  {
+    "id": "A1-49c1e0e1fc11d313",
+    "destination": "protocol",
+    "reason": "Routing release interrupts outstanding children and conditionally drops only the closing seal's process-wide hints; marker removal still belongs to Binding.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-993be43aab2ca5bf",
+    "destination": "protocol",
+    "reason": "The host agent remains the source of the fallback for a permission request without an agent name.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-df9b08ae3ab406bf",
+    "destination": "protocol",
+    "reason": "The hinted set is the distinct seal IDs in process Claims, not an inventory of Records.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-5c214224613ed54b",
+    "destination": "protocol",
+    "reason": "Session lookup returns the host's record, or no value when the session is unavailable.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
+    "id": "A1-6b8876bee22df073",
+    "destination": "protocol",
+    "reason": "On takeover the old hint is conditionally removed for the moved seal, then the new owner is hinted to that seal.",
+    "proof": {
+      "digest": "5c60e7feb46aedbe1f3f136d7d6c38112dcb888062f19275345caeae19410892",
+      "name": "Session routing order and authority"
+    }
+  },
+  {
     "id": "A1-55e2f9db128766ef",
     "destination": "branch",
     "reason": "sealedBytes selects the source by side and passes the repository-form path through unchanged to Git or the snapshot. At the tool boundary, directorate_read takes its path through RepoPath rather than normalizing an already validated path inside the byte reader.",
@@ -51,15 +240,6 @@
     "proof": {
       "digest": "1de9b2424186f8bb141e59aa984c611a12b51e9c8e3b96c4b4d82a8a84e92728",
       "name": "G4 follows a relocated Seal and counts each raw writer acquisition once"
-    }
-  },
-  {
-    "id": "A1-8197332c7dac2673",
-    "destination": "property",
-    "reason": "The fixed drift schedule checks two retries and the exact final reason from a distinct third attempt. The adjacent terminal-error witness checks that a non-drift failure is not retried or relabelled. Both schedules and their caught sem-base mutations are recorded under Baseline capture retry evidence in refactor/docs/seal-sessions.md.",
-    "proof": {
-      "digest": "ce8494db6496271bcc6b32acc73577e1016a0013a1a695fb8b177afd887aca74",
-      "name": "capture retries: the final failure carries the last attempt's reason"
     }
   },
   {

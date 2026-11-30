@@ -4,8 +4,8 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/settlement.ts",
-        find: "    seen.read.last === seen.again.last &&\n",
+        file: "src/feature/dispatch/decision.ts",
+        find: "  seen.read.last === seen.again.last &&\n",
         replace: "",
       },
     ],
@@ -24,7 +24,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
+        file: "src/feature/dispatch/post.ts",
         find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
           '    Effect.timeoutOption("11 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
@@ -45,9 +45,9 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
-        find: "              : (undelivered(cause) ? owe : Effect.void).pipe(",
-        replace: "              : Effect.void.pipe(",
+        file: "src/feature/dispatch/post.ts",
+        find: "      : (undelivered(cause) ? owe : Effect.void).pipe(",
+        replace: "      : Effect.void.pipe(",
       },
     ],
     guards: [
@@ -85,10 +85,9 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/events.ts",
-        find: "            Cause.hasInterruptsOnly(cause)\n              ? owe\n",
-        replace:
-          "            Cause.hasInterruptsOnly(cause)\n              ? Effect.void\n",
+        file: "src/feature/dispatch/post.ts",
+        find: "    Cause.hasInterruptsOnly(cause)\n      ? owe\n",
+        replace: "    Cause.hasInterruptsOnly(cause)\n      ? Effect.void\n",
       },
     ],
     guards: [
@@ -106,7 +105,7 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/dispatch/launch.ts",
-        find: / {12}beforeHookDeadline\(`the seal \$\{id\}`\),\n/u,
+        find: /^ {6}beforeHookDeadline\(`the seal \$\{id\}`\),\n/mu,
         replace: "",
       },
     ],
@@ -126,8 +125,8 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: '        if (directorate) {\n          event.effect = "deny";',
-        replace: '        if (false) {\n          event.effect = "deny";',
+        find: /^ {6}RefuseUnconfirmed: \(\) => \{\n[\s\S]*?^ {6}\},\n/mu,
+        replace: "      RefuseUnconfirmed: () => null,\n",
       },
     ],
     guards: [
@@ -151,9 +150,9 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: "        child !== undefined || agentNamed(caller) !== undefined;",
+        find: "        const mustConfirm = mustConfirmLaunch(decision.child, role);",
         replace:
-          "        child !== undefined || agentNamed(event.agent) !== undefined;",
+          "        const mustConfirm = mustConfirmLaunch(decision.child, agentNamed(event.agent));",
       },
     ],
     guards: [

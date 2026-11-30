@@ -126,7 +126,15 @@ test("removing a settings file that is not there creates no directory and takes 
   assert.equal(existsSync(join(project, ".opencode")), false);
 });
 
-test("two spellings of one settings file share one save permit", async () => {
+const activation = (config: Layer.Layer<never>, fs: FileSystem.FileSystem) =>
+  SettingsStore.pipe(
+    Effect.provide(
+      Layer.fresh(SettingsStore.layer).pipe(Layer.provide(config))
+    ),
+    Effect.provideService(FileSystem.FileSystem, fs)
+  );
+
+test("two spellings of one settings file share one save permit across independent activations", async () => {
   const { config, dir, run } = fresh((d) => ({
     // The global file through a symlinked directory; the project file below is the same file by its real path.
     DIRECTORATE_SETTINGS: join(d, "link", ".opencode", "directorate.json"),
@@ -165,13 +173,8 @@ test("two spellings of one settings file share one save permit", async () => {
           ),
       });
 
-      // A store of its own over the pausing filesystem, reading the same configuration as the platform's.
-      const store = yield* SettingsStore.pipe(
-        Effect.provide(
-          Layer.fresh(SettingsStore.layer).pipe(Layer.provide(config))
-        ),
-        Effect.provideService(FileSystem.FileSystem, pausing)
-      );
+      const store = yield* activation(config, pausing);
+      const other = yield* activation(config, pausing);
 
       assert.equal(
         (yield* store.file("global", real)) ?? "",
@@ -185,7 +188,7 @@ test("two spellings of one settings file share one save permit", async () => {
       yield* Deferred.await(started);
 
       const second = yield* Effect.forkChild(
-        store.write("project", real, { mode: "code-quality" })
+        other.write("project", real, { mode: "code-quality" })
       );
 
       // Give the second save every chance to reach its write while the first holds the permit.
@@ -210,6 +213,30 @@ test("two spellings of one settings file share one save permit", async () => {
     readFileSync(join(real, ".opencode", "directorate.json"), "utf-8"),
     /"code-quality"/u
   );
+});
+
+test("an unavailable scope path, failed read and failed replacement use the same typed error", async () => {
+  const { dir, run } = fresh(() => ({}));
+  const project = join(dir, ".opencode");
+  mkdirSync(join(project, "directorate.json"), { recursive: true });
+
+  const errors = await run(
+    SettingsStore.use((store) =>
+      Effect.all([
+        Effect.flip(store.write("global", dir, { mode: "full" })),
+        Effect.flip(store.load(dir)),
+        Effect.flip(store.write("project", dir, { mode: "full" })),
+      ])
+    )
+  );
+
+  assert.deepEqual(
+    errors.map((error) => error._tag),
+    ["SettingsUnavailable", "SettingsUnavailable", "SettingsUnavailable"]
+  );
+  assert.match(errors[0].message, /^No global settings file/u);
+  assert.match(errors[1].message, /directorate\.json/u);
+  assert.match(errors[2].message, /^Cannot write/u);
 });
 
 test("a save based on an older read of the file is refused, keeping the newer file", async () => {
@@ -276,14 +303,6 @@ test("saving and removing settings never creates a lock directory, and ignores o
 });
 
 /** One activation's store over `fs`, as each platformLayer build makes its own. */
-const activation = (config: Layer.Layer<never>, fs: FileSystem.FileSystem) =>
-  SettingsStore.pipe(
-    Effect.provide(
-      Layer.fresh(SettingsStore.layer).pipe(Layer.provide(config))
-    ),
-    Effect.provideService(FileSystem.FileSystem, fs)
-  );
-
 test("two activations saving one settings file from the same read take turns: one saves, the other is refused", async () => {
   const { config, dir, run } = fresh((d) => ({
     DIRECTORATE_SETTINGS: join(d, "directorate.json"),
@@ -342,4 +361,49 @@ test("two activations saving one settings file from the same read take turns: on
     "the second save is refused: the file changed since it was read"
   );
   assert.match(readFileSync(at, "utf-8"), /"code-quality"/u);
+});
+
+test("revoking an already-absent settings file is a no-op even with a nonempty previous snapshot", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const project = join(dir, "repo");
+  mkdirSync(project);
+
+  const result = await run(
+    Effect.result(
+      SettingsStore.use((store) =>
+        store.write("project", project, {}, { mode: "full" })
+      )
+    )
+  );
+
+  assert.ok(
+    Result.isSuccess(result),
+    "the absent target bypasses snapshot comparison"
+  );
+  assert.equal(result.success.removed, true);
+  assert.equal(existsSync(join(project, ".opencode")), false);
+});
+
+test("unknown settings keys fail strict file decode rather than disappearing", async () => {
+  const { dir, run } = fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const project = join(dir, "repo");
+  mkdirSync(project);
+  writeFileSync(
+    join(dir, "directorate.json"),
+    '{"mode":"full","unrecognized":true}\n'
+  );
+
+  const result = await run(
+    Effect.result(SettingsStore.use((store) => store.load(project)))
+  );
+
+  assert.ok(Result.isFailure(result));
+  assert.match(result.failure.message, /unrecognized/u);
+  assert.ok(result.failure.cause instanceof Error);
 });

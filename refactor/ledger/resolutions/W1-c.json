@@ -696,7 +696,7 @@
     "destination": "discard",
     "id": "A1-54886623b3b66b33",
     "proof": {
-      "digest": "8c08a524ec4a89165678efa176b9acf6bc85fa9a74f09647421248a1efb23a5b",
+      "digest": "fc68cb3304052f5590031c812e0334d3fe152bc0e0e09ed3bfd8dfc9eaac0f73",
       "name": "every door-guarded tool hands the door the name it registered under"
     },
     "reason": "The existing door test already compares the actual authorized call name with the registration name."

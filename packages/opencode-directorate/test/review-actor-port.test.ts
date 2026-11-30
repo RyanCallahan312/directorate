@@ -1,4 +1,4 @@
-// The Sessions port's conformance suite against the live Review bureau: one Review actor per seal behind a Mailroom.
+// Port conformance against the live Review bureau: one Review actor per seal behind a Mailroom.
 import { afterEach } from "node:test";
 
 import { ConfigProvider, Layer } from "effect";

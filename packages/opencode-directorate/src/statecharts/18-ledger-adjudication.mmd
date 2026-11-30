@@ -6,18 +6,26 @@ stateDiagram-v2
     %% Question: Should a past confirmation still require Compliance after a second re-check carries an immediately prior open entry as unverified?
     %% Source: export const currentSeverity
     %% Source: const recordsVerdicts =
+    %% Source: export const adjudicateVerdict =
+    %% Source: recordDecision(entry: Entry)
     %% Source: Decide a dossier (ledger) entry
     %% Source: const carriedStatus =
     %% Tests: resolvedTarget: follows a chain to its root
     %% Tests: verdict rules: lead decides only minor entries
     %% Tests: re-check: the same Liaison session re-seals a reported review
+    state "Ordered claim authorization" as Authorization
+    state "Verify evidence and confirmation pin" as Evidence
     state Decision <<choice>>
     [*] --> Open: validate claim / append entry
-    Open --> Decision: authorized verdict or eligible withdrawal
-    Confirmed --> Decision: authorized Compliance redecision
-    Refuted --> Decision: authorized Compliance redecision
-    Duplicate --> Decision: authorized Compliance redecision
-    Resolved --> Decision: authorized Compliance redecision
+    Open --> Authorization: proposed verdict or withdrawal
+    Confirmed --> Authorization: proposed redecision
+    Refuted --> Authorization: proposed redecision
+    Duplicate --> Authorization: proposed redecision
+    Resolved --> Authorization: proposed redecision
+    Authorization --> NoRevision: first refusal / return reason
+    Authorization --> Evidence: admitted
+    Evidence --> NoRevision: invalid evidence or confirmation pin
+    Evidence --> Decision: accept evidence / record verdict and clear staleness
     Decision --> Confirmed: append verdict / record verified anchor and severity
     Decision --> Refuted: append verdict / reopen dependent duplicates
     Decision --> Duplicate: record eligible root link

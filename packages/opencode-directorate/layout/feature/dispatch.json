@@ -3,10 +3,23 @@
   "files": {
     "dispatch.ts": "",
     "lifecycle.ts*": "",
+    "run.ts*": "",
+    "panel.ts*": "",
+    "obligations.ts*": "",
     "seat.ts*": "",
     "events.ts": "",
+    "reconciliation.ts": "",
+    "session-evidence.ts": "",
+    "post.ts": "",
     "launch.ts": "",
+    "assignment.ts": "",
     "settlement.ts": "",
-    "wait.ts": ""
+    "decision.ts": "",
+    "protocol.ts": "",
+    "machine/machine.ts": "",
+    "machine/outstanding.ts": "",
+    "machine/selectors.ts": "",
+    "wait.ts": "",
+    "wait-summary.ts": ""
   }
 }

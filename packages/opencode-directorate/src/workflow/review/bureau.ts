@@ -1,9 +1,3 @@
-// The Review bureau: the live Sessions and ActiveSeal, backed by one Review actor per seal behind the activation's
-// Mailroom. Every write to a review is a command to its actor, which runs the caller's transition in `transacting` and
-// commits before it answers; a new review is captured and committed in its own actor before it opens. The session
-// bindings, markers, and host records are Sessions' shared base. ReviewBureau is the rest of the bureau's surface:
-// arming the unattended filer, capturing a new review, the Liaison's frozen settings line, and what the Station does with
-// this Location's reviews: adopting them at boot and reconciling them after a gap in the host's events.
 import {
   createEffectActor,
   sendAndAwait,
@@ -87,7 +81,6 @@ import {
   ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
-  Sessions,
   sessionsBase,
   takesPart,
 } from "../../seal/seal.ts";
@@ -204,47 +197,6 @@ type AutoReportError =
 
 /** What directorate_refresh answers: what to tell the Liaison. */
 type RefreshAnswer = Effect.Success<ReturnType<typeof withBudgetFooter>>;
-
-const reviewPorts = (
-  sessions: typeof Sessions.Service,
-  markers: Pick<typeof SessionMarkers.Service, "putMarker" | "removeMarkerIf">
-) =>
-  Context.make(Sessions, sessions).pipe(
-    Context.add(ReviewDoor, {
-      autoReport: sessions.autoReport,
-      mutate: sessions.mutate,
-      post: sessions.post,
-      read: sessions.read,
-      report: sessions.report,
-      sealFor: sessions.sealFor,
-    }),
-    Context.add(ReviewObservation, { observe: sessions.observe }),
-    Context.add(ReviewReconciliation, { reconcile: sessions.reconcile }),
-    Context.add(LaunchOrigins, {
-      launch: sessions.launch,
-      launchesBy: sessions.launchesBy,
-      lingering: sessions.lingering,
-      takeOrigin: sessions.takeOrigin,
-    }),
-    Context.add(SessionRouting, {
-      active: sessions.active,
-      agent: sessions.agent,
-      directory: sessions.directory,
-      hintSession: sessions.bind,
-      hinted: sessions.hinted,
-      hintedSeal: sessions.boundTo,
-      hintedSeals: sessions.boundSeals,
-      info: sessions.info,
-      interrupt: sessions.interrupt,
-      notify: sessions.notify,
-    }),
-    Context.add(SessionMarkers, {
-      close: sessions.close,
-      putMarker: markers.putMarker,
-      recordedMarker: sessions.recordedSeal,
-      removeMarkerIf: markers.removeMarkerIf,
-    })
-  );
 
 /** What directorate_refresh may fail with, besides reaching the review. */
 type RefreshError =
@@ -534,8 +486,17 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       );
     }).pipe(Effect.ensuring(forgetLatch(request?.requestId)));
 
-  /** The live Sessions, for the actors' own effects; ready once built below. */
-  const ready = yield* Deferred.make<ReturnType<typeof reviewPorts>>();
+  const ready =
+    yield* Deferred.make<
+      Context.Context<
+        | ReviewDoor
+        | ReviewObservation
+        | ReviewReconciliation
+        | LaunchOrigins
+        | SessionRouting
+        | SessionMarkers
+      >
+    >();
 
   let asked = 0;
 
@@ -708,13 +669,6 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     return yield* Deferred.await(reply);
   });
 
-  /**
-   * A write to the review that its caller does not own: a hook's or the tap's (`Sessions.post`). It is queued on the
-   * review's Pump (Mailroom `post`) and runs as the review's next command in its turn, then `then` hears how it ended:
-   * its output, its failure, or why it never ran (the activation closed or stood down first, its writer stopped, or it
-   * ran out of time). The write and `then` belong to the activation from now on, so a caller that stops waiting loses
-   * nothing, and `then` answers for it. `settled`: the write's outcome, for a caller that waits on it.
-   */
   const post = <T extends Revision<unknown>, E>(
     sealId: SealId,
     writer: Quiet,
@@ -994,10 +948,6 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       return Option.isSome(held) ? held.value : yield* store.load(sealId);
     });
 
-  /**
-   * Sessions' `sealFor`, for the reading tools: the committed seal, a participating session bound to it on the way.
-   * It writes nothing, claims nothing, and never waits behind a command.
-   */
   const sealFor = (sessionID: SessionId, sealId: SealId) =>
     committed(sealId).pipe(
       Effect.flatMap((seal) => base.attend(sessionID, seal))
@@ -1537,12 +1487,6 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       type: "AUTO_REPORT" as const,
     })).pipe(Effect.withSpan("Review.autoReport"));
 
-  /**
-   * `Sessions.hinted`, for a hook: first the cheapest authoritative answer, the committed seal of the review the
-   * session's process-wide hint names, from its actor running here (no host read, no disk read, no wait); only when no
-   * actor runs it here, or it no longer counts the session in, the base lookup (host and disk reads, within the hook's
-   * deadline).
-   */
   const hinted = (sessionID: SessionId) =>
     Effect.gen(function* liveFirst() {
       const hint = yield* hints.sealHint(sessionID);
@@ -1565,53 +1509,50 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       return yield* base.hinted(sessionID);
     });
 
-  const sessions = Sessions.of({
-    active: base.active,
-    agent: base.agent,
-    autoReport,
-    bind: base.bind,
-    boundSeals: base.boundSeals,
-    boundTo: base.boundTo,
-    /**
-     * Ends every session's work on a reported seal: running children stop, its bindings go, and its owner's Binding is
-     * told to remove the owner's marker if it still names the seal (the Binding serializes every write of a session's
-     * marker, so an old review's close never erases a newer review's marker). It never waits for the review's actor
-     * or for that Binding, so the actor's own epilogue may call it, even while the Binding is retiring this review.
-     * Before the session bindings are registered (a bureau built without them) the marker is compared and removed
-     * here.
-     */
-    close: Effect.fn("Sessions.close")(function* close(seal: Seal) {
-      yield* base.release(seal);
+  const close = Effect.fn("Sessions.close")(function* close(seal: Seal) {
+    yield* base.release(seal);
 
-      const owner = seal.ownerSession;
+    const owner = seal.ownerSession;
 
-      if (owner) {
-        yield* Option.match(yield* Ref.get(clearer), {
-          onNone: () => base.removeMarkerIf(owner, seal.id),
-          onSome: (clear) => clear(owner, seal.id),
-        });
-      }
-    }),
-    directory: base.directory,
-    hinted,
-    info: base.info,
-    interrupt: base.interrupt,
-    launch,
-    launchesBy,
-    lingering,
-    mutate,
-    notify: base.notify,
-    observe,
-    post,
-    read,
-    reconcile,
-    recordedSeal: base.recordedSeal,
-    report,
-    sealFor,
-    takeOrigin,
+    if (owner) {
+      yield* Option.match(yield* Ref.get(clearer), {
+        onNone: () => Effect.void,
+        onSome: (clear) => clear(owner, seal.id),
+      });
+    }
   });
 
-  const ports = reviewPorts(sessions, base);
+  const ports = Context.make(ReviewDoor, {
+    autoReport,
+    mutate,
+    post,
+    read,
+    report,
+    sealFor,
+  }).pipe(
+    Context.add(ReviewObservation, { observe }),
+    Context.add(ReviewReconciliation, { reconcile }),
+    Context.add(LaunchOrigins, { launch, launchesBy, lingering, takeOrigin }),
+    Context.add(SessionRouting, {
+      active: base.active,
+      agent: base.agent,
+      directory: base.directory,
+      hintSession: base.bind,
+      hinted,
+      hintedSeal: base.boundTo,
+      hintedSeals: base.boundSeals,
+      info: base.info,
+      interrupt: base.interrupt,
+      notify: base.notify,
+    }),
+    Context.add(SessionMarkers, {
+      close,
+      putMarker: base.putMarker,
+      recordedMarker: base.recordedSeal,
+      removeMarkerIf: base.removeMarkerIf,
+    })
+  );
+
   yield* Deferred.succeed(ready, ports);
 
   /**
@@ -1730,16 +1671,9 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         discard: true,
       });
     }).pipe(Effect.withSpan("Review.gap")),
-    /**
-     * The session markers' raw steps, for the session's Binding alone, which serializes them process-wide: put a review
-     * on the session's marker, remove it if it still names a seal, and move a taken-over review's session binding.
-     * `clearWith` hands the bureau how to tell a session's Binding to remove a marker (`Sessions.close` does).
-     */
     markers: {
       clearWith: (clear: ClearMarker) => Ref.set(clearer, Option.some(clear)),
       moveBinding: base.moveBinding,
-      put: base.putMarker,
-      removeIf: base.removeMarkerIf,
     },
     /** Whether a review is this Location's: the home rule boot adoption and intent repair go by. */
     mine: isHome,
@@ -1751,7 +1685,6 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         requestId,
         type: "REFRESH" as const,
       })).pipe(Effect.withSpan("Review.refresh")),
-    sessions,
     settingsLine,
     states,
   };
@@ -1759,19 +1692,11 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   return { ports, reviewBureau };
 });
 
-/**
- * The bureau's surface beyond the Sessions port: `arm` hands it when this activation loaded and the report slice's
- * unattended filer, `capture` captures and commits a new review in its own actor, `settingsLine` asks an open review for
- * its frozen settings line, `adopt` brings a review's actor up without a command, `reconcile` marks a gap in its events
- * (it settles runs from the host's record once idle), and `boot` and `gap` do both for every home review. `sessions` is
- * the live port, and `activeSeal` records' view of it.
- */
 export class ReviewBureau extends Context.Service<
   ReviewBureau,
   Effect.Success<ReturnType<typeof make>>["reviewBureau"]
 >()("directorate/ReviewBureau") {}
 
-/** ReviewBureau, Sessions, and records' ActiveSeal port, all over one Review Office. */
 const layerOf = (armedOnBuild: boolean) =>
   Layer.effectContext(
     Effect.map(make(armedOnBuild), ({ ports, reviewBureau }) =>

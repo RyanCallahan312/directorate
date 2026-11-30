@@ -1,0 +1,2006 @@
+[
+  {
+    "destination": "branch",
+    "id": "A1-7a403910be7f1292",
+    "proof": {
+      "digest": "931edbc78628ca7bd32fb511f7a936f36b9f9908145a86a4e7bd450f2ee3764f",
+      "name": "activeSeverity"
+    },
+    "reason": "A generation's latest confirmation overrides its claim, not a historical verdict; Entry now computes that directly."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-5e312e1b8710d917",
+    "proof": {
+      "digest": "6670c70c160b58278e643dad2ce3a81885bcd19b6c989e55b61566967c6d4dd5",
+      "name": "followDuplicateRoot"
+    },
+    "reason": "The traversal returns the first non-duplicate, and stops on absent targets or revisited IDs."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-47067d399ee3ba49",
+    "proof": {
+      "digest": "5d50ac2b3fa6589598ff3ddd47a478b01011ac5296f861abe2e315b9e151c779",
+      "name": "unresolvedEntries"
+    },
+    "reason": "Ledger projects unresolved entries by the open-or-not-confirmed-root condition."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-fee549686ad4fa7c",
+    "proof": {
+      "digest": "02bcc530025aed3f4f7c9f24cd8300ff6e74bb5b3a50760a85ea4c618f3c837d",
+      "name": "adjudicateVerdict"
+    },
+    "reason": "The section label used to locate verdict rules; the dedicated adjudicator composes them."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-e7e54b6c95bc3822",
+    "proof": {
+      "digest": "02bcc530025aed3f4f7c9f24cd8300ff6e74bb5b3a50760a85ea4c618f3c837d",
+      "name": "adjudicateVerdict"
+    },
+    "reason": "Caller role admission happens before the first refusal rule, excluding all non-verdict roles and unknown roles."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-e672db6450490e27",
+    "proof": {
+      "digest": "5bce9bf35db78694723b03999015a114cad7599d306ee2239c78ccea6b9e039b",
+      "name": "refusingCarryVerdict"
+    },
+    "reason": "A new entry cannot be resolved; the carry-specific rule refuses before the session rule."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-0fce46acf5419280",
+    "proof": {
+      "digest": "5bce9bf35db78694723b03999015a114cad7599d306ee2239c78ccea6b9e039b",
+      "name": "refusingCarryVerdict"
+    },
+    "reason": "A verified carry requires Compliance regardless of who verified old data."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-64f481bc0faaa7d6",
+    "proof": {
+      "digest": "cb7bcc0da6e96bf926c11c2b9361c72082465cc2100a17b9dd5460e883e88058",
+      "name": "refusingOwnVerdict"
+    },
+    "reason": "The own-verdict branch delegates the explicit actor-session comparison, not an agent-role comparison."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-acd267ba5b865b45",
+    "proof": {
+      "digest": "537b35ceca0ea55db899f3611165abe855c5608eb0ca70fd1987b01c4fefc130",
+      "name": "confirmationAnchor"
+    },
+    "reason": "The same refusal tag covers unmatched sealed anchors on confirmation and application authorization fails before this method is called."
+  },
+  {
+    "destination": "property",
+    "id": "A1-cfcce9d34a514eb8",
+    "proof": {
+      "digest": "d878f3542cfe4f67f5796be419da4d437b8fbe415167f19481a51b0452d4d5a4",
+      "name": "resolution of a new self-raised entry refuses missing carry before session independence or missing evidence"
+    },
+    "reason": "The baseline-admitted overlapping violations check pins the exact first refusal; independence-first mutant was caught."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-f58f9080d67cbf40",
+    "proof": {
+      "digest": "cb7bcc0da6e96bf926c11c2b9361c72082465cc2100a17b9dd5460e883e88058",
+      "name": "refusingOwnVerdict"
+    },
+    "reason": "The session branch refuses affirmations and bars withdrawals after leaving open."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-708d04e4c61e48e1",
+    "proof": {
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
+      "name": "recordDecision"
+    },
+    "reason": "The old transition heading now corresponds to the pure Ledger operation composing Entry transitions without I/O."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-4b40a2e600072c2b",
+    "proof": {
+      "digest": "0cf87065c5456665c084436956de0e3c97a0bd2dbd80ad64faf300b7e4e2a858",
+      "name": "reopenVerification"
+    },
+    "reason": "Entry explicitly opens a fresh generation, carrying effective severity and archiving active verdicts."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-bce79e24ffdb375b",
+    "proof": {
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
+      "name": "recordDecision"
+    },
+    "reason": "Only refuting or resolving the root starts duplicate reopening."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-2ee659b1d4ba3f95",
+    "proof": {
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
+      "name": "recordDecision"
+    },
+    "reason": "Ledger places the new root before classifying and reopening descendants."
+  },
+  {
+    "destination": "regression",
+    "id": "A1-ce7b03b46967efc4",
+    "proof": {
+      "digest": "3d7842d7cdb3c37dc889e132bc0702effbafd102a35208e684a2922eb90f8889",
+      "name": "resolving a root reopens all latest-edge descendants as one verification generation"
+    },
+    "reason": "The transitive latest-edge regression catches the direct-only mutation and checks archived verdicts and severity."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-cec07d8a3211ce94",
+    "proof": {
+      "digest": "5bce9bf35db78694723b03999015a114cad7599d306ee2239c78ccea6b9e039b",
+      "name": "refusingCarryVerdict"
+    },
+    "reason": "The pure adjudicator refuses to resolve a new entry; resolution is a statement about a carry."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-a74af9782b9cb6e7",
+    "proof": {
+      "digest": "044c9e02b651af1a5652192638dab18f99bd3fa5be388685a5d91abfee924034",
+      "name": "Entry"
+    },
+    "reason": "The modified Entry owns the active generation and archive transition; the codec still includes the stale reason."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-1a5bb1f0809d203d",
+    "proof": {
+      "digest": "3b92901ffd39a07e04805d4c0fbbc5c9eae4aecdd01a202ba437d6e20631dc41",
+      "name": "candidateAnchor"
+    },
+    "reason": "Candidate intake rejects disabled lenses and sealed-quote mismatches before any ledger revision is returned."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-40f4ebc8404559e2",
+    "proof": {
+      "digest": "537b35ceca0ea55db899f3611165abe855c5608eb0ca70fd1987b01c4fefc130",
+      "name": "confirmationAnchor"
+    },
+    "reason": "Only a confirmed verdict re-checks the quote at the original or newly requested anchor."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-9bb0a951375d0495",
+    "proof": {
+      "digest": "e8ed2b2e7c3ecf0a2d5b7df9b24781c9c3762a8079743d2a99c1081933568134",
+      "name": "Gates"
+    },
+    "reason": "Gates now computes different patches for accumulating gap IDs and comparing one drift fingerprint."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-b5434009b3f0e498",
+    "proof": {
+      "digest": "1cff565d54832034b78b5cff34e6a11c2c257e648fdc27db6865d36061ab6f9f",
+      "name": "Directive"
+    },
+    "reason": "Directive now owns assessment, unattended demotion and rendered projection independently of gate admission."
+  },
+  {
+    "destination": "value",
+    "id": "A1-7dda604f755305bf",
+    "proof": {
+      "digest": "1cff565d54832034b78b5cff34e6a11c2c257e648fdc27db6865d36061ab6f9f",
+      "name": "Directive"
+    },
+    "reason": "The assessed Directive value pairs status and ordered reasons and uses that same pair for filing and Markdown."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-9b1f1e4468385229",
+    "proof": {
+      "digest": "dd15b9f34c42d2565ecc2b2b9304b123f2e713211a004d428311ac309e5eac96",
+      "name": "assess"
+    },
+    "reason": "Directive assesses stale before partial independently of filing gates; the compatibility entry calls this same decision."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-276cc8277e3f9cc6",
+    "proof": {
+      "digest": "dd15b9f34c42d2565ecc2b2b9304b123f2e713211a004d428311ac309e5eac96",
+      "name": "assess"
+    },
+    "reason": "Assessment keeps explicit per-reason status impact; running out of time on its own is advisory."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-7a8687ddd5c7fe34",
+    "proof": {
+      "digest": "167fe36337b0de73dcc840b4f066a699a127971503ef3b12085d5e8afe3b34a3",
+      "name": "pushesBack",
+      "path": "packages/opencode-directorate/src/feature/report/gates.ts"
+    },
+    "reason": "The named guard checks the budget phase before asking for an unseen gap and the next memory."
+  },
+  {
+    "destination": "property",
+    "id": "A1-1c115dee0cd63b57",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "The admitted A-B-A fixture distinguishes last-only memory and verifies the fallback Dossier hold on a repeat."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-8c74c86abaa33319",
+    "proof": {
+      "digest": "4f0e73aedd226c8297174745bb12f00219ff2e4c2a28cfde4a5eff58569a6138",
+      "name": "projectDossier"
+    },
+    "reason": "Only confirmed entries feed verified findings; unresolved, refuted and resolved entries remain separate projections."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-1e23484f509cc583",
+    "proof": {
+      "digest": "fd6d337d6c9c2c34875a8d1fdf50c608ff5e034b9563752bd3563cd7cc709074",
+      "name": "personnelOutsideContainment"
+    },
+    "reason": "The extracted personnel projection suppresses session-level failures represented by a missing Seat."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-de0acb38e3bc00a9",
+    "proof": {
+      "digest": "4f0e73aedd226c8297174745bb12f00219ff2e4c2a28cfde4a5eff58569a6138",
+      "name": "projectDossier"
+    },
+    "reason": "Confirmed entries alone become finding projections using active severity rather than archived judgments."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-42c57bdce8277a79",
+    "proof": {
+      "digest": "487d8266781fd19726405904d79c1b296c28ceecbcbd4032993776cf77f17fc4",
+      "name": "DirectiveMarkdown"
+    },
+    "reason": "Assessment contributes status and reasons, while the render port accepts the seal, ledger and Liaison prose."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5f6e30d54acd02c1",
+    "proof": {
+      "digest": "5ab0ca61d52cb43d32e610649f47e4d21f28377373914a5204ae8ad3d30b6d05",
+      "name": "the wizard sends the exact previous object and leaves proposed seat validation to Save"
+    },
+    "reason": "The bound scope's last read is sent unchanged and independently of proposed edits; a previous-snapshot-copy mutant was caught on sem-base."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-d7007ea8a6fef4e5",
+    "proof": {
+      "digest": "11a13990881da5e86f913110f85eba2df5c27a60fdc11b9f82912149fc118e22",
+      "name": "SettingsDraft"
+    },
+    "reason": "The command-local draft owns scope, last read, normalized pending settings and focus; ports and inheritance are recomposed from that snapshot."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-63972862c7cea4b2",
+    "proof": {
+      "digest": "3d839848ebdb8d8d464f1b6d1f280a466c6b6c97d6d49267ae3959254956a17b",
+      "name": "draftMenuStep"
+    },
+    "reason": "Save is a separate branch from editor selection and clear; an editor only produces another draft."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-a1b39dc0a906f868",
+    "proof": {
+      "digest": "fe9d4427b523b946f5a06beee17d887d0e042210cca5cd0c6f73188b147cc0a7",
+      "name": "configure"
+    },
+    "reason": "The command selects scope once and advances only the command-local draft until it closes."
+  },
+  {
+    "destination": "property",
+    "id": "A1-93b2758da29c8f53",
+    "proof": {
+      "digest": "3b8838b299635b9c40b5e105dc24e5ad4862705f7a2a59f529932f67588a8798",
+      "name": "normalization removes empty model drafts but retains explicit panel-off and lens-clear overrides in canonical order"
+    },
+    "reason": "The admitted golden assertion checks omission, explicit overrides, property order and idempotence; both drop-false and drop-empty-lens variants were caught."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-e58ecb6a1d5a2952",
+    "proof": {
+      "digest": "356bb616b2fb365a5f98fdb438b59008084cfe336b52d8ef148abad2e08dce99",
+      "name": "saveInput"
+    },
+    "reason": "A write identifies one scope and sends both its proposed values and previous snapshot."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-3fbd4739bd83358a",
+    "proof": {
+      "digest": "1922a879c4af5e6bd163618a35947733c121c310d0349b441e0d8badcf3cac4f",
+      "name": "globalSettingsFile"
+    },
+    "reason": "Global path precedence and its absent case now belong to the named path selection."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c59cbcb0f8e2911b",
+    "proof": {
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
+    },
+    "reason": "Project path selection distinguishes repository root, nonrepository directory and the coincident global path."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-5d45960fe3f1fb71",
+    "proof": {
+      "digest": "88e6198de41e4de48faa3a709dd76a0c25fb96383cb27464c99b5ba1fc3e542c",
+      "name": "loadSettings"
+    },
+    "reason": "The named read method constructs both scoped records and their effective values."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-890c1b610d7f6208",
+    "proof": {
+      "digest": "784f32b4ed0b3cb7817fb07dad6bea0afbf0b1f7d3e54ad3bee1bdb9867c320a",
+      "name": "planReplacement"
+    },
+    "reason": "The plan computes effective settings by reading the peer scope before guarded target replacement."
+  },
+  {
+    "destination": "property",
+    "id": "A1-babcccefa0714cc2",
+    "proof": {
+      "digest": "98e0e4eaf272722c8dd4a5c1a22f1793528aea0819110800b9e383e077ee3160",
+      "name": "revoking an already-absent settings file is a no-op even with a nonempty previous snapshot"
+    },
+    "reason": "Admission on sem-base caught compare-absent-reset; success and absent parent establish the removal fast path is not a replacement."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5cfca770880e5ff1",
+    "proof": {
+      "digest": "e9bd7c480ae5276a4dad7716a02ad8b4f513f93c37e978a56f9e5722fd144368",
+      "name": "two spellings of one settings file share one save permit across independent activations"
+    },
+    "reason": "The symlink and real path race on one permit; using the path spelling as the key fails the assertion."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-9289f8adb2361186",
+    "proof": {
+      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
+      "name": "writeSettings"
+    },
+    "reason": "The previous-value comparison occurs under the target permit and refuses mismatches before replacement."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-1e3c6c7a1df7e630",
+    "proof": {
+      "digest": "cb7bcc0da6e96bf926c11c2b9361c72082465cc2100a17b9dd5460e883e88058",
+      "name": "refusingOwnVerdict"
+    },
+    "reason": "The own-session rule applies to either affirmation and preserves different confirm/resolve copy."
+  },
+  {
+    "destination": "property",
+    "id": "A1-0370393df8db771e",
+    "proof": {
+      "digest": "8d9688caae1db8e1b14d2ceaf495c9de67c7e2c485dd74fc31e7986c9717ba17",
+      "name": "recording a verdict clears stale text while a supplied verified anchor and quote replace only the active pin"
+    },
+    "reason": "The admitted generation test catches retained stale text and checks both a supplied replacement pin and a verdict with no replacement."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-7166409f0a9bd073",
+    "proof": {
+      "digest": "2c69f50e6f15420e34c8722950f21d4b1b803e3848cfdf2389625c12e1a59d42",
+      "name": "entryById",
+      "path": "packages/opencode-directorate/src/feature/ledger/entry.ts"
+    },
+    "reason": "The block merely repeats the lookup and its optional result."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-f1f31af2f245d326",
+    "proof": {
+      "digest": "f47f504f50a4dea9fc2be8c54fe773db38678e4e56eb4e5d91cf79c625097d22",
+      "name": "recordDecision"
+    },
+    "reason": "Entry corrections replace the list by rebuilding the Ledger value rather than mutating it."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e4562f3633fa453c",
+    "proof": {
+      "digest": "9b513e909b279400814a5197aec0963ab3d39e16d70189b49b642b2b013070fd",
+      "name": "sealIndex: names the latest reported seal on its own, then lists the ten most recent"
+    },
+    "reason": "The existing test already catches restricting the latest-reported lookup to recent seals; it passed on sem-base and failed on recent-only-reported."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-2cf6fa4ad4ef0aef",
+    "proof": {
+      "digest": "ba44e7985b7c6d2fd358ed35f65b73c6081e618342bc1d812bffb620cf66f8dd",
+      "name": "panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report"
+    },
+    "reason": "The existing panel test explicitly rejects Nearby entries in the second Seat's add reply; it caught the seat-nearby mutation on sem-base."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-f051ad765d010d1d",
+    "proof": {
+      "digest": "e8ed2b2e7c3ecf0a2d5b7df9b24781c9c3762a8079743d2a99c1081933568134",
+      "name": "Gates"
+    },
+    "reason": "Gates owns immutable memory revisions and computes what new gap memory should be supplied."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-98594496a13e9e60",
+    "proof": {
+      "digest": "671af862122b9db948f1e5407277d93ad8182e7dd469dbd35ad4edf91e29add1",
+      "name": "gate order: Coverage, Seats, Active Personnel before the fingerprint check; Containment Drift, then the Dossier, after it"
+    },
+    "reason": "The existing ordered hold loop stops for remembered gaps and checks both locked stages; its assertions caught separate gap-past-lock-order and drift-past-lock-order mutations on sem-base."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c28c45db5c41d375",
+    "proof": {
+      "digest": "c93e37cd96254845f04026ada1949eaca82afa07d71e0dcdadb2f7a62da20bed",
+      "name": "holdUnseenGap"
+    },
+    "reason": "A gap produces a hold only if the gate identifies it and the corresponding memory patch contains unseen evidence."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-46f93b8fb7fc1d98",
+    "proof": {
+      "digest": "ee31af69d2a447a2706317236e332c2fb6cd99d850bae52404dbcd3c9031045f",
+      "name": "SettingsChanged",
+      "path": "packages/opencode-directorate/src/feature/settings/store.ts"
+    },
+    "reason": "The tagged error's message already says that the file changed since the dialog opened; the triggering comparison has a separate row."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-5656da8510f8ac6e",
+    "proof": {
+      "digest": "02bcc530025aed3f4f7c9f24cd8300ff6e74bb5b3a50760a85ea4c618f3c837d",
+      "name": "adjudicateVerdict"
+    },
+    "reason": "Read-only authorization composes the ordered refusal rules over the actor, entry and claim; Entry and Ledger own the actual revision."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-deb17db2ec701945",
+    "proof": {
+      "digest": "822d938b0139a4d330159736bb23bb81bf05bdcd519cd7bcfedf44fe5c76c60b",
+      "name": "VerdictClaimSchema",
+      "path": "packages/opencode-directorate/src/feature/ledger/decide.ts"
+    },
+    "reason": "The block merely labels the unchanged schema which selects the submitted fields the adjudicator consumes."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-73947e6c557a9e17",
+    "proof": {
+      "digest": "dcb8e2cbcba3d94a7eebc56e4b95de8b6b0dd0c7872b6db8984566e89e2969c6",
+      "name": "Ledger projections and wire shape"
+    },
+    "reason": "Records decodes ledger.json as an immutable pair of ordered lists; commands supply a next Ledger rather than mutate the persisted one."
+  },
+  {
+    "destination": "property",
+    "id": "A1-0819f54e81da4f1f",
+    "proof": {
+      "digest": "8c318bb3b35e333f83daedc4845287e876de1a0eb500f83e220b6e561634c964",
+      "name": "entry IDs share one grammar but text extraction accepts only complete references in encounter order"
+    },
+    "reason": "The assertions distinguish whole-value decoding from word-bounded extraction and reject zero or prefixed filing numbers."
+  },
+  {
+    "destination": "property",
+    "id": "A1-c9b320fbcaa1497a",
+    "proof": {
+      "digest": "8c318bb3b35e333f83daedc4845287e876de1a0eb500f83e220b6e561634c964",
+      "name": "entry IDs share one grammar but text extraction accepts only complete references in encounter order"
+    },
+    "reason": "The extracted IDs are asserted in encounter order, including repeats."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-dd396752fdf6c578",
+    "proof": {
+      "digest": "79b82ba5312ca6dbdfef2788c0688aef08a278d7b3b9eae06a7b38ea9e07507c",
+      "name": "Dossier authorization and writes"
+    },
+    "reason": "Settings and Ledger lens identifiers are shared with the separately packaged review-lens playbooks."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-212c7b3f820a0258",
+    "proof": {
+      "digest": "9f0de8bb3ce60a7017e4bd5706390e65df2db3d7e6424374e5567e27d8bfc8f5",
+      "name": "directorate_note answered: only the Liaison settles a failed Auditor's exact question"
+    },
+    "reason": "Already checked by the named role/exact-question integration guard; see the answered-note mutations in the run log."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5806f0ee1daa8760",
+    "proof": {
+      "digest": "06a75cd6e5c3cd0a304000fda19114239f226693eed27c14facbac4ea53e8c89",
+      "name": "carry keeps prior ID and report status separate from the next entry status"
+    },
+    "reason": "The transition records whether the old report confirmed the finding without changing today's status."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-679865f374053253",
+    "proof": {
+      "digest": "dcb8e2cbcba3d94a7eebc56e4b95de8b6b0dd0c7872b6db8984566e89e2969c6",
+      "name": "Ledger projections and wire shape"
+    },
+    "reason": "A stored Verdict is the Records-to-dossier/render schema for historical actor/time/evidence and optional severity or duplicate link."
+  },
+  {
+    "destination": "property",
+    "id": "A1-a1e8b9168a2a192d",
+    "proof": {
+      "digest": "06a75cd6e5c3cd0a304000fda19114239f226693eed27c14facbac4ea53e8c89",
+      "name": "carry keeps prior ID and report status separate from the next entry status"
+    },
+    "reason": "The assertion checks the old ID and both possible prior status values on a re-keyed entry."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-2d44da69e20f2e9e",
+    "proof": {
+      "digest": "dcb8e2cbcba3d94a7eebc56e4b95de8b6b0dd0c7872b6db8984566e89e2969c6",
+      "name": "Ledger projections and wire shape"
+    },
+    "reason": "The `Note` record is the persisted bridge between Ledger intake and Report projection; section selection itself has a separate branch witness."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-f34986a6140ccbfe",
+    "proof": {
+      "digest": "dcb8e2cbcba3d94a7eebc56e4b95de8b6b0dd0c7872b6db8984566e89e2969c6",
+      "name": "Ledger projections and wire shape"
+    },
+    "reason": "Identifies which aggregate is decoded and encoded as Records' ledger.json."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-949154a360f09eb1",
+    "proof": {
+      "digest": "c7b8737504968339389ea3374c9de89ad01b8b5140b6b6238d7a6f63e0db805f",
+      "name": "ledgerTools"
+    },
+    "reason": "The registration function now explicitly delegates the four operations in order."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-ca20b9491005aea6",
+    "proof": {
+      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
+      "name": "registerLedgerList"
+    },
+    "reason": "Its route distinguishes repository index without a seal from a seal-specific dossier."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-031f16f5aa3b8830",
+    "proof": {
+      "digest": "9b513e909b279400814a5197aec0963ab3d39e16d70189b49b642b2b013070fd",
+      "name": "sealIndex: names the latest reported seal on its own, then lists the ten most recent"
+    },
+    "reason": "The existing test asserts a ten-row cap, and its failure on the nine-row mutant is recorded."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-3c79410367827052",
+    "proof": {
+      "digest": "9b513e909b279400814a5197aec0963ab3d39e16d70189b49b642b2b013070fd",
+      "name": "sealIndex: names the latest reported seal on its own, then lists the ten most recent"
+    },
+    "reason": "The recent-only-reported mutation already caught the distinct older reported row disappearing."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-f1d58cc2a25be5d3",
+    "proof": {
+      "digest": "5f2b1230124667204d5e53ef382f300c71819d504ce25d19e37bb7058af7093e",
+      "name": "entryRow: brief is one line; full shows the anchor, claim, verdicts, and earlier verdicts"
+    },
+    "reason": "The existing test detects mixing the full projection into brief output; see full-for-brief."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9acf83eaebc20c8a",
+    "proof": {
+      "digest": "6467b4f1e1f79113c4a0617b3e33803278d6fde8b549529b5e705d514073ee12",
+      "name": "ledgerShown: the seal's header over the picked entries, or No entries."
+    },
+    "reason": "The explicit empty-selection case rejects dropping the header; see no-empty-header."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a603d61ee44a20f0",
+    "proof": {
+      "digest": "cb7bcc0da6e96bf926c11c2b9361c72082465cc2100a17b9dd5460e883e88058",
+      "name": "refusingOwnVerdict",
+      "path": "packages/opencode-directorate/src/feature/ledger/decide.ts"
+    },
+    "reason": "The blanket different-session language is false: the same session may withdraw its own open entry. This guard, not registration, decides that boundary."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-7011100374adee63",
+    "proof": {
+      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
+      "name": "registerLedgerList"
+    },
+    "reason": "Git.rootOption is the only conversion of nonrepository to absence; other failures still leave this command through the typed error."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-2cd8c674d699497e",
+    "proof": {
+      "digest": "25eb88706625f758b33861c0ee96b5634f2f138cc3a612c697e1a070cd71e4ba",
+      "name": "Directive persistence and Markdown"
+    },
+    "reason": "The stated Protocol field group is shared by Seal serialization, report transitions and readers."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-212bb2853111901c",
+    "proof": {
+      "digest": "25eb88706625f758b33861c0ee96b5634f2f138cc3a612c697e1a070cd71e4ba",
+      "name": "Directive persistence and Markdown"
+    },
+    "reason": "Protocol is the persisted Seal contract, not local gate counter state."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-6b86e216af2165c8",
+    "proof": {
+      "digest": "25eb88706625f758b33861c0ee96b5634f2f138cc3a612c697e1a070cd71e4ba",
+      "name": "Directive persistence and Markdown"
+    },
+    "reason": "Ship reads the saved Directive from a reported seal without reparsing Markdown."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-536b55427b7dcf0f",
+    "proof": {
+      "digest": "87006ac33b46ced8dac0d3d24a69a78e71d26f940b614bdcb69ad029bfae080a",
+      "name": "observeFilingFreshness"
+    },
+    "reason": "This operation classifies changed paths and unverified explanations separately, including a changed fingerprint with an unavailable list."
+  },
+  {
+    "destination": "property",
+    "id": "A1-7d110d842dd371ff",
+    "proof": {
+      "digest": "2d19c87ebae339fc36b152bd65d59c7f2ba31342188ab50f47883ab49e152539",
+      "name": "refresh resets gate memory and stale paths without claiming a second freshness verification"
+    },
+    "reason": "The revision clears gate memory and staleFiles while retaining freshnessUnverified."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c73938c7b4671578",
+    "proof": {
+      "digest": "dd15b9f34c42d2565ecc2b2b9304b123f2e713211a004d428311ac309e5eac96",
+      "name": "assess"
+    },
+    "reason": "The class assessment computes ordered reasons and status without inspecting gate memory."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-87cb5765152f383b",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "Report supplies manual/automatic revisions; the Review door publishes and only then executes the epilogue."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-183f2efe5ed22c13",
+    "proof": {
+      "digest": "87006ac33b46ced8dac0d3d24a69a78e71d26f940b614bdcb69ad029bfae080a",
+      "name": "observeFilingFreshness"
+    },
+    "reason": "Its Result match handles an unavailable observation separately from successful comparison."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-d586c8a0738a3173",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "Manual filing's caller receives saved Markdown without a replacement seal on readback; a new filing is a revision with a seal."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-a1e8c125945cb7e9",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "The Review door distinguishes typed ProtocolHold from success and from a storage failure on the filing channel."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-a5b9d2eb11117607",
+    "proof": {
+      "digest": "cc4a0129660bc6b311bf6a753304caafc274739ed4b113f1adf7b3b839501a5f",
+      "name": "finalize"
+    },
+    "reason": "Finalization feeds manual prose to Markdown and unattended reasons/status into the same Directive before stamping."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-750e6c4aeb5ef7e5",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "Review owns publication and supplies the already-read fingerprint result to finalization; Report returns the pair without writing files."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-8ea0a13583293962",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "The Review door passes a seal and a lazy ledger read rather than requiring a completed ledger read to answer a saved report."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-571715ba92349690",
+    "proof": {
+      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "name": "fileUnattended"
+    },
+    "reason": "The typed duration preserves the exact deadline comparison and is considered only if no abandoning owner was supplied."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-130f9a7f6d793443",
+    "proof": {
+      "digest": "9497c99f96737ba196afaba6a3b4ce7dbd0904a05be6e69556e9b75c9d818a9e",
+      "name": "issueDirective"
+    },
+    "reason": "The operation returns saved Markdown first, otherwise applies both gate stages around one fingerprint read before building a publication."
+  },
+  {
+    "destination": "regression",
+    "id": "A1-66d7688300fecc17",
+    "proof": {
+      "digest": "a42e57db5f8b7160e701f1f854c132d03df46849a3adf5645a5280ca3a827026",
+      "name": "a reported seal returns stored Markdown without loading the ledger or running gates"
+    },
+    "reason": "The new baseline-admitted test supplies a stored report and a defective ledger read; any re-entry into the fresh path fails."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f7cae2cd9a169b05",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "The test checks next gate memory and that an unchanged current fingerprint does not repeat the hold; it does not promise every gate is bypassed."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-f21767438137938d",
+    "proof": {
+      "digest": "2fc90c2cd7d0e629b5c015cbceb7968942b3ccd06aa33661ad426af16ba5cca9",
+      "name": "noticeAfterClose"
+    },
+    "reason": "Exhaustive filing-kind dispatch chooses the owner notice or the qualified recovered delegation."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-863ee6e4b7967f9e",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "The recovered notice port delegates delivery to Review after Report has qualified the saved owner; the port is not an owner lookup."
+  },
+  {
+    "destination": "regression",
+    "id": "A1-eed05e8a71658bbf",
+    "proof": {
+      "digest": "3ecc59b0b2058bd070a63d4b82e06d12a5f30a708d58f6f383905bcbe3df271f",
+      "name": "the notice ID is derived from persisted filing time, seal and notice kind"
+    },
+    "reason": "Exact expected prefix and independent SHA-256 calculation, stable across derivation, distinguish minting, wrong inputs and wall time."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-55596add2e39b6e6",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "The cross-component protocol is the saved-commit to close to notify handoff, with handled step failure and replay but no exactly-once delivery promise."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-d2303566d56ec9d5",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "Both filing requests go through the Review actor's filing path; Review commits and answers before running the epilogue."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-e1def694d9ac715f",
+    "proof": {
+      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "name": "fileUnattended"
+    },
+    "reason": "Separates owner-abandonment admission and deadline grace before either can load the dossier and file."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-0a1f5aa0c705bb55",
+    "proof": {
+      "digest": "ea0521ed053192281f5bc3a6d0a1a1df7df42c1463d9b3c362f950a57fc7c6a0",
+      "name": "Filing and publication"
+    },
+    "reason": "The genuine boundary is placement of the fingerprint observation between the two pure gate decision stages, with hold versus publish on the Review door."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-5e9e54de9ffdeb24",
+    "proof": {
+      "digest": "7150856f848e6bff26bee2759793faab52db20fa544f51c30e4fca1ee8d21493",
+      "name": "heldRevision"
+    },
+    "reason": "This revision constructs the typed reply and next seal's remembered evidence together, without a publication."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a34fa6056efcdc3f",
+    "proof": {
+      "digest": "671af862122b9db948f1e5407277d93ad8182e7dd469dbd35ad4edf91e29add1",
+      "name": "gate order: Coverage, Seats, Active Personnel before the fingerprint check; Containment Drift, then the Dossier, after it"
+    },
+    "reason": "The existing fixture catches the personnel-first mutation as well as checking the full pre-observation order."
+  },
+  {
+    "destination": "property",
+    "id": "A1-9f4295b1770bd98f",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "The new test detects Dossier-first and suppressed drift, and checks Dossier after a remembered fingerprint."
+  },
+  {
+    "destination": "value",
+    "id": "A1-298978580ca29ef3",
+    "proof": {
+      "digest": "da3085511109813b4fb30f356dc29a96ee5de508a14372b759f2d67235c8dac3",
+      "name": "projectDuplicateRoots"
+    },
+    "reason": "One traversal per entry yields root lookup plus ledger-ordered duplicate groups through the Ledger root operation."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c60edee2c985b3ad",
+    "proof": {
+      "digest": "ba44e7985b7c6d2fd358ed35f65b73c6081e618342bc1d812bffb620cf66f8dd",
+      "name": "panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report"
+    },
+    "reason": "The existing table assertions cover direct plus merged credit, and fail when duplicate credit is skipped."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-f843c6e990e0049c",
+    "proof": {
+      "digest": "772bca3c5443b157e9c5ab60c5989c0c8f463525ac5a53fff618b8a87016d787",
+      "name": "render: one bulk disposition's note appears once, its files capped, and the Directive stays under the output limit"
+    },
+    "reason": "The established rendering guard rejects uncapped display; see unlimited-disposition-lines."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-175ece2c6be00940",
+    "proof": {
+      "digest": "772bca3c5443b157e9c5ab60c5989c0c8f463525ac5a53fff618b8a87016d787",
+      "name": "render: one bulk disposition's note appears once, its files capped, and the Directive stays under the output limit"
+    },
+    "reason": "Its one-note assertion catches grouping by file instead of disposition note."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-794786783a79738f",
+    "proof": {
+      "digest": "6e0f22f83530bbf932a5511b82e9a7d8a969bec4835ac205cac6054e5aa060d4",
+      "name": "decision"
+    },
+    "reason": "Literal restatement of the displayed actor formatter and optional verdict fields, not an eligibility rule."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-79d6f1a2104b10b9",
+    "proof": {
+      "digest": "ba44e7985b7c6d2fd358ed35f65b73c6081e618342bc1d812bffb620cf66f8dd",
+      "name": "panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report"
+    },
+    "reason": "The same table guard asserts raised, total confirmed and exclusive counts; no-duplicate-credit changes two rows."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-0e29f407e19270ae",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "The Report entry is the stable port through which Review invokes filing, registration and epilogue."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-524305f3786f3da7",
+    "proof": {
+      "digest": "140766781c52139c3edd67576b6f2448971ed36fa096f68f506468d0f2cc24e1",
+      "name": "Host and RPC surface"
+    },
+    "reason": "The host plugin calls a common wizard that exposes typed errors and whose outer adapter answers through host alerts."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c4bc56272ca3ce6b",
+    "proof": {
+      "digest": "7d24a51fd8c5bd745ef950d5894168166b81f457c0418bac47929f1c2d480fa5",
+      "name": "CONFIGURE_DESCRIPTION"
+    },
+    "reason": "The comment adds no rule or text: this is the description both registrations pass to their host."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-5d5d1da3167b880c",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Servers provide an optional rejection reason to host promise clients; distinguish absent legacy payloads versus current error code."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-1228623f284824b0",
+    "proof": {
+      "digest": "4570057bad61c0a3018d0c4f8817bcefe55ba369f81b671a793eb2c35e9814c7",
+      "name": "Command-local settings state"
+    },
+    "reason": "The backend captures the client plus invocation-specific location and forwards both reads and writes to that endpoint."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-6a6850599d01c808",
+    "proof": {
+      "digest": "e1a48c395750522f0ab9daa39c07af91973f3eba3bb1409b5737534f3b6503c5",
+      "name": "configureFromHost ends an interrupted walk quietly, with or without a signal, and throws other failures readably"
+    },
+    "reason": "The existing interrupt/death test guards the handled outcome; reporting interruptions as ordinary failures fails it."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-3871f26894357b6e",
+    "proof": {
+      "digest": "140766781c52139c3edd67576b6f2448971ed36fa096f68f506468d0f2cc24e1",
+      "name": "Host and RPC surface"
+    },
+    "reason": "Both independent host plugins adapt dialogs and location to one wizard; only the server validates models and writes."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-3be0b5ddeefff1c4",
+    "proof": {
+      "digest": "0c9b1c684157e21e45024f409546975e13ae269e5f36ee4e152db668968e2d32",
+      "name": "Settings dialog ports"
+    },
+    "reason": "Shared wizard choices carry disabled state that capable host adapters implement and Desktop omits when the native selector cannot support it."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-3c01cc2fb5eeaad5",
+    "proof": {
+      "digest": "85aa0252f2c834aee95e11bb5c5e6bfab7b4181b4b56c62a5ada8974651fb946",
+      "name": "DialogChoice"
+    },
+    "reason": "The text only restates that the generic choice pairs its label shape with the value."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-815477afe8335de3",
+    "proof": {
+      "digest": "800dce091c0dd1a916688e535a05908baeda4daa84c9ccf51a4466a0ea0c4327",
+      "name": "SelectDialogSchema"
+    },
+    "reason": "The text only names the already declared title and optional placeholder."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e02a7a4e18ea5e3c",
+    "proof": {
+      "digest": "02221e5645bd44c20d57838d0b3423e671321ba0828d50c1083771cba1639b9f",
+      "name": "PromptDialogSchema"
+    },
+    "reason": "The comment merely repeats title, description and optional initial value."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-04a3ddccf37aab42",
+    "proof": {
+      "digest": "b90d6deae2d9f9d1f0313879d57e442accb83276ccf9181bda8b0f2f54917194",
+      "name": "ConfirmDialogSchema"
+    },
+    "reason": "The text restates description and the already required confirm/cancel labels."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-70c7c53a19fca739",
+    "proof": {
+      "digest": "5161cc287da2179feabfa677e9024e1896a5d1d05007fed2e4ee64f54333e5fe",
+      "name": "AlertDialogSchema"
+    },
+    "reason": "The text restates a title/description message; the dismiss-vs-input contract is on the Dialogs port."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e11e5eec39df1249",
+    "proof": {
+      "digest": "aaac1b8f4b45b9a276c896bd2e3293203ac1bc492e5b0fad5650d48ed5f3a901",
+      "name": "ToastVariantSchema"
+    },
+    "reason": "The comment paraphrases the three literal severity names and imposes no additional rule."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c5bf3cbeb63e5bb0",
+    "proof": {
+      "digest": "69749d3e6cc57d9f3341a23ac77a3171d06695a4901f9ef76f3f8e4d3db90d97",
+      "name": "desktopToastVariant"
+    },
+    "reason": "Desktop delegates the host capability translation to a branch that maps warning to its default, not to error."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-320cf6deef4a579d",
+    "proof": {
+      "digest": "a4a2113020aae3163f28721ecfc789831dc74170fdc8daeafafe0e06704b8390",
+      "name": "terminalToast"
+    },
+    "reason": "The TUI adapter keeps title absence as field absence and passes through severity; Desktop has its separate default."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-0a513bb5db2ba75d",
+    "proof": {
+      "digest": "0c9b1c684157e21e45024f409546975e13ae269e5f36ee4e152db668968e2d32",
+      "name": "Settings dialog ports"
+    },
+    "reason": "The wizard and host dialog implementations agree on dismissal/decline results; it is a cross-host callback protocol."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-e2dbc5666c4c442a",
+    "proof": {
+      "digest": "0c9b1c684157e21e45024f409546975e13ae269e5f36ee4e152db668968e2d32",
+      "name": "Settings dialog ports"
+    },
+    "reason": "The location carried to RPC is independent from the host's display-path formatting used by the dialog port."
+  },
+  {
+    "destination": "property",
+    "id": "A1-47fad5fefccf04cc",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "The test checks every menu option's ordered title rather than taking order from the literals alone."
+  },
+  {
+    "destination": "property",
+    "id": "A1-1948d6df2ed54d35",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "It asserts both charter and jurisdiction labels returned for a single scope-selection request."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-eb2891da8cd50d65",
+    "proof": {
+      "digest": "eaf4b68f30eb3acd9a457fcfe8db61ee1e745686a1e08e9d137522ff96335f9e",
+      "name": "without a global config directory the Global Charter is shown but cannot be picked"
+    },
+    "reason": "The named guard checks disabled choice and its exact missing-file copy; enabling the option fails the guard."
+  },
+  {
+    "destination": "property",
+    "id": "A1-21ed66cdfca764b7",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "Explicit missing-project input checks a disabled local choice with the global-file explanation."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-77e4d71d7784bd24",
+    "proof": {
+      "digest": "99c3288313a154a0643c43c88c18942099bbd7802205ec118c3b93e47f7524d2",
+      "name": "SeatActionSchema"
+    },
+    "reason": "The comment labels the three already exhaustive action literals; runtime ordering and host disabled behavior are separate cases."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a6f5a058e04144aa",
+    "proof": {
+      "digest": "ae281052fed628d4812f44b6a3663a13156eb9bb1c8ae9af1c7d743551f3582c",
+      "name": "SeatsCommandSchema"
+    },
+    "reason": "The comment restates the add/clear command literals without imposing extra transitions."
+  },
+  {
+    "destination": "property",
+    "id": "A1-adb57040a7bb6777",
+    "proof": {
+      "digest": "c3f2b5573421e9f464997c2fb5d732881729955e4bb3e8821ac812a630da4ce8",
+      "name": "the project lens editor distinguishes an empty override from inheriting the global list"
+    },
+    "reason": "The two scripted saves observe explicit empty disabling versus removal of the override."
+  },
+  {
+    "destination": "property",
+    "id": "A1-ce94692daad5148a",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "The test opens the mode editor, picks Unset and checks the resulting scope write contains no mode override."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9cb47f0c887bdb59",
+    "proof": {
+      "digest": "dcab883ed1c127ece0351334259563cb9c4a34401a4b9d266f804a8c643593d1",
+      "name": "choosing Model default seats the model with no variant, and clears a seat's variant"
+    },
+    "reason": "The established test checks property absence and catches keeping a default variant label as a value."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-aaec003bb0d90f1d",
+    "proof": {
+      "digest": "e2dc92f006546d713a54ad47883ad5779065abd5b475a9120dad2571738711c9",
+      "name": "PanelChoiceSchema"
+    },
+    "reason": "The comment is just a label for the three literal alternatives; toggle behavior is not asserted there."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-f618885d9a1b31e8",
+    "proof": {
+      "digest": "682184d4aaa3be82d45af4b8328c2d99ad271468125c5e5c59868e6e5fb10ce4",
+      "name": "Choice"
+    },
+    "reason": "This is exactly the element type of the model list the RPC returns; no selection or eligibility algorithm was stated."
+  },
+  {
+    "destination": "property",
+    "id": "A1-42ea560fd90c8e02",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "The observed Unset choice displays the inherited mode while the draft maintains an absent override."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-0995919880351341",
+    "proof": {
+      "digest": "d1b73546f3ff26e94f8b62a5188a08b5e4231655f33d5f70231c5c6de4e9dfb0",
+      "name": "budgetRange"
+    },
+    "reason": "The expression is exactly the source budget limits formatted for display, not a duplicate min/max declaration."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-1682112db583af4e",
+    "proof": {
+      "digest": "bc086d451fe1e7b856969d98330ff8b31581c8943c85de4682355f3e01139a13",
+      "name": "editors leave no empty sections: removing every seat and budget writes nothing for them"
+    },
+    "reason": "The existing editor checks absence when the last budget is unset; keeping that budget fails it."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-d9405c01d87e7e69",
+    "proof": {
+      "digest": "066692c7088c4e67e58a4856382df244dbd32f3468faf188fc05a704f21e305a",
+      "name": "budgetChoices"
+    },
+    "reason": "This only labels the function's projection, which explicitly builds options over the mode schema with the fallback in the description."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-4d310b45e47257ba",
+    "proof": {
+      "digest": "71f75a39aa75a1fe8a20089e5e4282e6eae2d65706c6ceaeaa9b703c61daa67c",
+      "name": "KeyEditorSchema"
+    },
+    "reason": "The shape already names its title and fallback; the action chosen from those labels is a separate test."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9e2bddabf49202a9",
+    "proof": {
+      "digest": "fbb82ca408b226e595546c417023811265327253805a83dc0ca95822bea79be4",
+      "name": "LiteralEditor"
+    },
+    "reason": "This comment only expands the declared fields and setter signature."
+  },
+  {
+    "destination": "property",
+    "id": "A1-5778cb6387636daf",
+    "proof": {
+      "digest": "83d800e75b9026666eddc347bce322f7c8dc2fc15fdb34c8ee09908100a90caf",
+      "name": "the wizard displays the menu in command order with scope labels and fallbacks"
+    },
+    "reason": "Scripted dismissal preserves the current draft; selecting Unset drops the override before Save."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-0d7bb8fe38dcf9b3",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Tool ingress, strict user-edited file decode and RPC model validation are different component boundaries; the checked strict-decode and validation branches have separate rows."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-33269b76b9866d35",
+    "proof": {
+      "digest": "077fe4c5ae10afbebef48e6d3e9fe7941222df6971a775ae98f1fa9035b6a5e9",
+      "name": "executeConfigure"
+    },
+    "reason": "Role and action routing are explicit, with invalid input and model errors checked in the write branch before file replacement."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-f9755e5e43feb052",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Expected store and validation errors are translated to the RPC reason contract understood by old and new clients."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-2da30d18dfbc9640",
+    "proof": {
+      "digest": "fb61a47c14d4e1a2698e4e1b0aa75d19073b08691a92b920e34e5f1fc2b758d8",
+      "name": "D5"
+    },
+    "reason": "This existing control catches omitting the admission check that preserves the holder reason and refuses both methods."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-e0090b1695c5498f",
+    "proof": {
+      "digest": "077fe4c5ae10afbebef48e6d3e9fe7941222df6971a775ae98f1fa9035b6a5e9",
+      "name": "executeConfigure"
+    },
+    "reason": "The parser-selected action executes a distinct write versus show operation."
+  },
+  {
+    "destination": "mode",
+    "id": "A1-1de7be5a2693d928",
+    "proof": {
+      "digest": "88e6198de41e4de48faa3a709dd76a0c25fb96383cb27464c99b5ba1fc3e542c",
+      "name": "loadSettings"
+    },
+    "reason": "The named projection reads both scoped files and returns the actual effective overlay."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-a59f048392013cf7",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "The host model inventory crosses from enabled chat models into provider/model references with variants in the RPC and tool."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-23f6c43ba3fca737",
+    "proof": {
+      "digest": "ef2bb90bc0eb894541af67f85d89a6d227547b8274520072af842880b66160bd",
+      "name": "directorate_configure: validated writes per scope; the project overrides global key by key; seals use the result"
+    },
+    "reason": "The existing tool integration guard refuses unavailable models and variants before saving; use bypass-variant-check as the paired negative."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-b9f92a223fb3a98c",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Activation only registers the settings endpoint for its lifetime; requesting an RPC is gated separately and registration failure need not stop reviews."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-5affebb090130288",
+    "proof": {
+      "digest": "fb61a47c14d4e1a2698e4e1b0aa75d19073b08691a92b920e34e5f1fc2b758d8",
+      "name": "D5"
+    },
+    "reason": "The named existing baseline-green control defeats the admission bypass at the exact shared method guard."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-02fc577170691871",
+    "proof": {
+      "digest": "be7746cf458d869cffcc9a1665aa4cfaad867962a114e2016932e5fb8090fc77",
+      "name": "Charter, jurisdiction and request"
+    },
+    "reason": "Names external configuration paths and the Settings-to-Review request contract; the separate merge and resolution rows now require behavioral/code proofs."
+  },
+  {
+    "destination": "value",
+    "id": "A1-d10ebdaf043cdd7c",
+    "proof": {
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
+    },
+    "reason": "The directly executable selector distinguishes configured global from repository-relative project paths and coalesces identical paths."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-8d7f0a8a25e8fb5b",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "The legacy busy reason and current refusal reasons are an RPC compatibility agreement, including across overlapping revisions."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-45085bb5aa82e3ae",
+    "proof": {
+      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
+      "name": "writeSettings"
+    },
+    "reason": "A normalized empty settings input goes through the removal branch and never replaces it with an empty JSON object."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-b2147532506e5104",
+    "proof": {
+      "digest": "42825bbbb163f150a7450af872e5d73ae51a014a2bb3e6b52ec572c546afbc34",
+      "name": "merge: the project's keys override the global ones, key by key within each section"
+    },
+    "reason": "The existing case table detects replacing the whole panel section on one project key; see shallow-panel-overlay."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-be819b3497d4c761",
+    "proof": {
+      "digest": "be7746cf458d869cffcc9a1665aa4cfaad867962a114e2016932e5fb8090fc77",
+      "name": "Charter, jurisdiction and request"
+    },
+    "reason": "Review supplies optional mode, panel flag/model refs and budget across the Settings resolve boundary; precedence has an independent witness."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-2d97ec419d79807f",
+    "proof": {
+      "digest": "b5ab36cbac12a7a433479fe693db6b17ada3531d890dd782909849e3e480c19b",
+      "name": "resolve"
+    },
+    "reason": "Names the requested and configured seat selections; own request mode and minutes take precedence without changing field presence."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-f05e7b7aea033656",
+    "proof": {
+      "digest": "05481da753a9a23caab1e1c3877af6b6044681365a9dad8113a03e3603ae7be9",
+      "name": "describe: one line of what is set, or nothing"
+    },
+    "reason": "The existing fixture asserts undefined for empty settings and exact labeled text for populated settings; see empty-description."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-60f177628510122b",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Server, Desktop and terminal share the same Standard Schema RPC contract and its exported subpath."
+  },
+  {
+    "destination": "value",
+    "id": "A1-ef50ada05b34af8d",
+    "proof": {
+      "digest": "8d170194ff3e7732fa1dae6121fd4c7ea65565b9e80917265965e2b3ad70495d",
+      "name": "SettingsRejectionSchema"
+    },
+    "reason": "The wire rejection uses a named reason codec rather than inspecting opaque exceptions in the wizard."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-1fc7d1ec9b3c911f",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "The rejection payload must permit a reasonless server response during compatibility with older server modules."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-b07972129b62fa13",
+    "proof": {
+      "digest": "213367919e5fcf096f9eac8aa207291306fa98e242f0dec45b0e3a4d3360335d",
+      "name": "SettingsViewSchema"
+    },
+    "reason": "Pure restatement: this is the schema identified in the read method output."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-08c7376d36a3c14e",
+    "proof": {
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
+    },
+    "reason": "The selector rejects a missing global path and returns no project path when the resolved project filename equals the global filename."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-f0472930a5845460",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "The read RPC returns scoped files, effective view and host-available models; it does not bundle a write."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-9077cfb63d6735bf",
+    "proof": {
+      "digest": "077c6b01bbc34e1631805ff16f66b847f172138039944096e0e652e90a9e8284",
+      "name": "writeSettings"
+    },
+    "reason": "The actual write operation replaces just one resolved file or removes it when normalized settings are empty."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-01dba1a090bbd8d4",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "The Settings entry supplies the RPC registration and store used by Review; derived descriptions do not provide file authority."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-cf23298c679ee7a6",
+    "proof": {
+      "digest": "59b394a629f4867ee3746590ea143abce641aeb1a6228d0638d1c339c4cf3f0b",
+      "name": "Settings path selection"
+    },
+    "reason": "The activation's process permit serializes writers to the same path and binds the previous file snapshot; request resolution observes a peer scope separately."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-36eeba10c947eb2a",
+    "proof": {
+      "digest": "f446d82a6653a7d2193fa274a322d7e273a269df9a7bc448c9c838fa368db8d2",
+      "name": "scopeSettingsFile"
+    },
+    "reason": "This is the shared read/write selector; its two scope branches decide absence rather than merely projecting an absent path."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-87bbc280d1db8c50",
+    "proof": {
+      "digest": "140766781c52139c3edd67576b6f2448971ed36fa096f68f506468d0f2cc24e1",
+      "name": "Host and RPC surface"
+    },
+    "reason": "Desktop supplies the invocation's client/server and location to the shared RPC wizard rather than binding to its app at startup."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-faf6f50667dd9a24",
+    "proof": {
+      "digest": "a5b70e036d0afc3eacdc90fd39a3d2a580b7f573f91462aff65d68cea4831870",
+      "name": "enabledDesktopChoices"
+    },
+    "reason": "Desktop's dialog adapter filters disabled choices, preserving order and values of those supplied."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-071a7401191ddf08",
+    "proof": {
+      "digest": "b8d2cad98285b088ddf54c555c37c6aa279109bf329245a3bbadbd363861f861",
+      "name": "configureInGui"
+    },
+    "reason": "The invocation obtains current session, then selects its server and location or falls back to the app client."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-a7fd60dd856fa9db",
+    "proof": {
+      "digest": "099af2ca451b5135527605de760ce645fac0d3bdd72035f55d879e1552a23e29",
+      "name": "Settings server contract"
+    },
+    "reason": "Package ./rpc is the host-facing export path; the actual RPC definition belongs to Settings."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-14faf3a9d3b03641",
+    "proof": {
+      "digest": "140766781c52139c3edd67576b6f2448971ed36fa096f68f506468d0f2cc24e1",
+      "name": "Host and RPC surface"
+    },
+    "reason": "The terminal host owns the keymap adapter and chooses location for the shared Settings RPC wizard."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-552cad4a32ecfb24",
+    "proof": {
+      "digest": "aeaec52bb79fa4191245e893e671a30f990251b6d4f13c5f426d25c3723b6701",
+      "name": "tuiDialogs"
+    },
+    "reason": "The comment just labels the object already typed as the shared Dialogs adapter."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-e758519dd37cab87",
+    "proof": {
+      "digest": "ecf7858a461542d7afeb842994e00fdf962097a0f8e5d131d48a2df4ae18b1de",
+      "name": "/directorate-configure in the TUI: a slash and palette command whose dialogs write directorate.json through the RPC"
+    },
+    "reason": "The existing guard asserts global key layer; the base-scope mutation is detected without changing tool copy."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-6dbc1213d6958484",
+    "proof": {
+      "digest": "609825604bb2244c1aa599204ca8e4b92faba1185e9a497b84e401fc9a6cbeaa",
+      "name": "duplicateError"
+    },
+    "reason": "Target present, not self, and status still in play are ordered validation checks before any verdict write."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-fb91f75b8e8cc419",
+    "proof": {
+      "digest": "609825604bb2244c1aa599204ca8e4b92faba1185e9a497b84e401fc9a6cbeaa",
+      "name": "duplicateError"
+    },
+    "reason": "Only Liaison's duplicate route applies the higher-claim rule using active confirmation severity."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-d828c19e31ecb071",
+    "proof": {
+      "digest": "b96869c93c5b630b77ff254bb3eb32e447596e4d158a1b03f5cc3059c9af7f93",
+      "name": "refusingAnotherSessionsVerdict"
+    },
+    "reason": "This ordered Liaison-only rule rejects non-open status, same-role affirmations, nonminor severity and a severity increase before evidence."
+  },
+  {
+    "destination": "property",
+    "id": "A1-41ab68c23ff75ce2",
+    "proof": {
+      "digest": "8c318bb3b35e333f83daedc4845287e876de1a0eb500f83e220b6e561634c964",
+      "name": "entry IDs share one grammar but text extraction accepts only complete references in encounter order"
+    },
+    "reason": "The new fixture checks malformed standalone IDs produce none and valid values decode."
+  },
+  {
+    "destination": "property",
+    "id": "A1-e34ec0eb62ec3a62",
+    "proof": {
+      "digest": "8c318bb3b35e333f83daedc4845287e876de1a0eb500f83e220b6e561634c964",
+      "name": "entry IDs share one grammar but text extraction accepts only complete references in encounter order"
+    },
+    "reason": "The validated constructor generates F plus the supplied positive filing ordinal."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-1b3898527b731d1e",
+    "proof": {
+      "digest": "9f0de8bb3ce60a7017e4bd5706390e65df2db3d7e6424374e5567e27d8bfc8f5",
+      "name": "directorate_note answered: only the Liaison settles a failed Auditor's exact question"
+    },
+    "reason": "An answer is an intake rule, not just the tag; the existing integration guard asserts caller and matching question."
+  },
+  {
+    "destination": "property",
+    "id": "A1-7155a7b78264aaf8",
+    "proof": {
+      "digest": "2945b0e15a5d351c95d1292d2fc8c699d9f3bf5c3b394a330d953254038557a7",
+      "name": "Outside Containment includes limits and unanswered notes but not assumptions or answered notes"
+    },
+    "reason": "A fixture exercises all four note kinds and verifies their section membership."
+  },
+  {
+    "destination": "property",
+    "id": "A1-0b897e9a22dfa9b7",
+    "proof": {
+      "digest": "06a75cd6e5c3cd0a304000fda19114239f226693eed27c14facbac4ea53e8c89",
+      "name": "carry keeps prior ID and report status separate from the next entry status"
+    },
+    "reason": "Both prior-status alternatives are asserted, including the unverified carry classification."
+  },
+  {
+    "destination": "property",
+    "id": "A1-1e566c6df39dbc91",
+    "proof": {
+      "digest": "06a75cd6e5c3cd0a304000fda19114239f226693eed27c14facbac4ea53e8c89",
+      "name": "carry keeps prior ID and report status separate from the next entry status"
+    },
+    "reason": "Only the previously confirmed status satisfies wasVerified; current status does not decide it."
+  },
+  {
+    "destination": "property",
+    "id": "A1-22c5d9c62087c79c",
+    "proof": {
+      "digest": "06a75cd6e5c3cd0a304000fda19114239f226693eed27c14facbac4ea53e8c89",
+      "name": "carry keeps prior ID and report status separate from the next entry status"
+    },
+    "reason": "A new ID is written while the prior ID and supplied status are retained on the carry."
+  },
+  {
+    "destination": "property",
+    "id": "A1-97ad23688e8528fc",
+    "proof": {
+      "digest": "2945b0e15a5d351c95d1292d2fc8c699d9f3bf5c3b394a330d953254038557a7",
+      "name": "Outside Containment includes limits and unanswered notes but not assumptions or answered notes"
+    },
+    "reason": "The public rendered section distinguishes both included notes from assumptions and answered notes."
+  },
+  {
+    "destination": "property",
+    "id": "A1-e9129995b0a45fb8",
+    "proof": {
+      "digest": "6d601373bec8ac22cfe9026413c360c6b33fb6434772fd443b30ae31553454b5",
+      "name": "filing entries and noting questions append only to their own ordered lists"
+    },
+    "reason": "Checks nextEntryId uses a one-based filing index and advances only on a filed entry."
+  },
+  {
+    "destination": "property",
+    "id": "A1-dbad9e4ed8910e03",
+    "proof": {
+      "digest": "6d601373bec8ac22cfe9026413c360c6b33fb6434772fd443b30ae31553454b5",
+      "name": "filing entries and noting questions append only to their own ordered lists"
+    },
+    "reason": "When filing an entry, order of prior entries and identity of the existing note are preserved."
+  },
+  {
+    "destination": "property",
+    "id": "A1-9e8276e5ed00ef6a",
+    "proof": {
+      "digest": "6d601373bec8ac22cfe9026413c360c6b33fb6434772fd443b30ae31553454b5",
+      "name": "filing entries and noting questions append only to their own ordered lists"
+    },
+    "reason": "Appending a second note preserves order and does not rewrite entries."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-6d636ce8ddc4f21a",
+    "proof": {
+      "digest": "78208535d4369951545644f846256ce2e014914c0b0c29bebafd2013c4fca8eb",
+      "name": "carried"
+    },
+    "reason": "This merely labels the display's prior-status, old-ID and old-seal interpolation; no new selection rule."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-906262104f0f2afd",
+    "proof": {
+      "digest": "98218d63b5b2d06da0d7174ad310c91c02e0b745a7529a335e262856ec437969",
+      "name": "sealHeader"
+    },
+    "reason": "Restatement of the text template's displayed SHAs, coverage counts, notes and report flag."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-9126ace33e355008",
+    "proof": {
+      "digest": "8df77f792884a1d74c125183479094fdaa1b0fde4723a899d871e0372fa5e991",
+      "name": "NoEntry"
+    },
+    "reason": "The comment repeats the typed absence failure and its entry-id message."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-b7d23873a9e169fe",
+    "proof": {
+      "digest": "a6d3da6250f76186d74c50658eaf0ea9cdf4a6d25bf6ab42e44d65829bca5b2b",
+      "name": "lookupVerdictEntry"
+    },
+    "reason": "Decode is confined to the ledger lookup boundary; a malformed reference takes the existing NoEntry path."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-61717fcecc077612",
+    "proof": {
+      "digest": "9f0de8bb3ce60a7017e4bd5706390e65df2db3d7e6424374e5567e27d8bfc8f5",
+      "name": "directorate_note answered: only the Liaison settles a failed Auditor's exact question"
+    },
+    "reason": "The named fixture tests each typed refusal; the matched answered-by-non-liaison and answered-wrong-question variants fail before recording."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-636d025213fb0909",
+    "proof": {
+      "digest": "00f3d54f87652b20ce69fca87ea89678b4b54638cff2dab41b1b21db03a0b849",
+      "name": "ownership: only the sealing session may cover, refresh, or report"
+    },
+    "reason": "The existing test sends malformed target lead to the actual public verdict tool and asserts exact missing-target copy."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-ae6c48c40fb4090a",
+    "proof": {
+      "digest": "ea0521ed053192281f5bc3a6d0a1a1df7df42c1463d9b3c362f950a57fc7c6a0",
+      "name": "Filing and publication"
+    },
+    "reason": "The Report-to-Seal protocol's patch keys carry accumulated gap IDs and a single drift fingerprint across revisions; memory algorithm has separate code."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-233859c8a6d63208",
+    "proof": {
+      "digest": "4414b278a0500c1e9fcb0a73b6a100f17e1484ea33793e22a3ba65674b72f7ad",
+      "name": "freshnessChecked"
+    },
+    "reason": "The comment just labels the two already explicit persisted fields populated by the assessment."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-9885e51d7538f857",
+    "proof": {
+      "digest": "25eb88706625f758b33861c0ee96b5634f2f138cc3a612c697e1a070cd71e4ba",
+      "name": "Directive persistence and Markdown"
+    },
+    "reason": "After filing, reportedAt and assessment become authoritative persisted Seal metadata for readers including Ship."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-214ebeef2fb07b7b",
+    "proof": {
+      "digest": "c31de928fbe294893b50b0c3b81f4eab0308158c10a0950cfdf17e72dbb713e2",
+      "name": "shown"
+    },
+    "reason": "Restates the Result.succeed wrapper that carries Markdown to the caller; saved-versus-new is a separate check."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c30a71f4f567d540",
+    "proof": {
+      "digest": "87006ac33b46ced8dac0d3d24a69a78e71d26f940b614bdcb69ad029bfae080a",
+      "name": "observeFilingFreshness"
+    },
+    "reason": "The branches turn failures into unverified reasons without making those failures report refusal."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-b1500bb630350555",
+    "proof": {
+      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "name": "fileUnattended"
+    },
+    "reason": "An absent owner triggers the typed grace comparison; a prospective abandoning owner must match the seal owner before any filing."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-ebe5b14b67e2fcad",
+    "proof": {
+      "digest": "2fc90c2cd7d0e629b5c015cbceb7968942b3ccd06aa33661ad426af16ba5cca9",
+      "name": "noticeAfterClose"
+    },
+    "reason": "A manual Liaison filing only delegates a recovered notice when its recovery belongs to the same owner."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-c74e06c12c027b92",
+    "proof": {
+      "digest": "2fc90c2cd7d0e629b5c015cbceb7968942b3ccd06aa33661ad426af16ba5cca9",
+      "name": "noticeAfterClose"
+    },
+    "reason": "Recipient selection is an exhaustive dispatch, not narrative attached to a string shape."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-a3e14857280b3d1b",
+    "proof": {
+      "digest": "edbb4d67fe75063c5b309df26f0578ace10ce8cb1e5248f5b103a5a1c32b314b",
+      "name": "Hold",
+      "path": "packages/opencode-directorate/src/feature/report/gates.ts"
+    },
+    "reason": "The block merely repeats the three required fields on the unchanged outcome: gap IDs, key, and hold message."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-d5e7bb1c56d67c78",
+    "proof": {
+      "digest": "ccb95ace29c6b3a27f25a0113e7f43a3758ed017c6177ce52352362377bfcabf",
+      "name": "each gap gate reads its own protocol hold, and holds nothing when there is no gap"
+    },
+    "reason": "The existing coverage-gate fixture asserts both no-gap absence and unread IDs; skipping the coverage check fails it."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-c44bba0f56f399b3",
+    "proof": {
+      "digest": "ccb95ace29c6b3a27f25a0113e7f43a3758ed017c6177ce52352362377bfcabf",
+      "name": "each gap gate reads its own protocol hold, and holds nothing when there is no gap"
+    },
+    "reason": "The same table checks missing-seat holds and a no-gap case; using no missing seats on a configured panel fails it."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-305b081c8330fbc0",
+    "proof": {
+      "digest": "ccb95ace29c6b3a27f25a0113e7f43a3758ed017c6177ce52352362377bfcabf",
+      "name": "each gap gate reads its own protocol hold, and holds nothing when there is no gap"
+    },
+    "reason": "The personnel rows detect omitting an outstanding child from consideration."
+  },
+  {
+    "destination": "branch",
+    "id": "A1-b0c579e3ed390316",
+    "proof": {
+      "digest": "4410841e6459ae697562f9686c8a478cf847fb940d6cb0ec9db8c5e930694319",
+      "name": "dossierGate"
+    },
+    "reason": "The report gate consumes Ledger's full unresolved projection, not just open status, when building a hold."
+  },
+  {
+    "destination": "protocol",
+    "id": "A1-50a64d15223bf557",
+    "proof": {
+      "digest": "d9662b3ddc9a8e0fc28f41e26328c6f67b0633e1dbade055a639f89faba6f952",
+      "name": "Filing exchange and replies"
+    },
+    "reason": "Fingerprint evidence between the Seal observation and Report gate includes the optional reason the target PR head was not reachable."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-93020ae7fb45a99f",
+    "proof": {
+      "digest": "32346f9d56e4c4dbfc57537da1b3c7e5c3c7e1ace06edec86b35ccf4f61f494a",
+      "name": "Who"
+    },
+    "reason": "Just a label for the Actor-to-string projection type, not the implementation of dispatch attribution."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-dff564ac89230784",
+    "proof": {
+      "digest": "a7cc51dcc2186097ed5ebc1a741a061ef036049861133e44864fe06bed43ab25",
+      "name": "an invalid settings file is unavailable, keeping the decode failure as its cause"
+    },
+    "reason": "The existing check asserts both cause and appended advice; deleting cause fails the check."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f658f6f76ab166bf",
+    "proof": {
+      "digest": "97759a569d177009a775ebbf4d33a8e07850f68e4df7a25eee6fcd4bb41ca426",
+      "name": "unknown settings keys fail strict file decode rather than disappearing"
+    },
+    "reason": "A valid recognized field and one extra key distinguish strict decode from default excess-key omission."
+  },
+  {
+    "destination": "discard",
+    "id": "A1-cd2551d62b00ea4b",
+    "proof": {
+      "digest": "250565bc58b3e5adf0f373aa66a84614406400705d7c801881e63fd8f301949e",
+      "name": "plugin"
+    },
+    "reason": "The compiled definition uses only a type import; any real renderer-loading requirement would conflict with the baseline Node-importing host suite."
+  },
+  {
+    "destination": "property",
+    "id": "A1-f8ecda89a89d47bc",
+    "proof": {
+      "digest": "e9bd7c480ae5276a4dad7716a02ad8b4f513f93c37e978a56f9e5722fd144368",
+      "name": "two spellings of one settings file share one save permit across independent activations"
+    },
+    "reason": "Two independently built Settings stores race via global symlink and real project paths. Either an activation-local permit or an uncanonicalized key breaks the ordering assertion."
+  },
+  {
+    "destination": "property",
+    "id": "A1-e656b988f8ca3829",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "A repeated gap is skipped until a new ID appears; a repeated fingerprint is skipped unless it differs from the last hold. Both re-fire bypasses fail the test."
+  },
+  {
+    "destination": "property",
+    "id": "A1-6afc32156d6288cc",
+    "proof": {
+      "digest": "764a024623de421cf386c330fc557e0480df296a2c0357bc4169c27a3a4228c9",
+      "name": "gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier"
+    },
+    "reason": "The test feeds each returned memory into the next decision, separately verifying accumulate-by-ID and replace-by-fingerprint."
+  },
+  {
+    "destination": "property",
+    "id": "A1-ffa01c4be59c25eb",
+    "proof": {
+      "digest": "4487b37d89b8fd4862ad839204f7f57198d27ddd5f1da5a17fecc9d5dfb8f470",
+      "name": "configureFromHost alerts on both settings read and dialog failures"
+    },
+    "reason": "Read and dialog rejections each produce their original failure message in an alert. The separate RPC refusal test checks retention of the reason."
+  },
+  {
+    "destination": "property",
+    "id": "A1-a39b44c9fad8e704",
+    "proof": {
+      "digest": "bcc6bf042b64fbf984a7afc1be881f959540a35eea8c83ea0d412b17067a881e",
+      "name": "omitted project preferences inherit the global file before review defaults"
+    },
+    "reason": "Empty preference sections produce no stored override; the same omitted mode resolves to the global mode if configured or to the Directorate default otherwise."
+  },
+  {
+    "destination": "property",
+    "id": "A1-3ddb49cf744759f9",
+    "proof": {
+      "digest": "e56644e5afcfbe1fac1eedf94500490018527049636eb4238acf413e44cd29e5",
+      "name": "an unavailable scope path, failed read and failed replacement use the same typed error"
+    },
+    "reason": "The three boundaries return SettingsUnavailable; a separate strict decoding test demonstrates the same typed error on malformed configuration."
+  }
+]

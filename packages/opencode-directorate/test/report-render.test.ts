@@ -36,6 +36,46 @@ const compliance = Actor.make({
   session: SessionIdSchema.make("ses_c"),
 });
 
+test("Outside Containment includes limits and unanswered notes but not assumptions or answered notes", () => {
+  const ledger = Ledger.make({
+    entries: [],
+    notes: [
+      Note.make({ at: T0, by: lead, kind: "limit", text: "plain limit" }),
+      Note.make({
+        at: T0,
+        by: lead,
+        kind: "unanswered",
+        text: "open question",
+      }),
+      Note.make({
+        at: T0,
+        by: lead,
+        kind: "assumption",
+        text: "an assumption",
+      }),
+      Note.make({ at: T0, by: lead, kind: "answered", text: "done question" }),
+    ],
+  });
+
+  const md = renderReport({
+    ledger,
+    reasons: [],
+    seal: bareSeal({}),
+    status: "partial",
+  });
+
+  const outside = md
+    .split("### Outside Containment (Not Reviewed)\n")[1]
+    ?.split("\n### ")[0];
+
+  assert.equal(
+    outside?.trim(),
+    "- Limit: plain limit\n- Unanswered question: open question"
+  );
+  assert.match(md, /### Recorded Assumptions\n- an assumption/u);
+  assert.doesNotMatch(md, /done question/u);
+});
+
 const decided = (
   id: string,
   verdict: VerdictKind,

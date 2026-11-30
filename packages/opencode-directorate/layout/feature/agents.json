@@ -4,6 +4,7 @@
     "agents.ts": "",
     "agent.ts*": "",
     "registration.ts": "",
+    "permission-policy.ts": "",
     "access.ts": ""
   }
 }

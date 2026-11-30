@@ -23,7 +23,12 @@ import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { reviewClaim } from "../src/platform/platform.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, openReview, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  LaunchOrigins,
+  openReview,
+  ReviewDoor,
+} from "../src/seal/seal.ts";
 import {
   loadPlugin,
   makeHost,
@@ -113,7 +118,7 @@ const returnedWhileHeld = (evicted: boolean) =>
 
     // B runs the review, recorded the launch, and is busy with a long command it will not step down from until done.
     yield* holder.provide(
-      Sessions.use((sessions) => sessions.launch(CALL, SEAL, LEAD))
+      LaunchOrigins.use((origins) => origins.launch(CALL, SEAL, LEAD))
     );
 
     if (evicted) {
@@ -134,8 +139,8 @@ const returnedWhileHeld = (evicted: boolean) =>
 
     const long = yield* holder
       .provide(
-        Sessions.use((sessions) =>
-          sessions.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
+        ReviewDoor.use((door) =>
+          door.mutate(SEAL, BackgroundWrite.make({}), ({ seal }) =>
             Deferred.succeed(entered, true).pipe(
               Effect.andThen(Deferred.await(release)),
               Effect.as({

@@ -127,8 +127,8 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "          onSome: (clear) => clear(owner, seal.id),",
-        replace: "          onSome: () => base.removeMarkerIf(owner, seal.id),",
+        find: "        onSome: (clear) => clear(owner, seal.id),",
+        replace: "        onSome: () => base.removeMarkerIf(owner, seal.id),",
       },
     ],
     guards: [
@@ -289,7 +289,7 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/prefix.ts",
-        find: "          yield* unconfirmed(event);\n",
+        find: "          yield* restrictUnconfirmedRequest(event);\n",
         replace: "",
       },
     ],
@@ -314,8 +314,9 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "    directory: base.directory,\n    hinted,\n",
-        replace: "    directory: base.directory,\n    hinted: base.hinted,\n",
+        find: "      hinted,\n      hintedSeal: base.boundTo,\n",
+        replace:
+          "      hinted: base.hinted,\n      hintedSeal: base.boundTo,\n",
       },
     ],
     guards: [

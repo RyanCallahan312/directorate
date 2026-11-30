@@ -1,11 +1,11 @@
 stateDiagram-v2
     %% Title: Dispatch launch, linking, and settlement
-    %% See: Running is a stored status, not evidence that a follow-up prompt actually left the inbox.
-    %% Owns: Dispatch holds run status, call/session IDs, and follow-up evidence. The settlement machine (`settlement.ts`) is rebuilt from the stored run for each step and applied inside the Review actor's door. The Review actor records each launch origin (`LAUNCH`) until the subagent tool returns; OpenCode supplies the child and inbox events, which the Station's tap hands to `applySessionEvent` one at a time. A hook's or the tap's write is posted on the review's Pump (`Sessions.post`, Mailroom `post`) and belongs to the activation from then on; the hook (`hookWrite`, `answered`) waits for it within the hook's one 10 s deadline, which its lookup of the session's review shares (`Sessions.hinted`: each host read bounded, never a scan of the store; a lookup cut short sends the launch as the host sent it, or leaves the result to the launched-for review's reconciliation), and the tap (`tapWrite`) at most 10 s: one still queued then (behind a long refresh or filing) commits in its turn, and a launch registered late is recorded as the child runs (no seat model, the title the hook gave the input). A hook's write that fails, or never runs, marks the review due to reconcile from the host's record; a tap write that fails while the tap waits fails the review's share (`TapWriteFailed`) and the Station marks that review, one that fails after the tap moved on marks it itself, and one that never reached the review owes its event again, which the next tap of the same Location applies before its next event (its review marked owed a reconciliation meanwhile). The subagent tool's after-hook finds the review its call was launched for from that review's actor where it runs here, else from the process's launch hint (`takeOrigin`): it never brings a review up, claims one, or reads the store, so the hook returns within 10 s while another activation keeps the writer. A launch made in another server process leaves no hint here.
-    %% Rule: Settle a run only with evidence for that run. Never let an older result settle newer work: recovery settles only from an end that is still the session's last message (or a turn a restart orphaned), and only while the host, read again inside the door, shows the same busy and idle times and the same last message. Times share a millisecond; message ids do not.
-    %% Question: A message the host appends after an end without starting an execution (a synthetic notice, say) leaves recovery unable to settle that run; does OpenCode ever do that to a child session?
+    %% See: A stored running status is not evidence that a follow-up left the inbox. The machine is reconstructed per run and stepped once; it has no actor, timer, or persisted XState snapshot.
+    %% Owns: The Review door owns the commit of each Dispatches update. Posting transfers work to the activation; a bounded wait for the outcome after its callback is not an admission or cancellation. A committed launch may have a Review actor origin and a process hint, consumed independently. A late child of a reported launch may be stopped by either the create path or the return path.
+    %% Rule: Only a credible, still-current pair of host record/history sightings can settle across a reload. Compare busy, idle, and last-message ID inside the door. An exact promoted follow-up uses its own first subsequent terminal marker. The request remains keyed by the stored seal id, even if it differs from the reading actor's key.
+    %% Question: A message the host appends after an end without starting an execution can keep a sighting from standing; the later message is not an end marker.
     %% Source: const SightingSchema =
-    %% Source: const settlement = setupEffect
+    %% Source: export const settlement = setup.createMachine
     %% Source: export const launched =
     %% Source: export const registerLaunches
     %% Source: const isMailroomFailure =
@@ -15,39 +15,27 @@ stateDiagram-v2
     %% Source: hintLaunch: (call
     %% Tests: a recovery read whose end is still
     %% Tests: a launch's origin can be taken only once
-    %% Tests: test("generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence", () =>
-    %% Tests: test("a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free", () =>
+    %% Tests: settlement restores each stored status without patching the run
+    %% Tests: a successful subagent hook records completion text ahead of conflicting child failure metadata
     %% Tests: test("a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded", () =>
-    %% Tests: test("the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation", () =>
-    %% Tests: test("the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch", () =>
     %% Tests: follow-ups to a subagent are new runs of its session
-    state Dispatch {
-        state "Saved run" as Run {
-            [*] --> Absent
-            Absent --> Launching: before hook saves a fresh or follow-up call
-            Launching --> Running: exact child claim, tool result, or follow-up delivery
-            Launching --> Absent: tool error and still launching / withdraw
-            Launching --> Failed: matching follow-up cancelled or eligible failure
-            Launching --> Completed: eligible completion
-            Running --> Completed: eligible completion
-            Running --> Failed: matching follow-up cancelled or eligible failure
-            Completed --> Failed: later failure qualifies for latest ordinary run
-            Completed --> Running: latest run resumes / clear end time
-            Failed --> Running: return names a different child and still running
-        }
-        --
-        state "Follow-up evidence" as Evidence {
-            [*] --> Unknown
-            Unknown --> Queued: exact marked prompt enqueued / remember ID
-            Queued --> Delivered: exact ID and outstanding run / mark delivered
-            Queued --> Cancelled: exact ID and outstanding run / fail run
-            Unknown --> Delivered: recovery finds exact promoted text after start, read still standing
-            Queued --> Delivered: recovery finds exact promoted ID, read still standing
-        }
-        --
-        state "Launches in flight" as Registry {
-            [*] --> Untracked
-            Untracked --> Tracked: launch save succeeds / remember call origin in the review (LAUNCH), and hint the call process-wide
-            Tracked --> Untracked: after hook takes the origin from the review's actor here, else from the hint, never bringing a review up (a restored review seeds its origins again from the runs still launching)
-        }
+    [*] --> restoring: restore the stored Dispatch
+    restoring --> launching: saved launch
+    restoring --> running: saved running
+    restoring --> completed: saved completion
+    restoring --> failed: saved failure
+    state outstanding {
+        [*] --> launching
+        launching --> running: exact child claim or matching delivery
+        running --> running: matching delivery
     }
+    launching --> withdrawn: matching tool error before the launch ran
+    launching --> completed: eligible completion or return
+    launching --> failed: eligible failure, inbox cancellation, or return
+    running --> completed: eligible completion or return
+    running --> failed: eligible failure, inbox cancellation, or return
+    completed --> failed: latest ordinary live failure, or failed return
+    completed --> running: latest run resumes / clear end time
+    failed --> running: running return for a different child
+    failed --> completed: completed return for a different child
+    withdrawn --> [*]

@@ -1,4 +1,4 @@
-// directorate_wait follows the review through Sessions.observe: a committed change or a budget phase move wakes it at
+// directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
 // once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
 // counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
@@ -28,7 +28,7 @@ import { TestClock } from "effect/testing";
 
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
-import { finished } from "../src/feature/dispatch/settlement.ts";
+import { finished, returned } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -39,7 +39,11 @@ import type { ToolCall } from "../src/seal/door.ts";
 import type { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  ReviewObservation,
+} from "../src/seal/seal.ts";
 import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -76,11 +80,12 @@ const running = (call: string, session: typeof A) =>
     status: "running",
   });
 
-/** The host as far as Sessions and the tool adapter reach it. */
-// SAFETY: Sessions and the adapter touch only the permission and session domains below.
+/** The host as far as Review and the tool adapter reach it. */
+// SAFETY: Review and the adapter touch only the permission and session domains below.
 const host = Object.assign(Object.create(null) as Plugin.Context, {
   permission: { assert: () => Effect.void },
   session: {
+    get: () => Effect.undefined,
     instructions: {
       entry: {
         list: () => Effect.succeed([]),
@@ -119,14 +124,15 @@ const phaseBoundaries = (seal: Seal) => [
  * what reads them. `afterRead` runs once the wait's first read returns, before it starts observing.
  */
 const setup = (
-  afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void
+  afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
+  children = [running("call-a", A), running("call-b", B)]
 ) =>
   Effect.gen(function* setUp() {
     yield* TestClock.setTime(
       DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
     );
 
-    const real = yield* Sessions;
+    const real = yield* ReviewDoor;
     const store = yield* Records;
 
     const id = SealIdSchema.make(
@@ -138,7 +144,7 @@ const setup = (
       store.saveBoth(
         bareSeal({
           budgetMinutes: 10,
-          children: [running("call-a", A), running("call-b", B)],
+          children,
           createdAt: T0,
           deadline: DateTime.add(T0, { minutes: 10 }),
           id,
@@ -192,9 +198,10 @@ const setup = (
         Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
       );
 
-    const sessions = Sessions.of({
+    const observation = ReviewObservation.of({ observe });
+
+    const door = ReviewDoor.of({
       ...real,
-      observe,
       read: <X, E, R>(
         sealId: SealId,
         call: ToolCall,
@@ -217,7 +224,7 @@ const setup = (
 
     yield* Effect.gen(function* register() {
       const { tools } = yield* adapter<
-        Platform | Host | Sessions | ActiveSeal
+        Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
       >();
 
       const list = yield* tools((tool) => waitTool(tool));
@@ -229,7 +236,8 @@ const setup = (
         })
       );
     }).pipe(
-      Effect.provideService(Sessions, sessions),
+      Effect.provideService(ReviewDoor, door),
+      Effect.provideService(ReviewObservation, observation),
       Effect.provideService(Records, records)
     );
 
@@ -386,5 +394,35 @@ test("a change committed between directorate_wait's read and its observing is no
         /directorate_auditor completed \(ses_wait-a\): recorded nothing/u
       );
       assert.match(out, /Still running \(1\)/u);
+    })
+  ));
+
+test("directorate_wait observes a withdrawn launch without treating it as a finish", () =>
+  run(
+    Effect.gen(function* withdrawn() {
+      const launch = new Dispatch({
+        ...running("call-withdrawn", A),
+        session: undefined,
+        status: "launching",
+      });
+
+      const { commit, shown, wait } = yield* setup(() => Effect.void, [launch]);
+      const fiber = yield* wait;
+      assert.equal((yield* observing(shown)).children[0]?.call, launch.call);
+
+      yield* commit(
+        (seal) =>
+          returned(seal, launch.call, undefined, "failed", T0, true).seal
+      );
+      assert.deepEqual((yield* observing(shown)).children, []);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(
+        fiber.pollUnsafe(),
+        undefined,
+        "withdrawal did not wake the wait"
+      );
+
+      yield* TestClock.adjust("3 minutes");
+      assert.match(yield* settled(fiber), /The budget moved to drain/u);
     })
   ));

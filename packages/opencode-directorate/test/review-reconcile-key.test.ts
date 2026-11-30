@@ -125,6 +125,7 @@ const reconcile = (mismatch: boolean) =>
     const releaseEvidence = yield* Deferred.make<true>();
     const bHeld = yield* Deferred.make<true>();
     const releaseB = yield* Deferred.make<true>();
+    const reads: string[] = [];
     let entered = false;
 
     const base: Plugin.Context = fake.host;
@@ -135,6 +136,10 @@ const reconcile = (mismatch: boolean) =>
         ...base.session,
         context: (request) =>
           Effect.gen(function* history() {
+            if (request.sessionID === CHILD) {
+              reads.push("history");
+            }
+
             const messages = yield* base.session.context(request);
 
             if (
@@ -145,6 +150,22 @@ const reconcile = (mismatch: boolean) =>
             }
 
             return messages;
+          }),
+        get: (request) =>
+          Effect.suspend(() => {
+            if (request.sessionID === CHILD) {
+              reads.push("info");
+            }
+
+            return base.session.get(request);
+          }),
+        wait: (request) =>
+          Effect.suspend(() => {
+            if (request.sessionID === CHILD) {
+              reads.push("wait");
+            }
+
+            return base.session.wait(request);
           }),
       },
     };
@@ -216,6 +237,11 @@ const reconcile = (mismatch: boolean) =>
 
       assert.equal(yield* Fiber.join(competing), atA.description);
       assert.deepEqual(bytes(), expected);
+      assert.deepEqual(
+        reads,
+        ["history", "info", "wait", "info", "history", "history", "info"],
+        "reconciliation reads history before info both outside and inside the door"
+      );
 
       if (!mismatch) {
         assert.equal(

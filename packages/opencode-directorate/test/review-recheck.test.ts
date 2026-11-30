@@ -29,6 +29,8 @@ import { assess } from "../src/feature/report/directive.ts";
 import { renderReport } from "../src/feature/report/render.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/host.ts";
+import { hostLocationKey } from "../src/platform/platform.ts";
+import { Records } from "../src/records/records.ts";
 import { readable } from "../src/seal/content.ts";
 import { coverageSummary } from "../src/seal/coverage.ts";
 import { currentFingerprint } from "../src/seal/ends.ts";
@@ -36,7 +38,12 @@ import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { SessionMarkers } from "../src/seal/sessions.ts";
 import { history } from "../src/seal/views.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { bindings } from "../src/workflow/review/binding.ts";
+import {
+  BindingIntent,
+  intents,
+} from "../src/workflow/review/binding/intent.ts";
+import { bureauLayer } from "../src/workflow/review/review.ts";
 import { budget, Window } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger, recheckSeal } from "./fixtures.ts";
 import { runPromise } from "./logs.ts";
@@ -755,10 +762,13 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const recorded = new Map<string, Map<string, string>>();
   const stopping = Deferred.makeUnsafe<true>();
   const release = Deferred.makeUnsafe<true>();
+  const removed = Deferred.makeUnsafe<true>();
 
   // SAFETY: SessionMarkers' reads and close touch only instruction entries and interrupts.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: "/test" },
     session: {
+      get: () => Effect.undefined,
       instructions: {
         entry: {
           list: ({ sessionID }: { sessionID: string }) =>
@@ -774,9 +784,10 @@ test("closing a reported seal keeps the record of a review its Liaison started w
               recorded.set(e.sessionID, map.set(e.key, e.value));
             }),
           remove: (e: { key: string; sessionID: string }) =>
-            Effect.sync(() => {
-              recorded.get(e.sessionID)?.delete(e.key);
-            }),
+            Effect.sync(() => recorded.get(e.sessionID)?.delete(e.key)).pipe(
+              Effect.andThen(Deferred.succeed(removed, true)),
+              Effect.asVoid
+            ),
         },
       },
       interrupt: () =>
@@ -810,18 +821,45 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const [kept, cleared] = await run(
     Effect.gen(function* closeRace() {
       const sessionMarkers = yield* SessionMarkers;
-      const { markers } = yield* ReviewBureau;
-      yield* markers.put(LEAD, reported);
+      const records = yield* Records;
+      const pending = yield* intents;
+
+      const binding = yield* bindings(
+        () => Effect.void,
+        () => Effect.void
+      );
+
+      // The old activation left this durable marker; all writes during the race go through Binding.
+      recorded.set(
+        LEAD,
+        new Map([
+          [
+            "directorate-seal",
+            `Active Directorate containment seal ${reported.id}`,
+          ],
+        ])
+      );
+
       const closing = yield* Effect.forkChild(sessionMarkers.close(reported));
       yield* Deferred.await(stopping);
-      yield* markers.put(LEAD, next);
+      yield* records.create(next.id, records.saveBoth(next, emptyLedger));
+      yield* pending.save(
+        BindingIntent.make({
+          kind: "repair",
+          link: "none",
+          location: hostLocationKey(host.location),
+          proposed: next.id,
+          session: LEAD,
+          version: 1,
+        })
+      );
+      yield* binding.recover;
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(closing);
       const afterRace = yield* recordedBy(LEAD);
 
-      // Without a newer review, closing clears the record it names.
-      yield* markers.put(LEAD, reported);
-      yield* sessionMarkers.close(reported);
+      yield* sessionMarkers.close(next);
+      yield* Deferred.await(removed);
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
     }).pipe(
