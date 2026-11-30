@@ -1,27 +1,5 @@
-import { Schema } from "effect";
-
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const Row = Schema.fromJsonString(
-  Schema.Union([
-    Schema.Struct({
-      op: Schema.Literal("hello"),
-      pid: Schema.Int.check(Schema.isGreaterThan(0)),
-      version: Schema.Literal(1),
-    }),
-    Schema.Struct({
-      op: Schema.Literal("result"),
-      scriptHash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
-      seq: Count,
-      trace: Schema.Json,
-    }),
-    Schema.Struct({ count: Count, op: Schema.Literal("done") }),
-  ])
-);
-
-const decodeRow = Schema.decodeUnknownSync(Row, { onExcessProperty: "error" });
-
-type ResultRow = Extract<Schema.Schema.Type<typeof Row>, { op: "result" }>;
+import type { ResultRow } from "../packages/opencode-directorate/tools/oracle-schema.ts";
+import { decodeRow } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 
 /** Feed only LF-terminated rows. Success requires the footer as well as a clean child exit. */
 export const receiveBatch = (pid: number, hashes: readonly string[]) => {

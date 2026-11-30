@@ -5,14 +5,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { Schema } from "effect";
-
 import {
   ciScripts,
   filingReplayScript,
   generateCorpus,
 } from "../packages/opencode-directorate/test/blackbox/corpus.ts";
 import { decodeRunRequest } from "../packages/opencode-directorate/test/blackbox/script.ts";
+import { decodeReplayEnvelope } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 import {
   freshReplayControl,
   originalControls,
@@ -288,9 +287,7 @@ const admission = async (base: Side, mutant: Side) => {
 
 const scriptBatch = async () => {
   if (replay !== undefined) {
-    const wire = Schema.decodeUnknownSync(
-      Schema.fromJsonString(Schema.JsonObject)
-    )(await readFile(replay, "utf-8"));
+    const wire = decodeReplayEnvelope(await readFile(replay, "utf-8"));
 
     const { script } = decodeRunRequest(wire.request ?? wire);
 

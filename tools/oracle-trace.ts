@@ -1,77 +1,11 @@
-import { Schema } from "effect";
-
 import type { Script } from "../packages/opencode-directorate/test/blackbox/script.ts";
 import type {
   RawEvent,
   RawTrace,
 } from "../packages/opencode-directorate/test/blackbox/trace.ts";
+import { decodeReceipt } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const RawId = Schema.Union([Schema.String, Schema.Finite]);
-
-const Filing = { at: RawId, seal: Schema.String };
-
-const RawTraceSchema = Schema.Struct({
-  deadLetters: Count,
-  events: Schema.Array(
-    Schema.Struct({
-      causal: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({
-            key: Schema.String,
-            phase: Schema.Literals(["intent", "attempt", "commit", "answer"]),
-          })
-        )
-      ),
-      data: Schema.Json,
-      filing: Schema.optionalKey(
-        Schema.Struct({
-          ...Filing,
-          id: Schema.String,
-          phase: Schema.Literals(["attempt", "admitted"]),
-        })
-      ),
-      kind: Schema.String.check(Schema.isMinLength(1)),
-      order: Count,
-      step: Count,
-      subject: Schema.String.check(Schema.isMinLength(1)),
-    })
-  ),
-  filingReplay: Schema.optionalKey(Schema.Struct(Filing)),
-  freshIds: Schema.Array(
-    Schema.Struct({
-      kind: Schema.Literals([
-        "pid",
-        "lease-token",
-        "epoch",
-        "request",
-        "seal",
-        "ship-message",
-        "review-wake",
-      ]),
-      origin: Schema.String,
-      value: RawId,
-    })
-  ),
-  roots: Schema.Struct({
-    HOME: Schema.optionalKey(Schema.String),
-    REPO: Schema.optionalKey(Schema.String),
-    STATE: Schema.optionalKey(Schema.String),
-  }),
-});
-
-export const decodeRawTrace: (wire: Schema.Json) => RawTrace =
-  Schema.decodeUnknownSync(RawTraceSchema, { onExcessProperty: "error" });
-
-const decodeReceipt = Schema.decodeUnknownSync(
-  Schema.Struct({
-    action: Schema.optionalKey(Schema.Literals(["deliver", "cancel"])),
-    op: Schema.String,
-    task: Schema.optionalKey(Schema.String),
-  }),
-  { onExcessProperty: "error" }
-);
+export { decodeRawTrace } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 
 const call = new Set(["command", "hook", "rpc", "tool"]);
 

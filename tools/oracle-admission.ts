@@ -4,32 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import { Schema } from "effect";
-
-const Edit = Schema.Struct({
-  file: Schema.String.check(
-    Schema.isPattern(/^src\/(?:[\w-]+\/)*[\w-]+\.ts$/u)
-  ),
-  find: Schema.Union([
-    Schema.String.check(Schema.isMinLength(1)),
-    Schema.instanceOf(RegExp),
-  ]),
-  replace: Schema.String,
-});
-
-const ControlSchema = Schema.Struct({
-  edits: Schema.Array(Edit).check(Schema.isMinLength(1)),
-  guards: Schema.Array(
-    Schema.Struct({ file: Schema.String, title: Schema.String })
-  ),
-  id: Schema.String,
-});
-
-type Control = typeof ControlSchema.Type;
-
-const decodeCatalog = Schema.decodeUnknownSync(
-  Schema.Struct({ controls: Schema.Array(ControlSchema) })
-);
+import type { Control } from "../packages/opencode-directorate/tools/oracle-schema.ts";
+import { decodeCatalog } from "../packages/opencode-directorate/tools/oracle-schema.ts";
 
 export const freshReplayControl = {
   edits: [
