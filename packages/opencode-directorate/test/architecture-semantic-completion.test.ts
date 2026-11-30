@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { isCallExpression, isYieldExpression } from "typescript/unstable/ast";
+
 import {
   importedFrom,
+  source,
   sourceRoot,
+  substitute,
   withFixtures,
 } from "./architecture-semantic-fixtures.ts";
 import { semanticFiles } from "./architecture-semantic-project.ts";
@@ -37,6 +41,7 @@ export const probe = (ship: Ship, seal: Seal) => Fx.gen(function* () { // summar
   yield* Fx.void.pipe(Fx.tap(() => ship.sealed(seal))); // tap: wait
   yield* Fx.void.pipe(Fx.ensuring(unusedWait)); // finalizer: wait
   yield* unusedWait.pipe(Fx.ensuring(Fx.void)); // ensuring: wait
+  yield* ship.sealed(seal); yield* ship.sealed(seal); // same line: wait
   yield* Fx.all({ work: unusedWait, inert: Fx.void }); // record: wait
   yield* flow(unusedWait, Fx.timeoutOption("1 second")); // pipe import: wait
   yield* Fn.pipe(unusedWait, Fx.timeoutOption("1 second")); // pipe namespace: wait
@@ -50,12 +55,13 @@ export const probe = (ship: Ship, seal: Seal) => Fx.gen(function* () { // summar
 });`,
   [observer]: `import { Data, Effect as Fx } from "effect";
 import { hookWrite } from "${importedFrom(observer, "feature/dispatch/events.ts")}";
+import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
 import { Sessions } from "${importedFrom(observer, "seal/sessions.ts")}";
 const unwrap = <A, E, R>({ settled }: { settled: Fx.Effect<A, E, R> }) => settled;
 class Refused extends Data.TaggedError("CompletionProbeRefused")<{}> {}
 declare const ready: boolean;
-export const probe = (id: SealId) => Fx.gen(function* () { // summary: wait
+export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summary: wait
   const sessions = yield* Sessions;
   const post = () => hookWrite(sessions, id, "completion probe", () => Fx.succeed({ out: undefined }));
   const unusedPost = post();
@@ -74,13 +80,14 @@ export const probe = (id: SealId) => Fx.gen(function* () { // summary: wait
   yield* unwrapped; // destructured parameter: wait
   const { done: renamed } = yield* post().pipe(Fx.map(({ settled }) => ({ done: settled }))); // notify
   yield* renamed; // destructured variable: wait
+  const ordinary = { takeOrigin: (_call: CallId) => Fx.void };
+  yield* ordinary.takeOrigin(call);
+  yield* sessions.takeOrigin(call).pipe(Fx.asVoid); // takeOrigin: wait
 });`,
 };
 
-const linesWith = (source: string, marker: string) =>
-  source
-    .split("\n")
-    .flatMap((line, i) => (line.endsWith(marker) ? [i + 1] : []));
+const linesWith = (text: string, marker: string) =>
+  text.split("\n").flatMap((line, i) => (line.endsWith(marker) ? [i + 1] : []));
 
 test("G5 distinguishes executing an actor wait from retaining a lazy completion", () => {
   const rows = withFixtures(fixtures, (project) =>
@@ -89,6 +96,21 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
       sourceRoot,
       semanticFiles(project, sourceRoot),
       new Set(Object.keys(fixtures))
+    )
+  );
+
+  const [twice] = linesWith(fixtures[review], "// same line: wait");
+
+  const columns = rows
+    .filter((row) => row.file === review && row.line === twice && !row.allowed)
+    .map(({ column }) => column)
+    .toSorted((a, b) => a - b);
+
+  assert.deepEqual(columns, [10, 36]);
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.file === observer && row.operation === "takeOrigin" && !row.allowed
     )
   );
 
@@ -118,4 +140,108 @@ test("G5 distinguishes executing an actor wait from retaining a lazy completion"
       );
     }
   }
+});
+
+test("G5 follows the installed host and Station callbacks, not lookalike registrations", () => {
+  const office = "workflow/ship/office.ts";
+  const idle = '\n    yield* host.session.hook(\n      "experimental.idle",';
+  const station = "platform/station.ts";
+  const root = "index.ts";
+
+  withFixtures(
+    {
+      [office]: substitute(
+        substitute(
+          source(office),
+          "yield* idle(event);",
+          "yield* mailroom.detach(idle(event));"
+        ),
+        idle,
+        `
+    const ordinary = { hook: (_name: string, _handler: unknown) => Effect.void };
+    yield* ordinary.hook("experimental.idle", idle);
+    const dormant = host.session.hook("experimental.idle", idle);
+    void dormant;
+${idle}`
+      ),
+      [root]: substitute(
+        source(root),
+        "onSome: ({ data }) => ship.reconcile(data.sessionID),",
+        `onSome: ({ data }) => isSessionEvent(event)
+                ? ship.sessionEvent(event).pipe(Effect.andThen(ship.reconcile(data.sessionID)), ignore("missed share probe"))
+                : ship.reconcile(data.sessionID),`
+      ),
+    },
+    (project) => {
+      const files = semanticFiles(project, sourceRoot);
+      const observed = new Set<string>();
+      const rows = actorWaits(project, sourceRoot, files, observed);
+
+      const trace = (wire: string) =>
+        rows
+          .filter((row) => row.wire === wire)
+          .map(({ caller, destination, insideActor, mode, operation }) => [
+            caller,
+            destination,
+            insideActor,
+            mode,
+            operation,
+          ])
+          .toSorted();
+
+      assert.deepEqual(trace("host.shipIdle"), [
+        ["external", "ship", false, "notify", "observe"],
+      ]);
+      assert.deepEqual(trace("host.shipContext"), [
+        ["external", "ship", false, "wait", "observe"],
+      ]);
+      assert.deepEqual(trace("station.missed"), [
+        ["station", "review", true, "notify", "tell"],
+        ["station", "ship", true, "notify", "sessionEvent"],
+        ["station", "ship", true, "notify", "tell"],
+      ]);
+
+      const withoutCall = (
+        file: string,
+        expression: string,
+        argument?: string
+      ) =>
+        files.map((entry) =>
+          entry.source.fileName === `${sourceRoot}/${file}`
+            ? {
+                ...entry,
+                nodes: entry.nodes.filter(
+                  (node) =>
+                    !isCallExpression(node) ||
+                    node.expression.getText(entry.source) !== expression ||
+                    (argument !== undefined &&
+                      (!isYieldExpression(node.parent) ||
+                        node.arguments[0]?.getText(entry.source) !== argument))
+                ),
+              }
+            : entry
+        );
+
+      assert.throws(
+        () =>
+          actorWaits(
+            project,
+            sourceRoot,
+            withoutCall(office, "host.session.hook", '"experimental.idle"'),
+            observed
+          ),
+        /Missing G5 wire installation: host\.shipIdle/u
+      );
+      assert.throws(
+        () =>
+          actorWaits(
+            project,
+            sourceRoot,
+            withoutCall(station, "missed"),
+            observed
+          ),
+        /Expected one executed G5 consumer for station\.missed/u
+      );
+    }
+  );
 });
