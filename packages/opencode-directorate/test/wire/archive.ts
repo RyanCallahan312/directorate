@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+import { Effect, Stream } from "effect";
+import { Zip } from "effect/encoding";
+
+export const streamedEntries = (file: string) =>
+  Effect.runPromise(
+    Stream.make(readFileSync(file)).pipe(
+      Stream.pipeThroughChannel(Zip.decode()),
+      Stream.mapEffect(({ body, header: { path, type } }) =>
+        Stream.runCollect(body).pipe(
+          Effect.map((chunks) => ({
+            bytes: Buffer.concat(chunks).toString("base64"),
+            path,
+            type,
+          }))
+        )
+      ),
+      Stream.runCollect
+    )
+  );
+
+const unique = (paths: readonly string[], source: string) =>
+  assert.equal(
+    new Set(paths).size,
+    paths.length,
+    `duplicate ZIP path in ${source}`
+  );
+
+export const archiveEntries = async (file: string) => {
+  const entries = await streamedEntries(file);
+  const paths = entries.map(({ path }) => path);
+  unique(paths, "stream");
+
+  // These controlled fixture names have no newlines; the central directory lists directory names with '/'.
+  let central: string;
+
+  try {
+    central = execFileSync("unzip", ["-Z1", file], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    throw new Error("ZIP central directory could not be opened", {
+      cause: error,
+    });
+  }
+
+  const centralPaths = central.trimEnd().split("\n");
+  unique(centralPaths, "central directory");
+  assert.deepEqual(
+    centralPaths.toSorted(),
+    paths.toSorted(),
+    "central directory disagrees with ZIP stream"
+  );
+
+  return entries.toSorted((a, b) => a.path.localeCompare(b.path));
+};
+
+export const sameArchive = async (first: string, second: string) =>
+  assert.deepEqual(
+    await archiveEntries(second),
+    await archiveEntries(first),
+    "ZIP entries differ"
+  );

@@ -1,0 +1,451 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+import { test } from "node:test";
+
+import { Effect, Schema, Stream } from "effect";
+import { Zip } from "effect/encoding";
+
+import { archiveEntries, sameArchive, streamedEntries } from "./archive.ts";
+import { epochs, fixture, invalidEpochs, wireCases } from "./cases.ts";
+import { pairStops } from "./protocol.ts";
+import type { PairChange, WireCase, WireResult } from "./protocol.ts";
+import { withWireRevisions } from "./revisions.ts";
+import type { Admission, Worker } from "./revisions.ts";
+
+const { join } = nodePath;
+
+const directory = (root: string, name: string) => {
+  const path = join(root, name);
+  mkdirSync(path);
+
+  return path;
+};
+
+const index = (results: readonly WireResult[]) => {
+  const map = new Map(results.map((entry) => [entry.id, entry]));
+  assert.equal(map.size, results.length, "wire response IDs must be unique");
+
+  return (id: string) => {
+    const result = map.get(id);
+    assert.ok(result, `missing wire response: ${id}`);
+
+    return result;
+  };
+};
+
+const wireDirection = (
+  writer: Worker,
+  reader: Worker,
+  root: string,
+  direction: string
+) => {
+  const { sampled, written } = writer({
+    cases: wireCases,
+    directory: directory(root, `${direction}-write`),
+    op: "wire",
+    sample: true,
+  });
+
+  const writerResult = index(written);
+
+  assert.equal(
+    sampled.length,
+    7 * 32,
+    `${direction}: generated all registered stored codec cases`
+  );
+
+  for (const { id } of sampled) {
+    assert.equal(
+      writerResult(id).rejected,
+      undefined,
+      `${direction}: writer could not read its generated ${id}`
+    );
+  }
+
+  const handoff = [...wireCases, ...sampled].flatMap(
+    ({ format, id }): WireCase[] => {
+      const { text } = writerResult(id);
+
+      return text === undefined ? [] : [{ format, id, text }];
+    }
+  );
+
+  const readerResult = index(
+    reader({
+      cases: handoff,
+      directory: directory(root, `${direction}-read`),
+      op: "wire",
+    }).written
+  );
+
+  for (const input of handoff) {
+    const output = readerResult(input.id);
+    assert.equal(
+      output.rejected,
+      undefined,
+      `${direction}: reader rejected ${input.id}`
+    );
+    assert.equal(
+      output.text,
+      input.text,
+      `${direction}: reader changed writer's canonical bytes for ${input.id}`
+    );
+    assert.deepEqual(
+      output.decodedNegativeZeros,
+      [],
+      `${input.id}: physical canonical JSON must not contain -0`
+    );
+    assert.deepEqual(
+      output.negativeZeros,
+      [],
+      `${input.id}: writer must not recreate -0 from 0`
+    );
+  }
+
+  for (const { expected, id, rejected, signedZero = [] } of wireCases) {
+    const result = writerResult(id);
+    assert.equal(
+      result.rejected,
+      rejected,
+      `${direction}: expected acceptance of ${id}`
+    );
+    assert.equal(result.text, expected, `${direction}: writer bytes for ${id}`);
+    assert.deepEqual(
+      result.decodedNegativeZeros,
+      signedZero,
+      `${direction}: ${id} raw decoder lost sign of zero`
+    );
+    assert.deepEqual(
+      result.negativeZeros,
+      signedZero,
+      `${direction}: ${id} raw writer lost sign of zero`
+    );
+  }
+};
+
+const journalDirection = (
+  writer: Worker,
+  reader: Worker,
+  root: string,
+  direction: string
+) => {
+  const seal = fixture("seal.json");
+  const ledger = fixture("ledger.json");
+  const oldSeal = seal.replace('"gen": 2', '"gen": 1');
+  const oldLedger = '{\n  "entries": [],\n  "notes": []\n}';
+  assert.notEqual(oldSeal, seal);
+
+  const pairs: PairChange[] = pairStops.map((stop) => ({
+    ledger,
+    oldLedger,
+    oldSeal,
+    root: join(root, `${direction}-${stop}`),
+    seal,
+    stop,
+  }));
+
+  const writes = writer({ op: "pair-write", pairs });
+  const reads = reader({ op: "pair-read", pairs });
+
+  for (const [i, stop] of pairStops.entries()) {
+    const label = `${direction}: ${stop}`;
+    const write = writes[i];
+    const read = reads[i];
+    assert.ok(write && read, label);
+    const beforeCommit = stop === "journal-rename";
+
+    const unapplied =
+      stop === "ledger-rename" ||
+      stop === "seal-rename" ||
+      stop === "journal-remove";
+
+    assert.equal(
+      write.hit,
+      stop === "none" ? 0 : 1,
+      `${label}: fault reached exactly once`
+    );
+    assert.equal(
+      write.rejected,
+      beforeCommit,
+      `${label}: only failed journal replacement rejects the commit`
+    );
+    assert.equal(
+      write.warnings.length,
+      unapplied ? 1 : 0,
+      `${label}: apply warning count`
+    );
+
+    if (unapplied) {
+      const [warning] = write.warnings;
+      assert.ok(
+        warning?.includes("finishing the pair commit") &&
+          warning.includes(`wire stop ${stop}`),
+        `${label}: apply warning`
+      );
+    }
+
+    assert.equal(
+      write.journal,
+      unapplied ? JSON.stringify({ ledger, seal }) : null,
+      `${label}: journal bytes`
+    );
+    assert.equal(
+      write.ledger,
+      beforeCommit || stop === "ledger-rename" ? oldLedger : ledger,
+      `${label}: physical ledger bytes`
+    );
+    assert.equal(
+      write.seal,
+      beforeCommit || stop === "ledger-rename" || stop === "seal-rename"
+        ? oldSeal
+        : seal,
+      `${label}: physical seal bytes`
+    );
+
+    const committed = beforeCommit
+      ? { ledger: oldLedger, seal: oldSeal }
+      : { ledger, seal };
+
+    assert.deepEqual(
+      { ledger: read.ledger, seal: read.seal },
+      committed,
+      `${label}: opposite reader must see the authoritative pair`
+    );
+    assert.deepEqual(
+      read.settled,
+      { journal: null, ...committed },
+      `${label}: following save restores canonical files and retires journal`
+    );
+    assert.deepEqual(
+      read.afterSingle,
+      { journal: null, ledger: committed.ledger, seal: oldSeal },
+      `${label}: later seal write leaves committed ledger`
+    );
+  }
+};
+
+const leaseDirection = (
+  writer: Worker,
+  reader: Worker,
+  root: string,
+  direction: string
+) => {
+  const output = writer({
+    op: "lease-write",
+    root: join(root, `${direction}-lease-writer`),
+    tokens: epochs,
+  });
+
+  assert.equal(output.length, epochs.length);
+  const foreignHost = "foreign-wire-fixture.invalid";
+
+  const foreign = (acquiredAt: string, token: string) =>
+    `{"acquiredAt":${acquiredAt},"host":${JSON.stringify(foreignHost)},"pid":4242,"token":${JSON.stringify(token)}}`;
+
+  const leaseIdentity = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ host: Schema.String, token: Schema.String })
+    )
+  );
+
+  for (const [position, text] of output.entries()) {
+    const epoch = epochs[position];
+    assert.ok(epoch);
+    const { host, token } = leaseIdentity(text);
+
+    assert.equal(
+      text,
+      JSON.stringify({ acquiredAt: Number(epoch), host, pid: 4242, token }),
+      `${direction}: canonical lease bytes at ${epoch}`
+    );
+  }
+
+  const texts = [
+    ...output,
+    foreign("-0", "literal-negative-zero"),
+    ...invalidEpochs.map((token) => foreign(token, "invalid")),
+  ];
+
+  const accepted = reader({
+    op: "lease-read",
+    root: join(root, `${direction}-lease-reader`),
+    texts,
+  });
+
+  assert.deepEqual(
+    accepted,
+    [...output.map(() => true), true, ...invalidEpochs.map(() => false)],
+    `${direction}: finite lease holder acceptance`
+  );
+};
+
+const writeZip = async (path: string, entries: readonly Zip.ContentEntry[]) => {
+  const chunks = await Effect.runPromise(
+    Stream.fromIterable(entries).pipe(
+      Stream.pipeThroughChannel(Zip.encode()),
+      Stream.runCollect
+    )
+  );
+
+  writeFileSync(path, Buffer.concat(chunks));
+};
+
+test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate paths and missing EOCD", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "wire-zip-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const original = join(root, "original.zip");
+  const changed = join(root, "changed.zip");
+  const noDirectory = join(root, "no-directory.zip");
+  const duplicate = join(root, "duplicate.zip");
+  const truncated = join(root, "truncated.zip");
+  const differentDirectory = join(root, "different-directory.zip");
+  const duplicateDirectory = join(root, "duplicate-directory.zip");
+  const empty = Zip.directory("empty");
+  const binary = Zip.file("raw.bin", Buffer.from([0xff, 0]));
+  await Promise.all([
+    writeZip(original, [empty, binary]),
+    writeZip(changed, [empty, Zip.file("raw.bin", Buffer.from([0xfe, 0]))]),
+    writeZip(noDirectory, [binary]),
+    writeZip(duplicate, [empty, binary, binary]),
+  ]);
+  assert.deepEqual(await archiveEntries(original), [
+    { bytes: "", path: "empty/", type: "Directory" },
+    { bytes: "/wA=", path: "raw.bin", type: "File" },
+  ]);
+  await assert.rejects(sameArchive(original, changed), /ZIP entries differ/u);
+  await assert.rejects(
+    sameArchive(original, noDirectory),
+    /ZIP entries differ/u
+  );
+  await assert.rejects(archiveEntries(duplicate), /duplicate ZIP path/u);
+  const intact = readFileSync(original);
+  assert.equal(
+    intact.subarray(-22).readUInt32LE(0),
+    0x06_05_4b_50,
+    "fixture has a comment-free EOCD"
+  );
+  writeFileSync(truncated, intact.subarray(0, -22));
+  assert.deepEqual(
+    await streamedEntries(truncated),
+    await streamedEntries(original),
+    "truncation must fool stream-only validation"
+  );
+  await assert.rejects(
+    archiveEntries(truncated),
+    /ZIP central directory could not be opened/u
+  );
+
+  const centralName = intact.indexOf(
+    "raw.bin",
+    intact.readUInt32LE(intact.length - 6)
+  );
+
+  assert.ok(centralName > 0);
+  const renamed = Buffer.from(intact);
+  renamed.write("alt.bin", centralName);
+  writeFileSync(differentDirectory, renamed);
+  await assert.rejects(
+    archiveEntries(differentDirectory),
+    /central directory disagrees with ZIP stream/u
+  );
+
+  const distinct = join(root, "distinct.zip");
+  await writeZip(distinct, [binary, Zip.file("alt.bin", Buffer.from([1]))]);
+  const duplicateCentral = readFileSync(distinct);
+
+  const secondName = duplicateCentral.indexOf(
+    "alt.bin",
+    duplicateCentral.readUInt32LE(duplicateCentral.length - 6)
+  );
+
+  assert.ok(secondName > 0);
+  duplicateCentral.write("raw.bin", secondName);
+  writeFileSync(duplicateDirectory, duplicateCentral);
+  await assert.rejects(
+    archiveEntries(duplicateDirectory),
+    /duplicate ZIP path in central directory/u
+  );
+});
+
+export const registerWireSuite = (admission?: Admission) =>
+  test("§4.2 previous and candidate stored formats, journal recovery and ZIPs", async (t) => {
+    const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    await withWireRevisions(t.signal, admission, async (old, current) => {
+      await t.test("codecs preserve wire bytes in both directions", () => {
+        wireDirection(old, current, root, "previous-to-candidate");
+        wireDirection(current, old, root, "candidate-to-previous");
+      });
+      await t.test(
+        "finite lease epochs keep a live holder in both directions",
+        () => {
+          leaseDirection(old, current, root, "previous-to-candidate");
+          leaseDirection(current, old, root, "candidate-to-previous");
+        }
+      );
+      await t.test(
+        "each journal fault is recovered by the other installer",
+        () => {
+          journalDirection(old, current, root, "previous-to-candidate");
+          journalDirection(current, old, root, "candidate-to-previous");
+        }
+      );
+      await t.test(
+        "previous and candidate export the same usable archive",
+        async () => {
+          const seal = fixture("seal.json");
+          const ledger = fixture("ledger.json");
+
+          const first = old({
+            ledger,
+            op: "archive",
+            root: join(root, "old-export"),
+            seal,
+          });
+
+          const second = current({
+            ledger,
+            op: "archive",
+            root: join(root, "new-export"),
+            seal,
+          });
+
+          assert.match(first.message, /Some review data was unavailable/u);
+          assert.match(second.message, /Some review data was unavailable/u);
+          await sameArchive(first.file, second.file);
+          const entries = await archiveEntries(first.file);
+          assert.ok(
+            entries.some(
+              ({ path, type }) =>
+                path === "seal/snapshot.g2/empty/" && type === "Directory"
+            )
+          );
+          assert.ok(
+            entries.some(
+              ({ bytes, path }) =>
+                path === "seal/snapshot.g2/raw.bin" && bytes === "/wD+"
+            )
+          );
+          assert.ok(
+            entries.some(
+              ({ bytes, path }) =>
+                path === "sessions/ses_liaison2.sse" && bytes === "/wA="
+            )
+          );
+          assert.ok(entries.some(({ path }) => path === "manifest.json"));
+          assert.ok(
+            !entries.some(({ path }) => path === "seal/diff.g3.patch"),
+            "uncommitted generation must not be exported"
+          );
+        }
+      );
+    });
+  });
