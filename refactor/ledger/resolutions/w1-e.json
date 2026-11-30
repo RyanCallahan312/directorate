@@ -334,11 +334,11 @@
   },
   {
     "id": "A1-072321b375ac17cc",
-    "destination": "discard",
-    "reason": "The policy test distinguishes an eligible dependency directory and its descendants from arbitrary paths.",
+    "destination": "property",
+    "reason": "A bare dependency directory counts as being in one, as does any path below it; a path that only resembles a dependency directory, or an arbitrary path, does not.",
     "proof": {
-      "digest": "eb755b1e528d4f9a9ac9fe71e234bc13f584a3be235baadecf0fa8cfdfcaafd2",
-      "name": "universal secrecy is separate from diff-only exclusions and dependency directory eligibility"
+      "digest": "de3737723f5ac2661a7689b0ba1f3d0ca2472fe46fc629a4743f915d9ec76d68",
+      "name": "a dependency directory counts itself and its descendants; other paths do not"
     }
   },
   {

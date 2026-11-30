@@ -65,7 +65,7 @@
   {
     "id": "A1-28ac444fded969bf",
     "destination": "protocol",
-    "reason": "Closing interrupts and releases, then tells Binding to clear; it never clears a marker directly when Binding is absent.",
+    "reason": "Closing interrupts outstanding children and releases routing hints, then tells Binding to clear the owner's marker without waiting; without a registered clearer it removes the marker only if it still names the closing seal.",
     "proof": {
       "digest": "560708429d34f2130ee8aa3704213f96331314c88693b78c0736ad484661cc9d",
       "name": "Review family publication"

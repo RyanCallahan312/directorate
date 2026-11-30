@@ -38,12 +38,6 @@ export class CommitPair extends Schema.Class<
   }
 }
 
-export const repinDescription = (
-  description: string,
-  base: string,
-  head: string
-) => CommitPair.make({ baseSha: base, headSha: head }).repinning(description);
-
 export class Comparison extends Schema.Class<
   Comparison,
   { readonly brand: unique symbol }
