@@ -152,12 +152,9 @@ const currentEnds = Effect.fn("Directorate.currentEnds")(function* currentEnds(
   return yield* Current.commit(CommitPair.make(ends));
 });
 
-const FRESHNESS_CHECK_LIMIT = Duration.seconds(20);
+const FRESHNESS_DEADLINE = Duration.seconds(20);
 
-export const currentFingerprint = (
-  seal: Seal,
-  timeout = FRESHNESS_CHECK_LIMIT
-) =>
+export const currentFingerprint = (seal: Seal, timeout = FRESHNESS_DEADLINE) =>
   Effect.timeoutOrElse(currentEnds(seal), {
     duration: timeout,
     orElse: () =>
