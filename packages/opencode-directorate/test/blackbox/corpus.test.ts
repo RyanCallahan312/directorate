@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
+import { Arbitrary, Effect } from "effect";
+
 import { ciScripts, filingReplayScript, generateCorpus } from "./corpus.ts";
+import { MAX_AFTER, scenarios } from "./dispatch-scenarios.ts";
 import type { RunRequest, Script } from "./script.ts";
 import { decodeRunRequest, hashScript } from "./script.ts";
+import { expand, shipTurns } from "./ship-turns.ts";
 
 const seed = 20_261_127;
 
@@ -12,6 +17,62 @@ const request = (script: Script, seq: number): RunRequest => ({
   script,
   scriptHash: hashScript(script),
   seq,
+});
+
+const hashProperty = <A, B>(
+  arbitrary: Arbitrary.Arbitrary<A>,
+  options: Arbitrary.CheckOptions,
+  project: (input: A) => B
+) => {
+  const hash = createHash("sha256");
+  let calls = 0;
+
+  const result = Effect.runSync(
+    Arbitrary.checkEffect(
+      arbitrary,
+      (input) => {
+        calls += 1;
+        hash.update(JSON.stringify(project(input))).update("\n");
+
+        return true;
+      },
+      options
+    )
+  );
+
+  return { calls, digest: hash.digest("hex"), status: result._tag };
+};
+
+test("shared generators preserve original property input order and expanded Ship recipes", () => {
+  // Captured from the two property files at 8b80efd through Arbitrary.checkEffect.
+  const originals = [
+    [
+      "40735a11b786b2555a11dad66ba7044edf39206d8b716a9141a737e78b93c347",
+      "ec7d6457ae2fc4b31c1f7874bcff3539aea72091866173bef0092eba1d03c290",
+    ],
+    [
+      "c15895988ba2a165979cda7bf642b647fac0cd3853d2187c18db95cef1975448",
+      "9de60af1c14305849b4a8a88b0a85cfa3eaf362014af3db0b68c9d1b5c74ff4f",
+    ],
+  ] as const;
+
+  for (const [offset, [dispatch, ship]] of originals.entries()) {
+    assert.deepEqual(
+      hashProperty(
+        scenarios,
+        { runs: 600, seed: seed + offset, size: MAX_AFTER },
+        (input) => input
+      ),
+      { calls: 600, digest: dispatch, status: "Passed" }
+    );
+    assert.deepEqual(
+      hashProperty(shipTurns, { runs: 40, seed: seed + offset }, (input) => [
+        input,
+        input.flatMap(expand),
+      ]),
+      { calls: 40, digest: ship, status: "Passed" }
+    );
+  }
 });
 
 test("an oracle batch always starts with the fixed witness and can replay its seed", () => {
@@ -49,6 +110,8 @@ test("2,000 distinct decoded scripts do not depend on clock padding or barrier p
 
 test("generated dispatches correlate launch, child, inbox and completion in producer order", () => {
   let dispatches = 0;
+  const dispatchEndings = new Set<string>();
+  const shipSchedules = new Set<string>();
 
   for (const { steps } of generateCorpus(seed, 2000)) {
     const launchAt = steps.findIndex(
@@ -62,6 +125,38 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
     }
 
     dispatches += 1;
+
+    const reviewAt = steps.findIndex(
+      (step) => step.op === "sessionCreate" && step.session === launch.session
+    );
+
+    assert.ok(reviewAt !== -1 && reviewAt < launchAt);
+
+    const ship = steps.slice(0, reviewAt);
+
+    const submittedAt = ship.findIndex(
+      (step) => step.op === "command" && step.name === "directorate-ship"
+    );
+
+    const promotedAt = ship.findIndex(
+      (step) => step.op === "inboxSettle" && step.notification !== "repeat"
+    );
+
+    const startedAt = ship.findIndex(
+      (step) => step.op === "execution" && step.outcome === "started"
+    );
+
+    const terminalAt = ship.findIndex(
+      (step) => step.op === "execution" && step.outcome !== "started"
+    );
+
+    assert.ok(
+      submittedAt !== -1 &&
+        submittedAt < promotedAt &&
+        promotedAt < startedAt &&
+        startedAt < terminalAt
+    );
+    shipSchedules.add(hashScript({ steps: ship }));
 
     const [created, returned, boundary, enqueued, settled, ...ordinary] =
       steps.slice(launchAt + 1);
@@ -100,13 +195,17 @@ test("generated dispatches correlate launch, child, inbox and completion in prod
     assert.ok(first && first.outcome !== "started");
     assert.equal(first.session, created.session);
     assert.notEqual(first.notification, "repeat");
+    dispatchEndings.add(`${first.outcome}:${first.notification}`);
 
     if (repeat) {
+      assert.equal(first.notification, "emit");
       assert.deepEqual(repeat, { ...first, notification: "repeat" });
     }
   }
 
   assert.ok(dispatches >= 1900);
+  assert.equal(dispatchEndings.size, 6);
+  assert.ok(shipSchedules.size >= 10);
 });
 
 test("the CI hold is armed before the matching submission and released before join and barrier", () => {
