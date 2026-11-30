@@ -22,9 +22,10 @@ const pointKey = (point: HoldPoint) => {
   return "key" in point ? `${point.kind}:${point.key}` : point.kind;
 };
 
-const recordedTask = async <A>(work: Promise<A>) => {
+const recordedTask = async <A>(work: Promise<A>, completed: () => void) => {
   try {
     await work;
+    completed();
 
     return { ok: true } as const;
   } catch (error) {
@@ -33,6 +34,12 @@ const recordedTask = async <A>(work: Promise<A>) => {
 };
 
 type CallStep = Extract<Step, { op: "tool" | "command" | "hook" | "rpc" }>;
+
+const callbackOps = new Set<Step["op"]>(["tool", "command", "hook", "rpc"]);
+
+const recordsOwnReply = (step: Step) =>
+  callbackOps.has(step.op) ||
+  (step.op === "idle" && step.notification !== "miss");
 
 type ControlStep = Extract<
   Step,
@@ -141,15 +148,15 @@ const program = (
   ) => {
     switch (step.op) {
       case "activate": {
-        return host.open();
+        return host.open(index);
       }
 
       case "close": {
-        return host.close();
+        return host.close(index);
       }
 
       case "reload": {
-        return host.reload();
+        return host.reload(index);
       }
 
       case "leaseLoss": {
@@ -223,7 +230,20 @@ const program = (
     }
   };
 
-  const control = async (step: ControlStep) => {
+  const join = async (task: string) => {
+    const joined = await wait(
+      required(tasks.get(task), `task ${task}`),
+      signal
+    );
+
+    tasks.delete(task);
+
+    if (!joined.ok) {
+      throw joined.error;
+    }
+  };
+
+  const control = (step: ControlStep) => {
     switch (step.op) {
       case "hold": {
         const point = pointKey(step.point);
@@ -252,18 +272,7 @@ const program = (
       }
 
       case "join": {
-        const joined = await wait(
-          required(tasks.get(step.task), `task ${step.task}`),
-          signal
-        );
-
-        tasks.delete(step.task);
-
-        if (!joined.ok) {
-          throw joined.error;
-        }
-
-        return;
+        return join(step.task);
       }
 
       case "advance": {
@@ -321,18 +330,45 @@ const program = (
       }
 
       try {
-        const work = Promise.resolve(start(step, index));
+        const work = start(step, index);
 
         if (task === undefined) {
-          await wait(work, signal);
+          if (work instanceof Promise) {
+            await wait<unknown>(work, signal);
+          }
         } else {
-          tasks.set(task, recordedTask(work));
+          tasks.set(
+            task,
+            recordedTask(Promise.resolve(work), () => {
+              if (!recordsOwnReply(step)) {
+                trace.observe(
+                  "reply",
+                  "script",
+                  { op: step.op, outcome: "completed", task },
+                  undefined,
+                  index
+                );
+              }
+            })
+          );
         }
       } catch (error) {
         throw new Error(`Script failed at step ${index} (${step.op})`, {
           cause: error,
         });
       }
+
+      trace.observe(
+        "step",
+        "script",
+        {
+          action: step.op === "inboxSettle" ? step.action : undefined,
+          op: step.op,
+          task: "task" in step ? step.task : undefined,
+        },
+        undefined,
+        index
+      );
 
       await runAt(index + 1);
     };
@@ -375,7 +411,7 @@ export const runScript = async (
         } finally {
           host.releaseAll();
           const closing = AbortSignal.timeout(5000);
-          await host.close(closing);
+          await host.close(trace.step(), closing);
           await checkpoint(false, closing);
         }
       }

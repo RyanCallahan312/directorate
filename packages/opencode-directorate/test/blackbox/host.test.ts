@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { ciScripts, filingReplayScript, generateCorpus } from "./corpus.ts";
 import { runScript } from "./host.ts";
 import type { Script } from "./script.ts";
+import type { RawEvent } from "./trace.ts";
 import { field } from "./world.ts";
 
 const testEntry = () => {
@@ -40,6 +41,97 @@ const testEntry = () => {
 };
 
 const entry = testEntry();
+
+const expectedReceipts = ({ steps }: Script) =>
+  steps.map((step, index) => {
+    const data = Object.fromEntries(
+      Object.entries({
+        action: step.op === "inboxSettle" ? step.action : undefined,
+        op: step.op,
+        task: "task" in step ? step.task : undefined,
+      }).filter(([, value]) => value !== undefined)
+    );
+
+    return { data, step: index, subject: "script" };
+  });
+
+const checkReceipts = (script: Script, receipts: readonly RawEvent[]) =>
+  assert.deepEqual(
+    receipts.map(({ data, step, subject }) => ({ data, step, subject })),
+    expectedReceipts(script)
+  );
+
+test("host receipts cover the exact script order and join follows the actual deferred outcome", async () => {
+  const [, script] = ciScripts;
+  assert.ok(script);
+  const trace = await runScript(entry, script);
+  const receipts = trace.events.filter(({ kind }) => kind === "step");
+  const [first, second, ...rest] = receipts;
+  assert.ok(first && second);
+  checkReceipts(script, receipts);
+  assert.throws(
+    () => checkReceipts(script, receipts.slice(1)),
+    assert.AssertionError
+  );
+  assert.throws(
+    () => checkReceipts(script, [first, ...receipts]),
+    assert.AssertionError
+  );
+  assert.throws(
+    () => checkReceipts(script, [second, first, ...rest]),
+    assert.AssertionError
+  );
+
+  const receiptFor = (op: string) =>
+    receipts.find((event) => field(event.data, "op") === op);
+
+  const launch = receiptFor("command");
+  const release = receiptFor("release");
+  const join = receiptFor("join");
+  assert.ok(launch && release && join);
+
+  const replies = trace.events.filter(
+    (event) => event.kind === "reply" && event.step === launch.step
+  );
+
+  assert.equal(replies.length, 1);
+  const [reply] = replies;
+  assert.ok(
+    reply &&
+      launch.order < release.order &&
+      release.order < reply.order &&
+      reply.order < join.order
+  );
+});
+
+test("a deferred activation reports its actual completion at the launch step", async () => {
+  const trace = await runScript(entry, {
+    steps: [
+      { op: "activate", task: "boot" },
+      { op: "join", task: "boot" },
+      { op: "barrier" },
+      { op: "close" },
+    ],
+  });
+
+  const completed = trace.events.find(({ kind }) => kind === "host.lifecycle");
+  const [reply, other] = trace.events.filter(({ kind }) => kind === "reply");
+
+  const join = trace.events.find(
+    ({ kind, step }) => kind === "step" && step === 1
+  );
+
+  assert.ok(completed && reply && join);
+  assert.equal(other, undefined);
+  assert.equal(completed.step, 0);
+  assert.equal(reply.step, 0);
+  assert.deepEqual(reply.data, {
+    op: "activate",
+    outcome: "completed",
+    task: "boot",
+  });
+  assert.ok(completed.order < reply.order && reply.order < join.order);
+});
 
 test("repeated notifications reuse one envelope without projecting the host turn twice", async () => {
   const session = "ses_lead";
