@@ -65,10 +65,10 @@
   {
     "id": "A1-ee31a2716f6b65b3",
     "destination": "branch",
-    "reason": "Auto selects the before-first-commit decision from hasCommit, before any default-branch lookup: a dirty empty-tree comparison is local, otherwise there is no target.",
+    "reason": "autoEnds resolves HEAD and checks for changes against it. If Git cannot verify the resolved HEAD as a commit, autoEnds selects Ends.beforeFirstCommit before looking up a default branch or counting commits ahead. The live auto-target test seals an unborn trunk with a file and checks for local changes. Adding && !dirty to that branch makes the test fail with InvalidTarget asking for a default branch.",
     "proof": {
-      "digest": "4c098b58121d43342a1a373fd05ca4d2063ea6d4250c759853d33f9f21c6a427",
-      "name": "beforeFirstCommit"
+      "digest": "8b4d4ecc95cfeb6f6a68e5c0d9277a9695414e51eb69373af2ab0ff58924f277",
+      "name": "autoEnds"
     }
   },
   {
