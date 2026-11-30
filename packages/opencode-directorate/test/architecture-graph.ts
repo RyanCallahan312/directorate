@@ -7,6 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
+import type { Node, SourceFile } from "typescript/unstable/ast";
+import * as ast from "typescript/unstable/ast/is";
 import { API, SymbolFlags } from "typescript/unstable/sync";
 import type {
   APIOptions,
@@ -795,10 +797,131 @@ export const withArchitectureProject = <T>(
 
 const HOST_DEFAULTS = new Set(["index.ts", "tui.ts", "gui.ts"]);
 
+interface BoundaryExposure {
+  readonly module: string;
+  readonly source: SourceFile;
+  readonly exported: TsSymbol;
+}
+
 interface BoundarySymbol {
-  readonly modules: string[];
+  readonly exposures: BoundaryExposure[];
   readonly symbol: TsSymbol;
 }
+
+const unalias = ({ checker }: Project, symbol: TsSymbol) =>
+  symbol.flags === SymbolFlags.Alias
+    ? checker.getAliasedSymbol(symbol)
+    : symbol;
+
+const exportSpecifierSource = (project: Project, site: Node) => {
+  if (!ast.isExportSpecifier(site)) {
+    return;
+  }
+
+  const declaration = site.parent?.parent;
+
+  if (
+    declaration &&
+    ast.isExportDeclaration(declaration) &&
+    declaration.moduleSpecifier
+  ) {
+    return declaration.moduleSpecifier;
+  }
+
+  const binding = project.checker
+    .getExportSpecifierLocalTargetSymbol(site)
+    ?.declarations[0]?.resolve(project);
+
+  const clause =
+    binding && ast.isImportSpecifier(binding)
+      ? binding.parent?.parent
+      : binding;
+
+  const imported = clause?.parent;
+
+  return imported && ast.isImportDeclaration(imported)
+    ? imported.moduleSpecifier
+    : undefined;
+};
+
+const exportSite = (
+  project: Project,
+  srcRoot: string,
+  source: SourceFile,
+  exported: TsSymbol,
+  symbol: TsSymbol,
+  seen: ReadonlySet<string> = new Set()
+): Node | undefined => {
+  if (seen.has(source.fileName)) {
+    return;
+  }
+
+  const { checker } = project;
+
+  const localDeclaration = (candidate: TsSymbol) =>
+    candidate.declarations
+      .map((handle) => handle.resolve(project))
+      .find((node) => node?.getSourceFile().fileName === source.fileName);
+
+  const site = localDeclaration(exported);
+
+  if (site && !ast.isExportSpecifier(site)) {
+    return site;
+  }
+
+  const follow = (specifier: Node, exposedAt: Node) => {
+    const target = checker.getSymbolAtLocation(specifier);
+
+    const member =
+      target && checker.getMemberInModuleExports(target, exported.name);
+
+    // Follow the public name, not just the alias target's identity.
+    if (!target || !member || unalias(project, member).id !== symbol.id) {
+      return;
+    }
+
+    const file = target.declarations[0]?.resolve(project);
+
+    return file &&
+      ast.isSourceFile(file) &&
+      file.fileName.startsWith(`${srcRoot}${path.sep}`)
+      ? exportSite(
+          project,
+          srcRoot,
+          file,
+          member,
+          symbol,
+          new Set([...seen, source.fileName])
+        )
+      : exposedAt;
+  };
+
+  if (site) {
+    const specifier = exportSpecifierSource(project, site);
+
+    if (specifier) {
+      return follow(specifier, site) ?? site;
+    }
+
+    return symbol.name === exported.name
+      ? (localDeclaration(symbol) ?? site)
+      : site;
+  }
+
+  for (const statement of source.statements) {
+    if (
+      ast.isExportDeclaration(statement) &&
+      !statement.exportClause &&
+      statement.moduleSpecifier
+    ) {
+      const origin = follow(statement.moduleSpecifier, statement);
+
+      if (origin) {
+        return origin;
+      }
+    }
+  }
+};
 
 /** One G8 observation per distinct colliding symbol; `file` is package-relative for the ownership ratchet. */
 export const boundaryExportObservations = (
@@ -838,10 +961,7 @@ export const boundaryExportObservations = (
         continue;
       }
 
-      const symbol =
-        exported.flags === SymbolFlags.Alias
-          ? checker.getAliasedSymbol(exported)
-          : exported;
+      const symbol = unalias(project, exported);
 
       if (checker.isUnknownSymbol(symbol)) {
         throw new Error(`G8: ${module} exports an unresolved ${name}`);
@@ -854,10 +974,12 @@ export const boundaryExportObservations = (
 
       exportsByName.set(name, symbols);
 
+      const exposure = { exported, module, source: file };
+
       if (existing === undefined) {
-        symbols.set(symbol.id, { modules: [module], symbol });
+        symbols.set(symbol.id, { exposures: [exposure], symbol });
       } else {
-        existing.modules.push(module);
+        existing.exposures.push(exposure);
       }
     }
   }
@@ -869,28 +991,40 @@ export const boundaryExportObservations = (
       return [];
     }
 
-    return [...symbols.values()].map(({ modules: boundaries, symbol }) => {
-      const declaredIn = [
-        ...new Set(
-          symbol.declarations.flatMap((declaration) => {
-            const source = declaration
-              .resolve(project)
-              ?.getSourceFile().fileName;
+    return [...symbols.values()].map(({ exposures, symbol }) => {
+      const sorted = exposures.toSorted((a, b) =>
+        a.module.localeCompare(b.module)
+      );
 
-            return source === undefined ? [] : [path.relative(srcRoot, source)];
-          })
-        ),
-      ].toSorted();
+      const sites = sorted.flatMap(
+        ({ source, exported }) =>
+          exportSite(project, srcRoot, source, exported, symbol) ?? []
+      );
 
-      const origin = declaredIn.find((file) => !file.startsWith("../"));
-      const sorted = boundaries.toSorted();
+      // Prefer the declaring module when it also exposes this name.
+      const declaringFiles = new Set(
+        symbol.declarations.map(
+          (handle) => handle.resolve(project)?.getSourceFile().fileName
+        )
+      );
+
+      const site =
+        sites.find((node) =>
+          declaringFiles.has(node.getSourceFile().fileName)
+        ) ?? sites[0];
+
+      if (!site) {
+        throw new Error(
+          `G8: could not locate ${name} export in ${sorted.map(({ module }) => module).join(", ")}`
+        );
+      }
 
       return {
-        boundaries: sorted,
-        declaredIn,
-        file: `src/${origin ?? sorted[0]}`,
+        boundaries: sorted.map(({ module }) => module),
+        file: `src/${path.relative(srcRoot, site.getSourceFile().fileName)}`,
         gate: "G8" as const,
         name,
+        site,
       };
     });
   });
