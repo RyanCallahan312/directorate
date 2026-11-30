@@ -5,6 +5,8 @@
     "directive.ts*": "",
     "gates.ts*": "",
     "render.ts*": "",
+    "coverage-render.ts*": "",
+    "findings-render.ts*": "",
     "filing.ts": ""
   }
 }
