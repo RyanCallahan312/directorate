@@ -64,15 +64,18 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
 const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   [
     "orchestrator",
-    /^(?:(?:arbitraries|architecture-fixtures|blackbox|ci|machine-protocol|machine-routing|overlap|stored|wire)\/|architecture-semantic(?:-[a-z0-9]+)*(?:\.test)?\.ts$|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)(?:\.test)?\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|native-compiler-lifecycle|reload-overlap|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
+    /^(?:(?:arbitraries|architecture-fixtures|blackbox|ci|compiler-lifecycle-fixtures|machine-protocol|machine-routing|overlap|stored|wire)\/|architecture-semantic(?:-[a-z0-9]+)*(?:\.test)?\.ts$|controls\/(?:RESULTS\.md|(?:catalog|control|harness\.test|reporter|run)\.ts)$|plugin-|(?:README\.md|actors\.ts|architecture-graph\.ts|changed\.ts|env\.ts|fixtures\.ts|git-fixture\.ts|globals\.ts|harness\.ts|logs\.ts|machine-(?:protocol|routing)(?:\.test)?\.ts|records-lease-holder\.ts|review-support\.ts|sessions-port\.ts|smoke-bun\.ts|surface\.ts|wall-sleep\.ts|property(?:-dispatch-pair)?\.ts|(?:dispatch|ship)-property-support\.ts)$|(?:arbitraries(?:\.test)?\.ts)$|(?:architecture|chaos|contracts|ids|machines-matrix|native-compiler-(?:close-failures|lifecycle)|reload-overlap|semantic-policy|smoke-bun|statecharts-citations|statecharts-conformance|surface|tool-name)\.test\.ts$)/u,
   ],
-  ["W1-a", /^(?:keyed-lock|mailroom|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u],
+  [
+    "W1-a",
+    /^(?:keyed-lock|mailroom(?:-schedules\.property)?|xstate-effect(?:-[\w-]+)?)\.test\.ts$/u,
+  ],
   [
     "W1-b",
-    /^(?:claims|home-adoption|owed-events|review-bulletin|station(?:-tap)?|tap-shares)\.test\.ts$/u,
+    /^(?:claims|home-adoption|owed-events|review-bulletin|station(?:-tap(?:-schedules\.property)?)?|tap-shares)\.test\.ts$/u,
   ],
   ["W1-c", /^(?:git-listing|host-activity|platform-git)\.test\.ts$/u],
-  ["W1-d", /^records-[\w-]+\.test\.ts$/u],
+  ["W1-d", /^records-(?:[\w-]+|lease-schedules\.property)\.test\.ts$/u],
   [
     "W1-e",
     /^(?:repo-path|seal-(?:fixes|id|units)|review-(?:capture|render|targets))\.test\.ts$/u,
@@ -91,7 +94,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-b",
-    /^(?:review-(?:actor-port|boot|launches|observe-handover|reads|recheck|rehydrate)|settings-prefix)\.test\.ts$/u,
+    /^(?:review-(?:actor-port|boot|launches|observe-handover|reads|recheck|reconcile-key|rehydrate)|settings-prefix)\.test\.ts$/u,
   ],
   ["W2-c", /^binding(?:-markers)?\.test\.ts$/u],
   [

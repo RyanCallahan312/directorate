@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { Exit, Scope } from "effect";
+import { Deferred, Exit, Scope } from "effect";
 
 import {
   harness,
@@ -329,7 +329,7 @@ test(
   "/directorate-ship recovery adopts a running ship a previous boot of this server left, whatever process it names, and drives it",
   { timeout: 20_000 },
   () =>
-    virtual(async ({ load, sweep }) => {
+    virtual(async ({ load }) => {
       const dir = repo();
       const h = await load(dir, "ship-previous-boot");
       const lead = h.S("lead");
@@ -344,7 +344,9 @@ test(
         data: { sessionID: lead },
         type: "session.execution.succeeded",
       });
-      await sweep();
+      // The continuation posts its own inbox event. A FIFO marker waits for it without advancing the hook deadline.
+      await runPromise(Deferred.await(adopted.notified));
+      await adopted.bus.emit({ data: {}, type: "test.flush" });
       assert.equal(adopted.synthetics.length, 1);
       assert.equal(shipState(lead).pid, process.pid);
     })
