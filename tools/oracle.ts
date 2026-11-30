@@ -179,13 +179,9 @@ const admission = async (base: Side, mutant: Side) => {
     throw new Error("Missing stateful batch-isolation predecessor");
   }
 
-  const isolation = await runPair(
-    base,
-    mutant,
-    [filingReplayScript],
-    signal,
-    predecessor
-  );
+  const isolation = await runPair(base, mutant, [filingReplayScript], signal, {
+    predecessor,
+  });
 
   if (isolation.difference !== undefined) {
     throw new Error("Filing replay differs after a stateful predecessor", {
@@ -328,7 +324,11 @@ const main = () =>
           return output(
             base,
             other,
-            await runPair(base, other, scripts, signal),
+            await runPair(base, other, scripts, signal, {
+              diagnose: (details) =>
+                emit({ ...details, op: "invalid-pair", seed }),
+              stopOnDifference: deep,
+            }),
             seed
           );
         }
@@ -352,7 +352,9 @@ const main = () =>
     const result = output(
       base,
       candidate,
-      await runPair(base, candidate, scripts, signal),
+      await runPair(base, candidate, scripts, signal, {
+        diagnose: (details) => emit({ ...details, op: "invalid-pair", seed }),
+      }),
       seed
     );
 

@@ -2,6 +2,8 @@
 
 `node tools/oracle.ts --ci` uses two fixed scripts: filing replay and held Ship submission. `--base-base --deep` generates 2,000 unique executable scripts, prints the seed, and requires both fresh children to finish the whole batch. Add `--seed N` to repeat that corpus. A difference row contains the exact request and the first differing observation; save the row or its `request` field and run `node tools/oracle.ts --replay FILE`. Add `--base-base` to repeat a pristine comparison or `--only ID` for an original or purpose-built mutant.
 
+An `invalid-pair` row also contains a replay request, the full error, and the last raw JSONL result from each child when available. Read each raw row's `seq` before associating it with the request: a child can fail before returning its next row. Deep base/base stops at the first difference rather than counting any part of an unfinished batch.
+
 ## Fixed filing replay
 
 `node tools/oracle.ts --admit --only fresh-on-replay` passed an isolated base/base comparison and the same script after a stateful predecessor on one side. It caught the exact `noticeId` edit that returns `SessionMessage.ID.create()` instead of the derived ID, on `sem-base` (`e6e803f37e77c69426cb72983c4c773f323b34c8`). Both children finished script `7cc9d0dcf12ddbfadc4ffe8958397cb22683d78a419212a70cc63eb9bdc52a1c`.
@@ -19,3 +21,9 @@ After the outer `bun install --frozen-lockfile`, three sequential complete `node
 | 3   | 3.11 s |                    1.80 s |           8.26 s |   **13.19 s** |
 
 Both scripts fit in five seconds in the fastest complete trial, not reliably under concurrent load. Cleanup dominates the slow trials; dropping one script would not recover the target. Run the stage apart from the heavy parallel stages and time it there before changing the corpus. The target is not a wall-clock assertion. An empty-cache feasibility run with one full mandatory witness took **9.83 s** including setup and cleanup, before comparison admission; materialization and the nested frozen install alone took **5.32 s**. Keep the warmed package cache, not any script-result cache.
+
+The same complete warm stage on `08323fd`, in the exclusive slot after the normal outer frozen install, passed all three trials at **3.63 s, 3.59 s, and 3.40 s**. Setup was 1.03–1.18 s, comparison 0.63–0.64 s, and cleanup 1.72–1.87 s. Keep both scripts and schedule the stage separately; there is no need to reduce the witness or extend the target under that condition.
+
+After the final comparator fix (`f36c56b`), four preflight scripts completed across two separately installed `sem-base` children. They included the fixed filing reload, held Ship submission, an 8-second clock advance between `entered` and release, and a generated long clock advance from seed `41041`. The compared corpus digest was `9e9bd3c7047ae2a472a3541b69e276ed54b1c2a7ebd456fd1fa85968ff311dbd`.
+
+The first deep attempt, seed `96078788629302`, stopped on an invalid pristine comparison at sequence 3 (script `6df7bb3a2fad69966d62452dfdef0d0f41403e3ec5b516f10597bd7b0779bb33`). The raw takeover traces contained different private `.bindings/.intent-*/` staging names at step 5, then the same durable publish destination after root substitution. Both raw rows and the replay request were retained; the batch did not finish and is not admission evidence.
