@@ -57,11 +57,12 @@ type Started = Deferred.Deferred<EffectActor<typeof stationMachine>>;
 const installStation = (
   location: HostLocationKey,
   root: Scope.Scope,
-  started: Started
+  started: Started,
+  services: Context.Context<Mailroom | SessionHints>
 ) =>
   Effect.gen(function* startStation() {
     const duties = yield* StationDuties;
-    const mailroom = yield* Mailroom;
+    const mailroom = Context.get(services, Mailroom);
     const scope = yield* Scope.fork(root, "sequential");
     const holding = leaseScopeUnder(mailroom.afterDrain);
 
@@ -74,6 +75,7 @@ const installStation = (
       Effect.provideService(StationTap, duties),
       Effect.provide(StreamItems.layer),
       Effect.provideService(TapScope, scope),
+      Effect.provideContext(services),
       Scope.provide(scope)
     );
 
@@ -116,9 +118,7 @@ const makeAt = (location: HostLocationKey) =>
         beforeHookDeadline("the activation's lease"),
         Effect.orElseSucceed(() => false)
       ),
-      start: installStation(location, root, started).pipe(
-        Effect.provideContext(services)
-      ),
+      start: installStation(location, root, started, services),
     };
   });
 

@@ -45,9 +45,15 @@ The plugin composition root supplies the upward lease, boot, and tap duties only
 
 The attempt lease scope is a sequential child of the Mailroom's `afterDrain`, never of the Station scope. A grant retains it; refusal/unavailability closes it at once. Deposition unregisters the tap and surrenders that scope to the Mailroom-owned stand-down worker, which closes it only after the actual writers have stopped. Station separately joins that worker for up to 30 seconds, then samples the new holder if any. A timeout does not hurry the worker or close the lease early. Host shutdown fences and waits at most 30 seconds for the Mailroom to drain. Station's own final state does not itself close the activation.
 
-Whether the host or the Mailroom closes first, Station's stop is registered to close its actor and its workers before new commands are fenced and writers drain. The activation retains the start Deferred and quiescence probe; a ready but busy tap can keep the probe nonquiescent.
+The activation retains the start Deferred and quiescence probe; a ready but busy tap can keep the probe nonquiescent.
 
 The subscribed pull fiber and buffered event chunk belong to one subscription's stream scope. The distinct activation-local envelope table stores the next token's host payload (or a subscription marker) and the gate which admits another pull. Marking and handling settle the exact completed token. Stopping the actor discards these local resources; they do not cross reload. Reconciliation and missed-share workers belong to the Station scope, not the stream pull or an ephemeral invoke.
+
+## Station teardown order
+
+`Station.start` reads the host's duties and registers its stop last in the host registration scope. At an earlier host registration finalizer, the tap is already unregistered. If the host closes first, Mailroom still takes commands at that finalizer. If Mailroom closes first, its separate `beforeClose` callback unregisters the tap. In both orders the lease is released by Mailroom drain.
+
+Unregistering the tap is not the same as stopping its stream or actor. With distinct construction, host registration, and Mailroom scopes, the captured construction context wins for actor creation, as on `sem-base`. In both orders `station.serving` stays true until the construction scope closes and tears down the stream. The two `Station unregisters its tap in order` cases in `station-tap.test.ts` exercise those orders with a real Station and Mailroom; the Mailroom-first case also distinguishes host-supplied duties from a conflicting Layer service.
 
 ## Tap receipt and recovery order
 

@@ -177,6 +177,138 @@ const gapsReach = (world: World, n: number) =>
     Effect.repeat({ until: (gaps) => gaps >= n })
   );
 
+for (const first of ["host", "Mailroom"] as const) {
+  test(`Station unregisters its tap in order when ${first} closes first`, () =>
+    scenario((world) =>
+      Effect.gen(function* closeInOrder() {
+        const root = yield* Effect.scope;
+        const mailbox = yield* Scope.fork(root, "sequential");
+        const layer = yield* Scope.fork(root, "sequential");
+        const host = yield* Scope.fork(root, "sequential");
+
+        const services = yield* Layer.buildWithScope(
+          Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities)),
+          mailbox
+        );
+
+        const mailroom = Context.get(services, Mailroom);
+        const location = `close-first-${first}`;
+        const opened = yield* Deferred.make<true>();
+        const order = yield* Ref.make<string[]>([]);
+
+        const note = (step: string) =>
+          Ref.update(order, (steps) => [...steps, step]);
+
+        const base = duties(world, {
+          acquire: Effect.addFinalizer(() => note("lease released")).pipe(
+            Effect.as(Leased.make({ token: "granted" }))
+          ),
+          boot: note("host duties"),
+          gap: () => Deferred.succeed(opened, true).pipe(Effect.asVoid),
+        });
+
+        const supplied = {
+          ...base,
+          subscribe: base.subscribe.pipe(
+            Stream.ensuring(
+              mailroom.taking.pipe(
+                Effect.flatMap((taking) =>
+                  note(`tap stopped: taking=${taking}`)
+                )
+              )
+            )
+          ),
+        };
+
+        const station = Context.get(
+          yield* Layer.buildWithScope(
+            Station.layerAt(location).pipe(
+              Layer.provide(
+                Layer.succeed(StationDuties, {
+                  ...supplied,
+                  boot: first === "host" ? supplied.boot : note("layer duties"),
+                })
+              )
+            ),
+            layer
+          ).pipe(Effect.provideContext(services)),
+          Station
+        );
+
+        const tapRegistered = () => {
+          const value: unknown = Object.getOwnPropertyDescriptor(
+            globalThis,
+            Symbol.for("@rc312/opencode-directorate/taps@1")
+          )?.value;
+
+          assert.ok(
+            Predicate.hasProperty(value, "locations") &&
+              value.locations instanceof Map
+          );
+
+          return value.locations.has(location);
+        };
+
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* earlierRegistration() {
+            assert.equal(
+              tapRegistered(),
+              false,
+              "Station unregisters the tap before the earlier host finalizer"
+            );
+
+            const serving = yield* station.serving;
+            const taking = yield* mailroom.taking;
+            yield* note(`host finalizer: serving=${serving}, taking=${taking}`);
+          })
+        ).pipe(Scope.provide(host));
+
+        yield* station.start.pipe(
+          Effect.provideService(StationDuties, supplied),
+          Scope.provide(host)
+        );
+        yield* station.admit;
+        yield* Deferred.await(opened);
+        assert.equal(tapRegistered(), true);
+        assert.equal(yield* station.serving, true);
+
+        if (first === "host") {
+          yield* Scope.close(host, Exit.void);
+          yield* Scope.close(mailbox, Exit.void);
+        } else {
+          yield* Scope.close(mailbox, Exit.void);
+          assert.equal(
+            tapRegistered(),
+            false,
+            "Mailroom beforeClose unregisters the tap"
+          );
+          yield* Scope.close(host, Exit.void);
+        }
+
+        assert.equal(yield* station.serving, true);
+
+        yield* Scope.close(layer, Exit.void);
+        assert.equal(yield* station.serving, false);
+        assert.deepEqual(
+          yield* Ref.get(order),
+          first === "host"
+            ? [
+                "host duties",
+                "host finalizer: serving=true, taking=true",
+                "lease released",
+                "tap stopped: taking=false",
+              ]
+            : [
+                "host duties",
+                "lease released",
+                "host finalizer: serving=true, taking=false",
+                "tap stopped: taking=false",
+              ]
+        );
+      })
+    ));
+}
+
 test("the live heard slot installs only on an ID-bearing event that reaches deduplication", () =>
   scenario((world) =>
     Effect.gen(function* lazyHearing() {
