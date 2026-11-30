@@ -10,7 +10,40 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { decodeOxlintOutput } from "../../packages/opencode-directorate/test/ci/oxlint-output.ts";
 import { observeLintGates } from "./lint-gates.ts";
+
+test("rejects invalid source counts and diagnostic locations", () => {
+  const diagnostic = {
+    code: "directorate(no-comment)",
+    filename: "src/a.ts",
+    message: "A comment",
+  };
+
+  assert.throws(
+    () => decodeOxlintOutput({ diagnostics: [], number_of_files: -1 }),
+    /number_of_files/u
+  );
+  assert.throws(
+    () => decodeOxlintOutput({ diagnostics: [], number_of_files: 1.5 }),
+    /number_of_files/u
+  );
+
+  for (const labels of [
+    [],
+    [{ span: { column: 1, line: 0 } }],
+    [{ span: { column: Infinity, line: 1 } }],
+  ]) {
+    assert.throws(
+      () =>
+        decodeOxlintOutput({
+          diagnostics: [{ ...diagnostic, labels }],
+          number_of_files: 1,
+        }),
+      /labels/u
+    );
+  }
+});
 
 test("observes actual lint findings and clean files without changing the budget", () => {
   using fixture = mkdtempDisposableSync(
