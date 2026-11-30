@@ -1,80 +1,84 @@
-import { DateTime, Match, Schema } from "effect";
+import { Data, DateTime, Match, Schema } from "effect";
 
+import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import {
   isShutdown,
   isUserInput,
   isUserStop,
 } from "../../platform/platform.ts";
 import type { SessionEvent } from "./events.ts";
-import { mayBeFollowUp } from "./lifecycle.ts";
+import { mayBeFollowUp, TerminalStatusSchema } from "./lifecycle.ts";
 
-const SessionEvidenceSchema = Schema.TaggedUnion({
-  Cancelled: {},
-  ChildCreated: {},
+const InboxSchema = { inbox: MessageIdSchema };
+const EndSchema = { at: Schema.DateTimeUtc };
+
+export const SessionEvidenceSchema = Schema.TaggedUnion({
+  Cancelled: { ...InboxSchema, ...EndSchema },
+  ChildCreated: {
+    agent: Schema.String,
+    parent: SessionIdSchema,
+    title: Schema.optional(Schema.String),
+  },
   Deleted: {},
-  Delivered: {},
-  Enqueued: {},
-  ExecutionEnded: {},
-  Idle: {},
+  Delivered: { ...InboxSchema, ...EndSchema },
+  Enqueued: { ...InboxSchema, text: Schema.String },
+  ExecutionEnded: { ...EndSchema, status: TerminalStatusSchema },
+  Idle: EndSchema,
   Ignored: {},
-  UserStopped: {},
+  UserStopped: EndSchema,
 });
 
-const evidence = SessionEvidenceSchema.cases;
-
-const executionEnded = (created: number, status: "completed" | "failed") => ({
-  ...evidence.ExecutionEnded.make({}),
-  at: DateTime.makeUnsafe(created),
-  status,
-});
+const evidence = Data.taggedEnum<typeof SessionEvidenceSchema.Type>();
 
 export const sessionEvidence = Match.type<SessionEvent>().pipe(
   Match.discriminatorsExhaustive("type")({
     "session.created": ({ data }) =>
       data.parentID
-        ? {
-            ...evidence.ChildCreated.make({}),
+        ? evidence.ChildCreated({
             agent: String(data.agent ?? ""),
             parent: data.parentID,
             title: data.title,
-          }
-        : evidence.Ignored.make({}),
-    "session.deleted": () => evidence.Deleted.make({}),
+          })
+        : evidence.Ignored(),
+    "session.deleted": () => evidence.Deleted(),
     "session.execution.failed": ({ created }) =>
-      executionEnded(created, "failed"),
+      evidence.ExecutionEnded({
+        at: DateTime.makeUnsafe(created),
+        status: "failed",
+      }),
     "session.execution.interrupted": ({ created, data }) => {
       if (isShutdown(data.reason)) {
-        return evidence.Ignored.make({});
+        return evidence.Ignored();
       }
 
       return isUserStop(data.reason)
-        ? { ...evidence.UserStopped.make({}), at: DateTime.makeUnsafe(created) }
-        : executionEnded(created, "failed");
+        ? evidence.UserStopped({ at: DateTime.makeUnsafe(created) })
+        : evidence.ExecutionEnded({
+            at: DateTime.makeUnsafe(created),
+            status: "failed",
+          });
     },
     "session.execution.succeeded": ({ created }) =>
-      executionEnded(created, "completed"),
-    "session.idle": ({ created }) => ({
-      ...evidence.Idle.make({}),
-      at: DateTime.makeUnsafe(created),
-    }),
-    "session.inbox.cancelled": ({ created, data }) => ({
-      ...evidence.Cancelled.make({}),
-      at: DateTime.makeUnsafe(created),
-      inbox: data.inboxID,
-    }),
-    "session.inbox.delivered": ({ created, data }) => ({
-      ...evidence.Delivered.make({}),
-      at: DateTime.makeUnsafe(created),
-      inbox: data.inboxID,
-    }),
+      evidence.ExecutionEnded({
+        at: DateTime.makeUnsafe(created),
+        status: "completed",
+      }),
+    "session.idle": ({ created }) =>
+      evidence.Idle({ at: DateTime.makeUnsafe(created) }),
+    "session.inbox.cancelled": ({ created, data }) =>
+      evidence.Cancelled({
+        at: DateTime.makeUnsafe(created),
+        inbox: data.inboxID,
+      }),
+    "session.inbox.delivered": ({ created, data }) =>
+      evidence.Delivered({
+        at: DateTime.makeUnsafe(created),
+        inbox: data.inboxID,
+      }),
     "session.inbox.enqueued": ({ data: { inboxID, item } }) =>
       isUserInput(item) && mayBeFollowUp(item.payload.text)
-        ? {
-            ...evidence.Enqueued.make({}),
-            inbox: inboxID,
-            text: item.payload.text,
-          }
-        : evidence.Ignored.make({}),
-    "session.moved": () => evidence.Ignored.make({}),
+        ? evidence.Enqueued({ inbox: inboxID, text: item.payload.text })
+        : evidence.Ignored(),
+    "session.moved": () => evidence.Ignored(),
   })
 );

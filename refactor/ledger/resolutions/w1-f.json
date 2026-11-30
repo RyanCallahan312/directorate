@@ -1118,9 +1118,9 @@
   {
     "id": "A1-01e1a5f13d395d9d",
     "destination": "branch",
-    "reason": "Idle, execution end, and user stop have distinct evidence tags; the projection preserves the supplied fields and host date conversion without decoding the event again.",
+    "reason": "The union defines the payload for each host observation, including distinct idle, execution, and user-stop evidence. Construction projects already typed host fields without decoding them again.",
     "proof": {
-      "digest": "14bc06421c2b846836651ae70691b2e6d8cbe9da4423059c4ccde1f5e2e58b21",
+      "digest": "31e0ce05578367c40b636a89ff030703c84274ff5c2fcaef073eb27c36843ca8",
       "name": "SessionEvidenceSchema"
     }
   },
@@ -1138,7 +1138,7 @@
     "destination": "discard",
     "reason": "Redundant with applySessionEvent: Each forwarded host event is classified once into one Review share operation or an explicit no-op.",
     "proof": {
-      "digest": "f669448926e0f01d3ad7207d76406eaa5bd19927b3cf57478fc6fc71784cee18",
+      "digest": "bc59560b7487055ae69678d0eef19c0f4e2ff500a8382d1798b8ccb7328c9b3f",
       "name": "applySessionEvent"
     }
   },
