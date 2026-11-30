@@ -3,6 +3,19 @@ import { test } from "node:test";
 
 import { recording } from "./recording.ts";
 
+test("only repeated sightings at the same identity origin are coalesced", () => {
+  const trace = recording();
+  const id = "msg_000000000001OracleInput001";
+  trace.fresh("ship-message", id, "prompt:ses_lead:0");
+  trace.fresh("ship-message", id, "prompt:ses_lead:0");
+  trace.fresh("ship-message", id, "prompt:ses_lead:1");
+
+  assert.deepEqual(trace.freshIds, [
+    { kind: "ship-message", origin: "prompt:ses_lead:0", value: id },
+    { kind: "ship-message", origin: "prompt:ses_lead:1", value: id },
+  ]);
+});
+
 test("the recorder preserves raw negative zero without rewriting serialized file text", () => {
   const trace = recording();
   const error = Object.assign(new Error("failed"), { number: -0 });
