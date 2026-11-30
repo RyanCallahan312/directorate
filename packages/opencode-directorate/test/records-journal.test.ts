@@ -10,9 +10,11 @@ import {
   ConfigProvider,
   Cause,
   DateTime,
+  Deferred,
   Effect,
   Equal,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -461,6 +463,52 @@ test("open reads the seal, the ledger and the version they came from, preferring
     journal: true,
   });
 });
+
+test(
+  "interrupting a started revision commit leaves its completed single-file write on disk",
+  { timeout: 10_000 },
+  async () => {
+    const { review, run } = fresh();
+
+    await run(
+      Effect.gen(function* interruptedCommit() {
+        const records = yield* Records;
+        yield* records.create(ID, records.saveBoth(g0, fixtureLedger));
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+
+        const writer = yield* recordsWith(
+          FileSystem.FileSystem.of({
+            ...real,
+            rename: (from, to) =>
+              to === join(review, "seal.json")
+                ? Deferred.succeed(entered, true).pipe(
+                    Effect.andThen(Deferred.await(proceed)),
+                    Effect.andThen(real.rename(from, to))
+                  )
+                : real.rename(from, to),
+          })
+        );
+
+        const commit = yield* writer
+          .commit(ID, { out: undefined, seal: g1 })
+          .pipe(Effect.forkChild);
+
+        yield* Deferred.await(entered);
+        commit.interruptUnsafe();
+        yield* Deferred.succeed(proceed, true);
+        yield* Fiber.await(commit);
+        assert.equal(
+          (yield* records.open(ID)).seal.gen,
+          1,
+          "the started revision must reach disk"
+        );
+        assert.deepEqual(ledgerFile(review), fixtureLedger);
+      })
+    );
+  }
+);
 
 test("commit writes what a revision changed by the door's rule and returns the version after it", async () => {
   const { review, run } = fresh();

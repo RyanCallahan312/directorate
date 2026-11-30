@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
+import { TestClock } from "effect/testing";
 
 import { holdingMachine } from "../src/records/lease/machine/machine.ts";
 import { placementEvidence } from "../src/records/lease/machine/selectors.ts";
@@ -29,6 +30,57 @@ const unusedBeat = createEffectLogic({
   effect: () => Effect.die("this placement must not arm a heartbeat"),
   schemas: { input: LeaseInputSchema, output: BeatOutputSchema },
 });
+
+test("release during a running heartbeat interrupts the beat and vacates the same holding once", () =>
+  runPromise(
+    Effect.gen(function* releaseDuringBeat() {
+      const entered = yield* Deferred.make<true>();
+      const stopped = yield* Deferred.make<true>();
+      const vacates: (typeof leaseInput)[] = [];
+
+      const machine = holdingMachine.provide({
+        actions: { lose: () => Effect.die("ordinary release is not loss") },
+        actors: {
+          beat: createEffectLogic({
+            effect: () =>
+              Deferred.succeed(entered, true).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Deferred.succeed(stopped, true))
+              ),
+            schemas: { input: LeaseInputSchema, output: BeatOutputSchema },
+          }),
+          place: createEffectLogic({
+            effect: () => Effect.succeed(Placed.make({})),
+            schemas: { input: LeaseInputSchema, output: PlaceOutputSchema },
+          }),
+          vacate: createEffectLogic({
+            effect: ({ input }) =>
+              Effect.sync(() => vacates.push(input)).pipe(Effect.asVoid),
+            schemas: { input: LeaseInputSchema, output: VacateOutputSchema },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input: leaseInput });
+      yield* waitFor(actor, (snapshot) => snapshot.matches("holding"));
+      yield* TestClock.adjust("15 seconds");
+      yield* Deferred.await(entered);
+      assert.ok(actor.getSnapshot().matches("beating"));
+
+      const released = yield* sendAndAwait(actor, { type: "RELEASE" });
+      assert.ok(
+        !released.matches("beating"),
+        "release must leave the blocked beat"
+      );
+      yield* waitFor(actor, (snapshot) => snapshot.matches("released"));
+      yield* Deferred.await(stopped);
+      assert.deepEqual(vacates, [leaseInput]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+      Effect.timeout("5 seconds")
+    )
+  ));
 
 test("a release queued during placement does not preempt it and vacates once", () =>
   runPromise(

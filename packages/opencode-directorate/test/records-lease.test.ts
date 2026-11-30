@@ -1195,6 +1195,7 @@ test(
           const active = yield* beats.acquire;
           assert.ok(isGranted(active.outcome));
           const holding = holdingAt(state, pid);
+          const retain = Option.getOrThrow(registered(state, pid));
           assert.ok(
             Predicate.hasProperty(holding, "onLost") &&
               Predicate.isFunction(holding.onLost)
@@ -1212,6 +1213,11 @@ test(
           rmSync(file);
           yield* TestClock.adjust(HEARTBEAT_MS);
           yield* Fiber.join(waiting);
+          assert.equal(
+            retain(),
+            false,
+            "a terminal lost holding refuses retain"
+          );
           assert.deepEqual(calls, ["lost"]);
           holding.onLost(() => calls.push("late"));
           assert.deepEqual(calls, ["lost", "late"]);

@@ -13,6 +13,7 @@ stateDiagram-v2
     %% Tests: test("a live holder's heartbeat keeps it; 90 s without one is reclaimed", async () => {
     %% Tests: a holder learns at its next heartbeat
     %% Tests: a release queued during placement does not preempt it and vacates once
+    %% Tests: release during a running heartbeat interrupts the beat and vacates the same holding once
     %% Tests: placement failure and placement invoke error end failed with distinct evidence
     %% Tests: test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async (t) => {
     %% Tests: test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {

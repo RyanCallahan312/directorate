@@ -62,7 +62,6 @@ const holdingUsers = (
       );
     },
     released: () => run(waitFor(actor, holdingStopped).pipe(Effect.ignore)),
-    /** Counts one more user unless the holding was let go, refused, failed, or lost. */
     retain: () => {
       if (letGo || !holdingAcceptsUsers(actor.getSnapshot())) {
         return false;

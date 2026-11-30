@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-b8a935cbec08f691",
+    "destination": "regression",
+    "reason": "Allowing a terminal lost holding through the running-state guard makes its native retain incorrectly accept. The same guard excludes the refused and failed final states; the separate last-release check catches removal of the synchronous let-go guard, and pending placement checks successful sharing and counting.",
+    "proof": {
+      "digest": "bd35e2776008eeccdcff36d5dc9ca9bb0a20c433954bc206909a08c3cf9b4c45",
+      "name": "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release"
+    }
+  },
+  {
+    "id": "A1-d8e148a37ee7a7ed",
+    "destination": "regression",
+    "reason": "Removing the interruption mask leaves the old seal on disk after an interrupted commit. The existing commit mode test checks every write branch and the resulting version. Review commit handoff documents the cross-owner serialization and receipt adoption; the activation-close chaos test checks that writer drain holds the server lease.",
+    "proof": {
+      "digest": "9bc606c684cd4441d4f296fc9603455944e89fe57b743f1dbec813c25fd702eb",
+      "name": "interrupting a started revision commit leaves its completed single-file write on disk"
+    }
+  },
+  {
+    "id": "A1-fbc25d1198c84cbc",
+    "destination": "regression",
+    "reason": "The real actor interrupts a blocked heartbeat on release and vacates once with the original root and token. Consuming RELEASE without leaving the beat fails. Chart 35 links the other matched witnesses for queued release during placement, owned heartbeat, refusal, failure, loss and last-release vacate.",
+    "proof": {
+      "digest": "c643586c24d3fb334982cd6301e2ff1d5c4ab1d90f86f0995ca857f727577174",
+      "name": "release during a running heartbeat interrupts the beat and vacates the same holding once"
+    }
+  },
+  {
     "id": "A1-c18570d95b36dd55",
     "destination": "protocol",
     "reason": "Documents the composition-root, Records and Review ownership agreement, including which entry exports the services, who provides ActiveSeal, and who registers the local export surfaces.",
@@ -49,7 +76,7 @@
     "destination": "regression",
     "reason": "The real holding observes the removed lease at heartbeat and notifies only its remaining listeners. A late registration fires immediately. Disabling unsubscribe or late delivery fails independently.",
     "proof": {
-      "digest": "2ef6cb70da8222961351f01c569b688ef0fa480c864e72175bebcdee86e6e496",
+      "digest": "bd35e2776008eeccdcff36d5dc9ca9bb0a20c433954bc206909a08c3cf9b4c45",
       "name": "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release"
     }
   },
@@ -58,7 +85,7 @@
     "destination": "regression",
     "reason": "The grant's waiter completes on a real heartbeat loss and a new call returns after ordinary release. An already registered native listener is not notified by ordinary release; this distinguishes the measured baseline from the broader original wording. The existing token-replacement schedule also checks loss.",
     "proof": {
-      "digest": "2ef6cb70da8222961351f01c569b688ef0fa480c864e72175bebcdee86e6e496",
+      "digest": "bd35e2776008eeccdcff36d5dc9ca9bb0a20c433954bc206909a08c3cf9b4c45",
       "name": "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release"
     }
   },

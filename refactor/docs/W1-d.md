@@ -248,3 +248,15 @@ The pending-placement witness also checks the canonical root and full payload wi
 `src/records/records.ts` is the Records entry used by the plugin composition root and Review. Records owns the repository, state root, retention, lease and ZIP; Review supplies the `ActiveSeal` port instead of Records owning a Review actor. The composition root installs the Records layer, uses the lease to gate activation, and registers the export command and tools. The three narrow read-facing capabilities and `RecordWrites` are built with the repository from one filesystem and state root.
 
 The export tool and `/directorate-export` meet different contracts: the tool writes an unredacted ZIP locally for one existing seal and returns its path; the slash command forwards a prompt for selection and tool use, never an upload. The existing plugin setup tests passed against `sem-base`; bypassing the tool's actual export or renaming the command fails at the missing rejection or missing registration respectively. See `w1d-closure-export-entry-admission.log`.
+
+## Holding lifecycle and retain eligibility
+
+Chart 35 now also cites the release-during-beat test. It holds a real actor's heartbeat invocation, sends `RELEASE`, and checks that the invoke is interrupted and the original root and token reach vacate exactly once. The adapted witness passed on `sem-base`; consuming the release without leaving the beat fails. See `w1d-closure-beat-release-admission.log`.
+
+The native retain thunk must refuse a terminal lost holding even before its user calls release. Admitting `lost` through the baseline's running-state guard fails that assertion. The same terminal guard excludes refused and failed outcomes, while the separate last-release witness pins the synchronous let-go fence. See `w1d-closure-final-admission.log`.
+
+## Review commit handoff
+
+Review's serialized writer stages a revision before invoking `Records.commit`. Records writes just the supplied changes (publication, pair, single file, or no write), then reads the resulting version; it does not arbitrate between writers. Review adopts the committed receipt, not the staged revision: the inline path calls `inner.adopt` with the result of `base.commit`, and the command path returns it with `finished`. The activation-close chaos test ties that lifecycle to the server lease: another activation still cannot enter while the first writer is committing.
+
+The branch/version test checks all five commit cases. The interruption witness holds the real seal replacement, interrupts the writer, and checks that the new seal and unchanged ledger are on disk after it settles. The witness passed on `sem-base`; removing the commit's interruption mask fails with the old generation still on disk. See `w1d-closure-final-admission.log`.

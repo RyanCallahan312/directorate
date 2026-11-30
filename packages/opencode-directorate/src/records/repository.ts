@@ -62,12 +62,6 @@ const make = Effect.gen(function* make() {
   const discovery = yield* discoveryOf(files, reads);
   const artifacts = yield* captureArtifactsOf(files);
 
-  /**
-   * Writes what a revision changed as one operation, the rule the door saves by: a report with its reported seal is
-   * published; a seal and ledger are committed as a pair; either alone is saved alone; nothing is no write. Returns the
-   * store version after the write. The review's one live writer serializes its commits. Uninterruptible,
-   * so a stopping writer finishes the write it started and adopts only what was committed.
-   */
   const commit = Effect.fn("Records.commit")(function* commit(
     id: SealId,
     revision: Revision<unknown>

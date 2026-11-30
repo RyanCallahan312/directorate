@@ -38,19 +38,6 @@ const setup = setupEffect({
 
 export type HoldingSetup = typeof setup;
 
-/**
- * One process's holding of one root's lease: placed whole, then held, a heartbeat refreshing it HEARTBEAT_MS after each
- * one (a delay on the Effect Clock), until its last user releases it, which vacates the file, or a heartbeat finds it
- * gone or another holder's (`lost`). A live holder elsewhere refuses it (`refused`); a root it cannot write at all fails
- * it (`failed`). A release asked while it is placing waits in context for placing to end; one asked while it beats
- * stops the beat and vacates.
- *
- *   placing ──placed──▶ holding ──after 15 s──▶ beating ──still ours──▶ holding
- *      │                   │ RELEASE              │ RELEASE ──▶ releasing ──▶ released
- *      │ held elsewhere /  ▼                      │ gone or another's
- *      ▼ unwritable     releasing ──▶ released    ▼
- *   refused | failed                            lost
- */
 export const holdingMachine = setup.createMachine({
   context: ({ input }) => ({
     placement: AwaitingPlacement.make({}),
