@@ -10,7 +10,6 @@ import {
   SessionIdSchema,
 } from "../../src/platform/host-id.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
-import { HandoverSchema, shipMachine } from "../../src/workflow/ship/actor.ts";
 import { HostSessionSchema, Traced } from "../../src/workflow/ship/handoff.ts";
 import type {
   attached,
@@ -21,11 +20,9 @@ import type {
   committed,
   confirmed,
   decided,
-  dropped,
   inquired,
   JobSchema,
   linked,
-  load,
   probed,
   promoted,
   recovery,
@@ -37,6 +34,12 @@ import {
   RenderReplySchema,
   SubmitDecision,
 } from "../../src/workflow/ship/logic.ts";
+import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
+import {
+  HandoverSchema,
+  JobInputSchema,
+  LoadOutputSchema,
+} from "../../src/workflow/ship/protocol.ts";
 import {
   delivered,
   enqueued,
@@ -213,7 +216,7 @@ export const setupShip = (scenario: Scenario) => {
       }),
       dropped: createEffectLogic({
         effect: ({ input }) => reply(input.job, "deleted"),
-        schemas: { input: types<InputFrom<typeof dropped>>() },
+        schemas: { input: JobInputSchema, output: Schema.Void },
       }),
       inquired: createEffectLogic({
         effect: ({ input }) =>
@@ -246,7 +249,7 @@ export const setupShip = (scenario: Scenario) => {
             ship: stored,
           });
         }),
-        schemas: { input: types<InputFrom<typeof load>>() },
+        schemas: { input: JobInputSchema, output: LoadOutputSchema },
       }),
       probed: createEffectLogic({
         effect: ({ input }) =>

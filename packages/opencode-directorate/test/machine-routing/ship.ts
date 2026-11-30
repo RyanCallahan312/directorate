@@ -8,8 +8,9 @@ import { getInitialMicrosteps, getMicrosteps } from "xstate";
 import type { AnyMachineSnapshot, AnyStateMachine, EventObject } from "xstate";
 
 import { RequestIdSchema } from "../../src/platform/mailroom.ts";
-import { shipMachine, WATCH_MS } from "../../src/workflow/ship/actor.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
+import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
+import { WATCH_MS } from "../../src/workflow/ship/protocol.ts";
 import {
   admitting,
   awaited,
@@ -141,7 +142,9 @@ test("routing: Ship follows host, command, render and recovery producers through
       };
 
       const loading = yield* abandoned.trace.send(move);
-      assert.ok(loading.matches("live.progress.loading"));
+      assert.ok(
+        loading.matches({ live: { progress: { preemptible: "loading" } } })
+      );
 
       const deletion = {
         requestId: request("session-delete"),
@@ -161,7 +164,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       const deletionSteps = getMicrosteps(abandoned.machine, loading, deletion);
       witness.edge(
         deletionSteps,
-        "live.progress.loading",
+        "live.progress.preemptible",
         "live.progress.abandoning"
       );
       witness.edge(
@@ -196,7 +199,9 @@ test("routing: Ship follows host, command, render and recovery producers through
       for (const [scenario, event, transient, reply] of finishes) {
         const sample = yield* begin(scenario);
         const pending = yield* sample.trace.send(event);
-        assert.ok(pending.matches("live.progress.loading"));
+        assert.ok(
+          pending.matches({ live: { progress: { preemptible: "loading" } } })
+        );
         yield* waitFor(sample.actor, rest);
         assert.equal(sample.replies.get(event.requestId), reply);
 
@@ -212,7 +217,7 @@ test("routing: Ship follows host, command, render and recovery producers through
         const steps = replay(sample.machine, pending, completion.event);
         witness.edge(
           steps,
-          "live.progress.loading",
+          "live.progress.preemptible.loading",
           `live.progress.${transient}`
         );
         witness.edge(
@@ -263,7 +268,29 @@ test("routing: Ship follows host, command, render and recovery producers through
       yield* attached.stop;
 
       const repair = yield* begin({ attaching: true, ship: active });
-      yield* waitAt(repair.actor, "live.progress.repairing");
+
+      const repairing = yield* waitAt(
+        repair.actor,
+        "live.progress.preemptible.repairing"
+      );
+
+      const removeDuringRepair = {
+        requestId: request("delete-during-repair"),
+        type: "DELETED" as const,
+      };
+
+      assert.ok(
+        (yield* repair.trace.send(removeDuringRepair)).matches(
+          "live.progress.dropping"
+        )
+      );
+      yield* waitFor(repair.actor, (snapshot) => snapshot.matches("gone"));
+      assert.equal(repair.replies.get(removeDuringRepair.requestId), "deleted");
+      witness.edge(
+        getMicrosteps(repair.machine, repairing, removeDuringRepair),
+        "live.progress.preemptible",
+        "live.progress.abandoning"
+      );
       yield* repair.stop;
 
       const checkpoint = yield* begin({ ship: withPlan });
@@ -306,7 +333,9 @@ test("routing: Ship follows host, command, render and recovery producers through
 
       const recovery = yield* begin({ ship: prior });
       const due = yield* recovery.trace.send({ type: "RECONCILE" });
-      assert.ok(due.matches("live.progress.loading"));
+      assert.ok(
+        due.matches({ live: { progress: { preemptible: "loading" } } })
+      );
       yield* waitFor(recovery.actor, rest);
       assert.deepEqual(
         recovery.writes,
@@ -329,7 +358,9 @@ test("routing: Ship follows host, command, render and recovery producers through
 
       const checking = yield* rendering.trace.send(render);
       assert.ok(
-        checking.matches({ live: { context: "checking", progress: "loading" } })
+        checking.matches({
+          live: { context: "checking", progress: { preemptible: "loading" } },
+        })
       );
       yield* waitFor(rendering.actor, (snapshot) =>
         snapshot.matches("live.context.idle")
@@ -338,7 +369,11 @@ test("routing: Ship follows host, command, render and recovery producers through
         id: marker,
         text: prior.plan?.text,
       });
-      assert.ok(rendering.actor.getSnapshot().matches("live.progress.loading"));
+      assert.ok(
+        rendering.actor
+          .getSnapshot()
+          .matches({ live: { progress: { preemptible: "loading" } } })
+      );
       yield* rendering.stop;
 
       const commit = yield* Deferred.make<true>();
