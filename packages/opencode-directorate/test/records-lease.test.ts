@@ -28,6 +28,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Clock,
   ConfigProvider,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -1176,6 +1177,105 @@ const registered = (state: string, pid: number) => {
     ? Option.some(() => retain() === true)
     : Option.none<() => boolean>();
 };
+
+test("pending placement shares one native holding and readiness waits for the actual link", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await runPromise(
+      Effect.gen(function* pendingPlacement() {
+        const real = yield* FileSystem.FileSystem;
+        const entered = yield* Deferred.make<true>();
+        const proceed = yield* Deferred.make<true>();
+        let links = 0;
+
+        const files = FileSystem.FileSystem.of({
+          ...real,
+          link: (from, to) =>
+            to === file
+              ? Effect.sync(() => {
+                  links += 1;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(entered, true)),
+                  Effect.andThen(Deferred.await(proceed)),
+                  Effect.andThen(real.link(from, to))
+                )
+              : real.link(from, to),
+        });
+
+        const lease = yield* ServerLease.pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(FileSystem.FileSystem, files),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(
+            Layer.merge(
+              fakeProcess(pid),
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
+            )
+          )
+        );
+
+        const first = yield* acquireScopedIn(lease).pipe(Effect.forkChild);
+        yield* Deferred.await(entered);
+        const holding = holdingAt(state, pid);
+
+        const ready =
+          Predicate.hasProperty(holding, "ready") &&
+          Predicate.isFunction(holding.ready)
+            ? holding.ready
+            : undefined;
+
+        const observed: unknown = ready?.();
+
+        const other = yield* acquireScopedIn(lease).pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+
+        const before = yield* Effect.promise(() =>
+          Promise.race([Promise.resolve(observed), Promise.resolve("pending")])
+        );
+
+        const existing = existsSync(file);
+        yield* Deferred.succeed(proceed, true);
+
+        assert.ok(
+          holding,
+          "placement publishes the shared entry while the link is blocked"
+        );
+        assert.equal(
+          before,
+          "pending",
+          "ready does not settle before placement"
+        );
+        assert.equal(existing, false);
+        assert.ok(observed instanceof Promise);
+        assert.equal(yield* Effect.promise(() => observed), true);
+        const a = yield* Fiber.join(first);
+        const b = yield* Fiber.join(other);
+        assert.ok(isGranted(a.outcome) && isGranted(b.outcome));
+        assert.equal(a.outcome.token, b.outcome.token);
+        assert.equal(holdingAt(state, pid), holding);
+        assert.equal(links, 1);
+        yield* a.release;
+        assert.equal(holderPid(state), pid);
+        yield* b.release;
+        assert.ok(ready);
+        assert.equal(
+          yield* Effect.promise(() => Promise.resolve(ready())),
+          false
+        );
+        assert.equal(existsSync(file), false);
+      }).pipe(
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+        Effect.scoped
+      )
+    );
+  } finally {
+    cleanup();
+  }
+});
 
 test("lease acquisition installs the native registry lazily and reuses its existing object", async () => {
   const { cleanup, dir, state } = fresh();

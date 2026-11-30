@@ -31,7 +31,6 @@ const holdingUsers = (
   let count = 0;
   let letGo = false;
 
-  /** Once placing has ended: whether this process holds the lease since (placed, and neither lost nor let go). */
   const ready = waitFor(actor, placementSettled).pipe(
     Effect.map(leaseWasPlaced),
     Effect.orElseSucceed(() => false)
@@ -111,10 +110,6 @@ const holdingLossListeners = (forget: () => void) => {
   return { notify, register };
 };
 
-/**
- * A new holding of `root` for this process: its machine starts placing the lease in a scope of the holding's own, and
- * the holding is registered before placement ends, so this process's other activations share it. What placing found.
- */
 export const openHolding = Effect.fnUntraced(function* openHolding(
   root: string,
   pid: number,

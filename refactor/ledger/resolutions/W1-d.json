@@ -1,5 +1,32 @@
 [
   {
+    "id": "A1-7fbc6f69ab97a63f",
+    "destination": "regression",
+    "reason": "The native ready thunk stays pending while the link is blocked, returns true after placement and false after the holding terminates. Reporting ready unconditionally fails.",
+    "proof": {
+      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "name": "pending placement shares one native holding and readiness waits for the actual link"
+    }
+  },
+  {
+    "id": "A1-69f50cf930c2ee0d",
+    "destination": "regression",
+    "reason": "A real blocked link exposes the registry entry before placement completes. A second activation shares that exact holding and token, with only one link. Withholding the entry during placement fails. Independent scope ownership is exercised by the admitted cross-copy creator-close test.",
+    "proof": {
+      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "name": "pending placement shares one native holding and readiness waits for the actual link"
+    }
+  },
+  {
+    "id": "A1-492283273a2b1d8c",
+    "destination": "regression",
+    "reason": "Two live acquisitions at the same root share one holding; releasing only one does not vacate it. Withholding the pending shared entry fails. The separate matched refusal case pins the alternative of returning the incumbent rather than a grant.",
+    "proof": {
+      "digest": "b1e7c92f5c383dc6cb0a5cc9eef87db4160159d3f8a7f2fac8aeeacac0534e6b",
+      "name": "pending placement shares one native holding and readiness waits for the actual link"
+    }
+  },
+  {
     "id": "A1-4d3701f31ae8f6c9",
     "destination": "regression",
     "reason": "Both malformed values defect on single-file and pair writes; the canonical files stay unchanged and no journal is committed. Replacing either schema encoder with unchecked JSON serialization independently fails.",

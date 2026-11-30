@@ -50,7 +50,6 @@ const coveredRoots = Effect.gen(function* coveredRoots() {
   ].filter((root, index, all) => all.indexOf(root) === index);
 });
 
-/** This process's holding of `root`, shared with its other activations, or the holder that refuses it. */
 const rootAcquisition = (pid: number, files: LeaseFile["Service"]) =>
   Effect.fnUntraced(function* take(root: string) {
     const current = leaseRegistry()[holdingKey(pid, root)];

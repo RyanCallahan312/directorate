@@ -230,3 +230,7 @@ The native slot witness saves and restores the test process descriptor. It start
 ## Write-side validation
 
 The test deliberately corrupts freshly constructed in-memory seal and ledger values. Each single-file and pair write defects before replacing either canonical document or committing a journal. The baseline passes; replacing either actual encoder with unchecked JSON serialization independently fails at the defect assertion. See `w1d-closure-encoding-admission.log`.
+
+## Pending placement and readiness
+
+The fixture blocks the actual hard link and starts a second acquisition on the same root before unblocking it. The pending entry is visible to both, but its native `ready()` has not returned; after the link, both acquisitions share one token and one link. Releasing just the first leaves the file visible; the last vacates it, and `ready()` on the terminated holding is false. The test passes on `sem-base`; withholding the pending entry and reporting ready unconditionally are caught separately. See `w1d-closure-pending-admission.log`.
