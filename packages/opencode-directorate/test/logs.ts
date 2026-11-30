@@ -5,7 +5,7 @@ import { inspect } from "node:util";
 
 import { Cause, Effect, Logger, LogLevel, Predicate } from "effect";
 
-import { readInspection, verifyGlobals } from "./globals.ts";
+import { inspectionDeadLetters, verifyGlobals } from "./globals.ts";
 
 const logged: { level: LogLevel.LogLevel; text: string }[] = [];
 let expected: RegExp[] = [];
@@ -44,7 +44,7 @@ export const expectWarnings = (...patterns: RegExp[]) => {
 };
 
 /** The process's dead letters when the last test ended: each test's own are the ones it adds. */
-let { deadLetters: seen } = readInspection();
+let seen = inspectionDeadLetters();
 
 /**
  * Every warning or error the test logged was expected, and every expected one was logged; no actor of any Mailroom
@@ -52,7 +52,7 @@ let { deadLetters: seen } = readInspection();
  * process-wide tables that the next test would see (`verifyGlobals`).
  */
 export const verifyLogs = () => {
-  const { deadLetters } = readInspection();
+  const deadLetters = inspectionDeadLetters();
   const dropped = deadLetters - seen;
   seen = deadLetters;
 

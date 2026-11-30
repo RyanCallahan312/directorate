@@ -55,7 +55,7 @@ import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
-import { readInspection } from "./globals.ts";
+import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
 export const present = <T>(value: T | null | undefined): T => {
@@ -164,10 +164,10 @@ afterEach(() => rmSync(home, { force: true, recursive: true }));
 
 // No actor of any activation a test built may drop an event: a dead letter is a protocol bug. Counted process-wide, so
 // the closing of a test's plugins counts toward it too.
-let { deadLetters: deadLettersBefore } = readInspection();
+let deadLettersBefore = inspectionDeadLetters();
 
 afterEach(() => {
-  const { deadLetters } = readInspection();
+  const deadLetters = inspectionDeadLetters();
   const dropped = deadLetters - deadLettersBefore;
   deadLettersBefore = deadLetters;
   assert.equal(dropped, 0, `${dropped} dead letters`);
@@ -367,8 +367,7 @@ let waitsBlocked = 0;
 export const blockedWaits = () => waitsBlocked;
 
 /** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
-export const quiet = () =>
-  [...readInspection().settled.values()].every((probe) => probe());
+export const quiet = inspectionQuiet;
 
 /**
  * Resolves once every activation is quiet, twice in a row a macrotask apart (an effect a timer or an event just woke
