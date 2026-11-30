@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { Predicate } from "effect";
 
 import { compareTraces } from "./compare.ts";
+import { competingReloadScripts } from "./corpus.ts";
 import type { ChildRow } from "./oracle-child.ts";
 import type { Script } from "./script.ts";
 import { hashScript } from "./script.ts";
@@ -133,6 +134,71 @@ test("a trace is not published if its worker fails on exit", async () => {
   );
 });
 
+test("reload racing a tool preserves the shared session's reads and permission in each scheduled order", async () => {
+  const { traces } = await runBatch(
+    new URL("../../src/index.ts", import.meta.url),
+    competingReloadScripts
+  );
+
+  const initial = [
+    "history.read",
+    "session.read",
+    "session.wait",
+    "session.read",
+    "history.read",
+  ];
+
+  const tails = [
+    ["history.read", "session.read", "permission.assert"],
+    ["permission.assert", "history.read", "session.read"],
+    ["history.read", "permission.assert", "session.read"],
+  ];
+
+  for (const [index, trace] of traces.entries()) {
+    const reload = competingReloadScripts[index]?.steps.findIndex(
+      ({ op }) => op === "reload"
+    );
+
+    assert.ok(reload !== undefined && reload >= 0);
+
+    const lane = trace.events.filter(
+      ({ kind, step, subject }) =>
+        step >= reload &&
+        subject === "ses_auditor" &&
+        (initial.includes(kind) || kind === "permission.assert")
+    );
+
+    const tail = tails[index];
+    assert.ok(tail);
+    assert.deepEqual(
+      lane.map(({ kind }) => kind),
+      [...initial, ...tail]
+    );
+
+    const permission = lane.find(({ kind }) => kind === "permission.assert");
+
+    const reply = trace.events.find(
+      ({ data, kind }) =>
+        kind === "reply" && field(data, "name") === "directorate_diff"
+    );
+
+    assert.ok(permission && reply);
+    assert.ok(field(reply.data, "value"));
+    assert.deepEqual(permission.data, {
+      action: "directorate_diff",
+      agent: "directorate_auditor",
+      resources: [reply.subject.replace(/^review:/u, "")],
+      save: [],
+      sessionID: "ses_auditor",
+      source: {
+        id: `oracle-call-${reply.step}`,
+        messageID: `msg_oracle_call_${reply.step}`,
+        type: "tool",
+      },
+    });
+  }
+});
+
 const seal = (session: string) =>
   ({
     agent: "directorate_liaison",
@@ -190,7 +256,9 @@ test("an earlier review cannot leak its session binding into an independent revi
     const content = field(field(reply?.data, "value"), "content");
     assert.ok(Predicate.isString(content));
 
-    return /`(?<id>directorate-\d{14}-[\da-f]{6})`/u.exec(content)?.groups?.id;
+    return /Containment sealed `(?<id>directorate-\d{14}-[\da-f]{6})`/u.exec(
+      content
+    )?.groups?.id;
   };
 
   const id = sealAnswer(before);

@@ -252,7 +252,7 @@ const program = (
           throw new Error(`Duplicate hold slot ${step.slot}`);
         }
 
-        host.hold(point);
+        host.hold(point, step.after ?? 0);
         holds.set(step.slot, point);
 
         return;
