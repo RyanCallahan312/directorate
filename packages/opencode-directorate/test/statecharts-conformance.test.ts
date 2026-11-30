@@ -1,8 +1,8 @@
 // The atlas and the live machines cannot drift apart silently: each live machine's state tree (the four actors, the
 // Mailroom's Pump and its activation, the lease holding, and the review observer), walked with xstate/graph, names
-// exactly the states the chart that draws it whole names, and every `createMachine` in the plugin's source is one of
-// them or the settlement machine, rebuilt per step and drawn only in part. The chart parser is tested on a small input
-// first, so a pass on the atlas means something. Layout, labels, and transitions are not compared.
+// exactly the states the chart that draws it whole names. Every XState `createMachine` call in the plugin's source is
+// one of them or the settlement machine, rebuilt per step and drawn only in part. The chart parser is tested on a
+// small input first, so a pass on the atlas means something. Layout, labels, and transitions are not compared.
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -13,8 +13,9 @@ import { setupEffect } from "@xstate/effect";
 import type { Node } from "typescript/unstable/ast";
 import {
   isCallExpression,
+  isFunctionDeclaration,
   isIdentifier,
-  isPropertyAccessExpression,
+  isMethodSignatureDeclaration,
   isVariableDeclaration,
 } from "typescript/unstable/ast/is";
 import { API } from "typescript/unstable/sync";
@@ -188,6 +189,15 @@ test("a whole chart must name even a nested choice before its destination, and n
 /** The one machine no chart draws whole: rebuilt from a stored run for each step (chart 04 draws it with its evidence). */
 const DRAWN_IN_PART = ["settlement"];
 
+const typeScriptFiles = (root: string) =>
+  globSync(["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"], { cwd: root }).map(
+    (file) => path.join(root, file)
+  );
+
+// Both setup() and setupEffect() expose the factory declared by XState's SetupReturn.
+const XSTATE_FACTORY =
+  /\/node_modules\/xstate\/dist\/declarations\/src\/(?:createMachine|setup)\.d\.ts$/iu;
+
 /** Visit construction calls, regardless of where their setup or individual state configs are defined. */
 const definedMachines = (files: string[]) => {
   const api = new API({ cwd: sourceRoot });
@@ -197,19 +207,37 @@ const definedMachines = (files: string[]) => {
     using snapshot = api.updateSnapshot({ openFiles: files });
 
     for (const file of files) {
-      const parsed = snapshot
-        .getDefaultProjectForFile(file)
-        ?.program.getSourceFile(file);
+      const project = snapshot.getDefaultProjectForFile(file);
+      const parsed = project?.program.getSourceFile(file);
 
-      assert.ok(parsed, `TypeScript did not parse ${file}`);
+      assert.ok(project && parsed, `TypeScript did not parse ${file}`);
+      assert.deepEqual(
+        [
+          ...project.program.getSyntacticDiagnostics(file),
+          ...project.program.getSemanticDiagnostics(file),
+        ],
+        [],
+        `TypeScript could not check ${file}`
+      );
 
       const visit = (node: Node): void => {
         if (isCallExpression(node)) {
-          const callee = isPropertyAccessExpression(node.expression)
-            ? node.expression.name
-            : node.expression;
+          const declaration =
+            project.checker.getResolvedSignature(node)?.declaration;
 
-          if (isIdentifier(callee) && callee.text === "createMachine") {
+          const origin =
+            declaration && XSTATE_FACTORY.test(declaration.path)
+              ? declaration.resolve()
+              : undefined;
+
+          if (
+            origin &&
+            (isFunctionDeclaration(origin) ||
+              isMethodSignatureDeclaration(origin)) &&
+            origin.name &&
+            isIdentifier(origin.name) &&
+            origin.name.text === "createMachine"
+          ) {
             const binding = node.parent;
             assert.ok(
               binding &&
@@ -249,13 +277,30 @@ test("discovery finds split setup and a pure machine but not comments or strings
   ]);
 });
 
+const discoveryFixtures = fileURLToPath(
+  new URL("architecture-fixtures", import.meta.url)
+);
+
+test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", () => {
+  const aliases = path.join(discoveryFixtures, "machine-aliases.mts");
+  assert.ok(typeScriptFiles(discoveryFixtures).includes(aliases));
+  assert.deepEqual(definedMachines([aliases]), [
+    "aliasProbe",
+    "setupAliasProbe",
+  ]);
+});
+
+test("discovery rejects an unnamed machine returned by a factory", () => {
+  const factory = path.join(discoveryFixtures, "machine-factory.cts");
+  assert.ok(typeScriptFiles(discoveryFixtures).includes(factory));
+  assert.throws(() => definedMachines([factory]), {
+    message: /Unlisted createMachine call without a named binding/u,
+  });
+});
+
 test("every machine the plugin defines is drawn whole and checked here, but the settlement machine", () => {
   assert.deepEqual(
-    definedMachines(
-      globSync("**/*.ts", { cwd: sourceRoot }).map((file) =>
-        path.join(sourceRoot, file)
-      )
-    ),
+    definedMachines(typeScriptFiles(sourceRoot)),
     [...machines.map(({ exported }) => exported), ...DRAWN_IN_PART].toSorted()
   );
 });
