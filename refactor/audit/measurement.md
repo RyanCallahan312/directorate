@@ -1,8 +1,8 @@
 # Phase A baseline measurements
 
-`refactor/baseline.json` measures the 98 tracked TypeScript modules (33,408 physical lines) under the package's `src/` at `sem-base`. It attributes sites to the owner of their source module, not the owner of the callee or an affected test. Paths in `boundaryExportCollisions` are relative to `src/`. Counts are summed across ownership units; `largest*` values are maxima. A `null` violation count or score means there is no adjudicated result, not zero or a pass.
+`refactor/baseline.json` measures the 98 tracked TypeScript modules (33,408 physical lines) under the package's `src/` at `sem-base`. It attributes sites to the owner of their source module, not the owner of the callee or an affected test. Paths in `boundaryExportCollisions` are relative to `src/`. Counts are summed across ownership units; `largest*` values are maxima. A `null` violation count means there is no adjudicated result, not zero or a pass.
 
-On integration, with the detector and ledger merged and production TypeScript still unchanged from `sem-base`:
+On integration, with the pinned detector, ledger, and exam scores merged:
 
 ```sh
 bun install --frozen-lockfile
@@ -11,7 +11,7 @@ node tools/refactor/baseline.ts --check
 node --test tools/refactor/baseline.test.ts
 ```
 
-The generator joins `refactor/ownership.json`, `refactor/audit/mechanical.json`, and `refactor/ledger/baseline.json`. It compares both inventories to the tag, checks each detector source digest, and verifies the ledger one block at a time. It is a baseline recorder, not a candidate ratchet; after production moves, use the integration revision with the baseline source and artifacts to reproduce it.
+The generator joins the ownership manifest from `ownershipRevision` with `refactor/audit/mechanical.json`, `refactor/ledger/baseline.json`, and `refactor/exam/scores.json`. It checks the two artifact SHAs and the source inventories against the tag, verifies each detector source digest, and compares the ledger one block at a time. It reads production TypeScript, compiler configuration, and the architecture inventory from a temporary `sem-base` archive. It reuses the checkout's frozen install, but not the checkout's source tree, ownership manifest, or layout rules. Use the baseline's frozen dependency versions if integration later changes dependencies.
 
 | Gate / limit | Baseline and counting rule |
 | --- | --- |
@@ -22,8 +22,8 @@ The generator joins `refactor/ownership.json`, `refactor/audit/mechanical.json`,
 | G5 | 113 non-Seal A13 call/reference candidates, 97 with a resolved local declaration. One site may be a wrapper, a notification, or an inline commit. These are not wait edges and not violations. |
 | G6 | 87 `new Map` / `new Set` sites, none lexically at module scope, and 31 with a known binding read from a nested function. This does not prove escape, retention across calls, or ownership: module/process tables can be initialized via a factory, and call-local sets can be used by nested functions. No violation count. |
 | G7 | **8 `_MS` constants, 9 `Schema.Finite` fields, 6 explicitly numeric parameters**. The name filter is `now`, `until`, `deadline`, `*At`, or `*Ms` for fields and parameters; explicit unions containing `number` count, inferred and aliased parameter types do not. Bare `at` and unrelated primitive A4 findings are excluded. Storage compatibility is a separate test. |
-| G8 | **24 repeated boundary export names / 50 export sites**; **10 names / 22 sites** have distinct declarations. The compiler supplies the public names and resolves aliases for primitives, slice entries, and package roots from the baseline architecture inventory. Exported types and `default` are included; only `make` and `layer` are omitted. A same-declaration re-export, such as `DirectorateRpc`, is a repeated site but not a distinct-declaration collision. A private declaration does not count. |
-| G9 | Awaiting independent grading; `examScopes` identifies slice and composition packets and their source owners. The same slice is graded once even if several lanes own its modules. |
+| G8 | **23 repeated boundary export names / 47 export sites**; **9 names / 19 sites** have distinct declarations. The compiler supplies public names (including exported types) and resolves aliases for primitives, slice entries, and package roots from the pinned architecture inventory. `make`, `layer`, and independent plugin defaults (`index.ts`, `tui.ts`, `gui.ts`) are exempt; other boundary defaults are not. A same-declaration re-export, such as `DirectorateRpc`, is a repeated site but not a distinct-declaration collision. Private declarations do not count. |
+| G9 | All eleven independently graded packets are recorded as earned/possible facts, not acceptance results. Records (69/77) and Ship (127/143) fell below 90% and are preserved unchanged. Each ownership unit lists the slice scores associated with its source modules; shared slices have one grade, and test-only W3-b has no source exam. |
 | L1 | **27 modules over 400 physical lines**; largest 2,310. Ignore the synthetic trailing empty line after final newline. |
 | L2 | **78 function-like spans over 60 non-blank lines**; largest 1,317. Source formatting was checked with `oxfmt`; the detector uses each function's syntax span including non-blank comments. Nested functions count independently, and non-function machine literals contribute no separate L2 row. |
 | L3 | **9 monolithic machine roots**, including the pure settlement machine, with 52 immediate inline state objects. This is not a count of independently movable regions or of nested states. |
@@ -35,5 +35,5 @@ The generator joins `refactor/ownership.json`, `refactor/audit/mechanical.json`,
 - **G3:** Use resolved types to identify the owner of each snapshot and the actor supplying it; count out-of-owner property/method/destructuring sites and handle generic snapshot pass-through without treating it as inspection. Admit Ship Office, Review-observer cross-family access, and safe selector/host-context examples.
 - **G5:** Declare an operation-to-family table and mode; resolve wiring calls and follow completion handles across `post`, `detach`, fiber joins, and wrappers. Record per-caller illegal wait sites and separately check graph cycles. Admit both marker-clear and tap-settlement cases, plus the inline inner-door commit.
 - **G6:** Review each A5 allocation for escape, lifetime, and owning table/module, including factory-returned process tables and unbound initializers. Record the table lifecycle rows required by §2.2.2 before adopting a ratchet.
-- **G8 / L2 / L4:** Decide how the final check treats deliberate same-symbol re-exports and public `default` entry names. Agree how L2 handles declarative callbacks; compare candidate spans using the same non-blank recipe. For L4, classify effect-valued command/accessor members and nested capability ports as operations or data, and review definite callable overages before writing the service budgets.
-- **G9:** Attach independently graded earned/possible facts per frozen slice packet (plus composition), with the grading evidence linked separately. Do not derive scores from the candidate counters.
+- **G8 / L2 / L4:** Decide whether deliberate same-symbol re-exports count in the final G8 check. Agree how L2 handles declarative callbacks; compare candidate spans using the same non-blank recipe. For L4, classify effect-valued command/accessor members and nested capability ports as operations or data, and review definite callable overages before writing the service budgets.
+- **G9:** Apply the acceptance threshold to candidate exams using the same frozen questions and grading procedure; do not adjust the historical scores to meet it.

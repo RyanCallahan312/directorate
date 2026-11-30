@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import {
   collectBaseline,
   outputPath,
+  packagePath,
   readArtifacts,
   renderBaseline,
   repo,
@@ -13,8 +23,8 @@ import {
 
 const inputs = readArtifacts(repo);
 
-test("regenerates the audited baseline with all ownership units and real source coverage", () => {
-  const report = collectBaseline(repo, inputs);
+test("regenerates the audited baseline with all ownership units and real source coverage", async () => {
+  const report = await collectBaseline(repo, inputs);
   const { totals, units } = report;
 
   assert.equal(
@@ -51,19 +61,90 @@ test("regenerates the audited baseline with all ownership units and real source 
       ?.distinctDeclarations,
     2
   );
+  assert.ok(
+    !report.boundaryExportCollisions.some(({ name }) => name === "default")
+  );
   assert.deepEqual(report.examScopes.package?.owners, ["W3-a"]);
-  assert.equal(report.examScopes.package?.score, null);
+  assert.equal(totals.G9.gradedScopes, 11);
+  assert.deepEqual(report.examScopes.records?.score, {
+    earned: 69,
+    possible: 77,
+  });
+  assert.deepEqual(units["W2-d"]?.G9.ship, { earned: 127, possible: 143 });
+  assert.deepEqual(units["W2-e"]?.G9.ship, units["W2-d"]?.G9.ship);
+  assert.deepEqual(units["W3-b"]?.G9, {});
   assert.equal(totals.G3.violations, null);
   assert.equal(totals.G5.violations, null);
   assert.equal(totals.G6.violations, null);
   assert.equal(totals.L4.violations, null);
 });
 
-test("rejects missing module inventory and changed ledger content at an unchanged range", () => {
+test("the pinned inventory, layout and ownership survive a source move in the checkout", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-baseline-git-"));
+
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  execFileSync(
+    "git",
+    ["clone", "--quiet", "--shared", "--no-checkout", repo, root],
+    { stdio: "pipe" }
+  );
+
+  const put = (file: string, text: string) => {
+    const target = path.join(root, file);
+
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  };
+
+  // The live checkout no longer has src/exclusions.ts (now in src/moved.ts).
+  const original = execFileSync(
+    "git",
+    ["show", `sem-base:${packagePath}/src/exclusions.ts`],
+    {
+      cwd: root,
+      encoding: "utf-8",
+    }
+  );
+
+  put(`${packagePath}/src/moved.ts`, `${original}\nexport const liveOnly = 1;`);
+  put(
+    `${packagePath}/tsconfig.json`,
+    "not the historical compiler configuration"
+  );
+  put(
+    `${packagePath}/test/architecture-graph.ts`,
+    'throw new Error("live layout must not run");'
+  );
+  put("refactor/ownership.json", '{"owners":{"src/moved.ts":"orchestrator"}}');
+  put("refactor/audit/mechanical.json", JSON.stringify(inputs.mechanical));
+  put("refactor/ledger/baseline.json", JSON.stringify(inputs.ledger));
+  put("refactor/exam/scores.json", JSON.stringify(inputs.scores));
+
+  for (const dir of ["node_modules", `${packagePath}/node_modules`]) {
+    symlinkSync(path.join(repo, dir), path.join(root, dir), "dir");
+  }
+
+  const report = await collectBaseline(root, readArtifacts(root));
+
+  assert.equal(
+    renderBaseline(repo, report),
+    readFileSync(path.join(repo, outputPath), "utf-8")
+  );
+});
+
+test("rejects mismatched provenance, a missing module, a changed ledger body, and a corrupt grade", async () => {
   const [first, ...rows] = inputs.ledger.rows;
 
   assert.ok(first);
-  assert.throws(
+  await assert.rejects(
+    () =>
+      collectBaseline(repo, {
+        ...inputs,
+        mechanical: { ...inputs.mechanical, baseline: "not-sem-base" },
+      }),
+    /both artifacts pinned to sem-base/u
+  );
+  await assert.rejects(
     () =>
       collectBaseline(repo, {
         ...inputs,
@@ -75,7 +156,7 @@ test("rejects missing module inventory and changed ledger content at an unchange
     /Mechanical detector: inventory mismatch.*src\/exclusions\.ts/u
   );
 
-  assert.throws(
+  await assert.rejects(
     () =>
       collectBaseline(repo, {
         ...inputs,
@@ -88,5 +169,13 @@ test("rejects missing module inventory and changed ledger content at an unchange
         },
       }),
     /src\/exclusions\.ts:1:1-1: missing ledger block or different comment body/u
+  );
+  await assert.rejects(
+    () =>
+      collectBaseline(repo, {
+        ...inputs,
+        scores: { ...inputs.scores, ship: { earned: 144, possible: 143 } },
+      }),
+    /scores\.json: ship must have integer earned and possible/u
   );
 });

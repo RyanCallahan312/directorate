@@ -7,11 +7,6 @@
       "name": "BackgroundWrite"
     },
     {
-      "distinctDeclarations": 3,
-      "exports": ["gui.ts", "index.ts", "tui.ts"],
-      "name": "default"
-    },
-    {
       "distinctDeclarations": 1,
       "exports": ["feature/settings/file.ts", "feature/settings/settings.ts"],
       "name": "describe"
@@ -130,62 +125,85 @@
     }
   ],
   "examScopes": {
-    "feature/agents": {
+    "agents": {
       "owners": ["W1-f"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 28,
+        "possible": 28
+      }
     },
-    "feature/dispatch": {
+    "dispatch": {
       "owners": ["W1-f"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 59,
+        "possible": 60
+      }
     },
-    "feature/ledger": {
+    "ledger": {
       "owners": ["W1-g"],
-      "score": null,
-      "status": "awaiting-independent-grading"
-    },
-    "feature/report": {
-      "owners": ["W1-g"],
-      "score": null,
-      "status": "awaiting-independent-grading"
-    },
-    "feature/settings": {
-      "owners": ["W1-g"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 33,
+        "possible": 33
+      }
     },
     "package": {
       "owners": ["W3-a"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 15,
+        "possible": 15
+      }
     },
     "platform": {
       "owners": ["W1-a", "W1-b", "W1-c", "orchestrator"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 193,
+        "possible": 198
+      }
     },
     "records": {
       "owners": ["W1-d"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 69,
+        "possible": 77
+      }
+    },
+    "report": {
+      "owners": ["W1-g"],
+      "score": {
+        "earned": 29,
+        "possible": 29
+      }
+    },
+    "review": {
+      "owners": ["W2-a", "W2-b", "W2-c", "orchestrator"],
+      "score": {
+        "earned": 136,
+        "possible": 148
+      }
     },
     "seal": {
       "owners": ["W1-e"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 105,
+        "possible": 110
+      }
     },
-    "workflow/review": {
-      "owners": ["W2-a", "W2-b", "W2-c", "orchestrator"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+    "settings": {
+      "owners": ["W1-g"],
+      "score": {
+        "earned": 34,
+        "possible": 34
+      }
     },
-    "workflow/ship": {
+    "ship": {
       "owners": ["W2-d", "W2-e", "orchestrator"],
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "score": {
+        "earned": 127,
+        "possible": 143
+      }
     }
   },
+  "ownershipRevision": "4899ca77c4e52fa15a90a7305c2b8cda48778158",
   "totals": {
     "G1": {
       "blocks": 2053,
@@ -223,12 +241,8 @@
       "numberParameters": 6
     },
     "G8": {
-      "distinctCollisionSites": 22,
-      "duplicateExportSites": 50
-    },
-    "G9": {
-      "score": null,
-      "status": "awaiting-independent-grading"
+      "distinctCollisionSites": 19,
+      "duplicateExportSites": 47
     },
     "L1": {
       "largestLines": 2310,
@@ -251,7 +265,10 @@
       "violations": null
     },
     "lines": 33408,
-    "modules": 98
+    "modules": 98,
+    "G9": {
+      "gradedScopes": 11
+    }
   },
   "units": {
     "W1-a": {
@@ -294,10 +311,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 2310,
         "over400": 1
@@ -319,7 +332,13 @@
         "violations": null
       },
       "lines": 2440,
-      "modules": 2
+      "modules": 2,
+      "G9": {
+        "platform": {
+          "earned": 193,
+          "possible": 198
+        }
+      }
     },
     "W1-b": {
       "G1": {
@@ -361,10 +380,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 1383,
         "over400": 2
@@ -386,7 +401,13 @@
         "violations": null
       },
       "lines": 1876,
-      "modules": 2
+      "modules": 2,
+      "G9": {
+        "platform": {
+          "earned": 193,
+          "possible": 198
+        }
+      }
     },
     "W1-c": {
       "G1": {
@@ -428,10 +449,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 659,
         "over400": 1
@@ -453,7 +470,13 @@
         "violations": null
       },
       "lines": 1639,
-      "modules": 12
+      "modules": 12,
+      "G9": {
+        "platform": {
+          "earned": 193,
+          "possible": 198
+        }
+      }
     },
     "W1-d": {
       "G1": {
@@ -495,10 +518,6 @@
         "distinctCollisionSites": 1,
         "duplicateExportSites": 1
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 821,
         "over400": 2
@@ -520,7 +539,13 @@
         "violations": null
       },
       "lines": 2215,
-      "modules": 9
+      "modules": 9,
+      "G9": {
+        "records": {
+          "earned": 69,
+          "possible": 77
+        }
+      }
     },
     "W1-e": {
       "G1": {
@@ -562,10 +587,6 @@
         "distinctCollisionSites": 1,
         "duplicateExportSites": 19
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 729,
         "over400": 5
@@ -587,7 +608,13 @@
         "violations": null
       },
       "lines": 4762,
-      "modules": 16
+      "modules": 16,
+      "G9": {
+        "seal": {
+          "earned": 105,
+          "possible": 110
+        }
+      }
     },
     "W1-f": {
       "G1": {
@@ -629,10 +656,6 @@
         "distinctCollisionSites": 5,
         "duplicateExportSites": 5
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 606,
         "over400": 3
@@ -654,7 +677,17 @@
         "violations": null
       },
       "lines": 2642,
-      "modules": 11
+      "modules": 11,
+      "G9": {
+        "agents": {
+          "earned": 28,
+          "possible": 28
+        },
+        "dispatch": {
+          "earned": 59,
+          "possible": 60
+        }
+      }
     },
     "W1-g": {
       "G1": {
@@ -693,12 +726,8 @@
         "numberParameters": 0
       },
       "G8": {
-        "distinctCollisionSites": 3,
-        "duplicateExportSites": 13
-      },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
+        "distinctCollisionSites": 1,
+        "duplicateExportSites": 11
       },
       "L1": {
         "largestLines": 875,
@@ -721,7 +750,21 @@
         "violations": null
       },
       "lines": 4338,
-      "modules": 20
+      "modules": 20,
+      "G9": {
+        "ledger": {
+          "earned": 33,
+          "possible": 33
+        },
+        "report": {
+          "earned": 29,
+          "possible": 29
+        },
+        "settings": {
+          "earned": 34,
+          "possible": 34
+        }
+      }
     },
     "W2-a": {
       "G1": {
@@ -763,10 +806,6 @@
         "distinctCollisionSites": 2,
         "duplicateExportSites": 2
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 1063,
         "over400": 2
@@ -788,7 +827,13 @@
         "violations": null
       },
       "lines": 2057,
-      "modules": 5
+      "modules": 5,
+      "G9": {
+        "review": {
+          "earned": 136,
+          "possible": 148
+        }
+      }
     },
     "W2-b": {
       "G1": {
@@ -830,10 +875,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 1928,
         "over400": 2
@@ -855,7 +896,13 @@
         "violations": null
       },
       "lines": 2900,
-      "modules": 5
+      "modules": 5,
+      "G9": {
+        "review": {
+          "earned": 136,
+          "possible": 148
+        }
+      }
     },
     "W2-c": {
       "G1": {
@@ -897,10 +944,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 1667,
         "over400": 1
@@ -922,7 +965,13 @@
         "violations": null
       },
       "lines": 1709,
-      "modules": 3
+      "modules": 3,
+      "G9": {
+        "review": {
+          "earned": 136,
+          "possible": 148
+        }
+      }
     },
     "W2-d": {
       "G1": {
@@ -964,10 +1013,6 @@
         "distinctCollisionSites": 6,
         "duplicateExportSites": 6
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 2190,
         "over400": 2
@@ -989,7 +1034,13 @@
         "violations": null
       },
       "lines": 3369,
-      "modules": 4
+      "modules": 4,
+      "G9": {
+        "ship": {
+          "earned": 127,
+          "possible": 143
+        }
+      }
     },
     "W2-e": {
       "G1": {
@@ -1031,10 +1082,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 1781,
         "over400": 2
@@ -1056,7 +1103,13 @@
         "violations": null
       },
       "lines": 3061,
-      "modules": 5
+      "modules": 5,
+      "G9": {
+        "ship": {
+          "earned": 127,
+          "possible": 143
+        }
+      }
     },
     "W3-a": {
       "G1": {
@@ -1095,12 +1148,8 @@
         "numberParameters": 0
       },
       "G8": {
-        "distinctCollisionSites": 1,
-        "duplicateExportSites": 1
-      },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
+        "distinctCollisionSites": 0,
+        "duplicateExportSites": 0
       },
       "L1": {
         "largestLines": 220,
@@ -1123,7 +1172,13 @@
         "violations": null
       },
       "lines": 220,
-      "modules": 1
+      "modules": 1,
+      "G9": {
+        "package": {
+          "earned": 15,
+          "possible": 15
+        }
+      }
     },
     "W3-b": {
       "G1": {
@@ -1165,10 +1220,6 @@
         "distinctCollisionSites": 0,
         "duplicateExportSites": 0
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 0,
         "over400": 0
@@ -1190,7 +1241,8 @@
         "violations": null
       },
       "lines": 0,
-      "modules": 0
+      "modules": 0,
+      "G9": {}
     },
     "orchestrator": {
       "G1": {
@@ -1232,10 +1284,6 @@
         "distinctCollisionSites": 3,
         "duplicateExportSites": 3
       },
-      "G9": {
-        "score": null,
-        "status": "awaiting-independent-grading"
-      },
       "L1": {
         "largestLines": 165,
         "over400": 0
@@ -1257,7 +1305,21 @@
         "violations": null
       },
       "lines": 180,
-      "modules": 3
+      "modules": 3,
+      "G9": {
+        "platform": {
+          "earned": 193,
+          "possible": 198
+        },
+        "review": {
+          "earned": 136,
+          "possible": 148
+        },
+        "ship": {
+          "earned": 127,
+          "possible": 143
+        }
+      }
     }
   }
 }

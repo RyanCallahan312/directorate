@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { SyntaxKind } from "typescript/unstable/ast";
 import type { Node, SourceFile } from "typescript/unstable/ast";
@@ -10,14 +10,50 @@ import * as ast from "typescript/unstable/ast/is";
 import { API, SymbolFlags } from "typescript/unstable/sync";
 import type { Project } from "typescript/unstable/sync";
 
-import {
-  placementOf,
-  RULES,
-} from "../../packages/opencode-directorate/test/architecture-graph.ts";
+import { gitText, resolveSemBase, withPinnedTree } from "./pinned.ts";
 
 export const repo = fileURLToPath(new URL("../../", import.meta.url));
 export const packagePath = "packages/opencode-directorate";
 export const outputPath = "refactor/baseline.json";
+
+const ownershipRevision = "4899ca77c4e52fa15a90a7305c2b8cda48778158";
+const scoresPath = "refactor/exam/scores.json";
+
+const slices = [
+  "agents",
+  "dispatch",
+  "ledger",
+  "package",
+  "platform",
+  "records",
+  "report",
+  "review",
+  "seal",
+  "settings",
+  "ship",
+];
+
+interface Grade {
+  earned: number;
+  possible: number;
+}
+
+interface HistoricalRules {
+  primitives: readonly string[];
+  bands: ReadonlyMap<string, number>;
+}
+
+interface HistoricalArchitecture {
+  RULES: HistoricalRules;
+  placementOf: (
+    rules: HistoricalRules,
+    local: string
+  ) => {
+    kind: string;
+    primitive: boolean;
+    slice?: string;
+  };
+}
 
 interface Finding {
   at: string;
@@ -50,7 +86,11 @@ interface MechanicalFile {
 }
 
 export interface Artifacts {
-  mechanical: { files: readonly MechanicalFile[]; version: number };
+  mechanical: {
+    baseline: string;
+    files: readonly MechanicalFile[];
+    version: number;
+  };
   ledger: {
     baseline: string;
     rows: readonly {
@@ -62,6 +102,7 @@ export interface Artifacts {
     }[];
   };
   ownership: { owners: Readonly<Record<string, string>> };
+  scores: Readonly<Record<string, Grade>>;
 }
 
 const eol = /\r\n|[\n\r\u2028\u2029]/u;
@@ -198,7 +239,6 @@ const measures = () => ({
   },
   G7: { constants: 0, finiteFields: 0, numberParameters: 0 },
   G8: { distinctCollisionSites: 0, duplicateExportSites: 0 },
-  G9: { score: null, status: "awaiting-independent-grading" },
   L1: { largestLines: 0, over400: 0 },
   L2: { largestNonBlankLines: 0, over60: 0 },
   L3: { inlineMachines: 0, inlineRootStates: 0 },
@@ -302,15 +342,16 @@ interface ExportSite {
   path: string;
 }
 
+const independentDefaults = new Set(["gui.ts", "index.ts", "tui.ts"]);
+
 const boundaryExports = (
   project: Project,
   file: SourceFile,
   local: string,
   owner: string,
-  exports: Map<string, ExportSite[]>
+  exports: Map<string, ExportSite[]>,
+  placement: ReturnType<HistoricalArchitecture["placementOf"]>
 ) => {
-  const placement = placementOf(RULES, local);
-
   if (
     !(
       placement.primitive ||
@@ -329,7 +370,11 @@ const boundaryExports = (
   }
 
   for (const symbol of checker.getExportsOfModule(module)) {
-    if (symbol.name === "make" || symbol.name === "layer") {
+    if (
+      symbol.name === "make" ||
+      symbol.name === "layer" ||
+      (symbol.name === "default" && independentDefaults.has(local))
+    ) {
       continue;
     }
 
@@ -487,9 +532,6 @@ const sourceOwner = (
   return owner;
 };
 
-const git = (root: string, args: readonly string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf-8" });
-
 const numericMetrics = [
   "G1",
   "G2",
@@ -507,7 +549,10 @@ const numericMetrics = [
 
 const rootExamScopes = new Map([
   ["exclusions.ts", "seal"],
+  ["gui.ts", "settings"],
   ["index.ts", "package"],
+  ["rpc.ts", "settings"],
+  ["tui.ts", "settings"],
 ]);
 
 const aggregate = (totals: Measures, unit: Measures) => {
@@ -566,7 +611,8 @@ const collisionRows = (
 const measureProject = (
   project: Project,
   root: string,
-  artifacts: Artifacts
+  artifacts: Artifacts,
+  layout: HistoricalArchitecture
 ) => {
   const units = new Map(
     Object.values(artifacts.ownership.owners)
@@ -620,15 +666,22 @@ const measureProject = (
     meteredFindings(unit, file, local);
     capabilityFindings(unit, file, local);
     typedSyntax(unit, project, source);
-    boundaryExports(project, source, local, owner, exports);
 
-    const scope =
-      placementOf(RULES, local).slice ??
-      rootExamScopes.get(local) ??
-      "feature/settings";
+    const placement = layout.placementOf(layout.RULES, local);
+
+    const scope = placement.slice
+      ? path.posix.basename(placement.slice)
+      : rootExamScopes.get(local);
+
+    if (!scope || !slices.includes(scope)) {
+      throw new Error(
+        `${file.path}: no baseline exam scope in the pinned layout`
+      );
+    }
 
     const scopeOwners = exams.get(scope) ?? new Set<string>();
 
+    boundaryExports(project, source, local, owner, exports, placement);
     scopeOwners.add(owner);
     exams.set(scope, scopeOwners);
   }
@@ -646,35 +699,83 @@ const measureProject = (
     aggregate(totals, unit);
   }
 
+  const examScopes = [...exams]
+    .toSorted(([a], [b]) => a.localeCompare(b, "en"))
+    .map(([scope, owners]) => {
+      const score = artifacts.scores[scope];
+
+      if (!score) {
+        throw new Error(`${scoresPath}: no grade for ${scope}`);
+      }
+
+      return [
+        scope,
+        {
+          owners: [...owners].toSorted(),
+          score: { earned: score.earned, possible: score.possible },
+        },
+      ] as const;
+    });
+
   return {
     baseline: artifacts.ledger.baseline,
     boundaryExportCollisions: collisions,
-    examScopes: Object.fromEntries(
-      [...exams.keys()]
-        .toSorted()
-        .map((scope) => [
-          scope,
-          { owners: [...(exams.get(scope) ?? [])].toSorted(), ...totals.G9 },
-        ])
+    examScopes: Object.fromEntries(examScopes),
+    ownershipRevision,
+    totals: {
+      ...totals,
+      G9: {
+        gradedScopes: examScopes.length,
+      },
+    },
+    units: Object.fromEntries(
+      [...units].map(([owner, counts]) => [
+        owner,
+        {
+          ...counts,
+          G9: Object.fromEntries(
+            examScopes.flatMap(([scope, { owners, score }]) =>
+              owners.includes(owner) ? [[scope, score]] : []
+            )
+          ),
+        },
+      ])
     ),
-    totals,
-    units: Object.fromEntries(units),
   };
 };
 
-export const collectBaseline = (root: string, artifacts: Artifacts) => {
-  const baseline = git(root, ["rev-parse", "sem-base^{commit}"]).trim();
+const validateScores = (scores: Artifacts["scores"]) => {
+  coverage(scoresPath, Object.keys(scores), slices);
+
+  for (const [slice, score] of Object.entries(scores)) {
+    if (
+      !Number.isSafeInteger(score?.earned) ||
+      !Number.isSafeInteger(score?.possible) ||
+      score.earned < 0 ||
+      score.possible <= 0 ||
+      score.earned > score.possible
+    ) {
+      throw new Error(
+        `${scoresPath}: ${slice} must have integer earned and possible, with 0 <= earned <= possible and possible > 0`
+      );
+    }
+  }
+};
+
+export const collectBaseline = async (root: string, artifacts: Artifacts) => {
+  const baseline = resolveSemBase(root);
 
   if (
     artifacts.mechanical.version !== 1 ||
+    artifacts.mechanical.baseline !== baseline ||
     artifacts.ledger.baseline !== baseline
   ) {
     throw new Error(
-      "Expected mechanical report version 1 and the ledger's sem-base commit"
+      "Expected mechanical report version 1 and both artifacts pinned to sem-base"
     );
   }
 
-  const expected = git(root, [
+  const expected = gitText(root, [
     "ls-tree",
     "-rz",
     "--name-only",
@@ -698,37 +799,34 @@ export const collectBaseline = (root: string, artifacts: Artifacts) => {
     expected
   );
 
-  try {
-    git(root, [
-      "diff",
-      "--exit-code",
-      "--quiet",
-      baseline,
-      "--",
-      `:(glob)${packagePath}/src/**/*.ts`,
-    ]);
-  } catch {
-    throw new Error(
-      "Measure with unchanged sem-base TypeScript sources, before moving production code."
+  validateScores(artifacts.scores);
+
+  const report = await withPinnedTree(root, baseline, async (pinned) => {
+    const layout: HistoricalArchitecture = await import(
+      pathToFileURL(
+        path.join(pinned, packagePath, "test/architecture-graph.ts")
+      ).href
     );
-  }
 
-  const api = new API({ cwd: root });
-  const config = path.join(root, packagePath, "tsconfig.json");
+    const api = new API({ cwd: pinned });
+    const config = path.join(pinned, packagePath, "tsconfig.json");
 
-  try {
-    using snapshot = api.updateSnapshot({ openProjects: [config] });
+    try {
+      using snapshot = api.updateSnapshot({ openProjects: [config] });
 
-    const project = snapshot.getProject(config);
+      const project = snapshot.getProject(config);
 
-    if (!project) {
-      throw new Error(`Could not load ${config}`);
+      if (!project) {
+        throw new Error(`Could not load ${config}`);
+      }
+
+      return measureProject(project, pinned, artifacts, layout);
+    } finally {
+      api.close();
     }
+  });
 
-    return measureProject(project, root, artifacts);
-  } finally {
-    api.close();
-  }
+  return report;
 };
 
 const json = (root: string, file: string) =>
@@ -737,12 +835,15 @@ const json = (root: string, file: string) =>
 export const readArtifacts = (root: string): Artifacts => ({
   ledger: json(root, "refactor/ledger/baseline.json"),
   mechanical: json(root, "refactor/audit/mechanical.json"),
-  ownership: json(root, "refactor/ownership.json"),
+  ownership: JSON.parse(
+    gitText(root, ["show", `${ownershipRevision}:refactor/ownership.json`])
+  ),
+  scores: json(root, scoresPath),
 });
 
 export const renderBaseline = (
   root: string,
-  report: ReturnType<typeof collectBaseline>
+  report: Awaited<ReturnType<typeof collectBaseline>>
 ) =>
   execFileSync("bun", ["run", "oxfmt", `--stdin-filepath=${outputPath}`], {
     cwd: root,
@@ -760,7 +861,7 @@ if (import.meta.main) {
 
     const text = renderBaseline(
       repo,
-      collectBaseline(repo, readArtifacts(repo))
+      await collectBaseline(repo, readArtifacts(repo))
     );
 
     const output = path.join(repo, outputPath);
