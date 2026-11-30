@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { resolveBunCache } from "../packages/opencode-directorate/test/wire/revision.ts";
 import { withRevision } from "./revision.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -19,11 +20,12 @@ const candidatePackageRoot = path.join(
 
 const base = { ref: "refs/tags/sem-base", repoRoot } as const;
 
+const release = { ref: "refs/tags/v0.2.0", repoRoot } as const;
+
 const overlap = {
+  ...release,
   candidatePackageRoot,
   mode: "overlap",
-  ref: "refs/tags/v0.2.0",
-  repoRoot,
 } as const;
 
 const git = (cwd: string, ...args: string[]) =>
@@ -35,13 +37,43 @@ const git = (cwd: string, ...args: string[]) =>
 
 const worktrees = (cwd: string) => git(cwd, "worktree", "list", "--porcelain");
 
+test("Bun cache resolution honors overrides and installed revisions reject invalid paths", async (t) => {
+  const root = await mkdtemp(
+    path.join(await realpath(tmpdir()), "directorate-bun-cache-")
+  );
+
+  const original = process.env.BUN_INSTALL_CACHE_DIR;
+
+  t.after(async () => {
+    if (original === undefined) {
+      delete process.env.BUN_INSTALL_CACHE_DIR;
+    } else {
+      process.env.BUN_INSTALL_CACHE_DIR = original;
+    }
+
+    await rm(root, { force: true, recursive: true });
+  });
+
+  assert.throws(() => resolveBunCache(root), /bun pm cache failed/u);
+  await writeFile(path.join(root, "package.json"), "{}");
+  process.env.BUN_INSTALL_CACHE_DIR = "cache with spaces";
+  assert.equal(resolveBunCache(root), path.join(root, "cache with spaces"));
+
+  await assert.rejects(
+    withRevision({ ...release, mode: "installed" }, () => {
+      throw new Error("delivered a revision with an invalid Bun cache");
+    }),
+    /Invalid Bun cache directory/u
+  );
+});
+
 test("installed revision is detached, frozen, independently resolved, and removed", async () => {
   const entry = await withRevision(
-    { ...base, mode: "installed" },
+    { ...release, mode: "installed" },
     async (historical) => {
       assert.equal(
         historical.commit,
-        git(repoRoot, "rev-parse", `${base.ref}^{commit}`)
+        git(repoRoot, "rev-parse", `${release.ref}^{commit}`)
       );
 
       const checkout = path.resolve(historical.packageRoot, "../..");
