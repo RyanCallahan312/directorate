@@ -1,0 +1,56 @@
+[
+  {
+    "id": "A1-5f70c8a9b4f31cd3",
+    "destination": "duration",
+    "reason": "The eviction age is 31 days, stated by reviewRetentionAge. The live-writer exemption remains a separate ordered check in the Retention protocol.",
+    "proof": {
+      "digest": "e47135437367e35c38cf93fbed13a4a16d4301463ec5e4a599c38ee0a7383abf",
+      "name": "reviewRetentionAge"
+    }
+  },
+  {
+    "id": "A1-f4df4033a8ef6aba",
+    "destination": "branch",
+    "reason": "An absent, unreported, or unreadable directory mtime cannot establish an aged directory; oldDirectory distinguishes that from an observed old date.",
+    "proof": {
+      "digest": "391ab4a0a480a4ae8127e9c3d0c0783bd527c939392d1fde6ad1a8aaae1496c9",
+      "name": "oldDirectory"
+    }
+  },
+  {
+    "id": "A1-939c031314d371a6",
+    "destination": "protocol",
+    "reason": "The Retention protocol names directory enumeration first, then claim observation, then canonical and journal write-evidence paths before removal.",
+    "proof": {
+      "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
+      "name": "Retention protocol"
+    }
+  },
+  {
+    "id": "A1-bfa8ecd5d299e930",
+    "destination": "protocol",
+    "reason": "The Retention protocol records sweep-time optional ActiveSeal resolution, the reason not to construct a dependency cycle, and the post-claim write checks.",
+    "proof": {
+      "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
+      "name": "Retention protocol"
+    }
+  },
+  {
+    "id": "A1-69b41d3275f36c4f",
+    "destination": "protocol",
+    "reason": "Claim sampling happens only after finding an old directory and is advisory, not an eviction reservation.",
+    "proof": {
+      "digest": "b904391ad5e8a17a1ad75a3cc7ba84f789789ef80631a4e67a449ec7ec043a77",
+      "name": "Retention protocol"
+    }
+  },
+  {
+    "id": "A1-b04e1a3f6242058c",
+    "destination": "property",
+    "reason": "Missing write evidence does not protect an old directory, but an existing file without mtime does. The same case tests both sides and exact cutoff equality.",
+    "proof": {
+      "digest": "32d0e3d8714eab91e8a6e6f4b1a8930900ffd0d4efe34a8b94917dab6b3f94fe",
+      "name": "retention keeps write evidence with an unreported mtime or at the exact cutoff"
+    }
+  }
+]
