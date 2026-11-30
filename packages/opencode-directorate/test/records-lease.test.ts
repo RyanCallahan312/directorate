@@ -1149,7 +1149,7 @@ test("a holding placed by one module copy outlives that copy's activation while 
 });
 
 /** The holding this process keeps of `state`'s lease for `pid`, as every module copy finds it in the registry. */
-const registered = (state: string, pid: number) => {
+const holdingAt = (state: string, pid: number) => {
   const registry: unknown = Object.getOwnPropertyDescriptor(
     globalThis,
     Symbol.for("@rc312/opencode-directorate/lease@1")
@@ -1157,10 +1157,16 @@ const registered = (state: string, pid: number) => {
 
   const key = `${pid}:${nodePath.resolve(state)}`;
 
-  const holding: unknown =
+  const holding =
     Predicate.isObject(registry) && Predicate.hasProperty(registry, key)
       ? registry[key]
       : undefined;
+
+  return Predicate.isObject(holding) ? holding : undefined;
+};
+
+const registered = (state: string, pid: number) => {
+  const holding = holdingAt(state, pid);
 
   const retain = Predicate.hasProperty(holding, "retain")
     ? holding.retain
@@ -1170,6 +1176,47 @@ const registered = (state: string, pid: number) => {
     ? Option.some(() => retain() === true)
     : Option.none<() => boolean>();
 };
+
+test("releasing a lost holding cannot forget the fresh holding at the same registry key", async () => {
+  const { cleanup, state } = fresh();
+  const pid = 1001;
+  const file = join(state, LEASE_FILE);
+
+  try {
+    await withTestClock(
+      Effect.gen(function* replaceLost() {
+        const service = yield* server(state, pid);
+        const beats = yield* heartbeatsIn(state, service);
+        const old = yield* beats.acquire;
+        assert.ok(isGranted(old.outcome));
+        const before = holdingAt(state, pid);
+        assert.ok(before);
+        const lost = yield* Effect.forkChild(service.lost(old.outcome));
+        yield* beats.firstBeatArmed;
+        rmSync(file);
+        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* Fiber.join(lost);
+        assert.equal(holdingAt(state, pid), undefined);
+
+        const renewed = yield* acquireScopedIn(service);
+        assert.ok(isGranted(renewed.outcome));
+        assert.notEqual(renewed.outcome.token, old.outcome.token);
+        const replacement = holdingAt(state, pid);
+        assert.ok(replacement);
+        assert.notEqual(replacement, before);
+
+        yield* old.release;
+        assert.equal(holdingAt(state, pid), replacement);
+        assert.equal(holderPid(state), pid);
+        yield* renewed.release;
+        assert.equal(holdingAt(state, pid), undefined);
+        assert.equal(existsSync(file), false);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    cleanup();
+  }
+});
 
 test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {
   const { cleanup, state } = fresh();

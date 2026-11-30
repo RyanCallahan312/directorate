@@ -125,7 +125,6 @@ export const openHolding = Effect.fnUntraced(function* openHolding(
   const run = Effect.runPromiseWith(context);
   const token = `${pid}-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 0x7f_ff_ff_ff)}`;
   const holdingScope = yield* Scope.make();
-  /** The holding once made: `forget` removes only that one from the registry. */
   const registered = Array.of<LeaseHolding>();
 
   const forget = () => {

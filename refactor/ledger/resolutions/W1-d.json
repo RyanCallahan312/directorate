@@ -1,5 +1,14 @@
 [
   {
+    "id": "A1-104876819e4e0e5d",
+    "destination": "regression",
+    "reason": "After a real loss, an acquisition at the same PID/root installs a different holding and token. Closing the lost holder must leave the replacement's object and file intact. Removing the identity check makes that old close erase the replacement and fails.",
+    "proof": {
+      "digest": "bd51ac84ab01ac75342ac73a348de760775748f9022b25e3163285166401c95e",
+      "name": "releasing a lost holding cannot forget the fresh holding at the same registry key"
+    }
+  },
+  {
     "id": "A1-a052906ed3bfc2c3",
     "destination": "regression",
     "reason": "The Records ingress policy exposes door and lookup as separate call sites with distinct guidance. The test invokes both and catches routing the lookup to the door hint.",
