@@ -19,11 +19,13 @@ const outside = "workflow/review/snapshot-surface.ts";
 const office = "platform/snapshot-office.ts";
 const leaseSelectors = "records/lease/machine/selectors.ts";
 const holding = "records/lease/machine/machine.ts";
-const bureau = "workflow/review/bureau.ts";
+const foreign = "workflow/review/snapshot-predicate.ts";
 
 test("G3 follows machine creation and detects snapshot inspection through resolved types", () => {
   const pilotSelectors = `import type { Pilot } from "${importedFrom(selectors, review)}";
 export const pilotValue = (snapshot: Pilot) => snapshot.context.value; // allow
+export const reaches = (snapshot: Pilot, value: number) => snapshot.context.value >= value; // allow
+export const curriedReaches = (value: number) => (snapshot: Pilot) => snapshot.context.value >= value; // allow
 export const raw = (snapshot: Pilot) => snapshot; // allow
 const privateProjection = (_snapshot: Pilot) => 42;
 export const wrapped = (snapshot: Pilot) => privateProjection(snapshot); // allow
@@ -68,14 +70,16 @@ export const makeOffice = <S extends AnyMachineSnapshot>(
 export const unchecked = <S extends AnyMachineSnapshot, A>(snapshot: S, callback: (snapshot: S) => A) => callback(snapshot); // deny
 export const checked = <S extends AnyMachineSnapshot, A>(snapshot: S, select: (snapshot: S) => A) => select(snapshot);
 `,
-    [outside]: `import { Effect, Schema } from "effect";
+    [outside]: `import { waitFor } from "@xstate/effect";
+import type { EffectActor } from "@xstate/effect";
+import { Effect, Schema } from "effect";
 import type { AnyMachineSnapshot, SnapshotFrom } from "xstate";
 import type { Plugin } from "@opencode/plugin";
-import { pilotValue } from "${importedFrom(outside, selectors)}";
-import type { Pilot } from "${importedFrom(outside, review)}";
+import { curriedReaches, pilotValue, reaches } from "${importedFrom(outside, selectors)}";
+import type { Pilot, pilotMachine } from "${importedFrom(outside, review)}";
 import type { holdingMachine } from "${importedFrom(outside, holding)}";
 import { holdingIsLive, snapshotRunning } from "${importedFrom(outside, leaseSelectors)}";
-import { snapshotRunning as bureauRunning } from "${importedFrom(outside, bureau)}";
+import { foreignPredicate } from "${importedFrom(outside, foreign)}";
 import { checked, makeOffice } from "${importedFrom(outside, office)}";
 const project = pilotValue;
 const accepted = project;
@@ -102,15 +106,21 @@ export const schema = (snapshot: Pilot) => Schema.is(Schema.Struct({ status: Sch
 const alias = snapshotRunning;
 export const leaseRunning = (snapshot: Pilot) => alias(snapshot); // deny
 export const realHoldingSelector = (snapshot: SnapshotFrom<typeof holdingMachine>) => holdingIsLive(snapshot);
-export const reviewRunning = (snapshot: Pilot) => bureauRunning(snapshot); // deny
+export const reviewRunning = (snapshot: Pilot) => foreignPredicate(snapshot); // deny
 export const read = (snapshot: Pilot) => checked(snapshot, pilotValue);
 export const box = ({ snapshot }: { snapshot: Pilot }) => ({ snapshot }); // deny
+export const curried = (snapshot: Pilot) => curriedReaches(1)(snapshot); // deny
+export const projected = (snapshot: Pilot) => [reaches(snapshot, 1)];
+export const rawArray = (snapshot: Pilot) => [snapshot]; // deny
+export const stopped = (actor: EffectActor<typeof pilotMachine>) => waitFor(actor, () => false).pipe(Effect.ignore);
 export const effectContext = Effect.context();
 export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context["session"]["context"]>[0]) => host.session.context(arg);
 export const match = (record: { matches: (s: string) => boolean }) => record.matches("ready");
 `,
     [leaseSelectors]: `${source(leaseSelectors)}\nexport { activeStatus as snapshotRunning };\n`,
-    [bureau]: `${source(bureau)}\nexport { isRunning as snapshotRunning };\n`,
+    [foreign]: `import { Schema } from "effect";
+export const foreignPredicate = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
+`,
   };
 
   const probes = [review, selectors, observer, office, outside] as const;

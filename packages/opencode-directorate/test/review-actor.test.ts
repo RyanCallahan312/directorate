@@ -20,6 +20,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  createEffectActor,
+  createEffectLogic,
+  sendAndAwait,
+} from "@xstate/effect";
+import {
   Clock,
   ConfigProvider,
   DateTime,
@@ -28,11 +33,14 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Schema,
   Scope,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { types } from "xstate";
+import type { AnyActorLogic, InputFrom, OutputFrom } from "xstate";
 
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
@@ -40,15 +48,45 @@ import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
+import type {
+  RecordDamaged,
+  SealNotFound,
+} from "../src/records/record-errors.ts";
 import {
   RecordDiscovery,
   Records,
   ReportPublication,
+  StoreVersion,
 } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, ReviewDoor } from "../src/seal/seal.ts";
+import { reviewMachine } from "../src/workflow/review/actor.ts";
+import {
+  captureLogic,
+  epilogueLogic,
+  fileLogic,
+  freshLogic,
+  probeLogic,
+  reconcileLogic,
+  refreshLogic,
+  restoreLogic,
+  settingsLogic,
+  transactLogic,
+  wakeLogic,
+} from "../src/workflow/review/logic.ts";
+import {
+  activeStatePaths,
+  announced,
+  awaitReviewStopped,
+  hasLaunchesOf,
+  liveReviewLaunches,
+  sameAnnouncement,
+  tookOriginFrom,
+  writerReaders,
+} from "../src/workflow/review/machine/selectors.ts";
 import {
   armedBureauLayer,
   bureauLayer,
@@ -753,3 +791,273 @@ test("a wall clock that passed a budget boundary while the machine slept re-arms
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   );
 });
+
+const held = <L extends AnyActorLogic, E = never>(_logic: L) =>
+  createEffectLogic({
+    effect: Deferred.make<OutputFrom<L>, E>().pipe(
+      Effect.flatMap(Deferred.await)
+    ),
+    schemas: { input: types<InputFrom<L>>() },
+  });
+
+const heldReviewMachine = () =>
+  reviewMachine.provide({
+    actions: { line: () => Effect.void, trip: () => Effect.void },
+    actors: {
+      capture: held(captureLogic),
+      epilogue: held(epilogueLogic),
+      file: held(fileLogic),
+      fresh: held(freshLogic),
+      probe: held(probeLogic),
+      reconcile: held(reconcileLogic),
+      refresh: held(refreshLogic),
+      restore: held<typeof restoreLogic, RecordDamaged | SealNotFound>(
+        restoreLogic
+      ),
+      settings: held(settingsLogic),
+      transact: held(transactLogic),
+      wake: held(wakeLogic),
+    },
+  });
+
+const heldInput = (seal: Seal) => ({
+  at: DateTime.toEpochMillis(T0),
+  capture: undefined,
+  id: seal.id,
+  loadedAt: DateTime.toEpochMillis(T0),
+  owed: false,
+  quiet: true,
+  seal,
+  version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
+});
+
+const liaison = SessionIdSchema.make("ses_selector_liaison");
+
+const selectorSeal = () =>
+  bareSeal({
+    budgetMinutes: 10,
+    createdAt: T0,
+    deadline: DateTime.add(T0, { minutes: 10 }),
+    id: freshId(),
+    ownerSession: liaison,
+  });
+
+const launched = (call: string) => ({
+  call: CallIdSchema.make(call),
+  parent: liaison,
+  type: "LAUNCH" as const,
+});
+
+const take = (call: string, requestId: string) => ({
+  call: CallIdSchema.make(call),
+  requestId: RequestIdSchema.make(requestId),
+  type: "TAKE_ORIGIN" as const,
+});
+
+test("selectors: a live review's launches are plain data, kept with none open, and its stopped actor has none", () =>
+  runPromise(
+    Effect.gen(function* liveLaunches() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const seal = selectorSeal();
+
+      const actor = yield* createEffectActor(heldReviewMachine(), {
+        input: heldInput(seal),
+      });
+
+      assert.deepEqual(
+        liveReviewLaunches(actor),
+        Option.some({ id: seal.id, launches: [] })
+      );
+      assert.equal(hasLaunchesOf(actor), false);
+
+      yield* sendAndAwait(actor, launched("first"));
+      yield* sendAndAwait(actor, launched("second"));
+
+      const live = Option.getOrThrow(liveReviewLaunches(actor));
+      assert.deepEqual(
+        live.launches.map((l) => [l.call, l.parent]),
+        [
+          ["first", liaison],
+          ["second", liaison],
+        ]
+      );
+      assert.equal(hasLaunchesOf(actor), true);
+
+      yield* sendAndAwait(actor, { type: "YIELD" });
+
+      assert.ok(
+        Option.isNone(liveReviewLaunches(actor)),
+        "a stopped actor serves no launches"
+      );
+      assert.equal(
+        hasLaunchesOf(actor),
+        true,
+        "hasLaunchesOf adds no liveness filter of its own: the caller's lookup decides"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("selectors: a take acknowledges only its own request, once per origin, and a stopped actor acknowledges none", () =>
+  runPromise(
+    Effect.gen(function* origins() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const actor = yield* createEffectActor(heldReviewMachine(), {
+        input: heldInput(selectorSeal()),
+      });
+
+      yield* sendAndAwait(actor, launched("one"));
+      yield* sendAndAwait(actor, launched("two"));
+
+      assert.equal(
+        yield* tookOriginFrom(
+          sendAndAwait(actor, take("one", "take-1")),
+          RequestIdSchema.make("take-1")
+        ),
+        true
+      );
+      assert.equal(
+        yield* tookOriginFrom(
+          sendAndAwait(actor, take("one", "take-2")),
+          RequestIdSchema.make("take-2")
+        ),
+        false,
+        "a repeated take of a taken origin gets no receipt"
+      );
+      assert.equal(
+        yield* tookOriginFrom(
+          sendAndAwait(actor, take("absent", "take-3")),
+          RequestIdSchema.make("take-3")
+        ),
+        false,
+        "a take of a call never launched gets no receipt"
+      );
+      assert.equal(
+        yield* tookOriginFrom(
+          sendAndAwait(actor, take("two", "take-4")),
+          RequestIdSchema.make("not-take-4")
+        ),
+        false,
+        "another request's receipt is not this request's"
+      );
+      assert.equal(hasLaunchesOf(actor), false);
+
+      const interrupted = yield* Effect.exit(
+        tookOriginFrom(Effect.interrupt, RequestIdSchema.make("interrupted"))
+      );
+
+      assert.ok(
+        Exit.hasInterrupts(interrupted),
+        "interruption is not a false receipt"
+      );
+
+      yield* sendAndAwait(actor, { type: "YIELD" });
+      assert.equal(
+        yield* tookOriginFrom(
+          sendAndAwait(actor, take("late", "take-5")),
+          RequestIdSchema.make("take-5")
+        ),
+        false,
+        "a send to a stopped actor is absence, not a failure"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("selectors: the bulletin key is the committed seal by identity and the window leaf, overdue included", () =>
+  runPromise(
+    Effect.gen(function* bulletin() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const seal = selectorSeal();
+
+      const actor = yield* createEffectActor(heldReviewMachine(), {
+        input: heldInput(seal),
+      });
+
+      const opened = announced(actor.getSnapshot());
+      assert.equal(opened.seal, seal);
+      assert.equal(opened.window, "open.window.normal");
+      assert.deepEqual(activeStatePaths(actor.getSnapshot()).toSorted(), [
+        "open.hold.held",
+        "open.settings.unloaded",
+        "open.watch.armed",
+        "open.window.normal",
+        "open.work.idle",
+      ]);
+
+      yield* TestClock.adjust("12 minutes");
+
+      const overdue = announced(actor.getSnapshot());
+      assert.equal(overdue.window, "open.window.overdue");
+      assert.equal(sameAnnouncement(opened, opened), true);
+      assert.equal(
+        sameAnnouncement(opened, overdue),
+        false,
+        "a new window leaf is announced again"
+      );
+      assert.equal(
+        sameAnnouncement(opened, { ...opened, seal: Seal.make({ ...seal }) }),
+        false,
+        "an equal but new seal is announced again"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("selectors: awaitReviewStopped outlasts idle, respects interruption, and resolves at yield or scope close", () =>
+  runPromise(
+    Effect.gen(function* stopped() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const actor = yield* createEffectActor(heldReviewMachine(), {
+        input: heldInput(selectorSeal()),
+      });
+
+      yield* writerReaders.idle(actor);
+
+      const waiting = yield* Effect.forkChild(awaitReviewStopped(actor), {
+        startImmediately: true,
+      });
+
+      assert.equal(
+        waiting.pollUnsafe(),
+        undefined,
+        "a resting Review writer is not stopped"
+      );
+      yield* Fiber.interrupt(waiting);
+      assert.ok(Exit.hasInterrupts(yield* Fiber.await(waiting)));
+      assert.equal(writerReaders.running(actor), true);
+
+      const yielding = yield* Effect.forkChild(awaitReviewStopped(actor), {
+        startImmediately: true,
+      });
+
+      yield* sendAndAwait(actor, { type: "YIELD" });
+      assert.deepEqual(yield* Fiber.await(yielding), Exit.void);
+
+      const stoppedWaiter = yield* Effect.forkChild(awaitReviewStopped(actor), {
+        startImmediately: true,
+      });
+
+      assert.deepEqual(stoppedWaiter.pollUnsafe(), Exit.void);
+
+      const scope = yield* Scope.fork(yield* Scope.Scope);
+
+      const scoped = yield* createEffectActor(heldReviewMachine(), {
+        input: heldInput(selectorSeal()),
+      }).pipe(Scope.provide(scope));
+
+      const closing = yield* Effect.forkChild(awaitReviewStopped(scoped), {
+        startImmediately: true,
+      });
+
+      assert.equal(
+        closing.pollUnsafe(),
+        undefined,
+        "subscribed before scope close"
+      );
+      yield* Scope.close(scope, Exit.void);
+      assert.deepEqual(yield* Fiber.await(closing), Exit.void);
+      assert.equal(writerReaders.running(scoped), false);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
