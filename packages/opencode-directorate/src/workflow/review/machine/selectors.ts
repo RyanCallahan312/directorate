@@ -1,8 +1,9 @@
 import { waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
-import { Effect, Schema } from "effect";
-import type { SnapshotFrom } from "xstate";
+import { Effect, Option, Predicate, Schema } from "effect";
+import type { SnapshotFrom, StateValue } from "xstate";
 
+import type { RequestId } from "../../../platform/platform.ts";
 import type { reviewMachine } from "../actor.ts";
 
 const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
@@ -44,3 +45,56 @@ export const writerPresent = (_snapshot: SnapshotFrom<typeof reviewMachine>) =>
 
 export const heldVersion = (actor: EffectActor<typeof reviewMachine>) =>
   actor.getSnapshot().context.version;
+
+export const awaitReviewStopped = (actor: EffectActor<typeof reviewMachine>) =>
+  waitFor(actor, () => false).pipe(Effect.ignore);
+
+export const liveReviewLaunches = (
+  actor: EffectActor<typeof reviewMachine>
+) => {
+  const snapshot = actor.getSnapshot();
+
+  return active(snapshot)
+    ? Option.some({
+        id: snapshot.context.id,
+        launches: snapshot.context.launches,
+      })
+    : Option.none();
+};
+
+export const hasLaunchesOf = (actor: EffectActor<typeof reviewMachine>) =>
+  actor.getSnapshot().context.launches.length > 0;
+
+export const tookOriginFrom = <E>(
+  received: Effect.Effect<SnapshotFrom<typeof reviewMachine>, E>,
+  requestId: RequestId
+) =>
+  received.pipe(
+    Effect.option,
+    Effect.map(
+      Option.exists((snapshot) => snapshot.context.taken.includes(requestId))
+    )
+  );
+
+const leafPaths = (value: StateValue, prefix = ""): string[] =>
+  Predicate.isString(value)
+    ? [`${prefix}${value}`]
+    : Object.entries(value).flatMap(([key, inner]) =>
+        inner === undefined ? [] : leafPaths(inner, `${prefix}${key}.`)
+      );
+
+export const activeStatePaths = (
+  snapshot: SnapshotFrom<typeof reviewMachine>
+) => leafPaths(snapshot.value);
+
+export const announced = (snapshot: SnapshotFrom<typeof reviewMachine>) => ({
+  seal: snapshot.context.seal,
+  window: activeStatePaths(snapshot).find((at) =>
+    at.startsWith("open.window.")
+  ),
+});
+
+export const sameAnnouncement = (
+  a: ReturnType<typeof announced>,
+  b: ReturnType<typeof announced>
+) => a.seal === b.seal && a.window === b.window;
