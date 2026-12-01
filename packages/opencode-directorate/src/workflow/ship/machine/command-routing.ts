@@ -15,10 +15,10 @@ import {
   ShipStatus,
 } from "../command.ts";
 import type { ShipCommand } from "../command.ts";
-import type { CommandTrigger } from "../logic.ts";
-import { AdvanceMode, StartMode } from "../logic.ts";
-import type { Context } from "../protocol.ts";
-import { CommandReadingSchema } from "../protocol.ts";
+import { AdvanceMode, StartMode } from "../decision.ts";
+import type { CommandTrigger } from "../job.ts";
+import type { Context, LoadedShip } from "../protocol.ts";
+import { CommandReadingSchema, HeldWorkSchema } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
 import { isActive, isPaused, paused, queued, resumed } from "../state.ts";
 import {
@@ -27,10 +27,10 @@ import {
   finished,
   jobOf,
   refused,
+  continueJob,
 } from "./job-routing.ts";
 import { advance } from "./recovery-routing.ts";
 
-/** Stop or forget: the ship's record is dropped, unless an input it names may still be queued. */
 const cleared = (
   context: Context,
   command: ShipCommand,
@@ -47,13 +47,9 @@ const cleared = (
     );
   }
 
-  return {
-    context: { ...context, kinds: {} },
-    target: "#ship.live.progress.dropping",
-  } as const;
+  return continueJob({ ...context, kinds: {} }, { intent: "DropShip" });
 };
 
-/** Resume: a paused ship of this location, whose attachments were delivered, decides its next step anew. */
 const resuming = (context: Context, state: ShipState | undefined) => {
   if (!state || !isPaused(state)) {
     return refused(
@@ -86,17 +82,28 @@ const resuming = (context: Context, state: ShipState | undefined) => {
       );
 };
 
-/**
- * A command acting on the ship as stored, once any queued input it still named has been checked. A command whose caller
- * cancelled stops here, at the latch, before its own write, removal, or submission; what its inquiry found the host
- * did is already stored.
- */
 export const act = (
   context: Context,
   command: ShipCommand,
   attachments: boolean
 ) => {
-  const current = { ...context, job: { ...jobOf(context), inquired: true } };
+  const job = { ...jobOf(context), inquired: true };
+  const { work } = context;
+
+  const checked = HeldWorkSchema.isAnyOf(["CheckedCommand"])(work)
+    ? work
+    : undefined;
+
+  const current = {
+    ...context,
+    work: checked
+      ? HeldWorkSchema.cases.CheckedCommand.make({
+          fromAgent: checked.fromAgent,
+          job,
+        })
+      : HeldWorkSchema.cases.Held.make({ job }),
+  };
+
   const { ship: state } = context;
   const pending = state && queued(state);
 
@@ -125,7 +132,7 @@ export const act = (
     return refuse("A Directorate ship is already active in this session.");
   }
 
-  if (context.fromAgent) {
+  if (checked?.fromAgent) {
     return refused(current, ShipElsewhere.make({ message: fromAgent }));
   }
 
@@ -147,11 +154,10 @@ export const act = (
     : finished(current);
 };
 
-/** A command's first look at the ship: refusals that need nothing more, then its inquiry into a queued input. */
 export const commanded = (
   context: Context,
   trigger: CommandTrigger,
-  elsewhere: boolean
+  loaded: LoadedShip
 ) => {
   const { attachments, command } = trigger;
   const { ship } = context;
@@ -164,7 +170,7 @@ export const commanded = (
     });
   }
 
-  if (elsewhere) {
+  if (loaded.session?.elsewhere) {
     return CommandReadingSchema.cases.Refuse.make({
       refusal: ShipElsewhere.make({
         message:
@@ -173,13 +179,12 @@ export const commanded = (
     });
   }
 
-  // Forget discards exactly the input the user names, as Ship last recorded it.
   const id =
     !isForget(command) && ship && ship.location === context.run.location
       ? queued(ship)
       : undefined;
 
   return id && ship
-    ? CommandReadingSchema.cases.Inquire.make({ at: context.now, id, ship })
+    ? CommandReadingSchema.cases.Inquire.make({ at: loaded.now, id, ship })
     : CommandReadingSchema.cases.Act.make({ attachments, command });
 };

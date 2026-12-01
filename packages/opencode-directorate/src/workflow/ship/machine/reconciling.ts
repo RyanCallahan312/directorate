@@ -1,35 +1,28 @@
 import { Option } from "effect";
 
 import {
+  assessReconciliation,
   isTraced,
-  isConfirmation,
-  isRelocation,
-  isWait,
-  reconciliation,
+  ReconcileDecisionSchema,
   relinked,
-  relocated,
 } from "../handoff.ts";
 import { delivered, isWaiting, paused } from "../state.ts";
 import {
   aborted,
-  adopt,
+  applyCommitted,
   commit,
   finished,
   jobOf,
   restored,
   settleWith,
+  continueJob,
 } from "./job-routing.ts";
+import type { TransferJob } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
 import { prove, recovered, succeeded } from "./recovery-routing.ts";
 
-export const attachingState = (setup: ShipSetup) =>
+export const attachingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.attaching", {
-    /**
-     * Records the attach of the new seal, then asks its review to stamp it for the ship, interruptibly and
-     * within a deadline. A stamp known to have landed is added to the chain; otherwise the review's own record
-     * says what happened.
-     */
-
     invoke: {
       input: ({ context, input }) => ({
         job: jobOf(context),
@@ -40,32 +33,25 @@ export const attachingState = (setup: ShipSetup) =>
       onDone: ({ context, event }) => {
         const { failure, input } = event.output;
 
-        return failure === undefined
-          ? ({
-              context: { ...context, attachPending: false },
-              input: { write: input.write },
-              target: "#ship.live.progress.linking",
-            } as const)
-          : ({
-              context,
-              input: { seal: input.seal, why: failure },
-              target: "#ship.live.progress.repairing",
-            } as const);
+        return transfer(
+          failure === undefined
+            ? continueJob(
+                { ...context, attachPending: false },
+                { input: { write: input.write }, intent: "LinkSeal" }
+              )
+            : continueJob(context, {
+                input: { seal: input.seal, why: failure },
+                intent: "RepairAttach",
+              })
+        );
       },
-      onError: ({ context }) => aborted(context),
+      onError: ({ context }) => transfer(aborted(context)),
       src: "attached",
     },
   });
 
-export const attributingState = (setup: ShipSetup) =>
+export const attributingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.attributing", {
-    /**
-     * What the history proves about the input of a ship this instance drives. A proven delivery counts even
-     * when its callback was missed, and a turn since it that failed, or a user's input, stops the ship even
-     * when its callback was missed. Without proof, a terminal callback for a delivered input still attributes
-     * its turn; nothing else does.
-     */
-
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -76,11 +62,11 @@ export const attributingState = (setup: ShipSetup) =>
         const { input, value } = event.output;
 
         if (Option.isNone(value)) {
-          return restored(context);
+          return transfer(restored(context));
         }
 
         const { proof, written } = value.value;
-        const current = adopt(context, written);
+        const current = applyCommitted(context, written);
         const ship = written?.ship ?? input.ship;
 
         if (isTraced(proof)) {
@@ -88,24 +74,26 @@ export const attributingState = (setup: ShipSetup) =>
             ? delivered(ship, proof.origin, input.at)
             : ship;
 
-          return proof.reason
-            ? commit(current, paused(known, proof.reason))
-            : succeeded(current, known);
+          return transfer(
+            proof.reason
+              ? commit(current, paused(known, proof.reason))
+              : succeeded(current, known)
+          );
         }
 
-        return input.terminal && !isWaiting(ship)
-          ? succeeded(current, ship)
-          : settleWith(current, input.fallback);
+        return transfer(
+          input.terminal && !isWaiting(ship)
+            ? succeeded(current, ship)
+            : settleWith(current, input.fallback)
+        );
       },
-      onError: ({ context }) => aborted(context),
+      onError: ({ context }) => transfer(aborted(context)),
       src: "attribution",
     },
   });
 
-export const provingState = (setup: ShipSetup) =>
+export const provingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.proving", {
-    /** What the host recorded since a prior instance's input: anything unproven waits. */
-
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -116,26 +104,26 @@ export const provingState = (setup: ShipSetup) =>
         const { input, value } = event.output;
 
         if (Option.isNone(value)) {
-          return restored(context);
+          return transfer(restored(context));
         }
 
         const { proof, written } = value.value;
 
-        return recovered(
-          adopt(context, written),
-          written?.ship ?? input.ship,
-          proof
+        return transfer(
+          recovered(
+            applyCommitted(context, written),
+            written?.ship ?? input.ship,
+            proof
+          )
         );
       },
-      onError: ({ context }) => aborted(context),
+      onError: ({ context }) => transfer(aborted(context)),
       src: "recovery",
     },
   });
 
-export const reconcilingState = (setup: ShipSetup) =>
+export const reconcilingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.reconciling", {
-    /** The host's session record, before anything a prior instance left, or a callback missed, is trusted. */
-
     invoke: {
       input: ({ context, input }) => ({
         ...input,
@@ -146,49 +134,38 @@ export const reconcilingState = (setup: ShipSetup) =>
         const { input, value } = event.output;
 
         if (Option.isNone(value)) {
-          return restored(context);
+          return transfer(restored(context));
         }
 
         const { ship } = input;
 
-        const step = reconciliation(
+        const decision = assessReconciliation(
           ship,
           context.run.boot,
           value.value,
           input.at
         );
 
-        if (isRelocation(step)) {
-          return commit(context, paused(ship, relocated));
-        }
-
-        if (isWait(step)) {
-          return finished(context);
-        }
-
-        return isConfirmation(step)
-          ? ({
-              context,
-              input: { at: input.at, failed: input.failed, ship },
-              target: "#ship.live.progress.confirming",
-            } as const)
-          : prove(context, ship, input.at, input.failed);
+        return transfer(
+          ReconcileDecisionSchema.match(decision, {
+            ConfirmAdmission: () =>
+              continueJob(context, {
+                input: { at: input.at, failed: input.failed, ship },
+                intent: "ConfirmAdmission",
+              }),
+            ProveTurn: () => prove(context, ship, input.at, input.failed),
+            Relocate: ({ write }) => commit(context, write),
+            Wait: () => finished(context),
+          })
+        );
       },
-      onError: ({ context }) => aborted(context),
+      onError: ({ context }) => transfer(aborted(context)),
       src: "probed",
     },
   });
 
-export const repairingState = (setup: ShipSetup) =>
+export const repairingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.repairing", {
-    /**
-     * What an attach left unfinished, decided by the seal's review: asked again to stamp the seal for this ship
-     * unless it names a ship already, ordered after any stamp still on its way. A seal that names this ship
-     * joins the chain; one that names another, or is gone, stops a ship still going. Undecided (the review did
-     * not answer, and its record names no ship yet), nothing is written and the attach stays pending: the watch
-     * reconciles again, so a stamp that lands late still joins the chain.
-     */
-
     invoke: {
       input: ({ context, input }) => ({
         job: jobOf(context),
@@ -201,7 +178,7 @@ export const repairingState = (setup: ShipSetup) =>
         const { input, value } = event.output;
 
         if (Option.isNone(value)) {
-          return restored({ ...context, attachPending: true });
+          return transfer(restored({ ...context, attachPending: true }));
         }
 
         const { failure, write } = relinked(
@@ -211,13 +188,14 @@ export const repairingState = (setup: ShipSetup) =>
           input.why
         );
 
-        return {
-          context: { ...context, attachPending: false },
-          input: { failure, write },
-          target: "#ship.live.progress.linking",
-        } as const;
+        return transfer(
+          continueJob(
+            { ...context, attachPending: false },
+            { input: { failure, write }, intent: "LinkSeal" }
+          )
+        );
       },
-      onError: ({ context }) => aborted(context),
+      onError: ({ context }) => transfer(aborted(context)),
       src: "repaired",
     },
   });

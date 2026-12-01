@@ -2,23 +2,22 @@ import { Option } from "effect";
 
 import { compacted, noProvenance } from "../evidence.ts";
 import { requestFor } from "../handoff.ts";
-import { UnplanVerdict, UnqueueVerdict, PauseVerdict } from "../logic.ts";
-import type { Verdict } from "../logic.ts";
-import { adopt } from "./job-routing.ts";
+import { UnplanVerdict, UnqueueVerdict, PauseVerdict } from "../job.ts";
+import type { Verdict } from "../job.ts";
+import { applyCommitted } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
 import { ruled } from "./render-routing.ts";
+import { isWriterSubmitting } from "./selectors.ts";
 
 export const contextRegion = (setup: ShipSetup) =>
   setup.createStateConfig("live.context", {
     initial: "idle",
     on: {
-      // A request that arrives while another is answered waits its turn.
       RENDER_PLAN: ({ context, event }) => ({
         context: { ...context, renders: [...context.renders, event] },
       }),
     },
     states: {
-      /** The marker is rendered only once its plan is checked against the stored ship and the host's history. */
       checking: {
         invoke: {
           input: ({ context, input }) => ({
@@ -45,9 +44,10 @@ export const contextRegion = (setup: ShipSetup) =>
 
             const { base } = found;
 
-            /** Leaves `verdict` to `progress`, which answers the render once it is written. */
             const rule = (verdict: Verdict) => {
-              const ruling = ruled(context, requestId, plan.id, verdict);
+              const ruling = isWriterSubmitting(self)
+                ? undefined
+                : ruled(context, requestId, plan.id, verdict);
 
               if (!ruling) {
                 enq(actions.unrendered, { requestId, self });
@@ -66,7 +66,6 @@ export const contextRegion = (setup: ShipSetup) =>
               base.inbox?.deliveredAt !== undefined ||
               found.promoted;
 
-            // Completed checkpoints come from stored history, not the speculative compaction request.
             if (isPromoted && found.hidden) {
               return rule(UnqueueVerdict.make({ reason: compacted }));
             }
@@ -85,7 +84,6 @@ export const contextRegion = (setup: ShipSetup) =>
               return rule(PauseVerdict.make({ reason }));
             }
 
-            // A plan that waited out a reload or restart may be for a tree that has since moved.
             if (!plan.rendered && base.boot !== context.run.boot) {
               return {
                 input: { base, requestId, userTurn: request.userTurn },
@@ -99,7 +97,6 @@ export const contextRegion = (setup: ShipSetup) =>
               return { target: "idle" };
             }
 
-            // Rendering proves nothing about the turn; it only marks the plan rendered the first time.
             return {
               input: {
                 base,
@@ -114,7 +111,6 @@ export const contextRegion = (setup: ShipSetup) =>
           src: "promoted",
         },
       },
-      /** The render's write, if it still applies, then its answer. */
       committingRender: {
         invoke: {
           input: ({ context, input }) => ({
@@ -125,7 +121,10 @@ export const contextRegion = (setup: ShipSetup) =>
             text: input.text,
           }),
           onDone: ({ context, event }) => ({
-            context: adopt(context, Option.getOrUndefined(event.output)),
+            context: applyCommitted(
+              context,
+              Option.getOrUndefined(event.output)
+            ),
             target: "idle",
           }),
           onError: { target: "idle" },
@@ -151,7 +150,6 @@ export const contextRegion = (setup: ShipSetup) =>
           }),
         },
       },
-      /** A stale plan's marker is left inert, and the settled turn is reassessed. */
       replanning: {
         invoke: {
           input: ({ context, input }) => ({
@@ -176,12 +174,9 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             if (!value.value) {
-              const ruling = ruled(
-                context,
-                requestId,
-                plan.id,
-                UnplanVerdict.make({})
-              );
+              const ruling = isWriterSubmitting(self)
+                ? undefined
+                : ruled(context, requestId, plan.id, UnplanVerdict.make({}));
 
               if (!ruling) {
                 enq(actions.unrendered, { requestId, self });

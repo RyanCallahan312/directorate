@@ -1,12 +1,3 @@
-// The Ship Office: this activation's front for its Ship actors, one per ship session, claimed process-wide as
-// `ship:<sessionID>`. Commands and new seals ask the session's actor through the Mailroom, FIFO, within a tool's
-// deadline. Host events, the idle hook, and a model request's render go straight to the live actor instead (the
-// Office's `direct`), never behind a job in flight, and wait at most a hook's deadline: the actor admits each in any
-// state (a render in its `context` region, an event into its inbox), so a sender that stops waiting once the actor took
-// the event loses nothing, and the ordered event consumer still hears the ship finish an event before the review takes
-// its share whenever the ship is quick enough. An event no actor took within the deadline fails the tap's share, and
-// the Station marks that ship to reconcile from the host's record. `status` reads plugin storage, or the live actor's
-// committed ship when storage does not answer in time, and never waits behind a job.
 import type {
   CommandDefinition,
   CommandInvocation,
@@ -16,6 +7,15 @@ import type {
   SessionIdle,
 } from "@opencode/plugin/effect/session";
 import { createEffectActor } from "@xstate/effect";
+// The Ship Office: this activation's front for its Ship actors, one per ship session, claimed process-wide as
+// `ship:<sessionID>`. Commands and new seals ask the session's actor through the Mailroom, FIFO, within a tool's
+// deadline. Host events, the idle hook, and a model request's render go straight to the live actor instead (the
+// Office's `direct`), never behind a job in flight, and wait at most a hook's deadline: the actor admits each in any
+// state (a render in its `context` region, an event into its inbox), so a sender that stops waiting once the actor took
+// the event loses nothing, and the ordered event consumer still hears the ship finish an event before the review takes
+// its share whenever the ship is quick enough. An event no actor took within the deadline fails the tap's share, and
+// the Station marks that ship to reconcile from the host's record. `status` reads plugin storage, or the live actor's
+// committed ship when storage does not answer in time, and never waits behind a job.
 import {
   Deferred,
   Duration,
@@ -65,8 +65,10 @@ import {
   ShipCommandRefused,
   ShipStatus,
 } from "./command.ts";
+import { ShipDesk } from "./desk.ts";
+import { ShipIdentity } from "./effect/identity.ts";
 import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
-import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
+import { shipCapabilities } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
 import { shipMachine } from "./machine/machine.ts";
 import {
@@ -78,6 +80,7 @@ import {
 import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
+import { ShipStore, ShipWriter, STORAGE_DEADLINE } from "./storage.ts";
 
 const asMessageId = Schema.decodeUnknownOption(MessageIdSchema);
 
@@ -113,9 +116,11 @@ export const registerShip = Effect.fn("Ship.register")(
     const mailroom = yield* Mailroom;
     const carryover = yield* WriterCarryover;
     const desk = yield* ShipDesk;
-    const { replies, storage } = desk;
+    const { replies } = desk;
+    const storage = yield* ShipStore;
+    const writer = yield* ShipWriter;
+    const { run } = yield* ShipIdentity;
     const { location } = storage;
-    const run = { boot: desk.boot, location, pid: desk.pid };
 
     let sent = 0;
 
@@ -150,7 +155,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           // Every plugin-storage step the actor started is joined once it has stopped (registered before it, so it
           // runs after), and only then does the Pump release the claim, and the activation its lease.
-          yield* Effect.addFinalizer(() => desk.landed(sessionID));
+          yield* Effect.addFinalizer(() => writer.landed(sessionID));
 
           const actor = yield* createEffectActor(shipMachine, {
             input: {
@@ -162,7 +167,7 @@ export const registerShip = Effect.fn("Ship.register")(
               sessionID,
               ship,
             },
-          }).pipe(Effect.provideService(ShipDesk, desk));
+          });
 
           // As the actor stops (registered after it, so it runs first, while it still runs): what its inbox still
           // holds is handed to the ship's next writer, with the job in hand if it was still reading (it wrote nothing);
@@ -351,12 +356,12 @@ export const registerShip = Effect.fn("Ship.register")(
           );
         }
 
-        const asked: Parameters<typeof desk.invocations.delete>[0][] = [];
+        const asked: Parameters<typeof desk.invocations.forget>[0][] = [];
 
         return yield* office
           .ask(replies.commands, sessionID, (requestId) => {
             asked.push(requestId);
-            desk.invocations.set(requestId, { delivery, prompt, sessionID });
+            desk.invocations.retain(requestId, { delivery, prompt, sessionID });
 
             return {
               attachments: hasAttachments(prompt),
@@ -369,7 +374,7 @@ export const registerShip = Effect.fn("Ship.register")(
             Effect.ensuring(
               Effect.sync(() => {
                 for (const requestId of asked) {
-                  desk.invocations.delete(requestId);
+                  desk.invocations.forget(requestId);
                 }
               })
             )
@@ -531,7 +536,7 @@ export const registerShip = Effect.fn("Ship.register")(
      * The Station's boot: each of this location's running ships gets its actor, whose watch keeps reconciling it. A ship
      * the activation refused (it stood down or closes) fails the boot, which runs again; any other failure is logged.
      */
-    const adopt = runningShips.pipe(
+    const bootRunning = runningShips.pipe(
       warnUnlessInterrupted("could not adopt this location's ships"),
       Effect.flatMap((found) =>
         Effect.forEach(
@@ -680,7 +685,8 @@ export const registerShip = Effect.fn("Ship.register")(
     );
 
     return {
-      adopt,
+      adopt: bootRunning,
+      bootRunning,
       command: {
         description:
           "Review, fix, and re-check until the Directive is clean [request, --scope branch|local|repository] | status | pause | resume | stop | forget <pending-id>",
@@ -693,5 +699,5 @@ export const registerShip = Effect.fn("Ship.register")(
       sessionEvent,
     };
   },
-  Effect.provide(ShipDesk.layer)
+  Effect.provide(shipCapabilities)
 );

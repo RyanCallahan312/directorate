@@ -352,10 +352,32 @@ src/
         ├── write-number.ts*     WriteNumberSchema: successful writes ordered by the Desk
         ├── step.ts*
         ├── handoff.ts*
+        ├── job.ts               Ship job, trigger and verdict vocabulary
+        ├── decision.ts          Ship invoke decision and mode vocabulary
         ├── protocol.ts
         ├── effect/
         │   ├── load.ts
-        │   └── drop.ts
+        │   ├── drop.ts
+        │   ├── attribution.ts
+        │   ├── inquire.ts
+        │   ├── read-proof.ts
+        │   ├── recovery.ts
+        │   ├── attached.ts
+        │   ├── blocked.ts
+        │   ├── checkpointed.ts
+        │   ├── classified.ts
+        │   ├── committed.ts
+        │   ├── confirmed.ts
+        │   ├── decided.ts
+        │   ├── identity.ts
+        │   ├── linked.ts
+        │   ├── probed.ts
+        │   ├── promoted.ts
+        │   ├── render-committed.ts
+        │   ├── repaired.ts
+        │   ├── replanned.ts
+        │   ├── stamp.ts
+        │   └── submitted.ts
         ├── machine/
         │   ├── machine.ts
         │   ├── context.ts
@@ -374,7 +396,11 @@ src/
         ├── office.ts
         ├── evidence.ts
         ├── command.ts
-        └── storage.ts
+        ├── storage.ts
+        ├── desk.ts
+        ├── host-evidence.ts
+        ├── invocations.ts
+        └── prompt.ts
 ```
 
 `*` marks a **primitive module**. In each slice directory, the module named for the directory is its **entry**; every other unmarked module is **internal** to the slice. The layout manifests list all source modules and assign each slice its dependency band.

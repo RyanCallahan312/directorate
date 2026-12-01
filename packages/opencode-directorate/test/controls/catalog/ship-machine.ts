@@ -148,9 +148,9 @@ export const shipMachine = [
     edits: [
       {
         file: "src/workflow/ship/machine/assessing.ts",
-        find: "        return commit(\n          context,\n          value.value.superseded\n            ? unqueued(submittedShip, value.value.superseded)\n            : paused(submittedShip, unconfirmed)\n        );",
+        find: "        return transfer(\n          commit(\n            context,\n            value.value.superseded\n              ? unqueued(submittedShip, value.value.superseded)\n              : paused(submittedShip, unconfirmed)\n          )\n        );",
         replace:
-          '        if (!value.value.superseded) {\n          return { context: { ...context, rulings: [], sending: true }, input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, target: "#ship.live.progress.submitting" };\n        }\n\n        return commit(context, unqueued(submittedShip, value.value.superseded));',
+          '        if (!value.value.superseded) {\n          return transfer(continueJob({ ...context, rulings: [] }, { input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, intent: "SubmitInput" }));\n        }\n\n        return transfer(commit(context, unqueued(submittedShip, value.value.superseded)));',
       },
     ],
     guards: [
@@ -174,15 +174,21 @@ export const shipMachine = [
     edits: [
       {
         file: "src/workflow/ship/machine/context.ts",
+        find: "        always: ({ context }) => {\n          const [next, ...rest] = context.renders;",
+        replace:
+          "        always: ({ context, self }) => {\n          const [next, ...rest] = context.renders;",
+      },
+      {
+        file: "src/workflow/ship/machine/context.ts",
         find: "          return next\n            ? {\n                context: { ...context, renders: rest },",
         replace:
-          "          return next && !context.sending\n            ? {\n                context: { ...context, renders: rest },",
+          "          return next && !isWriterSubmitting(self)\n            ? {\n                context: { ...context, renders: rest },",
       },
       {
         file: "src/workflow/ship/machine/context.ts",
         find: '          RENDER_PLAN: ({ event }) => ({\n            input: { entries: event.entries, requestId: event.requestId },\n            target: "checking",\n          }),',
         replace:
-          '          RENDER_PLAN: ({ context, event }) =>\n            context.sending\n              ? { context: { ...context, renders: [...context.renders, event] } }\n              : {\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                },',
+          '          RENDER_PLAN: ({ context, event, self }) =>\n            isWriterSubmitting(self)\n              ? { context: { ...context, renders: [...context.renders, event] } }\n              : {\n                  input: { entries: event.entries, requestId: event.requestId },\n                  target: "checking",\n                },',
       },
     ],
     guards: [

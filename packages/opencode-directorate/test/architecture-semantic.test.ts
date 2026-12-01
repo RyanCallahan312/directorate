@@ -274,6 +274,7 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(match(binding, "review", "binding", "notify", "tell"));
   assert.ok(match("index.ts", "binding", "review", "wait", "autoReport"));
   assert.ok(match("index.ts", "binding", "ship", "wait", "ask"));
+  assert.equal(rows.filter(({ wire }) => wire !== undefined).length, 16);
   assert.deepEqual(
     rows
       .filter(
@@ -292,11 +293,8 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.deepEqual(
     rows
       .filter(
-        ({ file, caller, insideActor, wire }) =>
-          file.startsWith(`${bindingEffect}/`) &&
-          caller === "binding" &&
-          insideActor &&
-          wire === undefined
+        ({ file, insideActor }) =>
+          file.startsWith(`${bindingEffect}/`) && insideActor
       )
       .map(({ file, destination, mode, operation, allowed }) => [
         path.basename(file),
@@ -371,9 +369,42 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(
     match("feature/dispatch/launch.ts", "dispatch", "review", "wait", "post")
   );
-  assert.ok(
-    match("workflow/ship/logic.ts", "ship", "review", "wait", "mutate")
+  assert.deepEqual(
+    rows
+      .filter(({ caller, insideActor }) => caller === "ship" && insideActor)
+      .map(({ file, destination, mode, operation, allowed }) => [
+        file,
+        destination,
+        mode,
+        operation,
+        allowed,
+      ])
+      .toSorted(),
+    [
+      ["workflow/ship/effect/attached.ts", "review", "wait", "mutate", true],
+      ["workflow/ship/effect/repaired.ts", "review", "wait", "mutate", true],
+    ]
   );
+
+  for (const file of [
+    "workflow/ship/effect/attached.ts",
+    "workflow/ship/effect/repaired.ts",
+  ]) {
+    assert.ok(
+      rows.some(
+        (row) =>
+          row.file === file &&
+          row.caller === "ship" &&
+          row.destination === "review" &&
+          row.operation === "mutate" &&
+          row.mode === "wait" &&
+          !row.insideActor &&
+          row.allowed
+      ),
+      `Missing non-actor Ship stamp at ${file}`
+    );
+  }
+
   assert.ok(
     match("workflow/review/logic.ts", "review", "review", "inline", "mutate")
   );
@@ -607,7 +638,7 @@ const postedMarker = `mailroom
       .pipe(Effect.asVoid)`;
 
 const assertMarkerWait = (rows: ReturnType<typeof actorWaits>) => {
-  const deniedTells = rows.filter(
+  const denied = rows.filter(
     ({ allowed, destination, insideActor, operation, mode }) =>
       !allowed &&
       insideActor &&
@@ -616,9 +647,9 @@ const assertMarkerWait = (rows: ReturnType<typeof actorWaits>) => {
       mode === "wait"
   );
 
-  assert.ok(deniedTells.some(({ wire }) => wire === "review.clearMarker"));
+  assert.ok(denied.some(({ wire }) => wire === "review.clearMarker"));
   assert.ok(
-    deniedTells.some(({ file, wire }) => file === mark && wire === undefined)
+    denied.some(({ file, wire }) => file === mark && wire === undefined)
   );
 };
 

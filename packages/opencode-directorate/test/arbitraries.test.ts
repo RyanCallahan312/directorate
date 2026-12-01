@@ -76,6 +76,7 @@ import {
   codecBoundaries,
 } from "./arbitraries/boundaries.ts";
 import { inspectPrivate } from "./arbitraries/private.ts";
+import { assertShipRoots } from "./arbitraries/ship.ts";
 import {
   assertJsonCodecInventory,
   shipWriter,
@@ -275,10 +276,14 @@ const rootCounts = new Map(
     observer: 9,
     pump: 33,
     review: 54,
-    ship: 59,
+    ship: 76,
     station: 23,
   })
 );
+
+test("Ship registers the exact historical roots and new invoke outputs", () => {
+  assertShipRoots(machineSchemaRoots(shipMachine).roots);
+});
 
 const reviewLogicSchemas = {
   capture: { input: RequestInputSchema, output: TransactedSchema },

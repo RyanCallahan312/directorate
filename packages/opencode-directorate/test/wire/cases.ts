@@ -58,6 +58,16 @@ const { awaiting: _awaiting, wokeAt: _wokeAt, ...shipWithoutEpochs } = ship;
 const { inbox } = ship;
 const { deliveredAt: _deliveredAt, ...undelivered } = inbox;
 
+const shipRecheckEmpty = JSON.stringify({
+  ...ship,
+  step: "recheck:directorate-20260102000000-bbbbbb:",
+});
+
+const shipRecheckMultiline = JSON.stringify({
+  ...ship,
+  step: "recheck:directorate-20260102000000-bbbbbb:a\nb:c",
+});
+
 const shipAt = (token: string) =>
   JSON.stringify({
     ...ship,
@@ -126,6 +136,18 @@ export const wireCases: readonly ExpectedCase[] = [
   canonical("ship", "ship.waiting.json"),
   canonical("ship", "ship.paused.json"),
   canonical("ship", "ship.complete.json"),
+  {
+    expected: shipBytes(shipRecheckEmpty),
+    format: "ship",
+    id: "ship recheck empty fingerprint",
+    text: shipRecheckEmpty,
+  },
+  {
+    expected: shipBytes(shipRecheckMultiline),
+    format: "ship",
+    id: "ship recheck newline and colon in fingerprint",
+    text: shipRecheckMultiline,
+  },
   canonical("attach", "ship-attach.json"),
   canonical("binding", "binding-intent.json"),
   canonical("binding", "binding-intent.legacy.json"),

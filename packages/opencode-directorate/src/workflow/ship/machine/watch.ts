@@ -1,4 +1,4 @@
-import { isRunning } from "../state.ts";
+import { isShipRunning } from "../state.ts";
 import type { ShipSetup } from "./machine.ts";
 
 export const watchRegion = (setup: ShipSetup) =>
@@ -16,7 +16,7 @@ export const watchRegion = (setup: ShipSetup) =>
                   context.attachPending ||
                   (context.owned &&
                     context.ship !== undefined &&
-                    isRunning(context.ship)),
+                    isShipRunning(context.ship)),
               },
             },
             reenter: true,

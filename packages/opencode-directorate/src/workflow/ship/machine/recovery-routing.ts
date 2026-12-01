@@ -1,97 +1,67 @@
+import type { EpochMillis } from "../../../platform/stored.ts";
+import {
+  AdvanceMode,
+  assessRecovery,
+  consumeSucceededTurn,
+  RecoveryEvidence,
+  TurnConsumption,
+} from "../decision.ts";
+import type { StartMode } from "../decision.ts";
 import { noProvenance } from "../evidence.ts";
-import { isUnproven, isUntraced } from "../handoff.ts";
 import type { Proof, Settled } from "../handoff.ts";
-import type { StartMode } from "../logic.ts";
-import { AdvanceMode } from "../logic.ts";
 import type { Context } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
-import {
-  claimed,
-  consumed,
-  delivered,
-  paused,
-  settled,
-  traced,
-} from "../state.ts";
-import { commit, finished } from "./job-routing.ts";
+import { delivered } from "../state.ts";
+import { commit, finished, continueJob } from "./job-routing.ts";
 
-/** The ship's own queued input was delivered: a checkpoint may already hide a plan's marker, so the history says first. */
 export const deliveredOwn = (context: Context, ship: ShipState, at: Settled) =>
   ship.plan?.id === at.id
-    ? ({
-        context,
+    ? continueJob(context, {
         input: { at: at.at, id: at.id, plan: ship.plan, ship },
-        target: "#ship.live.progress.checkpointing",
-      } as const)
+        intent: "CheckCheckpoint",
+      })
     : commit(context, delivered(ship, at.id, at.at));
 
-/** Decides the next step: a new ship's kickoff, or the step after `from`, the ship whose turn is used up. */
 export const advance = (context: Context, mode: AdvanceMode | StartMode) =>
-  ({
-    context,
+  continueJob(context, {
     input: { base: context.ship, mode },
-    target: "#ship.live.progress.deciding",
-  }) as const;
+    intent: "DecideNextStep",
+  });
 
-/** The input's turn succeeded and is used up; a delivered plan never rendered did not drive it. */
-export const succeeded = (context: Context, ship: ShipState) => {
-  if (ship.plan && !ship.plan.rendered) {
-    return commit(context, paused(ship, noProvenance));
-  }
-
-  // Consume this input's successful execution before deciding or waiting for a child result.
-  const used = consumed(ship);
-
-  return Object.keys(used.awaiting ?? {}).length
-    ? commit(context, used)
-    : advance(
+export const succeeded = (context: Context, ship: ShipState) =>
+  TurnConsumption.match(consumeSucceededTurn(ship, noProvenance), {
+    Advance: ({ from }) =>
+      advance(
         context,
-        AdvanceMode.make({ from: used, manual: false, pausesOnDefect: true })
-      );
-};
+        AdvanceMode.make({ from, manual: false, pausesOnDefect: true })
+      ),
+    Store: ({ ship: write }) => commit(context, write),
+  });
 
-/**
- * Asks what the host's history proves about `ship`'s input, storing `write` first. A ship this instance drove is
- * attributed as its live callbacks are; a prior instance's is recovered.
- */
 export const prove = (
   context: Context,
   ship: ShipState,
-  at: Context["now"],
+  at: typeof EpochMillis.Type,
   failed: string | undefined,
   write?: ShipState
 ) =>
   ship.boot === context.run.boot
-    ? ({
-        context,
+    ? continueJob(context, {
         input: { at, failed, ship, terminal: false, write },
-        target: "#ship.live.progress.attributing",
-      } as const)
-    : ({
-        context,
+        intent: "AttributeTurn",
+      })
+    : continueJob(context, {
         input: { failed, ship, write },
-        target: "#ship.live.progress.proving",
-      } as const);
+        intent: "ReadPriorProof",
+      });
 
-/** What the history proves about a prior instance's ship: unproven waits, untraced or a reason stops, else blockers. */
-export const recovered = (context: Context, ship: ShipState, proof: Proof) => {
-  const ours = claimed(settled(ship), context.run.boot, context.run.pid);
-
-  if (isUnproven(proof)) {
-    return finished(context);
-  }
-
-  if (isUntraced(proof)) {
-    return commit(context, paused(ours, proof.reason));
-  }
-
-  const known = traced(ours, proof.origin);
-
-  return proof.reason
-    ? commit(context, paused(known, proof.reason))
-    : ({
-        context,
-        input: { known, origin: proof.origin, ship },
-        target: "#ship.live.progress.blocking",
-      } as const);
-};
+export const recovered = (context: Context, ship: ShipState, proof: Proof) =>
+  RecoveryEvidence.match(assessRecovery(ship, proof, context.run), {
+    AssessBlockers: ({ known, origin }) =>
+      continueJob(context, {
+        input: { known, origin, ship },
+        intent: "AssessBlockers",
+      }),
+    Pause: ({ ship: write }) => commit(context, write),
+    Wait: () => finished(context),
+  });

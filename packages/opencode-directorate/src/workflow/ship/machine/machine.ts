@@ -1,54 +1,46 @@
-// The live Ship actor: one per ship session (`ship:<sessionID>`), fronted by the activation's Ship Office. Every event
-// that starts a job (a command, a host event, the idle hook, a new seal, the session's deletion) is admitted in any
-// state into the actor's inbox, which `progress` takes up in order once it rests; the deletion first. Its `live` state
-// runs three orthogonal regions. `progress` serves one job at a time (a queued job, a reconciliation, a render's
-// verdict, the repair of an attach a stop cut short): it reads the stored ship, gathers the host's evidence in named
-// states, and adopts only what its effects wrote; a state that only reads gives way to a pending deletion. `context`
-// answers the model-request hook (`renderPlan`) whenever it is asked, even while `progress` is submitting, so a host
-// that assembles a request from inside an admission never waits on the admission; it writes nothing but a plan's
-// render, and leaves any other finding to `progress`. `watch` re-arms its timer and marks a running ship due for
-// reconciliation, making up for callbacks the host never sent; the Station's gap in the event stream does too, in any
-// state.
 import { setupEffect } from "@xstate/effect";
 import { Duration, Effect, Exit, Option, Schema } from "effect";
 
 import { EpochMillis } from "../../../platform/stored.ts";
+import { RefusalSchema } from "../command.ts";
+import { attribution } from "../effect/attribution.ts";
 import { dropped } from "../effect/drop.ts";
+import { inquired } from "../effect/inquire.ts";
 import { load } from "../effect/load.ts";
+import { recovery } from "../effect/recovery.ts";
 import {
-  attached,
-  attribution,
-  blocked,
-  checkpointed,
-  classified,
   CommandTrigger,
-  committed,
-  confirmed,
-  decided,
   DeletedTrigger,
   EnqueuedTrigger,
   IdleTrigger,
-  inquired,
   JobSchema,
-  linked,
   MovedTrigger,
+  SealedTrigger,
+  SettledTrigger,
+  TerminalTrigger,
+  TriggerFields,
+} from "../job.ts";
+import {
+  attached,
+  blocked,
+  checkpointed,
+  classified,
+  committed,
+  confirmed,
+  decided,
+  linked,
   probed,
   promoted,
-  recovery,
-  RefusalSchema,
   renderCommitted,
   repaired,
   replanned,
-  SealedTrigger,
-  SettledTrigger,
   ShipDesk,
   submitted,
-  TerminalTrigger,
-  TriggerFields,
 } from "../logic.ts";
 import {
   ContextSchema,
   HandoverSchema,
+  HeldWorkSchema,
   RenderRequestSchema,
   Requested,
   SessionID,
@@ -59,7 +51,8 @@ import {
 } from "../protocol.ts";
 import { RunSchema } from "../run.ts";
 import { contextRegion } from "./context.ts";
-import { queue, restoresDue } from "./job-routing.ts";
+import { queue, restoresDue, JobDisposition } from "./job-routing.ts";
+import type { JobRoutes } from "./job-routing.ts";
 import { progressRegion } from "./progress.ts";
 import { watchRegion } from "./watch.ts";
 
@@ -140,11 +133,8 @@ const setup = setupEffect({
       cancel: Schema.Struct(Requested),
     },
     input: Schema.Struct({
-      /** A stop left an attach unfinished: the restored ship repairs it first. */
       attaching: Schema.Boolean,
-      /** What the ship's last writer in the process handed over: its inbox, taken up first, and the inputs' kinds. */
       handed: HandoverSchema,
-      /** A job its last writer was cut off in: the restored ship reconciles from the host's record first. */
       owed: Schema.Boolean,
       owned: Schema.Boolean,
       run: RunSchema,
@@ -169,42 +159,31 @@ export const shipMachine = setup.createMachine({
         input.owed ||
         restoresDue(input.owned, input.run, input.ship),
     },
-    fromAgent: false,
     inbox: input.handed.inbox,
-    job: undefined,
     kinds: input.handed.kinds,
-    now: EpochMillis.make(0),
     owned: input.owned,
     renders: [],
     rulings: [],
     run: input.run,
-    sending: false,
     sessionID: input.sessionID,
     ship: input.ship,
     version: WriteNumberSchema.make(0),
+    work: HeldWorkSchema.cases.Idle.make({}),
     yielding: false,
   }),
   id: "ship",
   initial: "live",
   on: {
-    /**
-     * The Station's gap: the host's event stream restarted, and whatever it missed is reconciled from the host's record
-     * once `progress` rests. Heard in every state: a job in flight leaves it due, coalesced with any reconciliation
-     * already due, and `resting` takes it up as soon as the job ends.
-     */
     RECONCILE: ({ context }) => ({
       context: { ...context, due: { reconcile: true } },
     }),
-    /** A caller stopped waiting: its job still finishes, and its answer is dropped. */
     cancel: ({ context, event }) => ({
       context: { ...context, cancelled: event.requestId },
     }),
   },
   states: {
-    /** The ship was deleted, with its session or by stop or forget. */
     gone: { type: "final" },
     live: {
-      // Every job-starting event is admitted in any state and queued: `resting` takes the inbox up in order.
       on: {
         COMMAND: ({ context, event }) =>
           queue(
@@ -286,20 +265,110 @@ export const shipMachine = setup.createMachine({
               reason: event.reason,
             })
           ),
-        /**
-         * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes and the ship stops at
-         * rest, taking up nothing more; its next writer takes up what the inbox still holds.
-         */
         YIELD: ({ context }) => ({ context: { ...context, yielding: true } }),
       },
       states: {
         context: contextRegion(setup),
-        progress: progressRegion(setup),
+        progress: progressRegion(setup, ({ context, decision }) =>
+          JobDisposition.match(decision, {
+            Answer: () => ({
+              context,
+              target: "#ship.live.progress.answering",
+            }),
+            AssessBlockers: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.blocking",
+            }),
+            AttachSeal: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.attaching",
+            }),
+            AttributeTurn: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.attributing",
+            }),
+            CheckCheckpoint: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.checkpointing",
+            }),
+            ClassifyDelivery: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.classifying",
+            }),
+            CommitWrite: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.committing",
+            }),
+            ConfirmAdmission: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.confirming",
+            }),
+            DecideNextStep: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.deciding",
+            }),
+            DropShip: () => ({
+              context,
+              target: "#ship.live.progress.dropping",
+            }),
+            FailUnexpectedly: () => ({
+              context,
+              target: "#ship.live.progress.aborting",
+            }),
+            LinkSeal: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.linking",
+            }),
+            ProbeOwnInput: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.inquiring",
+            }),
+            ReadHostSession: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.reconciling",
+            }),
+            ReadPriorProof: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.proving",
+            }),
+            RefuseCommand: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.refusing",
+            }),
+            RepairAttach: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.repairing",
+            }),
+            Restore: () => ({ context, target: "#ship.live.progress.restore" }),
+            SubmitInput: ({ input }) => ({
+              context,
+              input,
+              target: "#ship.live.progress.submitting",
+            }),
+            Supersede: () => ({
+              context,
+              target: "#ship.live.progress.abandoning",
+            }),
+          } satisfies JobRoutes)
+        ),
         watch: watchRegion(setup),
       },
       type: "parallel",
     },
-    /** Handed over to another activation, which rehydrates the ship from storage. */
     yielded: { type: "final" },
   },
 });

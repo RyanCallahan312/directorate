@@ -3,20 +3,23 @@ import { Effect, Option, Result } from "effect";
 
 import { currentEpochMillis } from "../../../platform/stored.ts";
 import { assertAgent, isStatus } from "../command.ts";
-import { isCommandTrigger, ShipDesk, TriggerSchema } from "../logic.ts";
-import { JobInputSchema, LoadOutputSchema } from "../protocol.ts";
+import { ShipDesk } from "../desk.ts";
+import { ShipEvidence } from "../host-evidence.ts";
+import { isCommandTrigger, TriggerSchema } from "../job.ts";
+import { InvokeInputs, InvokeOutputs } from "../protocol.ts";
+import { ShipStore } from "../storage.ts";
 
-/**
- * The ship as stored now, for the job about to run, and the time it is read at. A command reads its session too, and a
- * reconciliation any attach a stop left unfinished.
- */
 export const load = createEffectLogic({
   effect: ({ input }) =>
-    ShipDesk.use((desk) =>
-      desk.settled(
+    Effect.gen(function* loadShip() {
+      const desk = yield* ShipDesk;
+      const evidence = yield* ShipEvidence;
+      const store = yield* ShipStore;
+
+      return yield* desk.answerOnFailure(
         input.job,
         Effect.gen(function* loading() {
-          const loaded = yield* desk.load(input.sessionID);
+          const loaded = yield* store.load(input.sessionID);
           const now = yield* currentEpochMillis;
           const { trigger } = input.job;
 
@@ -24,15 +27,14 @@ export const load = createEffectLogic({
             ? trigger.command
             : undefined;
 
-          // Status reads nothing more.
           const asks = command !== undefined && !isStatus(command);
 
           const session = asks
-            ? yield* desk.session(input.sessionID)
+            ? yield* evidence.session(input.sessionID)
             : undefined;
 
           const attaching = TriggerSchema.isAnyOf(["Reconcile"])(trigger)
-            ? Option.getOrUndefined(yield* desk.intent(input.sessionID))
+            ? Option.getOrUndefined(yield* store.intent(input.sessionID))
             : undefined;
 
           return {
@@ -47,7 +49,7 @@ export const load = createEffectLogic({
             },
           };
         })
-      )
-    ),
-  schemas: { input: JobInputSchema, output: LoadOutputSchema },
+      );
+    }),
+  schemas: { input: InvokeInputs.load, output: InvokeOutputs.load },
 });

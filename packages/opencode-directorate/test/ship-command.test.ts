@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseShipCommand } from "../src/workflow/ship/command.ts";
+import { Effect, Result } from "effect";
+
+import { Liaison } from "../src/feature/agents/agent.ts";
+import {
+  assertAgent,
+  clears,
+  parseShipCommand,
+  refusesAttachments,
+  ShipElsewhere,
+} from "../src/workflow/ship/command.ts";
 
 /** A parsed command as plain data: its form and fields. */
 const parsed = (raw: string) => {
@@ -65,4 +74,34 @@ test("anything else starts a ship for the request exactly as typed", () => {
   ]) {
     assert.deepEqual(parsed(raw), { form: "Start", request: raw }, raw);
   }
+});
+
+test("Ship keeps the attachment and clear command sets distinct", () => {
+  for (const [raw, blocksAttachments, clearsShip] of [
+    ["status", true, false],
+    ["pause", true, false],
+    ["resume", false, false],
+    ["stop", true, true],
+    ["forget", true, true],
+    ["forget msg_AbC", true, true],
+    ["--recheck", false, false],
+    ["", false, false],
+  ] as const) {
+    const command = parseShipCommand(raw);
+
+    assert.equal(refusesAttachments(command), blocksAttachments, raw);
+    assert.equal(clears(command), clearsShip, raw);
+  }
+});
+
+test("Ship refuses a Directorate agent by type and exact message", () => {
+  const refusal = Effect.runSync(Effect.result(assertAgent(Liaison.id)));
+  assert.ok(Result.isFailure(refusal));
+  assert.equal(refusal.failure.constructor, ShipElsewhere);
+  assert.equal(
+    refusal.failure.message,
+    "Use /directorate-ship from the calling session, not from a Directorate agent."
+  );
+
+  Effect.runSync(assertAgent("build"));
 });

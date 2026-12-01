@@ -17,7 +17,8 @@ import { Host, RequestIdSchema } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { ReviewDoor } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { ShipDesk } from "../src/workflow/ship/logic.ts";
+import { ShipIdentity } from "../src/workflow/ship/effect/identity.ts";
+import { shipCapabilities } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import {
   awaitShipStopped,
@@ -32,7 +33,7 @@ import {
   enqueued,
   ReviewStep,
   ShipState,
-  started,
+  startShip,
   toStored,
 } from "../src/workflow/ship/state.ts";
 import { state as stateDir, stateConfig } from "./harness.ts";
@@ -98,7 +99,7 @@ const fakeHost = () => {
 
 type Fake = ReturnType<typeof fakeHost>;
 
-type Services = Context.Context<ShipDesk>;
+type Services = Context.Context<Layer.Success<typeof shipCapabilities> | Host>;
 
 /** A Ship desk over `fake`'s host, on the test clock. */
 const withDesk = <A>(
@@ -108,7 +109,7 @@ const withDesk = <A>(
   runPromise(
     Effect.gen(function* desk() {
       const services = yield* Layer.build(
-        ShipDesk.layer.pipe(
+        shipCapabilities.pipe(
           // SAFETY: none of these jobs reaches a review.
           Layer.provideMerge(
             Layer.succeed(
@@ -133,7 +134,7 @@ const startActor = (
   handed: Handover
 ) =>
   Effect.gen(function* starting() {
-    const desk = yield* ShipDesk;
+    const { run } = yield* ShipIdentity;
     const raw = values.get(SHIP_KEY);
 
     return yield* createEffectActor(shipMachine, {
@@ -142,7 +143,7 @@ const startActor = (
         handed,
         owed: false,
         owned: raw !== undefined,
-        run: { boot: desk.boot, location: desk.location, pid: desk.pid },
+        run,
         sessionID: LEAD,
         ship:
           raw === undefined
@@ -344,7 +345,7 @@ type ShipEvent = Parameters<ShipActor["send"]>[0];
 const activeShip = (location: string, boot: BootId, pid: number) =>
   delivered(
     enqueued(
-      started({
+      startShip({
         boot,
         id: SHIP,
         location,
@@ -363,7 +364,7 @@ const activeShip = (location: string, boot: BootId, pid: number) =>
 /** The ship's own input, still queued. */
 const waitingShip = (location: string, boot: BootId, pid: number) =>
   enqueued(
-    started({
+    startShip({
       boot,
       id: SHIP,
       location,
@@ -440,8 +441,11 @@ for (const kind of kinds) {
 
     return withDesk(fake, (services) =>
       Effect.gen(function* handedOver() {
-        const desk = yield* ShipDesk.pipe(Effect.provideContext(services));
-        const base = toStored(kind.ship(desk.location, desk.boot, desk.pid));
+        const { run } = yield* ShipIdentity.pipe(
+          Effect.provideContext(services)
+        );
+
+        const base = toStored(kind.ship(run.location, run.boot, run.pid));
 
         // The control: a ship that applies the event itself.
         fake.values.set(SHIP_KEY, base);

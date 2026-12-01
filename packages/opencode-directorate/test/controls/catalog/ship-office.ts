@@ -70,10 +70,10 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
-        find: "      desk.attach(input.sessionID, input.seal, input.write.id).pipe(\n",
+        file: "src/workflow/ship/effect/attached.ts",
+        find: "        Effect.andThen(stamp.stamped(input.seal, input.write.id)),",
         replace:
-          "      desk.attach(input.sessionID, input.seal, input.write.id).pipe(\n        Effect.uninterruptible,\n",
+          "        Effect.andThen(stamp.stamped(input.seal, input.write.id).pipe(Effect.uninterruptible)),",
       },
     ],
     guards: [
@@ -91,7 +91,7 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
+        file: "src/workflow/ship/effect/stamp.ts",
         find: "                  : Effect.succeedSome<ShipId | undefined>(found.ship);",
         replace:
           "                  : Effect.fail(new StampUnanswered({ message: causeMessage(cause) }));",
@@ -132,7 +132,7 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
+        file: "src/workflow/ship/effect/stamp.ts",
         find: "        : stamped(seal, ship).pipe(Effect.map(Option.some<ShipId | undefined>))",
         replace:
           '        : Effect.fail(new StampUnanswered({ message: "read the record" }))',
@@ -154,7 +154,7 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/office.ts",
-        find: "          yield* Effect.addFinalizer(() => desk.landed(sessionID));\n",
+        find: "          yield* Effect.addFinalizer(() => writer.landed(sessionID));\n",
         replace: "",
       },
     ],
@@ -193,10 +193,10 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
-        find: "            })\n        )\n      )\n    );\n\n  const history = (sessionID",
+        file: "src/workflow/ship/prompt.ts",
+        find: "            })\n        )\n      )\n    );\n\n  return { ...promptFor(host, desk), capped }",
         replace:
-          "            })\n        )\n      ),\n      Effect.orDie\n    );\n\n  const history = (sessionID",
+          "            })\n        )\n      ),\n      Effect.orDie\n    );\n\n  return { ...promptFor(host, desk), capped }",
       },
     ],
     guards: [

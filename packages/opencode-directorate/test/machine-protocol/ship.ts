@@ -26,10 +26,10 @@ import {
 } from "../../src/workflow/ship/command.ts";
 import {
   isCommandTrigger,
-  JobSchema,
   StorageUnanswered,
 } from "../../src/workflow/ship/logic.ts";
 import { registerShip } from "../../src/workflow/ship/office.ts";
+import { HeldWorkSchema, jobInHand } from "../../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   ReviewStep,
@@ -60,7 +60,10 @@ const snapshotShip = Schema.decodeUnknownSync(
 const pauseInHand = Schema.is(
   Schema.toType(
     Schema.Struct({
-      context: Schema.Struct({ accepted: RequestIdSchema, job: JobSchema }),
+      context: Schema.Struct({
+        accepted: RequestIdSchema,
+        work: HeldWorkSchema.cases.Held,
+      }),
     })
   )
 );
@@ -110,10 +113,11 @@ for (const cut of cuts) {
           const snapshot: unknown = owner?.actor.getSnapshot();
 
           if (pauseInHand(snapshot)) {
-            const { accepted, job } = snapshot.context;
+            const { accepted, work } = snapshot.context;
+            const job = jobInHand(work);
 
             if (
-              job.requestId === accepted &&
+              job?.requestId === accepted &&
               opened?.id === accepted &&
               isCommandTrigger(job.trigger) &&
               isPause(job.trigger.command)

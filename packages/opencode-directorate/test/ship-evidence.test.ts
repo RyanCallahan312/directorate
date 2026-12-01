@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Session } from "@opencode/schema/session";
+import { Session } from "@opencode/schema/session";
+import { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Result } from "effect";
 
@@ -13,17 +14,26 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { describe } from "../src/workflow/ship/command.ts";
 import {
+  BLOCKED,
   checkpointHidesPlan,
+  checkpointID,
   compacted,
   gone,
   handoff,
   held,
+  HoldSchema,
+  inboxKind,
+  isBusy,
+  isSubagentWork,
+  isUserTurn,
+  messageKind,
   noProvenance,
   noticed,
   proven,
   shipMark,
   superseded,
 } from "../src/workflow/ship/evidence.ts";
+import { drove, noticeSettled } from "../src/workflow/ship/handoff.ts";
 import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import { FixStep, paused, ShipState } from "../src/workflow/ship/state.ts";
 
@@ -109,6 +119,136 @@ const fields = {
   }),
 };
 
+test("queued and delivered classifiers require the host input type and the appropriate stamp", () => {
+  const entry = {
+    id: ID("msg_input"),
+    sessionID: Session.ID.make("ses_ship"),
+    time: time(),
+  };
+
+  const child = { childID: "ses_child", source: "subagent" };
+  const validShipID = "0b6c3c1e-7c4a-4b8e-9a51-2f0d6f1e9c11";
+
+  const rows = [
+    [undefined, "user", "other", "no stamp"],
+    [
+      shipMark(ShipIdSchema.make(validShipID)),
+      "other",
+      "other",
+      "another Ship's stamp",
+    ],
+    [
+      { source: "directorate-ship" },
+      "other",
+      "other",
+      "Ship source without an ID",
+    ],
+    [
+      { shipID: 3, source: "directorate-ship" },
+      "other",
+      "other",
+      "Ship source with an invalid ID",
+    ],
+    [{ shipID: validShipID }, "user", "other", "Ship ID without its source"],
+    [child, "user", { child: "ses_child" }, "completion stamp"],
+    [
+      { source: "subagent" },
+      "user",
+      "other",
+      "completion source without a child",
+    ],
+    [
+      { ...child, childID: 3 },
+      "user",
+      "other",
+      "completion source with an invalid child",
+    ],
+    [
+      { childID: child.childID },
+      "user",
+      "other",
+      "child without a completion source",
+    ],
+  ] as const;
+
+  assert.deepEqual(shipMark(SHIP), {
+    shipID: SHIP,
+    source: "directorate-ship",
+  });
+
+  for (const [metadata, ordinaryKind, completionKind, label] of rows) {
+    const payload = { ...(metadata && { metadata }), text: "input" };
+
+    assert.deepEqual(
+      inboxKind(
+        SessionInbox.User.make({
+          ...entry,
+          delivery: "queue",
+          payload,
+          type: "user",
+        })
+      ),
+      ordinaryKind,
+      `queued user: ${label}`
+    );
+    assert.deepEqual(
+      inboxKind(
+        SessionInbox.Synthetic.make({
+          ...entry,
+          delivery: "steer",
+          payload,
+          type: "synthetic",
+        })
+      ),
+      completionKind,
+      `queued synthetic: ${label}`
+    );
+    assert.deepEqual(
+      messageKind(user("msg_input", metadata)),
+      ordinaryKind,
+      `delivered user: ${label}`
+    );
+    assert.deepEqual(
+      messageKind(synthetic("msg_input", metadata)),
+      completionKind,
+      `delivered synthetic: ${label}`
+    );
+  }
+
+  assert.equal(
+    inboxKind(
+      SessionInbox.Compaction.make({
+        ...entry,
+        delivery: "queue",
+        payload: {},
+        type: "compaction",
+      })
+    ),
+    "other",
+    "queued compaction is not an input"
+  );
+  assert.equal(
+    messageKind({ ...idle("succeeded"), metadata: child }),
+    "other",
+    "a terminal record is not an input"
+  );
+});
+
+test("subagent background work and model user turns have distinct host discriminants", () => {
+  assert.equal(
+    isSubagentWork({ kind: "subagent", sessionID: "ses_child" }),
+    true
+  );
+  assert.equal(
+    isSubagentWork({ kind: "command", sessionID: "ses_child" }),
+    false
+  );
+  assert.equal(isSubagentWork({ type: "subagent" }), false);
+  assert.equal(isUserTurn({ role: "user" }), true);
+  assert.equal(isUserTurn({ role: "assistant", type: "user" }), false);
+  assert.equal(isUserTurn({ type: "user" }), false);
+});
+
 test("superseded: the origin must be this ship's, with no user input after it and its marker promoted", () => {
   assert.equal(superseded([], SHIP, ID("msg_origin")), noProvenance);
   assert.equal(superseded([origin], SHIP), noProvenance);
@@ -158,6 +298,26 @@ test("superseded: the origin must be this ship's, with no user input after it an
     undefined,
     "a completion notice is not the user's"
   );
+  assert.equal(
+    superseded([marker, origin], SHIP, origin.id, marker.id),
+    noProvenance,
+    "a marker before the origin is not promotion evidence"
+  );
+  assert.equal(
+    superseded([user("msg_user"), origin, marker], SHIP, origin.id, marker.id),
+    undefined,
+    "a user input before the origin cannot supersede it"
+  );
+  assert.equal(
+    superseded(
+      [user("msg_origin", { shipID: SHIP }), marker],
+      SHIP,
+      origin.id,
+      marker.id
+    ),
+    noProvenance,
+    "this ship's ID does not authenticate the origin without its source"
+  );
 });
 
 test("checkpointHidesPlan: only a newer checkpoint that hides the marker or its origin", () => {
@@ -178,6 +338,38 @@ test("checkpointHidesPlan: only a newer checkpoint that hides the marker or its 
   );
 });
 
+test("only the latest completed checkpoint can hide a missing piece of the plan", () => {
+  const earlier = checkpoint("msg_earlier");
+  const latest = checkpoint("msg_latest");
+
+  const runningCompaction = SessionMessage.CompactionRunning.make({
+    id: ID("msg_pending"),
+    reason: "auto",
+    status: "running",
+    summary: "",
+    time: time(),
+    type: "compaction",
+  });
+
+  const history = [earlier, latest, marker, runningCompaction];
+
+  assert.equal(
+    checkpointID(history),
+    latest.id,
+    "ignore an in-progress compaction after the last completed checkpoint"
+  );
+  assert.equal(
+    checkpointHidesPlan(history, { ...plan, checkpoint: latest.id }),
+    false,
+    "the stored checkpoint is still current"
+  );
+  assert.equal(
+    checkpointHidesPlan(history, { ...plan, checkpoint: earlier.id }),
+    true,
+    "a different completed checkpoint hides the absent origin"
+  );
+});
+
 test("proven: a missing input waits while undelivered and fails once delivered", () => {
   const queued = ShipState.make({
     ...fields,
@@ -192,7 +384,7 @@ test("proven: a missing input waits while undelivered and fails once delivered",
     ...fields,
     inbox: {
       continuation: true,
-      deliveredAt: EpochMillis.make(5),
+      deliveredAt: EpochMillis.make(0),
       id: MessageIdSchema.make("msg_marker"),
     },
     plan,
@@ -203,6 +395,15 @@ test("proven: a missing input waits while undelivered and fails once delivered",
   assert.deepEqual(
     proven(delivered, [checkpoint("msg_cp")]),
     Result.fail(compacted)
+  );
+  assert.deepEqual(
+    proven(delivered, [
+      origin,
+      { ...idle("succeeded"), id: marker.id },
+      idle("succeeded"),
+    ]),
+    Result.fail(noProvenance),
+    "a terminal record cannot substitute for the delivered input even at the exact ID"
   );
 });
 
@@ -218,6 +419,11 @@ test("proven: no settled turn since the input proves nothing yet", () => {
   });
 
   assert.equal(proven(state, [origin]), undefined);
+  assert.equal(
+    proven(state, [idle("succeeded"), origin, marker]),
+    undefined,
+    "an idle before the promoted input does not count as its terminal evidence"
+  );
 });
 
 test("proven: a failed turn among later successes is reported", () => {
@@ -272,6 +478,20 @@ test("proven: a failed turn among later successes is reported", () => {
 
   assert.ok(handedOff && Result.isSuccess(handedOff));
   assert.equal(handedOff.success.reason, handoff, "provenance comes first");
+
+  const inOrder = proven(state, [
+    origin,
+    idle("interrupted"),
+    idle("failed", "later"),
+    idle("succeeded"),
+  ]);
+
+  assert.ok(inOrder && Result.isSuccess(inOrder));
+  assert.equal(
+    inOrder.success.reason,
+    "The session was interrupted.",
+    "only the first non-success supplies the execution reason"
+  );
 });
 
 // SAFETY: held reads only an activity's state and idle time, never its session.
@@ -306,6 +526,16 @@ test("held: a running subagent is busy; an idle one's notice gets a 30 s grace",
     undefined
   );
   assert.equal(
+    held(idleSince(0), EpochMillis.make(-30_001.5), true),
+    "busy",
+    "grace uses signed elapsed time rather than absolute distance"
+  );
+  assert.equal(
+    held(idleSince(-40_000), EpochMillis.make(-9999.5), true),
+    "unnoticed",
+    "a fractional millisecond beyond the inclusive grace expires it"
+  );
+  assert.equal(
     held(
       { activity: HostActivitySchema.cases.HostOrphaned.make({}), session },
       EpochMillis.make(200_000),
@@ -323,6 +553,23 @@ test("gone: a missing Liaison blocks; another missing subagent only while unnoti
   assert.equal(gone(false, false), undefined);
 });
 
+test("a busy hold waits, and only the three stop holds have recovery reasons", () => {
+  assert.deepEqual(HoldSchema.literals, [
+    "busy",
+    "interrupted",
+    "missing",
+    "unnoticed",
+  ]);
+  assert.deepEqual(HoldSchema.literals.filter(isBusy), ["busy"]);
+  assert.deepEqual(BLOCKED, {
+    interrupted: "The Liaison was interrupted before reporting.",
+    missing:
+      "The review's Liaison session is no longer available. Resuming dispatches a replacement, which may restart part of the review's time budget.",
+    unnoticed:
+      "A waiting subagent finished, but its completion message was not delivered.",
+  });
+});
+
 test("noticed: a completion notice counts only after its subagent was seen running", () => {
   const awaiting = { ses_child: EpochMillis.make(10) };
 
@@ -336,6 +583,74 @@ test("noticed: a completion notice counts only after its subagent was seen runni
   assert.equal(
     noticed(synthetic("msg_s1", undefined, 50), awaiting),
     undefined
+  );
+  const negative = { ses_child: EpochMillis.make(-9.5) };
+
+  assert.equal(
+    noticed(notice("msg_before", "ses_child", -10), negative),
+    undefined,
+    "a fractional observation makes the older notice stale"
+  );
+  assert.equal(
+    noticed(notice("msg_after", "ses_child", -9), negative),
+    "ses_child"
+  );
+});
+
+test("a stale child notice cannot wake or cancel, and terminal time follows the current delivery or wake", () => {
+  const child = Session.ID.make("ses_child");
+  const id = MessageIdSchema.make("msg_notice");
+  const at = EpochMillis.make(-9.5);
+
+  const state = ShipState.make({
+    ...fields,
+    awaiting: { [child]: at },
+    status: "active",
+  });
+
+  const kind = messageKind(notice(id, child, -9));
+
+  for (const delivered of [false, true]) {
+    assert.equal(
+      noticeSettled(state, kind, { at: EpochMillis.make(-10), delivered, id }),
+      undefined,
+      "a previous run's settlement cannot affect the current child"
+    );
+  }
+
+  const wake = noticeSettled(state, kind, { at, delivered: true, id });
+
+  assert.ok(wake);
+  assert.deepEqual(wake.awaiting, {});
+  assert.equal(wake.wokeAt, at);
+  assert.equal(drove(wake, EpochMillis.make(-10)), false);
+  assert.equal(
+    drove(wake, at),
+    true,
+    "a wake at the boundary can drive the terminal outcome"
+  );
+
+  const queued = ShipState.make({ ...wake, inbox: { id: origin.id } });
+
+  const delivered = ShipState.make({
+    ...queued,
+    inbox: { deliveredAt: EpochMillis.make(0), id: origin.id },
+  });
+
+  assert.equal(
+    drove(queued, EpochMillis.make(0)),
+    false,
+    "a queued input prevents attributing the terminal to an older wake"
+  );
+  assert.equal(
+    drove(delivered, at),
+    false,
+    "an old wake cannot override a newer delivery"
+  );
+  assert.equal(
+    drove(delivered, EpochMillis.make(0)),
+    true,
+    "an exact zero delivery time is present"
   );
 });
 
