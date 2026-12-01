@@ -23,6 +23,7 @@
     "machine/render-routing.ts": "",
     "machine/selectors.ts": "",
     "logic.ts": "",
+    "outstanding-writes.ts": "",
     "office.ts": "",
     "evidence.ts": "",
     "command.ts": "",

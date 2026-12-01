@@ -1,0 +1,227 @@
+[
+  {
+    "id": "A1-b607fbf49726c270",
+    "destination": "protocol",
+    "reason": "The job kinds retain four distinct reply policies and deadlines; internal work has no waiting caller.",
+    "proof": {
+      "digest": "1bc996ae9babd0f2723a83c9e7170df58e9aeabb28e66505f91adf952cc811e3",
+      "name": "Reply ownership"
+    }
+  },
+  {
+    "id": "A1-59d871f3fdcf19b0",
+    "destination": "value",
+    "reason": "TriggerFields reuses branded epochs for terminal and idle payloads without translating the event's field names. It is shared with the inbox job constructors.",
+    "proof": {
+      "digest": "27517c6e936b4f0d2bb2c38d4ee5f4feb38866f526af41facdd9592e248a9e3f",
+      "name": "TriggerFields"
+    }
+  },
+  {
+    "id": "A1-651e17f27fe964bf",
+    "destination": "protocol",
+    "reason": "The command carries parsed input and attachment presence, not the retained body.",
+    "proof": {
+      "digest": "813df073d042aaac7d2a18218c0a22974dc288b7f0f0c6a3c77c1aa57731bc46",
+      "name": "Command inquiry and sealing"
+    }
+  },
+  {
+    "id": "A1-e6878cdbe6193fa0",
+    "destination": "protocol",
+    "reason": "A seal job distinguishes a kickoff ship/scope from the predecessor seal of a recheck.",
+    "proof": {
+      "digest": "813df073d042aaac7d2a18218c0a22974dc288b7f0f0c6a3c77c1aa57731bc46",
+      "name": "Command inquiry and sealing"
+    }
+  },
+  {
+    "id": "A1-8212ebc9eb8bf11e",
+    "destination": "protocol",
+    "reason": "Settlement reports delivery and time for an exact inbox ID, independently from execution outcome.",
+    "proof": {
+      "digest": "0919667aee5c3e170a8e773181f16477eb8eacc1e1354ae410b40ca1e1a5fee6",
+      "name": "Host callbacks and handover"
+    }
+  },
+  {
+    "id": "A1-97d968332653db58",
+    "destination": "protocol",
+    "reason": "Admission supplies the exact inbox ID and kind, without saying it was delivered.",
+    "proof": {
+      "digest": "0919667aee5c3e170a8e773181f16477eb8eacc1e1354ae410b40ca1e1a5fee6",
+      "name": "Host callbacks and handover"
+    }
+  },
+  {
+    "id": "A1-ed585271e6b3dc61",
+    "destination": "protocol",
+    "reason": "Terminal callbacks pass the host timestamp and failure reason without delivery attribution by themselves.",
+    "proof": {
+      "digest": "0919667aee5c3e170a8e773181f16477eb8eacc1e1354ae410b40ca1e1a5fee6",
+      "name": "Host callbacks and handover"
+    }
+  },
+  {
+    "id": "A1-29f7dd460f01943a",
+    "destination": "discard",
+    "reason": "The Moved tag and empty payload already express relocation; the running-ship response is independently checked in the admitted Ship routing schedule.",
+    "proof": {
+      "digest": "8274f02876b3cc2dcd2e53b2d49a50e30daedc984a204c177f10bb0e0a789c61",
+      "name": "MovedTrigger"
+    }
+  },
+  {
+    "id": "A1-8d7e1abb9485c37a",
+    "destination": "property",
+    "reason": "The witness checks which reads can be superseded and which writes or admissions keep their turn, not merely that the deletion event exists.",
+    "proof": {
+      "digest": "2a4b69885bea08a61df9b554172a18bf6abced074b550d31f63f5682cb79bbdb",
+      "name": "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work"
+    }
+  },
+  {
+    "id": "A1-493e6f5b6d6c585f",
+    "destination": "protocol",
+    "reason": "Idle carries a map from observed child sessions to the sampled epoch rather than a generic terminal timestamp.",
+    "proof": {
+      "digest": "0919667aee5c3e170a8e773181f16477eb8eacc1e1354ae410b40ca1e1a5fee6",
+      "name": "Host callbacks and handover"
+    }
+  },
+  {
+    "id": "A1-a9f0e5eefb93a907",
+    "destination": "protocol",
+    "reason": "Lost provenance or supersession pauses without claiming the input was removed.",
+    "proof": {
+      "digest": "9781d521b9145b4bad232bff1d86845e1ccbfbffe5aea94dc98ebc643f62a786",
+      "name": "Render verdict custody"
+    }
+  },
+  {
+    "id": "A1-ffe0010696093298",
+    "destination": "protocol",
+    "reason": "A checkpoint-hid promoted marker clears pending input as part of stopping.",
+    "proof": {
+      "digest": "9781d521b9145b4bad232bff1d86845e1ccbfbffe5aea94dc98ebc643f62a786",
+      "name": "Render verdict custody"
+    }
+  },
+  {
+    "id": "A1-57d2b76af7cff75b",
+    "destination": "protocol",
+    "reason": "A prior-boot plan unsupported by current evidence is cleared only while it is still unrendered.",
+    "proof": {
+      "digest": "9781d521b9145b4bad232bff1d86845e1ccbfbffe5aea94dc98ebc643f62a786",
+      "name": "Render verdict custody"
+    }
+  },
+  {
+    "id": "A1-373a3738311008ab",
+    "destination": "protocol",
+    "reason": "Progress writes verdict state changes; the render region owns only the render bit.",
+    "proof": {
+      "digest": "9781d521b9145b4bad232bff1d86845e1ccbfbffe5aea94dc98ebc643f62a786",
+      "name": "Render verdict custody"
+    }
+  },
+  {
+    "id": "A1-b9f9df2528a16402",
+    "destination": "protocol",
+    "reason": "The render waiter and exact plan ID travel with the verdict and progress matches the stored plan again.",
+    "proof": {
+      "digest": "9781d521b9145b4bad232bff1d86845e1ccbfbffe5aea94dc98ebc643f62a786",
+      "name": "Render verdict custody"
+    }
+  },
+  {
+    "id": "A1-30b6ed32fe2aad64",
+    "destination": "protocol",
+    "reason": "Reconciliation receives the known host failure when present and repairs a retained attach before normal progress.",
+    "proof": {
+      "digest": "0919667aee5c3e170a8e773181f16477eb8eacc1e1354ae410b40ca1e1a5fee6",
+      "name": "Host callbacks and handover"
+    }
+  },
+  {
+    "id": "A1-544664c142f36e0d",
+    "destination": "protocol",
+    "reason": "The job carries its source, waiter kind and log label; caller loss or stop is not a storage receipt.",
+    "proof": {
+      "digest": "1bc996ae9babd0f2723a83c9e7170df58e9aeabb28e66505f91adf952cc811e3",
+      "name": "Reply ownership"
+    }
+  },
+  {
+    "id": "A1-c9ccc95df35a2c91",
+    "destination": "protocol",
+    "reason": "Completion of the inquiry re-enables the original command, not a second command or an inquiry reply.",
+    "proof": {
+      "digest": "813df073d042aaac7d2a18218c0a22974dc288b7f0f0c6a3c77c1aa57731bc46",
+      "name": "Command inquiry and sealing"
+    }
+  },
+  {
+    "id": "A1-cfa192190c2bb113",
+    "destination": "discard",
+    "reason": "The tagged alternatives already delimit the decision family; the banner described no further rule.",
+    "proof": {
+      "digest": "87c22282e0455a7a43129318e5a7f6f129d25839545517be1c49d8654b17ab5e",
+      "name": "DecisionSchema"
+    }
+  },
+  {
+    "id": "A1-d9cbbd7cfe806223",
+    "destination": "protocol",
+    "reason": "Write can carry a status for a manual advance; the write succeeds before its answer.",
+    "proof": {
+      "digest": "ce82a1ad2636e82334c955171f1ff850e40f9bd66d98f729c2084fd03792e0bd",
+      "name": "Decision, commit, and reply"
+    }
+  },
+  {
+    "id": "A1-f32eb110f1810214",
+    "destination": "protocol",
+    "reason": "Submit carries exact intent and admitted records and the ID and text sent between the two writes.",
+    "proof": {
+      "digest": "ce82a1ad2636e82334c955171f1ff850e40f9bd66d98f729c2084fd03792e0bd",
+      "name": "Decision, commit, and reply"
+    }
+  },
+  {
+    "id": "A1-ea5259cc6c823301",
+    "destination": "protocol",
+    "reason": "Only an advance opted into defect-to-pause returns Fault; the machine may pause the active consumed turn.",
+    "proof": {
+      "digest": "ce82a1ad2636e82334c955171f1ff850e40f9bd66d98f729c2084fd03792e0bd",
+      "name": "Decision, commit, and reply"
+    }
+  },
+  {
+    "id": "A1-01ee978b4c2dd7f5",
+    "destination": "protocol",
+    "reason": "The always-present None variant does not provoke a second reply, including after a handled failure.",
+    "proof": {
+      "digest": "ce82a1ad2636e82334c955171f1ff850e40f9bd66d98f729c2084fd03792e0bd",
+      "name": "Decision, commit, and reply"
+    }
+  },
+  {
+    "id": "A1-b892373f636d484d",
+    "destination": "protocol",
+    "reason": "Advance uses the consumed ship and independent manual and defect flags, not a fresh run.",
+    "proof": {
+      "digest": "1f6a87dcb420827ee98b4d483bf7cecd85cec951fd0c844e63643552f02d8dc7",
+      "name": "Advance or start"
+    }
+  },
+  {
+    "id": "A1-0850dabf5e000e00",
+    "destination": "protocol",
+    "reason": "Start uses the original request and attachment presence and a fresh Ship identity.",
+    "proof": {
+      "digest": "1f6a87dcb420827ee98b4d483bf7cecd85cec951fd0c844e63643552f02d8dc7",
+      "name": "Advance or start"
+    }
+  }
+]

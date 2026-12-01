@@ -73,7 +73,11 @@ export const readWrite = ({
         format,
         id,
         text,
-      }: WireCase): Effect.fn.Return<WireResult, Error> {
+      }: WireCase): Effect.fn.Return<
+        WireResult,
+        Error,
+        Layer.Success<typeof platformLayer>
+      > {
         const rejected = {
           decodedNegativeZeros: [],
           id,

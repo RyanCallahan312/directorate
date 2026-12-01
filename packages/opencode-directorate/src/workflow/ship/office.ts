@@ -15,7 +15,7 @@ import type {
   SessionContext,
   SessionIdle,
 } from "@opencode/plugin/effect/session";
-import { createEffectActor, waitFor } from "@xstate/effect";
+import { createEffectActor } from "@xstate/effect";
 import {
   Deferred,
   Duration,
@@ -69,7 +69,12 @@ import { inboxKind, isSubagentWork, isUserTurn } from "./evidence.ts";
 import { ShipDesk, STORAGE_DEADLINE } from "./logic.ts";
 import type { RenderReply } from "./logic.ts";
 import { shipMachine } from "./machine/machine.ts";
-import { committedShip, handover, writerReaders } from "./machine/selectors.ts";
+import {
+  awaitShipStopped,
+  committedShip,
+  handoverOfWriter,
+  writerReaders,
+} from "./machine/selectors.ts";
 import { HandoverSchema } from "./protocol.ts";
 import type { ShipState } from "./state.ts";
 import { isRunning } from "./state.ts";
@@ -164,7 +169,7 @@ export const registerShip = Effect.fn("Ship.register")(
           // a job cut off past that leaves a reconciliation owed.
           yield* Effect.addFinalizer(() =>
             Effect.gen(function* leaving() {
-              const { owesReconcile, payload } = handover(actor.getSnapshot());
+              const { owesReconcile, payload } = handoverOfWriter(actor);
 
               if (payload.inbox.length || Object.keys(payload.kinds).length) {
                 yield* carryover.leave(key, encodeHandover(payload));
@@ -244,8 +249,7 @@ export const registerShip = Effect.fn("Ship.register")(
 
           const stopped = Option.match(yield* office.actor(sessionID), {
             onNone: () => Effect.succeed(none),
-            onSome: (actor) =>
-              waitFor(actor, () => false).pipe(Effect.ignore, Effect.as(none)),
+            onSome: (actor) => awaitShipStopped(actor).pipe(Effect.as(none)),
           });
 
           return Option.some(

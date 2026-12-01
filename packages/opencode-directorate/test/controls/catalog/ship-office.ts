@@ -4,9 +4,9 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
-        find: "yield* storage.write(sessionID, write);\n          written = WriteNumberSchema.make(written + 1);",
-        replace: "yield* storage.write(sessionID, write);",
+        file: "src/workflow/ship/storage.ts",
+        find: "yield* writeRecord(sessionID, write);\n          written = WriteNumberSchema.make(written + 1);",
+        replace: "yield* writeRecord(sessionID, write);",
       },
     ],
     guards: [
@@ -49,10 +49,10 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/logic.ts",
-        find: "    drop: (sessionID: SessionId) =>\n      guarded(\n        sessionID,\n        storage.settle(sessionID).pipe(Effect.andThen(storage.drop(sessionID)))\n      ),",
+        file: "src/workflow/ship/storage.ts",
+        find: "    drop: (sessionID: SessionId) =>\n      guarded(\n        sessionID,\n        settle(sessionID).pipe(Effect.andThen(drop(sessionID)))\n      ),",
         replace:
-          "    drop: (sessionID: SessionId) =>\n      storage.settle(sessionID).pipe(Effect.andThen(storage.drop(sessionID))),",
+          "    drop: (sessionID: SessionId) =>\n      settle(sessionID).pipe(Effect.andThen(drop(sessionID))),",
       },
     ],
     guards: [
@@ -194,9 +194,9 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/logic.ts",
-        find: "            })\n        )\n      )\n    );\n\n  /** Resolves once every plugin-storage step",
+        find: "            })\n        )\n      )\n    );\n\n  const history = (sessionID",
         replace:
-          "            })\n        )\n      ),\n      Effect.orDie\n    );\n\n  /** Resolves once every plugin-storage step",
+          "            })\n        )\n      ),\n      Effect.orDie\n    );\n\n  const history = (sessionID",
       },
     ],
     guards: [

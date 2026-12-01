@@ -311,7 +311,7 @@
       "owner": "W1-b"
     },
     "D10": {
-      "edits": ["src/workflow/ship/logic.ts"],
+      "edits": ["src/workflow/ship/storage.ts"],
       "guards": [
         {
           "file": "test/ship-bounds.test.ts",
@@ -693,7 +693,7 @@
       "owner": "W1-c"
     },
     "KRENDER": {
-      "edits": ["src/workflow/ship/logic.ts"],
+      "edits": ["src/workflow/ship/storage.ts"],
       "guards": [
         {
           "file": "test/ship-bounds.test.ts",
@@ -1613,10 +1613,7 @@
         ]
       },
       {
-        "sources": [
-          "src/workflow/review/lifecycle.ts",
-          "src/workflow/ship/storage.ts"
-        ],
+        "sources": ["src/workflow/review/lifecycle.ts"],
         "usedBy": ["src/statecharts/11-ship-review-link.mmd"]
       },
       {
@@ -1688,13 +1685,14 @@
         ]
       },
       {
-        "sources": ["src/workflow/ship/logic.ts"],
+        "sources": [
+          "src/workflow/ship/logic.ts",
+          "src/workflow/ship/machine/progress.ts"
+        ],
         "usedBy": [
           "src/statecharts/01-ship-prompt.mmd",
           "src/statecharts/11-ship-review-link.mmd",
-          "src/statecharts/14-ship-progress.mmd",
-          "src/statecharts/27-keyed-permit.mmd",
-          "src/statecharts/31-ship-actor.mmd"
+          "src/statecharts/14-ship-progress.mmd"
         ]
       },
       {
@@ -1722,14 +1720,6 @@
           "test/xstate-effect-lifecycle.test.ts"
         ],
         "usedBy": ["src/statecharts/31-ship-actor.mmd"]
-      },
-      {
-        "sources": ["src/workflow/ship/machine/progress.ts"],
-        "usedBy": [
-          "src/statecharts/01-ship-prompt.mmd",
-          "src/statecharts/11-ship-review-link.mmd",
-          "src/statecharts/14-ship-progress.mmd"
-        ]
       },
       {
         "sources": [
@@ -1765,6 +1755,15 @@
       {
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": ["src/statecharts/14-ship-progress.mmd"]
+      },
+      {
+        "sources": ["src/workflow/ship/storage.ts"],
+        "usedBy": [
+          "src/statecharts/01-ship-prompt.mmd",
+          "src/statecharts/11-ship-review-link.mmd",
+          "src/statecharts/27-keyed-permit.mmd",
+          "src/statecharts/31-ship-actor.mmd"
+        ]
       },
       {
         "sources": ["test/binding-markers.test.ts", "test/binding.test.ts"],
@@ -2304,6 +2303,7 @@
           "src/workflow/ship/machine/selectors.ts",
           "src/workflow/ship/machine/watch.ts",
           "src/workflow/ship/office.ts",
+          "src/workflow/ship/outstanding-writes.ts",
           "src/workflow/ship/protocol.ts",
           "src/workflow/ship/run.ts",
           "src/workflow/ship/ship.ts",
@@ -2490,6 +2490,7 @@
           "src/workflow/ship/evidence.ts",
           "src/workflow/ship/handoff.ts",
           "src/workflow/ship/logic.ts",
+          "src/workflow/ship/outstanding-writes.ts",
           "src/workflow/ship/protocol.ts",
           "src/workflow/ship/step.ts",
           "src/workflow/ship/storage.ts",
@@ -4625,6 +4626,7 @@
           "src/workflow/ship/machine/render-routing.ts",
           "src/workflow/ship/machine/route.ts",
           "src/workflow/ship/machine/watch.ts",
+          "src/workflow/ship/outstanding-writes.ts",
           "src/workflow/ship/protocol.ts",
           "src/workflow/ship/storage.ts",
           "src/workflow/ship/write-number.ts"
@@ -9657,6 +9659,7 @@
     "src/workflow/ship/machine/selectors.ts": "W2-d",
     "src/workflow/ship/machine/watch.ts": "W2-d",
     "src/workflow/ship/office.ts": "W2-e",
+    "src/workflow/ship/outstanding-writes.ts": "W2-e",
     "src/workflow/ship/protocol.ts": "W2-d",
     "src/workflow/ship/run.ts": "W2-d",
     "src/workflow/ship/ship.ts": "orchestrator",

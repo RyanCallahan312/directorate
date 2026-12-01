@@ -7,13 +7,14 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Fiber, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { LEASE_FILE } from "../src/records/lease.ts";
+import { OutstandingWrites } from "../src/workflow/ship/outstanding-writes.ts";
 import { isolatedEnv } from "./env.ts";
 import { leaseReleases } from "./globals.ts";
 import {
@@ -45,6 +46,33 @@ const leases = [
     LEASE_FILE
   ),
 ];
+
+const session = SessionIdSchema.make("ses_tracker");
+
+test("a completed registration cannot evict a replacement write bucket", () =>
+  runPromise(
+    Effect.gen(function* staleCompletion() {
+      const tracker = yield* OutstandingWrites;
+      const completeOld = yield* tracker.register(session);
+      yield* completeOld();
+
+      const completeCurrent = yield* tracker.register(session);
+      yield* completeOld();
+
+      const joining = yield* tracker
+        .landed(session)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+
+      const finishedEarly = joining.pollUnsafe() !== undefined;
+      yield* completeCurrent();
+      yield* Fiber.join(joining);
+      assert.equal(
+        finishedEarly,
+        false,
+        "the replacement write still owns the join"
+      );
+    }).pipe(Effect.provide(OutstandingWrites.layer))
+  ));
 
 test(
   "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
