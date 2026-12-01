@@ -40,7 +40,6 @@ import {
   hostLocationKey,
   Mailroom,
   ProcessIdentity,
-  processLock,
   RequestIdSchema,
 } from "../../platform/platform.ts";
 import type {
@@ -90,7 +89,6 @@ import {
   Unproven,
   Untraced,
   unsentWith,
-  withRendered,
 } from "./handoff.ts";
 import { BootIdSchema } from "./run.ts";
 import {
@@ -100,7 +98,6 @@ import {
   observed as observedChain,
   paused,
   PlanSchema,
-  planRendered,
   proceeding,
   ReviewStep,
   rewound,
@@ -110,8 +107,11 @@ import {
 } from "./state.ts";
 import type { Plan } from "./state.ts";
 import { decideShip, ShipDecisionSchema, shipKickoff } from "./step.ts";
-import { shipStorage } from "./storage.ts";
-import { WriteNumberSchema } from "./write-number.ts";
+import { shipStorage, ShipWriter } from "./storage.ts";
+
+export { STORAGE_DEADLINE, StorageUnanswered } from "./storage.ts";
+
+export { RefusalSchema } from "./command.ts";
 
 const Ship = Schema.toType(ShipState);
 const MessageID = Schema.toType(MessageIdSchema);
@@ -124,9 +124,6 @@ export const causeMessage = (cause: Cause.Cause<unknown>) =>
 
 /** How long an automatic continuation's admission may take before Ship treats it as uncertain and moves on. */
 const ADMISSION_CAP = "20 seconds";
-
-/** How long a plugin-storage step may keep a ship's job waiting before its outcome counts as unknown. */
-export const STORAGE_DEADLINE = "10 seconds";
 
 /** How long an attach waits for the review to stamp its seal before it reads the review's record instead. */
 export const STAMP_DEADLINE = "30 seconds";
@@ -148,12 +145,6 @@ export class PromptGone extends Schema.TaggedError<
   PromptGone,
   { readonly brand: unique symbol }
 >()("PromptGone", { message: Schema.String }) {}
-
-/** Plugin storage did not answer in time: the step may still land, so it is never assumed and the next job reads again. */
-export class StorageUnanswered extends Schema.TaggedError<
-  StorageUnanswered,
-  { readonly brand: unique symbol }
->()("StorageUnanswered", { message: Schema.String }) {}
 
 /** The review did not answer the stamp in time: whether it stamped is read from its record. */
 export class StampUnanswered extends Schema.TaggedError<
@@ -190,12 +181,6 @@ const SESSION_DELETED = "The session was deleted, and its ship with it.";
 const MARKER =
   "Directorate Ship continuation marker. It does not request any action on its own.";
 
-// ---------- jobs ----------
-/**
- * Who waits for a job's answer: a command's caller, a new seal's Liaison (`event`, within a tool's deadline), a host
- * hook or the event tap (`hook`, within a hook's deadline), a model request whose render left the job a verdict to
- * write (answered with no replacement once it is written), or no one (the ship's own timer, a gap, a repair).
- */
 export const JobKindSchema = Schema.Literals([
   "command",
   "event",
@@ -212,7 +197,6 @@ export const isHookJob = Schema.is(JobKindSchema.pick(["hook"]));
 
 const isRenderJob = Schema.is(JobKindSchema.pick(["render"]));
 
-/** What each trigger carries, as its event spells it. */
 export const TriggerFields = {
   command: {
     attachments: Schema.Boolean,
@@ -234,73 +218,61 @@ export const TriggerFields = {
   },
 };
 
-/** `/directorate-ship` with `command`; `attachments` says whether its prompt carries any. */
 export class CommandTrigger extends Schema.TaggedClass<
   CommandTrigger,
   { readonly brand: unique symbol }
 >()("Command", TriggerFields.command) {}
 
-/** A new seal `seal` its Liaison sealed for the ship: a kickoff's (with `ship` and its `scope`), or a re-check of `recheckOf`. */
 export class SealedTrigger extends Schema.TaggedClass<
   SealedTrigger,
   { readonly brand: unique symbol }
 >()("Sealed", TriggerFields.sealed) {}
 
-/** An inbox item of the session settled. */
 export class SettledTrigger extends Schema.TaggedClass<
   SettledTrigger,
   { readonly brand: unique symbol }
 >()("Settled", TriggerFields.settled) {}
 
-/** An inbox item `id` of kind `kind` was queued for the session. */
 export class EnqueuedTrigger extends Schema.TaggedClass<
   EnqueuedTrigger,
   { readonly brand: unique symbol }
 >()("Enqueued", TriggerFields.enqueued) {}
 
-/** The session's execution ended at `at`, failing for `reason` unless it succeeded. */
 export class TerminalTrigger extends Schema.TaggedClass<
   TerminalTrigger,
   { readonly brand: unique symbol }
 >()("Terminal", TriggerFields.terminal) {}
 
-/** The session moved to another OpenCode location. */
 export class MovedTrigger extends Schema.TaggedClass<
   MovedTrigger,
   { readonly brand: unique symbol }
 >()("Moved", {}) {}
 
-/** The session was deleted: the ship's record goes, ahead of anything else queued. */
 export class DeletedTrigger extends Schema.TaggedClass<
   DeletedTrigger,
   { readonly brand: unique symbol }
 >()("Deleted", {}) {}
 
-/** The idle hook saw background subagents `seen` running, each with when. */
 export class IdleTrigger extends Schema.TaggedClass<
   IdleTrigger,
   { readonly brand: unique symbol }
 >()("Idle", TriggerFields.idle) {}
 
-/** A render found the plan's marker superseded or without provenance: the ship stops for `reason`. */
 export class PauseVerdict extends Schema.TaggedClass<
   PauseVerdict,
   { readonly brand: unique symbol }
 >()("Pause", { reason: Schema.String }) {}
 
-/** A render found a checkpoint hides the plan's promoted marker: the ship stops, its input no longer queued. */
 export class UnqueueVerdict extends Schema.TaggedClass<
   UnqueueVerdict,
   { readonly brand: unique symbol }
 >()("Unqueue", { reason: Schema.String }) {}
 
-/** A render found a prior boot's plan, never rendered, is no longer the step the seal and tree call for: it is dropped. */
 export class UnplanVerdict extends Schema.TaggedClass<
   UnplanVerdict,
   { readonly brand: unique symbol }
 >()("Unplan", {}) {}
 
-/** What a render found the plan needs besides its render, which `progress` writes, never the render itself. */
 export const VerdictSchema = Schema.Union([
   PauseVerdict,
   UnqueueVerdict,
@@ -309,13 +281,11 @@ export const VerdictSchema = Schema.Union([
 
 export type Verdict = typeof VerdictSchema.Type;
 
-/** A render's `verdict` on plan `plan`, for `progress` to write onto the ship as stored, if it still has that plan. */
 export class RenderedTrigger extends Schema.TaggedClass<
   RenderedTrigger,
   { readonly brand: unique symbol }
 >()("Rendered", { plan: MessageID, verdict: VerdictSchema }) {}
 
-/** Reconcile from the host's record what a missed callback or a prior instance left; `failed` is how the host said a turn ended. */
 export class ReconcileTrigger extends Schema.TaggedClass<
   ReconcileTrigger,
   { readonly brand: unique symbol }
@@ -334,9 +304,7 @@ export const TriggerSchema = Schema.Union([
   RenderedTrigger,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-/** One unit of the ship's work: what started it, who waits for its answer, and what a failure logs. */
 export const JobSchema = Schema.Struct({
-  /** A command's inquiry into its queued input is done: the command itself runs next. */
   inquired: Schema.Boolean,
   kind: JobKindSchema,
   label: Schema.String,
@@ -358,21 +326,11 @@ export const RenderReplySchema = Schema.Struct({
 
 export type RenderReply = typeof RenderReplySchema.Type;
 
-/** The refusals a command answers with instead of acting. */
-export const RefusalSchema = Schema.Union([
-  ShipStatus,
-  ShipElsewhere,
-  ShipCommandRefused,
-]);
-
-// ---------- what the decide step settles on ----------
-/** Store `ship`; a manual command then answers with `status` instead of a continuation. */
 export class WriteDecision extends Schema.TaggedClass<
   WriteDecision,
   { readonly brand: unique symbol }
 >()("Write", { ship: Ship, status: Schema.optional(Schema.String) }) {}
 
-/** Submit the next input `text` as `id`: store `intent`, send, then store `submitted`. */
 export class SubmitDecision extends Schema.TaggedClass<
   SubmitDecision,
   { readonly brand: unique symbol }
@@ -384,13 +342,11 @@ export class SubmitDecision extends Schema.TaggedClass<
   text: Schema.String,
 }) {}
 
-/** Deciding died: an active ship stops for `message` rather than leave a consumed turn without a next step. */
 export class FaultDecision extends Schema.TaggedClass<
   FaultDecision,
   { readonly brand: unique symbol }
 >()("Fault", { message: Schema.String }) {}
 
-/** Nothing to do: the job is answered. */
 export class NoDecision extends Schema.TaggedClass<
   NoDecision,
   { readonly brand: unique symbol }
@@ -403,7 +359,6 @@ export const DecisionSchema = Schema.Union([
   NoDecision,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-/** Decide from `from`, the ship whose turn is used up; `manual` for a resume, whose defects are its own. */
 export class AdvanceMode extends Schema.TaggedClass<
   AdvanceMode,
   { readonly brand: unique symbol }
@@ -413,7 +368,6 @@ export class AdvanceMode extends Schema.TaggedClass<
   pausesOnDefect: Schema.Boolean,
 }) {}
 
-/** Start a new ship for `request`, from the command whose prompt has `attachments`. */
 export class StartMode extends Schema.TaggedClass<
   StartMode,
   { readonly brand: unique symbol }
@@ -457,13 +411,7 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const uuid = random.uuidV4();
   const boot = BootIdSchema.make(yield* uuid);
   const { pid } = yield* ProcessIdentity;
-  /**
-   * Each session's write permit, shared by every activation in the process: progress's writes, the render's, and the
-   * record's removal take turns on it, so a write that re-checks the stored record under it never lands after a
-   * removal, even one an activation handing the ship over is still finishing.
-   */
-  const locks = yield* processLock("ship");
-
+  const writer = yield* ShipWriter;
   const storage = shipStorage(host);
   const { location } = storage;
 
@@ -489,9 +437,6 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
 
   /** Each command's invocation, by its request, while it runs: the prompt a manual submission sends. */
   const invocations = new Map<RequestId, CommandInvocation>();
-
-  /** Orders writes: each one's number is higher than every write before it, so a transition adopts only the newest. */
-  let written = WriteNumberSchema.make(0);
 
   /** Answers `job` with `exit`: a command's caller hears it; an event's failure is logged, as the old callbacks did. */
   const finish = (job: Job, exit: Exit.Exit<unknown, unknown>) =>
@@ -551,53 +496,6 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       )
     );
 
-  /** Each session's plugin-storage steps still running: each is done once its step has ended, however it ended. */
-  const steps = new Map<SessionId, Set<Deferred.Deferred<true>>>();
-
-  /**
-   * Runs plugin-storage `step` under the session's write permit, on a fiber of the activation's own (Mailroom `detach`),
-   * waiting at most `STORAGE_DEADLINE` for it. A step OpenCode holds longer still runs to its end and keeps the permit
-   * until then, so no later write of the session lands before it; its caller fails with `StorageUnanswered` and assumes
-   * nothing (the next job reads the record again). A reload stops the wait, never the step. The step is tracked as the
-   * session's until it ends: the ship's actor, stopping, joins it (`landed`), so its claim, and with it the server lease,
-   * goes only once every write it started has landed.
-   */
-  const guarded = <A, E>(sessionID: SessionId, step: Effect.Effect<A, E>) =>
-    Effect.gen(function* guarding() {
-      const ended = yield* Deferred.make<true>();
-
-      const running =
-        steps.get(sessionID) ?? new Set<Deferred.Deferred<true>>();
-
-      running.add(ended);
-      steps.set(sessionID, running);
-
-      const fiber = yield* mailroom.detach(
-        locks.withPermit(sessionID, step).pipe(
-          Effect.ensuring(
-            Effect.suspend(() => {
-              running.delete(ended);
-
-              if (running.size === 0 && steps.get(sessionID) === running) {
-                steps.delete(sessionID);
-              }
-
-              return Deferred.succeed(ended, true);
-            })
-          )
-        )
-      );
-
-      return yield* awaitAtMost(
-        fiber,
-        STORAGE_DEADLINE,
-        () =>
-          new StorageUnanswered({
-            message: `OpenCode's plugin storage did not answer within ${STORAGE_DEADLINE}.`,
-          })
-      );
-    }).pipe(Effect.uninterruptible);
-
   /**
    * Holds an automatic admission to `ADMISSION_CAP`, on a fiber of the activation's own: a wedged host leaves it
    * uncertain instead of blocking a reload. It writes nothing, so it does not hold the ship's claim: an admission that
@@ -616,30 +514,6 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
         )
       )
     );
-
-  /** Resolves once every plugin-storage step of `sessionID` that is running now has ended. */
-  const landed = (sessionID: SessionId) =>
-    Effect.suspend(() =>
-      Effect.forEach([...(steps.get(sessionID) ?? [])], Deferred.await, {
-        discard: true,
-      })
-    );
-
-  /** Stores `next`, keeping a render the stored record already has; what was written. Run under the write permit. */
-  const writeShip = Effect.fnUntraced(function* writeShip(
-    sessionID: SessionId,
-    next: ShipState
-  ) {
-    const ship = withRendered(next, yield* storage.peek(sessionID));
-    yield* storage.write(sessionID, ship);
-    written = WriteNumberSchema.make(written + 1);
-
-    return { owned: storage.owns(ship), ship, version: written };
-  });
-
-  /** Writes `next` under the session's write permit, keeping a render the stored record already has; what was written. */
-  const commit = (sessionID: SessionId, next: ShipState) =>
-    guarded(sessionID, writeShip(sessionID, next));
 
   const history = (sessionID: SessionId) =>
     host.session.context({ sessionID }).pipe(Effect.orElseSucceed(() => []));
@@ -885,9 +759,9 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
       seal: typeof SealIdSchema.Type,
       ship: typeof ShipIdSchema.Type
     ) =>
-      guarded(sessionID, storage.intend(sessionID, seal)).pipe(
-        Effect.andThen(stamped(seal, ship))
-      ),
+      writer
+        .recordAttachIntent(sessionID, seal)
+        .pipe(Effect.andThen(stamped(seal, ship))),
     blocker,
     boot,
     capped,
@@ -904,56 +778,10 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
           return message && messageKind(message);
         })
       ),
-    commit,
-    /**
-     * Records the render of `base`'s plan if `render`, onto whatever is stored for the same plan (a write by `progress`
-     * meanwhile is kept, and a record removed meanwhile stays removed); whether the stored plan is rendered now.
-     */
-    commitRender: (sessionID: SessionId, base: ShipState, render: boolean) =>
-      guarded(
-        sessionID,
-        Effect.gen(function* rendering() {
-          const current = yield* storage.peek(sessionID);
-          const { plan } = base;
-
-          const samePlan =
-            plan !== undefined &&
-            current !== undefined &&
-            isRunning(current) &&
-            current.plan?.id === plan.id;
-
-          if (!samePlan || !current) {
-            return { applied: false };
-          }
-
-          if (!render || current.plan?.rendered) {
-            return { applied: current.plan?.rendered === true };
-          }
-
-          const write = planRendered(current);
-          yield* storage.write(sessionID, write);
-          written = WriteNumberSchema.make(written + 1);
-
-          return {
-            applied: true,
-            committed: {
-              owned: write.location === location,
-              ship: write,
-              version: written,
-            },
-          };
-        })
-      ),
+    commit: writer.commit,
+    commitRender: writer.commitRender,
     decide,
-    /**
-     * Removes the ship's record and any attach in flight, under the session's write permit: a render in flight lands
-     * first, or not at all.
-     */
-    drop: (sessionID: SessionId) =>
-      guarded(
-        sessionID,
-        storage.settle(sessionID).pipe(Effect.andThen(storage.drop(sessionID)))
-      ),
+    drop: writer.drop,
     finish,
     history,
     /** The host's session record: where the session is now, and whether its turn has settled. */
@@ -982,18 +810,8 @@ export const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
     intent: storage.intent,
     /** The command's invocation, kept by request while the command runs. */
     invocations,
-    landed,
-    /** Stores `next`, if there is one, then removes the attach in flight, in one turn of the session's write permit. */
-    link: (sessionID: SessionId, next: ShipState | undefined) =>
-      guarded(
-        sessionID,
-        Effect.gen(function* linking() {
-          const linked = next ? yield* writeShip(sessionID, next) : undefined;
-          yield* storage.settle(sessionID);
-
-          return Option.fromNullishOr(linked);
-        })
-      ),
+    landed: writer.landed,
+    link: writer.link,
     load: storage.load,
     location,
     marker,
@@ -1063,7 +881,9 @@ export class ShipDesk extends Context.Service<
   Effect.Success<ReturnType<typeof makeDesk>>
 >()("directorate/ShipDesk") {
   /** One desk per activation, shared by its Ship actors. */
-  static readonly layer = Layer.effect(ShipDesk, makeDesk());
+  static readonly layer = Layer.effect(ShipDesk, makeDesk()).pipe(
+    Layer.provideMerge(ShipWriter.layer)
+  );
 }
 
 // ---------- the effects ----------

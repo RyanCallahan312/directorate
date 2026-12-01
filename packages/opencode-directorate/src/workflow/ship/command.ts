@@ -62,6 +62,13 @@ export class ShipStatus extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ShipStatus", { message: Schema.String }) {}
 
+/** The refusals a command answers with instead of acting. */
+export const RefusalSchema = Schema.Union([
+  ShipStatus,
+  ShipElsewhere,
+  ShipCommandRefused,
+]);
+
 /** What /directorate-ship does instead of starting a ship; `forget` takes the pending input's id after it. */
 const ShipVerbSchema = Schema.Literals([
   "status",

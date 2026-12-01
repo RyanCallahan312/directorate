@@ -1,0 +1,20 @@
+[
+  {
+    "id": "A1-4b5b7b30c8d878c7",
+    "destination": "mode",
+    "reason": "The activation's write tracker owns a session-indexed collection of completion Deferreds. Only the detached write's finalizer removes and signals its registration, regardless of the write's exit.",
+    "proof": {
+      "digest": "3b6cd59fec4abb2983b7f7242372da24274093b7edd0d486e91f6911b61a1b2d",
+      "name": "outstandingWrites"
+    }
+  },
+  {
+    "id": "A1-c52f4bbef095aa71",
+    "destination": "mode",
+    "reason": "landed captures the session's current registrations when the join starts and awaits each completion without inspecting success. F5 separately observes the claimed writer and lease remaining held after the close cap.",
+    "proof": {
+      "digest": "9834c71243f936217ad9462068b8c0b4655adb1f211a3a9d56630682291950dc",
+      "name": "landed"
+    }
+  }
+]
