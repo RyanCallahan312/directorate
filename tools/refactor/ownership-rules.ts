@@ -43,7 +43,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-b",
-    /^workflow\/review\/(?:(?:bureau|capture|command|door|foreign-recovery|launches|logic|observation|prefix|reconciliation|tools)\.ts$|effect\/|observer(?:[./-]|$))/u,
+    /^workflow\/review\/(?:(?:active-seal|bureau|cancellation-latches|capture(?:-requests)?|command|door(?:-access|-jobs)?|filing-channels|foreign-recovery|inner-door|launches|logic|observation|prefix|reconciliation|session-ports|settings-line|tools|writer-office)\.ts$|effect\/|observer(?:[./-]|$))/u,
   ],
   [
     "W2-c",
@@ -97,7 +97,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-b",
-    /^(?:review-(?:actor-port|boot|launches|observe-handover|reads|recheck|reconcile-key|rehydrate)|settings-prefix)\.test\.ts$/u,
+    /^(?:review-(?:activation-policy|actor-port|boot|capture-commit|invoke-effects|launches|observe-handover|reads|recheck|reconcile-key|rehydrate)|settings-prefix)\.test\.ts$/u,
   ],
   ["W2-c", /^binding(?:-markers)?\.test\.ts$/u],
   [

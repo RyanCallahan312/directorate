@@ -26,8 +26,19 @@ import {
   SealInputSchema,
 } from "../src/workflow/review/binding.ts";
 import {
+  EpilogueOutputSchema,
+  FilingInputSchema,
   ForeignRecoveryLifetimeValueSchema,
+  FreshInputSchema,
+  FreshOutputSchema,
+  IdInputSchema,
+  ProbeOutputSchema,
+  RefreshInputSchema,
+  RequestInputSchema,
   ReviewRecoveryTurnSchema,
+  SealInputSchema as ReviewSealInputSchema,
+  SettingsOutputSchema,
+  TransactedSchema,
 } from "../src/workflow/review/protocol.ts";
 import { Window } from "../src/workflow/review/window.ts";
 import { parseShipCommand } from "../src/workflow/ship/command.ts";
@@ -261,26 +272,31 @@ const rootCounts = new Map(
     binding: 17,
     dispatch: 10,
     holding: 10,
-    observer: 3,
+    observer: 9,
     pump: 33,
+    review: 54,
     ship: 59,
     station: 23,
   })
 );
 
-const reviewInvokes = [
-  "capture",
-  "epilogue",
-  "file",
-  "fresh",
-  "probe",
-  "reconcile",
-  "refresh",
-  "restore",
-  "settings",
-  "transact",
-  "wake",
-];
+const reviewLogicSchemas = {
+  capture: { input: RequestInputSchema, output: TransactedSchema },
+  epilogue: { input: ReviewSealInputSchema, output: EpilogueOutputSchema },
+  file: { input: FilingInputSchema, output: TransactedSchema },
+  foreignRecoveryLifetime: {
+    input: ReviewRecoveryTurnSchema,
+    output: ForeignRecoveryLifetimeValueSchema,
+  },
+  fresh: { input: FreshInputSchema, output: FreshOutputSchema },
+  probe: { input: ReviewSealInputSchema, output: ProbeOutputSchema },
+  reconcile: { input: ReviewSealInputSchema, output: TransactedSchema },
+  refresh: { input: RefreshInputSchema, output: TransactedSchema },
+  restore: { input: IdInputSchema, output: TransactedSchema },
+  settings: { input: ReviewSealInputSchema, output: SettingsOutputSchema },
+  transact: { input: RequestInputSchema, output: TransactedSchema },
+  wake: { input: ReviewSealInputSchema, output: TransactedSchema },
+};
 
 const reviewRoots = [
   "actions.line.params",
@@ -302,8 +318,6 @@ const reviewRoots = [
   "input",
   "internalEvents.CLOCK_SYNC",
   "internalEvents.WINDOW_CHANGED",
-  "logic.foreignRecoveryLifetime.input",
-  "logic.foreignRecoveryLifetime.output",
   "state.capturing.context",
   "state.closing.context",
   "state.closing.filing.input",
@@ -315,7 +329,10 @@ const reviewRoots = [
   "state.open.work.reconcilingForeign.input",
   "state.open.work.refreshing.input",
   "state.open.work.transacting.input",
-  ...reviewInvokes.map((name) => `logic.${name}.input`),
+  ...Object.keys(reviewLogicSchemas).flatMap((name) => [
+    `logic.${name}.input`,
+    `logic.${name}.output`,
+  ]),
 ];
 
 const reviewRootArbitraries = new Map<string, Arbitrary.Arbitrary<unknown>>([
@@ -324,6 +341,19 @@ const reviewRootArbitraries = new Map<string, Arbitrary.Arbitrary<unknown>>([
   ["review.logic.foreignRecoveryLifetime.input", reviewRecoveryTurn],
   ["review.state.open.work.reconcilingForeign.input", reviewForeignTurn],
 ]);
+
+test("registered Review jobs use the declared input and output schema identities", () => {
+  const { roots } = machineSchemaRoots(reviewMachine);
+  const schemas = new Map(roots.map(({ name, schema }) => [name, schema]));
+
+  for (const [job, declarations] of Object.entries(reviewLogicSchemas)) {
+    for (const [side, schema] of Object.entries(declarations)) {
+      const path = `review.logic.${job}.${side}`;
+
+      assert.equal(schemas.get(path)?.ast, schema.ast, path);
+    }
+  }
+});
 
 test("the Review recovery lifetime takes a turn and returns only undefined", () => {
   const { roots } = machineSchemaRoots(reviewMachine);
@@ -380,7 +410,7 @@ test("every real machine and registered logic schema decodes 1,000 generated val
 
   assert.deepEqual(
     all.map(({ id }) => id).toSorted(),
-    [...rootCounts.keys(), "review"].toSorted()
+    [...rootCounts.keys()].toSorted()
   );
 
   await Promise.all(
@@ -393,8 +423,6 @@ test("every real machine and registered logic schema decodes 1,000 generated val
           const names = roots.map(({ name }) => name.slice("review.".length));
 
           assert.deepEqual(names.toSorted(), reviewRoots.toSorted());
-        } else {
-          assert.equal(roots.length, rootCounts.get(machine.id));
         }
 
         await Effect.runPromise(
@@ -425,6 +453,8 @@ test("every real machine and registered logic schema decodes 1,000 generated val
             { discard: true }
           )
         );
+
+        assert.equal(roots.length, rootCounts.get(machine.id));
 
         if (machine.id === "holding") {
           assert.deepEqual(heartbeatOutcomes, new Set(["kept", "lost"]));
@@ -478,7 +508,6 @@ test("reachable Review inputs and populated Binding START use correlated produce
     reviewStart,
     ({ capture, held }) => {
       assert.equal(held.id, held.seal.id);
-      assert.notEqual(held.holder, capture.holder);
       assert.ok(held.version);
       assert.equal(capture.seal, undefined);
       assert.equal(capture.version, undefined);

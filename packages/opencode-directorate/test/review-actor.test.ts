@@ -67,7 +67,12 @@ import { ProseSchema, ToolCall } from "../src/seal/door.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, RecoveryWake, ReviewDoor } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  RecoveryWake,
+  ReviewDoor,
+  ReviewReconciliation,
+} from "../src/seal/seal.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
 import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
 import {
@@ -723,6 +728,46 @@ test("a capture stopped by its activation closing commits nothing, and its calle
     }).pipe(Effect.scoped)
   ));
 
+test("Review adopts an external seal before its next command enters", () =>
+  run(
+    Effect.gen(function* externalReadback() {
+      const store = yield* Records;
+      const door = yield* ReviewDoor;
+      const bureau = yield* ReviewBureau;
+      const seal = yield* storeSeal(60);
+      const session = SessionIdSchema.make("ses_external-readback");
+
+      yield* bureau.adopt(seal.id);
+
+      const external = Seal.make({
+        ...seal,
+        description: "externally replaced seal",
+      });
+
+      writeFileSync(
+        path.join(store.root, seal.id, "seal.json"),
+        yield* Schema.encodeEffect(SealJson)(external)
+      );
+      assert.equal(
+        (yield* door.sealFor(session, seal.id)).description,
+        seal.description
+      );
+
+      const seen = yield* door.mutate(seal.id, BackgroundWrite.make({}), () =>
+        door
+          .sealFor(session, seal.id)
+          .pipe(Effect.map((adopted) => ({ out: adopted.description })))
+      );
+
+      assert.equal(
+        seen,
+        external.description,
+        "the writer had already adopted the replacement when the command entered"
+      );
+      yield* noDeadLetters;
+    })
+  ));
+
 test("a gap marked on a review without runs to settle leaves it serving the door", () =>
   run(
     Effect.gen(function* gap() {
@@ -731,7 +776,7 @@ test("a gap marked on a review without runs to settle leaves it serving the door
       const seal = yield* storeSeal(60);
 
       yield* bureau.adopt(seal.id);
-      yield* bureau.reconcile(seal.id);
+      yield* ReviewReconciliation.use((review) => review.reconcile(seal.id));
       yield* describe(seal.id, "after the gap");
 
       assert.equal((yield* store.load(seal.id)).description, "after the gap");

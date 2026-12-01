@@ -8,12 +8,12 @@ stateDiagram-v2
     %% Source: export const channelOf = <A, E>
     %% Source: const stepDown =
     %% Source: export const submitOnPump =
-    %% Source: ask: <A, E>(
+    %% Source: const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
     %% Source: post: <A, E>(
     %% Source: detach: <A, E>(effect
     %% Source: const handOver = async
     %% Source: const requestHandover = (table: ClaimsTable
-    %% Source: const post = <T extends Revision
+    %% Source: export const postReviewCommand =
     %% Tests: ask answers with the command's typed success
     %% Tests: yield waits for the holder to finish
     %% Tests: test("a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded", () =>

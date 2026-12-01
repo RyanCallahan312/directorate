@@ -1,0 +1,29 @@
+[
+  {
+    "id": "A1-45d03bad9e427ce6",
+    "destination": "property",
+    "reason": "The observer-only hydration leaves the exact claim’s owed mark for the next armed writer, which takes it before serving.",
+    "proof": {
+      "digest": "7339a1f09d3fabdfc8e26a668207214645c3eeb4840501cc41669ce5668b701e",
+      "name": "quiet Review startup leaves reconciliation debt for the next eligible writer"
+    }
+  },
+  {
+    "id": "A1-324ead120ac55532",
+    "destination": "property",
+    "reason": "The local projection is still old immediately after the out-of-band rewrite but is already replaced when the queued command begins.",
+    "proof": {
+      "digest": "911b9cbc7abd1d5d7c20ed810a7ead3e678136c4cd47f3cb33f2936c1da046e0",
+      "name": "Review adopts an external seal before its next command enters"
+    }
+  },
+  {
+    "id": "A1-42b782ffc0cecbf5",
+    "destination": "property",
+    "reason": "Two requests get the frozen reply while the command is held, without spending the fallback read; after filing the next request consumes it.",
+    "proof": {
+      "digest": "7549560b322915bb8d191bcaadae72cd925aeff16f3ddc2838a2c9d993287f28",
+      "name": "a busy Review serves its frozen settings directly, then filing restores the unfrozen fallback"
+    }
+  }
+]

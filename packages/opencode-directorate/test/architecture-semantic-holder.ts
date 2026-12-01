@@ -18,7 +18,7 @@ import type { SemanticFile } from "./architecture-semantic-project.ts";
 
 type SymbolOf = (node: Node) => TsSymbol | undefined;
 
-const contextHolder = /\/workflow\/review\/logic\.ts$/u;
+const contextHolder = /\/workflow\/review\/inner-door\.ts$/u;
 const effectModule = /\/effect\/(?:dist|src)\/effect\./iu;
 
 const provesHolderEquality = (node: Node, symbolOf: SymbolOf) => {
@@ -127,6 +127,6 @@ export const hasProvenHolder = (
   ) &&
   files.some(
     ({ source, nodes }) =>
-      source.fileName.endsWith("/workflow/review/bureau.ts") &&
+      source.fileName.endsWith("/workflow/review/door-access.ts") &&
       nodes.some((node) => commitsUnderHolder(node, symbolOf))
   );

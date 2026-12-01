@@ -1,0 +1,92 @@
+[
+  {
+    "id": "A1-0db0b36d35479145",
+    "destination": "protocol",
+    "reason": "The machine registers the invokes, logic retains their expansion exports, protocol owns their schemas, and the Review desk and same-seal inner door remain outside actor state.",
+    "proof": {
+      "digest": "caa51696d441f9d49d1951a0bde9dd89205c618cab85a1b6f765d6d7a85d81cd",
+      "name": "Invoke ownership and dependencies"
+    }
+  },
+  {
+    "id": "A1-5652b0d234ed7bd2",
+    "destination": "property",
+    "reason": "Capturing executes the exact queued request job; an empty take returns cancelled with no seal or version without touching Records. The actual persistence of a new seal and ledger belongs to the separate capture job.",
+    "proof": {
+      "digest": "c5f0b00bfecb7da37bd764f53acf22ed081d38f3f8442113232c321f4de0e90f",
+      "name": "empty capture and empty transaction have different store dependencies"
+    }
+  },
+  {
+    "id": "A1-11e9d98d3f202d1c",
+    "destination": "property",
+    "reason": "Transacting runs the exact queued job. Unlike capturing, an empty take samples the store version via adopted before handing back cancelled.",
+    "proof": {
+      "digest": "c5f0b00bfecb7da37bd764f53acf22ed081d38f3f8442113232c321f4de0e90f",
+      "name": "empty capture and empty transaction have different store dependencies"
+    }
+  },
+  {
+    "id": "A1-cefc2fb0078281c0",
+    "destination": "property",
+    "reason": "No held version avoids the store read. A known missing stamp set can differ, a failed stat is not evidence of a change, and an equal structurally distinct version is unchanged. The clock sample is preserved without truncation.",
+    "proof": {
+      "digest": "5a63880a7da175b5022eade3d98cb810de7fabc0c2b3e494a49d85172f92794d",
+      "name": "freshness distinguishes a known absent store version from a failed read and preserves fractional time"
+    }
+  },
+  {
+    "id": "A1-c74a3ccce72e0058",
+    "destination": "property",
+    "reason": "Restore loads the current stored seal before sampling its version. Missing seal fails rather than adopting emptiness; a failed version read does not discard a successfully loaded seal. This does not repair the store or guarantee an atomic pair.",
+    "proof": {
+      "digest": "d32f7e5d1e20a584c89156940cbb65689225dffb19afcde90fd04a9b29fcf506",
+      "name": "restore reads the replacement seal first and samples its version after the read"
+    }
+  },
+  {
+    "id": "A1-27b7eeeafeb2dc23",
+    "destination": "mode",
+    "reason": "The production notifier finds the owner's parent and sends only to a local, unarchived, unreverted session, without resuming it. Report applies the recovered-owner qualification before reaching this invoke dependency.",
+    "proof": {
+      "digest": "12ca866521ac478bbf0ad97294fdf1e7e957bc427671d5f40800ef500c8dce66",
+      "name": "notifyRecoveredReview"
+    }
+  },
+  {
+    "id": "A1-fcce980fefdd5e7d",
+    "destination": "property",
+    "reason": "Replayed recovered attempts carry exactly the same raw host message ID. A repeat host call is intentional; deduplication belongs to the host, not to a once-only sender.",
+    "proof": {
+      "digest": "295b814b873d1fbc14cecf3effe690f7e211c5ce106833c1b393a37ab019584a",
+      "name": "the invoked epilogue closes before notice, reuses the raw recovered ID, and only then clears its debt"
+    }
+  },
+  {
+    "id": "A1-7bdb3cfb1943715a",
+    "destination": "property",
+    "reason": "The live invoke reads the report, attempts cleanup, then sends the applicable notice and acknowledges the owed marker. This property exercises the real recovered route; existing filing/closing evidence separately covers the caller reply, unattended route and persisted replay.",
+    "proof": {
+      "digest": "295b814b873d1fbc14cecf3effe690f7e211c5ce106833c1b393a37ab019584a",
+      "name": "the invoked epilogue closes before notice, reuses the raw recovered ID, and only then clears its debt"
+    }
+  },
+  {
+    "id": "A1-8a2187f317875fba",
+    "destination": "property",
+    "reason": "Corrects the old 'not tried again' claim: a handled cleanup or notice failure can still reach acknowledgement; a failed acknowledgement or earlier interruption can leave debt, and reported actor restoration can replay even without debt. Replay is not guaranteed delivery.",
+    "proof": {
+      "digest": "295b814b873d1fbc14cecf3effe690f7e211c5ce106833c1b393a37ab019584a",
+      "name": "the invoked epilogue closes before notice, reuses the raw recovered ID, and only then clears its debt"
+    }
+  },
+  {
+    "id": "A1-3532b1f08f3957c6",
+    "destination": "property",
+    "reason": "The existing settings invoke loads by held repo, and a failed load answers every pending request with unreadable without freezing. Success freezes even known absence; without a seal no load takes place.",
+    "proof": {
+      "digest": "b6af9d2373fabd951b00a2b058ba2229f6ceb02fb0bdf39f1c90bf82ab4790cf",
+      "name": "the final waiter shares the actual settings load result, including known absence and retry after failure"
+    }
+  }
+]

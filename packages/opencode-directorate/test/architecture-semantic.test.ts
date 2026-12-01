@@ -27,6 +27,56 @@ import { actorWaits, askCycles } from "./architecture-semantic-waits.ts";
 
 const binding = "workflow/review/binding.ts";
 
+const packageSnapshotReads = (project: Project) =>
+  snapshotReads(project, sourceRoot, semanticFiles(project, sourceRoot));
+
+test("G3 keeps the hinted committed read in the Review selector", () => {
+  const bureau = "workflow/review/bureau.ts";
+  const owner = "workflow/review/machine/";
+  const selectors = `${owner}selectors.ts`;
+  const read = "snapshot.context.holding.seal";
+
+  const selectorLine =
+    source(selectors)
+      .split("\n")
+      .findIndex((line) => line.includes(read)) + 1;
+
+  assert.ok(selectorLine > 0);
+  assert.ok(
+    withArchitectureProject(packageRoot, packageSnapshotReads).some(
+      ({ file, line, allowed, snapshotOwners }) =>
+        file === selectors &&
+        line === selectorLine &&
+        allowed &&
+        snapshotOwners.includes(owner)
+    )
+  );
+
+  const mutant = substitute(
+    `import { holds } from "./machine/context.ts";\n${source(bureau)}`,
+    "office.peekWith(id, selectCommittedSeal)",
+    `office.peekWith(id, (snapshot) =>
+      holds(snapshot.context)
+        ? ${read}
+        : undefined
+    )`
+  );
+
+  const leakedLine =
+    mutant.split("\n").findIndex((line) => line.includes(read)) + 1;
+
+  assert.ok(leakedLine > 0);
+  assert.ok(
+    withFixtures({ [bureau]: mutant }, packageSnapshotReads).some(
+      ({ file, line, allowed, snapshotOwners }) =>
+        file === bureau &&
+        line === leakedLine &&
+        !allowed &&
+        snapshotOwners.includes(owner)
+    )
+  );
+});
+
 const markerSeed = () =>
   `${substitute(source(binding), "  FileSystem,", "  Fiber,\n  FileSystem,")}\nexport const markerJoinProof = Fiber.join;\n`;
 
@@ -369,6 +419,8 @@ ${origin}
     [logic]: `${source(logic)}
 import { Schema as ProbeSchema } from "effect";
 import { SealIdSchema as ProbeSealId } from "../../seal/seal-id.ts";
+import type { SealId } from "../../seal/seal-id.ts";
+import { RecoveryWake, ReviewDoor } from "../../seal/seal.ts";
 const probeMutate = (id: SealId) => ReviewDoor.use((door) =>
   door.mutate(id, RecoveryWake.make({}), () => Effect.succeed({ out: undefined }))
 ).pipe(Effect.asVoid);

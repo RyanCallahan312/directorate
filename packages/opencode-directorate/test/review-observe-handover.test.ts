@@ -9,12 +9,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  Cause,
   ConfigProvider,
   DateTime,
   Effect,
   Fiber,
   Layer,
   Option,
+  Queue,
   Ref,
   Stream,
 } from "effect";
@@ -25,9 +27,10 @@ import { finished } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
-import { Records } from "../src/records/records.ts";
-import type { Seal } from "../src/seal/record.ts";
+import { ActiveSeal, Records } from "../src/records/records.ts";
+import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import type { SealId } from "../src/seal/seal-id.ts";
 import {
   BackgroundWrite,
   ReviewDoor,
@@ -100,6 +103,274 @@ const runEnded = (seal: Seal) =>
     (child) => child.call === "call-observe" && child.status !== "running"
   );
 
+const observed = (id: SealId) =>
+  Stream.unwrap(
+    ReviewObservation.use((observation) =>
+      Effect.succeed(observation.observe(id))
+    )
+  );
+
+const observationCase = (id: SealId) =>
+  Effect.gen(function* observationFixture() {
+    yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+    const here = yield* Layer.build(activation());
+    const store = yield* Records.pipe(Effect.provide(here));
+    const claims = yield* processClaims.pipe(Effect.provide(here));
+    const { epoch } = yield* Mailroom.pipe(Effect.provide(here));
+
+    const key = reviewClaim(id);
+
+    const seal = bareSeal({
+      budgetMinutes: 10,
+      createdAt: T0,
+      deadline: DateTime.add(T0, { minutes: 10 }),
+      id,
+      ownerSession: LEAD,
+    });
+
+    yield* store.create(id, store.saveBoth(seal, emptyLedger));
+
+    const claim = (holder: string) =>
+      claims.claim(key, holder, epoch, () =>
+        Promise.reject(new Error("observer requested handover"))
+      );
+
+    const start = observed(id).pipe(
+      Stream.provideContext(here),
+      Stream.toQueue({ capacity: "unbounded" })
+    );
+
+    return { claim, claims, epoch, key, seal, start, store };
+  });
+
+const withinObservation = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  missing: string
+) =>
+  Effect.raceFirst(
+    effect,
+    wallSleep(750).pipe(Effect.andThen(Effect.die(new Error(missing))))
+  );
+
+const beforeAdvance = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    effect.pipe(Effect.asSome),
+    wallSleep(500).pipe(Effect.as(Option.none<A>()))
+  );
+
+test("an initially unheld observation adopts without advancing the clock", () =>
+  runPromise(
+    Effect.gen(function* firstAdoption() {
+      const id = SealIdSchema.make("directorate-20260505090000-000285");
+      const { claims, epoch, key, start } = yield* observationCase(id);
+
+      assert.equal(yield* claims.holderOf(key), undefined);
+
+      const seen = yield* start;
+      const immediate = yield* beforeAdvance(Queue.take(seen));
+
+      if (Option.isNone(immediate)) {
+        yield* TestClock.adjust("1 second");
+      }
+
+      const first = Option.isSome(immediate)
+        ? immediate.value
+        : yield* withinObservation(
+            Queue.take(seen),
+            "no adoption even after grace"
+          );
+
+      assert.equal(first.seal.id, id);
+      assert.equal((yield* claims.holderOf(key))?.epoch, epoch);
+      assert.ok(
+        Option.isSome(immediate),
+        "opening adopted only after the grace clock advanced"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("a writer lost after following gets the full grace before local adoption", () =>
+  runPromise(
+    Effect.gen(function* lossGrace() {
+      const id = SealIdSchema.make("directorate-20260505090000-000293");
+      const { claim, claims, key, start } = yield* observationCase(id);
+
+      yield* claim("departing");
+
+      const seen = yield* start;
+      assert.equal(
+        (yield* withinObservation(
+          Queue.take(seen),
+          "missing remote first read"
+        )).seal.id,
+        id
+      );
+      assert.equal((yield* claims.holderOf(key))?.holder, "departing");
+
+      assert.equal(yield* claims.release(key, "departing"), true);
+      yield* claims.announce(key);
+      yield* TestClock.adjust("999 millis");
+
+      const early = yield* beforeAdvance(Queue.take(seen));
+
+      assert.ok(Option.isNone(early), "adopted before grace expired");
+      assert.equal(
+        yield* claims.holderOf(key),
+        undefined,
+        "adopted before grace expired"
+      );
+
+      yield* claim("arriving");
+      yield* claims.announce(key);
+      assert.equal(
+        (yield* withinObservation(
+          Queue.take(seen),
+          "grace ignored the successor's announcement"
+        )).seal.id,
+        id
+      );
+      assert.equal((yield* claims.holderOf(key))?.holder, "arriving");
+
+      assert.equal(yield* claims.release(key, "arriving"), true);
+      yield* claims.announce(key);
+      yield* TestClock.adjust("1 second");
+      assert.equal(
+        (yield* withinObservation(
+          Queue.take(seen),
+          "no local adoption at grace expiry"
+        )).seal.id,
+        id
+      );
+      assert.ok(yield* claims.holderOf(key));
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("a remote announcement from changed custody starts a fresh store read", () =>
+  runPromise(
+    Effect.gen(function* remoteCustody() {
+      const id = SealIdSchema.make("directorate-20260505090000-001162");
+      const { claim, claims, key, start } = yield* observationCase(id);
+
+      yield* claim("first");
+
+      const seen = yield* start;
+
+      const first = yield* withinObservation(
+        Queue.take(seen),
+        "missing the first holder's read"
+      );
+
+      assert.equal(yield* claims.release(key, "first"), true);
+      yield* claim("successor");
+      yield* claims.announce(key);
+
+      const announced = yield* beforeAdvance(Queue.take(seen));
+
+      if (Option.isNone(announced)) {
+        yield* TestClock.adjust("5 minutes");
+      }
+
+      const successor = Option.isSome(announced)
+        ? announced.value
+        : yield* withinObservation(
+            Queue.take(seen),
+            "missing read at the next boundary"
+          );
+
+      assert.deepEqual(successor.seal, first.seal);
+      assert.notEqual(
+        successor.seal,
+        first.seal,
+        "a new holder opens the store instead of using the first holder's cached object"
+      );
+      assert.equal(
+        successor.phase,
+        "normal",
+        "the successor must be read on the bulletin, before the phase boundary"
+      );
+      assert.equal((yield* claims.holderOf(key))?.holder, "successor");
+
+      yield* TestClock.adjust("5 minutes");
+
+      const drain = yield* withinObservation(
+        Queue.take(seen),
+        "the successor's silence hid the phase boundary"
+      );
+
+      assert.equal(drain.phase, "drain");
+      assert.equal(
+        drain.seal,
+        successor.seal,
+        "a phase wake with the same version uses the successor's cached seal"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("an observation emits committed changes and phase-only changes through the reported seal", () =>
+  runPromise(
+    Effect.gen(function* committedPhaseStream() {
+      const id = SealIdSchema.make("directorate-20260505090000-001251");
+
+      const { claim, claims, key, seal, start, store } =
+        yield* observationCase(id);
+
+      yield* claim("remote-writer");
+
+      const seen = yield* start;
+
+      const next = withinObservation(
+        Queue.take(seen),
+        "missing committed or phase-only emission"
+      );
+
+      const first = yield* next;
+      assert.equal(first.seal.description, seal.description);
+      assert.equal(first.phase, "normal");
+
+      yield* wallSleep(10);
+
+      const changed = Seal.make({ ...seal, description: "committed change" });
+
+      yield* store.save(changed);
+      yield* claims.announce(key);
+
+      const committed = yield* next;
+      assert.equal(committed.seal.description, changed.description);
+      assert.equal(committed.phase, "normal");
+
+      yield* TestClock.adjust("5 minutes");
+
+      const phaseOnly = yield* beforeAdvance(Queue.take(seen));
+
+      yield* wallSleep(10);
+      yield* store.save(Seal.make({ ...changed, reportedAt: T0 }));
+      yield* claims.announce(key);
+
+      const draining = Option.isSome(phaseOnly) ? phaseOnly.value : yield* next;
+
+      assert.equal(draining.phase, "drain");
+      assert.equal(
+        draining.seal.reportedAt,
+        undefined,
+        "the first drain emission must be phase-only, not the reported commit"
+      );
+      assert.equal(draining.seal, committed.seal);
+
+      const terminal = yield* next;
+
+      assert.deepEqual(terminal.seal.reportedAt, T0);
+      assert.equal(terminal.phase, "drain");
+
+      const end = yield* withinObservation(
+        Effect.flip(Queue.take(seen)),
+        "stream stayed open after its reported seal"
+      );
+
+      assert.ok(Cause.isDone(end));
+      assert.equal((yield* claims.holderOf(key))?.holder, "remote-writer");
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
 test("a waiter spanning a handover between two activations wakes only once its run ends, and never takes the writer back", () =>
   runPromise(
     Effect.gen(function* handover() {
@@ -164,7 +435,7 @@ test("a waiter spanning a handover between two activations wakes only once its r
       assert.ok(yield* eventually(Ref.get(attached)), "the waiter sees it");
       assert.ok(
         yield* eventually(
-          ReviewBureau.use((b) => b.activeSeal.claimed(id)).pipe(
+          ActiveSeal.use((active) => active.claimed(id)).pipe(
             Effect.provide(here)
           )
         ),

@@ -12,8 +12,8 @@ stateDiagram-v2
     %% Source: export const closeClaimedWriter =
     %% Source: export class ReviewDesk
     %% Source: claim: reviewClaim,
-    %% Source: const post = <T extends Revision
-    %% Source: const toReview = (
+    %% Source: export const postReviewCommand =
+    %% Source: yield* sendAndAwait(actor, { call, parent, type: "LAUNCH" }).pipe(
     %% Tests: the budget clock files an overdue review once, past the deadline
     %% Tests: a write cancelled before its commit commits nothing
     %% Tests: test("two activations sharing a state root hand a review's writer over on demand, mid-review, and back", async () => {

@@ -10,7 +10,7 @@ stateDiagram-v2
     %% Source: work: workRegion(setup),
     %% Source: export const freshLogic = createEffectLogic
     %% Source: export const reconcileLogic = createEffectLogic
-    %% Source: boot: Effect.all([home, owed])
+    %% Source: Effect.all([home, owed]).pipe(
     %% Tests: the budget clock files an overdue review once, past the deadline
     %% Tests: test("boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes", () => {
     %% Tests: test("a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still", () =>

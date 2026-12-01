@@ -127,7 +127,6 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     Layer.mock(SessionRouting, { directory: () => Effect.undefined }),
     Layer.succeed(Host, host),
     Layer.mock(ReviewBureau, {
-      activeSeal,
       markers: {
         clearWith: () => Effect.void,
         moveBinding: () => Effect.die("this fixture does not move a Binding"),

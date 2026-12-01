@@ -5,9 +5,9 @@ stateDiagram-v2
     %% Rule: Never claim a review another activation holds, and never bring one up while a handover may be under way: the grace waits for the next writer to announce itself on the bulletin. A review brought up here only to serve a read is quiet (it asks nothing of the host as it comes up). The observation ends once a reported seal was sent or a read failed, in any state.
     %% Question: An observer that brings a review up here makes this activation its writer until the review lingers out; should a quiet writer give way at once when a busy activation asks for it?
     %% Source: const observerDesk = (
-    %% Source: const WhereSchema =
-    %% Source: export const observerMachine = setupEffect
-    %% Source: const observe = (sealId
+    %% Source: export const LocatedSchema = Schema.TaggedUnion({
+    %% Source: export const observerMachine = setup.createMachine({
+    %% Source: observe: (sealId: SealId) =>
     %% Tests: test("a waiter spanning a handover between two activations wakes only once its run ends, and never takes the writer back", () =>
     %% Tests: a review brought up only to serve an observer
     %% Tests: a change committed between directorate_wait's read

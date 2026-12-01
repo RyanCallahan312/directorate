@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 
 import { Ledger } from "../src/feature/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { reviewClaim, WriterCarryover } from "../src/platform/platform.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { openReview, ReviewObservation } from "../src/seal/seal.ts";
 import {
@@ -178,6 +179,52 @@ test("a review brought up only to serve an observer asks nothing of the host as 
       assert.equal(out.length, 1, "the observer saw the review");
       assert.deepEqual(reads, [], "no host read as it came up");
       assert.equal(statusOf(yield* next.load(SEAL)), "running");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
+    )
+  ));
+
+test("quiet Review startup leaves reconciliation debt for the next eligible writer", () =>
+  runPromise(
+    Effect.gen(function* quietDebt() {
+      const { host, stateDir } = yield* missedEnding;
+      const quiet = yield* loadPlugin(host, stateDir);
+      const key = reviewClaim(SEAL);
+
+      yield* quiet.arm;
+      yield* quiet.provide(
+        WriterCarryover.use((carryover) => carryover.oweReconcile(key))
+      );
+      yield* quiet.provide(
+        ReviewObservation.use((observation) =>
+          observation.observe(SEAL).pipe(Stream.take(1), Stream.runDrain)
+        )
+      );
+
+      const stillOwed = yield* quiet.provide(
+        WriterCarryover.use((carryover) => carryover.takeReconcile(key))
+      );
+
+      assert.equal(stillOwed, true, "quiet startup did not take the owed mark");
+      yield* quiet.provide(
+        WriterCarryover.use((carryover) => carryover.oweReconcile(key))
+      );
+      yield* quiet.close;
+
+      const eligible = yield* loadPlugin(host, stateDir);
+      yield* eligible.arm;
+      yield* eligible.adopt(SEAL);
+
+      const leftOwed = yield* eligible.provide(
+        WriterCarryover.use((carryover) => carryover.takeReconcile(key))
+      );
+
+      assert.equal(
+        leftOwed,
+        false,
+        "eligible startup took the owed mark before serving"
+      );
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))

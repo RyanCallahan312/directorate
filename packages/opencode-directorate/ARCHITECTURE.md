@@ -276,8 +276,10 @@ src/
     │   ├── bureau.ts
     │   ├── observer/
     │   │   ├── definition.ts
-    │   │   └── machine/
-    │   │       └── machine.ts
+    │   │   ├── machine/
+    │   │   │   ├── machine.ts
+    │   │   │   └── following.ts
+    │   │   └── reading.ts
     │   ├── binding.ts
     │   ├── binding/
     │   │   ├── machine/
@@ -297,8 +299,34 @@ src/
     │   │   ├── evidence.ts
     │   │   ├── recheck.ts
     │   │   └── refresh.ts
+    │   ├── capture-requests.ts
+    │   ├── capture.ts
+    │   ├── launches.ts
+    │   ├── writer-office.ts
+    │   ├── settings-line.ts
+    │   ├── door-access.ts
+    │   ├── door.ts
+    │   ├── door-jobs.ts         activation-local, take-once door and capture jobs
+    │   ├── cancellation-latches.ts activation-local Review cancellation latches
+    │   ├── active-seal.ts
     │   ├── effect/
-    │   │   └── foreign-recovery-lifetime.ts
+    │   │   ├── arming.ts
+    │   │   ├── capture.ts
+    │   │   ├── epilogue.ts
+    │   │   ├── file.ts
+    │   │   ├── foreign-recovery-lifetime.ts
+    │   │   ├── fresh.ts
+    │   │   ├── probe.ts
+    │   │   ├── refresh.ts
+    │   │   ├── restore.ts
+    │   │   ├── settings.ts
+    │   │   ├── transact.ts
+    │   │   └── wake.ts
+    │   ├── inner-door.ts
+    │   ├── observation.ts
+    │   ├── reconciliation.ts
+    │   ├── session-ports.ts
+    │   ├── filing-channels.ts
     │   └── foreign-recovery.ts
     └── ship/
         ├── ship.ts

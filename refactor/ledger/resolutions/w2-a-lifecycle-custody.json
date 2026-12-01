@@ -390,10 +390,10 @@
   {
     "id": "A1-cdaebce2f56cacc7",
     "destination": "discard",
-    "reason": "The wakeOwner transaction checkpoints the intent and its process ID before calling host.session.synthetic; it does not treat submission as admission.",
+    "reason": "resumeOwner checkpoints the new recovery intent and its process ID before requesting detached admission, and records the wake only after admission is acknowledged.",
     "proof": {
-      "digest": "7ea92b363b9c5a7589c9fe7d9f910f5f8e14d9f9b9e61d960f48596d8c17f69e",
-      "name": "wakeOwner"
+      "digest": "4cb3bc46ddec2dbf8ff4e2300d067a0679bc08733b3b61478e9ac354ed859b87",
+      "name": "resumeOwner"
     }
   },
   {

@@ -1,0 +1,92 @@
+[
+  {
+    "id": "A1-6eb407b6e90c4077",
+    "destination": "protocol",
+    "reason": "The Liaison's channel returns committed Markdown or the hold, door, or filing failure to the correlated request.",
+    "proof": {
+      "digest": "826126c511718317e19c2af29dd01c77cea49f00f79807b288b5b77413d586a0",
+      "name": "Facades and return channels"
+    }
+  },
+  {
+    "id": "A1-9dce7c38238b751d",
+    "destination": "protocol",
+    "reason": "Only explicit unattended requests, including a Binding retiring its earlier review, have an awaiting caller and a channel response.",
+    "proof": {
+      "digest": "826126c511718317e19c2af29dd01c77cea49f00f79807b288b5b77413d586a0",
+      "name": "Facades and return channels"
+    }
+  },
+  {
+    "id": "A1-270b49bbb8e0a2e3",
+    "destination": "protocol",
+    "reason": "The refresh channel answers the correlated caller with the budget-footed result or the original door or refresh error.",
+    "proof": {
+      "digest": "826126c511718317e19c2af29dd01c77cea49f00f79807b288b5b77413d586a0",
+      "name": "Facades and return channels"
+    }
+  },
+  {
+    "id": "A1-837b382880eb304a",
+    "destination": "discard",
+    "reason": "The bureau captures the activation context typed by precisely the three existing transition requirements; the comment adds no lifetime or dependency rule.",
+    "proof": {
+      "digest": "fb78b54bdafe0941bd7346857543dec43dcf9c3c2cb31bd8e7c5a110b16d47ae",
+      "name": "services"
+    }
+  },
+  {
+    "id": "A1-8e318c6d2ac72c88",
+    "destination": "discard",
+    "reason": "The moved Liaison adapter already names issueDirective and explicitly provides the captured services without changing its call or prose.",
+    "proof": {
+      "digest": "b90f3f035d02f98052b04ebc640c68d5faf3e8f332f54e67ecdcf049212ed88e",
+      "name": "fileLiaison"
+    }
+  },
+  {
+    "id": "A1-629158e7b194eda1",
+    "destination": "protocol",
+    "reason": "The caller-less deadline request alone gets the unregistered latch, which no request cancellation can trip.",
+    "proof": {
+      "digest": "391f1457cb7fcdb34aa5c520804246ff132c6ab2bfebe0f387713ac7a342d28e",
+      "name": "Deadline and caller latches"
+    }
+  },
+  {
+    "id": "A1-cc8c72442602c839",
+    "destination": "protocol",
+    "reason": "A present ID resolves only its registered caller's latch. If that caller has already left, a missing registry entry returns None, not the deadline latch.",
+    "proof": {
+      "digest": "391f1457cb7fcdb34aa5c520804246ff132c6ab2bfebe0f387713ac7a342d28e",
+      "name": "Deadline and caller latches"
+    }
+  },
+  {
+    "id": "A1-d25cc209989ab49e",
+    "destination": "discard",
+    "reason": "N4b redirects the Liaison's actual REPORT facade to transacting; the paired guard requires filing as the first busy state.",
+    "proof": {
+      "digest": "6270d7e9a7fd85cae5ad985ab08cf37ee287d1667f7f95a1cac9d2180b9efa36",
+      "name": "N4b"
+    }
+  },
+  {
+    "id": "A1-8f82c24d17f67401",
+    "destination": "discard",
+    "reason": "N4c diverts AUTO_REPORT from filing; the independent unattended assertion fails before its reply and persisted reported seal.",
+    "proof": {
+      "digest": "97ac267a2a7da353ab71148af24423d8b5c62cdf08ade6d2b63169e08020d9d9",
+      "name": "N4c"
+    }
+  },
+  {
+    "id": "A1-88b2b3ae3be1bb8c",
+    "destination": "discard",
+    "reason": "N4 diverts the actual REFRESH facade; its guard requires refreshing, the re-containment reply, one persisted refresh, and refusal of a second refresh.",
+    "proof": {
+      "digest": "52aa2e32259e3ca5be53418469c88adbcc8b80654a791afad5ff97b71bb268bf",
+      "name": "N4"
+    }
+  }
+]

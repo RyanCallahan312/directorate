@@ -37,7 +37,7 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { SessionMarkers } from "../src/seal/seal.ts";
 import { bindings } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -281,12 +281,14 @@ test("an old review's epilogue in one activation cannot erase the newer review's
     }).pipe(Effect.scoped)
   ));
 
-test("without a Binding clearer, close preserves a different owner marker and removes a matching one", () =>
-  runPromise(
+test("close releases hints and compares markers inline only until the Binding clearer registers", async () => {
+  await runPromise(
     Effect.gen(function* closeWithoutBinding() {
       const { host, marker, plant } = sharedHost();
       const services = yield* bureauServices(host);
       const markers = yield* SessionMarkers.pipe(Effect.provide(services));
+      const bureau = yield* ReviewBureau.pipe(Effect.provide(services));
+      const hints = yield* SessionHints.pipe(Effect.provide(services));
       const owner = SessionIdSchema.make("ses_markers-no-binding");
       const closing = review(owner, true);
       const other = review(owner);
@@ -300,14 +302,50 @@ test("without a Binding clearer, close preserves a different owner marker and re
       );
 
       plant(owner, closing.id);
+      yield* hints.hintSeal(owner, closing.id);
       yield* markers.close(closing);
       assert.equal(
         marker(owner),
         undefined,
         "the matching owner marker is removed without a Binding clearer"
       );
+      assert.equal(yield* hints.sealHint(owner), undefined);
+
+      const notified =
+        yield* Deferred.make<
+          readonly [SessionId, SealId, SealId | undefined]
+        >();
+
+      yield* bureau.markers.clearWith((session, seal) =>
+        Effect.gen(function* receiveClear() {
+          const hint = yield* hints.sealHint(session);
+
+          yield* Deferred.succeed(notified, [session, seal, hint]);
+        })
+      );
+
+      plant(owner, closing.id);
+      yield* hints.hintSeal(owner, closing.id);
+      yield* markers.close(closing);
+
+      assert.equal(
+        yield* Deferred.isDone(notified),
+        true,
+        "close uses the installed receiver"
+      );
+      assert.deepEqual(
+        yield* Deferred.await(notified),
+        [owner, closing.id, undefined],
+        "the installed receiver gets the exact session and seal after hint release"
+      );
+      assert.equal(
+        marker(owner),
+        `Active Directorate containment seal ${closing.id}`,
+        "close does not clear the marker itself after registration"
+      );
     }).pipe(Effect.scoped)
-  ));
+  );
+});
 
 test("a marker clear asked while the session's Binding is changing its review is applied once the change is done", () =>
   runPromise(
