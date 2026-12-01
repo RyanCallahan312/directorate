@@ -1,0 +1,11 @@
+[
+  {
+    "id": "A1-2a4077af4f8f7c97",
+    "destination": "discard",
+    "reason": "The Review selector owns dotted leaf enumeration now. activeStatePaths delegates to leafPaths, which preserves iteration order and joins nested state keys; Bureau only consumes the returned paths.",
+    "proof": {
+      "digest": "bd4fe39a94191da3abda0ad23d649300ccbba9ec4f461a22836fe441c51c706f",
+      "name": "leafPaths"
+    }
+  }
+]

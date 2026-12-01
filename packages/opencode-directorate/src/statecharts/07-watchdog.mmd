@@ -4,10 +4,10 @@ stateDiagram-v2
     %% Owns: The Review actor keeps what is due in context (`fresh`, `overdue`, `reconcile`, `vigil`) and the activation's load time on its desk. Custody persists the exact wake ID, owner, and admission time. OpenCode owns delivery.
     %% Rule: Adopt an external change before acting on the seal. Check the deadline again at filing. Save the wake's intent before sending it, bound its admission to 20 s, and never send an uncertain wake again.
     %% Question: Once a wake is acknowledged, its absence from visible context keeps suppressing another wake in the same boot. Should a wake the host cancelled or compacted away allow one more?
-    %% Source: const LINGER =
+    %% Source: export const REPORTED_LINGER =
     %% Source: const dueOnStart =
-    %% Source: vigil: due.vigil || recoverable(seal, loadedAt),
-    %% Source: work: {
+    %% Source: setup.createStateConfig("open.watch",
+    %% Source: work: workRegion(setup),
     %% Source: export const freshLogic = createEffectLogic
     %% Source: export const reconcileLogic = createEffectLogic
     %% Source: boot: Effect.all([home, owed])

@@ -104,6 +104,7 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "src/workflow/review/capture.ts": "W2-b",
     "src/workflow/review/door.ts": "W2-b",
     "src/workflow/review/effect/file.ts": "W2-b",
+    "src/workflow/review/lifecycle/capture.ts": "W2-a",
     "src/workflow/ship/outstanding-writes.ts": "W2-e",
     "test/arbitraries.test.ts": "orchestrator",
     "test/arbitraries.ts": "orchestrator",
@@ -138,6 +139,7 @@ test("foundation block paths have a single owner without admitting unrelated pat
 
   for (const file of [
     "src/platform/unknown.ts",
+    "src/workflow/review/lifecycle/unknown.ts",
     "src/workflow/review/unknown.ts",
     "test/architecture-semantics.ts",
     "test/architecture-semantic.ts.bak",

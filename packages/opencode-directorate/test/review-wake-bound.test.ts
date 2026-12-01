@@ -22,11 +22,12 @@ import {
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/index.ts";
-import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { Recovery } from "../src/workflow/review/custody.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -169,3 +170,25 @@ test("a host read that never answers during a recovery wake does not keep the wr
       assert.ok(yield* Ref.get(closed), "the activation closed");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
+
+test("recovery compares the recorded admission time inclusively and never treats its absence as a finite time", () => {
+  const pending = Recovery.make({
+    id: MessageIdSchema.make("msg_recovery"),
+    ownerSession: LEAD,
+  });
+
+  const admitted = pending.admittedAs(T0);
+  const time = DateTime.toEpochMillis(T0);
+
+  assert.equal(
+    pending.admittedAtOrAfter(EpochMillis.make(-Number.MAX_VALUE)),
+    false
+  );
+  assert.equal(admitted.admittedAtOrAfter(EpochMillis.make(time - 1)), true);
+  assert.equal(
+    admitted.admittedAtOrAfter(EpochMillis.make(time)),
+    true,
+    "the recorded millisecond itself counts"
+  );
+  assert.equal(admitted.admittedAtOrAfter(EpochMillis.make(time + 1)), false);
+});

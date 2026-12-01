@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Arbitrary, DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { getInitialMicrosteps, types } from "xstate";
+import { getInitialMicrosteps } from "xstate";
 import type { InputFrom } from "xstate";
 
 import { Actor } from "../../src/feature/agents/agent.ts";
@@ -16,14 +16,24 @@ import { StoreVersion } from "../../src/records/records.ts";
 import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";
-import type {
-  fileLogic,
-  refreshLogic,
-} from "../../src/workflow/review/logic.ts";
 import {
+  committedSeal,
+  tookOriginFrom,
+} from "../../src/workflow/review/machine/selectors.ts";
+import {
+  EpilogueOutputSchema,
+  FilingInputSchema,
+  FreshInputSchema,
+  FreshOutputSchema,
+  IdInputSchema,
   LineAnswerSchema,
+  ProbeOutputSchema,
+  RefreshInputSchema,
+  RequestInputSchema,
+  SealInputSchema,
+  SettingsOutputSchema,
   TransactedSchema,
-} from "../../src/workflow/review/logic.ts";
+} from "../../src/workflow/review/protocol.ts";
 import { GRACE_MS } from "../../src/workflow/review/window.ts";
 import { reviewStart } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
@@ -78,11 +88,24 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const reconciled = yield* Deferred.make<true>();
       const finishWake = yield* Deferred.make<true>();
       const commit = request("committing-request");
-      const latch = yield* Deferred.make<string>();
+      const closingWriteId = request("closing-write");
+      const latch = yield* Deferred.make<typeof RequestIdSchema.Type>();
       const lines = yield* Deferred.make<typeof LineAnswerSchema.Type>();
       const lineAnswers: (typeof LineAnswerSchema.Type)[] = [];
-      const replies: string[] = [];
+      const replies: (typeof RequestIdSchema.Type)[] = [];
       const operations: string[] = [];
+
+      const producer = reviewStart.pipe(
+        Arbitrary.filter(({ capture }) => capture.capture.length > 0)
+      );
+
+      const [generated] = yield* Arbitrary.sampleEffect(producer, {
+        count: 1,
+        seed: "routing:review",
+        size: 4,
+      });
+
+      assert.ok(generated);
 
       const unchanged = TransactedSchema.make({
         at,
@@ -91,7 +114,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         version: undefined,
       });
 
-      const committedSeal = Seal.make({
+      const committedRecord = Seal.make({
         ...openSeal,
         children: [inFlight],
         refreshes: 1,
@@ -100,15 +123,15 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const committed = TransactedSchema.make({
         at,
         outcome: "revised",
-        seal: committedSeal,
+        seal: committedRecord,
         version,
       });
-
-      const seam = types<unknown>();
 
       const transacting = createEffectLogic({
         effect: ({ input }) =>
           Effect.gen(function* transact() {
+            assert.equal(input.id, openSeal.id);
+
             if (input.requestId === commit) {
               yield* Deferred.await(finishCommit);
               operations.push("committed");
@@ -117,11 +140,12 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
               return committed;
             }
 
+            assert.equal(input.requestId, closingWriteId);
             replies.push(input.requestId);
 
             return unchanged;
           }),
-        schemas: { input: types<{ requestId: string }>() },
+        schemas: { input: RequestInputSchema, output: TransactedSchema },
       });
 
       const machine = reviewMachine.provide({
@@ -137,76 +161,95 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         },
         actors: {
           capture: createEffectLogic({
-            effect: Deferred.await(captured).pipe(
-              Effect.andThen(currentEpochMillis),
-              Effect.map((endedAt) =>
-                TransactedSchema.make({
-                  ...unchanged,
-                  at: endedAt,
-                  outcome: "cancelled",
-                })
-              )
-            ),
-            schemas: { input: seam },
+            effect: ({ input }) => {
+              assert.equal(input.id, generated.capture.id);
+              assert.equal(input.requestId, generated.capture.capture);
+
+              return Deferred.await(captured).pipe(
+                Effect.andThen(currentEpochMillis),
+                Effect.map((endedAt) =>
+                  TransactedSchema.make({
+                    ...unchanged,
+                    at: endedAt,
+                    outcome: "cancelled",
+                  })
+                )
+              );
+            },
+            schemas: { input: RequestInputSchema, output: TransactedSchema },
           }),
           epilogue: createEffectLogic({
             effect: Deferred.await(epilogue).pipe(Effect.asVoid),
-            schemas: { input: seam },
+            schemas: { input: SealInputSchema, output: EpilogueOutputSchema },
           }),
           file: createEffectLogic({
             effect: ({ input }) =>
               Effect.sync(() => {
-                if (input.filing?.requestId) {
+                assert.equal(input.id, openSeal.id);
+                assert.ok(input.filing);
+
+                if (input.filing.requestId !== undefined) {
                   replies.push(input.filing.requestId);
                 }
 
                 return unchanged;
               }),
-            schemas: { input: types<InputFrom<typeof fileLogic>>() },
+            schemas: { input: FilingInputSchema, output: TransactedSchema },
           }),
           fresh: createEffectLogic({
             effect: currentEpochMillis.pipe(
-              Effect.map((now) => ({ at: now, changed: false }))
+              Effect.map((now) =>
+                FreshOutputSchema.make({ at: now, changed: false })
+              )
             ),
-            schemas: { input: seam },
+            schemas: { input: FreshInputSchema, output: FreshOutputSchema },
           }),
           probe: createEffectLogic({
             effect: Effect.succeed(true),
-            schemas: { input: seam },
+            schemas: { input: SealInputSchema, output: ProbeOutputSchema },
           }),
           reconcile: createEffectLogic({
-            effect: Effect.gen(function* reconcile() {
-              operations.push("reconciled");
-              yield* Deferred.succeed(reconciled, true);
+            effect: ({ input }) =>
+              Effect.gen(function* reconcile() {
+                assert.equal(input.id, openSeal.id);
+                assert.deepEqual(input.seal, committedRecord);
+                operations.push("reconciled");
+                yield* Deferred.succeed(reconciled, true);
 
-              return unchanged;
-            }),
-            schemas: { input: seam },
+                return unchanged;
+              }),
+            schemas: { input: SealInputSchema, output: TransactedSchema },
           }),
           refresh: createEffectLogic({
             effect: ({ input }) =>
               Effect.sync(() => {
+                assert.equal(input.id, openSeal.id);
                 assert.ok(input.refresh);
                 replies.push(input.refresh.requestId);
 
                 return unchanged;
               }),
-            schemas: { input: types<InputFrom<typeof refreshLogic>>() },
+            schemas: { input: RefreshInputSchema, output: TransactedSchema },
           }),
           restore: createEffectLogic({
             effect: Effect.succeed(unchanged),
-            schemas: { input: seam },
+            schemas: { input: IdInputSchema, output: TransactedSchema },
           }),
           settings: createEffectLogic({
             effect: Deferred.await(settings).pipe(
-              Effect.as({ frozen: true, line: "routing settings" })
+              Effect.as(
+                SettingsOutputSchema.make({
+                  frozen: true,
+                  line: "routing settings",
+                })
+              )
             ),
-            schemas: { input: seam },
+            schemas: { input: SealInputSchema, output: SettingsOutputSchema },
           }),
           transact: transacting,
           wake: createEffectLogic({
             effect: Deferred.await(finishWake).pipe(Effect.as(unchanged)),
-            schemas: { input: seam },
+            schemas: { input: SealInputSchema, output: TransactedSchema },
           }),
         },
       });
@@ -223,7 +266,18 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         const assertEdge = (source: string, target: string) =>
           witness.edge(initial, source, target);
 
-        return { actor, assertEdge, trace };
+        const assertClean = () => {
+          trace.assertNoRejections();
+          assert.deepEqual(
+            trace
+              .transitions()
+              .filter(({ event }) => event.type === "xstate.error.actor"),
+            [],
+            "no Review invoke should take its error edge"
+          );
+        };
+
+        return { actor, assertClean, assertEdge, trace };
       });
 
       const report = (id: string) => ({
@@ -278,12 +332,20 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const call = CallIdSchema.make("late-origin");
       const taken = request("take-origin");
       yield* main.trace.send({ call, parent, type: "LAUNCH" });
-      assert.ok(
-        (yield* main.trace.send({
-          call,
-          requestId: taken,
-          type: "TAKE_ORIGIN",
-        })).context.taken.includes(taken)
+      assert.deepEqual(main.actor.getSnapshot().context.launches, [
+        { call, parent },
+      ]);
+
+      const receipt = yield* main.trace.send({
+        call,
+        requestId: taken,
+        type: "TAKE_ORIGIN",
+      });
+
+      assert.ok(yield* tookOriginFrom(Effect.succeed(receipt), taken));
+      assert.equal(
+        yield* tookOriginFrom(Effect.succeed(receipt), commit),
+        false
       );
       assert.deepEqual(main.actor.getSnapshot().context.launches, []);
       const lineId = request("settings-during-write");
@@ -306,7 +368,10 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       yield* Deferred.await(reconciled);
       yield* waitFor(main.actor, workIdle);
       assert.deepEqual(operations, ["committed", "reconciled"]);
-      assert.equal(main.actor.getSnapshot().context.seal?.refreshes, 1);
+      assert.deepEqual(
+        committedSeal(main.actor.getSnapshot()),
+        committedRecord
+      );
       assert.deepEqual(replies, [commit]);
 
       const manual = report("open-report");
@@ -341,19 +406,8 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       );
       yield* waitFor(main.actor, workIdle);
       assert.ok((yield* main.trace.send({ type: "YIELD" })).matches("yielded"));
-      main.trace.assertNoRejections();
+      main.assertClean();
 
-      const producer = reviewStart.pipe(
-        Arbitrary.filter(({ capture }) => capture.capture.length > 0)
-      );
-
-      const [generated] = yield* Arbitrary.sampleEffect(producer, {
-        count: 1,
-        seed: "routing:review",
-        size: 4,
-      });
-
-      assert.ok(generated);
       yield* TestClock.setTime(generated.capture.at);
       const capture = yield* begin(generated.capture);
 
@@ -366,7 +420,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       });
       yield* Deferred.succeed(captured, true);
       yield* waitFor(capture.actor, (s) => s.matches("discarded"));
-      capture.trace.assertNoRejections();
+      capture.assertClean();
 
       yield* TestClock.setTime(at);
 
@@ -388,7 +442,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const closingRefresh = refresh("closing-refresh");
 
       const closingWrite = {
-        requestId: request("closing-write"),
+        requestId: closingWriteId,
         type: "TRANSACT" as const,
       };
 
@@ -410,7 +464,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       yield* waitFor(closing.actor, workIdle);
       yield* TestClock.adjust("1 minute");
       yield* waitFor(closing.actor, (s) => s.matches("sealed"));
-      closing.trace.assertNoRejections();
+      closing.assertClean();
       assert.deepEqual(lineAnswers, [
         { line: "routing settings", requestIds: [lineId], served: true },
         { line: undefined, requestIds: [captureLine], served: false },
@@ -434,9 +488,10 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
             .getSnapshot()
             .matches({ open: { hold: "halted", window: phase } })
         );
+
         window.assertEdge("open.window.classify", `open.window.${phase}`);
         yield* window.trace.send({ type: "YIELD" });
-        window.trace.assertNoRejections();
+        window.assertClean();
       }
 
       yield* TestClock.setTime(at);
@@ -451,7 +506,16 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       yield* Deferred.succeed(finishWake, true);
       yield* waitFor(recovery.actor, workIdle);
       yield* recovery.trace.send({ type: "YIELD" });
-      recovery.trace.assertNoRejections();
+      recovery.assertClean();
+      assert.deepEqual(replies, [
+        commit,
+        manual.requestId,
+        auto.requestId,
+        revised.requestId,
+        closingReport.requestId,
+        closingRefresh.requestId,
+        closingWriteId,
+      ]);
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 
-import { Deferred, Effect, Fiber, Result } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Result } from "effect";
+import { TestClock } from "effect/testing";
 
 import { Ledger, Verdict } from "../src/feature/ledger/entry.ts";
 import { assess } from "../src/feature/report/directive.ts";
@@ -702,4 +703,76 @@ test("PR freshness with a fake gh: unfetched base move is unverified; unfetched 
   );
 
   assert.match(md, /status: \*\*stale\*\*/u);
+});
+
+test("refresh that captures the original fingerprint keeps the same seal and ledger", async () => {
+  const dir = repo();
+  const sealedText = `${MATH}// original change\n`;
+
+  write(dir, "src/math.ts", sealedText);
+  const seal = await local(dir);
+
+  write(dir, "src/math.ts", `${MATH}// movement before refresh\n`);
+  let attempts = 0;
+
+  const refreshed = await run(
+    refreshSeal(seal, emptyLedger, () =>
+      Effect.sync(() => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          write(dir, "src/math.ts", sealedText);
+        }
+      })
+    )
+  );
+
+  assert.equal(attempts, 2, "the first attempt sees drift and retries");
+  assert.equal(
+    refreshed.seal,
+    seal,
+    "matching captured bytes are not a new generation"
+  );
+  assert.equal(refreshed.ledger, emptyLedger);
+  assert.deepEqual(
+    [refreshed.files, refreshed.newRegions, refreshed.reopened],
+    [[], [], []]
+  );
+});
+
+test("fresh capture reserves the same ID and window across an actual drift retry", async () => {
+  const dir = repo();
+  write(dir, "src/math.ts", `${MATH}// captured first\n`);
+  let attempts = 0;
+
+  const seal = await run(
+    Effect.gen(function* captureRetry() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      return yield* createSeal(
+        { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
+        () =>
+          Effect.gen(function* driftOnce() {
+            attempts += 1;
+
+            if (attempts === 1) {
+              write(dir, "src/math.ts", `${MATH}// captured on retry\n`);
+              yield* TestClock.adjust("1 minute");
+            }
+          })
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  assert.equal(attempts, 2);
+  assert.match(seal.id, /^directorate-20260101000000-[0-9a-f]{6}$/u);
+  assert.equal(
+    DateTime.toEpochMillis(seal.createdAt),
+    DateTime.toEpochMillis(T0),
+    "the second attempt uses the reserved start"
+  );
+  assert.equal(
+    DateTime.toEpochMillis(seal.deadline),
+    DateTime.toEpochMillis(DateTime.add(T0, { minutes: 20 }))
+  );
 });

@@ -39,7 +39,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ["W1-g", /^(?:feature\/(?:settings|ledger|report)\/|(?:tui|gui|rpc)\.ts$)/u],
   [
     "W2-a",
-    /^workflow\/review\/(?:(?:actor|window|custody|request|lifecycle|protocol|decision|desk)\.ts$|machine\/)/u,
+    /^workflow\/review\/(?:(?:actor|window|custody|request|lifecycle|protocol|decision|desk)\.ts$|lifecycle\/(?:capture|evidence|recheck|refresh)\.ts$|machine\/)/u,
   ],
   [
     "W2-b",

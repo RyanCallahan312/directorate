@@ -4,8 +4,6 @@ import { test } from "node:test";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Arbitrary, DateTime, Effect, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { types } from "xstate";
-import type { InputFrom } from "xstate";
 
 import { Actor } from "../../src/feature/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -14,11 +12,20 @@ import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";
-import type { refreshLogic } from "../../src/workflow/review/logic.ts";
 import {
+  EpilogueOutputSchema,
+  FilingInputSchema,
+  FreshInputSchema,
+  FreshOutputSchema,
+  IdInputSchema,
   LineAnswerSchema,
+  ProbeOutputSchema,
+  RefreshInputSchema,
+  RequestInputSchema,
+  SealInputSchema,
+  SettingsOutputSchema,
   TransactedSchema,
-} from "../../src/workflow/review/logic.ts";
+} from "../../src/workflow/review/protocol.ts";
 import { ids } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
@@ -90,23 +97,24 @@ test("routing: generated Review schedules interleave settings, origins and offer
         tool: "directorate_refresh",
       });
 
-      const seam = types<unknown>();
-
       const run = Effect.fnUntraced(function* run(
         { nonce, steps }: (typeof scripts)[number],
         trial: number
       ) {
         const witness = coverage(reviewMachine);
         const lines = yield* Queue.unbounded<typeof LineAnswerSchema.Type>();
-        const replies = yield* Queue.unbounded<string>();
+        const replies = yield* Queue.unbounded<typeof RequestIdSchema.Type>();
+        const unexpected: string[] = [];
 
-        const reply = (id: string) =>
+        const reply = (id: typeof RequestIdSchema.Type) =>
           Queue.offer(replies, id).pipe(Effect.as(unchanged));
 
-        const neutral = createEffectLogic({
-          effect: Effect.succeed(unchanged),
-          schemas: { input: seam },
-        });
+        const unreachable = (name: string) =>
+          Effect.sync(() => {
+            unexpected.push(name);
+
+            return assert.fail(`generated Review unexpectedly invoked ${name}`);
+          });
 
         const machine = reviewMachine.provide({
           actions: {
@@ -117,39 +125,70 @@ test("routing: generated Review schedules interleave settings, origins and offer
             trip: () => Effect.void,
           },
           actors: {
-            capture: neutral,
-            epilogue: createEffectLogic({
-              effect: Effect.void,
-              schemas: { input: seam },
+            capture: createEffectLogic({
+              effect: unreachable("capture"),
+              schemas: { input: RequestInputSchema, output: TransactedSchema },
             }),
-            file: neutral,
+            epilogue: createEffectLogic({
+              effect: unreachable("epilogue"),
+              schemas: { input: SealInputSchema, output: EpilogueOutputSchema },
+            }),
+            file: createEffectLogic({
+              effect: unreachable("file"),
+              schemas: { input: FilingInputSchema, output: TransactedSchema },
+            }),
             fresh: createEffectLogic({
-              effect: Effect.succeed({ at, changed: false }),
-              schemas: { input: seam },
+              effect: Effect.succeed(
+                FreshOutputSchema.make({ at, changed: false })
+              ),
+              schemas: { input: FreshInputSchema, output: FreshOutputSchema },
             }),
             probe: createEffectLogic({
               effect: Effect.succeed(false),
-              schemas: { input: seam },
+              schemas: { input: SealInputSchema, output: ProbeOutputSchema },
             }),
-            reconcile: neutral,
+            reconcile: createEffectLogic({
+              effect: unreachable("reconcile"),
+              schemas: { input: SealInputSchema, output: TransactedSchema },
+            }),
             refresh: createEffectLogic({
               effect: ({ input: request }) => {
+                assert.equal(request.id, seal.id);
                 assert.ok(request.refresh);
 
                 return reply(request.refresh.requestId);
               },
-              schemas: { input: types<InputFrom<typeof refreshLogic>>() },
+              schemas: { input: RefreshInputSchema, output: TransactedSchema },
             }),
-            restore: neutral,
+            restore: createEffectLogic({
+              effect: ({ input: request }) => {
+                assert.equal(request.id, seal.id);
+
+                return Effect.succeed(unchanged);
+              },
+              schemas: { input: IdInputSchema, output: TransactedSchema },
+            }),
             settings: createEffectLogic({
-              effect: Effect.succeed({ frozen: true, line: "generated line" }),
-              schemas: { input: seam },
+              effect: Effect.succeed(
+                SettingsOutputSchema.make({
+                  frozen: true,
+                  line: "generated line",
+                })
+              ),
+              schemas: { input: SealInputSchema, output: SettingsOutputSchema },
             }),
             transact: createEffectLogic({
-              effect: ({ input: request }) => reply(request.requestId),
-              schemas: { input: types<{ requestId: string }>() },
+              effect: ({ input: request }) => {
+                assert.equal(request.id, seal.id);
+
+                return reply(request.requestId);
+              },
+              schemas: { input: RequestInputSchema, output: TransactedSchema },
             }),
-            wake: neutral,
+            wake: createEffectLogic({
+              effect: unreachable("wake"),
+              schemas: { input: SealInputSchema, output: TransactedSchema },
+            }),
           },
         });
 
@@ -218,7 +257,15 @@ test("routing: generated Review schedules interleave settings, origins and offer
         }
 
         assert.ok((yield* trace.send({ type: "YIELD" })).matches("yielded"));
+        assert.deepEqual(unexpected, []);
         trace.assertNoRejections();
+        assert.deepEqual(
+          trace
+            .transitions()
+            .filter(({ event }) => event.type === "xstate.error.actor"),
+          [],
+          "no Review invoke should take its error edge"
+        );
         witness.assertSchemas();
         words.add(steps.join(","));
       });

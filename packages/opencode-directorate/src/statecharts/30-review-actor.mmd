@@ -6,7 +6,7 @@ stateDiagram-v2
     %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
     %% Source: const ReviewContextSchema =
     %% Source: const ReviewInputSchema =
-    %% Source: export const reviewMachine = setupEffect
+    %% Source: export const reviewMachine = setup.createMachine
     %% Source: export class ReviewDesk
     %% Source: claim: reviewClaim,
     %% Source: const post = <T extends Revision
@@ -27,7 +27,7 @@ stateDiagram-v2
             transacting --> wIdle: onDone, adopt the committed seal
             wIdle --> filing: REPORT or AUTO_REPORT / the request in hand
             filing --> wIdle: a gate held (gaps committed, ProtocolHold answered), declined, or failed
-            wIdle --> refreshing: REFRESH / the request in hand
+            wIdle --> refreshing: REFRESH / refreshing state holds the request
             refreshing --> wIdle: re-pinned and committed, or refused, failed, or cancelled before the commit
             wIdle --> freshening: due fresh
             freshening --> wRestoring: store version moved
@@ -71,7 +71,7 @@ stateDiagram-v2
         state settings {
             [*] --> unloaded
             unloaded --> loading: GET_SETTINGS_LINE / queue the request
-            loading --> frozen: read succeeds / answer every waiter, keep the line or none
+            loading --> frozen: read succeeds / answer every waiter / freezing stores text or absence as state input
             loading --> unloaded: read fails / answer with what failed, keep nothing
             frozen --> frozen: GET_SETTINGS_LINE / answer at once
         }
@@ -94,10 +94,10 @@ stateDiagram-v2
         cRestoring --> cIdle: still reported
     }
     [*] --> restore
-    restore --> capturing: a new review
+    restore --> capturing: holding is Capturing
     restore --> open: seal not reported / due reconcile if runs are outstanding or the input is owed
     restore --> closing: seal reported
-    capturing --> open: capture and first pair committed / adopt
+    capturing --> open: first pair committed / holding is Held
     capturing --> discarded: capture failed, cancelled, or none left / its directory goes
     open --> closing: `filing` (or a commit) reported the seal
     closing --> open: restoring found the report dropped

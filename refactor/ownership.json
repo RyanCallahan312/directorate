@@ -281,7 +281,7 @@
       "owner": "W2-e"
     },
     "A8": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/decision.ts"],
       "guards": [
         {
           "file": "test/review-rehydrate.test.ts",
@@ -401,7 +401,7 @@
       "owner": "W1-g"
     },
     "D7": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/machine/window.ts"],
       "guards": [
         {
           "file": "test/review-actor.test.ts",
@@ -771,7 +771,7 @@
       "owner": "W1-e"
     },
     "M1": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/machine/machine.ts"],
       "guards": [
         {
           "file": "test/machines-matrix.test.ts",
@@ -791,7 +791,7 @@
       "owner": "W2-e"
     },
     "N4": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/machine/work.ts"],
       "guards": [
         {
           "file": "test/review-filing.test.ts",
@@ -801,7 +801,7 @@
       "owner": "W2-a"
     },
     "N4b": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/machine/work.ts"],
       "guards": [
         {
           "file": "test/review-filing.test.ts",
@@ -811,7 +811,7 @@
       "owner": "W2-a"
     },
     "N4c": {
-      "edits": ["src/workflow/review/actor.ts"],
+      "edits": ["src/workflow/review/machine/work.ts"],
       "guards": [
         {
           "file": "test/review-filing.test.ts",
@@ -1288,6 +1288,7 @@
         "sources": [
           "src/feature/ledger/decide.ts",
           "src/feature/ledger/verdict.ts",
+          "src/workflow/review/lifecycle/recheck.ts",
           "test/ledger-decide.test.ts"
         ],
         "usedBy": ["src/statecharts/18-ledger-adjudication.mmd"]
@@ -1505,7 +1506,11 @@
         "usedBy": ["src/statecharts/09-retention.mmd"]
       },
       {
-        "sources": ["src/seal/capture.ts", "test/review-refresh.test.ts"],
+        "sources": [
+          "src/seal/capture.ts",
+          "src/workflow/review/lifecycle/refresh.ts",
+          "test/review-refresh.test.ts"
+        ],
         "usedBy": ["src/statecharts/10-capture-generation.mmd"]
       },
       {
@@ -1520,17 +1525,6 @@
       {
         "sources": ["src/seal/diff.ts", "test/seal-fixes.test.ts"],
         "usedBy": ["src/statecharts/29-patch-scanner.mmd"]
-      },
-      {
-        "sources": ["src/workflow/review/actor.ts"],
-        "usedBy": [
-          "src/statecharts/05-directive-filing.mmd",
-          "src/statecharts/07-watchdog.mmd",
-          "src/statecharts/10-capture-generation.mmd",
-          "src/statecharts/20-settings-prefix.mmd",
-          "src/statecharts/24-review-budget.mmd",
-          "src/statecharts/30-review-actor.mmd"
-        ]
       },
       {
         "sources": [
@@ -1569,19 +1563,26 @@
         ]
       },
       {
+        "sources": ["src/workflow/review/decision.ts"],
+        "usedBy": [
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/24-review-budget.mmd"
+        ]
+      },
+      {
         "sources": [
           "src/workflow/review/desk.ts",
+          "src/workflow/review/protocol.ts",
           "test/review-launches.test.ts"
         ],
         "usedBy": ["src/statecharts/30-review-actor.mmd"]
       },
       {
-        "sources": ["src/workflow/review/lifecycle.ts"],
-        "usedBy": [
-          "src/statecharts/10-capture-generation.mmd",
-          "src/statecharts/11-ship-review-link.mmd",
-          "src/statecharts/18-ledger-adjudication.mmd"
-        ]
+        "sources": [
+          "src/workflow/review/lifecycle.ts",
+          "src/workflow/ship/storage.ts"
+        ],
+        "usedBy": ["src/statecharts/11-ship-review-link.mmd"]
       },
       {
         "sources": ["src/workflow/review/logic.ts"],
@@ -1591,6 +1592,48 @@
           "src/statecharts/10-capture-generation.mmd",
           "src/statecharts/20-settings-prefix.mmd",
           "src/statecharts/22-host-activity.mmd"
+        ]
+      },
+      {
+        "sources": [
+          "src/workflow/review/machine/closing.ts",
+          "src/workflow/review/machine/watch.ts",
+          "test/review-wake-bound.test.ts"
+        ],
+        "usedBy": ["src/statecharts/07-watchdog.mmd"]
+      },
+      {
+        "sources": ["src/workflow/review/machine/context.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/20-settings-prefix.mmd"
+        ]
+      },
+      {
+        "sources": ["src/workflow/review/machine/machine.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/07-watchdog.mmd",
+          "src/statecharts/10-capture-generation.mmd",
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/24-review-budget.mmd",
+          "src/statecharts/30-review-actor.mmd"
+        ]
+      },
+      {
+        "sources": [
+          "src/workflow/review/machine/settings.ts",
+          "src/workflow/review/prefix.ts",
+          "test/settings-prefix.test.ts"
+        ],
+        "usedBy": ["src/statecharts/20-settings-prefix.mmd"]
+      },
+      {
+        "sources": ["src/workflow/review/machine/work.ts"],
+        "usedBy": [
+          "src/statecharts/05-directive-filing.mmd",
+          "src/statecharts/24-review-budget.mmd"
         ]
       },
       {
@@ -1606,13 +1649,6 @@
           "src/statecharts/21-dispatch-wait.mmd",
           "src/statecharts/36-review-observer.mmd"
         ]
-      },
-      {
-        "sources": [
-          "src/workflow/review/prefix.ts",
-          "test/settings-prefix.test.ts"
-        ],
-        "usedBy": ["src/statecharts/20-settings-prefix.mmd"]
       },
       {
         "sources": ["src/workflow/ship/evidence.ts"],
@@ -1710,10 +1746,6 @@
       {
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": ["src/statecharts/14-ship-progress.mmd"]
-      },
-      {
-        "sources": ["src/workflow/ship/storage.ts"],
-        "usedBy": ["src/statecharts/11-ship-review-link.mmd"]
       },
       {
         "sources": ["test/chaos.test.ts"],
@@ -1868,10 +1900,6 @@
           "src/statecharts/18-ledger-adjudication.mmd",
           "src/statecharts/19-region-coverage.mmd"
         ]
-      },
-      {
-        "sources": ["test/review-wake-bound.test.ts"],
-        "usedBy": ["src/statecharts/07-watchdog.mmd"]
       },
       {
         "sources": ["test/settings-standby.test.ts"],
@@ -2158,11 +2186,24 @@
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
           "src/workflow/review/custody.ts",
+          "src/workflow/review/decision.ts",
           "src/workflow/review/desk.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/lifecycle.ts",
+          "src/workflow/review/lifecycle/capture.ts",
+          "src/workflow/review/lifecycle/evidence.ts",
+          "src/workflow/review/lifecycle/recheck.ts",
+          "src/workflow/review/lifecycle/refresh.ts",
           "src/workflow/review/logic.ts",
+          "src/workflow/review/machine/closing.ts",
+          "src/workflow/review/machine/context.ts",
+          "src/workflow/review/machine/hold.ts",
+          "src/workflow/review/machine/machine.ts",
           "src/workflow/review/machine/selectors.ts",
+          "src/workflow/review/machine/settings.ts",
+          "src/workflow/review/machine/watch.ts",
+          "src/workflow/review/machine/window.ts",
+          "src/workflow/review/machine/work.ts",
           "src/workflow/review/observer/definition.ts",
           "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
@@ -2308,10 +2349,19 @@
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
+          "src/workflow/review/decision.ts",
           "src/workflow/review/desk.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/logic.ts",
+          "src/workflow/review/machine/closing.ts",
+          "src/workflow/review/machine/context.ts",
+          "src/workflow/review/machine/hold.ts",
+          "src/workflow/review/machine/machine.ts",
           "src/workflow/review/machine/selectors.ts",
+          "src/workflow/review/machine/settings.ts",
+          "src/workflow/review/machine/watch.ts",
+          "src/workflow/review/machine/window.ts",
+          "src/workflow/review/machine/work.ts",
           "src/workflow/review/observer/definition.ts",
           "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
@@ -2593,7 +2643,11 @@
           "src/seal/tools.ts",
           "src/seal/version-patch.ts",
           "src/seal/views.ts",
-          "src/workflow/review/lifecycle.ts"
+          "src/workflow/review/lifecycle.ts",
+          "src/workflow/review/lifecycle/capture.ts",
+          "src/workflow/review/lifecycle/evidence.ts",
+          "src/workflow/review/lifecycle/recheck.ts",
+          "src/workflow/review/lifecycle/refresh.ts"
         ],
         "usedBy": [
           "A1",
@@ -3765,6 +3819,7 @@
           "L4",
           "L5",
           "N11",
+          "P1",
           "P2a",
           "P2b",
           "P3a",
@@ -7203,7 +7258,16 @@
           "src/workflow/review/binding/machine/selectors.ts",
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
+          "src/workflow/review/decision.ts",
+          "src/workflow/review/machine/closing.ts",
+          "src/workflow/review/machine/context.ts",
+          "src/workflow/review/machine/hold.ts",
+          "src/workflow/review/machine/machine.ts",
           "src/workflow/review/machine/selectors.ts",
+          "src/workflow/review/machine/settings.ts",
+          "src/workflow/review/machine/watch.ts",
+          "src/workflow/review/machine/window.ts",
+          "src/workflow/review/machine/work.ts",
           "src/workflow/review/observer/definition.ts",
           "src/workflow/review/observer/machine/machine.ts"
         ],
@@ -7291,7 +7355,13 @@
         ]
       },
       {
-        "sources": ["src/workflow/review/lifecycle.ts"],
+        "sources": [
+          "src/workflow/review/lifecycle.ts",
+          "src/workflow/review/lifecycle/capture.ts",
+          "src/workflow/review/lifecycle/evidence.ts",
+          "src/workflow/review/lifecycle/recheck.ts",
+          "src/workflow/review/lifecycle/refresh.ts"
+        ],
         "usedBy": [
           "test/arbitraries.test.ts",
           "test/architecture-semantic-completion.test.ts",
@@ -8224,6 +8294,7 @@
           "test/records-journal.test.ts",
           "test/reload-overlap.test.ts",
           "test/report-render.test.ts",
+          "test/review-actor-handover.test.ts",
           "test/review-actor-port.test.ts",
           "test/review-actor.test.ts",
           "test/review-boot.test.ts",
@@ -8975,11 +9046,24 @@
     "src/workflow/review/bureau.ts": "W2-b",
     "src/workflow/review/command.ts": "W2-b",
     "src/workflow/review/custody.ts": "W2-a",
+    "src/workflow/review/decision.ts": "W2-a",
     "src/workflow/review/desk.ts": "W2-a",
     "src/workflow/review/interrupted.ts": "W2-c",
     "src/workflow/review/lifecycle.ts": "W2-a",
+    "src/workflow/review/lifecycle/capture.ts": "W2-a",
+    "src/workflow/review/lifecycle/evidence.ts": "W2-a",
+    "src/workflow/review/lifecycle/recheck.ts": "W2-a",
+    "src/workflow/review/lifecycle/refresh.ts": "W2-a",
     "src/workflow/review/logic.ts": "W2-b",
+    "src/workflow/review/machine/closing.ts": "W2-a",
+    "src/workflow/review/machine/context.ts": "W2-a",
+    "src/workflow/review/machine/hold.ts": "W2-a",
+    "src/workflow/review/machine/machine.ts": "W2-a",
     "src/workflow/review/machine/selectors.ts": "W2-a",
+    "src/workflow/review/machine/settings.ts": "W2-a",
+    "src/workflow/review/machine/watch.ts": "W2-a",
+    "src/workflow/review/machine/window.ts": "W2-a",
+    "src/workflow/review/machine/work.ts": "W2-a",
     "src/workflow/review/observer/definition.ts": "W2-b",
     "src/workflow/review/observer/machine/machine.ts": "W2-b",
     "src/workflow/review/prefix.ts": "W2-b",

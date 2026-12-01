@@ -51,7 +51,7 @@ import {
   SessionMarkers,
   SessionRouting,
 } from "../../seal/seal.ts";
-import { halted, Recovery, waking, woken } from "./custody.ts";
+import { halted, recordWakeAdmitted, Recovery, waking } from "./custody.ts";
 import { ReviewDesk } from "./desk.ts";
 import { interruptedReview } from "./interrupted.ts";
 import {
@@ -426,7 +426,10 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         );
 
       // A still-queued wake does not need a duplicate, nor does one already handled by this instance.
-      if (prior?.admitted && (!delivered || prior.admittedMillis >= loadedAt)) {
+      if (
+        prior?.admitted &&
+        (!delivered || prior.admittedAtOrAfter(loadedAt))
+      ) {
         return { out: undefined };
       }
 
@@ -436,7 +439,12 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
         return delivered
           ? {
               out: undefined,
-              seal: woken(current, pid, prior, yield* DateTime.now),
+              seal: recordWakeAdmitted(
+                current,
+                pid,
+                prior,
+                yield* DateTime.now
+              ),
             }
           : { out: undefined };
       }
@@ -469,7 +477,12 @@ const wakeOwner = Effect.fnUntraced(function* wakeOwner(
       return sent
         ? {
             out: undefined,
-            seal: woken(current, pid, recovery, yield* DateTime.now),
+            seal: recordWakeAdmitted(
+              current,
+              pid,
+              recovery,
+              yield* DateTime.now
+            ),
           }
         : { out: undefined };
     })

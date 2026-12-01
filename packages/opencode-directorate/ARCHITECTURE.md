@@ -263,7 +263,15 @@ src/
     │   ├── ship-link.ts*
     │   ├── actor.ts
     │   ├── machine/
-    │   │   └── selectors.ts     Review writer receipt, liveness, and committed-seal projections
+    │   │   ├── selectors.ts     Review writer receipt, liveness, and committed-seal projections
+    │   │   ├── closing.ts
+    │   │   ├── context.ts
+    │   │   ├── hold.ts
+    │   │   ├── machine.ts
+    │   │   ├── settings.ts
+    │   │   ├── watch.ts
+    │   │   ├── window.ts
+    │   │   └── work.ts
     │   ├── logic.ts
     │   ├── bureau.ts
     │   ├── observer/
@@ -282,7 +290,13 @@ src/
     │   ├── command.ts
     │   ├── prefix.ts
     │   ├── desk.ts
-    │   └── protocol.ts
+    │   ├── protocol.ts
+    │   ├── decision.ts
+    │   └── lifecycle/
+    │       ├── capture.ts
+    │       ├── evidence.ts
+    │       ├── recheck.ts
+    │       └── refresh.ts
     └── ship/
         ├── ship.ts
         ├── state.ts*

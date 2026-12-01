@@ -23,7 +23,7 @@ import {
   Stream,
 } from "effect";
 import type { Scope } from "effect";
-import type { EventFromLogic, SnapshotFrom, StateValue } from "xstate";
+import type { EventFromLogic, SnapshotFrom } from "xstate";
 
 import { isLaunching } from "../../feature/dispatch/lifecycle.ts";
 import { fileUnattended, issueDirective } from "../../feature/report/report.ts";
@@ -98,8 +98,11 @@ import { refreshed } from "./lifecycle.ts";
 import type { Opened } from "./lifecycle.ts";
 import { adopted, InnerDoor } from "./logic.ts";
 import {
+  activeStatePaths,
+  announced as selectAnnouncement,
   committedSeal as selectCommittedSeal,
   heldVersion,
+  sameAnnouncement,
   writerPresent,
   writerReaders,
 } from "./machine/selectors.ts";
@@ -124,17 +127,9 @@ const sealsOf = <E>(
   stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
 ) =>
   stream.pipe(
-    Stream.map((snapshot) => snapshot.context.seal),
+    Stream.map(selectCommittedSeal),
     Stream.filter(Predicate.isNotUndefined)
   );
-
-/** The leaf states of a state value, as dotted paths. */
-const statePaths = (value: StateValue, prefix = ""): string[] =>
-  Predicate.isString(value)
-    ? [`${prefix}${value}`]
-    : Object.entries(value).flatMap(([key, inner]) =>
-        inner === undefined ? [] : statePaths(inner, `${prefix}${key}.`)
-      );
 
 /** Whether an actor's snapshot says it still runs (not done, stopped, or failed). */
 const isRunning = Schema.is(
@@ -600,15 +595,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           // observer in another activation reads the committed seal again then. Its stop is announced by its Pump, once
           // the claim is released.
           yield* snapshots(actor).pipe(
-            Stream.map((snapshot) => ({
-              seal: snapshot.context.seal,
-              window: statePaths(snapshot.value).find((at) =>
-                at.startsWith("open.window.")
-              ),
-            })),
-            Stream.changesWith(
-              (a, b) => a.seal === b.seal && a.window === b.window
-            ),
+            Stream.map(selectAnnouncement),
+            Stream.changesWith(sameAnnouncement),
             Stream.runForEach(() => bulletin.announce(key)),
             Effect.forkScoped
           );
@@ -1227,9 +1215,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       running(sealId).pipe(
         Effect.map((actor) =>
           actor
-            ? snapshots(actor).pipe(
-                Stream.map((snapshot) => statePaths(snapshot.value))
-              )
+            ? snapshots(actor).pipe(Stream.map(activeStatePaths))
             : Stream.empty
         )
       )

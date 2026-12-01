@@ -23,6 +23,7 @@ import {
   createEffectActor,
   createEffectLogic,
   sendAndAwait,
+  waitFor,
 } from "@xstate/effect";
 import {
   Clock,
@@ -42,6 +43,7 @@ import { TestClock } from "effect/testing";
 import { types } from "xstate";
 import type { AnyActorLogic, InputFrom, OutputFrom } from "xstate";
 
+import { Actor } from "../src/feature/agents/agent.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
@@ -60,6 +62,7 @@ import {
   ReportPublication,
   StoreVersion,
 } from "../src/records/records.ts";
+import { ProseSchema, ToolCall } from "../src/seal/door.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
@@ -73,6 +76,7 @@ import {
   probeLogic,
   reconcileLogic,
   refreshLogic,
+  ReportRequestSchema,
   restoreLogic,
   settingsLogic,
   transactLogic,
@@ -80,6 +84,9 @@ import {
 } from "../src/workflow/review/logic.ts";
 import {
   activeStatePaths,
+  committedSeal,
+  heldVersion,
+  writerPresent,
   announced,
   awaitReviewStopped,
   hasLaunchesOf,
@@ -89,10 +96,17 @@ import {
   writerReaders,
 } from "../src/workflow/review/machine/selectors.ts";
 import {
+  FreshOutputSchema,
+  SettingsOutputSchema,
+  TransactedSchema,
+} from "../src/workflow/review/protocol.ts";
+import type { LineAnswerSchema } from "../src/workflow/review/protocol.ts";
+import {
   armedBureauLayer,
   bureauLayer,
   ReviewBureau,
 } from "../src/workflow/review/review.ts";
+import { Window } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 import { processClaims } from "./process-claims.ts";
@@ -843,6 +857,63 @@ const selectorSeal = () =>
     ownerSession: liaison,
   });
 
+test("a restored Review gives its host until the first watch to resume its Liaison before probing", () =>
+  runPromise(
+    Effect.gen(function* startupVigil() {
+      const at = EpochMillis.make(DateTime.toEpochMillis(T0));
+      yield* TestClock.setTime(at);
+
+      let resumed = false;
+      const probes: boolean[] = [];
+      const probed = yield* Deferred.make<true>();
+
+      const machine = heldReviewMachine().provide({
+        actors: {
+          fresh: createEffectLogic({
+            effect: Effect.succeed(
+              FreshOutputSchema.make({ at, changed: false })
+            ),
+            schemas: { input: types<InputFrom<typeof freshLogic>>() },
+          }),
+          probe: createEffectLogic({
+            effect: Effect.gen(function* observeHost() {
+              probes.push(resumed);
+              yield* Deferred.succeed(probed, true);
+
+              return !resumed;
+            }),
+            schemas: { input: types<InputFrom<typeof probeLogic>>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, {
+        input: {
+          ...heldInput(selectorSeal()),
+          loadedAt: EpochMillis.make(at + 1),
+          quiet: false,
+        },
+      });
+
+      yield* TestClock.adjust("29 seconds");
+      assert.deepEqual(
+        probes,
+        [],
+        "no startup probe while the host can still resume the Liaison"
+      );
+      resumed = true;
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.await(probed);
+      assert.deepEqual(
+        probes,
+        [true],
+        "the first watch observes the resumed Liaison"
+      );
+      yield* writerReaders.idle(actor);
+      assert.ok(actor.getSnapshot().matches("open.work.idle"));
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
 const launched = (call: string) => ({
   call: CallIdSchema.make(call),
   parent: liaison,
@@ -1060,5 +1131,457 @@ test("selectors: awaitReviewStopped outlasts idle, respects interruption, and re
       yield* Scope.close(scope, Exit.void);
       assert.deepEqual(yield* Fiber.await(closing), Exit.void);
       assert.equal(writerReaders.running(scoped), false);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("closing linger re-arms for the last or an absent take, not for a newly heard launch", () =>
+  runPromise(
+    Effect.gen(function* closingLinger() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const machine = heldReviewMachine().provide({
+        actors: {
+          epilogue: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: types<InputFrom<typeof epilogueLogic>>() },
+          }),
+        },
+      });
+
+      for (const event of [
+        launched("closing-origin"),
+        take("closing-last", "closing-last-take"),
+        take("not-open", "closing-take"),
+      ] as const) {
+        const withLastOrigin = "call" in event && event.call === "closing-last";
+        const open = selectorSeal();
+
+        const seal = Seal.make({ ...open, reportedAt: T0 }).withDispatches(
+          withLastOrigin
+            ? [
+                Dispatch.make({
+                  agent: "directorate_auditor",
+                  call: CallIdSchema.make("closing-last"),
+                  prompt: "Check the review.",
+                  startedAt: T0,
+                  status: "launching",
+                }),
+              ]
+            : []
+        );
+
+        const actor = yield* createEffectActor(machine, {
+          input: heldInput(seal),
+        });
+
+        yield* writerReaders.idle(actor);
+        yield* TestClock.adjust("45 seconds");
+        yield* sendAndAwait(actor, event);
+        yield* TestClock.adjust("15 seconds");
+
+        if (event.type === "LAUNCH") {
+          assert.equal(
+            writerReaders.running(actor),
+            false,
+            "a launch keeps the original idle timer"
+          );
+        } else {
+          assert.equal(
+            writerReaders.running(actor),
+            true,
+            "a take starts a new idle timer"
+          );
+          yield* TestClock.adjust("45 seconds");
+          assert.equal(
+            writerReaders.running(actor),
+            false,
+            "the take uses the short linger when no launches remain"
+          );
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("a transaction moving only the start of a Window keeps its existing drain timer", () =>
+  runPromise(
+    Effect.gen(function* sameDeadline() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const initial = selectorSeal();
+
+      const shifted = initial.withWindow(
+        Window.make({
+          ...initial.window,
+          createdAt: DateTime.add(T0, { minutes: 2 }),
+        })
+      );
+
+      const input = heldInput(initial);
+
+      const machine = heldReviewMachine().provide({
+        actors: {
+          transact: createEffectLogic({
+            effect: Effect.succeed(
+              TransactedSchema.make({
+                at: input.at,
+                outcome: "revised",
+                seal: shifted,
+                version: input.version,
+              })
+            ),
+            schemas: { input: types<InputFrom<typeof transactLogic>>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input });
+
+      yield* sendAndAwait(actor, {
+        requestId: RequestIdSchema.make("shift-start"),
+        type: "TRANSACT",
+      });
+      yield* writerReaders.idle(actor);
+      assert.equal(committedSeal(actor.getSnapshot()), shifted);
+      assert.equal(
+        shifted.window.phaseAt(DateTime.add(T0, { minutes: 5 })),
+        "normal"
+      );
+
+      yield* TestClock.adjust("5 minutes");
+      assert.ok(
+        actor.getSnapshot().matches("open.window.drain"),
+        "same deadline preserves the old scheduled drain boundary"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("filing and refresh carry only their admitted request as active state input and drop it on exit", () =>
+  runPromise(
+    Effect.gen(function* stateInputs() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const liaisonActor = Actor.make({
+        agent: "directorate_liaison",
+        session: liaison,
+      });
+
+      const requestId = RequestIdSchema.make("state-input");
+      const prose = ProseSchema.make({ synthesis: "Review state input" });
+
+      const report = ToolCall.make({
+        actor: liaisonActor,
+        callers: "owner",
+        reported: "shown",
+        tool: "directorate_report",
+      });
+
+      const refresh = ToolCall.make({
+        actor: liaisonActor,
+        callers: "owner",
+        reported: "shown",
+        tool: "directorate_refresh",
+      });
+
+      for (const [event, state, input] of [
+        [
+          { call: report, prose, requestId, type: "REPORT" },
+          "filing",
+          {
+            filing: ReportRequestSchema.make({
+              call: report,
+              prose,
+              requestId,
+            }),
+          },
+        ],
+        [
+          { call: refresh, requestId, type: "REFRESH" },
+          "refreshing",
+          { refresh: { call: refresh, requestId } },
+        ],
+      ] as const) {
+        const actor = yield* createEffectActor(heldReviewMachine(), {
+          input: heldInput(selectorSeal()),
+        });
+
+        const admitted = yield* sendAndAwait(actor, event);
+
+        assert.equal(writerReaders.acceptedNow(actor), requestId);
+        assert.deepEqual(admitted.getInputs(), {
+          [`review.open.work.${state}`]: input,
+        });
+        assert.equal(Object.hasOwn(admitted.context, "filing"), false);
+        assert.equal(Object.hasOwn(admitted.context, "refresh"), false);
+
+        const yielded = yield* sendAndAwait(actor, { type: "YIELD" });
+
+        assert.deepEqual(
+          yielded.getInputs(),
+          {},
+          "state input cannot survive that state"
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("a declined or failed filing returns to open idle without replacing the held seal", () =>
+  runPromise(
+    Effect.gen(function* filingOutcomes() {
+      const seal = selectorSeal();
+      const input = heldInput(seal);
+      yield* TestClock.setTime(input.at);
+
+      for (const [outcome, effect] of [
+        [
+          "declined",
+          Effect.succeed(
+            TransactedSchema.make({
+              at: input.at,
+              outcome: "unchanged",
+              seal: undefined,
+              version: undefined,
+            })
+          ),
+        ],
+        ["failed", Effect.die("filing failed")],
+      ] as const) {
+        const machine = heldReviewMachine().provide({
+          actors: {
+            epilogue: createEffectLogic({
+              effect: Effect.void,
+              schemas: { input: types<InputFrom<typeof epilogueLogic>>() },
+            }),
+            file: createEffectLogic({
+              effect,
+              schemas: { input: types<InputFrom<typeof fileLogic>>() },
+            }),
+          },
+        });
+
+        const actor = yield* createEffectActor(machine, { input });
+
+        const admitted = yield* sendAndAwait(actor, {
+          abandonedBy: undefined,
+          reason: "filing outcome",
+          requestId: RequestIdSchema.make(outcome),
+          type: "AUTO_REPORT",
+        });
+
+        assert.ok(admitted.matches("open.work.filing"));
+        yield* writerReaders.idle(actor);
+        assert.ok(
+          actor.getSnapshot().matches("open.work.idle"),
+          `${outcome} filing stays open and idle`
+        );
+        assert.equal(committedSeal(actor.getSnapshot()), seal);
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("closing drains pending and new settings unserved and reopens after a restore drops the report", () =>
+  runPromise(
+    Effect.gen(function* restoreOpen() {
+      const open = selectorSeal();
+      const reported = Seal.make({ ...open, reportedAt: T0 });
+      const input = heldInput(open);
+      yield* TestClock.setTime(input.at);
+
+      const pending = RequestIdSchema.make("pending-line");
+      const requestId = RequestIdSchema.make("closing-line");
+      const answers: (typeof LineAnswerSchema.Type)[] = [];
+      let restored = false;
+
+      const machine = heldReviewMachine().provide({
+        actions: {
+          line: ({ line, requestIds, served }: typeof LineAnswerSchema.Type) =>
+            Effect.sync(() => {
+              answers.push({ line, requestIds, served });
+            }),
+        },
+        actors: {
+          epilogue: createEffectLogic({
+            effect: Effect.void,
+            schemas: { input: types<InputFrom<typeof epilogueLogic>>() },
+          }),
+          restore: createEffectLogic({
+            effect: Effect.sync(() => {
+              const seal = restored ? open : reported;
+              restored = true;
+
+              return TransactedSchema.make({
+                at: input.at,
+                outcome: "revised",
+                seal,
+                version: input.version,
+              });
+            }),
+            schemas: { input: types<InputFrom<typeof restoreLogic>>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input });
+
+      const waiting = yield* sendAndAwait(actor, {
+        requestId: pending,
+        type: "GET_SETTINGS_LINE",
+      });
+
+      assert.ok(waiting.matches("open.settings.loading"));
+      yield* sendAndAwait(actor, { type: "STORE_CHANGED" });
+      yield* waitFor(actor, (snapshot) => snapshot.matches("closing.idle"));
+      yield* TestClock.adjust("0 seconds");
+      const drained = { line: undefined, requestIds: [pending], served: false };
+
+      assert.deepEqual(
+        answers,
+        [drained],
+        "closing drains the pending settings request"
+      );
+      yield* sendAndAwait(actor, { requestId, type: "GET_SETTINGS_LINE" });
+      yield* TestClock.adjust("0 seconds");
+      assert.deepEqual(answers, [
+        drained,
+        { line: undefined, requestIds: [requestId], served: false },
+      ]);
+      yield* sendAndAwait(actor, { type: "STORE_CHANGED" });
+      yield* waitFor(
+        actor,
+        (snapshot) =>
+          snapshot.matches("open.work.idle") || snapshot.matches("closing.idle")
+      );
+      assert.ok(
+        actor.getSnapshot().matches("open.work.idle"),
+        "restore reopens when its authoritative seal has no report"
+      );
+      assert.equal(committedSeal(actor.getSnapshot()), open);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("Review adopts a version-only result without replacing the held seal or reopening the settings region", () =>
+  runPromise(
+    Effect.gen(function* versionOnly() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const seal = selectorSeal();
+      const initial = heldInput(seal);
+
+      const version = StoreVersion.make({
+        commit: null,
+        ledger: null,
+        seal: null,
+      });
+
+      const requestId = RequestIdSchema.make("version-only");
+      const heldWrite = yield* Deferred.make<true>();
+
+      const machine = heldReviewMachine().provide({
+        actors: {
+          settings: createEffectLogic({
+            effect: Effect.succeed(
+              SettingsOutputSchema.make({ frozen: true, line: undefined })
+            ),
+            schemas: { input: types<InputFrom<typeof settingsLogic>>() },
+          }),
+          transact: createEffectLogic({
+            effect: Deferred.await(heldWrite).pipe(
+              Effect.as(
+                TransactedSchema.make({
+                  at: initial.at,
+                  outcome: "unchanged",
+                  seal: undefined,
+                  version,
+                })
+              )
+            ),
+            schemas: { input: types<InputFrom<typeof transactLogic>>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, { input: initial });
+
+      yield* sendAndAwait(actor, {
+        requestId: RequestIdSchema.make("line"),
+        type: "GET_SETTINGS_LINE",
+      });
+      yield* waitFor(actor, (snapshot) =>
+        snapshot.matches("open.settings.frozen")
+      );
+      yield* sendAndAwait(actor, { requestId, type: "TRANSACT" });
+      assert.equal(heldVersion(actor), initial.version);
+      yield* Deferred.succeed(heldWrite, true);
+      yield* writerReaders.idle(actor);
+      assert.equal(
+        heldVersion(actor),
+        version,
+        "adopt version without a new seal"
+      );
+      assert.equal(committedSeal(actor.getSnapshot()), seal);
+      assert.ok(
+        actor.getSnapshot().matches("open.settings.frozen"),
+        "adoption does not re-enter open"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+test("a served capturing Review exposes no committed seal or version until its first pair arrives", () =>
+  runPromise(
+    Effect.gen(function* captureHolding() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const seal = selectorSeal();
+      const initial = heldInput(seal);
+      const captured = yield* Deferred.make<true>();
+      const requestId = RequestIdSchema.make("capture-line");
+      const answers: (typeof LineAnswerSchema.Type)[] = [];
+
+      const machine = heldReviewMachine().provide({
+        actions: {
+          line: ({ line, requestIds, served }: typeof LineAnswerSchema.Type) =>
+            Effect.sync(() => {
+              answers.push({ line, requestIds, served });
+            }),
+        },
+        actors: {
+          capture: createEffectLogic({
+            effect: Deferred.await(captured).pipe(
+              Effect.as(
+                TransactedSchema.make({
+                  at: initial.at,
+                  outcome: "revised",
+                  seal,
+                  version: initial.version,
+                })
+              )
+            ),
+            schemas: { input: types<InputFrom<typeof captureLogic>>() },
+          }),
+        },
+      });
+
+      const actor = yield* createEffectActor(machine, {
+        input: {
+          ...initial,
+          capture: RequestIdSchema.make("first-pair"),
+          seal: undefined,
+          version: undefined,
+        },
+      });
+
+      assert.ok(activeStatePaths(actor.getSnapshot()).includes("capturing"));
+      assert.equal(writerPresent(actor.getSnapshot()), true);
+      assert.equal(committedSeal(actor.getSnapshot()), undefined);
+      assert.equal(heldVersion(actor), undefined);
+      yield* sendAndAwait(actor, { requestId, type: "GET_SETTINGS_LINE" });
+      yield* TestClock.adjust("0 seconds");
+      assert.deepEqual(answers, [
+        { line: undefined, requestIds: [requestId], served: false },
+      ]);
+      assert.ok(actor.getSnapshot().matches("capturing"));
+      yield* Deferred.succeed(captured, true);
+      yield* writerReaders.idle(actor);
+      assert.equal(committedSeal(actor.getSnapshot()), seal);
+      assert.equal(heldVersion(actor), initial.version);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
