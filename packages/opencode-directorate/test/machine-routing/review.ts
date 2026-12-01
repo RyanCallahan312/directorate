@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
-import { Arbitrary, Clock, DateTime, Deferred, Effect } from "effect";
+import { Arbitrary, DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { getInitialMicrosteps, types } from "xstate";
 import type { InputFrom } from "xstate";
@@ -11,6 +11,7 @@ import { Actor } from "../../src/feature/agents/agent.ts";
 import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { currentEpochMillis, EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -30,7 +31,7 @@ import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";
 
 const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
-const at = DateTime.toEpochMillis(start);
+const at = EpochMillis.make(DateTime.toEpochMillis(start));
 const deadline = DateTime.add(start, { minutes: 10 });
 const version = StoreVersion.make({ commit: null, ledger: null, seal: null });
 const parent = SessionIdSchema.make("ses_routing_liaison");
@@ -137,7 +138,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         actors: {
           capture: createEffectLogic({
             effect: Deferred.await(captured).pipe(
-              Effect.andThen(Clock.currentTimeMillis),
+              Effect.andThen(currentEpochMillis),
               Effect.map((endedAt) =>
                 TransactedSchema.make({
                   ...unchanged,
@@ -164,7 +165,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
             schemas: { input: types<InputFrom<typeof fileLogic>>() },
           }),
           fresh: createEffectLogic({
-            effect: Clock.currentTimeMillis.pipe(
+            effect: currentEpochMillis.pipe(
               Effect.map((now) => ({ at: now, changed: false }))
             ),
             schemas: { input: seam },
@@ -424,7 +425,10 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         [ends, "locked"],
         [ends + GRACE_MS, "overdue"],
       ] as const) {
-        const window = yield* begin(restoredInput(halted, now));
+        const window = yield* begin(
+          restoredInput(halted, EpochMillis.make(now))
+        );
+
         assert.ok(
           window.actor
             .getSnapshot()
@@ -439,7 +443,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
 
       const recovery = yield* begin({
         ...restoredInput(openSeal),
-        loadedAt: at + 1,
+        loadedAt: EpochMillis.make(at + 1),
       });
 
       yield* TestClock.adjust("30 seconds");

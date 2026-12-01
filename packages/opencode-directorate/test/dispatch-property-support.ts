@@ -38,6 +38,7 @@ import { registerReport } from "../src/feature/report/report.ts";
 import { platformLayer } from "../src/index.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host, locationKey } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { SessionMarkers } from "../src/seal/seal.ts";
@@ -468,7 +469,9 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
      * (the property suites leave it unarmed, and sweep explicitly).
      */
     arm: now.pipe(
-      Effect.flatMap((at) => ReviewBureau.use((bureau) => bureau.arm(at))),
+      Effect.flatMap((at) =>
+        ReviewBureau.use((bureau) => bureau.arm(EpochMillis.make(at)))
+      ),
       Effect.provide(services)
     ),
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */

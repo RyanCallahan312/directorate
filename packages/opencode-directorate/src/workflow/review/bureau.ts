@@ -51,6 +51,8 @@ import type {
   MailroomError,
   RequestId,
 } from "../../platform/platform.ts";
+import { currentEpochMillis } from "../../platform/stored.ts";
+import type { EpochMillis } from "../../platform/stored.ts";
 import {
   ActiveSeal,
   RecordDiscovery,
@@ -91,20 +93,10 @@ import type {
   withBudgetFooter,
 } from "../../seal/seal.ts";
 import { reviewMachine } from "./actor.ts";
+import { ReviewDesk } from "./desk.ts";
 import { refreshed } from "./lifecycle.ts";
 import type { Opened } from "./lifecycle.ts";
-import {
-  adopted,
-  FilingRequestSchema,
-  InnerDoor,
-  ReviewDesk,
-} from "./logic.ts";
-import type {
-  DoorJob,
-  FilingRequest,
-  OutcomeSchema,
-  RefreshRequest,
-} from "./logic.ts";
+import { adopted, InnerDoor } from "./logic.ts";
 import {
   committedSeal as selectCommittedSeal,
   heldVersion,
@@ -113,6 +105,13 @@ import {
 } from "./machine/selectors.ts";
 import { ObserverDesk, observerDeskOf } from "./observer/definition.ts";
 import { observerMachine } from "./observer/machine/machine.ts";
+import { FilingRequestSchema } from "./protocol.ts";
+import type {
+  DoorJob,
+  FilingRequest,
+  OutcomeSchema,
+  RefreshRequest,
+} from "./protocol.ts";
 import { budget, PhaseSchema } from "./window.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
@@ -265,20 +264,20 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     )
   );
 
-  const built = yield* Clock.currentTimeMillis;
+  const built = yield* currentEpochMillis;
   /**
    * When this activation loaded, once the bureau is armed: only reviews sealed before then may be woken. The activation's
    * bureau (`armedBureauLayer`) is armed as it is built, before any review can come up; one built unarmed (`bureauLayer`,
    * a test's) does no unattended work on its own, neither the deadline filing nor settling a review's runs from the
    * host's record as it comes up, until `arm` hands it the load time.
    */
-  const armedAt = yield* Deferred.make<number>();
+  const armedAt = yield* Deferred.make<typeof EpochMillis.Type>();
 
   /** When this activation loaded: the armed time, or the build's until then. Set only as the bureau is armed. */
   const loaded = yield* Ref.make(built);
 
   /** Arms the bureau at `at`, once: the first arming's time stands. */
-  const arm = (at: number) =>
+  const arm = (at: typeof EpochMillis.Type) =>
     Deferred.succeed(armedAt, at).pipe(
       Effect.flatMap((first) => (first ? Ref.set(loaded, at) : Effect.void))
     );
@@ -586,7 +585,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
           const actor = yield* createEffectActor(reviewMachine, {
             input: {
-              at: yield* Clock.currentTimeMillis,
+              at: yield* currentEpochMillis,
               capture,
               id,
               loadedAt: yield* Ref.get(loaded),

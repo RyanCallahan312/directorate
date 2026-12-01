@@ -21,6 +21,7 @@ import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -191,7 +192,7 @@ const reconcile = (mismatch: boolean) =>
       );
 
       yield* Deferred.await(bHeld);
-      yield* bureau.arm(T0 + 600);
+      yield* bureau.arm(EpochMillis.make(T0 + 600));
 
       const adoption = yield* Effect.forkChild(bureau.adopt(A));
       yield* Deferred.await(reading);

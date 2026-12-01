@@ -24,6 +24,7 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
@@ -129,7 +130,10 @@ test("a host read that never answers during a recovery wake does not keep the wr
       );
 
       yield* TestClock.adjust("1 minute");
-      const loadedAt = DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }));
+
+      const loadedAt = EpochMillis.make(
+        DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
+      );
 
       yield* ReviewBureau.use((bureau) =>
         bureau.arm(loadedAt).pipe(Effect.andThen(bureau.adopt(ID)))

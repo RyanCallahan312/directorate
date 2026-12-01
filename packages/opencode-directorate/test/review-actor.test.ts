@@ -49,6 +49,7 @@ import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
+import { EpochMillis } from "../src/platform/stored.ts";
 import type {
   RecordDamaged,
   SealNotFound,
@@ -236,7 +237,7 @@ test("the budget clock files an overdue review once, past the deadline and its g
       const seal = yield* storeSeal(10);
       const states: string[] = [];
 
-      yield* bureau.arm(DateTime.toEpochMillis(T0));
+      yield* bureau.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
       yield* bureau.adopt(seal.id);
 
       const watched = yield* Stream.runForEach(bureau.states(seal.id), (now) =>
@@ -314,7 +315,7 @@ test("a deadline filing that fails once is filed again on the review's next watc
       const dir = path.join(store.root, seal.id);
       const states: (readonly string[])[] = [];
 
-      yield* bureau.arm(DateTime.toEpochMillis(T0));
+      yield* bureau.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
       // Brought up 10 seconds in, so its 30-second watch never ticks in the instant the deadline's grace ends.
       yield* TestClock.adjust("10 seconds");
       yield* bureau.adopt(seal.id);
@@ -821,10 +822,10 @@ const heldReviewMachine = () =>
   });
 
 const heldInput = (seal: Seal) => ({
-  at: DateTime.toEpochMillis(T0),
+  at: EpochMillis.make(DateTime.toEpochMillis(T0)),
   capture: undefined,
   id: seal.id,
-  loadedAt: DateTime.toEpochMillis(T0),
+  loadedAt: EpochMillis.make(DateTime.toEpochMillis(T0)),
   owed: false,
   quiet: true,
   seal,

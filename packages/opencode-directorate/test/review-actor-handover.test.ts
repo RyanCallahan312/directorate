@@ -10,6 +10,9 @@ import { Effect } from "effect";
 
 import { reviewClaim } from "../src/platform/claims.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { ReviewDesk } from "../src/workflow/review/desk.ts";
+import * as previous from "../src/workflow/review/logic.ts";
+import * as protocol from "../src/workflow/review/protocol.ts";
 import { harness, reload, repo, state } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
@@ -65,4 +68,26 @@ test("two activations sharing a state root hand a review's writer over on demand
   const reloaded = await reload(first, true);
   await reloaded.call("directorate_diff", { seal });
   assert.ok(readReceipts(seal) >= 2);
+});
+
+test("Review's compatibility exports share the canonical protocol schemas and desk tag", () => {
+  assert.equal(previous.ReviewDesk, ReviewDesk);
+
+  assert.equal(
+    previous.AutoReportRequestSchema,
+    protocol.AutoReportRequestSchema
+  );
+  assert.equal(previous.CommittedSchema, protocol.CommittedSchema);
+  assert.equal(previous.FilingInputSchema, protocol.FilingInputSchema);
+  assert.equal(previous.FilingRequestSchema, protocol.FilingRequestSchema);
+  assert.equal(previous.FreshInputSchema, protocol.FreshInputSchema);
+  assert.equal(previous.IdInputSchema, protocol.IdInputSchema);
+  assert.equal(previous.LineAnswerSchema, protocol.LineAnswerSchema);
+  assert.equal(previous.OutcomeSchema, protocol.OutcomeSchema);
+  assert.equal(previous.RefreshInputSchema, protocol.RefreshInputSchema);
+  assert.equal(previous.RefreshRequestSchema, protocol.RefreshRequestSchema);
+  assert.equal(previous.ReportRequestSchema, protocol.ReportRequestSchema);
+  assert.equal(previous.RequestInputSchema, protocol.RequestInputSchema);
+  assert.equal(previous.SealInputSchema, protocol.SealInputSchema);
+  assert.equal(previous.TransactedSchema, protocol.TransactedSchema);
 });
