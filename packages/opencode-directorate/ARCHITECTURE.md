@@ -283,9 +283,26 @@ src/
     │   ├── binding.ts
     │   ├── binding/
     │   │   ├── machine/
-    │   │   │   └── selectors.ts Binding writer receipt and liveness projections
+    │   │   │   ├── selectors.ts Binding writer receipt and liveness projections
+    │   │   │   ├── changing.ts
+    │   │   │   ├── clearing.ts
+    │   │   │   ├── machine.ts
+    │   │   │   └── recovering.ts
     │   │   ├── intent.ts
-    │   │   └── summary.ts
+    │   │   ├── summary.ts
+    │   │   ├── cancellation-latches.ts
+    │   │   ├── effect/
+    │   │   │   ├── clear.ts
+    │   │   │   ├── finish.ts
+    │   │   │   ├── link.ts
+    │   │   │   ├── mark.ts
+    │   │   │   ├── open.ts
+    │   │   │   ├── recover.ts
+    │   │   │   ├── reserve.ts
+    │   │   │   ├── retire.ts
+    │   │   │   └── validate.ts
+    │   │   ├── ports.ts
+    │   │   └── protocol.ts
     │   ├── lifecycle.ts
     │   ├── interrupted.ts
     │   ├── tools.ts
@@ -314,14 +331,14 @@ src/
     │   │   ├── capture.ts
     │   │   ├── epilogue.ts
     │   │   ├── file.ts
-    │   │   ├── foreign-recovery-lifetime.ts
     │   │   ├── fresh.ts
     │   │   ├── probe.ts
     │   │   ├── refresh.ts
     │   │   ├── restore.ts
     │   │   ├── settings.ts
     │   │   ├── transact.ts
-    │   │   └── wake.ts
+    │   │   ├── wake.ts
+    │   │   └── foreign-recovery-lifetime.ts
     │   ├── inner-door.ts
     │   ├── observation.ts
     │   ├── reconciliation.ts

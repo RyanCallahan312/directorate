@@ -8,19 +8,14 @@ import { coverageSummary } from "../../../seal/coverage.ts";
 import type { Seal } from "../../../seal/record.ts";
 import type { rechecking } from "../lifecycle.ts";
 
-// ---------- what a start tells the Liaison ----------
-
-/** A seal's pinned ends: its base, and its head commit or the snapshotted working tree. */
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
 
-/** The lenses directorate.json disabled for a seal, if any. */
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
     ? `Lenses disabled by directorate.json: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
     : undefined;
 
-/** What a new seal tells the Liaison: its ends, the changed files and their regions, and what to do next. */
 export const sealSummary = (seal: Seal) => {
   const changedFiles = seal.files.filter((f) => f.isChanged);
   const regionIds = Map.groupBy(seal.regions, (r) => r.file);
@@ -63,7 +58,6 @@ export const sealSummary = (seal: Seal) => {
     .join("\n");
 };
 
-/** What a re-check seal tells the Liaison: what changed, which carried findings to re-decide, and what was left open. */
 export const recheckSummary = (
   earlier: Seal,
   r: Effect.Success<

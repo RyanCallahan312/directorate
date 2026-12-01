@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
+  isClassDeclaration,
   isFunctionDeclaration,
   isIdentifier,
   isInterfaceDeclaration,
@@ -88,7 +89,7 @@ const bureau = "workflow/review/bureau.ts";
 const binding = "workflow/review/binding.ts";
 const shipOffice = "workflow/ship/office.ts";
 
-interface Capability {
+export interface Capability {
   readonly name: string;
   readonly destination: Family;
   readonly mode: Mode | "post" | "door";
@@ -102,6 +103,12 @@ interface CapabilityAnchor {
   readonly returned?: boolean;
   readonly shorthand?: boolean;
 }
+
+export const bindingServicePorts = new Map([
+  ["RetireReplacedReview", "binding.autoReport"],
+  ["NotifySealedShip", "binding.sealed"],
+  ["DetachedBindingMarker", "binding.clearMarker"],
+]);
 
 export const capabilityAnchors: readonly CapabilityAnchor[] = [
   { destination: "review", mode: "post", names: ["post"], paths: [sessions] },
@@ -223,8 +230,32 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "binding",
     mode: "adapter",
-    names: ["autoReport", "sealed", "clearMarker"],
+    names: ["bindings"],
     paths: [binding],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: [...bindingServicePorts.keys()],
+    paths: ["workflow/review/binding/ports.ts"],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["bindingMachine"],
+    paths: ["workflow/review/binding/machine/machine.ts"],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["CommittedBindingSchema", "ValidatedBindingSchema"],
+    paths: ["workflow/review/binding/protocol.ts"],
+  },
+  {
+    destination: "binding",
+    mode: "adapter",
+    names: ["IntentRecoverySchema", "ShipNoticeSchema"],
+    paths: ["workflow/review/binding/intent.ts"],
   },
   {
     destination: "ship",
@@ -266,6 +297,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
 ];
 
 const namedDeclaration = (node: Node) =>
+  isClassDeclaration(node) ||
   isFunctionDeclaration(node) ||
   isVariableDeclaration(node) ||
   isInterfaceDeclaration(node) ||
@@ -372,21 +404,4 @@ export const registeredCapability = (
       return capability;
     }
   }
-};
-
-export const operation = (
-  symbol: TsSymbol | undefined,
-  caller: Family,
-  operations: ReturnType<typeof resolveCapabilities>
-): Capability | undefined => {
-  const capability = registeredCapability(symbol, operations);
-
-  if (!capability || capability.mode === "adapter") {
-    return undefined;
-  }
-
-  const destination =
-    capability.destination === "local" ? caller : capability.destination;
-
-  return { destination, mode: capability.mode, name: capability.name };
 };

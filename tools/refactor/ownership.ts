@@ -109,7 +109,7 @@ const runtimeReads = (
     );
 
   const semantic = files.filter((file) =>
-    /^test\/architecture-semantic(?:-(?:snapshots|seal|completion))?\.test\.(?:[cm]?ts|tsx)$/u.test(
+    /^test\/architecture-semantic(?:-(?:binding-provide|branches|completion|seal|snapshots))?\.test\.(?:[cm]?ts|tsx)$/u.test(
       file
     )
   );

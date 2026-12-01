@@ -291,7 +291,7 @@
       "owner": "W2-a"
     },
     "B1": {
-      "edits": ["src/workflow/review/binding.ts"],
+      "edits": ["src/workflow/review/binding/effect/recover.ts"],
       "guards": [
         {
           "file": "test/binding-markers.test.ts",
@@ -714,7 +714,10 @@
       "owner": "W2-d"
     },
     "L1": {
-      "edits": ["src/workflow/review/binding.ts"],
+      "edits": [
+        "src/workflow/review/binding/cancellation-latches.ts",
+        "src/workflow/review/binding/effect/open.ts"
+      ],
       "guards": [
         {
           "file": "test/binding.test.ts",
@@ -734,7 +737,7 @@
       "owner": "W2-b"
     },
     "L3": {
-      "edits": ["src/workflow/review/binding.ts"],
+      "edits": ["src/workflow/review/binding/effect/open.ts"],
       "guards": [
         {
           "file": "test/binding.test.ts",
@@ -1235,6 +1238,8 @@
           "src/platform/session-hints.ts",
           "src/seal/session-markers.ts",
           "src/seal/session-routing.ts",
+          "src/workflow/review/binding/effect/mark.ts",
+          "src/workflow/review/binding/effect/recover.ts",
           "src/workflow/review/bureau.ts"
         ],
         "usedBy": ["src/statecharts/08-session-binding.mmd"]
@@ -1557,17 +1562,10 @@
       {
         "sources": [
           "src/workflow/review/binding.ts",
-          "test/binding-markers.test.ts",
-          "test/binding.test.ts"
-        ],
-        "usedBy": [
-          "src/statecharts/06-review-custody.mmd",
-          "src/statecharts/08-session-binding.mmd"
-        ]
-      },
-      {
-        "sources": [
+          "src/workflow/review/binding/effect/validate.ts",
           "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/machine/machine.ts",
+          "src/workflow/review/binding/protocol.ts",
           "src/workflow/review/tools.ts"
         ],
         "usedBy": ["src/statecharts/06-review-custody.mmd"]
@@ -1767,6 +1765,13 @@
       {
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": ["src/statecharts/14-ship-progress.mmd"]
+      },
+      {
+        "sources": ["test/binding-markers.test.ts", "test/binding.test.ts"],
+        "usedBy": [
+          "src/statecharts/06-review-custody.mmd",
+          "src/statecharts/08-session-binding.mmd"
+        ]
       },
       {
         "sources": ["test/chaos.test.ts"],
@@ -2202,8 +2207,24 @@
           "src/workflow/review/active-seal.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/cancellation-latches.ts",
+          "src/workflow/review/binding/effect/clear.ts",
+          "src/workflow/review/binding/effect/finish.ts",
+          "src/workflow/review/binding/effect/link.ts",
+          "src/workflow/review/binding/effect/mark.ts",
+          "src/workflow/review/binding/effect/open.ts",
+          "src/workflow/review/binding/effect/recover.ts",
+          "src/workflow/review/binding/effect/reserve.ts",
+          "src/workflow/review/binding/effect/retire.ts",
+          "src/workflow/review/binding/effect/validate.ts",
           "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/machine/changing.ts",
+          "src/workflow/review/binding/machine/clearing.ts",
+          "src/workflow/review/binding/machine/machine.ts",
+          "src/workflow/review/binding/machine/recovering.ts",
           "src/workflow/review/binding/machine/selectors.ts",
+          "src/workflow/review/binding/ports.ts",
+          "src/workflow/review/binding/protocol.ts",
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/cancellation-latches.ts",
@@ -2396,8 +2417,24 @@
           "src/workflow/review/active-seal.ts",
           "src/workflow/review/actor.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/cancellation-latches.ts",
+          "src/workflow/review/binding/effect/clear.ts",
+          "src/workflow/review/binding/effect/finish.ts",
+          "src/workflow/review/binding/effect/link.ts",
+          "src/workflow/review/binding/effect/mark.ts",
+          "src/workflow/review/binding/effect/open.ts",
+          "src/workflow/review/binding/effect/recover.ts",
+          "src/workflow/review/binding/effect/reserve.ts",
+          "src/workflow/review/binding/effect/retire.ts",
+          "src/workflow/review/binding/effect/validate.ts",
           "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/machine/changing.ts",
+          "src/workflow/review/binding/machine/clearing.ts",
+          "src/workflow/review/binding/machine/machine.ts",
+          "src/workflow/review/binding/machine/recovering.ts",
           "src/workflow/review/binding/machine/selectors.ts",
+          "src/workflow/review/binding/ports.ts",
+          "src/workflow/review/binding/protocol.ts",
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/cancellation-latches.ts",
@@ -3790,7 +3827,7 @@
           "test/property-dispatch-pair.ts",
           "test/property.ts"
         ],
-        "usedBy": ["KEPOCH", "P2a", "P3b", "P4"]
+        "usedBy": ["A3", "KEPOCH", "L1", "L3", "L5b", "P2a", "P3b", "P4"]
       },
       {
         "sources": [
@@ -4260,6 +4297,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4367,6 +4406,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4378,6 +4419,8 @@
         "sources": ["package.json"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4440,6 +4483,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4586,6 +4631,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4713,6 +4760,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4807,6 +4856,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4904,6 +4955,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -4996,6 +5049,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5087,6 +5142,8 @@
         "sources": ["src/feature/dispatch/settlement.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5190,6 +5247,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5275,6 +5334,8 @@
         "sources": ["src/feature/ledger/show.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5364,6 +5425,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5456,6 +5519,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5546,6 +5611,8 @@
         "sources": ["src/feature/settings/configure-client.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5603,6 +5670,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5693,6 +5762,8 @@
         "sources": ["src/gui.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5717,6 +5788,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -5879,6 +5952,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6008,6 +6083,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6146,6 +6223,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6260,6 +6339,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6375,6 +6456,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6506,6 +6589,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6624,6 +6709,8 @@
         "usedBy": [
           "test/agents-access.test.ts",
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6790,6 +6877,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -6898,6 +6987,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7013,6 +7104,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7119,6 +7212,8 @@
         "sources": ["src/rpc.ts", "src/tui.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7168,6 +7263,8 @@
         "sources": ["src/seal/diff.ts", "src/seal/raw-diff.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7272,6 +7369,8 @@
         "sources": ["src/seal/repo-path.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7428,8 +7527,24 @@
         "sources": [
           "src/workflow/review/active-seal.ts",
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/cancellation-latches.ts",
+          "src/workflow/review/binding/effect/clear.ts",
+          "src/workflow/review/binding/effect/finish.ts",
+          "src/workflow/review/binding/effect/link.ts",
+          "src/workflow/review/binding/effect/mark.ts",
+          "src/workflow/review/binding/effect/open.ts",
+          "src/workflow/review/binding/effect/recover.ts",
+          "src/workflow/review/binding/effect/reserve.ts",
+          "src/workflow/review/binding/effect/retire.ts",
+          "src/workflow/review/binding/effect/validate.ts",
           "src/workflow/review/binding/intent.ts",
+          "src/workflow/review/binding/machine/changing.ts",
+          "src/workflow/review/binding/machine/clearing.ts",
+          "src/workflow/review/binding/machine/machine.ts",
+          "src/workflow/review/binding/machine/recovering.ts",
           "src/workflow/review/binding/machine/selectors.ts",
+          "src/workflow/review/binding/ports.ts",
+          "src/workflow/review/binding/protocol.ts",
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/capture-requests.ts",
@@ -7448,6 +7563,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7535,6 +7652,8 @@
         "sources": ["src/workflow/review/effect/arming.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7630,6 +7749,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7732,6 +7853,8 @@
         "sources": ["src/workflow/review/reconciliation.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7820,6 +7943,8 @@
         "sources": ["src/workflow/ship/command.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7908,6 +8033,8 @@
         "sources": ["src/workflow/ship/evidence.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -7995,6 +8122,8 @@
         "sources": ["src/workflow/ship/handoff.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -8083,6 +8212,8 @@
         "sources": ["src/workflow/ship/run.ts", "src/workflow/ship/state.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -8175,6 +8306,8 @@
         "sources": ["src/workflow/ship/step.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -8294,6 +8427,8 @@
           "test/architecture-semantic-waits.ts"
         ],
         "usedBy": [
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic.test.ts"
         ]
@@ -8305,6 +8440,8 @@
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -8539,6 +8676,8 @@
         "sources": ["test/ci/atlas-citations.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -8550,6 +8689,7 @@
         "sources": ["test/ci/dispatch.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/binding.test.ts",
           "test/ci/run.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/mailroom-schedules.property.test.ts",
@@ -9031,6 +9171,7 @@
         "sources": ["test/property-dispatch-pair.ts", "test/property.ts"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/binding.test.ts",
           "test/dispatch-settlement.property.test.ts",
           "test/mailroom-schedules.property.test.ts",
           "test/records-lease-schedules.property.test.ts",
@@ -9149,6 +9290,8 @@
         "sources": ["tsconfig.base.json", "tsconfig.json"],
         "usedBy": [
           "test/arbitraries.test.ts",
+          "test/architecture-semantic-binding-provide.test.ts",
+          "test/architecture-semantic-branches.test.ts",
           "test/architecture-semantic-completion.test.ts",
           "test/architecture-semantic-seal.test.ts",
           "test/architecture-semantic-snapshots.test.ts",
@@ -9417,8 +9560,24 @@
     "src/workflow/review/active-seal.ts": "W2-b",
     "src/workflow/review/actor.ts": "W2-a",
     "src/workflow/review/binding.ts": "W2-c",
+    "src/workflow/review/binding/cancellation-latches.ts": "W2-c",
+    "src/workflow/review/binding/effect/clear.ts": "W2-c",
+    "src/workflow/review/binding/effect/finish.ts": "W2-c",
+    "src/workflow/review/binding/effect/link.ts": "W2-c",
+    "src/workflow/review/binding/effect/mark.ts": "W2-c",
+    "src/workflow/review/binding/effect/open.ts": "W2-c",
+    "src/workflow/review/binding/effect/recover.ts": "W2-c",
+    "src/workflow/review/binding/effect/reserve.ts": "W2-c",
+    "src/workflow/review/binding/effect/retire.ts": "W2-c",
+    "src/workflow/review/binding/effect/validate.ts": "W2-c",
     "src/workflow/review/binding/intent.ts": "W2-c",
+    "src/workflow/review/binding/machine/changing.ts": "W2-c",
+    "src/workflow/review/binding/machine/clearing.ts": "W2-c",
+    "src/workflow/review/binding/machine/machine.ts": "W2-c",
+    "src/workflow/review/binding/machine/recovering.ts": "W2-c",
     "src/workflow/review/binding/machine/selectors.ts": "W2-c",
+    "src/workflow/review/binding/ports.ts": "W2-c",
+    "src/workflow/review/binding/protocol.ts": "W2-c",
     "src/workflow/review/binding/summary.ts": "W2-c",
     "src/workflow/review/bureau.ts": "W2-b",
     "src/workflow/review/cancellation-latches.ts": "W2-b",
@@ -9526,6 +9685,8 @@
     "test/architecture-fixtures/noisy.mjs": "orchestrator",
     "test/architecture-fixtures/semantic/outside-machine.mts": "orchestrator",
     "test/architecture-graph.ts": "orchestrator",
+    "test/architecture-semantic-binding-provide.test.ts": "orchestrator",
+    "test/architecture-semantic-branches.test.ts": "orchestrator",
     "test/architecture-semantic-capabilities.ts": "orchestrator",
     "test/architecture-semantic-completion.test.ts": "orchestrator",
     "test/architecture-semantic-fixtures.ts": "orchestrator",

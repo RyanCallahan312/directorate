@@ -4,15 +4,15 @@ export const reviewBinding = [
   control({
     edits: [
       {
-        file: "src/workflow/review/binding.ts",
+        file: "src/workflow/review/binding/cancellation-latches.ts",
         find: "      requestId === undefined\n        ? Effect.void\n        : Deferred.isDone(latch(requestId)).pipe(",
         replace:
           "      true\n        ? Effect.void\n        : Deferred.isDone(latch(requestId)).pipe(",
       },
       {
-        file: "src/workflow/review/binding.ts",
-        find: "    input.requestId === undefined ? undefined : desk.latch(input.requestId);",
-        replace: "    undefined;",
+        file: "src/workflow/review/binding/effect/open.ts",
+        find: "  const latch = desk.latch(input.requestId);",
+        replace: "  const latch = undefined;",
       },
     ],
     guards: [
@@ -29,9 +29,9 @@ export const reviewBinding = [
   control({
     edits: [
       {
-        file: "src/workflow/review/binding.ts",
-        find: "      return yield* opening(input).pipe(\n        Effect.catch((error) => committedAnyway(input, began, error))\n      );",
-        replace: "      return yield* opening(input);",
+        file: "src/workflow/review/binding/effect/open.ts",
+        find: "      const opened = yield* opening(input).pipe(\n        Effect.catch((error) => committedAnyway(input, began, error))\n      );",
+        replace: "      const opened = yield* opening(input);",
       },
     ],
     guards: [
@@ -50,9 +50,9 @@ export const reviewBinding = [
     edits: [
       {
         file: "src/workflow/review/binding.ts",
-        find: "    if (intent.location !== undefined) {\n      return intent.location === hostLocationKey(host.location);\n    }",
+        find: "    if (intent.location !== undefined) {\n      return Effect.succeed(intent.location === hostLocationKey(location));\n    }",
         replace:
-          "    if (intent.location !== undefined) {\n      return true;\n    }",
+          "    if (intent.location !== undefined) {\n      return Effect.succeed(true);\n    }",
       },
     ],
     guards: [
@@ -70,10 +70,10 @@ export const reviewBinding = [
   control({
     edits: [
       {
-        file: "src/workflow/review/binding.ts",
+        file: "src/workflow/review/binding/effect/recover.ts",
         find: "      if (!intent) {\n        const stale = yield* rehint(input.session).pipe(",
         replace:
-          "      if (!intent) {\n        return nothing;\n        const stale = yield* rehint(input.session).pipe(",
+          "      if (!intent) {\n        return cases.NoPendingBinding.make({});\n        const stale = yield* rehint(input.session).pipe(",
       },
     ],
     guards: [

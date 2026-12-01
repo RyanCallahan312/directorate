@@ -1,14 +1,14 @@
 stateDiagram-v2
     %% Title: Binding: custody changes and replacement
     %% See: The Binding actor takes a review on for one session, one change at a time: started fresh, re-checked, resumed, taken over, or restarted by abandoning. A replacement opens the new review before it retires the old one, and a crash between the two records is repaired from a pending-binding intent. With nothing pending, a Binding coming up rebuilds its session's hint and clears a marker a cut-off close left on a reported review.
-    %% Owns: Binding's context holds the start request, the plan it validated, the review it opened, whether `mark` wrote the marker, and the marker clears asked of it; every `changing` state and `clearing` is busy. It is the only writer of its session's `directorate-seal` marker, and keeps the session's Claims seal hint. `<StateRoot>/.bindings/<session>.json` holds the intent (kind, prior seal and owner, proposed id, link, and the Location that wrote it) only while a change touches two reviews, or while a committed review's marker is left to repair (`repair`). Boot repairs only its own Location's intents (an intent written before they named one: when a review it names is home). The persisted seals stay authoritative; Custody (owner, prior owners, PID, halt and resume) is changed only through the review's door.
+    %% Owns: Binding keeps its last admission and pending clear queue in context. Validation and reservation pass their evidence as state input; committed evidence changes from before to after the marker attempt. Both the changing and clearing regions are busy. Binding serializes its session's `directorate-seal` marker and maintains its seal hint. The v1 intent records replacement, takeover, or marker repair; boot selects exact Location keys or legacy seal homes. The persisted seals stay authoritative; custody changes only through the Review door.
     %% Rule: A failed capture must not abandon the active review, the prior review is retired only after the new one committed, a failed marker never unpublishes a committed seal, and a reported seal cannot reopen. A cancel of the START being served trips its latch: steps stop before the new review commits, never inside its commit, and a committed change finishes.
     %% Question: A `conflict` keeps its intent for a person to look at, but nothing shows it. Should `directorate_seal` report a kept intent to the session that owns it?
     %% Source: claim: bindingClaim,
     %% Source: export class BindingIntent
     %% Source: const validateLogic = createEffectLogic
-    %% Source: const RecoveredSchema =
-    %% Source: export const bindingMachine = setupEffect
+    %% Source: export const BindingRecoveredSchema =
+    %% Source: export const bindingMachine = setup.createMachine({
     %% Source: const clearMarker = (session
     %% Source: export const reviewTools = Effect.fnUntraced(function* reviewTools(
     %% Tests: a replacement stopped before its new review committed
@@ -21,9 +21,11 @@ stateDiagram-v2
     state "changing.mark" as mark
     state "changing.link" as link
     state "changing.finish" as finish
+    state "clearing.draining" as draining
+    state "clearing.yielding" as yielding
     [*] --> recovering
     recovering --> idle: no intent / rebuild the session's hint from its marker and the open review it names (reads only), drop a hint naming a reported review, queue a marker left on one for clearing
-    recovering --> idle: an uncommitted new review cleaned away, never captured again
+    recovering --> idle: discard lost takeover; or clean an uncommitted new review only when no pair journal exists
     recovering --> retirePrior: intent names a committed new review / finish the change
     recovering --> conflict: the replaced review's owner changed meanwhile / keep the intent
     idle --> validate: START
@@ -40,10 +42,11 @@ stateDiagram-v2
     mark --> link: hint the session and put its marker, a takeover telling the previous owner's Binding CLEAR_MARKER_IF / a refused or timed-out marker is noted, the committed seal stays
     link --> finish: hand a re-check or a ship's kickoff seal to the ship loop
     finish --> idle: clear the intent, or keep it (link done) when the marker was not written / caller hears the summary
-    idle --> clearing: CLEAR_MARKER_IF waiting (heard in every state, kept in context), or a stale marker recovering found
-    conflict --> clearing: CLEAR_MARKER_IF waiting
-    clearing --> idle: the session's marker removed where it still names each seal asked
-    clearing --> released: handing over (YIELD) / the waiting clears done first
-    idle --> released: after idle (30 s), or YIELD
-    conflict --> released: after idle (30 s)
+    idle --> draining: clear queued or recovery found a reported marker
+    conflict --> draining: clear queued
+    draining --> yielding: YIELD / keep the same in-flight batch
+    draining --> idle: clear completes / remove the captured prefix; on error drop the queue
+    yielding --> released: same batch finishes / do not drain a later tail
+    idle --> released: after idle (30 s), or YIELD without queued clears
+    conflict --> released: after idle (30 s), or YIELD without queued clears
     released --> [*]
