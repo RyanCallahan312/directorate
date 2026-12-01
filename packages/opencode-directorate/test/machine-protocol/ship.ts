@@ -12,12 +12,23 @@ import {
   Mailroom,
   WriterStopped,
 } from "../../src/platform/mailroom.ts";
-import { locationKey, ProcessIdentity } from "../../src/platform/platform.ts";
+import {
+  locationKey,
+  ProcessIdentity,
+  RequestIdSchema,
+} from "../../src/platform/platform.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { bureauLayer } from "../../src/workflow/review/bureau.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
-import { ShipCommandRefused } from "../../src/workflow/ship/command.ts";
-import { StorageUnanswered } from "../../src/workflow/ship/logic.ts";
+import {
+  isPause,
+  ShipCommandRefused,
+} from "../../src/workflow/ship/command.ts";
+import {
+  isCommandTrigger,
+  JobSchema,
+  StorageUnanswered,
+} from "../../src/workflow/ship/logic.ts";
 import { registerShip } from "../../src/workflow/ship/office.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
@@ -44,6 +55,14 @@ const decode = Schema.decodeUnknownSync(ShipState);
 
 const snapshotShip = Schema.decodeUnknownSync(
   Schema.toType(Schema.Struct({ context: Schema.Struct({ ship: ShipState }) }))
+);
+
+const pauseInHand = Schema.is(
+  Schema.toType(
+    Schema.Struct({
+      context: Schema.Struct({ accepted: RequestIdSchema, job: JobSchema }),
+    })
+  )
 );
 
 const isTimeout = Schema.is(AskTimedOut);
@@ -81,8 +100,30 @@ for (const cut of cuts) {
         const key = `ship:${sessionID}`;
         const trace = protocolTrace();
         const gate = yield* hold;
+        const reading = yield* hold;
         const forget = yield* hold;
         const values = new Map<string, Schema.Json>();
+
+        const holdPauseRead = Effect.suspend(() => {
+          const opened = trace.events.find((event) => event.kind === "open");
+          const owner = trace.events.find((event) => event.kind === "hydrate");
+          const snapshot: unknown = owner?.actor.getSnapshot();
+
+          if (pauseInHand(snapshot)) {
+            const { accepted, job } = snapshot.context;
+
+            if (
+              job.requestId === accepted &&
+              opened?.id === accepted &&
+              isCommandTrigger(job.trigger) &&
+              isPause(job.trigger.command)
+            ) {
+              return reading.wait;
+            }
+          }
+
+          return Effect.void;
+        });
 
         const host = Host.of(
           // SAFETY: the `pause` command and its restore read only these Host operations.
@@ -91,7 +132,7 @@ for (const cut of cuts) {
             session: {
               context: () => Effect.succeed([]),
               get: () =>
-                (beforeWrite ? gate.wait : Effect.void).pipe(
+                (beforeWrite ? holdPauseRead : Effect.void).pipe(
                   Effect.as({ agent: "build", location, time: {} })
                 ),
               hook: () => Effect.void,
@@ -164,6 +205,22 @@ for (const cut of cuts) {
 
         values.set(key, stored);
 
+        const awaitCut = (waiting: () => boolean) =>
+          Effect.gen(function* awaitSelectedCut() {
+            if (!beforeWrite) {
+              yield* gate.entered;
+
+              return;
+            }
+
+            yield* reading.entered;
+
+            // The real reply is awaited only after the Pump admits this ask:
+            // by the Pump normally, or by Office if the Pump settles too early (P5).
+            yield* Effect.yieldNow.pipe(Effect.repeat({ until: waiting }));
+            assert.ok(!trace.events.some((event) => event.kind === "store"));
+          });
+
         const checkAfterDrain = (caller: Fiber.Fiber<unknown, unknown>) =>
           Effect.gen(function* checkDrained() {
             if (!afterDrain) {
@@ -190,7 +247,7 @@ for (const cut of cuts) {
           const caller = yield* pause.pipe(Effect.forkChild);
           const opened = yield* trace.until((event) => event.kind === "open");
           const owner = yield* trace.until((event) => event.kind === "hydrate");
-          yield* gate.entered;
+          yield* awaitCut(opened.waiting);
           assert.equal(
             isPaused(decode(values.get(key))),
             cut === "stop after",
@@ -360,7 +417,11 @@ for (const cut of cuts) {
               3
             );
           }
-        }).pipe(Effect.ensuring(gate.letGo), Effect.ensuring(forget.letGo));
+        }).pipe(
+          Effect.ensuring(gate.letGo),
+          Effect.ensuring(reading.letGo),
+          Effect.ensuring(forget.letGo)
+        );
       })
     )
   );

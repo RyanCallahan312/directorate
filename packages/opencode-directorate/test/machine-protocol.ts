@@ -35,7 +35,7 @@ interface ReplyKey {
 }
 
 type ReplyEvent =
-  | (ReplyKey & { readonly kind: "open" })
+  | (ReplyKey & { readonly kind: "open"; readonly waiting: () => boolean })
   | (ReplyKey & { readonly kind: "forget" })
   | (ReplyKey & {
       readonly answer: Exit.Exit<unknown, unknown>;
@@ -128,13 +128,16 @@ export const recordMailroom = (
           )
         ),
       open: (id) =>
-        channel
-          .open(id)
-          .pipe(
-            Effect.tap(() =>
-              trace.record({ channel: number, id, kind: "open" })
-            )
-          ),
+        channel.open(id).pipe(
+          Effect.tap((reply) =>
+            trace.record({
+              channel: number,
+              id,
+              kind: "open",
+              waiting: () => (reply.resumes?.length ?? 0) > 0,
+            })
+          )
+        ),
       reply: (id, answer) =>
         trace.record({ answer, channel: number, id, kind: "attempt" }).pipe(
           Effect.andThen(channel.reply(id, answer)),
