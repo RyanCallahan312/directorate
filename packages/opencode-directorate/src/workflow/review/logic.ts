@@ -169,7 +169,7 @@ export const LineAnswerSchema = Schema.Struct({
 });
 
 /** A seal as committed, and the store version its commit left (none when nothing was written). */
-const CommittedSchema = Schema.Struct({
+export const CommittedSchema = Schema.Struct({
   seal: Seal,
   version: Schema.UndefinedOr(StoreVersion),
 });
@@ -231,16 +231,31 @@ const behindInnerDoor = <E, R>(
   });
 
 /** A busy state's seal: every state that runs one holds it (only `capturing` has none yet, and runs none of these). */
-const SealInputSchema = Schema.Struct({
+export const SealInputSchema = Schema.Struct({
   id: SealIdSchema,
   seal: Schema.UndefinedOr(Seal),
 });
 
-const IdInputSchema = Schema.Struct({ id: SealIdSchema });
+export const IdInputSchema = Schema.Struct({ id: SealIdSchema });
 
-const RequestInputSchema = Schema.Struct({
+export const RequestInputSchema = Schema.Struct({
   id: SealIdSchema,
   requestId: RequestIdSchema,
+});
+
+export const FreshInputSchema = Schema.Struct({
+  id: SealIdSchema,
+  version: Schema.UndefinedOr(StoreVersion),
+});
+
+export const FilingInputSchema = Schema.Struct({
+  filing: Schema.UndefinedOr(FilingRequestSchema),
+  id: SealIdSchema,
+});
+
+export const RefreshInputSchema = Schema.Struct({
+  id: SealIdSchema,
+  refresh: Schema.UndefinedOr(RefreshRequestSchema),
 });
 
 /**
@@ -297,12 +312,7 @@ export const freshLogic = createEffectLogic({
 
     return Effect.all({ at: Clock.currentTimeMillis, changed });
   },
-  schemas: {
-    input: Schema.Struct({
-      id: SealIdSchema,
-      version: Schema.UndefinedOr(StoreVersion),
-    }),
-  },
+  schemas: { input: FreshInputSchema },
 });
 
 /** `restoring`: the seal as stored now, after an out-of-band change to it. */
@@ -330,12 +340,7 @@ export const restoreLogic = createEffectLogic({
 export const fileLogic = createEffectLogic({
   effect: ({ input }) =>
     ReviewDesk.use((desk) => desk.file(input.id, input.filing)),
-  schemas: {
-    input: Schema.Struct({
-      filing: Schema.UndefinedOr(FilingRequestSchema),
-      id: SealIdSchema,
-    }),
-  },
+  schemas: { input: FilingInputSchema },
 });
 
 /**
@@ -347,12 +352,7 @@ export const fileLogic = createEffectLogic({
 export const refreshLogic = createEffectLogic({
   effect: ({ input }) =>
     ReviewDesk.use((desk) => desk.refresh(input.id, input.refresh)),
-  schemas: {
-    input: Schema.Struct({
-      id: SealIdSchema,
-      refresh: Schema.UndefinedOr(RefreshRequestSchema),
-    }),
-  },
+  schemas: { input: RefreshInputSchema },
 });
 
 /**

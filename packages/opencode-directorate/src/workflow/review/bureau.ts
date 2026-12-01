@@ -203,6 +203,42 @@ type RefreshError =
   | DoorStepError
   | Effect.Error<ReturnType<typeof refreshed<LedgerError>>>;
 
+const makeReviewJobs = () => {
+  /** Door jobs and captures left for a review actor, by request id, until its busy state takes them. */
+  const jobs = new Map<RequestId, DoorJob>();
+
+  return {
+    discardQueued: (requestId: RequestId) => jobs.delete(requestId),
+    queue: (requestId: RequestId, job: DoorJob) => jobs.set(requestId, job),
+    take: (requestId: RequestId) =>
+      Effect.sync(() => {
+        const job = jobs.get(requestId);
+        jobs.delete(requestId);
+
+        return Option.fromNullishOr(job);
+      }),
+  };
+};
+
+const makeReviewCancellation = () => {
+  /** Each door job's or capture's cancellation latch, by request id, while its caller waits. */
+  const cancels = new Map<RequestId, Deferred.Deferred<true>>();
+
+  return {
+    forget: (requestId: RequestId) => cancels.delete(requestId),
+    latchOf: (requestId: RequestId) =>
+      Option.fromNullishOr(cancels.get(requestId)),
+    register: (requestId: RequestId, latch: Deferred.Deferred<true>) =>
+      cancels.set(requestId, latch),
+    trip: (requestId: RequestId) =>
+      Effect.suspend(() => {
+        const latch = cancels.get(requestId);
+
+        return latch ? Deferred.succeed(latch, true) : Effect.void;
+      }).pipe(Effect.asVoid),
+  };
+};
+
 /** The bureau, armed as it is built (the live activation's) or left for `arm` (a test's that settles runs itself). */
 const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const base = yield* sessionsBase;
@@ -253,10 +289,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
   /** Tells a session's Binding to remove its marker if it still names a seal, once the session bindings hand it over. */
   const clearer = yield* Ref.make(Option.none<ClearMarker>());
-  /** Door jobs and captures left for a review actor, by request id, until its busy state takes them. */
-  const jobs = new Map<RequestId, DoorJob>();
-  /** Each door job's or capture's cancellation latch, by request id, while its caller waits. */
-  const cancels = new Map<RequestId, Deferred.Deferred<true>>();
+  const jobs = makeReviewJobs();
+  const cancels = makeReviewCancellation();
   /** New reviews whose actor is to capture them: seal id -> the request its capture is left under. */
   const captures = new Map<SealId, RequestId>();
   /** Reviews an observer brings up, while it does: only to serve a read, so they ask nothing of the host at once. */
@@ -294,7 +328,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const forgetLatch = (requestId: RequestId | undefined) =>
     Effect.sync(() => {
       if (requestId !== undefined) {
-        cancels.delete(requestId);
+        cancels.forget(requestId);
       }
     });
 
@@ -372,9 +406,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
 
   /** The latch of `requestId`'s caller; none once its caller stopped waiting (it was cancelled before it ran). */
   const latchOf = (requestId: RequestId | undefined) =>
-    requestId === undefined
-      ? Option.some(never)
-      : Option.fromNullishOr(cancels.get(requestId));
+    requestId === undefined ? Option.some(never) : cancels.latchOf(requestId);
 
   /** An answer for a command whose work was cancelled before it answered: its caller has stopped waiting. */
   const gone = Exit.failCause(Cause.interrupt());
@@ -508,12 +540,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   };
 
   const desk = ReviewDesk.of({
-    cancel: (requestId) =>
-      Effect.suspend(() => {
-        const latch = cancels.get(requestId);
-
-        return latch ? Deferred.succeed(latch, true) : Effect.void;
-      }).pipe(Effect.asVoid),
+    cancel: cancels.trip,
     file,
     line: ({ line, requestIds, served }) =>
       Effect.forEach(
@@ -527,13 +554,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       ),
     loadedAt: () => Ref.getUnsafe(loaded),
     refresh,
-    take: (requestId) =>
-      Effect.sync(() => {
-        const job = jobs.get(requestId);
-        jobs.delete(requestId);
-
-        return Option.fromNullishOr(job);
-      }),
+    take: jobs.take,
   });
 
   const family = yield* KeyedActorFamily;
@@ -649,8 +670,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     yield* office
       .ask(doors, sealId, (requestId) => {
         taken = requestId;
-        jobs.set(requestId, job(requestId));
-        cancels.set(requestId, cancel);
+        jobs.queue(requestId, job(requestId));
+        cancels.register(requestId, cancel);
 
         return { requestId, type: "TRANSACT" as const };
       })
@@ -659,8 +680,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         Effect.ensuring(
           Effect.sync(() => {
             // A job the actor took drops its own latch when it ends: a cancel may still reach it until then.
-            if (taken !== undefined && jobs.delete(taken)) {
-              cancels.delete(taken);
+            if (taken !== undefined && jobs.discardQueued(taken)) {
+              cancels.forget(taken);
             }
           })
         )
@@ -694,8 +715,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       const heard = (exit: Exit.Exit<unknown, DoorError | E>) =>
         Effect.gen(function* heardOutcome() {
           // Never taken (its Pump stopped before it ran): nothing will run it.
-          if (taken !== undefined && jobs.delete(taken)) {
-            cancels.delete(taken);
+          if (taken !== undefined && jobs.discardQueued(taken)) {
+            cancels.forget(taken);
           }
 
           const outcome = Exit.isSuccess(exit)
@@ -712,8 +733,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
         sealId,
         (requestId) => {
           taken = requestId;
-          cancels.set(requestId, cancel);
-          jobs.set(
+          cancels.register(requestId, cancel);
+          jobs.queue(
             requestId,
             jobOf(
               sealId,
@@ -754,7 +775,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       return yield* office
         .ask(channel, sealId, (requestId) => {
           issued = requestId;
-          cancels.set(requestId, cancel);
+          cancels.register(requestId, cancel);
 
           return event(requestId);
         })
@@ -821,7 +842,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
                 ? Exit.fail(new WriterStopped({ key: reviewClaim(id) }))
                 : exit.pipe(Exit.map(({ out }) => out))
             );
-            cancels.delete(requestId);
+            cancels.forget(requestId);
 
             return yield* Exit.match(exit, {
               onFailure: () => adopted(id, "refused"),
@@ -836,8 +857,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       Effect.provideService(Records, store)
     );
 
-    jobs.set(requestId, job);
-    cancels.set(requestId, cancel);
+    jobs.queue(requestId, job);
+    cancels.register(requestId, cancel);
     captures.set(id, requestId);
 
     /** The actor's run: it ends when the actor stops; the capture's answer if it gave one by then. */
@@ -859,8 +880,8 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           captures.delete(id);
 
           // Never taken (the actor did not come up): nothing will run it.
-          if (jobs.delete(requestId)) {
-            cancels.delete(requestId);
+          if (jobs.discardQueued(requestId)) {
+            cancels.forget(requestId);
           }
         })
       )
