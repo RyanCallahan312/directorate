@@ -292,11 +292,14 @@ src/
     │   ├── desk.ts
     │   ├── protocol.ts
     │   ├── decision.ts
-    │   └── lifecycle/
-    │       ├── capture.ts
-    │       ├── evidence.ts
-    │       ├── recheck.ts
-    │       └── refresh.ts
+    │   ├── lifecycle/
+    │   │   ├── capture.ts
+    │   │   ├── evidence.ts
+    │   │   ├── recheck.ts
+    │   │   └── refresh.ts
+    │   ├── effect/
+    │   │   └── foreign-recovery-lifetime.ts
+    │   └── foreign-recovery.ts
     └── ship/
         ├── ship.ts
         ├── state.ts*

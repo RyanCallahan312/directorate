@@ -35,6 +35,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Queue,
   Schema,
   Scope,
   Stream,
@@ -68,6 +69,7 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { BackgroundWrite, RecoveryWake, ReviewDoor } from "../src/seal/seal.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
+import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
 import {
   captureLogic,
   epilogueLogic,
@@ -96,6 +98,7 @@ import {
   writerReaders,
 } from "../src/workflow/review/machine/selectors.ts";
 import {
+  ForeignOutcomeSchema,
   FreshOutputSchema,
   SettingsOutputSchema,
   TransactedSchema,
@@ -838,12 +841,18 @@ const heldReviewMachine = () =>
 const heldInput = (seal: Seal) => ({
   at: EpochMillis.make(DateTime.toEpochMillis(T0)),
   capture: undefined,
+  holder: RequestIdSchema.make("selector-activation:recovery-holder:1"),
   id: seal.id,
   loadedAt: EpochMillis.make(DateTime.toEpochMillis(T0)),
   owed: false,
   quiet: true,
   seal,
   version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
+});
+
+const noForeignRecovery = Effect.provideService(RecoveryProducer, {
+  own: () => Effect.die("the fixture did not enter foreign recovery"),
+  start: () => Effect.die("the fixture did not offer a foreign recovery"),
 });
 
 const liaison = SessionIdSchema.make("ses_selector_liaison");
@@ -911,7 +920,7 @@ test("a restored Review gives its host until the first watch to resume its Liais
       );
       yield* writerReaders.idle(actor);
       assert.ok(actor.getSnapshot().matches("open.work.idle"));
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 const launched = (call: string) => ({
@@ -967,7 +976,7 @@ test("selectors: a live review's launches are plain data, kept with none open, a
         true,
         "hasLaunchesOf adds no liveness filter of its own: the caller's lookup decides"
       );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("selectors: a take acknowledges only its own request, once per origin, and a stopped actor acknowledges none", () =>
@@ -1033,7 +1042,7 @@ test("selectors: a take acknowledges only its own request, once per origin, and 
         false,
         "a send to a stopped actor is absence, not a failure"
       );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("selectors: the bulletin key is the committed seal by identity and the window leaf, overdue included", () =>
@@ -1073,7 +1082,7 @@ test("selectors: the bulletin key is the committed seal by identity and the wind
         false,
         "an equal but new seal is announced again"
       );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("selectors: awaitReviewStopped outlasts idle, respects interruption, and resolves at yield or scope close", () =>
@@ -1131,7 +1140,7 @@ test("selectors: awaitReviewStopped outlasts idle, respects interruption, and re
       yield* Scope.close(scope, Exit.void);
       assert.deepEqual(yield* Fiber.await(closing), Exit.void);
       assert.equal(writerReaders.running(scoped), false);
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("closing linger re-arms for the last or an absent take, not for a newly heard launch", () =>
@@ -1199,7 +1208,7 @@ test("closing linger re-arms for the last or an absent take, not for a newly hea
           );
         }
       }
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("a transaction moving only the start of a Window keeps its existing drain timer", () =>
@@ -1252,7 +1261,7 @@ test("a transaction moving only the start of a Window keeps its existing drain t
         actor.getSnapshot().matches("open.window.drain"),
         "same deadline preserves the old scheduled drain boundary"
       );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("filing and refresh carry only their admitted request as active state input and drop it on exit", () =>
@@ -1321,7 +1330,7 @@ test("filing and refresh carry only their admitted request as active state input
           "state input cannot survive that state"
         );
       }
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("a declined or failed filing returns to open idle without replacing the held seal", () =>
@@ -1375,7 +1384,7 @@ test("a declined or failed filing returns to open idle without replacing the hel
         );
         assert.equal(committedSeal(actor.getSnapshot()), seal);
       }
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("closing drains pending and new settings unserved and reopens after a restore drops the report", () =>
@@ -1455,7 +1464,7 @@ test("closing drains pending and new settings unserved and reopens after a resto
         "restore reopens when its authoritative seal has no report"
       );
       assert.equal(committedSeal(actor.getSnapshot()), open);
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("Review adopts a version-only result without replacing the held seal or reopening the settings region", () =>
@@ -1522,7 +1531,7 @@ test("Review adopts a version-only result without replacing the held seal or reo
         actor.getSnapshot().matches("open.settings.frozen"),
         "adoption does not re-enter open"
       );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 test("a served capturing Review exposes no committed seal or version until its first pair arrives", () =>
@@ -1583,5 +1592,239 @@ test("a served capturing Review exposes no committed seal or version until its f
       yield* writerReaders.idle(actor);
       assert.equal(committedSeal(actor.getSnapshot()), seal);
       assert.equal(heldVersion(actor), initial.version);
+    }).pipe(noForeignRecovery, Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
+
+const foreignSeal = () =>
+  selectorSeal().withDispatches([
+    Dispatch.make({
+      agent: "directorate_auditor",
+      call: CallIdSchema.make("recover-foreign"),
+      prompt: "Read the held region.",
+      session: SessionIdSchema.make("ses_foreign_child"),
+      startedAt: T0,
+      status: "running",
+    }),
+  ]);
+
+test("foreign reconciliation reserves its own turn and ignores the wrong holder, turn, or version", () =>
+  runPromise(
+    Effect.gen(function* foreignTurn() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+      const seal = foreignSeal();
+
+      type Start = typeof RecoveryProducer.Service.start;
+
+      const starts = yield* Queue.unbounded<Parameters<Start>>();
+      const source = freshId();
+      const initial = heldInput(seal);
+
+      const actor = yield* createEffectActor(heldReviewMachine(), {
+        input: { ...initial, id: source, owed: true, quiet: false },
+      }).pipe(
+        Effect.provideService(RecoveryProducer, {
+          own: () => Effect.never,
+          start: (...args) => Queue.offer(starts, args).pipe(Effect.asVoid),
+        })
+      );
+
+      const [reserved, complete] = yield* Queue.take(starts);
+
+      assert.equal(reserved.id, source);
+      assert.equal(reserved.seal, seal);
+      assert.equal(reserved.version, initial.version);
+      assert.equal(reserved.holder, initial.holder);
+      assert.equal(reserved.turn, 1);
+      assert.ok(actor.getSnapshot().matches("open.work.reconcilingForeign"));
+      assert.equal(writerReaders.quiet(actor), false);
+
+      const newVersion = yield* Schema.decodeEffect(StoreVersion)({
+        commit: null,
+        ledger: null,
+        seal: { ino: "123", mtime: initial.at, size: 20 },
+      });
+
+      const result = TransactedSchema.make({
+        at: initial.at,
+        outcome: "unchanged",
+        seal: undefined,
+        version: newVersion,
+      });
+
+      const echoedVersion = StoreVersion.make({ ...reserved.version });
+
+      const matching = ForeignOutcomeSchema.make({
+        ...reserved,
+        result,
+        version: echoedVersion,
+      });
+
+      assert.notEqual(echoedVersion, reserved.version);
+
+      for (const [key, stale] of [
+        [
+          "holder",
+          {
+            ...matching,
+            holder: RequestIdSchema.make("old-epoch:recovery-holder:1"),
+          },
+        ],
+        ["version", { ...matching, version: newVersion }],
+      ] as const) {
+        const ignored = yield* sendAndAwait(actor, {
+          ...stale,
+          type: "RECOVERED_FOREIGN",
+        });
+
+        assert.ok(
+          ignored.matches("open.work.reconcilingForeign"),
+          `stale ${key} must not release the turn`
+        );
+        assert.equal(heldVersion(actor), initial.version);
+      }
+
+      yield* Effect.sync(() => complete(matching));
+
+      const acceptedByValue = yield* sendAndAwait(
+        actor,
+        launched("matching-outcome-barrier")
+      );
+
+      assert.ok(
+        acceptedByValue.matches("open.work.idle"),
+        "equal version values release the turn"
+      );
+      assert.equal(committedSeal(actor.getSnapshot()), seal);
+      assert.equal(heldVersion(actor), newVersion);
+
+      const afterDuplicate = yield* sendAndAwait(actor, {
+        ...matching,
+        result: TransactedSchema.make({ ...result, version: initial.version }),
+        type: "RECOVERED_FOREIGN",
+      });
+
+      assert.ok(afterDuplicate.matches("open.work.idle"));
+      assert.equal(
+        heldVersion(actor),
+        newVersion,
+        "an idle writer does not adopt a duplicate completion"
+      );
+      yield* sendAndAwait(actor, { type: "RECONCILE" });
+
+      const [next, fail] = yield* Queue.take(starts);
+
+      assert.equal(next.turn, 2);
+      assert.equal(next.version, newVersion);
+
+      const afterOldTurn = yield* sendAndAwait(actor, {
+        ...matching,
+        type: "RECOVERED_FOREIGN",
+        version: newVersion,
+      });
+
+      assert.ok(
+        afterOldTurn.matches("open.work.reconcilingForeign"),
+        "stale turn must not release the successor"
+      );
+      yield* Effect.sync(() =>
+        fail(ForeignOutcomeSchema.make({ ...next, result: undefined }))
+      );
+      yield* writerReaders.idle(actor);
+      assert.equal(
+        heldVersion(actor),
+        newVersion,
+        "failed completion keeps the held record"
+      );
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
+
+for (const cut of ["native stop", "YIELD"] as const) {
+  test(`foreign recovery companion cancels on ${cut} before the enclosing scope closes`, () =>
+    runPromise(
+      Effect.gen(function* companionStop() {
+        yield* TestClock.setTime(DateTime.toEpochMillis(T0));
+
+        type Start = typeof RecoveryProducer.Service.start;
+
+        const starts = yield* Queue.unbounded<Parameters<Start>>();
+        const cancelled = yield* Deferred.make<true>();
+        const initial = heldInput(foreignSeal());
+        const id = freshId();
+        const machine = heldReviewMachine();
+
+        const begin = (
+          holder: typeof initial.holder,
+          stop: Effect.Effect<void>
+        ) =>
+          createEffectActor(machine, {
+            input: { ...initial, holder, id, owed: true, quiet: false },
+          }).pipe(
+            Effect.provideService(RecoveryProducer, {
+              own: () => Effect.never.pipe(Effect.ensuring(stop)),
+              start: (...args) => Queue.offer(starts, args).pipe(Effect.asVoid),
+            })
+          );
+
+        const actor = yield* begin(
+          initial.holder,
+          Deferred.succeed(cancelled, true).pipe(Effect.asVoid)
+        );
+
+        const [retired, signal] = yield* Queue.take(starts);
+
+        assert.ok(actor.getSnapshot().matches("open.work.reconcilingForeign"));
+        assert.equal(yield* Deferred.isDone(cancelled), false);
+
+        if (cut === "YIELD") {
+          yield* sendAndAwait(actor, { type: "YIELD" });
+        } else {
+          actor.stop();
+        }
+
+        yield* awaitReviewStopped(actor);
+        yield* Effect.yieldNow;
+        assert.equal(
+          yield* Deferred.isDone(cancelled),
+          true,
+          "the hosted companion cancels before the enclosing scope closes"
+        );
+
+        const replacement = yield* begin(
+          RequestIdSchema.make("successor-epoch:recovery-holder:1"),
+          Effect.void
+        );
+
+        const [current, complete] = yield* Queue.take(starts);
+
+        assert.equal(retired.turn, current.turn);
+        assert.notEqual(retired.holder, current.holder);
+
+        const late = ForeignOutcomeSchema.make({
+          ...retired,
+          result: undefined,
+        });
+
+        yield* Effect.sync(() => signal(late));
+
+        const untouched = yield* sendAndAwait(
+          replacement,
+          launched("late-retired-callback-barrier")
+        );
+
+        assert.ok(untouched.matches("open.work.reconcilingForeign"));
+
+        const stale = yield* sendAndAwait(replacement, {
+          ...late,
+          type: "RECOVERED_FOREIGN",
+        });
+
+        assert.ok(stale.matches("open.work.reconcilingForeign"));
+        yield* Effect.sync(() =>
+          complete(ForeignOutcomeSchema.make({ ...current, result: undefined }))
+        );
+        yield* writerReaders.idle(replacement);
+        assert.equal(heldVersion(replacement), initial.version);
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    ));
+}

@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
+import { ActorScope } from "@xstate/effect";
 import {
   ConfigProvider,
   DateTime,
@@ -12,7 +13,9 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   Schema,
+  Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -128,6 +131,12 @@ const reconcile = (mismatch: boolean) =>
     const releaseB = yield* Deferred.make<true>();
     const reads: string[] = [];
     let entered = false;
+    let finalized = false;
+    let finalizedAtAdmission = false;
+    let finalizedAtCompletion = false;
+    let readActorScope: Scope.Scope | undefined;
+    let distinctReadScope = false;
+    let sameActorScope = false;
 
     const base: Plugin.Context = fake.host;
 
@@ -139,6 +148,25 @@ const reconcile = (mismatch: boolean) =>
           Effect.gen(function* history() {
             if (request.sessionID === CHILD) {
               reads.push("history");
+
+              if (mismatch && reads.length === 1) {
+                const scope = yield* Effect.serviceOption(Scope.Scope);
+                const actorScope = yield* Effect.serviceOption(ActorScope);
+
+                if (Option.isSome(scope)) {
+                  if (Option.isSome(actorScope)) {
+                    readActorScope = actorScope.value;
+                    distinctReadScope = scope.value !== actorScope.value;
+                  }
+
+                  yield* Scope.addFinalizer(
+                    scope.value,
+                    Effect.sync(() => {
+                      finalized = true;
+                    })
+                  );
+                }
+              }
             }
 
             const messages = yield* base.session.context(request);
@@ -199,8 +227,12 @@ const reconcile = (mismatch: boolean) =>
 
       const competing = yield* Effect.forkChild(
         sessions.mutate(A, BackgroundWrite.make({}), ({ seal }) =>
-          Effect.sync(() => {
+          Effect.gen(function* competingCommand() {
             entered = true;
+            finalizedAtAdmission = finalized;
+            const actorScope = yield* Effect.serviceOption(ActorScope);
+            sameActorScope =
+              Option.isSome(actorScope) && actorScope.value === readActorScope;
             assert.deepEqual(
               bytes(),
               expected,
@@ -218,6 +250,7 @@ const reconcile = (mismatch: boolean) =>
       assert.equal(encodeSeal(yield* store.load(A)), original[0]);
       assert.deepEqual(bytes(), original);
       assert.equal(entered, false, "A has not admitted the competing command");
+      assert.equal(finalized, false, "the first history read is still running");
       assert.equal(
         competing.pollUnsafe(),
         undefined,
@@ -237,6 +270,7 @@ const reconcile = (mismatch: boolean) =>
       }
 
       assert.equal(yield* Fiber.join(competing), atA.description);
+      finalizedAtCompletion = finalized;
       assert.deepEqual(bytes(), expected);
       assert.deepEqual(
         reads,
@@ -272,6 +306,25 @@ const reconcile = (mismatch: boolean) =>
         )
       )
     );
+
+    if (mismatch) {
+      assert.deepEqual(
+        {
+          afterWriterClose: finalized,
+          atCommandAdmission: finalizedAtAdmission,
+          atCommandCompletion: finalizedAtCompletion,
+          distinctReadScope,
+          sameActorScope,
+        },
+        {
+          afterWriterClose: true,
+          atCommandAdmission: true,
+          atCommandCompletion: true,
+          distinctReadScope: true,
+          sameActorScope: true,
+        }
+      );
+    }
   }).pipe(
     Effect.scoped,
     Effect.provide([NodeFileSystem.layer, TestClock.layer()])

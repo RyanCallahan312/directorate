@@ -60,7 +60,7 @@ const observeEnding = Effect.fnUntraced(function* observeEnding(
 });
 
 export const settleChildren = Effect.fn("Directorate.settleChildren")(
-  function* settleChildren(seal: Seal) {
+  function* settleChildren(seal: Seal, matchedId = seal.id) {
     const host = yield* Host;
     const routing = yield* SessionRouting;
     const door = yield* ReviewDoor;
@@ -76,7 +76,7 @@ export const settleChildren = Effect.fn("Directorate.settleChildren")(
         continue;
       }
 
-      yield* door.mutate(seal.id, BackgroundWrite.make({}), ({ seal: s }) =>
+      yield* door.mutate(matchedId, BackgroundWrite.make({}), ({ seal: s }) =>
         Effect.gen(function* reconcile() {
           const later = yield* readHistory(host, session);
           const now = yield* routing.info(session);

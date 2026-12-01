@@ -94,6 +94,10 @@ import type {
 } from "../../seal/seal.ts";
 import { reviewMachine } from "./actor.ts";
 import { ReviewDesk } from "./desk.ts";
+import {
+  foreignRecoveryProducer,
+  RecoveryProducer,
+} from "./foreign-recovery.ts";
 import { refreshed } from "./lifecycle.ts";
 import type { Opened } from "./lifecycle.ts";
 import { adopted, InnerDoor } from "./logic.ts";
@@ -524,6 +528,16 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
       >
     >();
 
+  let recoveryHolders = 0;
+
+  const nextRecoveryHolder = () => {
+    recoveryHolders += 1;
+
+    return RequestIdSchema.make(
+      `${mailroom.epoch}:recovery-holder:${recoveryHolders}`
+    );
+  };
+
   let asked = 0;
 
   /** A request id of this activation's own, for a capture or a settings line: never one the Mailroom hands out. */
@@ -578,10 +592,18 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
           // for the next).
           const owed = !quiet && (yield* carryover.takeReconcile(key));
 
+          const recovery = yield* foreignRecoveryProducer.pipe(
+            Effect.provideContext(ports),
+            Effect.provideService(Records, store)
+          );
+
+          const holder = nextRecoveryHolder();
+
           const actor = yield* createEffectActor(reviewMachine, {
             input: {
               at: yield* currentEpochMillis,
               capture,
+              holder,
               id,
               loadedAt: yield* Ref.get(loaded),
               owed,
@@ -589,7 +611,10 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
               seal: stored?.seal,
               version: stored?.version,
             },
-          }).pipe(Effect.provideContext(ports));
+          }).pipe(
+            Effect.provideContext(ports),
+            Effect.provideService(RecoveryProducer, recovery)
+          );
 
           // Its start, every committed change, and every move of the budget's phase are announced process-wide: an
           // observer in another activation reads the committed seal again then. Its stop is announced by its Pump, once

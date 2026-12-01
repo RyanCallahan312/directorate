@@ -259,23 +259,20 @@ export const refreshLogic = createEffectLogic({
   schemas: { input: RefreshInputSchema },
 });
 
-/**
- * `reconciling`: runs that ended while no plugin instance was listening. One server drives every review: a seal a
- * previous boot of it last wrote is this server's to settle.
- */
 export const reconcileLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* reconcile() {
       const { seal } = input;
 
-      const committed = seal
-        ? yield* behindInnerDoor(
-            input.id,
-            settleChildren(seal).pipe(
-              ignore(`could not recover review ${input.id}`, "Warn")
+      const committed =
+        seal && seal.id === input.id
+          ? yield* behindInnerDoor(
+              input.id,
+              settleChildren(seal, input.id).pipe(
+                ignore(`could not recover review ${input.id}`, "Warn")
+              )
             )
-          )
-        : undefined;
+          : undefined;
 
       return yield* adopted(input.id, "unchanged", committed);
     }),

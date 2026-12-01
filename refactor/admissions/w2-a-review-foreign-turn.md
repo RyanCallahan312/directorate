@@ -1,0 +1,9 @@
+# Foreign Review recovery: actor-side admission
+
+Pair after the canonical Review transfer, the typed structural move, and the held/state-input cut. This patch only changes the Review machine, its protocol, an owned test, and chart 30. It consumes W2-b's `RecoveryProducer` service without defining or providing a second tag or family.
+
+- The existing maintenance priority runs first. A same-key reconciliation still invokes the inline logic. A mismatched embedded ID reserves a holder-local ordinal with the source ID, captured seal, and held store version before entering a distinct busy state. Only the named action starts the producer; the state invokes no foreign door operation.
+- A completion echoes the holder, ordinal, and equality-only version captured at that turn. A genuine successful `Transacted` result is applied to A through the existing adoption rule; a failed completion leaves A's held data alone. Other turns or other states are not completion authority. The logical turn is not a Pump receipt or the durable completion of B's commit.
+- The owned routing test uses the actual machine and its named action, with a controlled producer. It checks the reserved input, a successful callback carrying a version-only result, a separately acknowledged failure, and stale holder, version and same-holder prior-turn stimuli. The accepted version is a different JS object with equal stamp data. Logs: `$TMPDIR/opencode/w2-a-key-routing-02.log` and `w2-a-key-routing-red-{holder,turn,version,version-identity}.log`.
+
+The stale events here are routing-tier test stimuli, not claims of native delivery. `f3bb2d3` demonstrates mixed-copy durable completion and FIFO characterization; `7bc675c` specifically observes physical nondelivery to the retired actor. The final candidate must rerun the real mixed-revision cuts, reciprocal deadlines, stop/claim/readback, and G5 on both owners' exact source. Nothing in this receiver's routing evidence discharges those gates.

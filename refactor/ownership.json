@@ -1442,6 +1442,16 @@
       },
       {
         "sources": [
+          "src/platform/pump/release.ts",
+          "src/workflow/review/desk.ts",
+          "src/workflow/review/effect/foreign-recovery-lifetime.ts",
+          "src/workflow/review/protocol.ts",
+          "test/review-launches.test.ts"
+        ],
+        "usedBy": ["src/statecharts/30-review-actor.mmd"]
+      },
+      {
+        "sources": [
           "src/platform/station.ts",
           "src/platform/station/machine/machine.ts",
           "src/platform/tool.ts",
@@ -1571,14 +1581,6 @@
       },
       {
         "sources": [
-          "src/workflow/review/desk.ts",
-          "src/workflow/review/protocol.ts",
-          "test/review-launches.test.ts"
-        ],
-        "usedBy": ["src/statecharts/30-review-actor.mmd"]
-      },
-      {
-        "sources": [
           "src/workflow/review/lifecycle.ts",
           "src/workflow/ship/storage.ts"
         ],
@@ -1607,7 +1609,8 @@
         "usedBy": [
           "src/statecharts/05-directive-filing.mmd",
           "src/statecharts/10-capture-generation.mmd",
-          "src/statecharts/20-settings-prefix.mmd"
+          "src/statecharts/20-settings-prefix.mmd",
+          "src/statecharts/30-review-actor.mmd"
         ]
       },
       {
@@ -2188,6 +2191,8 @@
           "src/workflow/review/custody.ts",
           "src/workflow/review/decision.ts",
           "src/workflow/review/desk.ts",
+          "src/workflow/review/effect/foreign-recovery-lifetime.ts",
+          "src/workflow/review/foreign-recovery.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/lifecycle.ts",
           "src/workflow/review/lifecycle/capture.ts",
@@ -2351,6 +2356,8 @@
           "src/workflow/review/command.ts",
           "src/workflow/review/decision.ts",
           "src/workflow/review/desk.ts",
+          "src/workflow/review/effect/foreign-recovery-lifetime.ts",
+          "src/workflow/review/foreign-recovery.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/logic.ts",
           "src/workflow/review/machine/closing.ts",
@@ -7259,6 +7266,8 @@
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/decision.ts",
+          "src/workflow/review/effect/foreign-recovery-lifetime.ts",
+          "src/workflow/review/foreign-recovery.ts",
           "src/workflow/review/machine/closing.ts",
           "src/workflow/review/machine/context.ts",
           "src/workflow/review/machine/hold.ts",
@@ -9048,6 +9057,8 @@
     "src/workflow/review/custody.ts": "W2-a",
     "src/workflow/review/decision.ts": "W2-a",
     "src/workflow/review/desk.ts": "W2-a",
+    "src/workflow/review/effect/foreign-recovery-lifetime.ts": "W2-b",
+    "src/workflow/review/foreign-recovery.ts": "W2-b",
     "src/workflow/review/interrupted.ts": "W2-c",
     "src/workflow/review/lifecycle.ts": "W2-a",
     "src/workflow/review/lifecycle/capture.ts": "W2-a",

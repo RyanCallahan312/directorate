@@ -7,6 +7,9 @@ stateDiagram-v2
     %% Source: const ReviewContextSchema =
     %% Source: const ReviewInputSchema =
     %% Source: export const reviewMachine = setup.createMachine
+    %% Source: export const matchesForeignTurn =
+    %% Source: export const foreignRecoveryLifetime = createEffectLogic
+    %% Source: export const closeClaimedWriter =
     %% Source: export class ReviewDesk
     %% Source: claim: reviewClaim,
     %% Source: const post = <T extends Revision
@@ -38,6 +41,14 @@ stateDiagram-v2
             filing --> wIdle: not filed
             wIdle --> reconciling: due reconcile, runs outstanding
             reconciling --> wIdle: adopt
+            wIdle --> reconcilingForeign: due reconcile / embedded id differs; reserve turn
+            reconcilingForeign --> wIdle: matching holder, turn, and stored version / stop hosted companion
+            reconcilingForeign --> reconcilingForeign: stale completion ignored without re-entry
+            note right of reconcilingForeign
+                The recovery ask is outside the hosted invoke.
+                YIELD or native stop cancels through the companion.
+                The writer scope joins the worker before claim release.
+            end note
             wIdle --> probing: due vigil
             probing --> waking: stalled Liaison
             probing --> wIdle: nothing to wake

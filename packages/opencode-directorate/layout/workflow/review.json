@@ -35,6 +35,8 @@
     "lifecycle/capture.ts": "",
     "lifecycle/evidence.ts": "",
     "lifecycle/recheck.ts": "",
-    "lifecycle/refresh.ts": ""
+    "lifecycle/refresh.ts": "",
+    "effect/foreign-recovery-lifetime.ts": "",
+    "foreign-recovery.ts": ""
   }
 }
