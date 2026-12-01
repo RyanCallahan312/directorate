@@ -167,6 +167,17 @@ export const offerEnvelope = <TLogic extends AnyActorLogic, K, HE, HR>(
               );
             }
 
+            const stopped = () =>
+              Effect.succeed(
+                spec.acceptedNow(actor) === id
+                  ? OfferOutcome.Admitted
+                  : OfferOutcome.StoppedBeforeAdmission
+              );
+
+            if (!spec.running(actor)) {
+              return stopped();
+            }
+
             return spec.receipt(sendAndAwait(actor, event)).pipe(
               Effect.map(({ accepted, busy }) => {
                 if (accepted === id) {
@@ -176,12 +187,7 @@ export const offerEnvelope = <TLogic extends AnyActorLogic, K, HE, HR>(
                 return busy ? OfferOutcome.WriterBusy : OfferOutcome.Ignored;
               }),
               Effect.catchTags({
-                ActorStoppedError: () =>
-                  Effect.succeed(
-                    spec.acceptedNow(actor) === id
-                      ? OfferOutcome.Admitted
-                      : OfferOutcome.StoppedBeforeAdmission
-                  ),
+                ActorStoppedError: stopped,
                 EventRejectedError: () =>
                   Effect.succeed(OfferOutcome.EventRejected),
               })

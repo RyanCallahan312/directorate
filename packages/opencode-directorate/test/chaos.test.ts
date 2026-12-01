@@ -35,6 +35,7 @@ import {
   globalSettings,
   harness,
   orTestEnd,
+  releasable,
   reload,
   repo,
   sealOf,
@@ -329,6 +330,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
     Effect.gen(function* deposed() {
       yield* TestClock.setTime(Date.now());
       const context = yield* Effect.context<never>();
+      const runSync = Effect.runSyncWith(context);
 
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
         Effect.runPromiseWith(context)(effect);
@@ -394,11 +396,29 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           "the writer keeps its review until its commit lands"
         );
 
-        await fs.release();
-        const refreshed = await refreshing;
-        assert.match(refreshed.content, /Re-contained/u);
-        await delay(20);
-        assert.equal(await reviewHolder(seal), undefined, "then it lets go");
+        const key = reviewClaim(SealIdSchema.make(seal));
+        const released = Promise.withResolvers<true>();
+
+        const unsubscribe = await runPromise(
+          useProcessClaims((claims) =>
+            claims.subscribe(key, () => {
+              if (runSync(claims.holderOf(key)) === undefined) {
+                released.resolve(true);
+              }
+            })
+          ).pipe(Effect.provide(writerCapabilities))
+        );
+
+        try {
+          await fs.release();
+          const refreshed = await refreshing;
+          assert.match(refreshed.content, /Re-contained/u);
+          // The refresh's answer is not the Pump's claim release.
+          await releasable(released.promise);
+          assert.equal(await reviewHolder(seal), undefined, "then it lets go");
+        } finally {
+          unsubscribe();
+        }
       });
     }).pipe(Effect.provide(TestClock.layer()))
   );

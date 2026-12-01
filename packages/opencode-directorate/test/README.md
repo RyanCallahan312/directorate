@@ -1,6 +1,8 @@
 # Verifying quickly
 
-Run these from `packages/opencode-directorate`. Every `node --test` here uses a 60-second per-test timeout, so a hang fails in about a minute and names its test.
+Run these from `packages/opencode-directorate`. The per-test timeout defaults to 60 seconds; the generated Dispatch settlement property, the cross-revision wire suite parent, and the black-box oracle child tests each have 120 seconds.
+
+The two overlap worker-reap fixtures also have 120 seconds for revision staging, process startup, and cleanup. Their output capture and worker reap checks each retain a 3-second bound.
 
 ## While you work: one file, or what your change reaches
 

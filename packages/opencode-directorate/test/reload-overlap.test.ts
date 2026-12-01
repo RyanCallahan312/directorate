@@ -167,7 +167,8 @@ for (const [mode, title] of [
     "overlap abort reaps inherited streams after the test process has exited",
   ],
 ] as const) {
-  test(title, { timeout: 10_000 }, ({ signal }) =>
+  // The outer watchdog includes Git staging and cleanup; the worker checks keep their own bounds.
+  test(title, { timeout: 120_000 }, ({ signal }) =>
     withWorkerRoot(async (controlRoot) => {
       const abort = new AbortController();
       const childSignal = AbortSignal.any([signal, abort.signal]);

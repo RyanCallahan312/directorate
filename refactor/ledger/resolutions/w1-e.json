@@ -265,7 +265,7 @@
     "destination": "property",
     "reason": "The reported quiet writer is exercised on disk and the witness verifies its body never ran. RecoveryWake shares the same table rule, checked by the retained W1e-P1 matrix.",
     "proof": {
-      "digest": "58f6679ffcaaf99ad799b1ad3d5aec931934a82ac0b91ece36ea24738e86b77a",
+      "digest": "1e51decb8ede2315b7abb4adf83278913fb64b17edff107d0f7d6defc305e85a",
       "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
   },
@@ -292,7 +292,7 @@
     "destination": "property",
     "reason": "The real-store witness exercises all three success outcomes together: the quiet body never enters, the read-only body enters without either write, and the Ship writer obtains a store version. The retained matrix separately checks exact typed refusals.",
     "proof": {
-      "digest": "58f6679ffcaaf99ad799b1ad3d5aec931934a82ac0b91ece36ea24738e86b77a",
+      "digest": "1e51decb8ede2315b7abb4adf83278913fb64b17edff107d0f7d6defc305e85a",
       "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
   },

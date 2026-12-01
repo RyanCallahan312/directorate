@@ -157,7 +157,7 @@
     "destination": "protocol",
     "reason": "The notes retain the v1 shape, lifecycle and independent link/kind contract.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -166,7 +166,7 @@
     "destination": "protocol",
     "reason": "The frozen filename key, root and private directory are stated explicitly.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -175,7 +175,7 @@
     "destination": "protocol",
     "reason": "Enumeration remains the filesystem session keys, with an unreadable directory treated as no work.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -184,7 +184,7 @@
     "destination": "protocol",
     "reason": "Intent removal remains best-effort.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -193,7 +193,7 @@
     "destination": "protocol",
     "reason": "Read or parse failure still behaves like no readable intent.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -202,7 +202,7 @@
     "destination": "protocol",
     "reason": "The intent write is private temp then rename, not a partial overwrite.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -454,7 +454,7 @@
     "destination": "protocol",
     "reason": "Marker authority remains with Binding; takeover tells the former owner's Binding to compare the exact seal ID.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -463,7 +463,7 @@
     "destination": "protocol",
     "reason": "The process hint is established before the bounded durable marker attempt.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -472,7 +472,7 @@
     "destination": "protocol",
     "reason": "Processing a fixed clear prefix is uninterruptible; each compare uses that request's ID.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -481,7 +481,7 @@
     "destination": "protocol",
     "reason": "Root clear and cancel events stay handled while busy; a yield never restarts an in-flight clear.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -490,7 +490,7 @@
     "destination": "protocol",
     "reason": "The active invocation clears its captured prefix and leaves a tail for an ordinary idle flush.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -499,7 +499,7 @@
     "destination": "protocol",
     "reason": "The explicit yielding leaf waits on the same parent invoke then releases, including when a tail arrived.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -508,7 +508,7 @@
     "destination": "protocol",
     "reason": "The activation-local teller hands off the Office's actual compare-clear operation.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -517,7 +517,7 @@
     "destination": "protocol",
     "reason": "The detached worker belongs to the activation; no caller awaits or joins the recipient's work.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -526,7 +526,7 @@
     "destination": "protocol",
     "reason": "The Review epilogue wires only the detached notice and retains its pre-registration compare-remove fallback.",
     "proof": {
-      "digest": "dac738a893859d2e8c4e7fa12a445bfd2577eb7e58d04914002060e7064dc1ee",
+      "digest": "03b03888a34d1123b3629058b4e93010c26a5821a98be4a9f5ead4b1a4f7b34b",
       "name": "Marker authority and handover"
     }
   },
@@ -544,7 +544,7 @@
     "destination": "protocol",
     "reason": "No-intent repair takes a bounded read; it hints owned open review or clears only known reported data.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -589,7 +589,7 @@
     "destination": "protocol",
     "reason": "Moved unreported prior custody retains the intent and does not forbid a later START.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },
@@ -634,7 +634,7 @@
     "destination": "protocol",
     "reason": "The sweep classifies and repairs intents in sequence without claiming a foreign located intent.",
     "proof": {
-      "digest": "fb9972d753d42b0489a292b66f1073dce349b079d3a4c5b136bb9b39afc76244",
+      "digest": "b16e8ee15c2234e7ec924815a7238804511560e1da3c6027e64eb04a83675910",
       "name": "Intent storage and recovery"
     }
   },

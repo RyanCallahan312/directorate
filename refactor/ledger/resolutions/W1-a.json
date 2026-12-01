@@ -1234,7 +1234,7 @@
     "destination": "branch",
     "id": "A1-931dad5d753ca2ca",
     "proof": {
-      "digest": "8ce55f860e246ffc6839ae37293ac2d6085ceeb6eaab66ac3aea0b004a9e26f4",
+      "digest": "c2ff96732c0052c20b80d798f045b6b46994cbbc9d7bceeac8bf8334004782ad",
       "name": "offerEnvelope",
       "path": "packages/opencode-directorate/src/platform/pump/delivery.ts"
     },

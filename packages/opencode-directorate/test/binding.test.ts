@@ -15,14 +15,24 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { Location } from "@opencode/schema/location";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Arbitrary, DateTime, Deferred, Effect, Exit, Schema } from "effect";
+import {
+  Arbitrary,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Schema,
+} from "effect";
+import { badArgument } from "effect/PlatformError";
 
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { locationKey } from "../src/platform/platform.ts";
+import { locationKey, nodeLayer } from "../src/platform/platform.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { RequestId } from "../src/platform/reply-channel.ts";
-import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { Records, StateRoot } from "../src/records/records.ts";
+import { sealIdIn, SealIdSchema } from "../src/seal/seal-id.ts";
 import {
   activationLatches,
   StartCancelled,
@@ -30,6 +40,7 @@ import {
 import type { BindingCancellationLatches } from "../src/workflow/review/binding/cancellation-latches.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { interruptedReview } from "../src/workflow/review/interrupted.ts";
+import { bareSeal, emptyLedger } from "./fixtures.ts";
 import {
   entries,
   failingEntries,
@@ -202,6 +213,109 @@ test("a replacement stopped after its new review committed finishes: the prior r
   assert.match(marker(lead), new RegExp(b, "u"));
   assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
 });
+
+test(
+  "Binding finishes a replacement whose proposal exists only in the pair journal",
+  { timeout: 10_000 },
+  async ({ signal }) => {
+    const directory = repo();
+    const h = await harness(directory);
+    const lead = h.S("lead");
+    const prior = SealIdSchema.make(await sealFor(h));
+
+    const proposed = bareSeal({
+      description: "journal-only replacement",
+      id: SealIdSchema.make("directorate-20990101000000-b3b3b3"),
+      ownerSession: lead,
+      // The located Binding intent is home, but Review boot must not adopt the proposal.
+      repo: underState("foreign-checkout"),
+    });
+
+    const ledger = underState(proposed.id, "ledger.json");
+    const seal = underState(proposed.id, "seal.json");
+    const journal = underState(proposed.id, "commit.json");
+
+    expectWarnings(
+      /finishing the pair commit of \S+: [\s\S]*injected ledger rename stop/u
+    );
+    await runPromise(
+      Effect.gen(function* stageJournal() {
+        const real = yield* FileSystem.FileSystem;
+
+        const stopped = FileSystem.FileSystem.of({
+          ...real,
+          rename: (from, to) =>
+            to === ledger
+              ? Effect.fail(
+                  badArgument({
+                    description: "injected ledger rename stop",
+                    method: "rename",
+                    module: "FileSystem",
+                  })
+                )
+              : real.rename(from, to),
+        });
+
+        yield* Records.use((store) =>
+          store.create(proposed.id, store.saveBoth(proposed, emptyLedger))
+        ).pipe(
+          Effect.provide(Records.layer),
+          Effect.provideService(FileSystem.FileSystem, stopped)
+        );
+      }).pipe(
+        Effect.provideService(StateRoot, state),
+        Effect.provide(nodeLayer)
+      )
+    );
+    const committed = readFileSync(journal, "utf-8");
+    assert.equal(existsSync(seal), false, "no proposal seal.json at reload");
+    assert.equal(
+      existsSync(ledger),
+      false,
+      "no proposal ledger.json at reload"
+    );
+
+    writeIntent(
+      BindingIntent.make({
+        kind: "replace",
+        link: "none",
+        location: locationKey(Schema.decodeSync(Location.Ref)({ directory })),
+        priorOwner: lead,
+        priorSeal: prior,
+        proposed: proposed.id,
+        session: lead,
+        version: 1,
+      })
+    );
+
+    await reload(h);
+    await settled(undefined, signal);
+
+    assert.ok(
+      stored(prior).reportedAt,
+      "journal-only proposal must retire the prior review"
+    );
+    assert.equal(stored(prior).abandoned, true);
+    assert.equal(sealIdIn(marker(lead)), proposed.id);
+    assert.match(marker(lead), /journal-only replacement/u);
+    assert.equal(
+      existsSync(intentFile(lead)),
+      false,
+      "completed intent is cleared"
+    );
+    assert.equal(
+      readFileSync(journal, "utf-8"),
+      committed,
+      "authoritative pair survives unchanged"
+    );
+    assert.equal(existsSync(seal), false, "Binding did not re-create the seal");
+    assert.equal(
+      existsSync(ledger),
+      false,
+      "Binding did not re-create the ledger"
+    );
+  }
+);
 
 test("a start whose caller cancels it before the new review commits changes nothing: the prior review stays, unfiled", async () => {
   const h = await harness(repo());

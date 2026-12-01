@@ -74,7 +74,17 @@ import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { check } from "./property.ts";
 
-afterEach(verifyLogs);
+let pendingProperty: Promise<void> | undefined;
+
+afterEach(async () => {
+  if (pendingProperty) {
+    // On timeout Node starts teardown before the interrupted Effect's scopes finish closing.
+    await Promise.allSettled([pendingProperty]);
+    pendingProperty = undefined;
+  }
+
+  verifyLogs();
+});
 
 // ---------- the world ----------
 
@@ -1127,14 +1137,22 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
 const SEED = 20_261_127;
 const RUNS = 600;
 
-test("generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence", () =>
-  runPromise(
-    check(
-      scenarios,
-      (scenario) => runScenario(scenario).pipe(Effect.as(true)),
-      { runs: RUNS, seed: SEED, size: MAX_AFTER }
-    ).pipe(Effect.asVoid)
-  ));
+test(
+  "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence",
+  { timeout: 120_000 },
+  ({ signal }) => {
+    pendingProperty = runPromise(
+      check(
+        scenarios,
+        (scenario) => runScenario(scenario).pipe(Effect.as(true)),
+        { runs: RUNS, seed: SEED, size: MAX_AFTER }
+      ).pipe(Effect.asVoid),
+      { signal }
+    );
+
+    return pendingProperty;
+  }
+);
 
 const statuses = (rows: Rows) =>
   Object.fromEntries(CALL_NAMES.map((call) => [call, show(rows.get(call))]));

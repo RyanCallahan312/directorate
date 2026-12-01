@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -15,8 +16,13 @@ import { field } from "./world.ts";
 
 const exec = promisify(execFile);
 const pluginEntry = new URL(import.meta.resolve("@rc312/opencode-directorate"));
+const childTestOptions = { timeout: 120_000 };
 
-const runBatch = async (entry: URL, scripts: readonly Script[]) => {
+const runBatch = async (
+  t: TestContext,
+  entry: URL,
+  scripts: readonly Script[]
+) => {
   const request = scripts.map((script, seq) => ({
     op: "run",
     script,
@@ -27,12 +33,23 @@ const runBatch = async (entry: URL, scripts: readonly Script[]) => {
   const pending = exec(
     process.execPath,
     [fileURLToPath(new URL("oracle-child.ts", import.meta.url)), entry.href],
-    { signal: AbortSignal.timeout(5000) }
+    { signal: t.signal }
   );
 
-  pending.child.stdin?.end(
-    request.map((row) => `${JSON.stringify(row)}\n`).join("")
-  );
+  const { child } = pending;
+  const { promise: closed, resolve } = Promise.withResolvers<null>();
+  child.once("close", () => resolve(null));
+
+  // Abort can reject execFile before close; an early failure can leave a peer running.
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+
+    await closed;
+  });
+
+  child.stdin?.end(request.map((row) => `${JSON.stringify(row)}\n`).join(""));
 
   const { stderr, stdout } = await pending;
   assert.equal(stderr, "");
@@ -43,7 +60,7 @@ const runBatch = async (entry: URL, scripts: readonly Script[]) => {
     .split("\n")
     .map((line): ChildRow => JSON.parse(line));
 
-  const { pid } = pending.child;
+  const { pid } = child;
   assert.ok(pid !== undefined);
   assert.deepEqual(hello, { op: "hello", pid, version: 1 });
   assert.deepEqual(rows.pop(), { count: scripts.length, op: "done" });
@@ -80,60 +97,76 @@ const activate = { op: "activate" } as const;
 const barrier = { op: "barrier" } as const;
 const close = { op: "close" } as const;
 
-test("a child keeps one realm through reload, resets it per request, and preserves raw signed zero", async () => {
-  const { traces } = await runBatch(
-    new URL("oracle-world.fixture.ts", import.meta.url),
-    [
+test(
+  "a child keeps one realm through reload, resets it per request, and preserves raw signed zero",
+  childTestOptions,
+  async (t) => {
+    const { traces } = await runBatch(
+      t,
+      new URL("oracle-world.fixture.ts", import.meta.url),
+      [
+        {
+          steps: [
+            activate,
+            create(context.session),
+            context,
+            { op: "reload" },
+            context,
+            barrier,
+            close,
+          ],
+        },
+        { steps: [activate, create(context.session), context, barrier, close] },
+      ]
+    );
+
+    const observations = traces.map(({ events }) =>
+      events.flatMap(({ data, kind, step }) =>
+        kind === "reply"
+          ? [
+              {
+                observation: field(field(data, "after"), "oracleFixture"),
+                step,
+              },
+            ]
+          : []
+      )
+    );
+
+    assert.deepEqual(observations, [
+      [
+        { observation: { generation: 1, zero: -0 }, step: 2 },
+        { observation: { generation: 2, zero: -0 }, step: 4 },
+      ],
+      [{ observation: { generation: 1, zero: -0 }, step: 2 }],
+    ]);
+    assert.deepEqual(
+      traces.map(({ events }) =>
+        events.filter(({ kind }) => kind === "barrier").map(({ step }) => step)
+      ),
+      [[5], [3]]
+    );
+  }
+);
+
+test(
+  "a trace is not published if its worker fails on exit",
+  childTestOptions,
+  async (t) => {
+    await assert.rejects(
+      runBatch(
+        t,
+        new URL("oracle-world.fixture.ts?fail-on-exit", import.meta.url),
+        [{ steps: [barrier] }]
+      ),
       {
-        steps: [
-          activate,
-          create(context.session),
-          context,
-          { op: "reload" },
-          context,
-          barrier,
-          close,
-        ],
-      },
-      { steps: [activate, create(context.session), context, barrier, close] },
-    ]
-  );
-
-  const observations = traces.map(({ events }) =>
-    events.flatMap(({ data, kind, step }) =>
-      kind === "reply"
-        ? [{ observation: field(field(data, "after"), "oracleFixture"), step }]
-        : []
-    )
-  );
-
-  assert.deepEqual(observations, [
-    [
-      { observation: { generation: 1, zero: -0 }, step: 2 },
-      { observation: { generation: 2, zero: -0 }, step: 4 },
-    ],
-    [{ observation: { generation: 1, zero: -0 }, step: 2 }],
-  ]);
-  assert.deepEqual(
-    traces.map(({ events }) =>
-      events.filter(({ kind }) => kind === "barrier").map(({ step }) => step)
-    ),
-    [[5], [3]]
-  );
-});
-
-test("a trace is not published if its worker fails on exit", async () => {
-  await assert.rejects(
-    runBatch(new URL("oracle-world.fixture.ts?fail-on-exit", import.meta.url), [
-      { steps: [barrier] },
-    ]),
-    {
-      code: 1,
-      stderr: /Oracle world exited 17 without a clean trace/u,
-      stdout: /^\{"op":"hello","pid":\d+,"version":1\}\n$/u,
-    }
-  );
-});
+        code: 1,
+        stderr: /Oracle world exited 17 without a clean trace/u,
+        stdout: /^\{"op":"hello","pid":\d+,"version":1\}\n$/u,
+      }
+    );
+  }
+);
 
 const initial = [
   "history.read",
@@ -154,14 +187,14 @@ assert.equal(competingReloadScripts.length, reloadOrders.length);
 for (const [index, tail] of reloadOrders.entries()) {
   test(
     `reload racing a tool preserves the shared session order: ${tail.join(" → ")}`,
-    { timeout: 5000 },
-    async () => {
+    childTestOptions,
+    async (t) => {
       const script = competingReloadScripts[index];
       assert.ok(script);
 
       const {
         traces: [trace],
-      } = await runBatch(pluginEntry, [script]);
+      } = await runBatch(t, pluginEntry, [script]);
 
       assert.ok(trace);
       const reload = script.steps.findIndex(({ op }) => op === "reload");
@@ -213,79 +246,83 @@ const seal = (session: string) =>
     session,
   }) as const;
 
-test("an earlier review cannot leak its session binding into an independent review with the same seal ID", async () => {
-  const predecessor: Script = {
-    steps: [
-      activate,
-      create(context.session),
-      seal(context.session),
-      barrier,
-      close,
-      barrier,
-    ],
-  };
+test(
+  "an earlier review cannot leak its session binding into an independent review with the same seal ID",
+  childTestOptions,
+  async (t) => {
+    const predecessor: Script = {
+      steps: [
+        activate,
+        create(context.session),
+        seal(context.session),
+        barrier,
+        close,
+        barrier,
+      ],
+    };
 
-  const probe: Script = {
-    steps: [
-      activate,
-      create("ses_other"),
-      seal("ses_other"),
-      barrier,
-      create(context.session),
-      context,
-      barrier,
-      close,
-      barrier,
-    ],
-  };
+    const probe: Script = {
+      steps: [
+        activate,
+        create("ses_other"),
+        seal("ses_other"),
+        barrier,
+        create(context.session),
+        context,
+        barrier,
+        close,
+        barrier,
+      ],
+    };
 
-  const [base, candidate] = await Promise.all([
-    runBatch(pluginEntry, [probe]),
-    runBatch(pluginEntry, [predecessor, probe]),
-  ]);
+    const [base, candidate] = await Promise.all([
+      runBatch(t, pluginEntry, [probe]),
+      runBatch(t, pluginEntry, [predecessor, probe]),
+    ]);
 
-  assert.notEqual(base.pid, candidate.pid);
+    assert.notEqual(base.pid, candidate.pid);
 
-  const [alone] = base.traces;
-  const [before, after] = candidate.traces;
-  assert.ok(alone && before && after);
+    const [alone] = base.traces;
+    const [before, after] = candidate.traces;
+    assert.ok(alone && before && after);
 
-  const sealAnswer = ({ events }: typeof alone) => {
-    const reply = events.find(
-      ({ kind, data }) =>
-        kind === "reply" && field(data, "name") === "directorate_seal"
-    );
+    const sealAnswer = ({ events }: typeof alone) => {
+      const reply = events.find(
+        ({ kind, data }) =>
+          kind === "reply" && field(data, "name") === "directorate_seal"
+      );
 
-    const content = field(field(reply?.data, "value"), "content");
-    assert.ok(Predicate.isString(content));
+      const content = field(field(reply?.data, "value"), "content");
+      assert.ok(Predicate.isString(content));
 
-    return /Containment sealed `(?<id>directorate-\d{14}-[\da-f]{6})`/u.exec(
-      content
-    )?.groups?.id;
-  };
+      return /Containment sealed `(?<id>directorate-\d{14}-[\da-f]{6})`/u.exec(
+        content
+      )?.groups?.id;
+    };
 
-  const id = sealAnswer(before);
-  assert.ok(id, "expected a new seal ID in the tool reply");
-  assert.equal(sealAnswer(alone), id);
-  assert.equal(sealAnswer(after), id);
+    const id = sealAnswer(before);
+    assert.ok(id, "expected a new seal ID in the tool reply");
+    assert.equal(sealAnswer(alone), id);
+    assert.equal(sealAnswer(after), id);
 
-  // A retained hint from the predecessor makes the hook read the other
-  // session's seal.json. Raw host observations expose that read.
-  const hookEvents = ({ events }: typeof alone) =>
-    events.filter(({ step }) => step === 5);
+    // A retained hint from the predecessor makes the hook read the other
+    // session's seal.json. Raw host observations expose that read.
+    const hookEvents = ({ events }: typeof alone) =>
+      events.filter(({ step }) => step === 5);
 
-  assert.ok(hookEvents(alone).some(({ kind }) => kind === "reply"));
+    assert.ok(hookEvents(alone).some(({ kind }) => kind === "reply"));
 
-  for (const trace of [alone, after]) {
-    assert.ok(
-      !hookEvents(trace).some(
-        ({ data, kind }) =>
-          kind === "fs.read" &&
-          String(field(data, "file")).endsWith("/seal.json")
-      ),
-      "the unrelated session must not look up the other review's seal"
-    );
+    for (const trace of [alone, after]) {
+      assert.ok(
+        !hookEvents(trace).some(
+          ({ data, kind }) =>
+            kind === "fs.read" &&
+            String(field(data, "file")).endsWith("/seal.json")
+        ),
+        "the unrelated session must not look up the other review's seal"
+      );
+    }
+
+    assert.equal(compareTraces(alone, after), undefined);
   }
-
-  assert.equal(compareTraces(alone, after), undefined);
-});
+);

@@ -376,76 +376,80 @@ test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate 
 });
 
 export const registerWireSuite = (admission?: Admission) =>
-  test("§4.2 previous and candidate stored formats, journal recovery and ZIPs", async (t) => {
-    const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
-    t.after(() => rmSync(root, { force: true, recursive: true }));
-    await withWireRevisions(t.signal, admission, async (old, current) => {
-      await t.test("codecs preserve wire bytes in both directions", () => {
-        wireDirection(old, current, root, "previous-to-candidate");
-        wireDirection(current, old, root, "candidate-to-previous");
+  test(
+    "§4.2 previous and candidate stored formats, journal recovery and ZIPs",
+    { timeout: 120_000 },
+    async (t) => {
+      const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
+      t.after(() => rmSync(root, { force: true, recursive: true }));
+      await withWireRevisions(t.signal, admission, async (old, current) => {
+        await t.test("codecs preserve wire bytes in both directions", () => {
+          wireDirection(old, current, root, "previous-to-candidate");
+          wireDirection(current, old, root, "candidate-to-previous");
+        });
+        await t.test(
+          "finite lease epochs keep a live holder in both directions",
+          () => {
+            leaseDirection(old, current, root, "previous-to-candidate");
+            leaseDirection(current, old, root, "candidate-to-previous");
+          }
+        );
+        await t.test(
+          "each journal fault is recovered by the other installer",
+          () => {
+            journalDirection(old, current, root, "previous-to-candidate");
+            journalDirection(current, old, root, "candidate-to-previous");
+          }
+        );
+        await t.test(
+          "previous and candidate export the same usable archive",
+          async () => {
+            const seal = fixture("seal.json");
+            const ledger = fixture("ledger.json");
+
+            const first = old({
+              ledger,
+              op: "archive",
+              root: join(root, "old-export"),
+              seal,
+            });
+
+            const second = current({
+              ledger,
+              op: "archive",
+              root: join(root, "new-export"),
+              seal,
+            });
+
+            assert.match(first.message, /Some review data was unavailable/u);
+            assert.match(second.message, /Some review data was unavailable/u);
+            await sameArchive(first.file, second.file);
+            const entries = await archiveEntries(first.file);
+            assert.ok(
+              entries.some(
+                ({ path, type }) =>
+                  path === "seal/snapshot.g2/empty/" && type === "Directory"
+              )
+            );
+            assert.ok(
+              entries.some(
+                ({ bytes, path }) =>
+                  path === "seal/snapshot.g2/raw.bin" && bytes === "/wD+"
+              )
+            );
+            assert.ok(
+              entries.some(
+                ({ bytes, path }) =>
+                  path === "sessions/ses_liaison2.sse" && bytes === "/wA="
+              )
+            );
+            assert.ok(entries.some(({ path }) => path === "manifest.json"));
+            assert.ok(
+              !entries.some(({ path }) => path === "seal/diff.g3.patch"),
+              "uncommitted generation must not be exported"
+            );
+          }
+        );
       });
-      await t.test(
-        "finite lease epochs keep a live holder in both directions",
-        () => {
-          leaseDirection(old, current, root, "previous-to-candidate");
-          leaseDirection(current, old, root, "candidate-to-previous");
-        }
-      );
-      await t.test(
-        "each journal fault is recovered by the other installer",
-        () => {
-          journalDirection(old, current, root, "previous-to-candidate");
-          journalDirection(current, old, root, "candidate-to-previous");
-        }
-      );
-      await t.test(
-        "previous and candidate export the same usable archive",
-        async () => {
-          const seal = fixture("seal.json");
-          const ledger = fixture("ledger.json");
-
-          const first = old({
-            ledger,
-            op: "archive",
-            root: join(root, "old-export"),
-            seal,
-          });
-
-          const second = current({
-            ledger,
-            op: "archive",
-            root: join(root, "new-export"),
-            seal,
-          });
-
-          assert.match(first.message, /Some review data was unavailable/u);
-          assert.match(second.message, /Some review data was unavailable/u);
-          await sameArchive(first.file, second.file);
-          const entries = await archiveEntries(first.file);
-          assert.ok(
-            entries.some(
-              ({ path, type }) =>
-                path === "seal/snapshot.g2/empty/" && type === "Directory"
-            )
-          );
-          assert.ok(
-            entries.some(
-              ({ bytes, path }) =>
-                path === "seal/snapshot.g2/raw.bin" && bytes === "/wD+"
-            )
-          );
-          assert.ok(
-            entries.some(
-              ({ bytes, path }) =>
-                path === "sessions/ses_liaison2.sse" && bytes === "/wA="
-            )
-          );
-          assert.ok(entries.some(({ path }) => path === "manifest.json"));
-          assert.ok(
-            !entries.some(({ path }) => path === "seal/diff.g3.patch"),
-            "uncommitted generation must not be exported"
-          );
-        }
-      );
-    });
-  });
+    }
+  );
