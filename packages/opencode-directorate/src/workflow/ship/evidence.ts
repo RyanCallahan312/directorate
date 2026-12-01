@@ -1,10 +1,9 @@
-// What the host's records prove to Ship: which inputs are its own, the user's, or a subagent's notice, and what a session's history says about the ship's last input.
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import {
   DateTime,
   Duration,
-  Option,
+  Function,
   Predicate,
   Result,
   Schema,
@@ -14,14 +13,13 @@ import {
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
+  HostActivitySchema,
+  hostIdleMessages,
   hostMessageCreatedAt,
-  hostSessionIdleAt,
   isHostOutcomeFailed,
-  isHostSessionRunning,
   isHostOutcomeSucceeded,
   isSynthetic,
   isUserInput,
-  hostIdleMessages,
 } from "../../platform/platform.ts";
 import type { HostSessionActivity } from "../../platform/platform.ts";
 import type { EpochMillis } from "../../platform/stored.ts";
@@ -30,51 +28,41 @@ import type { ShipId } from "../review/ship-link.ts";
 import { isUserKind } from "./handoff.ts";
 import type { Plan, ShipState } from "./state.ts";
 
-/** How long a finished subagent's completion notice may stay undelivered before recovery stops waiting for it. */
-const NOTICE_GRACE = Duration.seconds(30);
+const COMPLETION_NOTICE_GRACE = Duration.seconds(30);
 
-/** The mark on every input Ship sends: its source, and the ship that sent it. */
-const ShipMarkSchema = Schema.Struct({
+const ShipInputStampSchema = Schema.Struct({
   shipID: ShipIdSchema,
   source: Schema.Literal("directorate-ship"),
 });
 
-/** Whether an input's metadata carries Ship's mark, from any ship. */
-const isShipMarked = Schema.is(
-  ShipMarkSchema.mapFields(Struct.pick(["source"]))
+const hasShipSource = Schema.is(
+  ShipInputStampSchema.mapFields(Struct.pick(["source"]))
 );
 
-/** The mark for an input ship `id` sends. */
 export const shipMark = (id: ShipId) =>
-  ShipMarkSchema.make({ shipID: id, source: "directorate-ship" });
+  ShipInputStampSchema.make({ shipID: id, source: "directorate-ship" });
 
-/** The host's mark on a finished subagent's completion notice: the child session it is from. */
-const isSubagentNotice = Schema.is(
+const hasCompletionNoticeStamp = Schema.is(
   Schema.Struct({
     childID: SessionIdSchema,
     source: Schema.Literal("subagent"),
   })
 );
 
-/** Background work that is a subagent running for the session. */
 export const isSubagentWork = Schema.is(
   Schema.Struct({ kind: Schema.Literal("subagent") })
 );
 
-/** A request message the user's turn carries. */
 export const isUserTurn = Schema.is(
   Schema.Struct({ role: Schema.Literal("user") })
 );
 
-/** A user input is the user's unless Ship sent it. */
 const userKind = (metadata: SessionMessage.Info["metadata"]) =>
-  isShipMarked(metadata) ? "other" : "user";
+  hasShipSource(metadata) ? "other" : "user";
 
-/** A synthetic input is a completion notice when the host marked it as one. */
 const syntheticKind = (metadata: SessionMessage.Info["metadata"]) =>
-  isSubagentNotice(metadata) ? { child: metadata.childID } : "other";
+  hasCompletionNoticeStamp(metadata) ? { child: metadata.childID } : "other";
 
-/** What a queued input is to Ship, by its type and metadata. */
 export const inboxKind = (item: SessionInbox.Item) => {
   if (isUserInput(item)) {
     return userKind(item.payload.metadata);
@@ -83,7 +71,6 @@ export const inboxKind = (item: SessionInbox.Item) => {
   return isSynthetic(item) ? syntheticKind(item.payload.metadata) : "other";
 };
 
-/** What a delivered input is to Ship, by its type and metadata. */
 export const messageKind = (message: SessionMessage.Info) => {
   if (isUserInput(message)) {
     return userKind(message.metadata);
@@ -101,8 +88,7 @@ export const noProvenance =
 export const compacted =
   "OpenCode installed a checkpoint that hides the continuation's context. Ship paused without sending further instructions. Use /directorate-ship resume to reassess from the saved Directive.";
 
-/** A compaction the host completed: a checkpoint that hides what came before it. */
-const isCheckpoint = Schema.is(
+const isCompletedCompaction = Schema.is(
   Schema.Struct({
     status: Schema.Literal("completed"),
     type: Schema.Literal("compaction"),
@@ -110,12 +96,8 @@ const isCheckpoint = Schema.is(
 );
 
 export const checkpointID = (messages: readonly SessionMessage.Info[]) =>
-  messages.findLast(isCheckpoint)?.id;
+  messages.findLast(isCompletedCompaction)?.id;
 
-/**
- * Why the ship's input no longer leads the session, if it does not: its origin from `ship` is missing, a user input
- * came after it, or its marker `markerID` was never promoted after it.
- */
 export const superseded = (
   messages: readonly SessionMessage.Info[],
   ship: ShipId,
@@ -125,7 +107,7 @@ export const superseded = (
   const start = messages.findIndex(
     (message) =>
       message.id === origin &&
-      isShipMarked(message.metadata) &&
+      hasShipSource(message.metadata) &&
       message.metadata.shipID === ship
   );
 
@@ -145,7 +127,14 @@ export const superseded = (
     : undefined;
 };
 
-/** Whether a checkpoint newer than the plan's hides its marker or its origin. */
+export const admissionIn = (
+  messages: readonly SessionMessage.Info[],
+  ship: ShipState
+) => ({
+  seen: messages.some((message) => message.id === ship.inbox?.id),
+  superseded: ship.plan && superseded(messages, ship.id, ship.plan.origin),
+});
+
 export const checkpointHidesPlan = (
   messages: readonly SessionMessage.Info[],
   plan: Plan
@@ -160,7 +149,6 @@ export const checkpointHidesPlan = (
   );
 };
 
-/** Why a subagent the next step depends on holds recovery back: busy waits, and the rest stop it. */
 export const HoldSchema = Schema.Literals([
   "busy",
   "interrupted",
@@ -168,10 +156,8 @@ export const HoldSchema = Schema.Literals([
   "unnoticed",
 ]);
 
-/** Still working, or its notice may yet arrive: recovery waits for it. */
 export const isBusy = Schema.is(HoldSchema.pick(["busy"]));
 
-/** Why recovery stops for a subagent the next step depends on. */
 export const BLOCKED = Schema.Record(
   HoldSchema.pick(["interrupted", "missing", "unnoticed"]),
   Schema.String
@@ -188,10 +174,6 @@ const turnFailure = (turn: SessionMessage.Idle) =>
     ? `The session failed${turn.error ? `: ${turn.error.message}` : ""}.`
     : "The session was interrupted.";
 
-/**
- * What the session's history proves about the ship's last input: nothing yet (undefined), that it cannot be traced (a
- * failure, with why), or the messages since it with any reason they give to stop.
- */
 export const proven = (
   state: ShipState,
   messages: readonly SessionMessage.Info[],
@@ -206,7 +188,6 @@ export const proven = (
   );
 
   if (!input) {
-    // Missing delivery evidence is not evidence that an inbox item was cancelled; a known delivery was compacted away.
     return inbox && inbox.deliveredAt === undefined
       ? undefined
       : Result.fail(checkpointID(messages) ? compacted : noProvenance);
@@ -215,12 +196,10 @@ export const proven = (
   const after = messages.slice(messages.indexOf(input) + 1);
   const ended = hostIdleMessages(after);
 
-  // The host's times say idle, yet no turn has settled since the input: do not guess.
   if (!ended.length) {
     return;
   }
 
-  // Every turn since the input, not only the last: a later success must not hide an interruption.
   const turn = ended.find(({ outcome }) => !isHostOutcomeSucceeded(outcome));
 
   const reason =
@@ -235,30 +214,26 @@ export const proven = (
   });
 };
 
-/** Why a subagent holds the next step back, if it does. An orphaned one neither runs nor sends a notice. */
 export const held = (
-  act: HostSessionActivity,
+  { activity }: HostSessionActivity,
   now: typeof EpochMillis.Type,
   unnoticed: boolean
-) => {
-  if (isHostSessionRunning(act)) {
-    return HoldSchema.make("busy");
-  }
+) =>
+  HostActivitySchema.match(activity, {
+    HostIdle: ({ end }) => {
+      if (!unnoticed) {
+        return;
+      }
 
-  const idle = hostSessionIdleAt(act);
+      return now - DateTime.toEpochMillis(end) <=
+        Duration.toMillis(COMPLETION_NOTICE_GRACE)
+        ? HoldSchema.make("busy")
+        : HoldSchema.make("unnoticed");
+    },
+    HostOrphaned: Function.constUndefined,
+    HostRunning: () => HoldSchema.make("busy"),
+  });
 
-  if (Option.isNone(idle) || !unnoticed) {
-    return;
-  }
-
-  // The notice follows the subagent's settling; give the host a moment to deliver it.
-  return now - DateTime.toEpochMillis(idle.value) <=
-    Duration.toMillis(NOTICE_GRACE)
-    ? HoldSchema.make("busy")
-    : HoldSchema.make("unnoticed");
-};
-
-/** The same for a subagent whose session no longer exists: a Liaison cannot report, and no notice will come. */
 export const gone = (owner: boolean, unnoticed: boolean) => {
   if (owner) {
     return HoldSchema.make("missing");
@@ -267,7 +242,6 @@ export const gone = (owner: boolean, unnoticed: boolean) => {
   return unnoticed ? HoldSchema.make("unnoticed") : undefined;
 };
 
-/** The awaited subagent whose completion notice this message is, if it arrived after the subagent was seen running. */
 export const noticed = (
   message: SessionMessage.Info,
   awaiting: Readonly<Record<SessionId, typeof EpochMillis.Type>>

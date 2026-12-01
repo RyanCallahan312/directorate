@@ -117,7 +117,10 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "src/workflow/review/session-ports.ts": "W2-b",
     "src/workflow/review/settings-line.ts": "W2-b",
     "src/workflow/review/writer-office.ts": "W2-b",
+    "src/workflow/ship/host-evidence.ts": "W2-e",
+    "src/workflow/ship/invocations.ts": "W2-e",
     "src/workflow/ship/outstanding-writes.ts": "W2-e",
+    "src/workflow/ship/prompt.ts": "W2-e",
     "test/arbitraries.test.ts": "orchestrator",
     "test/arbitraries.ts": "orchestrator",
     "test/arbitraries/ledger.ts": "orchestrator",
@@ -156,6 +159,7 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "src/platform/unknown.ts",
     "src/workflow/review/lifecycle/unknown.ts",
     "src/workflow/review/unknown.ts",
+    "src/workflow/ship/prompt-other.ts",
     "test/architecture-semantics.ts",
     "test/architecture-semantic.ts.bak",
     "test/architecture-semantic/unknown.ts",
@@ -427,9 +431,14 @@ test("compiler guards index their source and project inputs without sharing unre
     architecture,
     semantic,
     conformance,
-    ...["binding-provide", "branches", "completion", "seal", "snapshots"].map(
-      (name) => `test/architecture-semantic-${name}.test.ts`
-    ),
+    ...[
+      "binding-provide",
+      "branches",
+      "completion",
+      "seal",
+      "ship",
+      "snapshots",
+    ].map((name) => `test/architecture-semantic-${name}.test.ts`),
   ].toSorted();
 
   const fixtures = "test/architecture-fixtures";

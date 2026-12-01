@@ -1,7 +1,7 @@
 import { createEffectActor } from "@xstate/effect";
 import { Effect } from "effect";
 
-import { extracted, NoteEvidence, ReadEvidence } from "../../../ship-transitions.test.ts";
+import { extracted, NoteEvidence, ReadEvidence } from "./nested-requirements.ts";
 
 const start = createEffectActor(extracted).pipe(
   Effect.provideService(NoteEvidence, { note: () => Effect.void }),

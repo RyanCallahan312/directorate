@@ -291,7 +291,7 @@ const ci = all(
               testBin: config.testBin,
             }),
           ],
-          2
+          1
         )
       )
     ),

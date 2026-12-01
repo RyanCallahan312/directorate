@@ -1,0 +1,29 @@
+# Ship effect outcomes
+
+## Prompt admission
+
+The writer must acknowledge the exact prompt intent before Ship calls the host. An uncertain intent write is not a send receipt; Ship does not send and attempts to persist the unsent pause. Manual admission uses the retained invocation's attachments and delivery and races the activation-wide close signal. No retained body means `PromptGone`: no host call was made. Close while the host has not answered means `AdmissionAbandoned`: admission is uncertain. An automatic admission sends an inert marker, not actionable instructions. Its detached host call is not a storage write and does not hold the claim. Only the join is capped at 20 seconds; `AdmissionTimedOut` means the host could still admit it later.
+
+A typed host refusal other than an uncertain wait means no admission; a defect, interruption, or absence of a typed answer does not. `awaitAtMost` times out an interruptible join rather than interrupting its already detached worker, even while the submission region is masked. The post-send write stores the admitted state or the appropriate refusal pause. If acknowledgment of a successful send fails, Ship retries only the put, not admission. A failure to store a recovery pause is logged without claiming it landed. The job is answered inside the submission mask and returns only the last successful write, if any. The next authoritative load and history inquiry recover outcomes it could not establish.
+
+## Evidence acquisition
+
+The status load reads only the stored record and samples the clock; it does not check command actor/location. A non-status command checks that session's agent and location, while reconciliation alone reads the separate attach intent. `ShipEvidence.session` asks for agent and location without interpreting turn status. The activity probe excludes a foreign, archived, or reverted session before sampling host activity; an unavailable idle instant is `undefined`, not zero.
+
+`confirmed` checks exact-ID history presence after uncertain automatic admission; classification separately reads the exact message's kind, not its delivery or execution outcome. `checkpointed` uses the last completed checkpoint to test whether it obscures the target marker or origin. Read paths that need authoritative history propagate a read failure to the job boundary; best-effort history reads use an empty list. Live attribution and prior-instance recovery both read history after an optional preliminary write, use the written state only when one actually landed, and return proof independently of that receipt. The outer `None` is a failure the desk already answered, not an unproven input.
+
+The blocker inspects the messages after the last input's origin and the sessions that can hold the next step: awaited children or the unreported Liaison. A pruned or unreadable seal is left for the decision's chain read to explain, not turned into a child hold. The chain reader checks the seal and worktree; the review reader obtains the ledger and current fingerprint only once the seal is reported. A previously unrendered plan remains applicable only if replaying the current evidence yields `Proceed` with exactly the same text. The deciding effect proposes a new kickoff on start, or uses the consumed ship on advance. An advance in a relocated session pauses it; a defect becomes the `Fault` decision only for advances explicitly configured to pause on defect.
+
+## Attach, link, commit, and deletion
+
+The bounded stamp acquires Review's existing door-backed capability and waits 30 seconds. An attach writes only the separate intent, then asks the door to stamp. `failure: undefined` means Review named this Ship, not that a Ship record was written. Repair waits on the door before looking up the record so an earlier stamp can finish first. A missing seal is an inner `None`; an existing seal that names no ship after an unanswered stamp is still undecided and handled as an outer `None`. In both cases the machine keeps control of whether to clear the intent. Linking writes the successor Ship when given one and removes the intent under the permit. A landed pause can be returned as a numbered write even when the caller is answered with `ReviewUnlinked`.
+
+A normal commit answers a failed write, or answers a successful write only when requested. A supplied status is a typed status reply after the write, not a store failure. A successful preliminary commit leaves inquiry running without answering. Deletion removes the attach intent and Ship record, then answers the job; the completion is void, with no numbered receipt. For all these paths, adoption, channel reply, and release of the writer are separate.
+
+## Model request
+
+The render check takes the current stored Ship only if it is owned, running, and its inbox matches its plan. It checks exact-ID synthetic promotion, checkpoint hiding, and supersession from history. Successful absence means no applicable plan and the machine still owes the reply. Replanning tests the current evidence for the same text. The render writer returns replacement text for the exact request message ID only once the same stored plan is rendered. Already-rendered plans can answer without a new write; a successful no-op is not an adoption receipt. A render error warns and answers with no replacement, leaving the marker inert.
+
+## Desk reply boundary
+
+An interrupted producer sends no job reply; Mailroom reports writer stop independently. On a handled failure the desk answers the proper channel and returns outer `None` to the invoking logic; otherwise it returns `Some` even if the read's value is absent. A render verdict written by progress acknowledges its waiting render with no replacement. Superseding by deletion sends a typed refusal to commands but acknowledges hook and seal events. The activation close signal is not a cancellation latch and does not release a claimed write.

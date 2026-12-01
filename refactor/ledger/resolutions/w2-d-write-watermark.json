@@ -1,0 +1,20 @@
+[
+  {
+    "id": "A1-adc1572cb5f93057",
+    "destination": "branch",
+    "reason": "The root version represents the last adopted write, and applyCommitted compares strictly before replacing the view.",
+    "proof": {
+      "digest": "81fbd6e6e528b10ce4777de170e260bbd5201acd1985342c9ddb696fab8da774",
+      "name": "applyCommitted"
+    }
+  },
+  {
+    "id": "A1-9f74cef0b2ab1321",
+    "destination": "branch",
+    "reason": "The adopted write's number must exceed the watermark; older and equal completions leave the exact existing context intact.",
+    "proof": {
+      "digest": "81fbd6e6e528b10ce4777de170e260bbd5201acd1985342c9ddb696fab8da774",
+      "name": "applyCommitted"
+    }
+  }
+]

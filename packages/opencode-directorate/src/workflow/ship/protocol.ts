@@ -1,30 +1,31 @@
-import { Duration, Schema } from "effect";
+import { Duration, Schema, Struct } from "effect";
 
-import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/reply-channel.ts";
 import { EpochMillis } from "../../platform/stored.ts";
-import { EntrySchema, InboxKindSchema, SettledSchema } from "./handoff.ts";
+import { ShipIdSchema } from "../review/ship-link.ts";
+import { RefusalSchema } from "./command.ts";
+import { DecisionSchema, ModeSchema, Ship } from "./decision.ts";
+import { HoldSchema } from "./evidence.ts";
 import {
-  AdvanceMode,
-  JobSchema,
-  RefusalSchema,
-  StartMode,
-  TriggerFields,
-} from "./logic.ts";
+  EntrySchema,
+  HostSessionSchema,
+  InboxKindSchema,
+  ProofSchema,
+  SettledSchema,
+} from "./handoff.ts";
+import { JobSchema, MessageID, SessionID, TriggerFields } from "./job.ts";
 import { RunSchema } from "./run.ts";
-import { PlanSchema, ShipState } from "./state.ts";
+import { PlanSchema } from "./state.ts";
 import { WriteNumberSchema } from "./write-number.ts";
+
+export { Ship } from "./decision.ts";
+
+export { MessageID, SessionID } from "./job.ts";
 
 export { WriteNumberSchema } from "./write-number.ts";
 
-export const Ship = Schema.toType(ShipState);
-export const MessageID = Schema.toType(MessageIdSchema);
-export const SessionID = Schema.toType(SessionIdSchema);
-
-/** How often a running ship reconciles unasked, for the callbacks it may have missed. */
 export const WATCH_INTERVAL = Duration.seconds(30);
 
-/** One model request the `context` region answers: its request id, and its messages as the render reads them. */
 export const RenderRequestSchema = Schema.Struct({
   entries: Schema.Array(EntrySchema),
   requestId: RequestIdSchema,
@@ -37,55 +38,30 @@ const AtFields = {
   failed: Schema.optional(Schema.String),
 };
 
+export const HeldWorkSchema = Schema.TaggedUnion({
+  CheckedCommand: { fromAgent: Schema.Boolean, job: JobSchema },
+  Held: { job: JobSchema },
+  Idle: {},
+});
+
+export const jobInHand = (work: typeof HeldWorkSchema.Type) =>
+  HeldWorkSchema.isAnyOf(["Idle"])(work) ? undefined : work.job;
+
 export const ContextSchema = Schema.Struct({
   accepted: Schema.optional(RequestIdSchema),
-  /**
-   * An attach is left undecided (a stop cut it short, or its review did not answer and its record names no ship yet):
-   * the `watch` keeps reconciling, so its repair asks the review again, until the review's answer decides it.
-   */
   attachPending: Schema.Boolean,
-  /** The last request a caller cancelled: its job still finishes (a commit is never abandoned), and nobody hears it. */
   cancelled: Schema.optional(RequestIdSchema),
-  /**
-   * What is due once `progress` rests: `reconcile`, a reconciliation from the host's record, set by the `watch` timer, by
-   * the Station's gap (in any state, coalesced while a job runs), and on restore for a running ship a prior boot drove.
-   */
   due: Schema.Struct({ reconcile: Schema.Boolean }),
-  /** The command's session runs a Directorate agent, which may not drive a ship. */
-  fromAgent: Schema.Boolean,
-  /**
-   * The jobs commands and host events asked for, oldest first, each admitted the moment it arrives, in any state, and
-   * taken up in order once `progress` rests: nothing a busy ship hears is lost or left to its sender to retry. A
-   * session's deletion goes first, and a job still reading gives way to it.
-   */
   inbox: Schema.Array(JobSchema),
-  job: Schema.optional(JobSchema),
-  /** What each queued input is, by inbox ID, until it settles. A rehydrated actor forgets them. */
   kinds: Schema.Record(MessageID, InboxKindSchema),
-  /** When the job's ship was read. */
-  now: EpochMillis,
-  /** This location's ship: events act on it. */
   owned: Schema.Boolean,
-  /** Model requests waiting for the `context` region. */
   renders: Schema.Array(RenderRequestSchema),
-  /**
-   * The jobs renders left `progress`, oldest first: what a render found its plan needs besides the render, written once
-   * `progress` rests, which then answers the render. The `context` region writes nothing but a plan's render, so no
-   * job's write ever overwrites, or is overwritten by, one of its own.
-   */
   rulings: Schema.Array(JobSchema),
   run: RunSchema,
-  /** `progress` is submitting: a render may only record the plan's render, never change the ship otherwise. */
-  sending: Schema.Boolean,
   sessionID: SessionID,
-  /** The ship as last stored, wherever it runs. */
   ship: Schema.optional(Ship),
-  /** The number of the last write adopted: an older one never replaces it. */
   version: WriteNumberSchema,
-  /**
-   * The ship is being stopped (a handover, an eviction, a drain): the job in hand finishes, then the ship stops at rest
-   * without taking up another; what its inbox still holds is handed to its next writer (`handover`).
-   */
+  work: HeldWorkSchema,
   yielding: Schema.Boolean,
 });
 
@@ -96,23 +72,20 @@ export const JobInputSchema = Schema.Struct({
   sessionID: SessionID,
 });
 
-export const LoadOutputSchema = Schema.Option(
-  Schema.Struct({
-    attaching: Schema.UndefinedOr(TriggerFields.sealed.seal),
-    now: ContextSchema.fields.now,
-    owned: Schema.Boolean,
-    session: Schema.UndefinedOr(
-      Schema.Struct({ elsewhere: Schema.Boolean, fromAgent: Schema.Boolean })
-    ),
-    ship: Schema.UndefinedOr(Ship),
-  })
-);
+const LoadedShipSchema = Schema.Struct({
+  attaching: Schema.UndefinedOr(TriggerFields.sealed.seal),
+  now: EpochMillis,
+  owned: Schema.Boolean,
+  session: Schema.UndefinedOr(
+    Schema.Struct({ elsewhere: Schema.Boolean, fromAgent: Schema.Boolean })
+  ),
+  ship: Schema.UndefinedOr(Ship),
+});
 
-/**
- * What a stopping ship hands its next writer in the process: the host events and hooks its inbox admitted and never took
- * up, oldest first, and what each queued input is. Commands and new seals are not handed over: their callers hear the
- * writer stopped, and ask again.
- */
+export type LoadedShip = typeof LoadedShipSchema.Type;
+
+export const LoadOutputSchema = Schema.Option(LoadedShipSchema);
+
 export const HandoverSchema = Schema.Struct({
   inbox: Schema.Array(JobSchema),
   kinds: Schema.Record(MessageID, InboxKindSchema),
@@ -120,8 +93,7 @@ export const HandoverSchema = Schema.Struct({
 
 export type Handover = typeof HandoverSchema.Type;
 
-/** A write an effect made: the ship, whether events act on it, and its number. */
-const CommittedSchema = Schema.Struct({
+export const CommittedSchema = Schema.Struct({
   owned: Schema.Boolean,
   ship: Ship,
   version: WriteNumberSchema,
@@ -129,7 +101,6 @@ const CommittedSchema = Schema.Struct({
 
 export type Committed = typeof CommittedSchema.Type;
 
-/** The state inputs of `progress`'s working states: what each one works on. */
 export const Inputs = {
   attaching: Schema.Struct({ seal: TriggerFields.sealed.seal, write: Ship }),
   attributing: Schema.Struct({
@@ -154,7 +125,7 @@ export const Inputs = {
   confirming: Schema.Struct({ ...AtFields, ship: Ship }),
   deciding: Schema.Struct({
     base: Schema.optional(Ship),
-    mode: Schema.Union([AdvanceMode, StartMode]),
+    mode: Schema.toType(ModeSchema),
   }),
   inquiring: Schema.Struct({ at: EpochMillis, id: MessageID, ship: Ship }),
   linking: Schema.Struct({
@@ -189,10 +160,130 @@ export const CommandReadingSchema = Schema.TaggedUnion({
 
 export const isCommandReading = Schema.is(CommandReadingSchema);
 
-const Leaf = {};
+const jobInputWith = <Fields extends Schema.Struct.Fields>(
+  schema: Schema.Struct<Fields>
+) => Schema.Struct({ ...JobInputSchema.fields, ...schema.fields });
+
+const RenderInput = { ...Requested, sessionID: SessionID };
+
+export const InvokeInputs = {
+  attached: jobInputWith(Inputs.attaching),
+  attribution: jobInputWith(Inputs.attributing),
+  blocked: jobInputWith(Inputs.blocking),
+  checkpointed: jobInputWith(Inputs.checkpointing),
+  classified: jobInputWith(Inputs.classifying),
+  committed: Schema.Struct({
+    ...JobInputSchema.fields,
+    answer: Schema.Boolean,
+    ...Inputs.committing.fields,
+  }),
+  confirmed: jobInputWith(Inputs.confirming),
+  decided: jobInputWith(Inputs.deciding),
+  dropped: JobInputSchema,
+  inquired: jobInputWith(Inputs.inquiring),
+  linked: jobInputWith(Inputs.linking),
+  load: JobInputSchema,
+  probed: jobInputWith(Inputs.reconciling),
+  promoted: Schema.Struct({
+    ...RenderInput,
+    entries: RenderRequestSchema.fields.entries,
+  }),
+  recovery: jobInputWith(Inputs.proving),
+  renderCommitted: Schema.Struct({
+    ...RenderInput,
+    base: Ship,
+    render: Schema.Boolean,
+    text: Schema.optional(Schema.String),
+  }),
+  repaired: Schema.Struct({
+    ...JobInputSchema.fields,
+    seal: Inputs.repairing.fields.seal,
+    ship: Schema.optional(ShipIdSchema),
+    why: Inputs.repairing.fields.why,
+  }),
+  replanned: Schema.Struct({
+    ...RenderInput,
+    base: Ship,
+    userTurn: Schema.Boolean,
+  }),
+  submitted: jobInputWith(Inputs.submitting),
+};
+
+const echoRead = <Input extends Schema.Top, Value extends Schema.Top>(
+  input: Input,
+  value: Value
+) => Schema.Struct({ input, value: Schema.Option(value) });
+
+const ProofRead = Schema.Struct({
+  proof: Schema.toType(ProofSchema),
+  written: Schema.UndefinedOr(CommittedSchema),
+});
+
+const NumberedWrite = Schema.Option(CommittedSchema);
+
+export const InvokeOutputs = {
+  attached: Schema.Struct({
+    failure: Schema.UndefinedOr(Schema.String),
+    input: InvokeInputs.attached,
+  }),
+  attribution: echoRead(InvokeInputs.attribution, ProofRead),
+  blocked: echoRead(InvokeInputs.blocked, Schema.UndefinedOr(HoldSchema)),
+  checkpointed: echoRead(InvokeInputs.checkpointed, Schema.Boolean),
+  classified: echoRead(
+    InvokeInputs.classified,
+    Schema.UndefinedOr(InboxKindSchema)
+  ),
+  committed: NumberedWrite,
+  confirmed: echoRead(
+    InvokeInputs.confirmed,
+    Schema.Struct({
+      seen: Schema.Boolean,
+      superseded: Schema.UndefinedOr(Schema.String),
+    })
+  ),
+  decided: Schema.Struct({
+    input: InvokeInputs.decided,
+    value: Schema.toType(DecisionSchema),
+  }),
+  dropped: Schema.Void,
+  inquired: echoRead(InvokeInputs.inquired, Schema.Boolean),
+  linked: NumberedWrite,
+  load: LoadOutputSchema,
+  probed: echoRead(
+    InvokeInputs.probed,
+    Schema.Struct({
+      ...HostSessionSchema.fields,
+      settledAt: Schema.UndefinedOr(EpochMillis),
+    })
+  ),
+  promoted: echoRead(
+    InvokeInputs.promoted,
+    Schema.UndefinedOr(
+      Schema.Struct({
+        base: Ship,
+        hidden: Schema.Boolean,
+        promoted: Schema.Boolean,
+        superseded: Schema.UndefinedOr(Schema.String),
+      })
+    )
+  ),
+  recovery: echoRead(InvokeInputs.recovery, ProofRead),
+  renderCommitted: NumberedWrite,
+  repaired: echoRead(
+    InvokeInputs.repaired,
+    Schema.Option(Schema.UndefinedOr(Schema.toType(ShipIdSchema)))
+  ),
+  replanned: echoRead(InvokeInputs.replanned, Schema.Boolean),
+  submitted: NumberedWrite,
+};
+
+const progressInput = <Name extends keyof typeof Inputs>(name: Name) => ({
+  id: `ship.live.progress.${name}` as const,
+  schemas: { input: Inputs[name] },
+});
 
 export const ShipStates = {
-  gone: Leaf,
+  gone: {},
   live: {
     states: {
       context: {
@@ -200,22 +291,17 @@ export const ShipStates = {
           checking: { schemas: { input: RenderRequestSchema } },
           committingRender: {
             schemas: {
-              input: Schema.Struct({
-                ...Requested,
-                base: Ship,
-                render: Schema.Boolean,
-                text: Schema.optional(Schema.String),
-              }),
+              input: InvokeInputs.renderCommitted.mapFields((fields) =>
+                Struct.omit(fields, ["sessionID"])
+              ),
             },
           },
-          idle: Leaf,
+          idle: {},
           replanning: {
             schemas: {
-              input: Schema.Struct({
-                ...Requested,
-                base: Ship,
-                userTurn: Schema.Boolean,
-              }),
+              input: InvokeInputs.replanned.mapFields((fields) =>
+                Struct.omit(fields, ["sessionID"])
+              ),
             },
           },
         },
@@ -225,96 +311,51 @@ export const ShipStates = {
           abandoning: { id: "ship.live.progress.abandoning", schemas: {} },
           aborting: { id: "ship.live.progress.aborting", schemas: {} },
           answering: { id: "ship.live.progress.answering", schemas: {} },
-          committing: {
-            id: "ship.live.progress.committing",
-            schemas: { input: Inputs.committing },
-          },
+          committing: progressInput("committing"),
           dropping: { id: "ship.live.progress.dropping", schemas: {} },
-          linking: {
-            id: "ship.live.progress.linking",
-            schemas: { input: Inputs.linking },
-          },
+          linking: progressInput("linking"),
           preemptible: {
             states: {
-              attaching: {
-                id: "ship.live.progress.attaching",
-                schemas: { input: Inputs.attaching },
-              },
-              attributing: {
-                id: "ship.live.progress.attributing",
-                schemas: { input: Inputs.attributing },
-              },
-              blocking: {
-                id: "ship.live.progress.blocking",
-                schemas: { input: Inputs.blocking },
-              },
-              checkpointing: {
-                id: "ship.live.progress.checkpointing",
-                schemas: { input: Inputs.checkpointing },
-              },
-              classifying: {
-                id: "ship.live.progress.classifying",
-                schemas: { input: Inputs.classifying },
-              },
-              confirming: {
-                id: "ship.live.progress.confirming",
-                schemas: { input: Inputs.confirming },
-              },
-              deciding: {
-                id: "ship.live.progress.deciding",
-                schemas: { input: Inputs.deciding },
-              },
-              inquiring: {
-                id: "ship.live.progress.inquiring",
-                schemas: { input: Inputs.inquiring },
-              },
+              attaching: progressInput("attaching"),
+              attributing: progressInput("attributing"),
+              blocking: progressInput("blocking"),
+              checkpointing: progressInput("checkpointing"),
+              classifying: progressInput("classifying"),
+              confirming: progressInput("confirming"),
+              deciding: progressInput("deciding"),
+              inquiring: progressInput("inquiring"),
               loading: { id: "ship.live.progress.loading", schemas: {} },
-              proving: {
-                id: "ship.live.progress.proving",
-                schemas: { input: Inputs.proving },
-              },
-              reconciling: {
-                id: "ship.live.progress.reconciling",
-                schemas: { input: Inputs.reconciling },
-              },
-              repairing: {
-                id: "ship.live.progress.repairing",
-                schemas: { input: Inputs.repairing },
-              },
+              proving: progressInput("proving"),
+              reconciling: progressInput("reconciling"),
+              repairing: progressInput("repairing"),
             },
           },
-          refusing: {
-            id: "ship.live.progress.refusing",
-            schemas: { input: Inputs.refusing },
-          },
+          refusing: progressInput("refusing"),
           resting: {
             states: {
-              absent: Leaf,
-              complete: Leaf,
+              absent: {},
+              complete: {},
               driving: {
                 states: {
                   active: {
                     states: {
-                      executing: Leaf,
-                      parkedForChildren: Leaf,
-                      wokenByNotice: Leaf,
+                      executing: {},
+                      parkedForChildren: {},
+                      wokenByNotice: {},
                     },
                   },
-                  waiting: Leaf,
+                  waiting: {},
                 },
               },
-              paused: { states: { clear: Leaf, pending: Leaf } },
+              paused: { states: { clear: {}, pending: {} } },
             },
           },
           restore: { id: "ship.live.progress.restore", schemas: {} },
-          submitting: {
-            id: "ship.live.progress.submitting",
-            schemas: { input: Inputs.submitting },
-          },
+          submitting: progressInput("submitting"),
         },
       },
-      watch: { states: { armed: Leaf } },
+      watch: { states: { armed: {} } },
     },
   },
-  yielded: Leaf,
+  yielded: {},
 } as const;

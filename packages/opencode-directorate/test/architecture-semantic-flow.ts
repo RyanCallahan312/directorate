@@ -40,7 +40,6 @@ import { SymbolFlags } from "typescript/unstable/sync";
 import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
 
 import {
-  bindingServicePorts,
   capabilityAnchors,
   familyOf,
   leafName,
@@ -58,6 +57,12 @@ import type { SemanticFile } from "./architecture-semantic-project.ts";
 
 const effectDeclaration =
   /\/effect\/(?:dist|src)\/(?:Effect|Fiber|Deferred|Pipeable)\./iu;
+
+// Inferred Stamp fields still point to the original factory after layer replacement.
+const stampField = (symbol: TsSymbol, declaration: Node) =>
+  (isPropertyAssignment(declaration) ||
+    isShorthandPropertyAssignment(declaration)) &&
+  declarationIn(symbol, /\/workflow\/ship\/effect\/stamp\.ts$/u);
 
 const fiberDeclaration = /\/effect\/(?:dist|src)\/Fiber\./iu;
 const functionDeclaration = /\/effect\/(?:dist|src)\/Function\./iu;
@@ -90,6 +95,9 @@ const effect = (run: readonly Reach[], result: Value = empty): Value => ({
   result,
   run,
 });
+
+const combined = (left: Value, right: Value, result = left.result) =>
+  effect([...runOf(left), ...runOf(right)], result);
 
 const invokeCapability = (
   { destination, mode, name }: Capability,
@@ -159,6 +167,13 @@ const forward = new Set([
   "uninterruptible",
   "withSpan",
 ]);
+
+export interface ServiceInstallation {
+  readonly id: number;
+  readonly input: Expression;
+  readonly mode: "effect" | "value";
+  readonly diagnostic: string;
+}
 
 const fiberOperation = (name: string, value: Value): Value => {
   if (name === "join") {
@@ -428,16 +443,11 @@ const evaluator = (
     return capability ?? undefined;
   };
 
-  const servicePort = (symbol: TsSymbol | undefined) =>
-    symbol && bindingServicePorts.has(symbol.name) && registered(symbol)
-      ? bindingServicePorts.get(symbol.name)
-      : undefined;
-
-  const matchCases = (callee: Expression, symbol = symbolOf(callee)) => {
+  const matchCases = (callee: Expression) => {
     if (
       isPropertyAccessExpression(callee) &&
       callee.name.text === "match" &&
-      declarationIn(symbol, /\/effect\/(?:dist|src)\/Schema\./iu)
+      declarationIn(symbolOf(callee), /\/effect\/(?:dist|src)\/Schema\./iu)
     ) {
       const schema = registered(symbolOf(callee.expression));
 
@@ -468,15 +478,6 @@ const evaluator = (
       ? match(get(first), get(second))
       : { invoke: ([input = empty]) => match(input, get(first)) };
   };
-
-  const serviceReceiver = (
-    callee: Expression,
-    get: (arg: Expression) => Value
-  ) =>
-    isPropertyAccessExpression(callee) &&
-    servicePort(symbolOf(callee.expression))
-      ? (get(callee.expression).result ?? empty)
-      : empty;
 
   const hasInlineDoor = hasProvenHolder(files, symbolOf);
 
@@ -541,28 +542,10 @@ const evaluator = (
 
   const wired = new Map<number, Expression>();
   const ports = new Map<string, Expression>();
-  const provided = new Map<string, Expression>();
-  const providerInputs = new Map<number, Expression>();
-  const installedServices = new Map<string, Value>();
+  const providedServices = new Map<number, Value>();
+  const stampInstallations = new Map<CallExpression, ServiceInstallation>();
+  const dataFirstProvides = new Set<CallExpression>();
   const shortHands = new Map<Node, TsSymbol | undefined>();
-  const dataFirstProvides = new WeakMap<CallExpression, boolean>();
-
-  const dataFirstProvide = (node: CallExpression) => {
-    const previous = dataFirstProvides.get(node);
-
-    if (previous !== undefined) {
-      return previous;
-    }
-
-    const dataFirst =
-      node.arguments.length >= 2 &&
-      project.checker.getResolvedSignature(node)?.getParameters()[0]?.name ===
-        "self";
-
-    dataFirstProvides.set(node, dataFirst);
-
-    return dataFirst;
-  };
 
   const stepsByBody = new WeakMap<
     Node,
@@ -570,16 +553,24 @@ const evaluator = (
   >();
 
   const stepsOf = (body: Node) => {
-    const found = stepsByBody.get(body);
+    const cached = stepsByBody.get(body);
 
-    if (found) {
-      return found;
+    if (cached) {
+      return cached;
     }
 
     const steps = [...rules.functionSteps(body)];
     stepsByBody.set(body, steps);
 
     return steps;
+  };
+
+  const serviceReceiver = (callee: Expression) => {
+    const receiver = isPropertyAccessExpression(callee)
+      ? symbolOf(callee.expression)
+      : undefined;
+
+    return (receiver && providedServices.get(receiver.id)) ?? empty;
   };
 
   const shorthand = (node: ShorthandPropertyAssignment) => {
@@ -612,6 +603,71 @@ const evaluator = (
     }
   };
 
+  const serviceValue = (
+    built: Value,
+    mode: ServiceInstallation["mode"],
+    diagnostic?: string
+  ) => {
+    const value = mode === "effect" ? (built.result ?? empty) : built;
+    assert.ok(
+      !diagnostic ||
+        (value.fields?.get("stamped")?.invoke &&
+          value.fields.get("stampOf")?.invoke),
+      diagnostic ?? "G5 could not resolve installed service"
+    );
+
+    return value;
+  };
+
+  const withService = (
+    { id, input, mode, diagnostic }: ServiceInstallation,
+    get: (input: Expression) => Value,
+    run: () => Value,
+    observeBuild = true
+  ): Value => {
+    const built = get(input);
+    const previous = providedServices.get(id);
+    providedServices.set(id, serviceValue(built, mode, diagnostic));
+
+    try {
+      const result = run();
+
+      return observeBuild && mode === "effect" && runOf(built).length
+        ? combined(built, result, result.result)
+        : result;
+    } finally {
+      if (previous) {
+        providedServices.set(id, previous);
+      } else {
+        providedServices.delete(id);
+      }
+    }
+  };
+
+  const pipeSteps = (
+    start: () => Value,
+    args: readonly Expression[],
+    get: (node: Expression) => Value
+  ): Value => {
+    const index = args.findLastIndex(
+      (step) => isCallExpression(step) && stampInstallations.has(step)
+    );
+
+    const stage = args[index];
+
+    const installation =
+      stage && isCallExpression(stage) && stampInstallations.get(stage);
+
+    return installation
+      ? throughPipe(
+          withService(installation, get, () =>
+            pipeSteps(start, args.slice(0, index), get)
+          ),
+          args.slice(index + 1).map(get)
+        )
+      : throughPipe(start(), args.map(get));
+  };
+
   const contextUse = (
     node: CallExpression,
     symbol: TsSymbol | undefined,
@@ -631,9 +687,9 @@ const evaluator = (
     }
 
     if (symbol?.name === "use" || symbol?.name === "useSync") {
-      const value = apply(get(first), [serviceReceiver(node.expression, get)]);
+      const result = apply(get(first), [serviceReceiver(node.expression)]);
 
-      return symbol.name === "useSync" ? effect([], value) : value;
+      return symbol.name === "useSync" ? effect([], result) : result;
     }
   };
 
@@ -665,6 +721,12 @@ const evaluator = (
 
       if (symbol && declarationIn(symbol, effectDeclaration)) {
         return engine.effectCall(effectName(symbol), symbol, node, get);
+      }
+
+      if (name === "pipe" && declarationIn(symbol, functionDeclaration)) {
+        const [, ...steps] = node.arguments;
+
+        return pipeSteps(() => get(first), steps, get);
       }
 
       if (
@@ -814,10 +876,26 @@ const evaluator = (
     ): Value {
       const [first] = node.arguments;
 
+      if (name === "pipe" && isPropertyAccessExpression(node.expression)) {
+        const receiver = node.expression.expression;
+
+        return pipeSteps(() => get(receiver), node.arguments, get);
+      }
+
+      const installation = stampInstallations.get(node);
+
+      if (installation && dataFirstProvides.has(node)) {
+        return withService(installation, get, () => get(first));
+      }
+
       if (name === "provide") {
-        return dataFirstProvide(node)
+        return dataFirstProvides.has(node)
           ? get(first)
           : { invoke: ([left = empty]) => left };
+      }
+
+      if (name === "service") {
+        return get(first);
       }
 
       if (
@@ -1020,23 +1098,16 @@ const evaluator = (
         return bound;
       }
 
-      const port = servicePort(symbol);
-      const service = port && installedServices.get(port);
-
-      if (service) {
-        return effect([], service);
-      }
-
-      const providedInput = providerInputs.get(symbol.id);
-
-      if (providedInput) {
-        return engine.read(providedInput, scope, stack);
-      }
-
       if (recoversBinding(symbol)) {
         return effect([
           { destination: "binding", mode: "wait", operation: "recover" },
         ]);
+      }
+
+      const provided = providedServices.get(symbol.id);
+
+      if (provided) {
+        return effect([], provided);
       }
 
       const node = declarationOf(symbol);
@@ -1055,6 +1126,10 @@ const evaluator = (
             key: String(symbol.id),
           }
         );
+      }
+
+      if (stampField(symbol, node)) {
+        return empty;
       }
 
       if (isPropertyAssignment(node)) {
@@ -1097,7 +1172,11 @@ const evaluator = (
     }
   }
 
-  const read = (site: Expression) => {
+  const read = (
+    site: Expression,
+    installations: readonly ServiceInstallation[] = [],
+    invoke = false
+  ) => {
     for (let owner = site.parent; owner; owner = owner.parent) {
       if (
         isPropertyAssignment(owner) &&
@@ -1131,24 +1210,55 @@ const evaluator = (
       }
     }
 
-    return engine.read(site);
+    const evaluate = (index: number): Value => {
+      const installation = installations[index];
+
+      if (installation) {
+        return withService(
+          installation,
+          (input) => engine.read(input),
+          () => evaluate(index + 1),
+          false
+        );
+      }
+
+      const value = engine.read(site);
+
+      return invoke ? combined(value, apply(value, [])) : value;
+    };
+
+    return evaluate(0);
+  };
+
+  const serviceScope = (args: readonly (readonly [number, Expression])[]) =>
+    new Map(args.map(([id, arg]) => [id, engine.read(arg)]));
+
+  const provideService = (
+    id: number,
+    input: Expression,
+    mode: "effect" | "value",
+    scope?: Map<number, Value>,
+    diagnostic?: string
+  ) => {
+    providedServices.set(
+      id,
+      serviceValue(engine.read(input, scope), mode, diagnostic)
+    );
   };
 
   return {
-    bindingPort: (node: Node | undefined) =>
-      node && servicePort(symbolOf(node)),
+    dataFirstProvides,
     ports,
-    provided,
-    providerInputs,
+    provideService,
     read,
+    readActor: (
+      site: Expression,
+      installations: readonly ServiceInstallation[]
+    ) => runOf(read(site, installations, true)),
     registered,
+    serviceScope,
+    stampInstallations,
     symbolOf,
-    wireBindingServices: () => {
-      // The registration's values are built at its scope, not at a borrower's depth.
-      for (const [port, input] of provided) {
-        installedServices.set(port, engine.read(input));
-      }
-    },
   };
 };
 
@@ -1202,9 +1312,6 @@ const dualEffect = (
 
 const invokeOrValue = (next: Value, input: Value = empty) =>
   next.invoke ? apply(next, [input]) : next;
-
-const combined = (left: Value, right: Value, result = left.result) =>
-  effect([...runOf(left), ...runOf(right)], result);
 
 const race = (left: Value, right: Value) =>
   combined(left, right, left.result ?? right.result);

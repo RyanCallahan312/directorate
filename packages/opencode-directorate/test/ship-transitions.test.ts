@@ -1,153 +1,132 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import {
-  createEffectActor,
-  createEffectLogic,
-  sendAndAwait,
-  setupEffect,
-  waitFor,
-} from "@xstate/effect";
-import { Context, Deferred, Effect, Equal, Schema } from "effect";
-import { types } from "xstate";
-import {
-  isActorValidationError,
-  standardSchemaValidator,
-} from "xstate/validation";
+import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
+import { DateTime, Deferred, Effect, Equal, Option, Schema } from "effect";
+import type { InputFrom, OutputFrom } from "xstate";
+import { isActorValidationError } from "xstate/validation";
 
+import { Ledger } from "../src/feature/ledger/entry.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
+import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
+import { Region } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
+import { NoDecision, StartMode } from "../src/workflow/ship/decision.ts";
+import type { Proof } from "../src/workflow/ship/handoff.ts";
+import { JobSchema, ReconcileTrigger } from "../src/workflow/ship/job.ts";
+import type { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import { InvokeInputs, InvokeOutputs } from "../src/workflow/ship/protocol.ts";
+import type { Committed } from "../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import {
   admitted,
   admitting,
-  attached,
+  appendSealToChain,
   awaited,
   claimed,
+  clearTurnState,
+  completed,
   consumed,
+  delivered,
+  enqueued,
+  FinishStep,
   FixStep,
   hostFailed,
   isActive,
+  isFinishStep,
   isPaused,
+  isReviewStep,
+  isShipComplete,
+  isShipRunning,
   isWaiting,
+  markShipWoken,
   noticeQueued,
   observed,
+  paused,
   planned,
   planRendered,
+  proceeding,
+  queued,
+  RecheckStep,
+  rechecks,
+  resumed,
   ReviewStep,
   rewound,
   ShipState,
-  started,
+  startShip,
+  StepFromStored,
+  stopped,
   toStored,
   traced,
   unplanned,
   unqueued,
-  woken,
 } from "../src/workflow/ship/state.ts";
+import { decideShip, ShipDecisionSchema } from "../src/workflow/ship/step.ts";
+import {
+  extracted,
+  NoteEvidence,
+  ReadEvidence,
+} from "./controls/fixtures/ship-machine/nested-requirements.ts";
+import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
-const Evidence = Schema.Struct({
-  id: Schema.String.check(Schema.isNonEmpty()),
-});
+type ShipProducer = (typeof shipMachine)["_actorMap"];
 
-const Ready = Schema.Struct({
-  ship: Schema.toType(ShipState),
-  source: Schema.String.check(Schema.isNonEmpty()),
-});
+type InvokeKey = keyof typeof InvokeOutputs;
 
-export class ReadEvidence extends Context.Service<
-  ReadEvidence,
-  {
-    readonly read: (id: string) => Effect.Effect<string>;
-  }
->()("test/ship/ReadEvidence") {}
+type InvokeInput<K extends InvokeKey> = (typeof InvokeInputs)[K]["Type"];
 
-export class NoteEvidence extends Context.Service<
-  NoteEvidence,
-  {
-    readonly note: (id: string) => Effect.Effect<void>;
-  }
->()("test/ship/NoteEvidence") {}
+type InvokeOutput<K extends InvokeKey> = (typeof InvokeOutputs)[K]["Type"];
 
-const setup = setupEffect({
-  actions: {
-    note: ({ id }) => NoteEvidence.use((port) => port.note(id)),
-  },
-  actors: {
-    read: createEffectLogic({
-      effect: ({ input }) => ReadEvidence.use((port) => port.read(input.id)),
-      schemas: { input: Evidence, output: Schema.String },
-    }),
-  },
-  schemas: {
-    actions: { note: { params: Evidence } },
-    context: Schema.Struct({
-      ship: Schema.Unknown,
-      source: Schema.NullOr(Schema.String),
-    }),
-    events: {
-      GO: types<{ id: string; ship: ShipState; source: string }>(),
-    },
-  },
-  states: {
-    live: {
-      states: {
-        idle: {},
-        ready: {
-          schemas: { context: Ready },
-          states: {
-            done: {},
-            loading: { schemas: { input: Evidence } },
-          },
-        },
-      },
-    },
-  },
-  validator: standardSchemaValidator(),
-});
+type SameContract<A, B> = [A, B] extends [B, A] ? true : false;
 
-const loading = setup.createStateConfig("live.ready.loading", {
-  entry: ({ actions, context, input, self }, enq) => {
-    enq(actions.note, { id: context.source.toUpperCase() + input.id, self });
-  },
-  invoke: {
-    input: ({ input }) => input,
-    onDone: ({ event }) => ({
-      context: { source: event.output },
-      target: "done",
-    }),
-    src: "read",
-  },
-});
+interface InquiredOutput<Value> {
+  input: InvokeInput<"inquired">;
+  value: Option.Option<Value>;
+}
 
-export const extracted = setup.createMachine({
-  context: { ship: null, source: null },
-  initial: "live",
-  states: {
-    live: {
-      initial: "idle",
-      states: {
-        idle: {
-          on: {
-            GO: ({ event }) => ({
-              context: { ship: event.ship, source: event.source },
-              input: { id: event.id },
-              target: "ready.loading",
-            }),
-          },
-        },
-        ready: {
-          initial: { input: { id: "initial" }, target: "loading" },
-          states: { done: {}, loading },
-        },
-      },
-    },
-  },
-});
+// The implementation returns a union of records; the contract puts the union in the proof field.
+type ProofInvoke = "attribution" | "recovery";
+
+interface ProofOutput<K extends ProofInvoke> {
+  input: InvokeInput<K>;
+  value: Option.Option<{ proof: Proof; written: Committed | undefined }>;
+}
+
+// orWarn's optional fallback widens the current inquired producer's type.
+type ProducerOutputMatches<K extends InvokeKey> = K extends "inquired"
+  ? OutputFrom<ShipProducer[K]> extends InquiredOutput<boolean | undefined>
+    ? SameContract<InvokeOutput<K>, InquiredOutput<boolean>>
+    : false
+  : K extends ProofInvoke
+    ? OutputFrom<ShipProducer[K]> extends ProofOutput<K>
+      ? SameContract<InvokeOutput<K>, ProofOutput<K>>
+      : false
+    : SameContract<InvokeOutput<K>, OutputFrom<ShipProducer[K]>>;
+
+type ContractMismatches = {
+  [K in InvokeKey]: SameContract<
+    InvokeInput<K>,
+    InputFrom<ShipProducer[K]>
+  > extends true
+    ? ProducerOutputMatches<K> extends true
+      ? never
+      : K
+    : K;
+}[InvokeKey];
+
+type NoMismatches<Mismatches extends never> = Mismatches;
+
+export type CheckedInvokeContracts = NoMismatches<ContractMismatches>;
+
+export type CheckedInvokeCoverage = NoMismatches<
+  Exclude<keyof ShipProducer, InvokeKey>
+>;
 
 const SEAL = SealIdSchema.make("directorate-20260101000000-aaaaaa");
 const CHILD = SessionIdSchema.make("ses_child");
@@ -181,6 +160,102 @@ const fields = {
 
 const waiting = ShipState.make({ ...fields, status: "waiting" });
 const active = ShipState.make({ ...fields, status: "active" });
+
+test("Ship invoke outputs distinguish an answered failure from successful absence and a direct decision", () => {
+  const job = JobSchema.make({
+    inquired: false,
+    kind: "internal",
+    label: "reconcile",
+    trigger: ReconcileTrigger.make({}),
+  });
+
+  const sessionID = SessionIdSchema.make("ses_invoke-contract");
+  const repaired = Schema.is(InvokeOutputs.repaired);
+
+  const repairInput = InvokeInputs.repaired.make({
+    job,
+    seal: SEAL,
+    sessionID,
+  });
+
+  assert.ok(repaired({ input: repairInput, value: Option.none() }));
+  assert.ok(
+    repaired({ input: repairInput, value: Option.some(Option.none()) })
+  );
+  assert.ok(
+    repaired({
+      input: repairInput,
+      value: Option.some(Option.some(repairInput.ship)),
+    })
+  );
+  assert.ok(
+    repaired({ input: repairInput, value: Option.some(Option.some(active.id)) })
+  );
+  assert.ok(
+    !repaired({ input: repairInput, value: Option.some(repairInput.ship) })
+  );
+  assert.ok(!repaired({ input: { job, sessionID }, value: Option.none() }));
+
+  const decided = Schema.is(InvokeOutputs.decided);
+
+  const decisionInput = InvokeInputs.decided.make({
+    job,
+    mode: StartMode.make({ attachments: false, request: "refresh" }),
+    sessionID,
+  });
+
+  const value = NoDecision.make({});
+
+  assert.ok(decided({ input: decisionInput, value }));
+  assert.ok(!decided({ input: decisionInput, value: Option.some(value) }));
+  assert.ok(!decided({ input: decisionInput, value: Option.none() }));
+
+  const promoted = Schema.is(InvokeOutputs.promoted);
+
+  const promoteInput = InvokeInputs.promoted.make({
+    entries: [],
+    requestId: RequestIdSchema.make("invoke-render"),
+    sessionID,
+  });
+
+  assert.ok(promoted({ input: promoteInput, value: Option.none() }));
+
+  const noObservation = undefined;
+
+  assert.ok(
+    promoted({ input: promoteInput, value: Option.some(noObservation) })
+  );
+  assert.ok(
+    promoted({
+      input: promoteInput,
+      value: Option.some({
+        base: active,
+        hidden: false,
+        promoted: true,
+        superseded: noObservation,
+      }),
+    })
+  );
+
+  const probed = Schema.is(InvokeOutputs.probed);
+
+  const probeInput = InvokeInputs.probed.make({
+    at: EpochMillis.make(5),
+    job,
+    sessionID,
+    ship: active,
+  });
+
+  const session = { idle: false, relocated: false };
+
+  assert.ok(
+    probed({
+      input: probeInput,
+      value: Option.some({ ...session, settledAt: noObservation }),
+    })
+  );
+  assert.ok(!probed({ input: probeInput, value: Option.some(session) }));
+});
 
 test("a nested path-literal config runs its registered Effect action and named invoke", () =>
   runPromise(
@@ -307,26 +382,205 @@ test("a consumed turn drops its input, plan, and wake but keeps what it awaits",
   assert.equal(used.plan, undefined);
   assert.equal(used.wokeAt, undefined);
   assert.deepEqual(used.awaiting, fields.awaiting);
+  assert.deepEqual(used.notices, fields.notices);
+  assert.equal(used.admitting, fields.admitting);
   assert.equal(used.lastHostFailure, fields.lastHostFailure);
+});
+
+test("ship status and inbox delivery are independent, even at raw negative zero", () => {
+  const deliveredId = MessageIdSchema.make("msg_delivered");
+  const at = EpochMillis.make(-0);
+
+  for (const status of ["waiting", "active", "paused", "complete"] as const) {
+    const ship = ShipState.make({ ...fields, status });
+
+    assert.equal(
+      isShipRunning(ship),
+      status === "waiting" || status === "active"
+    );
+    assert.equal(isShipComplete(ship), status === "complete");
+    assert.equal(isPaused(ship), status === "paused");
+    assert.equal(queued(ship), MARKER);
+
+    const next = delivered(ship, deliveredId, at);
+
+    assert.equal(next.status, status === "waiting" ? "active" : status);
+    assert.equal(next.origin, deliveredId);
+    assert.equal(next.needsAttachments, false);
+    assert.equal(next.lastHostFailure, undefined);
+    assert.equal(queued(next), undefined);
+    assert.deepEqual(toStored(next).inbox, {
+      deliveredAt: -0,
+      id: deliveredId,
+    });
+  }
+});
+
+test("clear and enqueue leave no old turn fields; a pause retains exactly the queued input and its failure hint", () => {
+  const {
+    admitting: _admitting,
+    awaiting: _awaiting,
+    inbox: _inbox,
+    lastHostFailure: _lastHostFailure,
+    notices: _notices,
+    plan: _plan,
+    wokeAt: _wokeAt,
+    ...kept
+  } = toStored(active);
+
+  const cleaned = clearTurnState(active);
+  const inbox = { id: MessageIdSchema.make("msg_next") };
+
+  assert.deepEqual(toStored(cleaned), kept);
+  assert.deepEqual(toStored(enqueued(active, inbox, true)), {
+    ...kept,
+    inbox,
+    needsAttachments: true,
+    status: "waiting",
+  });
+  assert.deepEqual(toStored(paused(active, "Hold.")), {
+    ...kept,
+    inbox: fields.inbox,
+    lastHostFailure: fields.lastHostFailure,
+    reason: "Hold.",
+    status: "paused",
+  });
+});
+
+test("step selectors distinguish the two seal-free steps and match rechecks by seal alone", () => {
+  const other = SealIdSchema.make("directorate-20260102000000-bbbbbb");
+  const review = ReviewStep.make({});
+  const finish = FinishStep.make({});
+
+  assert.ok(isReviewStep(review));
+  assert.ok(isFinishStep(finish));
+  assert.ok(!isReviewStep(finish));
+  assert.ok(!isFinishStep(review));
+  const { step } = unplanned(waiting);
+
+  assert.ok(!isReviewStep(step));
+  assert.ok(!isFinishStep(step));
+  assert.ok(!rechecks(fields.step, SEAL));
+
+  for (const fingerprint of ["old-target", "new-target"]) {
+    const recheck = RecheckStep.make({ fingerprint, seal: SEAL });
+
+    assert.ok(rechecks(recheck, SEAL));
+    assert.ok(!rechecks(recheck, other));
+  }
+});
+
+test("the next step records which review action was chosen and the exact seal or target it uses", () => {
+  const seal = bareSeal({
+    regions: [
+      Region.make({
+        file: "file.ts",
+        id: "R1",
+        newEnd: 1,
+        newStart: 1,
+        patchEnd: 1,
+        patchStart: 0,
+        readBy: [],
+      }),
+    ],
+  });
+
+  const reported = bareSeal({ ...seal, reportedAt: DateTime.makeUnsafe(1) });
+
+  const ledger = Schema.decodeSync(Schema.fromJsonString(Ledger))(
+    readFileSync(new URL("stored/ledger.json", import.meta.url), "utf-8")
+  );
+
+  const current = {
+    fingerprint: reported.fingerprint,
+    ledger,
+    reviews: 1,
+    seal: reported,
+  };
+
+  const encode = Schema.encodeSync(StepFromStored);
+
+  for (const [observation, spelling] of [
+    [{ reviews: 0 }, "review"],
+    [{ ...current, seal }, `resume:${seal.id}`],
+    [{ ...current, fingerprint: "changed" }, `recheck:${reported.id}:changed`],
+    [current, `fix:${reported.id}`],
+    [{ ...current, ledger: emptyLedger }, "finish"],
+  ] as const) {
+    const decision = decideShip(
+      { ...fields, request: "", step: undefined },
+      observation
+    );
+
+    assert.ok(ShipDecisionSchema.isAnyOf(["Proceed"])(decision));
+    assert.equal(encode(decision.step), spelling);
+  }
+});
+
+test("policy progress, stop, completion, and resume touch only their own record fields", () => {
+  const recorded = toStored(active);
+
+  assert.ok("step" in recorded);
+
+  const { step: _step, ...withoutStep } = recorded;
+
+  const step = FinishStep.make({});
+
+  const run = {
+    boot: BootIdSchema.make("boot-2"),
+    location: "/current",
+    pid: 7,
+  };
+
+  assert.deepEqual(toStored(proceeding(active, "Next.", step)), {
+    ...recorded,
+    reason: "Next.",
+    rounds: fields.rounds + 1,
+    step: "finish",
+  });
+
+  const stoppedShip = stopped(active, "Stop.", "Try again.");
+
+  assert.deepEqual(toStored(stoppedShip), {
+    ...withoutStep,
+    reason: "Stop.",
+    recovery: "Try again.",
+    status: "paused",
+  });
+  assert.deepEqual(toStored(completed(active, "Done.")), {
+    ...withoutStep,
+    reason: "Done.",
+    status: "complete",
+  });
+  assert.ok(isPaused(stoppedShip));
+  assert.deepEqual(toStored(resumed(stoppedShip, run)), {
+    ...withoutStep,
+    ...run,
+    needsAttachments: false,
+    reason: "Stop.",
+    reviewsAtResume: fields.chain.length,
+    rounds: 0,
+  });
 });
 
 test("a stale plan is dropped with its step; a resolved admission only clears admitting", () => {
   const stale = unplanned(waiting);
+  const recorded = toStored(waiting);
 
-  assert.ok(isWaiting(stale));
-  assert.equal(stale.plan, undefined);
-  assert.equal(stale.step, undefined);
-  assert.deepEqual(stale.inbox, fields.inbox);
+  assert.ok("step" in recorded);
+
+  const { plan: _plan, step: _step, ...withoutPlan } = recorded;
+
+  assert.deepEqual(toStored(stale), withoutPlan);
 
   const confirmed = admitted(waiting);
+  const { admitting: _admitting, ...confirmedFields } = toStored(waiting);
 
-  assert.ok(isWaiting(confirmed));
-  assert.equal(confirmed.admitting, undefined);
-  assert.deepEqual(confirmed.plan, fields.plan);
+  assert.deepEqual(toStored(confirmed), confirmedFields);
 });
 
 test("a new ship is active with no seals, rounds, or reviews counted", () => {
-  const ship = started({
+  const ship = startShip({
     boot: BootIdSchema.make("boot-1"),
     id: fields.id,
     location: "/repo",
@@ -354,12 +608,17 @@ test("a new ship is active with no seals, rounds, or reviews counted", () => {
   });
 });
 
-test("a ship with no step is stored without the key", () => {
+test("the class codec sorts stored fields and the writer omits an absent last step", () => {
+  const encode = Schema.encodeSync(ShipState);
+  const rawKeys = Object.keys(encode(waiting));
+
+  assert.deepEqual(rawKeys, rawKeys.toSorted());
+  assert.equal(encode(waiting).step, `fix:${SEAL}`);
   assert.ok(!Object.hasOwn(toStored(unplanned(waiting)), "step"));
 });
 
 test("an attached seal joins the chain", () => {
-  const next = attached(
+  const next = appendSealToChain(
     waiting,
     SealIdSchema.make("directorate-20260102000000-bbbbbb")
   );
@@ -394,6 +653,13 @@ test("a rewound ship is one round back, never below zero, with no step", () => {
   assert.equal(back.rounds, 0);
   assert.equal(back.step, undefined);
   assert.equal(rewound(back).rounds, 0);
+  assert.deepEqual(
+    toStored(rewound(ShipState.make({ ...waiting, rounds: 3 }))),
+    {
+      ...toStored(back),
+      rounds: 2,
+    }
+  );
 });
 
 test("a plan is set, then marked rendered; a ship without one is unchanged", () => {
@@ -415,10 +681,12 @@ test("a plan is set, then marked rendered; a ship without one is unchanged", () 
 });
 
 test("an admitting ship is marked until its admission resolves", () => {
-  const next = admitting(admitted(waiting));
+  const ready = admitted(waiting);
 
-  assert.ok(isWaiting(next));
-  assert.equal(next.admitting, true);
+  assert.deepEqual(toStored(admitting(ready)), {
+    ...toStored(ready),
+    admitting: true,
+  });
 });
 
 test("a claimed ship names its new boot and process; a traced one its origin, attachments delivered", () => {
@@ -426,6 +694,8 @@ test("a claimed ship names its new boot and process; a traced one its origin, at
 
   assert.equal(ours.boot, "boot-2");
   assert.equal(ours.pid, 7);
+  assert.equal(ours.location, fields.location);
+  assert.equal(ours.id, fields.id);
 
   const known = traced(
     ShipState.make({ ...active, needsAttachments: true }),
@@ -433,32 +703,34 @@ test("a claimed ship names its new boot and process; a traced one its origin, at
   );
 
   assert.ok(isActive(known));
+  assert.deepEqual(known.inbox, active.inbox);
   assert.equal(known.origin, "msg_x");
   assert.equal(known.needsAttachments, false);
 });
 
 test("subagents seen running are awaited alongside those already awaited", () => {
   const next = awaited(waiting, {
+    [CHILD]: EpochMillis.make(7),
     [SessionIdSchema.make("ses_other")]: EpochMillis.make(6),
   });
 
-  assert.deepEqual(next.awaiting, { ses_child: 5, ses_other: 6 });
+  assert.deepEqual(next.awaiting, { ses_child: 7, ses_other: 6 });
 });
 
 test("a queued notice is recorded by inbox ID; its delivery drops it and its subagent and wakes the ship", () => {
-  const queued = noticeQueued(
+  const withNotice = noticeQueued(
     waiting,
     MessageIdSchema.make("msg_notice2"),
     SessionIdSchema.make("ses_child")
   );
 
-  assert.deepEqual(queued.notices, {
+  assert.deepEqual(withNotice.notices, {
     msg_notice: "ses_child",
     msg_notice2: "ses_child",
   });
 
-  const woke = woken(
-    queued,
+  const woke = markShipWoken(
+    withNotice,
     MessageIdSchema.make("msg_notice2"),
     SessionIdSchema.make("ses_child"),
     EpochMillis.make(11)
@@ -471,7 +743,7 @@ test("a queued notice is recorded by inbox ID; its delivery drops it and its sub
   const { awaiting: _awaiting, notices: _notices, ...bare } = fields;
 
   assert.deepEqual(
-    woken(
+    markShipWoken(
       ShipState.make({ ...bare, status: "waiting" }),
       MessageIdSchema.make("msg_9"),
       SessionIdSchema.make("ses_x"),

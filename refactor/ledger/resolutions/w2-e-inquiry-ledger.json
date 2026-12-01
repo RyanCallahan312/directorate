@@ -1,0 +1,20 @@
+[
+  {
+    "id": "A1-40f9e1c03c761364",
+    "destination": "property",
+    "reason": "The admitted pause waits for the held authoritative load, then enters inquiry with the exact queued message ID, sampled time and stored ship, retaining the original request ID. This is the load-to-inquiry ordering witness, not a claim about unreadable history.",
+    "proof": {
+      "digest": "e138efa01652a0bbd0ad76622f4624f8132b4e2ea54fce248cd97af1f7d876c6",
+      "name": "Ship routing replaces every registration and releases a held load into a typed inquiry on TestClock"
+    }
+  },
+  {
+    "id": "A1-46a4ca4de3660986",
+    "destination": "property",
+    "reason": "The real inquiry producer keeps the exact request, returns Some(false) for the typed host read failure, and logs one original warning with that failure as its payload. The baseline undefined-fallback and silent-warning mutations were caught independently in 5b1450cb.",
+    "proof": {
+      "digest": "299a0d21bb826f22a0fa59c9de240b41b1a1b50b343b4dcd693ab81185b479cd",
+      "name": "an unreadable history warns once and returns a served false Ship inquiry"
+    }
+  }
+]

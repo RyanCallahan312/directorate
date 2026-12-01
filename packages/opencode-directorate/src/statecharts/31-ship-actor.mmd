@@ -6,6 +6,7 @@ stateDiagram-v2
     %% Question: A job that dies outside its own handling ends in `aborting` and its caller hears a defect; should the watch reconcile such a ship sooner than its next 30 s tick?
     %% Source: export const handover = (snapshot: ShipSnapshot)
     %% Source: export const ContextSchema =
+    %% Source: export const assessReconciliation = (
     %% Source: export const shipMachine = setup.createMachine({
     %% Source: const guarded = <A, E>
     %% Source: hydrate: (sessionID: SessionId) =>

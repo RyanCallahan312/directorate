@@ -104,10 +104,10 @@ interface CapabilityAnchor {
   readonly shorthand?: boolean;
 }
 
-export const bindingServicePorts = new Map([
-  ["RetireReplacedReview", "binding.autoReport"],
-  ["NotifySealedShip", "binding.sealed"],
-  ["DetachedBindingMarker", "binding.clearMarker"],
+export const bindingTags = new Set([
+  "RetireReplacedReview",
+  "NotifySealedShip",
+  "DetachedBindingMarker",
 ]);
 
 export const capabilityAnchors: readonly CapabilityAnchor[] = [
@@ -210,6 +210,24 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     paths: ["workflow/review/lifecycle.ts"],
   },
   {
+    destination: "ship",
+    mode: "adapter",
+    names: ["shipCapabilities"],
+    paths: ["workflow/ship/logic.ts"],
+  },
+  {
+    destination: "ship",
+    mode: "adapter",
+    names: ["registerShip"],
+    paths: [shipOffice],
+  },
+  {
+    destination: "ship",
+    mode: "adapter",
+    names: ["ShipStamp"],
+    paths: ["workflow/ship/effect/stamp.ts"],
+  },
+  {
     destination: "review",
     mode: "adapter",
     names: ["close"],
@@ -236,7 +254,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "binding",
     mode: "adapter",
-    names: [...bindingServicePorts.keys()],
+    names: [...bindingTags],
     paths: ["workflow/review/binding/ports.ts"],
   },
   {

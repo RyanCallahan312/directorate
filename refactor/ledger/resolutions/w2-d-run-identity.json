@@ -1,0 +1,11 @@
+[
+  {
+    "id": "A1-414efbda40173c2e",
+    "destination": "value",
+    "reason": "RunSchema names the three parts of a Ship run: the writer's branded BootId, its OpenCode location and the server PID. The boot remains distinct from a Mailroom activation epoch.",
+    "proof": {
+      "digest": "49ac1b9e17a5f6446f2f2fbd2fd6d7a85f82260d444a64c09ac2fb017c7098a5",
+      "name": "RunSchema"
+    }
+  }
+]

@@ -1,29 +1,28 @@
 import { Predicate, Result } from "effect";
 
+import type { EpochMillis } from "../../../platform/stored.ts";
 import { parseRequest } from "../../review/request.ts";
+import { assessTerminal, TerminalEvidence } from "../decision.ts";
 import { handoff } from "../evidence.ts";
 import {
   cancelled,
-  drove,
   isUserKind,
   noticeSettled,
   relocated,
   yieldsTo,
 } from "../handoff.ts";
 import type { Settled } from "../handoff.ts";
-import { TriggerSchema, VerdictSchema } from "../logic.ts";
-import type { Verdict, SealedTrigger, TriggerFields } from "../logic.ts";
-import type { Context, MessageID } from "../protocol.ts";
+import { TriggerSchema, VerdictSchema } from "../job.ts";
+import type { Verdict, SealedTrigger, TerminalTrigger } from "../job.ts";
+import type { Context, LoadedShip, MessageID } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
 import {
-  attached as joined,
+  appendSealToChain,
   awaited,
-  hostFailed,
-  isComplete,
+  isShipComplete,
   isFinishStep,
   isReviewStep,
-  isRunning,
-  isWaiting,
+  isShipRunning,
   noticeQueued,
   paused,
   rechecks,
@@ -31,10 +30,15 @@ import {
   unqueued,
 } from "../state.ts";
 import { commanded } from "./command-routing.ts";
-import { commit, finished, jobOf, settleWith } from "./job-routing.ts";
+import {
+  commit,
+  finished,
+  jobOf,
+  settleWith,
+  continueJob,
+} from "./job-routing.ts";
 import { deliveredOwn } from "./recovery-routing.ts";
 
-/** An inbox item settled. The ship's own input settles whatever its status; another may hand control back. */
 const settledInbox = (context: Context, event: Settled) => {
   const ship = context.owned ? context.ship : undefined;
 
@@ -51,11 +55,10 @@ const settledInbox = (context: Context, event: Settled) => {
 
     if (event.delivered && yieldsTo(ship)) {
       if (kind === undefined) {
-        return {
-          context: current,
+        return continueJob(current, {
           input: { ...event, ship },
-          target: "#ship.live.progress.classifying",
-        } as const;
+          intent: "ClassifyDelivery",
+        });
       }
 
       if (isUserKind(kind)) {
@@ -74,68 +77,39 @@ const settledInbox = (context: Context, event: Settled) => {
     return commit(current, unqueued(ship, cancelled));
   }
 
-  // The primary hook can run before the stream supplies proof of exact promotion.
   return deliveredOwn(current, ship, event);
 };
 
-/** The session's execution ended at `at`, failing for `reason` if it did not succeed. */
 export const terminal = (
   context: Context,
-  at: typeof TriggerFields.terminal.at.Type,
-  reason: string | undefined
+  trigger: TerminalTrigger,
+  readAt: typeof EpochMillis.Type
 ) => {
   const ship = context.owned ? context.ship : undefined;
 
-  if (!ship || !isRunning(ship)) {
-    return finished(context);
-  }
-
-  // This instance did not see the whole turn: the host's record decides, including how the turn ended.
-  if (ship.boot !== context.run.boot) {
-    return {
-      context,
-      input: { at: context.now, failed: reason, ship },
-      target: "#ship.live.progress.reconciling",
-    } as const;
-  }
-
-  // The host does not attribute a busy period to any one queued input, but its history may show the input was promoted,
-  // its delivery callback missed, and how its turns ended; otherwise the outcome is only noted.
-  if (isWaiting(ship)) {
-    return {
-      context,
-      input: {
-        at,
-        failed: reason,
-        fallback: reason === undefined ? undefined : hostFailed(ship, reason),
-        ship,
-        terminal: true,
-      },
-      target: "#ship.live.progress.attributing",
-    } as const;
-  }
-
-  if (!drove(ship, at)) {
-    return finished(context);
-  }
-
-  if (reason !== undefined) {
-    return commit(context, paused(ship, reason));
-  }
-
-  // A success is attributed only if no turn since the input failed unseen and no user's input came after it.
-  return {
-    context,
-    input: { at, ship, terminal: true },
-    target: "#ship.live.progress.attributing",
-  } as const;
+  return TerminalEvidence.match(
+    assessTerminal(ship, context.run.boot, trigger),
+    {
+      Attribute: ({ evidence }) =>
+        continueJob(context, {
+          input: { ...evidence, terminal: true },
+          intent: "AttributeTurn",
+        }),
+      Ignore: () => finished(context),
+      Pause: ({ ship: write }) => commit(context, write),
+      Reconcile: ({ failed, ship: prior }) =>
+        continueJob(context, {
+          input: { at: readAt, failed, ship: prior },
+          intent: "ReadHostSession",
+        }),
+    }
+  );
 };
 
-/** A new seal its Liaison sealed for the ship: the kickoff's first review, or the exact re-check of its tip. */
 const sealedFor = (context: Context, trigger: SealedTrigger) => {
   const state = context.owned ? context.ship : undefined;
 
-  if (!state || isComplete(state)) {
+  if (!state || isShipComplete(state)) {
     return finished(context);
   }
 
@@ -168,15 +142,15 @@ const sealedFor = (context: Context, trigger: SealedTrigger) => {
     return finished(context);
   }
 
-  // The seal names its ship first, so the review stays the ship's even once this record is stopped or replaced.
-  return {
-    context,
-    input: { seal: trigger.seal, write: joined(state, trigger.seal) },
-    target: "#ship.live.progress.attaching",
-  } as const;
+  return continueJob(context, {
+    input: {
+      seal: trigger.seal,
+      write: appendSealToChain(state, trigger.seal),
+    },
+    intent: "AttachSeal",
+  });
 };
 
-/** Writes a render's verdict onto the ship as stored, if it still runs that plan; one rendered since keeps it. */
 export const rendered = (
   context: Context,
   running: ShipState | undefined,
@@ -199,22 +173,13 @@ export const rendered = (
   });
 };
 
-/**
- * Routes the job just read: each trigger as the old callbacks handled it, on the ship as stored now. A reconciliation
- * that finds an attach a stop left unfinished (`attaching`, its seal) repairs it first, and reconciles a running ship
- * once more after.
- */
-export const route = (
-  context: Context,
-  elsewhere: boolean,
-  attaching: typeof TriggerFields.sealed.seal.Type | undefined
-) => {
+export const route = (context: Context, loaded: LoadedShip) => {
+  const { attaching, now: readAt } = loaded;
   const visible = context.owned ? context.ship : undefined;
-  const running = visible && isRunning(visible) ? visible : undefined;
+  const running = visible && isShipRunning(visible) ? visible : undefined;
 
   return TriggerSchema.match(jobOf(context).trigger, {
-    Command: (trigger) => commanded(context, trigger, elsewhere),
-    // The deletion is taken up at rest, never routed.
+    Command: (trigger) => commanded(context, trigger, loaded),
     Deleted: () => finished(context),
     Enqueued: ({ id, kind }) => {
       if (!running) {
@@ -223,7 +188,6 @@ export const route = (
 
       const current = { ...context, kinds: { ...context.kinds, [id]: kind } };
 
-      // A notice outlives a reload: its cancellation must still pause the ship that waits on it.
       return Predicate.isObject(kind)
         ? commit(current, noticeQueued(running, id, kind.child))
         : finished(current);
@@ -236,28 +200,26 @@ export const route = (
       running ? commit(context, paused(running, relocated)) : finished(context),
     Reconcile: ({ failed }) => {
       if (attaching !== undefined) {
-        return {
-          context: {
+        return continueJob(
+          {
             ...context,
             due: { reconcile: context.due.reconcile || running !== undefined },
           },
-          input: { seal: attaching },
-          target: "#ship.live.progress.repairing",
-        } as const;
+          { input: { seal: attaching }, intent: "RepairAttach" }
+        );
       }
 
       return running
-        ? ({
-            context,
-            input: { at: context.now, failed, ship: running },
-            target: "#ship.live.progress.reconciling",
-          } as const)
+        ? continueJob(context, {
+            input: { at: readAt, failed, ship: running },
+            intent: "ReadHostSession",
+          })
         : finished(context);
     },
     Rendered: ({ plan, verdict }) => rendered(context, running, plan, verdict),
     Sealed: (trigger) => sealedFor(context, trigger),
     Settled: ({ at, delivered: isDelivered, id }) =>
       settledInbox(context, { at, delivered: isDelivered, id }),
-    Terminal: ({ at, reason }) => terminal(context, at, reason),
+    Terminal: (trigger) => terminal(context, trigger, readAt),
   });
 };

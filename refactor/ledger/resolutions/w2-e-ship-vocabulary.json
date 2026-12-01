@@ -74,9 +74,9 @@
   {
     "id": "A1-8d7e1abb9485c37a",
     "destination": "property",
-    "reason": "The witness checks which reads can be superseded and which writes or admissions keep their turn, not merely that the deletion event exists.",
+    "reason": "The witness checks which preemptible jobs can be superseded and which protected operations keep their turn, not merely that the deletion event exists.",
     "proof": {
-      "digest": "2a4b69885bea08a61df9b554172a18bf6abced074b550d31f63f5682cb79bbdb",
+      "digest": "d2f6efeae2e8e7fb4009b5ed8200bf3fb543a7e66d429d228dc95e73aecc0c8f",
       "name": "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work"
     }
   },

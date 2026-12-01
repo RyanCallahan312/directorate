@@ -25,6 +25,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Schema,
   Scope,
@@ -51,13 +52,20 @@ import { ReviewDoor } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { parseShipCommand } from "../src/workflow/ship/command.ts";
+import { ShipIdentity } from "../src/workflow/ship/effect/identity.ts";
+import { inquired } from "../src/workflow/ship/effect/inquire.ts";
+import { ShipStamp } from "../src/workflow/ship/effect/stamp.ts";
 import {
+  CommandTrigger,
   JobSchema,
   ReconcileTrigger,
   ShipDesk,
+  shipCapabilities,
   submitted,
 } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
+import { heldJobOf } from "../src/workflow/ship/machine/selectors.ts";
+import { ShipPrompt } from "../src/workflow/ship/prompt.ts";
 import type { Handover } from "../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import type { BootId } from "../src/workflow/ship/run.ts";
@@ -71,9 +79,13 @@ import {
   started,
   toStored,
 } from "../src/workflow/ship/state.ts";
-import { AttachIntent } from "../src/workflow/ship/storage.ts";
+import {
+  AttachIntent,
+  ShipStore,
+  ShipWriter,
+} from "../src/workflow/ship/storage.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
-import { state as stateDir, stateConfig } from "./harness.ts";
+import { SessionNotFound, state as stateDir, stateConfig } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 import { wallSleep } from "./wall-sleep.ts";
 
@@ -218,7 +230,9 @@ const doorReview = (
   };
 };
 
-type Services = Context.Context<ShipDesk | Records>;
+type Services = Context.Context<
+  Host | Layer.Success<typeof shipCapabilities> | Records
+>;
 
 /** Runs `body` with a Ship desk over `host` and the Review door, on the test clock, with a stored seal. */
 const withDesk = (
@@ -234,7 +248,7 @@ const withDesk = (
       );
 
       const services = yield* Layer.build(
-        ShipDesk.layer.pipe(
+        shipCapabilities.pipe(
           Layer.provideMerge(Layer.succeed(ReviewDoor, door)),
           Layer.provideMerge(Layer.succeed(Host, host)),
           Layer.provideMerge(platformLayer),
@@ -286,10 +300,13 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
   return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* numbered() {
       review.over(services);
-      const desk = yield* ShipDesk;
+      const { run } = yield* ShipIdentity;
+      const writer = yield* ShipWriter;
+      const store = yield* ShipStore;
+      const stamp = yield* ShipStamp;
 
       const ship = planned(
-        enqueued(pausedShip(desk.location, desk.boot, desk.pid), { id }, false),
+        enqueued(pausedShip(run.location, run.boot, run.pid), { id }, false),
         {
           id,
           origin: MessageIdSchema.make("msg_origin"),
@@ -298,11 +315,12 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
         }
       );
 
-      yield* desk.attach(LEAD, SEAL, SHIP);
+      yield* writer.recordAttachIntent(LEAD, SEAL);
+      yield* stamp.stamped(SEAL, SHIP);
       assert.equal(fake.values.has(INTENT_KEY), true);
-      const { ship: missing } = yield* desk.load(LEAD);
+      const { ship: missing } = yield* store.load(LEAD);
       assert.equal(missing, undefined);
-      yield* desk.link(LEAD, missing);
+      yield* writer.link(LEAD, missing);
       assert.equal(fake.values.has(INTENT_KEY), false);
 
       const submission = yield* createEffectActor(submitted, {
@@ -331,10 +349,10 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
       assert.ok(Option.isSome(done.output));
       assert.equal(done.output.value.version, 2, "both prompt writes count");
       assert.equal(
-        (yield* desk.commitRender(LEAD, ship, false)).committed,
+        (yield* writer.commitRender(LEAD, ship, false)).committed,
         undefined
       );
-      const rendered = yield* desk.commitRender(LEAD, ship, true);
+      const rendered = yield* writer.commitRender(LEAD, ship, true);
 
       assert.equal(
         rendered.committed?.version,
@@ -358,14 +376,15 @@ test("Ship deletion cannot remove a record while the render holds its write perm
 
   return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* renderBeforeDrop() {
-      const desk = yield* ShipDesk;
+      const { run } = yield* ShipIdentity;
+      const writer = yield* ShipWriter;
 
       const ship = planned(
         started({
-          boot: desk.boot,
+          boot: run.boot,
           id: SHIP,
-          location: desk.location,
-          pid: desk.pid,
+          location: run.location,
+          pid: run.pid,
           request: "",
           startedAt: EpochMillis.make(0),
           step: ReviewStep.make({}),
@@ -383,12 +402,12 @@ test("Ship deletion cannot remove a record while the render holds its write perm
       const release = fake.hold(SHIP_KEY);
 
       const rendering = yield* Effect.forkChild(
-        desk.commitRender(LEAD, ship, true)
+        writer.commitRender(LEAD, ship, true)
       );
 
       yield* Deferred.await(fake.entered);
 
-      const deleting = yield* Effect.forkChild(desk.drop(LEAD), {
+      const deleting = yield* Effect.forkChild(writer.drop(LEAD), {
         startImmediately: true,
       });
 
@@ -418,7 +437,7 @@ const startActor = (
   handed = nothingHanded
 ) =>
   Effect.gen(function* starting() {
-    const desk = yield* ShipDesk;
+    const { run } = yield* ShipIdentity;
     const raw = values.get(SHIP_KEY);
     const scope = yield* Scope.make();
 
@@ -433,7 +452,7 @@ const startActor = (
         handed,
         owed: false,
         owned: raw !== undefined,
-        run: { boot: desk.boot, location: desk.location, pid: desk.pid },
+        run,
         sessionID: LEAD,
         ship,
       },
@@ -458,11 +477,12 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
         Effect.gen(function* deleteBehindWrite() {
           yield* TestClock.setTime(20_000);
           const desk = yield* ShipDesk;
+          const { run } = yield* ShipIdentity;
           const heldId = RequestIdSchema.make(`held-${leaf}`);
           const deleteId = RequestIdSchema.make(`delete-${leaf}`);
           const heldReply = yield* desk.replies.events.open(heldId);
           const deleteReply = yield* desk.replies.hooks.open(deleteId);
-          const base = pausedShip(desk.location, desk.boot, desk.pid);
+          const base = pausedShip(run.location, run.boot, run.pid);
           const writeKey = leaf === "attaching" ? INTENT_KEY : SHIP_KEY;
 
           const ship =
@@ -474,11 +494,11 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
                       started({
                         boot:
                           leaf === "attributing"
-                            ? desk.boot
+                            ? run.boot
                             : BootIdSchema.make("previous-boot"),
                         id: SHIP,
-                        location: desk.location,
-                        pid: desk.pid,
+                        location: run.location,
+                        pid: run.pid,
                         request: "",
                         startedAt: EpochMillis.make(0),
                         step: ReviewStep.make({}),
@@ -539,7 +559,7 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
             held.matches(`live.progress.preemptible.${leaf}`),
             JSON.stringify({ inputs: held.getInputs(), value: held.value })
           );
-          assert.equal(actor.getSnapshot().context.job?.requestId, heldId);
+          assert.equal(heldJobOf(actor.getSnapshot())?.requestId, heldId);
           assert.equal(yield* Deferred.isDone(heldReply), false);
 
           const dropping = yield* sendAndAwait(actor, {
@@ -548,7 +568,7 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
           });
 
           assert.ok(dropping.matches({ live: { progress: "dropping" } }));
-          assert.equal(dropping.context.job?.requestId, deleteId);
+          assert.equal(heldJobOf(dropping)?.requestId, deleteId);
           assert.deepEqual(
             yield* Deferred.await(heldReply),
             Exit.succeed(true)
@@ -592,6 +612,7 @@ test(
     return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* abortHeldCommand() {
         const desk = yield* ShipDesk;
+        const { run } = yield* ShipIdentity;
         const entered = yield* Deferred.make<true>();
         const release = yield* Deferred.make<true>();
         const failure = new Error("held load failed");
@@ -621,7 +642,7 @@ test(
             handed: { inbox: [], kinds: {} },
             owed: false,
             owned: false,
-            run: { boot: desk.boot, location: desk.location, pid: desk.pid },
+            run,
             sessionID: LEAD,
           },
         });
@@ -644,7 +665,7 @@ test(
         });
 
         yield* Deferred.await(entered);
-        assert.equal(held.context.job?.requestId, requestId);
+        assert.equal(heldJobOf(held)?.requestId, requestId);
         const children = Object.keys(held.children);
         assert.deepEqual(children, ["ship.live.progress.loading:0"]);
 
@@ -666,7 +687,7 @@ test(
         );
         const rest = actor.getSnapshot();
         assert.ok(rest.matches({ live: { progress: "resting" } }));
-        assert.equal(rest.context.job, undefined);
+        assert.equal(heldJobOf(rest), undefined);
         assert.equal(yield* Deferred.isDone(other), false);
         assert.equal(rejected, 0);
 
@@ -691,12 +712,9 @@ test(
 /** Stores the ship, then sends its actor the kickoff seal, as the Liaison's binding would. */
 const sealedKickoff = (services: Services, values: Map<string, Schema.Json>) =>
   Effect.gen(function* kickoff() {
-    const desk = yield* ShipDesk;
+    const { run } = yield* ShipIdentity;
 
-    values.set(
-      SHIP_KEY,
-      toStored(pausedShip(desk.location, desk.boot, desk.pid))
-    );
+    values.set(SHIP_KEY, toStored(pausedShip(run.location, run.boot, run.pid)));
 
     const launched = yield* startActor(services, values);
 
@@ -1062,8 +1080,8 @@ test("an automatic admission OpenCode never answers fails typed at its 20-second
 
   return withDesk(fake.host, review.door, (services) =>
     Effect.gen(function* capped() {
-      const desk = yield* ShipDesk.pipe(Effect.provideContext(services));
-      const admitting = yield* Effect.forkChild(desk.capped(Effect.never));
+      const prompt = yield* ShipPrompt.pipe(Effect.provideContext(services));
+      const admitting = yield* Effect.forkChild(prompt.capped(Effect.never));
 
       yield* TestClock.adjust("20 seconds");
 
@@ -1076,5 +1094,88 @@ test("an automatic admission OpenCode never answers fails typed at its 20-second
         "AdmissionTimedOut"
       );
     })
+  );
+});
+
+test("an unreadable history warns once and returns a served false Ship inquiry", () => {
+  const { host: original } = fakeHost();
+  const observations: string[] = [];
+
+  const host = {
+    ...original,
+    session: {
+      ...original.session,
+      context: ({ sessionID }: { readonly sessionID: string }) =>
+        Effect.suspend(() => {
+          observations.push(sessionID);
+
+          return Effect.fail(SessionNotFound.make({ sessionID }));
+        }),
+    },
+  };
+
+  const warnings: unknown[] = [];
+  const failure = SessionNotFound.make({ sessionID: LEAD });
+
+  expectWarnings(/could not check the ship's queued input/u);
+
+  const observed = Logger.layer(
+    [
+      Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") {
+          warnings.push(message);
+        }
+      }),
+    ],
+    { mergeWithExisting: true }
+  );
+
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(host, review.door, (services) =>
+    Effect.gen(function* observeInquiry() {
+      const { run } = yield* ShipIdentity;
+      const id = MessageIdSchema.make("msg_inquiry_probe");
+
+      const ship = enqueued(
+        pausedShip(run.location, run.boot, run.pid),
+        { id },
+        false
+      );
+
+      const job = JobSchema.make({
+        inquired: false,
+        kind: "command",
+        label: "pause",
+        requestId: RequestIdSchema.make("inquiry-probe"),
+        trigger: CommandTrigger.make({
+          attachments: false,
+          command: parseShipCommand("pause"),
+        }),
+      });
+
+      const actor = yield* createEffectActor(inquired, {
+        input: { at: EpochMillis.make(0), id, job, sessionID: LEAD, ship },
+      });
+
+      const done = yield* waitFor(actor, ({ status }) => status === "done");
+      assert.equal(done.status, "done");
+      assert.equal(done.output.input.job.requestId, job.requestId);
+      assert.deepEqual(
+        done.output.value,
+        Option.some(false),
+        "recoverable history failure must return Some(false)"
+      );
+      assert.deepEqual(observations, [LEAD]);
+      assert.deepEqual(
+        warnings,
+        [["[directorate] could not check the ship's queued input", failure]],
+        "one warning must retain the host failure"
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provideContext(services),
+      Effect.provide(observed)
+    )
   );
 });

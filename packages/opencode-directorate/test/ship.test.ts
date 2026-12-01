@@ -577,3 +577,62 @@ test("review cap only stops new reviews; round cap stops any next action", () =>
   assert.match(roundLimit.reason, /30-round limit/u);
   assert.equal(decide(capped, reported).status, "complete");
 });
+
+test("Ship reports missing Seats before read errors and keeps empty read diagnostics distinct", () => {
+  const failedPanel = {
+    ...reported,
+    error: "could not read the current target",
+    seal: Seal.make({ ...seal, panel: ["provider/missing"] }),
+  };
+
+  assert.match(
+    decide(state, failedPanel).reason,
+    /these Seats did not finish: provider\/missing/u,
+    "missing panel coverage outranks an observation error"
+  );
+  assert.equal(
+    decide(state, { ...reported, error: "" }).reason,
+    `Seal \`${seal.id}\`: could not inspect the review ().`,
+    "a present but empty error still blocks"
+  );
+  assert.equal(
+    decide(state, { ...reported, fingerprint: "" }).reason,
+    `Seal \`${seal.id}\`: could not read the current target fingerprint.`,
+    "an empty fingerprint is unreadable"
+  );
+  assert.deepEqual(
+    decide({ ...state, request: "--scope=wide" }, { reviews: 0 }),
+    {
+      reason: "The ship: the review request is invalid.",
+      status: "paused",
+      step: undefined,
+      text: "Directorate ship paused. The ship: the review request is invalid. Use --scope branch, --scope local, or --scope repository.",
+    }
+  );
+});
+
+test("Ship applies round, review, and exact previous-step stops in that order", () => {
+  const incomplete = {
+    ...reported,
+    reviews: 8,
+    seal: Seal.make({ ...seal, directive: undefined }),
+  };
+
+  const progress = { ...state, reviewsAtResume: 2, step: "finish" };
+
+  assert.match(
+    decide({ ...progress, rounds: 30 }, incomplete).reason,
+    /30-round limit/u,
+    "the round limit outranks the review limit"
+  );
+  assert.match(
+    decide({ ...progress, rounds: 29 }, incomplete).reason,
+    /6 reviews since the last start or resume/u,
+    "finishing consumes review allowance before checking repeated steps"
+  );
+  assert.match(
+    decide({ ...progress, reviewsAtResume: 3 }, incomplete).reason,
+    /the last step did not make enough progress/u,
+    "an identical step stops even within both budgets"
+  );
+});

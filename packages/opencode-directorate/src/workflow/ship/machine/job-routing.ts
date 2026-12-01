@@ -1,22 +1,91 @@
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 
 import type { RequestId } from "../../../platform/platform.ts";
-import type { RefusalSchema } from "../logic.ts";
+import type { RefusalSchema } from "../command.ts";
 import {
   isDeletedTrigger,
   JobSchema,
   ReconcileTrigger,
   TriggerSchema,
-} from "../logic.ts";
+} from "../job.ts";
+import { HeldWorkSchema, Inputs, jobInHand } from "../protocol.ts";
 import type { Committed, Context } from "../protocol.ts";
 import type { RunSchema } from "../run.ts";
-import { isActive, isPaused, isRunning, isWaiting, queued } from "../state.ts";
+import { isShipRunning } from "../state.ts";
 import type { ShipState } from "../state.ts";
 
-// ---------- where a job goes next ----------
-/** The job the machine runs now; an internal one stands in when none was recorded. */
+export const JobDisposition = Schema.Union([
+  Schema.Struct({ intent: Schema.Literal("Answer") }),
+  Schema.Struct({
+    input: Inputs.blocking,
+    intent: Schema.Literal("AssessBlockers"),
+  }),
+  Schema.Struct({
+    input: Inputs.attaching,
+    intent: Schema.Literal("AttachSeal"),
+  }),
+  Schema.Struct({
+    input: Inputs.attributing,
+    intent: Schema.Literal("AttributeTurn"),
+  }),
+  Schema.Struct({
+    input: Inputs.checkpointing,
+    intent: Schema.Literal("CheckCheckpoint"),
+  }),
+  Schema.Struct({
+    input: Inputs.classifying,
+    intent: Schema.Literal("ClassifyDelivery"),
+  }),
+  Schema.Struct({
+    input: Inputs.committing,
+    intent: Schema.Literal("CommitWrite"),
+  }),
+  Schema.Struct({
+    input: Inputs.confirming,
+    intent: Schema.Literal("ConfirmAdmission"),
+  }),
+  Schema.Struct({
+    input: Inputs.deciding,
+    intent: Schema.Literal("DecideNextStep"),
+  }),
+  Schema.Struct({ intent: Schema.Literal("DropShip") }),
+  Schema.Struct({ intent: Schema.Literal("FailUnexpectedly") }),
+  Schema.Struct({ input: Inputs.linking, intent: Schema.Literal("LinkSeal") }),
+  Schema.Struct({
+    input: Inputs.inquiring,
+    intent: Schema.Literal("ProbeOwnInput"),
+  }),
+  Schema.Struct({
+    input: Inputs.reconciling,
+    intent: Schema.Literal("ReadHostSession"),
+  }),
+  Schema.Struct({
+    input: Inputs.proving,
+    intent: Schema.Literal("ReadPriorProof"),
+  }),
+  Schema.Struct({
+    input: Inputs.refusing,
+    intent: Schema.Literal("RefuseCommand"),
+  }),
+  Schema.Struct({
+    input: Inputs.repairing,
+    intent: Schema.Literal("RepairAttach"),
+  }),
+  Schema.Struct({ intent: Schema.Literal("Restore") }),
+  Schema.Struct({
+    input: Inputs.submitting,
+    intent: Schema.Literal("SubmitInput"),
+  }),
+  Schema.Struct({ intent: Schema.Literal("Supersede") }),
+]).pipe(Schema.toTaggedUnion("intent"));
+
+export const continueJob = <Decision extends typeof JobDisposition.Type>(
+  context: Context,
+  decision: Decision
+) => ({ context, decision });
+
 export const jobOf = (context: Context) =>
-  context.job ??
+  jobInHand(context.work) ??
   JobSchema.make({
     inquired: false,
     kind: "internal",
@@ -24,8 +93,10 @@ export const jobOf = (context: Context) =>
     trigger: ReconcileTrigger.make({}),
   });
 
-/** Adopts a write if it is newer than the one adopted last. */
-export const adopt = (context: Context, write: Committed | undefined) =>
+export const applyCommitted = (
+  context: Context,
+  write: Committed | undefined
+) =>
   write && write.version > context.version
     ? {
         ...context,
@@ -35,42 +106,8 @@ export const adopt = (context: Context, write: Committed | undefined) =>
       }
     : context;
 
-/** The resting state the stored ship maps to. */
-export const restingFor = (ship: ShipState | undefined) => {
-  if (!ship) {
-    return "resting.absent" as const;
-  }
+export { applyCommitted as adopt };
 
-  if (isWaiting(ship)) {
-    return "resting.driving.waiting" as const;
-  }
-
-  if (isActive(ship)) {
-    if (!ship.inbox && ship.wokeAt !== undefined) {
-      return "resting.driving.active.wokenByNotice" as const;
-    }
-
-    return !ship.inbox && Object.keys(ship.awaiting ?? {}).length
-      ? ("resting.driving.active.parkedForChildren" as const)
-      : ("resting.driving.active.executing" as const);
-  }
-
-  if (isPaused(ship)) {
-    return queued(ship)
-      ? ("resting.paused.pending" as const)
-      : ("resting.paused.clear" as const);
-  }
-
-  return "resting.complete" as const;
-};
-
-/**
- * Whether a restored ship reconciles as soon as it rests: a running ship of this location a prior boot drove, whose
- * callbacks this boot never heard, is reconciled from the host's record at once (never resent). One whose admission the
- * prior boot left uncertain waits for the watch instead: confirming it is final (an input the history does not show
- * pauses the ship, and Ship never resends it), so the host gets the watch's interval to deliver an input it may still
- * hold queued after the restart.
- */
 export const restoresDue = (
   owned: boolean,
   run: typeof RunSchema.Type,
@@ -78,56 +115,36 @@ export const restoresDue = (
 ) =>
   owned &&
   ship !== undefined &&
-  isRunning(ship) &&
+  isShipRunning(ship) &&
   ship.boot !== run.boot &&
   !ship.admitting;
 
-/** Whether the session's deletion waits in the inbox: it goes before anything else. */
 export const deleting = (context: Context) =>
   context.inbox.some((job) => isDeletedTrigger(job.trigger));
 
-/** Back to rest: the job's effect already answered it. */
 export const restored = (context: Context) =>
-  ({
-    context: { ...context, job: undefined },
-    target: "#ship.live.progress.restore",
-  }) as const;
+  continueJob(
+    { ...context, work: HeldWorkSchema.cases.Idle.make({}) },
+    { intent: "Restore" }
+  );
 
-/** The job ends without a write: its caller hears success. */
 export const finished = (context: Context) =>
-  ({ context, target: "#ship.live.progress.answering" }) as const;
+  continueJob(context, { intent: "Answer" });
 
-/** The command is refused: its caller hears why. */
 export const refused = (context: Context, refusal: typeof RefusalSchema.Type) =>
-  ({
-    context,
-    input: { refusal },
-    target: "#ship.live.progress.refusing",
-  }) as const;
+  continueJob(context, { input: { refusal }, intent: "RefuseCommand" });
 
-/** Stores `write`; a manual command then answers with `status` instead of success. A pending deletion wins instead. */
 export const commit = (context: Context, write: ShipState, status?: string) =>
   deleting(context)
-    ? ({ context, target: "#ship.live.progress.abandoning" } as const)
-    : ({
-        context,
-        input: { status, write },
-        target: "#ship.live.progress.committing",
-      } as const);
+    ? continueJob(context, { intent: "Supersede" })
+    : continueJob(context, { input: { status, write }, intent: "CommitWrite" });
 
-/** Stores `write`, if the job decided one; else the job ends. */
 export const settleWith = (context: Context, write: ShipState | undefined) =>
   write ? commit(context, write) : finished(context);
 
-/** Rests after an effect that answered its job, adopting what it wrote. */
 export const rested = (context: Context, write: Option.Option<Committed>) =>
-  restored(adopt(context, Option.getOrUndefined(write)));
+  restored(applyCommitted(context, Option.getOrUndefined(write)));
 
-/**
- * Whether the caller of the command in hand cancelled it: it still stops safely before it writes its intent. Only a
- * command stops for its caller: a host event or hook carries what happened, which a ship must take in even when its
- * sender stopped waiting for the answer.
- */
 export const callerCancelled = (context: Context) => {
   const { requestId, trigger } = jobOf(context);
 
@@ -138,17 +155,12 @@ export const callerCancelled = (context: Context) => {
   );
 };
 
-/** A command whose inquiry into its queued input is still running: its commits do not answer it. */
 export const inquiring = (context: Context) => {
   const job = jobOf(context);
 
   return TriggerSchema.isAnyOf(["Command"])(job.trigger) && !job.inquired;
 };
 
-/**
- * Admits a job in any state: it records its request for the Mailroom and joins the inbox, which `resting` takes up in
- * order, so the job runs as soon as the ship rests, or at once if it does.
- */
 export const queue = (
   context: Context,
   requestId: RequestId,
@@ -166,9 +178,32 @@ export const queue = (
   },
 });
 
-/** An effect died outside its own handling: the job's caller hears a defect, and the ship rests. */
 export const aborted = (context: Context) =>
-  ({
-    context: { ...context, sending: false },
-    target: "#ship.live.progress.aborting",
-  }) as const;
+  continueJob(context, { intent: "FailUnexpectedly" });
+
+type JobPlan = ReturnType<typeof continueJob>;
+
+type ProgressDestination<Target, Input = never> = {
+  readonly context: Context;
+  readonly target: Target;
+} & ([Input] extends [never]
+  ? Record<never, never>
+  : { readonly input: Input });
+
+type InputTransfers = {
+  [Key in keyof typeof Inputs]: ProgressDestination<
+    `#ship.live.progress.${Key}`,
+    (typeof Inputs)[Key]["Type"]
+  >;
+}[keyof typeof Inputs];
+
+type ActionTransfer =
+  ProgressDestination<`#ship.live.progress.${"abandoning" | "aborting" | "answering" | "dropping" | "restore"}`>;
+
+export type TransferJob = (plan: JobPlan) => InputTransfers | ActionTransfer;
+
+export type JobRoutes = {
+  [Intent in keyof typeof JobDisposition.cases]: (
+    decision: (typeof JobDisposition.cases)[Intent]["Type"]
+  ) => ReturnType<TransferJob>;
+};

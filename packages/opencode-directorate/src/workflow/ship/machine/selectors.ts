@@ -1,9 +1,10 @@
 import { waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Effect, Schema } from "effect";
-import type { SnapshotFrom } from "xstate";
+import type { AnyMachineSnapshot, SnapshotFrom } from "xstate";
 
-import { isHookJob, JobSchema } from "../logic.ts";
+import { isHookJob, JobSchema } from "../job.ts";
+import { jobInHand } from "../protocol.ts";
 import type { Handover } from "../protocol.ts";
 import type { shipMachine } from "./machine.ts";
 
@@ -14,15 +15,21 @@ export const acceptedRequest = (snapshot: ShipSnapshot) =>
 
 export const isBusy = (snapshot: ShipSnapshot) => snapshot.hasTag("busy");
 
+export const isSubmitting = (snapshot: Pick<AnyMachineSnapshot, "hasTag">) =>
+  snapshot.hasTag("submitting");
+
+export const isWriterSubmitting = (
+  actor: Record<"getSnapshot", () => Parameters<typeof isSubmitting>[0]>
+): boolean => isSubmitting(actor.getSnapshot());
+
 export const committedShip = (snapshot: ShipSnapshot) => snapshot.context.ship;
 
-/**
- * The jobs a ship leaves its next writer as it stops, which that writer takes up as its own: host events and hooks, with
- * no caller. The inbox, and, when the ship was stopped while still reading the stored ship for the job in hand
- * (`unstarted`: nothing of it written yet), that job first.
- */
+export const heldJobOf = (snapshot: ShipSnapshot) =>
+  jobInHand(snapshot.context.work);
+
 export const handover = (snapshot: ShipSnapshot) => {
-  const { inbox, job, kinds } = snapshot.context;
+  const { inbox, kinds } = snapshot.context;
+  const job = heldJobOf(snapshot);
 
   const unstarted = snapshot.matches({
     live: { progress: { preemptible: "loading" } },

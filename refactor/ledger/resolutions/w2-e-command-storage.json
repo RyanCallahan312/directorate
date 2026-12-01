@@ -1,0 +1,362 @@
+[
+  {
+    "id": "A1-886eea9e4477f07f",
+    "destination": "protocol",
+    "reason": "The command boundary parses, expresses typed refusals and presents status without authorizing an action.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-c2c76721b725c8c2",
+    "destination": "discard",
+    "reason": "The status projection already expresses the full ordered text. The status probe rejects changing defaults for a whitespace-only request and checks queued and paused recovery text.",
+    "proof": {
+      "digest": "00f851a0dbc05dbffc4c61202805f028cea4e937cbe65a70bb0db0980aa3c589",
+      "name": "describe"
+    }
+  },
+  {
+    "id": "A1-6075678a812c161e",
+    "destination": "protocol",
+    "reason": "ShipElsewhere names an authorization refusal; command routing still distinguishes the agent, location and server messages.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-0b06c0765481e992",
+    "destination": "protocol",
+    "reason": "ShipCommandRefused keeps disallowed input and state separate from location and informational status.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-fab6d2f15e3f048f",
+    "destination": "protocol",
+    "reason": "ShipStatus handles both explicit status and no-continuation information without changing the refusal class.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-e51d86031ce66826",
+    "destination": "branch",
+    "reason": "The exact verbs are branches over trimmed lowercased text; forget takes the separately extracted case-preserving ID.",
+    "proof": {
+      "digest": "9c3ddb75633eb8c735b166044c1de67ffa21d6aabc12db3ecd2e5cefc535bd17",
+      "name": "parseShipCommand"
+    }
+  },
+  {
+    "id": "A1-7a34049a948aa913",
+    "destination": "branch",
+    "reason": "One dispatch classifies normalized text; the command body itself is never normalized.",
+    "proof": {
+      "digest": "9c3ddb75633eb8c735b166044c1de67ffa21d6aabc12db3ecd2e5cefc535bd17",
+      "name": "parseShipCommand"
+    }
+  },
+  {
+    "id": "A1-4b9e51dcca1fe210",
+    "destination": "protocol",
+    "reason": "Status displays the record without changing it; parsing alone does not execute the action.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-0ea293b6d38660a2",
+    "destination": "protocol",
+    "reason": "Pause requires active work and leaves a paused ship for the caller to resume.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-3465662dfb6d3d47",
+    "destination": "protocol",
+    "reason": "Resume chooses continue only for a paused ship and preserves the attachment restart outcome.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-d5f33793f618c8af",
+    "destination": "protocol",
+    "reason": "Stop clears the record only once no queued input still needs attention.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-40ff75f31b7dfb8b",
+    "destination": "protocol",
+    "reason": "Forget conditionally carries exactly one ID unchanged; the router requires the exact pending input and does not cancel it.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-3325ac8a66e04ec8",
+    "destination": "branch",
+    "reason": "The fallback routes a leading recheck flag to the refusal form rather than Start.",
+    "proof": {
+      "digest": "9c3ddb75633eb8c735b166044c1de67ffa21d6aabc12db3ecd2e5cefc535bd17",
+      "name": "parseShipCommand"
+    }
+  },
+  {
+    "id": "A1-51120f6bbcafb0c3",
+    "destination": "branch",
+    "reason": "Start keeps all original input including casing, spaces and the empty string.",
+    "proof": {
+      "digest": "9c3ddb75633eb8c735b166044c1de67ffa21d6aabc12db3ecd2e5cefc535bd17",
+      "name": "parseShipCommand"
+    }
+  },
+  {
+    "id": "A1-5908389faa9d96b6",
+    "destination": "branch",
+    "reason": "The real declaration names all distinct forms; the matched parser runs and differential preserve their payloads.",
+    "proof": {
+      "digest": "9c3ddb75633eb8c735b166044c1de67ffa21d6aabc12db3ecd2e5cefc535bd17",
+      "name": "parseShipCommand"
+    }
+  },
+  {
+    "id": "A1-c8d8d3e5cc94cf0c",
+    "destination": "property",
+    "reason": "The fixed matrix records all seven command forms and detects allowing attachments for Forget or refusing them for Resume.",
+    "proof": {
+      "digest": "4f56b9113b886b64e3fabaa2ac15f5c3676fbcc4e27d84ec5330e121793e4ff4",
+      "name": "Ship keeps the attachment and clear command sets distinct"
+    }
+  },
+  {
+    "id": "A1-3b6b0b2aece6e39f",
+    "destination": "property",
+    "reason": "Only Stop and Forget clear; the same matrix catches dropping Forget from that set.",
+    "proof": {
+      "digest": "4f56b9113b886b64e3fabaa2ac15f5c3676fbcc4e27d84ec5330e121793e4ff4",
+      "name": "Ship keeps the attachment and clear command sets distinct"
+    }
+  },
+  {
+    "id": "A1-11daaca1af61d115",
+    "destination": "property",
+    "reason": "The actual refusal and successful ordinary callers replace the explanatory prose; the matched mutant changes only the message.",
+    "proof": {
+      "digest": "f3b4b102f13f0f7e1e1be29fe57d29828330de99371b7a356945ce831cff9865",
+      "name": "Ship refuses a Directorate agent by type and exact message"
+    }
+  },
+  {
+    "id": "A1-8dcea9c224263418",
+    "destination": "protocol",
+    "reason": "The canonical refusal union moved without replacing the original class members; logic re-exports that identical value.",
+    "proof": {
+      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "name": "Command outcomes"
+    }
+  },
+  {
+    "id": "A1-67e666b8c3945a48",
+    "destination": "protocol",
+    "reason": "The two stable keys share host storage; location and server authority differ from decoding and prior boot identity.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  },
+  {
+    "id": "A1-06ddc4560343af1c",
+    "destination": "protocol",
+    "reason": "Intent stores only the seal ID pending stamp and link; the actual wire harness checks two-way preserved bytes.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  },
+  {
+    "id": "A1-115154e314a27de6",
+    "destination": "mode",
+    "reason": "The host-scoped factory now supplies only reads and ownership, without raw write or removal ports.",
+    "proof": {
+      "digest": "ae5026f6456d1ecd4688c0e43343f826098c5d2094aae88fc66f57842fbc4e45",
+      "name": "shipStorage"
+    }
+  },
+  {
+    "id": "A1-b80b59c31a8caa93",
+    "destination": "discard",
+    "reason": "Location equality governs ownership; the foreign-workspace load assertion catches treating the remote record as owned.",
+    "proof": {
+      "digest": "c576e13dd2e7bd110573b6d226e37920adc82a83df2ec495c02b7da6fca66c67",
+      "name": "owns"
+    }
+  },
+  {
+    "id": "A1-8426042619489743",
+    "destination": "discard",
+    "reason": "Load already retains the valid foreign record and fails on a malformed one; both are checked against the baseline mutations.",
+    "proof": {
+      "digest": "293c0afd3c1c60f4bebe7bc9c22fb3160c4a6a3326420b9764a2b8650b41c79e",
+      "name": "load"
+    }
+  },
+  {
+    "id": "A1-2c70d528a7f0ec29",
+    "destination": "discard",
+    "reason": "Peek's Option decoder exposes neither missing nor damaged state; the negative returns the raw damaged record and fails.",
+    "proof": {
+      "digest": "9ed09edd07c15921c3cbe6fc73d5f803b93e6ce732df343ba1af61fd8fb8c3b1",
+      "name": "peek"
+    }
+  },
+  {
+    "id": "A1-20793865850cf90c",
+    "destination": "protocol",
+    "reason": "Physical deletion hides behind the guarded writer and removes the attach intent first.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  },
+  {
+    "id": "A1-da6573f9e7fa7422",
+    "destination": "discard",
+    "reason": "Scan already filters undecodable records and invalid session keys, keeping valid foreign records and forwarding the host cursor.",
+    "proof": {
+      "digest": "c92b0df82c53ca62103294c24eb83d54e98f9904d924196cf800309e260b437a",
+      "name": "scan"
+    }
+  },
+  {
+    "id": "A1-7f3c7adce8ba4b24",
+    "destination": "discard",
+    "reason": "Intent projects a valid persisted seal and treats missing or malformed data as absent, rather than inventing a seal.",
+    "proof": {
+      "digest": "4c6c16f7989610cd6c99a052bfc6510ddaee1f79929656197c9d6d9229e6ff53",
+      "name": "intent"
+    }
+  },
+  {
+    "id": "A1-2f10049bb003ffdf",
+    "destination": "protocol",
+    "reason": "The writer creates the seal-only intent before the Review ask; attach recovery and the wire cases cover the record separately.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  },
+  {
+    "id": "A1-55f3fdf67932ee78",
+    "destination": "protocol",
+    "reason": "Link and deletion remove the intent under the same permit as their ordered record change.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  },
+  {
+    "id": "A1-750dcf58765240ff",
+    "destination": "protocol",
+    "reason": "The write join keeps its exact ten-second deadline; the deadline bounds waiting only.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-0114e178cd399111",
+    "destination": "protocol",
+    "reason": "StorageUnanswered reports an unknown outcome; the detached write may still land and the next job reads.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-78b63a5bb9b15998",
+    "destination": "protocol",
+    "reason": "Progress, deletion and render all take the same process/session permit; D10 catches deletion bypassing it.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-68bf05c9ae7408e8",
+    "destination": "protocol",
+    "reason": "A successful physical ship-record write increments the activation sequence and only a newer receipt is adopted.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-232a2a288d2cd185",
+    "destination": "protocol",
+    "reason": "Detached storage holds its permit and completion through real exit; the job deadline and close cap do not release claim or lease.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-6e4601efbaffca3f",
+    "destination": "protocol",
+    "reason": "Progress reads current rendering before writing under the permit and returns the successful receipt.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-f938ac6df9872c82",
+    "destination": "protocol",
+    "reason": "The commit wrapper takes the permit and returns the numbered, render-preserving write.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-641ec8c0a4df9ace",
+    "destination": "protocol",
+    "reason": "Render reloads and checks the current same-plan record; a deleted record is not resurrected, a no-op does not mint a receipt.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-a2674003f407f736",
+    "destination": "protocol",
+    "reason": "Delete holds the render permit, so a render in flight cannot land after deletion; see the matching D10 control.",
+    "proof": {
+      "digest": "c8503e735d6f3f02c6f75ffd30176427d6f5bccc91396a6da2d680ee22e482bf",
+      "name": "Write permit and receipt"
+    }
+  },
+  {
+    "id": "A1-a931e1c73b0dcc0f",
+    "destination": "protocol",
+    "reason": "Link first writes the record if one was supplied, then removes the intent in the same permit turn.",
+    "proof": {
+      "digest": "2d41f8c8f6223c188153612f2adcf36d97a504e818422409499c3d4cbe1bcb8f",
+      "name": "Stored Ship and attach intent"
+    }
+  }
+]

@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 
 import { createEffectLogic } from "@xstate/effect";
 import { Effect, Option, Schema } from "effect";
-import { types } from "xstate";
-import type { InputFrom } from "xstate";
 
 import {
   MessageIdSchema,
@@ -12,25 +10,7 @@ import {
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import { HostSessionSchema, Traced } from "../../src/workflow/ship/handoff.ts";
-import type {
-  attached,
-  attribution,
-  blocked,
-  checkpointed,
-  classified,
-  committed,
-  confirmed,
-  decided,
-  inquired,
-  JobSchema,
-  linked,
-  probed,
-  promoted,
-  recovery,
-  renderCommitted,
-  replanned,
-  submitted,
-} from "../../src/workflow/ship/logic.ts";
+import type { JobSchema } from "../../src/workflow/ship/logic.ts";
 import {
   RenderReplySchema,
   SubmitDecision,
@@ -38,8 +18,8 @@ import {
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import {
   HandoverSchema,
-  JobInputSchema,
-  LoadOutputSchema,
+  InvokeInputs,
+  InvokeOutputs,
   WriteNumberSchema,
 } from "../../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
@@ -55,6 +35,11 @@ import {
   started,
 } from "../../src/workflow/ship/state.ts";
 import { bareSeal } from "../fixtures.ts";
+
+const invoke = <K extends keyof typeof InvokeInputs>(name: K) => ({
+  input: InvokeInputs[name],
+  output: InvokeOutputs[name],
+});
 
 export const shipRun = {
   boot: BootIdSchema.make("routing"),
@@ -162,7 +147,7 @@ export const setupShip = (scenario: Scenario) => {
     actors: {
       attached: createEffectLogic({
         effect: ({ input }) => Effect.succeed({ failure: undefined, input }),
-        schemas: { input: types<InputFrom<typeof attached>>() },
+        schemas: invoke("attached"),
       }),
       attribution: createEffectLogic({
         effect: ({ input }) =>
@@ -173,22 +158,22 @@ export const setupShip = (scenario: Scenario) => {
               written: undefined,
             }),
           }),
-        schemas: { input: types<InputFrom<typeof attribution>>() },
+        schemas: invoke("attribution"),
       }),
       blocked: createEffectLogic({
         effect: ({ input }) =>
           Effect.succeed({ input, value: Option.some("busy" as const) }),
-        schemas: { input: types<InputFrom<typeof blocked>>() },
+        schemas: invoke("blocked"),
       }),
       checkpointed: createEffectLogic({
         effect: ({ input }) =>
           Effect.succeed({ input, value: Option.some(false) }),
-        schemas: { input: types<InputFrom<typeof checkpointed>>() },
+        schemas: invoke("checkpointed"),
       }),
       classified: createEffectLogic({
         effect: ({ input }) =>
           Effect.succeed({ input, value: Option.some("user" as const) }),
-        schemas: { input: types<InputFrom<typeof classified>>() },
+        schemas: invoke("classified"),
       }),
       committed: createEffectLogic({
         effect: ({ input }) =>
@@ -198,7 +183,7 @@ export const setupShip = (scenario: Scenario) => {
               input.answer ? reply(input.job, "committed") : Effect.void
             )
           ),
-        schemas: { input: types<InputFrom<typeof committed>>() },
+        schemas: invoke("committed"),
       }),
       confirmed: createEffectLogic({
         effect: ({ input }) =>
@@ -206,7 +191,7 @@ export const setupShip = (scenario: Scenario) => {
             input,
             value: Option.some({ seen: true, superseded: undefined }),
           }),
-        schemas: { input: types<InputFrom<typeof confirmed>>() },
+        schemas: invoke("confirmed"),
       }),
       decided: createEffectLogic({
         effect: ({ input }) =>
@@ -220,16 +205,16 @@ export const setupShip = (scenario: Scenario) => {
               text: "Start the routing review.",
             }),
           }),
-        schemas: { input: types<InputFrom<typeof decided>>() },
+        schemas: invoke("decided"),
       }),
       dropped: createEffectLogic({
         effect: ({ input }) => reply(input.job, "deleted"),
-        schemas: { input: JobInputSchema, output: Schema.Void },
+        schemas: invoke("dropped"),
       }),
       inquired: createEffectLogic({
         effect: ({ input }) =>
           Effect.succeed({ input, value: Option.some(false) }),
-        schemas: { input: types<InputFrom<typeof inquired>>() },
+        schemas: invoke("inquired"),
       }),
       linked: createEffectLogic({
         effect: ({ input }) =>
@@ -237,7 +222,7 @@ export const setupShip = (scenario: Scenario) => {
             ? Effect.succeedNone
             : store(input.write)
           ).pipe(Effect.tap(() => reply(input.job, "linked"))),
-        schemas: { input: types<InputFrom<typeof linked>>() },
+        schemas: invoke("linked"),
       }),
       load: createEffectLogic({
         effect: Effect.suspend(() => {
@@ -257,7 +242,7 @@ export const setupShip = (scenario: Scenario) => {
             ship: stored,
           });
         }),
-        schemas: { input: JobInputSchema, output: LoadOutputSchema },
+        schemas: invoke("load"),
       }),
       probed: createEffectLogic({
         effect: ({ input }) =>
@@ -268,7 +253,7 @@ export const setupShip = (scenario: Scenario) => {
               settledAt: EpochMillis.make(1000),
             }),
           }),
-        schemas: { input: types<InputFrom<typeof probed>>() },
+        schemas: invoke("probed"),
       }),
       promoted: createEffectLogic({
         effect: ({ input }) =>
@@ -285,7 +270,7 @@ export const setupShip = (scenario: Scenario) => {
                 : undefined
             ),
           }),
-        schemas: { input: types<InputFrom<typeof promoted>>() },
+        schemas: invoke("promoted"),
       }),
       recovery: createEffectLogic({
         effect: ({ input }) =>
@@ -296,7 +281,7 @@ export const setupShip = (scenario: Scenario) => {
               written: undefined,
             }),
           }),
-        schemas: { input: types<InputFrom<typeof recovery>>() },
+        schemas: invoke("recovery"),
       }),
       renderCommitted: createEffectLogic({
         effect: ({ input }) =>
@@ -318,23 +303,23 @@ export const setupShip = (scenario: Scenario) => {
               })
             )
           ),
-        schemas: { input: types<InputFrom<typeof renderCommitted>>() },
+        schemas: invoke("renderCommitted"),
       }),
       repaired: createEffectLogic({
         effect: Effect.never,
-        schemas: { input: types<unknown>() },
+        schemas: invoke("repaired"),
       }),
       replanned: createEffectLogic({
         effect: ({ input }) =>
           Effect.succeed({ input, value: Option.some(true) }),
-        schemas: { input: types<InputFrom<typeof replanned>>() },
+        schemas: invoke("replanned"),
       }),
       submitted: createEffectLogic({
         effect: ({ input }) =>
           store(input.submitted).pipe(
             Effect.tap(() => reply(input.job, "submitted"))
           ),
-        schemas: { input: types<InputFrom<typeof submitted>>() },
+        schemas: invoke("submitted"),
       }),
     },
   });
