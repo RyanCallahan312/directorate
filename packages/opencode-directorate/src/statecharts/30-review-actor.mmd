@@ -1,8 +1,8 @@
 stateDiagram-v2
     %% Title: The Review actor
-    %% See: One live actor per seal is the only writer of its seal and ledger. A new review is captured and committed in it (`capturing`) before it opens; an open one serves the door's pure mutations one at a time (`transacting`), files its Directive (`filing`: the Liaison's `REPORT`, an `AUTO_REPORT`, or its own deadline) and re-pins a moved target (`refreshing`: `REFRESH`) in their own busy states, keeps the budget's clock and its own watch, freezes the Liaison's settings line, does the review's unattended work in busy states, and lingers in `closing` after the filing. Every busy state commits before the machine adopts anything, and every commit and phase move is announced on the Claims bulletin.
-    %% Owns: Context holds the committed seal and the store version it was read at (none only while `capturing`), when it was last read, what unattended work is due (a review brought up armed, not only for a read, owes `reconcile` at once if runs are outstanding, or if its input says `owed`: a write its previous writer queued never reached it, or a gap marked it while no writer here held it, so the Claims owed table named it as it came up), the command admitted last and the one in hand (the filing or refresh request as Schema data), recent cancels, the subagent calls still open (`launches`, heard as `LAUNCH` and `TAKE_ORIGIN` in every state; `closing` lingers 10 minutes while any is; a launch is also hinted process-wide, so the subagent tool's after-hook finds its review without bringing it up), the frozen settings line, and the requests waiting for it. The desk holds the pure mutations' door jobs (a hook's or the tap's write among them, posted on the review's Pump and owned by the activation, not its caller) and the capture by request id, each command's cancellation latch while its caller waits, and the reply Channels (door, report, auto-report, refresh, settings line). The flat files stay the only durable state.
-    %% Rule: Adopt only what a busy state's effect committed (Invariant W). Handle `cancel`, `YIELD`, and `RECONCILE` in every state, and `GET_SETTINGS_LINE` in every state that can be live (outside `open.settings` it answers "not served"); tag every state that cannot take a command `busy`.
+    %% See: One live actor per seal holds the writer claim for its seal and ledger. It captures a new review (`capturing`), runs door jobs one at a time (`transacting`), files the Directive (`filing`: the Liaison's `REPORT`, `AUTO_REPORT`, or the deadline after its grace period), re-pins a moved target (`refreshing`), and lingers in `closing` after filing. In `open` it tracks the budget and watch, freezes the Liaison's settings line, and runs maintenance. Review snapshots announce changes to the held seal or budget phase on the bulletin.
+    %% Owns: Root context holds `holding` (`Capturing` with a request id, `Held` with the seal and store version, or `Unheld` after an empty capture), `accepted` (the last admitted command id for the Pump), the review clock and activation load time, maintenance flags, the recovery holder and turn counter, open launches and recent origin-take receipts, and settings waiter ids. State inputs carry the transaction request id, filing or refresh request, frozen line or its absence, or reserved foreign recovery turn. The activation owns the desk's jobs, capture requests, cancellation latches, and reply Channels. Interrupting a waiting caller can stop its guarded work before commit, not the commit itself. Posted jobs belong to the activation, not to anyone waiting for them; deadline filing has no caller. The claimed writer owns the foreign recovery worker; its hosted companion arms and retires the turn. The flat files remain the durable state.
+    %% Rule: Commit before adopting a write (Invariant W); `restoring` adopts the record read from disk. Root events include `cancel`, `YIELD`, `RECONCILE`, `LAUNCH`, and `TAKE_ORIGIN`. `capturing` and `closing` answer `GET_SETTINGS_LINE` with "not served"; `open.settings` handles its own waiters. The Pump does not offer commands to `busy` states.
     %% Question: `closing` serves read-only views and the ship link until it lingers out. Should a review whose filing was repaired away by hand (`restoring` back to `open`) re-run its epilogue when it files again?
     %% Source: const ReviewContextSchema =
     %% Source: const ReviewInputSchema =
@@ -26,42 +26,44 @@ stateDiagram-v2
             state "idle" as wIdle
             state "restoring" as wRestoring
             [*] --> wIdle
-            wIdle --> transacting: TRANSACT (a pure mutation) / accepted, serving
-            transacting --> wIdle: onDone, adopt the committed seal
-            wIdle --> filing: REPORT or AUTO_REPORT / the request in hand
-            filing --> wIdle: a gate held (gaps committed, ProtocolHold answered), declined, or failed
-            wIdle --> refreshing: REFRESH / refreshing state holds the request
-            refreshing --> wIdle: re-pinned and committed, or refused, failed, or cancelled before the commit
+            wIdle --> transacting: TRANSACT / record accepted id, pass request id as state input
+            transacting --> wIdle: adopt any commit if still open, or return on error
+            wIdle --> filing: REPORT or AUTO_REPORT / record accepted id, pass filing request as state input
+            filing --> wIdle: not reported (gate hold can commit gaps and answer ProtocolHold)
+            wIdle --> refreshing: REFRESH / record accepted id, pass refresh request as state input
+            refreshing --> wIdle: adopt any commit / WINDOW_CHANGED if deadline moved, or return on error
             wIdle --> freshening: due fresh
-            freshening --> wRestoring: store version moved
-            freshening --> wIdle: unchanged (CLOCK_SYNC raised if the wall clock passed a boundary no timer fired for)
+            freshening --> wRestoring: store version moved (raise CLOCK_SYNC if clock class changed)
+            freshening --> wIdle: unchanged (raise CLOCK_SYNC if clock class changed), or error
             wIdle --> wRestoring: STORE_CHANGED
-            wRestoring --> wIdle: adopt / WINDOW_CHANGED
-            wIdle --> filing: due overdue
-            filing --> wIdle: not filed
-            wIdle --> reconciling: due reconcile, runs outstanding
-            reconciling --> wIdle: adopt
-            wIdle --> reconcilingForeign: due reconcile / embedded id differs; reserve turn
-            reconcilingForeign --> wIdle: matching holder, turn, and stored version / stop hosted companion
+            wRestoring --> wIdle: adopt if still open / WINDOW_CHANGED, or return on error
+            wIdle --> filing: due overdue / callerless filing input, accepted unchanged
+            wIdle --> reconciling: due reconcile, runs outstanding and embedded id matches
+            reconciling --> wIdle: adopt any commit if still open, or return on error
+            wIdle --> reconcilingForeign: due reconcile, runs outstanding and embedded id differs / reserve turn as input
+            reconcilingForeign --> wIdle: matching holder, turn, and reserved version / no result or still open
             reconcilingForeign --> reconcilingForeign: stale completion ignored without re-entry
             note right of reconcilingForeign
-                The recovery ask is outside the hosted invoke.
-                YIELD or native stop cancels through the companion.
+                The hosted companion arms the turn, then retires it on exit or native stop.
+                The writer-scoped worker runs the recovery ask outside that invoke.
                 The writer scope joins the worker before claim release.
             end note
             wIdle --> probing: due vigil
             probing --> waking: stalled Liaison
-            probing --> wIdle: nothing to wake
-            waking --> wIdle: adopt
+            probing --> wIdle: nothing to wake, or error
+            waking --> wIdle: adopt any commit, or return on error
         }
         --
         state window {
             [*] --> classify
-            classify --> classify: WINDOW_CHANGED or CLOCK_SYNC
             classify --> normal
             classify --> drain
             classify --> locked
             classify --> overdue
+            normal --> classify: WINDOW_CHANGED or CLOCK_SYNC
+            drain --> classify: WINDOW_CHANGED or CLOCK_SYNC
+            locked --> classify: WINDOW_CHANGED or CLOCK_SYNC
+            overdue --> classify: WINDOW_CHANGED or CLOCK_SYNC
             normal --> drain: after untilDrain
             drain --> locked: after untilLock
             locked --> overdue: after untilOverdue / due overdue
@@ -70,20 +72,20 @@ stateDiagram-v2
         --
         state watch {
             [*] --> armed
-            armed --> armed: after 30 s / mark due
+            armed --> armed: after 30 s / mark freshness due, reconcile or vigil when needed
         }
         --
         state hold {
             [*] --> held
             held --> halted: seal halted
-            halted --> held: resume or takeover cleared it
+            halted --> held: held seal is no longer halted
         }
         --
         state settings {
             [*] --> unloaded
             unloaded --> loading: GET_SETTINGS_LINE / queue the request
             loading --> frozen: read succeeds / answer every waiter / freezing stores text or absence as state input
-            loading --> unloaded: read fails / answer with what failed, keep nothing
+            loading --> unloaded: not frozen / answer unreadable on read failure, not served on invoke error
             frozen --> frozen: GET_SETTINGS_LINE / answer at once
         }
     }
@@ -93,26 +95,28 @@ stateDiagram-v2
         state "restoring" as cRestoring
         state "filing" as cFiling
         state "refreshing" as cRefreshing
-        [*] --> finishing: entry answers settings waiters "not served"
+        [*] --> finishing: closing entry answers settings waiters "not served"
         finishing --> cIdle: epilogue done or logged
-        cIdle --> cTransacting: TRANSACT, read-only views or the ship link
-        cTransacting --> cIdle: adopt
+        cIdle --> cTransacting: TRANSACT / record accepted id, pass request id as state input
+        cTransacting --> cIdle: adopt any commit (e.g. ship link), or return on error
         cIdle --> cFiling: REPORT shows the saved Directive, AUTO_REPORT leaves it alone
         cFiling --> cIdle: answered, nothing written
         cIdle --> cRefreshing: REFRESH
         cRefreshing --> cIdle: refused (SealReported)
         cIdle --> cRestoring: STORE_CHANGED
-        cRestoring --> cIdle: still reported
+        cRestoring --> cIdle: still reported, or error
+        cIdle --> cIdle: TAKE_ORIGIN / re-arm linger
     }
     [*] --> restore
     restore --> capturing: holding is Capturing
-    restore --> open: seal not reported / due reconcile if runs are outstanding or the input is owed
-    restore --> closing: seal reported
+    restore --> open: Held with unreported seal / reconcile due on non-quiet start with outstanding runs or carryover debt
+    restore --> closing: Held with reported seal
     capturing --> open: first pair committed / holding is Held
-    capturing --> discarded: capture failed, cancelled, or none left / its directory goes
-    open --> closing: `filing` (or a commit) reported the seal
+    capturing --> discarded: capture errors or returns no committed pair
+    restore --> discarded: holding is Unheld
+    open --> closing: filing, transacting, reconciling, reconcilingForeign, or restoring adopts a reported seal
     closing --> open: restoring found the report dropped
-    closing --> sealed: idle 60 s, or 10 min while launches are open
+    closing --> sealed: idle linger (60 s or 10 min if launches are open when armed)
     open --> yielded: YIELD, handed over
     closing --> yielded: YIELD, handed over
     sealed --> [*]
