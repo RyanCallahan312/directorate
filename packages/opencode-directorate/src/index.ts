@@ -143,7 +143,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
         Effect.all(
           [
             bureau.boot,
-            ship.adopt,
+            ship.bootRunning,
             seal.recover,
             store.gc().pipe(ignore("old seal cleanup failed", "Warn")),
           ],

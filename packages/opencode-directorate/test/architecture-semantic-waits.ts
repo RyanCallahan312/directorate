@@ -551,12 +551,7 @@ const spineStep = (
   const symbol = flow.symbolOf(node.expression);
   const [first, second] = node.arguments;
 
-  if (
-    writerModule.test(node.getSourceFile().fileName) ||
-    (office &&
-      node.getSourceFile() === office.getSourceFile() &&
-      ancestry(node).includes(office))
-  ) {
+  if (writerModule.test(node.getSourceFile().fileName)) {
     if (
       symbol?.name === "createEffectActor" &&
       declarationIn(symbol, /\/@xstate\/effect\//u) &&

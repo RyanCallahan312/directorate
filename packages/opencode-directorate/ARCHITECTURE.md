@@ -394,6 +394,11 @@ src/
         ├── logic.ts
         ├── outstanding-writes.ts
         ├── office.ts
+        ├── office/
+        │   ├── hooks.ts         Idle observation and model-request rendering
+        │   ├── host-events.ts   Session-event admission and Ship share outcomes
+        │   ├── recovery.ts      Boot pagination and non-replayed gap reconciliation
+        │   └── writers.ts       Writer scope and direct delivery
         ├── evidence.ts
         ├── command.ts
         ├── storage.ts

@@ -9,9 +9,11 @@ import {
 } from "../../src/platform/host-id.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
+import { isStatus } from "../../src/workflow/ship/command.ts";
 import { HostSessionSchema, Traced } from "../../src/workflow/ship/handoff.ts";
 import type { JobSchema } from "../../src/workflow/ship/logic.ts";
 import {
+  isCommandTrigger,
   RenderReplySchema,
   SubmitDecision,
 } from "../../src/workflow/ship/logic.ts";
@@ -32,7 +34,7 @@ import {
   planRendered,
   ReviewStep,
   ShipState,
-  started,
+  startShip,
 } from "../../src/workflow/ship/state.ts";
 import { bareSeal } from "../fixtures.ts";
 
@@ -54,7 +56,7 @@ export const origin = MessageIdSchema.make("msg_ship_origin");
 export const foreign = MessageIdSchema.make("msg_foreign_input");
 export const sealId = bareSeal({}).id;
 
-export const freshShip = started({
+export const freshShip = startShip({
   ...shipRun,
   id: ShipIdSchema.make("4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
   request: "",
@@ -225,23 +227,32 @@ export const setupShip = (scenario: Scenario) => {
         schemas: invoke("linked"),
       }),
       load: createEffectLogic({
-        effect: Effect.suspend(() => {
-          if (scenario.load === "hang") {
-            return Effect.never;
-          }
+        effect: ({
+          input: {
+            job: { trigger },
+          },
+        }) =>
+          Effect.suspend(() => {
+            if (scenario.load === "hang") {
+              return Effect.never;
+            }
 
-          if (scenario.load === "defect") {
-            return Effect.die(new Error("isolated load defect"));
-          }
+            if (scenario.load === "defect") {
+              return Effect.die(new Error("isolated load defect"));
+            }
 
-          return Effect.succeedSome({
-            attaching: scenario.attaching ? sealId : undefined,
-            now: EpochMillis.make(60_000),
-            owned: stored !== undefined && stored.location === shipRun.location,
-            session: undefined,
-            ship: stored,
-          });
-        }),
+            return Effect.succeedSome({
+              attaching: scenario.attaching ? sealId : undefined,
+              now: EpochMillis.make(60_000),
+              owned:
+                stored !== undefined && stored.location === shipRun.location,
+              session:
+                isCommandTrigger(trigger) && !isStatus(trigger.command)
+                  ? { elsewhere: false, fromAgent: false }
+                  : undefined,
+              ship: stored,
+            });
+          }),
         schemas: invoke("load"),
       }),
       probed: createEffectLogic({
@@ -285,7 +296,10 @@ export const setupShip = (scenario: Scenario) => {
       }),
       renderCommitted: createEffectLogic({
         effect: ({ input }) =>
-          store(planRendered(input.base)).pipe(
+          (input.render
+            ? store(planRendered(input.base))
+            : Effect.succeedNone
+          ).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 const id = input.base.plan?.id;

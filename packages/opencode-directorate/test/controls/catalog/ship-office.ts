@@ -5,8 +5,9 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/storage.ts",
-        find: "yield* writeRecord(sessionID, write);\n          written = WriteNumberSchema.make(written + 1);",
-        replace: "yield* writeRecord(sessionID, write);",
+        find: "      const committed = yield* writeRecord(sessionID, planRendered(current));",
+        replace:
+          "      const ship = planRendered(current);\n      yield* host.storage.set(storageKey(sessionID), toStored(ship));\n      const committed = { owned: storage.owns(ship), ship, version: written };",
       },
     ],
     guards: [
@@ -23,10 +24,34 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/office.ts",
-        find: "        if (Option.isNone(shown)) {\n          return;\n        }\n",
+        file: "src/workflow/ship/office/hooks.ts",
+        find: 'import type { ShipWriters } from "./writers.ts";',
         replace:
-          "        if (Option.isNone(shown)) {\n          return;\n        }\n\n        yield* terminal(sessionID, Number.MAX_SAFE_INTEGER);\n",
+          'import { ShipEventUnheard } from "./host-events.ts";\nimport { isUnheard } from "./writers.ts";\nimport type { ShipWriters } from "./writers.ts";',
+      },
+      {
+        file: "src/workflow/ship/office.ts",
+        find: "const renderPlan = renderShipPlan(writers, storage, replies.renders);",
+        replace:
+          "const renderPlan = renderShipPlan(writers, storage, replies.renders, replies.hooks);",
+      },
+      {
+        file: "src/workflow/ship/office/hooks.ts",
+        find: /(?<signature>export const renderShipPlan =\s*\(\s*)\{ deliver, runsHere \}: HookWriters,/u,
+        replace:
+          '$<signature>{ deliver, runsHere, wanted }: HookWriters & Pick<ShipWriters, "wanted">,',
+      },
+      {
+        file: "src/workflow/ship/office/hooks.ts",
+        find: 'renders: ShipReplies["Service"]["renders"]',
+        replace:
+          'renders: ShipReplies["Service"]["renders"],\n  hooks: ShipReplies["Service"]["hooks"]',
+      },
+      {
+        file: "src/workflow/ship/office/hooks.ts",
+        find: "      if (Option.isNone(shown)) {\n        return;\n      }\n",
+        replace:
+          '      if (Option.isNone(shown)) {\n        return;\n      }\n\n      if (yield* wanted(sessionID)) {\n        const terminal = yield* deliver(hooks, sessionID, (requestId) => ({\n          at: Number.MAX_SAFE_INTEGER,\n          reason: undefined,\n          requestId,\n          type: "TERMINAL" as const,\n        }));\n\n        if (Result.isFailure(terminal) && isUnheard(terminal.failure)) {\n          return yield* new ShipEventUnheard({ session: sessionID });\n        }\n      }\n',
       },
       {
         file: "src/workflow/ship/evidence.ts",
@@ -112,9 +137,10 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/office.ts",
-        find: "          return yield* new ShipEventUnheard({ session: sessionID });",
-        replace: "          return;",
+        file: "src/workflow/ship/office/host-events.ts",
+        find: "yield* admitEvent(sessionID, event);",
+        replace:
+          'yield* admitEvent(sessionID, event).pipe(Effect.catchTag("ShipEventUnheard", () => Effect.void));',
       },
     ],
     guards: [
@@ -153,8 +179,8 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/office.ts",
-        find: "          yield* Effect.addFinalizer(() => writer.landed(sessionID));\n",
+        file: "src/workflow/ship/office/writers.ts",
+        find: /\n +yield\* Effect\.addFinalizer\(\(\) => writer\.landed\(sessionID\)\);/u,
         replace: "",
       },
     ],
@@ -173,9 +199,9 @@ export const shipOffice = [
   control({
     edits: [
       {
-        file: "src/workflow/ship/office.ts",
-        find: /\n {8}\.pipe\(beforeHookDeadline\(`the ship of \$\{sessionID\}`\)\);\n/u,
-        replace: ";\n",
+        file: "src/workflow/ship/office/hooks.ts",
+        find: /\.pipe\(beforeHookDeadline\(`the ship of \$\{sessionID\}`\)\)/u,
+        replace: "",
       },
     ],
     guards: [

@@ -1,6 +1,6 @@
 import { Layer, Schema } from "effect";
 
-import { ShipDesk } from "./desk.ts";
+import { ShipDesk, ShipReplies } from "./desk.ts";
 import { ShipIdentity } from "./effect/identity.ts";
 import { ShipStamp } from "./effect/stamp.ts";
 import { ShipEvidence } from "./host-evidence.ts";
@@ -105,5 +105,8 @@ export const shipCapabilities = Layer.mergeAll(
   ShipStamp.layer,
   ShipStore.layer,
   ShipWriter.layer,
-  ShipPrompt.layer.pipe(Layer.provideMerge(ShipDesk.layer))
+  ShipPrompt.layer.pipe(
+    Layer.provideMerge(ShipDesk.layer),
+    Layer.provideMerge(ShipReplies.layer)
+  )
 );

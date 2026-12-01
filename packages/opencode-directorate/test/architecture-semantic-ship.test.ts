@@ -113,23 +113,13 @@ export const viaUse = createEffectLogic({
 });
 
 test("G5 follows the Stamp captured by the real writer registration", () => {
-  const wrapped = substitute(
-    source(office),
-    "const office = yield* family.register({",
-    "const office = yield* E.provide(family.register({"
-  );
-
-  const registered = substitute(
-    wrapped,
-    "    });\n\n    /** Whether an actor runs",
-    "    }).pipe(E.provideService(Stamp, stampOverride)), Stamp.layer);\n\n    /** Whether an actor runs"
-  );
+  const registered = "registerWriters(storage, carryover)";
 
   const rows = waits(
     {
       [office]: `import { Effect as E } from "effect";
 import { ShipStamp as Stamp, stampOverride } from "./effect/stamp.ts";
-${registered}`,
+${substitute(source(office), registered, `E.provide(${registered}.pipe(E.provideService(Stamp, stampOverride)), Stamp.layer)`)}`,
       [provider]: `${source(provider)}\nexport const stampOverride = ${noop};\n`,
     },
     attached,

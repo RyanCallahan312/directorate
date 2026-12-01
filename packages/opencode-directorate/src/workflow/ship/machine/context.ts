@@ -6,7 +6,7 @@ import { UnplanVerdict, UnqueueVerdict, PauseVerdict } from "../job.ts";
 import type { Verdict } from "../job.ts";
 import { applyCommitted } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
-import { ruled } from "./render-routing.ts";
+import { renderCommitInput, ruled } from "./render-routing.ts";
 import { isWriterSubmitting } from "./selectors.ts";
 
 export const contextRegion = (setup: ShipSetup) =>
@@ -36,10 +36,14 @@ export const contextRegion = (setup: ShipSetup) =>
             const found = value.value;
             const plan = found?.base.plan;
 
-            if (!found || !plan) {
+            const unrendered = () => {
               enq(actions.unrendered, { requestId, self });
 
-              return { target: "idle" };
+              return { target: "idle" } as const;
+            };
+
+            if (!found || !plan) {
+              return unrendered();
             }
 
             const { base } = found;
@@ -71,9 +75,7 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             if (!isPromoted || !request.listed) {
-              enq(actions.unrendered, { requestId, self });
-
-              return { target: "idle" };
+              return unrendered();
             }
 
             const reason = request.originFirst
@@ -92,18 +94,11 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             if (!request.userTurn) {
-              enq(actions.unrendered, { requestId, self });
-
-              return { target: "idle" };
+              return unrendered();
             }
 
             return {
-              input: {
-                base,
-                render: !plan.rendered,
-                requestId,
-                text: plan.text,
-              },
+              input: renderCommitInput(base, plan, requestId),
               target: "committingRender",
             };
           },
@@ -192,12 +187,7 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             return {
-              input: {
-                base,
-                render: !plan.rendered,
-                requestId,
-                text: plan.text,
-              },
+              input: renderCommitInput(base, plan, requestId),
               target: "committingRender",
             };
           },

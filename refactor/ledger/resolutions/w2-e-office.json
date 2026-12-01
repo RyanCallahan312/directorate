@@ -1,0 +1,281 @@
+[
+  {
+    "id": "A1-43fc17d9649600ef",
+    "destination": "protocol",
+    "reason": "One activation family owns the Ship actor route. The protocol separates FIFO asks, direct delivery and storage-first status, without changing claim authority.",
+    "proof": {
+      "digest": "d53bb05ee5fac4f99ec0d4b107ea8111e0b7b6ab326e038c9fc913405cec203d",
+      "name": "Activation and writer lifetime"
+    }
+  },
+  {
+    "id": "A1-bb438f935ee66a89",
+    "destination": "value",
+    "reason": "The process table carries handover as JSON text with the existing HandoverSchema on both encode and decode.",
+    "proof": {
+      "digest": "c0e3e72062785e6174ee7b370389e6a636c8d3adb0f68f0c66a4d3a54fd69a7e",
+      "name": "WriterHandoverText"
+    }
+  },
+  {
+    "id": "A1-ed2e02cd8e6dc1cb",
+    "destination": "discard",
+    "reason": "The empty queue and empty input-kind map are already explicit in the constructed value.",
+    "proof": {
+      "digest": "6d1ed0e2711a0f4a9917c5a858d030b1eb1c814e529f63e13b84793aa6435d66",
+      "name": "emptyHandover"
+    }
+  },
+  {
+    "id": "A1-57ed461e60fac8cf",
+    "destination": "protocol",
+    "reason": "Unheard fails the host share; a notification admitted but not answered belongs to the actor and does not fail its share.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  },
+  {
+    "id": "A1-4bcb3f344d31518c",
+    "destination": "discard",
+    "reason": "The declaration already constructs the ShipStatus refusal from the description or the exact no-ship message.",
+    "proof": {
+      "digest": "a75d7891de758ea97a703345575df2050d7827144b7a7d280df3ae8f5c4fbf76",
+      "name": "statusOf"
+    }
+  },
+  {
+    "id": "A1-9de514716b30283e",
+    "destination": "protocol",
+    "reason": "Direct admission bypasses a busy FIFO job and retries after observing a writer; it does not hand the next sender a stopped writer.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  },
+  {
+    "id": "A1-608eb05207719155",
+    "destination": "protocol",
+    "reason": "Hydration consumes the previous writer's process-visible handover and reconcile debt, retaining its queue and input kinds.",
+    "proof": {
+      "digest": "52ee6be3612d08482c1792b5e195400874ab794d353da345104fb8748734a4cc",
+      "name": "Writer handover"
+    }
+  },
+  {
+    "id": "A1-0dbcbfcae85774c3",
+    "destination": "protocol",
+    "reason": "Present but undecodable handover independently owes reconciliation even when the consumed debt marker was absent.",
+    "proof": {
+      "digest": "52ee6be3612d08482c1792b5e195400874ab794d353da345104fb8748734a4cc",
+      "name": "Writer handover"
+    }
+  },
+  {
+    "id": "A1-6162d6686e6a8ed8",
+    "destination": "protocol",
+    "reason": "The writer join is registered before actor creation and completes after actor stop but before claim release, including an earlier timed-out write.",
+    "proof": {
+      "digest": "52ee6be3612d08482c1792b5e195400874ab794d353da345104fb8748734a4cc",
+      "name": "Writer handover"
+    }
+  },
+  {
+    "id": "A1-5b4c07f33a17f3c5",
+    "destination": "protocol",
+    "reason": "The live snapshot hands over unfinished host and hook jobs plus kinds; a loading job is replayed first, while later work owes reconciliation.",
+    "proof": {
+      "digest": "52ee6be3612d08482c1792b5e195400874ab794d353da345104fb8748734a4cc",
+      "name": "Writer handover"
+    }
+  },
+  {
+    "id": "A1-56b91db3a01bb3b1",
+    "destination": "discard",
+    "reason": "The predicate already checks for a locally served family actor directly; it does not infer that from storage.",
+    "proof": {
+      "digest": "dc8e49dfeba85a4ef02b8eee5c664d8a855d4ac9689da2e9109b14cc491b23f5",
+      "name": "runsHere"
+    }
+  },
+  {
+    "id": "A1-9855ae5539286bac",
+    "destination": "branch",
+    "reason": "Normal unsolicited work is routed to a currently served actor or a locally owned stored ship; the live actor short-circuits storage.",
+    "proof": {
+      "digest": "aa03a791321f30ef5fed4860a2fcb488209e98358d2fa4ab7aadd999f52c8b95",
+      "name": "wanted"
+    }
+  },
+  {
+    "id": "A1-7e549f211d9c3222",
+    "destination": "protocol",
+    "reason": "Both direct hooks bound their fallback read by the hook budget; a missed read does not supply child evidence or replacement text.",
+    "proof": {
+      "digest": "af3031ea155873d0ee438634011b7c0e86dce77d348ea29e7cd248919c4ef907",
+      "name": "Idle and rendering"
+    }
+  },
+  {
+    "id": "A1-0b5b4f722f414a22",
+    "destination": "protocol",
+    "reason": "Direct delivery first bounds admission, then races reply against actor stop within the remaining budget; caller cleanup does not retract admitted work.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  },
+  {
+    "id": "A1-ddc711a9dd5e4132",
+    "destination": "protocol",
+    "reason": "A wanted but unheard event fails the tap share so Station can reconcile it; admission is enough even if the reply is absent.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  },
+  {
+    "id": "A1-c271a9304c767382",
+    "destination": "protocol",
+    "reason": "Reconciliation goes directly to the live writer; on a miss it marks process debt before an activation-owned detached tell.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-e890a29c80654bde",
+    "destination": "discard",
+    "reason": "The divider only introduced the command handler, now a named declaration.",
+    "proof": {
+      "digest": "3ce01dc40c70c48b7f4ac2c785235916c3bed5a3ff60ee67ab1070b1274c6882",
+      "name": "shipCommand"
+    }
+  },
+  {
+    "id": "A1-1f0fc8ae3ad720a6",
+    "destination": "protocol",
+    "reason": "Status neither writes nor waits behind jobs. A successful storage absence wins; only failure or timeout reads the live committed projection.",
+    "proof": {
+      "digest": "f26b1242ced2ed230e9e8480ced0c47a06d8723dd924c0cb17d261ef963deeb2",
+      "name": "Asks and status"
+    }
+  },
+  {
+    "id": "A1-071aa759c1c01927",
+    "destination": "discard",
+    "reason": "The new-seal divider introduced the named creation handler and added no policy.",
+    "proof": {
+      "digest": "fd683f6b4f187c7364f320cd0c541461e3db3716452c378e16c026a872dd38a8",
+      "name": "sealCreated"
+    }
+  },
+  {
+    "id": "A1-318de19906fd59f0",
+    "destination": "protocol",
+    "reason": "The kickoff's exact Ship ID is forwarded alongside the recheck and scope. Sharing its parent doesn't identify a sibling review as the Ship's.",
+    "proof": {
+      "digest": "f26b1242ced2ed230e9e8480ced0c47a06d8723dd924c0cb17d261ef963deeb2",
+      "name": "Asks and status"
+    }
+  },
+  {
+    "id": "A1-79b9ffebf89f9ddb",
+    "destination": "protocol",
+    "reason": "Only the idle hook samples this parent's running children. Ordered inbox events consume their completion notices.",
+    "proof": {
+      "digest": "af3031ea155873d0ee438634011b7c0e86dce77d348ea29e7cd248919c4ef907",
+      "name": "Idle and rendering"
+    }
+  },
+  {
+    "id": "A1-aa9a2ddd558aa745",
+    "destination": "protocol",
+    "reason": "A storage deadline miss supplies no idle evidence; watch reconciliation remains available.",
+    "proof": {
+      "digest": "af3031ea155873d0ee438634011b7c0e86dce77d348ea29e7cd248919c4ef907",
+      "name": "Idle and rendering"
+    }
+  },
+  {
+    "id": "A1-65dde668d4924aa1",
+    "destination": "protocol",
+    "reason": "Synthetic admission wakes the Ship without awaiting the resulting model request, whose separate bounded reply can supply replacement text.",
+    "proof": {
+      "digest": "af3031ea155873d0ee438634011b7c0e86dce77d348ea29e7cd248919c4ef907",
+      "name": "Idle and rendering"
+    }
+  },
+  {
+    "id": "A1-fde4c0c0ffc4dd43",
+    "destination": "protocol",
+    "reason": "A context storage deadline miss leaves the request unchanged.",
+    "proof": {
+      "digest": "af3031ea155873d0ee438634011b7c0e86dce77d348ea29e7cd248919c4ef907",
+      "name": "Idle and rendering"
+    }
+  },
+  {
+    "id": "A1-fff724eab3d59999",
+    "destination": "protocol",
+    "reason": "The scan follows the storage cursor in page order and selects running records this location owns.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-746ee16efc4ae5c9",
+    "destination": "protocol",
+    "reason": "Settled and remote records do not need a writer from this scan; later boot or gap rescans them.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-f29b363907603cdf",
+    "destination": "protocol",
+    "reason": "Boot and gap both use the all-page scan, not only a first page.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-b06b6ae51f1f3f8e",
+    "destination": "protocol",
+    "reason": "Boot observes running local writers, logs ordinary errors and fails on activation refusal for Station retry.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-e9e180668ae8b60f",
+    "destination": "protocol",
+    "reason": "A non-replayed event gap marks the union of live keys and running local records without waiting for missing writers to hydrate.",
+    "proof": {
+      "digest": "e07e8cc24d971bfbec812e768134638b1cbde63d17de1b2121e56badf7997bbe",
+      "name": "Boot and event gaps"
+    }
+  },
+  {
+    "id": "A1-20a9b4a7a76ed488",
+    "destination": "protocol",
+    "reason": "Dispatch still gives Ship its share before Review. Admission or an explicit unheard failure distinguishes handled work from lost events.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  },
+  {
+    "id": "A1-fb6c78a2a5537ca1",
+    "destination": "protocol",
+    "reason": "Shutdown interruption does not become a terminal event because OpenCode restores that suspended work.",
+    "proof": {
+      "digest": "400ee933de4220226d27ca9e75f3ff3586b6e192940647e85b68dad9f4327f84",
+      "name": "Direct delivery and host shares"
+    }
+  }
+]

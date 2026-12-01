@@ -886,8 +886,8 @@ export const wait = (ship: Ship, seal: Seal) => Effect.gen(function* () {
       [ship]: sealed,
       [office]: substitute(
         source(office),
-        "      yield* office.ask(replies.events, parentID, (requestId) => ({",
-        "      const ask = office.ask;\n      yield* ask(replies.events, parentID, (requestId) => ({"
+        "yield* actors.ask(events, parentID, (requestId) => ({",
+        "const ask = actors.ask;\n    yield* ask(events, parentID, (requestId) => ({"
       ),
     },
     (project) => proofWaits(project, post, ship)

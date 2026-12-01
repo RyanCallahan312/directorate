@@ -12,7 +12,7 @@ const src = new URL("../../src/", import.meta.url);
 const privateRoots = {
   bindingIntent: ["workflow/review/binding/intent.ts", "IntentJson"],
   exportManifest: ["records/export.ts", "ExportManifest"],
-  handover: ["workflow/ship/office.ts", "HandoverText"],
+  handover: ["workflow/ship/office/writers.ts", "WriterHandoverText"],
   journal: ["records/journal.ts", "PendingCommit"],
   lease: ["records/lease/file.ts", "StoredLease"],
 } as const;

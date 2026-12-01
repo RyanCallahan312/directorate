@@ -4,7 +4,7 @@
     "destination": "protocol",
     "reason": "The actor receives a grouped capability layer once per activation; the old desk held I/O before the split and now only owns reply, close and command body custody.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   },
@@ -13,7 +13,7 @@
     "destination": "protocol",
     "reason": "The deletion refusal remains specific to a superseded command; a hook or seal event acknowledges instead.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   },
@@ -22,7 +22,7 @@
     "destination": "protocol",
     "reason": "Office constructs a single capability layer shared by all its hydrated writers.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   },
@@ -40,7 +40,7 @@
     "destination": "protocol",
     "reason": "Caller kind controls typed reply versus warning and acknowledgment; interruption is not translated into a reply.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   },
@@ -76,7 +76,7 @@
     "destination": "protocol",
     "reason": "The desk layer is shared by prompt and every hydrated Ship actor; no per-actor channel or latch allocation.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   },
@@ -103,7 +103,7 @@
     "destination": "protocol",
     "reason": "A failed render warns and replies without replacement, leaving the marker inert.",
     "proof": {
-      "digest": "3a01f1472701343a90c82b25b12e7fcca94011e71666504261805b472d4989f2",
+      "digest": "8d609776dbf3064d58d212b3f99b2d7046aeffc1cfb19350d947254afe472725",
       "name": "One capability set per activation"
     }
   }

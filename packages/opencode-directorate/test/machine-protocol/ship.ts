@@ -36,7 +36,7 @@ import {
   ShipState,
   isActive,
   isPaused,
-  started,
+  startShip,
   toStored,
 } from "../../src/workflow/ship/state.ts";
 import { repo } from "../harness.ts";
@@ -196,7 +196,7 @@ for (const cut of cuts) {
         const { pid } = Context.get(context, ProcessIdentity);
 
         const stored = toStored(
-          started({
+          startShip({
             boot: BootIdSchema.make("prior-boot"),
             id,
             location: locationKey(location),

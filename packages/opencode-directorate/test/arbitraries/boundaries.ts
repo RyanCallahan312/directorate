@@ -137,7 +137,7 @@ const classified = [
   "json:records/journal.ts#PendingCommit",
   "json:seal/record.ts#SealJson",
   "json:workflow/review/binding/intent.ts#IntentJson",
-  "json:workflow/ship/office.ts#HandoverText",
+  "json:workflow/ship/office/writers.ts#WriterHandoverText",
   "storage:workflow/ship/storage.ts#ship-attach:*",
   "storage:workflow/ship/storage.ts#ship:*",
 ] as const;
