@@ -20,7 +20,7 @@ stateDiagram-v2
     [*] --> unloaded: review opens
     unloaded --> loading: GET_SETTINGS_LINE from the Liaison's prefix hook / queue it
     loading --> loading: GET_SETTINGS_LINE / queue it behind the same load
-    loading --> frozen: read succeeds / answer every waiter, freeze the line or none
+    loading --> frozen: read succeeds / answer every waiter / freezing stores text or absence as state input
     loading --> unloaded: read fails / answer with what failed, unfrozen
     frozen --> frozen: GET_SETTINGS_LINE / answer at once with the frozen line
     frozen --> [*]: filing leaves open, or the actor stops

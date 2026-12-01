@@ -34,6 +34,7 @@ import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { ReviewBureau, bureauLayer } from "../../src/workflow/review/bureau.ts";
+import { ReviewHoldingSchema } from "../../src/workflow/review/protocol.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";
@@ -48,8 +49,10 @@ import {
 } from "../machine-protocol.ts";
 import type { ReplyResult } from "../machine-protocol.ts";
 
-const snapshotSeal = Schema.decodeUnknownSync(
-  Schema.toType(Schema.Struct({ context: Schema.Struct({ seal: Seal }) }))
+const heldSnapshot = Schema.decodeUnknownSync(
+  Schema.Struct({
+    context: Schema.Struct({ holding: ReviewHoldingSchema.cases.Held }),
+  })
 );
 
 const isTimeout = Schema.is(AskTimedOut);
@@ -178,6 +181,10 @@ for (const [index, cut] of cuts.entries()) {
         yield* review.adopt(initial.id);
         const owner = yield* trace.until((event) => event.kind === "hydrate");
 
+        const committedDescription = () =>
+          heldSnapshot(owner.actor.getSnapshot()).context.holding.seal
+            .description;
+
         const write = door.mutate(initial.id, BackgroundWrite.make({}), () =>
           (cut === "stop before" || cut === "cancel before"
             ? gate.wait
@@ -225,8 +232,7 @@ for (const [index, cut] of cuts.entries()) {
               );
               assert.equal(read.ledger.notes.length, beforeCommit ? 0 : 1);
               assert.equal(
-                snapshotSeal(owner.actor.getSnapshot()).context.seal
-                  .description,
+                committedDescription(),
                 initial.description,
                 "Review exposes the prior committed snapshot until the write returns"
               );
@@ -302,10 +308,7 @@ for (const [index, cut] of cuts.entries()) {
           if (closing) {
             yield* Fiber.join(closing);
             assert.equal(owner.actor.getSnapshot().status, "stopped");
-            assert.equal(
-              snapshotSeal(owner.actor.getSnapshot()).context.seal.description,
-              initial.description
-            );
+            assert.equal(committedDescription(), initial.description);
           }
 
           if (cut === "cancel before") {
@@ -356,10 +359,7 @@ for (const [index, cut] of cuts.entries()) {
               yield* Fiber.await(caller),
               Exit.succeed("published")
             );
-            assert.equal(
-              snapshotSeal(owner.actor.getSnapshot()).context.seal.description,
-              next.description
-            );
+            assert.equal(committedDescription(), next.description);
           }
 
           assert.equal(
@@ -433,18 +433,14 @@ for (const [index, cut] of cuts.entries()) {
             });
 
             yield* raw.save(external);
-            assert.equal(
-              snapshotSeal(owner.actor.getSnapshot()).context.seal.description,
-              next.description
-            );
+            assert.equal(committedDescription(), next.description);
 
             const seen = yield* door.mutate(
               initial.id,
               BackgroundWrite.make({}),
               () =>
                 Effect.sync(() => ({
-                  out: snapshotSeal(owner.actor.getSnapshot()).context.seal
-                    .description,
+                  out: committedDescription(),
                 }))
             );
 

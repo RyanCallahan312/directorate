@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 import { Schema } from "effect";
 
-import { SessionIdSchema } from "../../platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
 import { EpochMillis } from "../../platform/stored.ts";
 import { StoreVersion } from "../../records/records.ts";
@@ -107,3 +107,170 @@ export const SettingsOutputSchema = Schema.Struct({
 export const ProbeOutputSchema = Schema.Boolean;
 
 export const EpilogueOutputSchema = Schema.Void;
+
+export const DueSchema = Schema.Struct({
+  fresh: Schema.Boolean,
+  overdue: Schema.Boolean,
+  reconcile: Schema.Boolean,
+  vigil: Schema.Boolean,
+});
+
+export const ReviewInputSchema = Schema.Struct({
+  at: EpochMillis,
+  capture: Schema.UndefinedOr(RequestIdSchema),
+  id: SealIdSchema,
+  loadedAt: EpochMillis,
+  owed: Schema.Boolean,
+  quiet: Schema.Boolean,
+  seal: Schema.UndefinedOr(Schema.toType(Seal)),
+  version: Schema.UndefinedOr(Schema.toType(StoreVersion)),
+});
+
+export const LaunchOriginSchema = Schema.Struct({
+  call: CallIdSchema,
+  parent: SessionIdSchema,
+});
+
+export const ReviewHoldingSchema = Schema.TaggedUnion({
+  Capturing: { requestId: RequestIdSchema },
+  Held: { seal: Schema.toType(Seal), version: Schema.toType(StoreVersion) },
+  Unheld: {},
+});
+
+const HeldReviewContextSchema = Schema.Struct({
+  holding: ReviewHoldingSchema.cases.Held,
+});
+
+export const ReviewContextSchema = Schema.Struct({
+  accepted: Schema.UndefinedOr(RequestIdSchema),
+  asking: Schema.Array(RequestIdSchema),
+  at: EpochMillis,
+  due: DueSchema,
+  holding: ReviewHoldingSchema,
+  id: SealIdSchema,
+  launches: Schema.Array(LaunchOriginSchema),
+  loadedAt: EpochMillis,
+  taken: Schema.Array(RequestIdSchema),
+});
+
+export type ReviewContext = typeof ReviewContextSchema.Type;
+
+export type Held = ReviewContext & typeof HeldReviewContextSchema.Type;
+
+const RequestSchema = Schema.Struct({ requestId: RequestIdSchema });
+
+export const TakeOriginSchema = Schema.Struct({
+  call: CallIdSchema,
+  requestId: RequestIdSchema,
+});
+
+export const ReviewSchemas = {
+  actions: {
+    line: { params: LineAnswerSchema },
+    trip: { params: RequestSchema },
+  },
+  context: ReviewContextSchema,
+  events: {
+    AUTO_REPORT: Schema.Struct({
+      abandonedBy: Schema.UndefinedOr(SessionIdSchema),
+      reason: Schema.String,
+      requestId: RequestIdSchema,
+    }),
+    GET_SETTINGS_LINE: RequestSchema,
+    LAUNCH: LaunchOriginSchema,
+    RECONCILE: Schema.Struct({}),
+    REFRESH: RefreshRequestSchema,
+    REPORT: Schema.Struct({
+      call: ReportRequestSchema.fields.call,
+      prose: ReportRequestSchema.fields.prose,
+      requestId: RequestIdSchema,
+    }),
+    STORE_CHANGED: Schema.Struct({}),
+    TAKE_ORIGIN: TakeOriginSchema,
+    TRANSACT: RequestSchema,
+    YIELD: Schema.Struct({}),
+    cancel: RequestSchema,
+  },
+  input: ReviewInputSchema,
+  internalEvents: {
+    CLOCK_SYNC: Schema.Struct({}),
+    WINDOW_CHANGED: Schema.Struct({}),
+  },
+};
+
+const FilingStateInputSchema = Schema.Struct({
+  filing: Schema.toType(FilingRequestSchema),
+});
+
+const RefreshStateInputSchema = Schema.Struct({
+  refresh: Schema.toType(RefreshRequestSchema),
+});
+
+const FrozenSettingsInputSchema = Schema.Struct({
+  line: Schema.UndefinedOr(Schema.String),
+});
+
+const Capturing = {
+  schemas: {
+    context: Schema.Struct({ holding: ReviewHoldingSchema.cases.Capturing }),
+  },
+};
+
+const Leaf = {};
+
+export const ReviewStates = {
+  capturing: Capturing,
+  closing: {
+    id: "review.closing",
+    schemas: { context: HeldReviewContextSchema },
+    states: {
+      filing: { schemas: { input: FilingStateInputSchema } },
+      finishing: Leaf,
+      idle: Leaf,
+      refreshing: { schemas: { input: RefreshStateInputSchema } },
+      restoring: Leaf,
+      transacting: { schemas: { input: RequestSchema } },
+    },
+  },
+  discarded: Leaf,
+  open: {
+    id: "review.open",
+    schemas: { context: HeldReviewContextSchema },
+    states: {
+      hold: { states: { halted: Leaf, held: Leaf } },
+      settings: {
+        states: {
+          frozen: { schemas: { input: FrozenSettingsInputSchema } },
+          loading: Leaf,
+          unloaded: Leaf,
+        },
+      },
+      watch: { states: { armed: Leaf } },
+      window: {
+        states: {
+          classify: Leaf,
+          drain: Leaf,
+          locked: Leaf,
+          normal: Leaf,
+          overdue: Leaf,
+        },
+      },
+      work: {
+        states: {
+          filing: { schemas: { input: FilingStateInputSchema } },
+          freshening: Leaf,
+          idle: Leaf,
+          probing: Leaf,
+          reconciling: Leaf,
+          refreshing: { schemas: { input: RefreshStateInputSchema } },
+          restoring: Leaf,
+          transacting: { schemas: { input: RequestSchema } },
+          waking: Leaf,
+        },
+      },
+    },
+  },
+  restore: Leaf,
+  sealed: { id: "review.sealed", schemas: {} },
+  yielded: Leaf,
+} as const;

@@ -5,6 +5,7 @@ import type { SnapshotFrom, StateValue } from "xstate";
 
 import type { RequestId } from "../../../platform/platform.ts";
 import type { reviewMachine } from "../actor.ts";
+import { holds } from "./context.ts";
 
 const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
 
@@ -38,13 +39,16 @@ export const writerReaders = {
 };
 
 export const committedSeal = (snapshot: SnapshotFrom<typeof reviewMachine>) =>
-  snapshot.context.seal;
+  holds(snapshot.context) ? snapshot.context.holding.seal : undefined;
 
 export const writerPresent = (_snapshot: SnapshotFrom<typeof reviewMachine>) =>
   true;
 
-export const heldVersion = (actor: EffectActor<typeof reviewMachine>) =>
-  actor.getSnapshot().context.version;
+export const heldVersion = (actor: EffectActor<typeof reviewMachine>) => {
+  const { context } = actor.getSnapshot();
+
+  return holds(context) ? context.holding.version : undefined;
+};
 
 export const awaitReviewStopped = (actor: EffectActor<typeof reviewMachine>) =>
   waitFor(actor, () => false).pipe(Effect.ignore);
@@ -88,7 +92,7 @@ export const activeStatePaths = (
 ) => leafPaths(snapshot.value);
 
 export const announced = (snapshot: SnapshotFrom<typeof reviewMachine>) => ({
-  seal: snapshot.context.seal,
+  seal: committedSeal(snapshot),
   window: activeStatePaths(snapshot).find((at) =>
     at.startsWith("open.window.")
   ),

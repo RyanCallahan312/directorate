@@ -21,11 +21,11 @@ import type { Seal } from "../../../src/seal/record.ts";
 import {
   abandoned,
   halted,
+  initialCustody,
+  recordWakeAdmitted,
   Recovery,
   resumedBy,
-  started,
   waking,
-  woken,
 } from "../../../src/workflow/review/custody.ts";
 import { overdueAt } from "../../../src/workflow/review/logic.ts";
 import { ShipIdSchema } from "../../../src/workflow/review/ship-link.ts";
@@ -324,11 +324,11 @@ test("W1e-P1: Door admits every writer with reported, owner and lockdown precede
   }
 });
 
-const custodyFixture = (owner: Parameters<typeof started>[0]) =>
+const custodyFixture = (owner: Parameters<typeof initialCustody>[0]) =>
   abandoned(
     halted(
       bareSeal({
-        ...started(owner, "/local", 10),
+        ...initialCustody(owner, "/local", 10),
         ...Window.open(at(0), 12),
         children: [
           Dispatch.make({
@@ -355,7 +355,7 @@ test("P-CUSTODY: first takeover, same owner, no owner and repeated owner preserv
   const old = actor("liaison", 1);
   const next = actor("liaison", 2);
   const earlier = session(3);
-  const initial = started(undefined, "/local", 10);
+  const initial = initialCustody(undefined, "/local", 10);
   assert.equal(initial.owner, "directorate_liaison");
   assert.equal(initial.ownerSession, undefined);
 
@@ -413,7 +413,7 @@ test("P-CUSTODY: wake intent and acknowledgement preserve payload and record the
   const pending = waking(seal, 20, recovery);
   assert.deepEqual(pending, bareSeal({ ...seal, pid: 20, recovery }));
   assert.equal(pending.recovery?.admittedAt, undefined);
-  const admitted = woken(pending, 30, recovery, at(4));
+  const admitted = recordWakeAdmitted(pending, 30, recovery, at(4));
   assert.deepEqual(
     admitted,
     bareSeal({

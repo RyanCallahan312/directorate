@@ -22,6 +22,19 @@
     "command.ts": "",
     "prefix.ts": "",
     "desk.ts": "",
-    "protocol.ts": ""
+    "protocol.ts": "",
+    "machine/closing.ts": "",
+    "machine/context.ts": "",
+    "machine/hold.ts": "",
+    "machine/machine.ts": "",
+    "machine/settings.ts": "",
+    "machine/watch.ts": "",
+    "machine/window.ts": "",
+    "machine/work.ts": "",
+    "decision.ts": "",
+    "lifecycle/capture.ts": "",
+    "lifecycle/evidence.ts": "",
+    "lifecycle/recheck.ts": "",
+    "lifecycle/refresh.ts": ""
   }
 }

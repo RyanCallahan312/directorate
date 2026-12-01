@@ -143,6 +143,9 @@ export const snapshotFixtures = () => {
   const station = "platform/station/route-snapshot-probe.ts";
   const stationSelectors = "platform/station/machine/selectors.ts";
 
+  const readHeldSeal =
+    '{ const { holding } = snapshot.context; return holding._tag === "Held" ? holding.seal : undefined; }';
+
   const ship = citationResolver(
     globSync("src/workflow/ship/**/*.ts", { cwd: packageRoot }),
     (file) => readFileSync(join(packageRoot, file), "utf-8")
@@ -165,7 +168,7 @@ export const pick = <M extends AnyStateMachine, A>(snapshot: SnapshotFrom<M>, se
     [observer]: `import type { SnapshotFrom } from "xstate";
 import type { reviewMachine } from "${importedFrom(observer, "workflow/review/actor.ts")}";
 import { reviewSeal } from "${importedFrom(observer, selector)}";
-export const direct = (snapshot: SnapshotFrom<typeof reviewMachine>) => snapshot.context.seal;
+export const direct = (snapshot: SnapshotFrom<typeof reviewMachine>) => ${readHeldSeal};
 export const delegated = (snapshot: SnapshotFrom<typeof reviewMachine>) => reviewSeal(snapshot);
 `,
     [office]: `import { Effect } from "effect";
@@ -182,7 +185,7 @@ export const fromParameter = ({ context }: ShipSnapshot) => context;
 `,
     [selector]: `import type { SnapshotFrom as ProbeSnapshotFrom } from "xstate";
 import type { reviewMachine as probeReviewMachine } from "${importedFrom(selector, "workflow/review/actor.ts")}";
-export const reviewSeal = (snapshot: ProbeSnapshotFrom<typeof probeReviewMachine>) => snapshot.context.seal;
+export const reviewSeal = (snapshot: ProbeSnapshotFrom<typeof probeReviewMachine>) => ${readHeldSeal};
 ${existsSync(join(sourceRoot, selector)) ? source(selector) : ""}
 `,
   };

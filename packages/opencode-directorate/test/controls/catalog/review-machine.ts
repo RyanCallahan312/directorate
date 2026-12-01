@@ -4,8 +4,8 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
-        find: '              after: { watch: { reenter: true, target: "overdue" } },\n',
+        file: "src/workflow/review/machine/window.ts",
+        find: '        after: { watch: { reenter: true, target: "overdue" } },\n',
         replace: "",
       },
     ],
@@ -24,9 +24,9 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
-        find: "        reconcile: input.owed || outstandingDispatches(seal).length > 0,",
-        replace: "        reconcile: input.owed,",
+        file: "src/workflow/review/decision.ts",
+        find: "      reconcile: input.owed || outstandingDispatches(seal).length > 0,",
+        replace: "      reconcile: input.owed,",
       },
     ],
     guards: [
@@ -65,10 +65,10 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
-        find: '                REFRESH: ({ context, event }) => ({\n                  context: admitRefresh(\n                    context,\n                    RefreshRequestSchema.make({\n                      call: event.call,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "refreshing",',
+        file: "src/workflow/review/machine/work.ts",
+        find: '          REFRESH: ({ event }) => ({\n            ...admitRefresh(\n              RefreshRequestSchema.make({\n                call: event.call,\n                requestId: event.requestId,\n              })\n            ),\n            target: "refreshing",',
         replace:
-          '                REFRESH: ({ context, event }) => ({\n                  context: admitRefresh(\n                    context,\n                    RefreshRequestSchema.make({\n                      call: event.call,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+          '          REFRESH: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
       },
     ],
     guards: [
@@ -86,10 +86,10 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
-        find: '                REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    ReportRequestSchema.make({\n                      call: event.call,\n                      prose: event.prose,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "filing",',
+        file: "src/workflow/review/machine/work.ts",
+        find: '          REPORT: ({ context, event }) => ({\n            ...admitFiling(\n              context,\n              ReportRequestSchema.make({\n                call: event.call,\n                prose: event.prose,\n                requestId: event.requestId,\n              })\n            ),\n            target: "filing",',
         replace:
-          '                REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    ReportRequestSchema.make({\n                      call: event.call,\n                      prose: event.prose,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+          '          REPORT: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
       },
     ],
     guards: [
@@ -107,10 +107,10 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
-        find: '                AUTO_REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    AutoReportRequestSchema.make({\n                      abandonedBy: event.abandonedBy,\n                      reason: event.reason,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "filing",',
+        file: "src/workflow/review/machine/work.ts",
+        find: '          AUTO_REPORT: ({ context, event }) => ({\n            ...admitFiling(\n              context,\n              AutoReportRequestSchema.make({\n                abandonedBy: event.abandonedBy,\n                reason: event.reason,\n                requestId: event.requestId,\n              })\n            ),\n            target: "filing",',
         replace:
-          '                AUTO_REPORT: ({ context, event }) => ({\n                  context: admitFiling(\n                    context,\n                    AutoReportRequestSchema.make({\n                      abandonedBy: event.abandonedBy,\n                      reason: event.reason,\n                      requestId: event.requestId,\n                    })\n                  ),\n                  target: "transacting",',
+          '          AUTO_REPORT: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
       },
     ],
     guards: [
@@ -128,7 +128,7 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/actor.ts",
+        file: "src/workflow/review/machine/machine.ts",
         find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { ...context.due, reconcile: true } },\n    }),\n",
         replace: "",
       },

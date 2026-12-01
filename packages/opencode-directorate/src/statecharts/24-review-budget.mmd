@@ -5,8 +5,8 @@ stateDiagram-v2
     %% Rule: Never admit an operation forbidden in the phase sampled at admission. The region schedules; it does not guard. Timers run on a monotonic clock that stands still while the machine sleeps; every watch tick (`freshening`) compares the phase at the wall clock's now with the phase the timers assume, and a difference re-arms them from now (`CLOCK_SYNC`).
     %% Question: Is lockdown meant to block only new admissions, or should it also stop an already-admitted write or report hold from finishing?
     %% Source: export class Window
-    %% Source: const phaseState = (
-    %% Source: window: {
+    %% Source: const reviewClockClass =
+    %% Source: window: windowRegion(setup),
     %% Source: freshening: {
     %% Source: export const lockdown = Effect.fnUntraced
     %% Tests: the budget clock files an overdue review once, past the deadline

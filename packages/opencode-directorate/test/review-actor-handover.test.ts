@@ -6,13 +6,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { reviewClaim } from "../src/platform/claims.ts";
+import { StoreVersion } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ReviewDesk } from "../src/workflow/review/desk.ts";
 import * as previous from "../src/workflow/review/logic.ts";
 import * as protocol from "../src/workflow/review/protocol.ts";
+import { bareSeal } from "./fixtures.ts";
 import { harness, reload, repo, state } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
@@ -90,4 +92,45 @@ test("Review's compatibility exports share the canonical protocol schemas and de
   assert.equal(previous.RequestInputSchema, protocol.RequestInputSchema);
   assert.equal(previous.SealInputSchema, protocol.SealInputSchema);
   assert.equal(previous.TransactedSchema, protocol.TransactedSchema);
+});
+
+test("Review output codecs retain exact finite epochs and decoded records", () => {
+  const seal = bareSeal({});
+  const version = StoreVersion.make({ commit: null, ledger: null, seal: null });
+  const decode = Schema.decodeUnknownSync(protocol.TransactedSchema);
+  const isResult = Schema.is(protocol.TransactedSchema);
+
+  for (const at of [-0, 17.5, Number.MAX_VALUE, -Number.MIN_VALUE]) {
+    const fields = { at, outcome: "revised", seal, version };
+    const result = decode(fields);
+
+    assert.ok(Object.is(result.at, at), "epoch stays exact");
+    assert.equal(result.seal, seal);
+    assert.equal(result.version, version);
+    assert.equal(
+      isResult({ ...fields, seal: { ...seal } }),
+      false,
+      "plain seal data is not a decoded Seal instance"
+    );
+  }
+
+  assert.equal(
+    isResult({ at: Infinity, outcome: "revised", seal, version }),
+    false
+  );
+  assert.equal(
+    Schema.is(protocol.SettingsOutputSchema)({ frozen: true, line: undefined }),
+    true
+  );
+  assert.equal(
+    Schema.is(protocol.SettingsOutputSchema)({
+      frozen: false,
+      line: "unreadable",
+    }),
+    true
+  );
+  assert.equal(
+    Schema.is(protocol.SettingsOutputSchema)({ frozen: true, line: null }),
+    false
+  );
 });
