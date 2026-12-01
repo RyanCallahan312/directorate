@@ -55,7 +55,7 @@ const SOURCE: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ],
   [
     "W2-e",
-    /^workflow\/ship\/(?:(?:logic|office|outstanding-writes|evidence|host-evidence|command|storage|desk|invocations|prompt)\.ts$|effect\/)/u,
+    /^workflow\/ship\/(?:(?:logic|office|outstanding-writes|evidence|host-evidence|command|storage|desk|invocations|prompt)\.ts$|effect\/|office\/(?:hooks|host-events|recovery|writers)\.ts$)/u,
   ],
   ["W3-a", /^index\.ts$/u],
 ]);

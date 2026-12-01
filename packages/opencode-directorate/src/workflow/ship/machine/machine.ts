@@ -1,5 +1,5 @@
 import { setupEffect } from "@xstate/effect";
-import { Duration, Effect, Exit, Option, Schema } from "effect";
+import { Duration, Exit, Schema } from "effect";
 
 import { EpochMillis } from "../../../platform/stored.ts";
 import { RefusalSchema } from "../command.ts";
@@ -49,6 +49,7 @@ import {
   WATCH_INTERVAL,
   WriteNumberSchema,
 } from "../protocol.ts";
+import type { Inputs } from "../protocol.ts";
 import { RunSchema } from "../run.ts";
 import { contextRegion } from "./context.ts";
 import { queue, restoresDue, JobDisposition } from "./job-routing.ts";
@@ -71,11 +72,7 @@ const setup = setupEffect({
       ShipDesk.use((desk) => desk.finish(job, Exit.fail(refusal))),
     supersede: ({ job }) => ShipDesk.use((desk) => desk.supersede(job)),
     unrendered: ({ requestId }) =>
-      ShipDesk.use((desk) =>
-        desk.replies.renders
-          .reply(requestId, Exit.succeed(Option.none()))
-          .pipe(Effect.asVoid)
-      ),
+      ShipDesk.use((desk) => desk.unrendered(requestId)),
   },
   actors: {
     attached,
@@ -269,102 +266,42 @@ export const shipMachine = setup.createMachine({
       },
       states: {
         context: contextRegion(setup),
-        progress: progressRegion(setup, ({ context, decision }) =>
-          JobDisposition.match(decision, {
-            Answer: () => ({
-              context,
-              target: "#ship.live.progress.answering",
-            }),
-            AssessBlockers: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.blocking",
-            }),
-            AttachSeal: ({ input }) => ({
+        progress: progressRegion(setup, ({ context, decision }) => {
+          const act =
+            <Target extends string>(target: Target) =>
+            () => ({ context, target });
+
+          const invoke =
+            <Leaf extends keyof typeof Inputs>(leaf: Leaf) =>
+            ({ input }: { input: (typeof Inputs)[Leaf]["Type"] }) => ({
               context,
               input,
-              target: "#ship.live.progress.attaching",
-            }),
-            AttributeTurn: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.attributing",
-            }),
-            CheckCheckpoint: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.checkpointing",
-            }),
-            ClassifyDelivery: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.classifying",
-            }),
-            CommitWrite: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.committing",
-            }),
-            ConfirmAdmission: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.confirming",
-            }),
-            DecideNextStep: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.deciding",
-            }),
-            DropShip: () => ({
-              context,
-              target: "#ship.live.progress.dropping",
-            }),
-            FailUnexpectedly: () => ({
-              context,
-              target: "#ship.live.progress.aborting",
-            }),
-            LinkSeal: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.linking",
-            }),
-            ProbeOwnInput: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.inquiring",
-            }),
-            ReadHostSession: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.reconciling",
-            }),
-            ReadPriorProof: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.proving",
-            }),
-            RefuseCommand: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.refusing",
-            }),
-            RepairAttach: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.repairing",
-            }),
-            Restore: () => ({ context, target: "#ship.live.progress.restore" }),
-            SubmitInput: ({ input }) => ({
-              context,
-              input,
-              target: "#ship.live.progress.submitting",
-            }),
-            Supersede: () => ({
-              context,
-              target: "#ship.live.progress.abandoning",
-            }),
-          } satisfies JobRoutes)
-        ),
+              target: `#ship.live.progress.${leaf}` as const,
+            });
+
+          return JobDisposition.match(decision, {
+            Answer: act("#ship.live.progress.answering"),
+            AssessBlockers: invoke("blocking"),
+            AttachSeal: invoke("attaching"),
+            AttributeTurn: invoke("attributing"),
+            CheckCheckpoint: invoke("checkpointing"),
+            ClassifyDelivery: invoke("classifying"),
+            CommitWrite: invoke("committing"),
+            ConfirmAdmission: invoke("confirming"),
+            DecideNextStep: invoke("deciding"),
+            DropShip: act("#ship.live.progress.dropping"),
+            FailUnexpectedly: act("#ship.live.progress.aborting"),
+            LinkSeal: invoke("linking"),
+            ProbeOwnInput: invoke("inquiring"),
+            ReadHostSession: invoke("reconciling"),
+            ReadPriorProof: invoke("proving"),
+            RefuseCommand: invoke("refusing"),
+            RepairAttach: invoke("repairing"),
+            Restore: act("#ship.live.progress.restore"),
+            SubmitInput: invoke("submitting"),
+            Supersede: act("#ship.live.progress.abandoning"),
+          } satisfies JobRoutes);
+        }),
         watch: watchRegion(setup),
       },
       type: "parallel",

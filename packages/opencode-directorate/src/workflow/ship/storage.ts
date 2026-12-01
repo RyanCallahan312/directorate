@@ -13,7 +13,7 @@ import { SealIdSchema } from "../../seal/seal-id.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { withRendered } from "./handoff.ts";
 import { OutstandingWrites } from "./outstanding-writes.ts";
-import { isRunning, planRendered, ShipState, toStored } from "./state.ts";
+import { isShipRunning, planRendered, ShipState, toStored } from "./state.ts";
 import { WriteNumberSchema } from "./write-number.ts";
 
 export class AttachIntent extends Schema.Class<
@@ -104,30 +104,10 @@ export class StorageUnanswered extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("StorageUnanswered", { message: Schema.String }) {}
 
-const makeWriter = Effect.gen(function* makeWriter() {
-  const host = yield* Host;
+const guardWrites = Effect.gen(function* guardWrites() {
   const mailroom = yield* Mailroom;
   const { landed, register } = yield* OutstandingWrites;
-  const storage = shipStorage(host);
-
   const locks = yield* processLock("ship");
-
-  const intend = (sessionID: SessionId, seal: SealId) =>
-    host.storage.set(
-      intentKey(sessionID),
-      encodeIntent(AttachIntent.make({ seal }))
-    );
-
-  const settle = (sessionID: SessionId) =>
-    host.storage.remove(intentKey(sessionID));
-
-  const drop = (sessionID: SessionId) =>
-    host.storage.remove(storageKey(sessionID));
-
-  let written = WriteNumberSchema.make(0);
-
-  const writeRecord = (sessionID: SessionId, ship: ShipState) =>
-    host.storage.set(storageKey(sessionID), toStored(ship));
 
   const guarded = <A, E>(sessionID: SessionId, step: Effect.Effect<A, E>) =>
     Effect.gen(function* guarding() {
@@ -150,16 +130,78 @@ const makeWriter = Effect.gen(function* makeWriter() {
       );
     }).pipe(Effect.uninterruptible);
 
+  return { guarded, landed };
+});
+
+const shipRecordWrites = (
+  host: Plugin.Context,
+  storage: ReturnType<typeof shipStorage>
+) => {
+  let written = WriteNumberSchema.make(0);
+
+  const writeRecord = Effect.fnUntraced(function* writeRecord(
+    sessionID: SessionId,
+    ship: ShipState
+  ) {
+    yield* host.storage.set(storageKey(sessionID), toStored(ship));
+    written = WriteNumberSchema.make(written + 1);
+
+    return { owned: storage.owns(ship), ship, version: written };
+  });
+
   const writeShip = Effect.fnUntraced(function* writeShip(
     sessionID: SessionId,
     next: ShipState
   ) {
     const ship = withRendered(next, yield* storage.peek(sessionID));
-    yield* writeRecord(sessionID, ship);
-    written = WriteNumberSchema.make(written + 1);
 
-    return { owned: storage.owns(ship), ship, version: written };
+    return yield* writeRecord(sessionID, ship);
   });
+
+  const renderShip = (sessionID: SessionId, base: ShipState, render: boolean) =>
+    Effect.gen(function* rendering() {
+      const current = yield* storage.peek(sessionID);
+      const { plan } = base;
+
+      const samePlan =
+        plan !== undefined &&
+        current !== undefined &&
+        isShipRunning(current) &&
+        current.plan?.id === plan.id;
+
+      if (!samePlan || !current) {
+        return { applied: false };
+      }
+
+      if (!render || current.plan?.rendered) {
+        return { applied: current.plan?.rendered === true };
+      }
+
+      const committed = yield* writeRecord(sessionID, planRendered(current));
+
+      return { applied: true, committed };
+    });
+
+  return { renderShip, writeShip };
+};
+
+const makeWriter = Effect.gen(function* makeWriter() {
+  const host = yield* Host;
+  const storage = shipStorage(host);
+  const { guarded, landed } = yield* guardWrites;
+  const { renderShip, writeShip } = shipRecordWrites(host, storage);
+
+  const intend = (sessionID: SessionId, seal: SealId) =>
+    host.storage.set(
+      intentKey(sessionID),
+      encodeIntent(AttachIntent.make({ seal }))
+    );
+
+  const settle = (sessionID: SessionId) =>
+    host.storage.remove(intentKey(sessionID));
+
+  const drop = (sessionID: SessionId) =>
+    host.storage.remove(storageKey(sessionID));
 
   const commit = (sessionID: SessionId, next: ShipState) =>
     guarded(sessionID, writeShip(sessionID, next));
@@ -167,40 +209,7 @@ const makeWriter = Effect.gen(function* makeWriter() {
   return {
     commit,
     commitRender: (sessionID: SessionId, base: ShipState, render: boolean) =>
-      guarded(
-        sessionID,
-        Effect.gen(function* rendering() {
-          const current = yield* storage.peek(sessionID);
-          const { plan } = base;
-
-          const samePlan =
-            plan !== undefined &&
-            current !== undefined &&
-            isRunning(current) &&
-            current.plan?.id === plan.id;
-
-          if (!samePlan || !current) {
-            return { applied: false };
-          }
-
-          if (!render || current.plan?.rendered) {
-            return { applied: current.plan?.rendered === true };
-          }
-
-          const write = planRendered(current);
-          yield* writeRecord(sessionID, write);
-          written = WriteNumberSchema.make(written + 1);
-
-          return {
-            applied: true,
-            committed: {
-              owned: storage.owns(write),
-              ship: write,
-              version: written,
-            },
-          };
-        })
-      ),
+      guarded(sessionID, renderShip(sessionID, base, render)),
     drop: (sessionID: SessionId) =>
       guarded(
         sessionID,

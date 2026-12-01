@@ -161,6 +161,30 @@ export const inquiring = (context: Context) => {
   return TriggerSchema.isAnyOf(["Command"])(job.trigger) && !job.inquired;
 };
 
+export const takeInboxOrReconcile = (context: Context) => {
+  const [next, ...inbox] = context.inbox;
+  const hold = HeldWorkSchema.cases.Held;
+
+  if (next) {
+    return { ...context, inbox, work: hold.make({ job: next }) };
+  }
+
+  if (context.due.reconcile) {
+    return {
+      ...context,
+      due: { reconcile: false },
+      work: hold.make({
+        job: JobSchema.make({
+          inquired: false,
+          kind: "internal",
+          label: `could not recover ship in ${context.sessionID}`,
+          trigger: ReconcileTrigger.make({}),
+        }),
+      }),
+    };
+  }
+};
+
 export const queue = (
   context: Context,
   requestId: RequestId,

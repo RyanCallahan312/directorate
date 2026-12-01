@@ -26,7 +26,7 @@ import {
   paused,
   proceeding,
   ReviewStep,
-  started,
+  startShip,
   stopped,
 } from "../state.ts";
 import type { ShipState } from "../state.ts";
@@ -121,7 +121,7 @@ const startFor =
         id
       );
 
-      const created = started({
+      const created = startShip({
         ...identity.run,
         id,
         request,

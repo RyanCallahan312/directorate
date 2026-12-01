@@ -1,12 +1,7 @@
 import { Option } from "effect";
 
 import { DecisionSchema, RestingShipSchema, restingShip } from "../decision.ts";
-import {
-  isDeletedTrigger,
-  JobSchema,
-  ReconcileTrigger,
-  TriggerSchema,
-} from "../job.ts";
+import { isDeletedTrigger, TriggerSchema } from "../job.ts";
 import { HeldWorkSchema } from "../protocol.ts";
 import { isActive, paused } from "../state.ts";
 import {
@@ -30,6 +25,7 @@ import {
   rested,
   restored,
   continueJob,
+  takeInboxOrReconcile,
 } from "./job-routing.ts";
 import type { TransferJob } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
@@ -258,35 +254,10 @@ export const progressRegion = (setup: ShipSetup, transfer: TransferJob) =>
             };
           }
 
-          const [next, ...inbox] = context.inbox;
+          const next = takeInboxOrReconcile(context);
 
-          if (next) {
-            return {
-              context: {
-                ...context,
-                inbox,
-                work: HeldWorkSchema.cases.Held.make({ job: next }),
-              },
-              target: "#ship.live.progress.loading",
-            };
-          }
-
-          return context.due.reconcile
-            ? {
-                context: {
-                  ...context,
-                  due: { reconcile: false },
-                  work: HeldWorkSchema.cases.Held.make({
-                    job: JobSchema.make({
-                      inquired: false,
-                      kind: "internal",
-                      label: `could not recover ship in ${context.sessionID}`,
-                      trigger: ReconcileTrigger.make({}),
-                    }),
-                  }),
-                },
-                target: "#ship.live.progress.loading",
-              }
+          return next
+            ? { context: next, target: "#ship.live.progress.loading" }
             : undefined;
         },
         initial: "absent",

@@ -1,7 +1,7 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Effect, Exit, Option } from "effect";
 
-import { ShipDesk } from "../desk.ts";
+import { ShipDesk, ShipReplies } from "../desk.ts";
 import { InvokeInputs, InvokeOutputs } from "../protocol.ts";
 import { ShipWriter } from "../storage.ts";
 
@@ -9,6 +9,7 @@ export const renderCommitted = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* commitRender() {
       const desk = yield* ShipDesk;
+      const { renders } = yield* ShipReplies;
       const writer = yield* ShipWriter;
 
       return yield* desk
@@ -21,7 +22,7 @@ export const renderCommitted = createEffectLogic({
             Option.match({
               onNone: () => Effect.succeedNone,
               onSome: ({ applied, committed: written }) =>
-                desk.replies.renders
+                renders
                   .reply(
                     input.requestId,
                     Exit.succeed(

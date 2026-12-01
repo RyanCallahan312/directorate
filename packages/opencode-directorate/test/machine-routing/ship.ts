@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createEffectActor, waitFor } from "@xstate/effect";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { getInitialMicrosteps, getMicrosteps } from "xstate";
 import type { AnyMachineSnapshot, AnyStateMachine, EventObject } from "xstate";
@@ -11,13 +11,17 @@ import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
-import { WATCH_INTERVAL } from "../../src/workflow/ship/protocol.ts";
+import {
+  HeldWorkSchema,
+  WATCH_INTERVAL,
+} from "../../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   admitting,
   awaited,
   completed,
   paused,
+  planRendered,
   ShipState,
 } from "../../src/workflow/ship/state.ts";
 import { runPromise } from "../logs.ts";
@@ -347,7 +351,15 @@ test("routing: Ship follows host, command, render and recovery producers through
       yield* recovery.stop;
 
       const rendering = yield* begin({ load: "hang", ship: prior });
-      yield* rendering.trace.send(command("pause", "reading-while-rendering"));
+      const held = command("pause", "reading-while-rendering");
+      const loadingCommand = yield* rendering.trace.send(held);
+
+      const heldWork = yield* Schema.decodeEffect(
+        Schema.toType(HeldWorkSchema)
+      )(loadingCommand.context.work);
+
+      assert.ok(HeldWorkSchema.isAnyOf(["Held"])(heldWork));
+      assert.equal(heldWork.job.requestId, held.requestId);
 
       const render = {
         entries: [
@@ -378,6 +390,15 @@ test("routing: Ship follows host, command, render and recovery producers through
       );
       yield* rendering.stop;
 
+      const alreadyRendered = yield* begin({ ship: planRendered(withPlan) });
+      yield* alreadyRendered.trace.send(render);
+      yield* waitFor(alreadyRendered.actor, (snapshot) =>
+        snapshot.matches("live.context.idle")
+      );
+      assert.equal(alreadyRendered.renders.get(render.requestId)?.id, marker);
+      assert.deepEqual(alreadyRendered.writes, []);
+      yield* alreadyRendered.stop;
+
       const commit = yield* Deferred.make<true>();
 
       const writing = yield* begin({
@@ -387,7 +408,19 @@ test("routing: Ship follows host, command, render and recovery producers through
 
       const pauseActive = command("pause", "committing-pause");
       yield* writing.trace.send(pauseActive);
-      yield* waitAt(writing.actor, "live.progress.committing");
+
+      const committing = yield* waitAt(
+        writing.actor,
+        "live.progress.committing"
+      );
+
+      const checked = yield* Schema.decodeEffect(Schema.toType(HeldWorkSchema))(
+        committing.context.work
+      );
+
+      assert.ok(HeldWorkSchema.isAnyOf(["CheckedCommand"])(checked));
+      assert.equal(checked.job.requestId, pauseActive.requestId);
+      assert.equal(checked.fromAgent, false);
       assert.ok(
         (yield* writing.trace.send({
           requestId: pauseActive.requestId,

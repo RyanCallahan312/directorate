@@ -23,8 +23,15 @@ const replyChannels = Effect.gen(function* replyChannels() {
   };
 });
 
+export class ShipReplies extends Context.Service<
+  ShipReplies,
+  Effect.Success<typeof replyChannels>
+>()("directorate/ShipReplies") {
+  static readonly layer = Layer.effect(ShipReplies, replyChannels);
+}
+
 const finishWith =
-  (replies: Effect.Success<typeof replyChannels>) =>
+  (replies: ShipReplies["Service"]) =>
   (job: Job, exit: Exit.Exit<unknown, unknown>) =>
     Effect.suspend(() => {
       const { requestId } = job;
@@ -71,7 +78,7 @@ const finishWith =
 
 const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
   const mailroom = yield* Mailroom;
-  const replies = yield* replyChannels;
+  const replies = yield* ShipReplies;
 
   const closing = yield* Deferred.make<true>();
 
@@ -121,7 +128,6 @@ const makeDesk = Effect.fn("Ship.desk")(function* makeDesk() {
     finish,
     invocations,
     renderSettled,
-    replies,
     supersede: (job: Job) =>
       finish(
         job,

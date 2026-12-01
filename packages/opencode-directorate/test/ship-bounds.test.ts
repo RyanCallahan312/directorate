@@ -52,6 +52,7 @@ import { ReviewDoor } from "../src/seal/seal.ts";
 import type { DoorReview } from "../src/seal/seal.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { parseShipCommand } from "../src/workflow/ship/command.ts";
+import { ShipReplies } from "../src/workflow/ship/desk.ts";
 import { ShipIdentity } from "../src/workflow/ship/effect/identity.ts";
 import { inquired } from "../src/workflow/ship/effect/inquire.ts";
 import { ShipStamp } from "../src/workflow/ship/effect/stamp.ts";
@@ -59,7 +60,6 @@ import {
   CommandTrigger,
   JobSchema,
   ReconcileTrigger,
-  ShipDesk,
   shipCapabilities,
   submitted,
 } from "../src/workflow/ship/logic.ts";
@@ -76,7 +76,7 @@ import {
   planned,
   ReviewStep,
   ShipState,
-  started,
+  startShip,
   toStored,
 } from "../src/workflow/ship/state.ts";
 import {
@@ -273,7 +273,7 @@ const withDesk = (
 /** A paused ship of the desk's location still at its first review, so a kickoff seal may join it. */
 const pausedShip = (location: string, boot: BootId, pid: number) =>
   paused(
-    started({
+    startShip({
       boot,
       id: SHIP,
       location,
@@ -320,7 +320,7 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
       assert.equal(fake.values.has(INTENT_KEY), true);
       const { ship: missing } = yield* store.load(LEAD);
       assert.equal(missing, undefined);
-      yield* writer.link(LEAD, missing);
+      assert.deepEqual(yield* writer.link(LEAD, missing), Option.none());
       assert.equal(fake.values.has(INTENT_KEY), false);
 
       const submission = yield* createEffectActor(submitted, {
@@ -359,12 +359,23 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
         3,
         "only the physical render counts"
       );
+      assert.deepEqual(yield* writer.commitRender(LEAD, ship, true), {
+        applied: true,
+      });
+      yield* writer.recordAttachIntent(LEAD, SEAL);
+      const linked = yield* writer.link(LEAD, ship);
+      assert.ok(Option.isSome(linked));
+      assert.equal(linked.value.version, 4, "a linked record counts once");
+      assert.equal(linked.value.ship.plan?.rendered, true);
       assert.deepEqual(fake.mutations, [
         `set:${INTENT_KEY}`,
         `remove:${INTENT_KEY}`,
         `set:${SHIP_KEY}`,
         `set:${SHIP_KEY}`,
         `set:${SHIP_KEY}`,
+        `set:${INTENT_KEY}`,
+        `set:${SHIP_KEY}`,
+        `remove:${INTENT_KEY}`,
       ]);
     }).pipe(Effect.scoped, Effect.provideContext(services))
   );
@@ -380,7 +391,7 @@ test("Ship deletion cannot remove a record while the render holds its write perm
       const writer = yield* ShipWriter;
 
       const ship = planned(
-        started({
+        startShip({
           boot: run.boot,
           id: SHIP,
           location: run.location,
@@ -476,12 +487,12 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
       return withDesk(fake.host, review.door, (services) =>
         Effect.gen(function* deleteBehindWrite() {
           yield* TestClock.setTime(20_000);
-          const desk = yield* ShipDesk;
+          const replies = yield* ShipReplies;
           const { run } = yield* ShipIdentity;
           const heldId = RequestIdSchema.make(`held-${leaf}`);
           const deleteId = RequestIdSchema.make(`delete-${leaf}`);
-          const heldReply = yield* desk.replies.events.open(heldId);
-          const deleteReply = yield* desk.replies.hooks.open(deleteId);
+          const heldReply = yield* replies.events.open(heldId);
+          const deleteReply = yield* replies.hooks.open(deleteId);
           const base = pausedShip(run.location, run.boot, run.pid);
           const writeKey = leaf === "attaching" ? INTENT_KEY : SHIP_KEY;
 
@@ -491,7 +502,7 @@ const deletionDuringWrite = (leaf: "attaching" | "attributing" | "proving") => {
               : markAdmitting(
                   planned(
                     enqueued(
-                      started({
+                      startShip({
                         boot:
                           leaf === "attributing"
                             ? run.boot
@@ -611,17 +622,15 @@ test(
 
     return withDesk(fake.host, review.door, (services) =>
       Effect.gen(function* abortHeldCommand() {
-        const desk = yield* ShipDesk;
+        const { commands } = yield* ShipReplies;
         const { run } = yield* ShipIdentity;
         const entered = yield* Deferred.make<true>();
         const release = yield* Deferred.make<true>();
         const failure = new Error("held load failed");
         const requestId = RequestIdSchema.make("held-failure");
-        const reply = yield* desk.replies.commands.open(requestId);
+        const reply = yield* commands.open(requestId);
 
-        const other = yield* desk.replies.commands.open(
-          RequestIdSchema.make("other")
-        );
+        const other = yield* commands.open(RequestIdSchema.make("other"));
 
         const machine = shipMachine.provide({
           actors: {

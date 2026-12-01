@@ -2,7 +2,7 @@
 
 ## One capability set per activation
 
-`registerShip` builds one `shipCapabilities` layer and passes its services to every hydrated writer actor. The desk owns four reply channels, the activation's close notification, and the retained command bodies. It has no write authority. A command job interrupted by writer stop makes no reply attempt; the Office reports stop. A handled hook or seal failure logs before acknowledging, while a command gets its typed exit. A deletion supersedes a command with the typed session-deleted refusal; a superseded hook or seal event acknowledges without that failure. Rendering errors warn before replying with no replacement.
+`registerShip` builds one `shipCapabilities` layer per activation. `ShipReplies` allocates the four reply channels once, and the Office, Desk, and the render commit use that same set. The Desk owns reply policy, the activation's close notification, and the retained command bodies, but has no write authority. Writer hydration uses the shared activation services without replacing the claimed writer's scope. A command job interrupted by writer stop makes no reply attempt; the Office reports stop. A handled hook or seal failure logs before acknowledging, while a command gets its typed exit. A deletion supersedes a command with the typed session-deleted refusal; a superseded hook or seal event acknowledges without that failure. Rendering errors warn before replying with no replacement.
 
 ## Retained invocation bodies
 

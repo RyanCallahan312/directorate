@@ -6,7 +6,7 @@ import { ShipDesk } from "../desk.ts";
 import { checkpointHidesPlan, superseded } from "../evidence.ts";
 import { ShipEvidence } from "../host-evidence.ts";
 import { InvokeInputs, InvokeOutputs } from "../protocol.ts";
-import { isRunning } from "../state.ts";
+import { isShipRunning } from "../state.ts";
 import { ShipStore } from "../storage.ts";
 
 export const promoted = createEffectLogic({
@@ -25,7 +25,7 @@ export const promoted = createEffectLogic({
           if (
             !owned ||
             !ship ||
-            !isRunning(ship) ||
+            !isShipRunning(ship) ||
             !plan ||
             ship.inbox?.id !== plan.id
           ) {
