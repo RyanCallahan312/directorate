@@ -1,4 +1,3 @@
-// Whether a review was interrupted, judged from the host's record of its turns: review policy over platform's readers.
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime } from "effect";
 
@@ -9,7 +8,11 @@ import {
 } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 
-/** On resume, ignore old interruptions, not later ones. */
+const interruptionCutoff = (seal: Pick<Seal, "createdAt" | "resumedAt">) =>
+  seal.resumedAt
+    ? DateTime.isGreaterThan(seal.resumedAt)
+    : DateTime.isGreaterThanOrEqualTo(seal.createdAt);
+
 export const interruptedReview = (
   seal: Pick<Seal, "createdAt" | "halted" | "resumedAt">,
   messages: readonly SessionMessage.Info[]
@@ -18,13 +21,11 @@ export const interruptedReview = (
     return true;
   }
 
-  const since = DateTime.toEpochMillis(seal.resumedAt ?? seal.createdAt);
+  const countsForCurrentCustody = interruptionCutoff(seal);
 
   return hostIdleMessages(messages).some(
     (turn) =>
       isHostOutcomeInterrupted(turn.outcome) &&
-      (seal.resumedAt
-        ? DateTime.toEpochMillis(hostMessageCreatedAt(turn)) > since
-        : DateTime.toEpochMillis(hostMessageCreatedAt(turn)) >= since)
+      countsForCurrentCustody(hostMessageCreatedAt(turn))
   );
 };

@@ -26,6 +26,10 @@ import { snapshotReads } from "./architecture-semantic-snapshots.ts";
 import { actorWaits, askCycles } from "./architecture-semantic-waits.ts";
 
 const binding = "workflow/review/binding.ts";
+const bindingEffect = "workflow/review/binding/effect";
+const mark = `${bindingEffect}/mark.ts`;
+const link = `${bindingEffect}/link.ts`;
+const retire = `${bindingEffect}/retire.ts`;
 
 const packageSnapshotReads = (project: Project) =>
   snapshotReads(project, sourceRoot, semanticFiles(project, sourceRoot));
@@ -78,7 +82,7 @@ test("G3 keeps the hinted committed read in the Review selector", () => {
 });
 
 const markerSeed = () =>
-  `${substitute(source(binding), "  FileSystem,", "  Fiber,\n  FileSystem,")}\nexport const markerJoinProof = Fiber.join;\n`;
+  `import { Fiber } from "effect";\n${source(binding)}\nexport const markerJoinProof = Fiber.join;\n`;
 
 const proofWaits = (project: Project, ...paths: string[]) =>
   actorWaits(
@@ -212,7 +216,10 @@ test("G3 and G4 decide by resolved snapshot and Seal identities", () => {
   }
 
   assert.ok(
-    !result.sealWrites.some(({ file }) => file === binding),
+    !result.sealWrites.some(
+      ({ file }) =>
+        file === binding || file.startsWith("workflow/review/binding/")
+    ),
     "Binding composes the owner's transitions"
   );
 
@@ -267,6 +274,71 @@ test("the package project includes the .mts reader and G5 observes the real wire
   assert.ok(match(binding, "review", "binding", "notify", "tell"));
   assert.ok(match("index.ts", "binding", "review", "wait", "autoReport"));
   assert.ok(match("index.ts", "binding", "ship", "wait", "ask"));
+  assert.deepEqual(
+    rows
+      .filter(
+        ({ wire }) =>
+          wire?.startsWith("binding.") || wire === "review.clearMarker"
+      )
+      .map(({ wire, mode, destination }) => [wire, mode, destination])
+      .toSorted(),
+    [
+      ["binding.autoReport", "wait", "review"],
+      ["binding.clearMarker", "notify", "binding"],
+      ["binding.sealed", "wait", "ship"],
+      ["review.clearMarker", "notify", "binding"],
+    ]
+  );
+  assert.deepEqual(
+    rows
+      .filter(
+        ({ file, caller, insideActor, wire }) =>
+          file.startsWith(`${bindingEffect}/`) &&
+          caller === "binding" &&
+          insideActor &&
+          wire === undefined
+      )
+      .map(({ file, destination, mode, operation, allowed }) => [
+        path.basename(file),
+        destination,
+        mode,
+        operation,
+        allowed,
+      ])
+      .toSorted(),
+    [
+      ["link.ts", "ship", "wait", "ask", true],
+      ["mark.ts", "binding", "notify", "tell", true],
+      ["open.ts", "review", "wait", "capture", true],
+      ["open.ts", "review", "wait", "mutate", true],
+      ["retire.ts", "review", "wait", "autoReport", true],
+    ]
+  );
+
+  for (const [file, call, operation, mode] of [
+    [link, "yield* CommittedBindingSchema.match(", "ask", "wait"],
+    [link, "yield* notifyShip(", "ask", "wait"],
+    [retire, "yield* autoReport(", "autoReport", "wait"],
+    [mark, "yield* clearMarker(", "tell", "notify"],
+  ] as const) {
+    const line =
+      source(file)
+        .split("\n")
+        .findIndex((text) => text.includes(call)) + 1;
+
+    assert.ok(
+      rows.some(
+        (row) =>
+          row.file === file &&
+          row.line === line &&
+          !row.insideActor &&
+          row.operation === operation &&
+          row.mode === mode
+      ),
+      `Missing non-actor observation at ${file}:${line}: ${operation}`
+    );
+  }
+
   assert.ok(match("index.ts", "station", "ship", "wait", "sessionEvent"));
   assert.ok(match("index.ts", "station", "review", "wait", "post"));
   assert.ok(match("index.ts", "station", "ship", "notify", "tell"));
@@ -534,6 +606,22 @@ const postedMarker = `mailroom
       )
       .pipe(Effect.asVoid)`;
 
+const assertMarkerWait = (rows: ReturnType<typeof actorWaits>) => {
+  const deniedTells = rows.filter(
+    ({ allowed, destination, insideActor, operation, mode }) =>
+      !allowed &&
+      insideActor &&
+      destination === "binding" &&
+      operation === "tell" &&
+      mode === "wait"
+  );
+
+  assert.ok(deniedTells.some(({ wire }) => wire === "review.clearMarker"));
+  assert.ok(
+    deniedTells.some(({ file, wire }) => file === mark && wire === undefined)
+  );
+};
+
 test("G5 rejects awaiting the same marker tell without changing imports", () => {
   const mutant = substitute(
     source(binding),
@@ -542,15 +630,10 @@ test("G5 rejects awaiting the same marker tell without changing imports", () => 
   );
 
   const result = withFixtures({ [binding]: mutant }, (project) =>
-    proofWaits(project)
+    proofWaits(project, mark)
   );
 
-  assert.ok(
-    result.some(
-      (row) =>
-        row.wire === "review.clearMarker" && row.mode === "wait" && !row.allowed
-    )
-  );
+  assertMarkerWait(result);
 });
 
 test("G5 rejects joining a detached marker fiber under a deadline", () => {
@@ -564,14 +647,167 @@ test("G5 rejects joining a detached marker fiber under a deadline", () => {
   );
 
   const result = withFixtures({ [binding]: mutant }, (project) =>
-    proofWaits(project)
+    proofWaits(project, mark)
   );
 
+  assertMarkerWait(result);
+});
+
+test("G5 follows the actual Binding provider arguments, including a no-op", () => {
+  const unretired = substitute(
+    source(binding),
+    "Effect.provideService(RetireReplacedReview, autoReport)",
+    "Effect.provideService(RetireReplacedReview, () => Effect.void)"
+  );
+
+  const wrapped = substitute(
+    unretired,
+    "const office = yield* (yield* KeyedActorFamily)",
+    "const office = yield* Effect.provideService((yield* KeyedActorFamily)"
+  );
+
+  const mutant = substitute(
+    wrapped,
+    `      Effect.provideService(NotifySealedShip, sealed),
+      Effect.provideService(DetachedBindingMarker, { clearMarker })
+    );`,
+    `      Effect.provideService(DetachedBindingMarker, { clearMarker })
+    ), NotifySealedShip, NotifySealedShip.of((seal) => {
+      void sealed;
+      return autoReport(seal.id, "swap").pipe(Effect.ignore);
+    }));`
+  );
+
+  const rows = withFixtures({ [binding]: mutant }, (project) =>
+    proofWaits(project, link, retire)
+  );
+
+  assert.ok(rows.some(({ wire }) => wire === "binding.sealed"));
+  assert.deepEqual(
+    rows
+      .filter(
+        ({ file, insideActor }) =>
+          insideActor && (file === link || file === retire)
+      )
+      .map(({ file, destination, operation, mode }) => [
+        file,
+        destination,
+        operation,
+        mode,
+      ]),
+    [[link, "review", "autoReport", "wait"]]
+  );
+});
+
+test("G5 rejects a conflicting Binding provider imported under another name", () => {
+  const file = "workflow/review/conflicting-provider-probe.ts";
+
+  const probe = `import { Effect } from "effect";
+import { NotifySealedShip as Notify } from "./binding/ports.ts";
+export const override = Effect.provideService(Effect.void, Notify, () => Effect.void);
+`;
+
+  assert.throws(
+    () =>
+      withFixtures({ [file]: probe }, (project) => proofWaits(project, file)),
+    /Conflicting G5 Binding service installation/u
+  );
+});
+
+test("G5 follows the resolved Binding tag from a Review actor and only runs real match branches", () => {
+  const file = "workflow/review/provided-ship-probe.ts";
+
+  const probe = `import { createEffectLogic } from "@xstate/effect";
+import { Effect, pipe, Schema } from "effect";
+import { NotifySealedShip as Notify } from "./binding/ports.ts";
+import { ShipNoticeSchema } from "./binding/intent.ts";
+import { BackgroundWrite } from "../../seal/door.ts";
+import { Seal } from "../../seal/record.ts";
+import { ReviewDoor } from "../../seal/sessions.ts";
+const Input = Schema.Struct({ notice: ShipNoticeSchema, seal: Seal });
+export const awaited = createEffectLogic({
+  effect: ({ input }) => Notify.use((send) => pipe(input.notice, ShipNoticeSchema.match({
+    KickoffNotice: () => send(input.seal),
+    NoShipNotice: () => Effect.void,
+    RecheckNotice: () => Effect.void,
+  }))), // wait
+  schemas: { input: Input },
+});
+export const noCall = createEffectLogic({
+  effect: ({ input }) => Effect.gen(function* () {
+    const send = yield* Notify;
+    yield* ShipNoticeSchema.match(input.notice, {
+      KickoffNotice: () => Effect.void,
+      NoShipNotice: () => Effect.void,
+      RecheckNotice: () => Effect.void,
+      WrongKey: () => send(input.seal),
+    });
+  }),
+  schemas: { input: Input },
+});
+const pending = (input: typeof Input.Type, door: ReviewDoor["Service"]) =>
+  ShipNoticeSchema.match(input.notice, {
+    KickoffNotice: () => ({ handle: Effect.succeed({ afterHandled: Effect.void }) }),
+    NoShipNotice: () => ({ handle: Effect.succeed({ afterHandled: Effect.void }) }),
+    RecheckNotice: () => ({ handle: door.post(input.seal.id, BackgroundWrite.make({}), () => Effect.succeed({ out: undefined }), () => Effect.void) }),
+  });
+export const retained = createEffectLogic({
+  effect: ({ input }) => Effect.gen(function* () { // notify only
+    const door = yield* ReviewDoor;
+    const { handle } = pending(input, door);
+    yield* handle;
+  }),
+  schemas: { input: Input },
+});
+export const completed = createEffectLogic({
+  effect: ({ input }) => Effect.gen(function* () { // notify and wait
+    const door = yield* ReviewDoor;
+    const { handle } = pending(input, door);
+    const { afterHandled } = yield* handle;
+    yield* afterHandled;
+  }),
+  schemas: { input: Input },
+});
+`;
+
+  const rows = withFixtures({ [file]: probe }, (project) =>
+    proofWaits(project, file)
+  );
+
+  const at = (marker: string) =>
+    probe.split("\n").findIndex((text) => text.endsWith(marker)) + 1;
+
+  assert.deepEqual(
+    rows
+      .filter(
+        (row) =>
+          row.file === file && row.destination === "ship" && row.insideActor
+      )
+      .map(({ caller, mode, operation, allowed }) => [
+        caller,
+        mode,
+        operation,
+        allowed,
+      ]),
+    [["review", "wait", "ask", false]]
+  );
   assert.ok(
-    result.some(
-      (row) =>
-        row.wire === "review.clearMarker" && row.mode === "wait" && !row.allowed
-    )
+    rows
+      .filter((row) => row.file === file && row.destination === "ship")
+      .every(({ line }) => line <= at("// wait"))
+  );
+  assert.deepEqual(
+    rows
+      .filter(
+        ({ file: site, operation, insideActor }) =>
+          site === file && operation === "post" && insideActor
+      )
+      .map(({ line, mode, allowed }) => [line, mode, allowed]),
+    [
+      [at("// notify only"), "notify", true],
+      [at("// notify and wait"), "notify", true],
+      [at("// notify and wait"), "wait", false],
+    ]
   );
 });
 

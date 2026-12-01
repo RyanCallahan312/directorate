@@ -3,13 +3,22 @@
 // for while it is changing the session's review waits until the change is done. A bureau built without Bindings
 // compares and removes the marker itself.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { Location } from "@opencode/schema/location";
+import { ProjectID } from "@opencode/schema/project-id";
 import {
   ConfigProvider,
   DateTime,
@@ -27,6 +36,7 @@ import type { SessionId } from "../src/platform/host-id.ts";
 import {
   bindingClaim,
   Host,
+  locationKey,
   SessionHints,
   WriterClaims,
 } from "../src/platform/platform.ts";
@@ -35,8 +45,9 @@ import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { SessionMarkers } from "../src/seal/seal.ts";
-import { bindings } from "../src/workflow/review/binding.ts";
+import { bindings, SealInputSchema } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
+import { ReviewConflict } from "../src/workflow/review/lifecycle.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -151,15 +162,15 @@ const bureauServices = (host: Plugin.Context) =>
 /** One activation over `host`: the bureau, and its session Bindings with a filer that `filing` stands in for. */
 const activation = (
   host: Plugin.Context,
-  filing: Effect.Effect<void> = Effect.void
+  filing: Effect.Effect<void> = Effect.void,
+  sealed: Parameters<typeof bindings>[1] = () => Effect.void
 ) =>
   Effect.gen(function* built() {
     const services = yield* bureauServices(host);
 
-    const binding = yield* bindings(
-      () => filing,
-      () => Effect.void
-    ).pipe(Effect.provide(services));
+    const binding = yield* bindings(() => filing, sealed).pipe(
+      Effect.provide(services)
+    );
 
     return { binding, services };
   });
@@ -191,6 +202,122 @@ const eventually = (check: () => boolean) =>
 
     return check();
   });
+
+test("Binding Office carries request values that the host decoder rejects", () =>
+  runPromise(
+    Effect.gen(function* optionalIngress() {
+      const { host, plant } = sharedHost();
+      const lead = SessionIdSchema.make("ses_ingress-conflict");
+      const seal = review(lead);
+      const { binding, services } = yield* activation(host);
+      const actor = Actor.make({ agent: "directorate_liaison", session: lead });
+
+      yield* stored(seal).pipe(Effect.provide(services));
+      yield* SessionHints.use((hints) => hints.hintSeal(lead, seal.id)).pipe(
+        Effect.provide(services)
+      );
+      plant(lead, seal.id);
+
+      const decode = Schema.decodeUnknownEffect(SealInputSchema);
+
+      const check = Effect.fnUntraced(function* check(
+        request: Parameters<typeof binding.start>[1],
+        key: string
+      ) {
+        const badInput = yield* Effect.flip(decode(request));
+        assert.ok(badInput.message.endsWith(`["${key}"]`));
+
+        const failure = yield* Effect.flip(binding.start(actor, request));
+
+        assert.ok(
+          failure instanceof ReviewConflict,
+          `Binding must reach active-review policy for ${key}, not ${failure.name}`
+        );
+        assert.ok(failure.message.includes(seal.id));
+      });
+
+      assert.deepEqual(yield* decode({}), {});
+      assert.deepEqual(yield* decode({ target: { kind: "local" } }), {
+        target: { kind: "local" },
+      });
+
+      const wrongBudget = {};
+      Object.defineProperty(wrongBudget, "budget_minutes", {
+        enumerable: true,
+        value: -5,
+      });
+      yield* check(wrongBudget, "budget_minutes");
+
+      for (const key of [
+        "abandon",
+        "budget_minutes",
+        "mode",
+        "panel",
+        "panel_models",
+        "question",
+        "recheck",
+        "repo",
+        "resume",
+        "scope",
+        "ship",
+        "target",
+      ]) {
+        const request = {};
+        Object.defineProperty(request, key, {
+          enumerable: true,
+          value: undefined,
+        });
+        yield* check(request, key);
+      }
+
+      for (const key of ["base", "commit", "head", "paths", "pr"]) {
+        const request = yield* decode({ target: { kind: "local" } });
+        assert.ok(request.target);
+        Object.defineProperty(request.target, key, {
+          enumerable: true,
+          value: undefined,
+        });
+        yield* check(request, key);
+      }
+    }).pipe(Effect.scoped)
+  ));
+
+test("Binding publishes a resumed review with a carried optional key that raw seal input rejects", () =>
+  runPromise(
+    Effect.gen(function* resumeWithPresentOptional() {
+      const { host, marker } = sharedHost();
+      const lead = SessionIdSchema.make("ses_ingress-optional");
+      const seal = review(lead);
+      const { binding, services } = yield* activation(host);
+
+      yield* stored(seal).pipe(Effect.provide(services));
+
+      const request = { resume: seal.id };
+      Object.defineProperty(request, "question", {
+        enumerable: true,
+        value: undefined,
+      });
+
+      const decodeHost = Schema.decodeUnknownEffect(SealInputSchema);
+
+      assert.deepEqual(yield* decodeHost({ resume: seal.id }), {
+        resume: seal.id,
+      });
+      const badInput = yield* Effect.flip(decodeHost(request));
+      assert.equal(badInput.message, 'Expected string\n  at ["question"]');
+
+      const actor = Actor.make({ agent: "directorate_liaison", session: lead });
+      const result = yield* binding.start(actor, request);
+
+      assert.ok(result.includes(`Resumed containment \`${seal.id}\``));
+      assert.ok(
+        marker(lead)?.startsWith(
+          `Active Directorate containment seal ${seal.id}`
+        )
+      );
+      assert.ok(Object.hasOwn(request, "question"));
+    }).pipe(Effect.scoped)
+  ));
 
 test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", (t) =>
   runPromise(
@@ -461,5 +588,224 @@ test("a session's Binding coming up with no change pending rebuilds the session'
         open.id,
         "the session is hinted to the open review again"
       );
+    }).pipe(Effect.scoped)
+  ));
+
+const persistIntent = (intent: BindingIntent) => {
+  const dir = path.join(stateDir, ".bindings");
+  const file = path.join(dir, `${encodeURIComponent(intent.session)}.json`);
+  const text = Schema.encodeSync(Schema.fromJsonString(BindingIntent))(intent);
+
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, text);
+
+  return file;
+};
+
+const workspace = (workspaceID: string) =>
+  Schema.decodeEffect(Location.Info)({
+    directory: stateDir,
+    project: { canonical: stateDir, directory: stateDir, id: ProjectID.global },
+    workspaceID,
+  });
+
+test("boot distinguishes workspaces sharing the same Location directory", () =>
+  runPromise(
+    Effect.gen(function* workspaceBoot() {
+      const { host, marker } = sharedHost();
+      const owner = SessionIdSchema.make("ses_workspace-boot");
+      const seal = review(owner);
+
+      const home = yield* workspace("wrk_binding-home");
+      const other = yield* workspace("wrk_binding-other");
+      const foreign = yield* activation({ ...host, location: other });
+      yield* stored(seal).pipe(Effect.provide(foreign.services));
+
+      const file = persistIntent(
+        BindingIntent.make({
+          kind: "repair",
+          link: "none",
+          location: locationKey(home),
+          proposed: seal.id,
+          session: owner,
+          version: 1,
+        })
+      );
+
+      const intended = readFileSync(file, "utf-8");
+      yield* foreign.binding.recover.pipe(Effect.provide(foreign.services));
+      assert.ok(
+        existsSync(file),
+        "foreign workspace does not claim the intent"
+      );
+      assert.equal(readFileSync(file, "utf-8"), intended);
+      assert.equal(marker(owner), undefined);
+
+      const local = yield* activation({ ...host, location: home });
+      yield* local.binding.recover.pipe(Effect.provide(local.services));
+      assert.ok(marker(owner)?.includes(seal.id));
+      assert.equal(existsSync(file), false);
+    }).pipe(Effect.scoped)
+  ));
+
+const recoveredKickoff = Effect.fnUntraced(function* recoveredKickoff(
+  storedShipId: string,
+  expectedShipId?: string
+) {
+  const { host, marker } = sharedHost();
+  const lead = SessionIdSchema.make(`ses_recovered-kickoff-${storedShipId}`);
+  const seal = review(lead);
+
+  const entered =
+    yield* Deferred.make<Parameters<Parameters<typeof bindings>[1]>>();
+
+  const release = yield* Deferred.make<true>();
+
+  const { binding, services } = yield* activation(
+    host,
+    Effect.void,
+    (...notice) =>
+      Deferred.succeed(entered, notice).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.asVoid
+      )
+  );
+
+  yield* stored(seal).pipe(Effect.provide(services));
+
+  const dir = path.join(stateDir, ".bindings");
+  const file = path.join(dir, `${encodeURIComponent(lead)}.json`);
+
+  const text = yield* Schema.encodeEffect(Schema.fromJsonString(BindingIntent))(
+    BindingIntent.make({
+      kind: "repair",
+      link: "ship",
+      proposed: seal.id,
+      scope: "branch",
+      session: lead,
+      ship: storedShipId,
+      version: 1,
+    })
+  );
+
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, text);
+
+  const recovering = yield* binding.recover.pipe(
+    Effect.provide(services),
+    Effect.forkChild
+  );
+
+  yield* Effect.gen(function* proveWait() {
+    const notice = yield* Effect.raceFirst(
+      Deferred.await(entered),
+      Fiber.join(recovering).pipe(Effect.as("skipped Ship" as const))
+    );
+
+    assert.ok(Array.isArray(notice), "the stored kickoff must notify Ship");
+    assert.equal(notice.length, 3);
+    assert.equal(notice[0].id, seal.id);
+    assert.equal(notice[1], expectedShipId);
+    assert.equal(notice[2], "branch");
+    assert.ok(marker(lead)?.includes(seal.id), "marks before notifying Ship");
+    assert.equal(
+      readFileSync(file, "utf-8"),
+      text,
+      "keeps the intent while Ship is held"
+    );
+  }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+
+  yield* Fiber.join(recovering);
+  assert.equal(existsSync(file), false, "clears the intent after Ship returns");
+}, Effect.scoped);
+
+test("recovered kickoffs pass the exact Ship id and scope and await Ship before clearing the intent", () =>
+  runPromise(
+    recoveredKickoff("not-a-uuid").pipe(
+      Effect.andThen(
+        recoveredKickoff(
+          "6f0c2b1e-3d4a-4c5b-9e8f-7a6b5c4d3e2f",
+          "6f0c2b1e-3d4a-4c5b-9e8f-7a6b5c4d3e2f"
+        )
+      )
+    )
+  ));
+
+test("recovery clears a lost takeover, but retains an intent when unreported prior custody moved", () =>
+  runPromise(
+    Effect.gen(function* recoverChangedCustody() {
+      const { host, marker } = sharedHost();
+      const lost = SessionIdSchema.make("ses_recovery-lost-takeover");
+      const held = SessionIdSchema.make("ses_recovery-retain-conflict");
+      const other = SessionIdSchema.make("ses_recovery-new-owner");
+      const lostPrior = review(lost);
+      const lostProposed = review(other);
+      const heldPrior = review(other);
+      const heldProposed = review(held);
+      const filed: string[] = [];
+
+      const { binding, services } = yield* activation(
+        host,
+        Effect.sync(() => {
+          filed.push("filed");
+        })
+      );
+
+      for (const seal of [lostPrior, lostProposed, heldPrior, heldProposed]) {
+        yield* stored(seal).pipe(Effect.provide(services));
+      }
+
+      const lostFile = persistIntent(
+        BindingIntent.make({
+          kind: "takeover",
+          link: "none",
+          priorOwner: lost,
+          priorSeal: lostPrior.id,
+          proposed: lostProposed.id,
+          session: lost,
+          version: 1,
+        })
+      );
+
+      const heldFile = persistIntent(
+        BindingIntent.make({
+          kind: "replace",
+          link: "none",
+          priorOwner: held,
+          priorSeal: heldPrior.id,
+          proposed: heldProposed.id,
+          session: held,
+          version: 1,
+        })
+      );
+
+      const kept = readFileSync(heldFile, "utf-8");
+      yield* binding.recover.pipe(Effect.provide(services));
+
+      assert.equal(
+        existsSync(lostFile),
+        false,
+        "a lost takeover discards its intent"
+      );
+      assert.equal(
+        marker(lost),
+        undefined,
+        "a lost takeover does not write its marker"
+      );
+      assert.ok(
+        existsSync(heldFile),
+        "unreported prior custody conflict retains the intent"
+      );
+      assert.equal(
+        readFileSync(heldFile, "utf-8"),
+        kept,
+        "unreported prior custody conflict retains its bytes"
+      );
+      assert.equal(
+        marker(held),
+        undefined,
+        "a conflicted replacement does not write its marker"
+      );
+      assert.deepEqual(filed, [], "neither operation files a prior review");
     }).pipe(Effect.scoped)
   ));

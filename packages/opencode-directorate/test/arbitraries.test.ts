@@ -269,7 +269,7 @@ test("each stored root generates 1,000 re-decodable canonical wire values", asyn
 const rootCounts = new Map(
   Object.entries({
     activation: 6,
-    binding: 17,
+    binding: 36,
     dispatch: 10,
     holding: 10,
     observer: 9,

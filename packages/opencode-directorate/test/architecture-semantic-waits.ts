@@ -5,21 +5,38 @@ import {
   isArrowFunction,
   isBlock,
   isCallExpression,
+  isClassDeclaration,
+  isComputedPropertyName,
+  isExportSpecifier,
+  isFunctionExpression,
   isIdentifier,
+  isImportSpecifier,
   isObjectLiteralExpression,
+  isPropertyAccessExpression,
   isPropertyAssignment,
+  isQualifiedName,
   isReturnStatement,
+  isSpreadAssignment,
   isStringLiteral,
+  isTypeQueryNode,
+  isTypeReferenceNode,
   isVariableDeclaration,
   isYieldExpression,
 } from "typescript/unstable/ast";
-import type { CallExpression, Expression, Node } from "typescript/unstable/ast";
+import type {
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Node,
+} from "typescript/unstable/ast";
 import type { Project } from "typescript/unstable/sync";
 
 import {
   askDag,
+  bindingServicePorts,
   capabilityAnchors,
   familyOf,
+  leafName,
 } from "./architecture-semantic-capabilities.ts";
 import type { Family } from "./architecture-semantic-capabilities.ts";
 import { apply, analyzeFlow, reached } from "./architecture-semantic-flow.ts";
@@ -120,6 +137,293 @@ const hostHooks = new Map([
 
 type Flow = ReturnType<typeof analyzeFlow>;
 
+const registeredName = (flow: Flow, node: Node | undefined) =>
+  node && flow.registered(flow.symbolOf(node))?.name;
+
+const provider = (flow: Flow, node: CallExpression) => {
+  const symbol = flow.symbolOf(node.expression);
+
+  return (
+    symbol?.name === "provideService" &&
+    declarationIn(symbol, /\/effect\/(?:dist|src)\/Effect\./iu)
+  );
+};
+
+const factory = (flow: Flow, node: Node, name: string) => {
+  for (let owner = node.parent; owner; owner = owner.parent) {
+    if (
+      isFunctionExpression(owner) &&
+      isCallExpression(owner.parent) &&
+      isVariableDeclaration(owner.parent.parent) &&
+      registeredName(flow, owner.parent.parent.name) === name
+    ) {
+      return owner;
+    }
+  }
+};
+
+const boundIn = (site: CallExpression, owner: FunctionExpression) => {
+  const { parent } = site;
+
+  return (
+    isYieldExpression(parent) &&
+    parent.asteriskToken &&
+    isVariableDeclaration(parent.parent) &&
+    parent.parent.parent.parent.parent === owner.body
+  );
+};
+
+const registrationInput = (flow: Flow, call: CallExpression) => {
+  const symbol = flow.symbolOf(call.expression);
+
+  if (provider(flow, call) && call.arguments.length === 3) {
+    return call.arguments[0];
+  }
+
+  if (symbol?.name !== "pipe") {
+    return;
+  }
+
+  const member = declarationIn(
+    symbol,
+    /\/effect\/(?:dist|src)\/(?:Effect|Pipeable)\./iu
+  );
+
+  const standalone = declarationIn(
+    symbol,
+    /\/effect\/(?:dist|src)\/Function\./iu
+  );
+
+  const steps = standalone ? call.arguments.slice(1) : call.arguments;
+
+  if (
+    !steps.every(
+      (step) =>
+        isCallExpression(step) &&
+        step.arguments.length === 2 &&
+        provider(flow, step)
+    )
+  ) {
+    return;
+  }
+
+  if (standalone) {
+    return call.arguments[0];
+  }
+
+  if (member && isPropertyAccessExpression(call.expression)) {
+    return call.expression.expression;
+  }
+};
+
+const provisionRoot = (flow: Flow, step: CallExpression) => {
+  let site = step;
+
+  if (step.arguments.length === 2) {
+    const { parent } = step;
+
+    if (
+      !isCallExpression(parent) ||
+      !parent.arguments.includes(step) ||
+      !registrationInput(flow, parent) ||
+      provider(flow, parent)
+    ) {
+      return;
+    }
+
+    site = parent;
+  }
+
+  for (let depth = 0; depth < 16; depth += 1) {
+    const { parent } = site;
+    const outer = isPropertyAccessExpression(parent) ? parent.parent : parent;
+
+    if (!isCallExpression(outer) || registrationInput(flow, outer) !== site) {
+      return site;
+    }
+
+    site = outer;
+  }
+};
+
+const bindingRegistration = (flow: Flow, root: CallExpression | undefined) => {
+  assert.ok(
+    root,
+    "G5 Binding services must share the registration's provision pipe"
+  );
+  let registration: Expression = root;
+
+  for (
+    let depth = 0;
+    depth < 16 && isCallExpression(registration);
+    depth += 1
+  ) {
+    const input = registrationInput(flow, registration);
+
+    if (!input) {
+      break;
+    }
+
+    registration = input;
+  }
+
+  const bindings = factory(flow, root, "bindings");
+  assert.ok(
+    bindings &&
+      boundIn(root, bindings) &&
+      isCallExpression(registration) &&
+      leafName(registration.expression) === "register" &&
+      declarationIn(
+        flow.symbolOf(registration.expression),
+        /\/platform\/mailroom\.ts$/u
+      ),
+    "G5 Binding services must provision the Binding registration"
+  );
+  const [spec] = registration.arguments;
+  assert.ok(
+    spec && isObjectLiteralExpression(spec),
+    "Missing G5 Binding registration spec"
+  );
+
+  const hydrate = spec.properties.findLast(
+    (item) =>
+      isSpreadAssignment(item) ||
+      (item.name &&
+        (isComputedPropertyName(item.name) ||
+          ((isIdentifier(item.name) || isStringLiteral(item.name)) &&
+            item.name.text === "hydrate")))
+  );
+
+  assert.ok(
+    hydrate &&
+      isPropertyAssignment(hydrate) &&
+      isArrowFunction(hydrate.initializer) &&
+      isCallExpression(hydrate.initializer.body) &&
+      declarationIn(
+        flow.symbolOf(hydrate.initializer.body.expression),
+        /\/@xstate\/effect\//u
+      ) &&
+      leafName(hydrate.initializer.body.expression) === "createEffectActor" &&
+      registeredName(flow, hydrate.initializer.body.arguments[0]) ===
+        "bindingMachine",
+    "G5 Binding registration must hydrate the resolved Binding machine"
+  );
+
+  return bindings;
+};
+
+// shortcut: prove the single Binding registration and forwarding hop; reject new provisioning shapes until traced.
+const bindingProviders = (
+  flow: Flow,
+  calls: readonly CallExpression[],
+  tools: CallExpression | undefined
+) => {
+  const entrances = calls.filter(
+    ({ expression }) => registeredName(flow, expression) === "bindings"
+  );
+
+  const [entrance] = entrances;
+  assert.ok(
+    entrance && entrances.length === 1,
+    "Expected one G5 Binding entrance"
+  );
+  const forwarding = factory(flow, entrance, "reviewTools");
+  assert.ok(
+    forwarding && boundIn(entrance, forwarding),
+    "Missing G5 Binding forwarding hop"
+  );
+
+  const steps = calls.filter((node) => node.arguments.some(flow.bindingPort));
+  let root: CallExpression | undefined;
+
+  for (const step of steps) {
+    const [tag, value] = step.arguments.slice(
+      step.arguments.length === 3 ? 1 : 0
+    );
+
+    const port = flow.bindingPort(tag);
+    const provided = provisionRoot(flow, step);
+
+    assert.ok(
+      port && value && provided && (!root || root === provided),
+      "Conflicting G5 Binding service installation"
+    );
+    assert.ok(
+      !flow.provided.has(port),
+      `Ambiguous G5 Binding service installation: ${port}`
+    );
+    root = provided;
+    flow.provided.set(port, value);
+  }
+
+  for (const port of bindingServicePorts.values()) {
+    assert.ok(
+      flow.provided.has(port),
+      `Missing G5 Binding service installation: ${port}`
+    );
+  }
+
+  const bindings = bindingRegistration(flow, root);
+
+  for (const [i, parameter] of bindings.parameters.entries()) {
+    const id = flow.symbolOf(parameter.name)?.id;
+    const arg = entrance.arguments[i];
+
+    const forwarded: number = forwarding.parameters.findIndex(
+      ({ name }) => flow.symbolOf(name)?.id === (arg && flow.symbolOf(arg)?.id)
+    );
+
+    const target: Expression | undefined = tools?.arguments[forwarded];
+    assert.ok(
+      id !== undefined && target,
+      "Unresolved G5 Binding provider argument"
+    );
+    flow.providerInputs.set(id, target);
+  }
+};
+
+const typeOrExport = (node: Node) => {
+  let { parent } = node;
+
+  while (isQualifiedName(parent)) {
+    ({ parent } = parent);
+  }
+
+  return (
+    isImportSpecifier(parent) ||
+    isExportSpecifier(parent) ||
+    isTypeReferenceNode(parent) ||
+    isTypeQueryNode(parent)
+  );
+};
+
+const checkBindingTagUse = (flow: Flow, node: Node) => {
+  if (
+    !(isIdentifier(node) || isPropertyAccessExpression(node)) ||
+    !flow.bindingPort(node)
+  ) {
+    return;
+  }
+
+  const { parent } = node;
+  assert.ok(
+    isClassDeclaration(parent) ||
+      typeOrExport(node) ||
+      (isYieldExpression(parent) && parent.asteriskToken) ||
+      (isCallExpression(parent) && provider(flow, parent)) ||
+      (isPropertyAccessExpression(parent) &&
+        (parent.name === node ||
+          (["use", "useSync", "of"].includes(parent.name.text) &&
+            isCallExpression(parent.parent) &&
+            parent.parent.expression === parent &&
+            declarationIn(
+              flow.symbolOf(parent),
+              /\/effect\/(?:dist|src)\/Context\./iu
+            )))),
+    "Unsupported G5 Binding service reference; cannot prove unique provisioning"
+  );
+};
+
 const hostWire = (flow: Flow, node: CallExpression, caller: Family) => {
   const [event] = node.arguments;
   const symbol = flow.symbolOf(node.expression);
@@ -161,6 +465,8 @@ const installWires = (
 ) => {
   const called = new Set<number>();
   const missed = new Map<number, Expression>();
+  const calls: CallExpression[] = [];
+  let tools: CallExpression | undefined;
 
   const bind = (port: string, target: Expression | undefined) => {
     assert.ok(target, `Missing G5 wire argument: ${port}`);
@@ -173,6 +479,8 @@ const installWires = (
     const caller = familyOf(path.relative(root, source.fileName));
 
     for (const node of nodes) {
+      checkBindingTagUse(flow, node);
+
       if (!isCallExpression(node)) {
         continue;
       }
@@ -180,6 +488,14 @@ const installWires = (
       const symbol = flow.symbolOf(node.expression);
       const cap = flow.registered(symbol);
       const slots = cap && installations.get(cap.name);
+
+      if (cap?.name === "bindings" || provider(flow, node)) {
+        calls.push(node);
+      }
+
+      if (cap?.name === "reviewTools") {
+        tools = node;
+      }
 
       if (symbol) {
         called.add(symbol.id);
@@ -206,6 +522,8 @@ const installWires = (
       }
     }
   }
+
+  bindingProviders(flow, calls, tools);
 
   const required = [
     ...[...installations.values()].flatMap((slots) => [...slots.keys()]),
@@ -313,6 +631,8 @@ export const actorWaits = (
   };
 
   const missed = installWires(flow, files, root);
+
+  flow.wireBindingServices();
 
   for (const [port, target] of flow.ports) {
     const value = flow.read(port === "station.missed" ? missed : target);

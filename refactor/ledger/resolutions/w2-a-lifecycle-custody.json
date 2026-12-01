@@ -347,8 +347,8 @@
     "destination": "discard",
     "reason": "The history predicate uses the recorded resume cut and does not let old interruptions halt the resumed Review.",
     "proof": {
-      "digest": "a210d456d48d660054f058a72bc62afbec0d226191f9b59dd0dd605aad1b310b",
-      "name": "interruptedReview"
+      "digest": "29cdc815109e4adbb6411317d2d562601d0479c93cbdeee1021e0bbc83c4852c",
+      "name": "interruptionCutoff"
     }
   },
   {

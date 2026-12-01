@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
@@ -19,6 +20,7 @@ import {
   isPropertyAssignment,
   isReturnStatement,
   isShorthandPropertyAssignment,
+  isSpreadAssignment,
   isStringLiteral,
   isVariableDeclaration,
   isYieldExpression,
@@ -38,14 +40,18 @@ import { SymbolFlags } from "typescript/unstable/sync";
 import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
 
 import {
+  bindingServicePorts,
   capabilityAnchors,
   familyOf,
   leafName,
-  operation,
   registeredCapability,
   resolveCapabilities,
 } from "./architecture-semantic-capabilities.ts";
-import type { Family, Mode } from "./architecture-semantic-capabilities.ts";
+import type {
+  Capability,
+  Family,
+  Mode,
+} from "./architecture-semantic-capabilities.ts";
 import { hasProvenHolder } from "./architecture-semantic-holder.ts";
 import { declarationIn, walk } from "./architecture-semantic-project.ts";
 import type { SemanticFile } from "./architecture-semantic-project.ts";
@@ -71,6 +77,7 @@ interface Value {
   readonly result?: Value;
   readonly fiber?: Value;
   readonly fields?: ReadonlyMap<string, Value>;
+  readonly opaqueFields?: boolean;
   readonly items?: readonly Value[];
   readonly invoke?: (args: readonly Value[]) => Value;
   readonly key?: string;
@@ -85,7 +92,7 @@ const effect = (run: readonly Reach[], result: Value = empty): Value => ({
 });
 
 const invokeCapability = (
-  { destination, mode, name }: NonNullable<ReturnType<typeof operation>>,
+  { destination, mode, name }: Capability,
   seal?: string
 ): Value => {
   const edge = { destination, operation: name };
@@ -204,6 +211,117 @@ const bindingValue = (
 
 const observedCallbacks = new Set(["map", "tap", "catchTag", "forEach"]);
 
+// shortcut: trace Binding's tagged unions; update the case keys with those protocols.
+const bindingCases = new Map([
+  [
+    "ValidatedBindingSchema",
+    ["FreshBinding", "RecheckBinding", "ResumeBinding"],
+  ],
+  ["CommittedBindingSchema", ["LiveCommit", "RecoveredCommit"]],
+  ["ShipNoticeSchema", ["KickoffNotice", "NoShipNotice", "RecheckNotice"]],
+  [
+    "IntentRecoverySchema",
+    [
+      "DiscardLostTakeover",
+      "KeepPriorCustodyConflict",
+      "RemoveUncommittedProposal",
+      "ResumeCommittedBinding",
+    ],
+  ],
+]);
+
+const flowDepth = 45;
+
+const mergeBranches = (values: readonly Value[], depth = 0): Value => {
+  const known = values.filter((value) => value !== empty);
+  const [first = empty] = known;
+
+  if (known.length < 2) {
+    return first;
+  }
+
+  assert.ok(depth < flowDepth, "G5 branch result exceeds the flow bound");
+
+  const results = known.flatMap(({ result }) => (result ? [result] : []));
+  const fibers = known.flatMap(({ fiber }) => (fiber ? [fiber] : []));
+  const items = known.flatMap((value) => (value.items ? [value.items] : []));
+  const callables = known.filter(({ invoke }) => invoke);
+
+  const keys = new Set(
+    known.flatMap(({ fields }) => [...(fields?.keys() ?? [])])
+  );
+
+  const merged: { -readonly [K in keyof Value]: Value[K] } = {};
+
+  if (known.some(({ run }) => run !== undefined)) {
+    merged.run = known.flatMap(runOf);
+  }
+
+  if (results.length) {
+    merged.result = mergeBranches(results, depth + 1);
+  }
+
+  if (fibers.length) {
+    merged.fiber = mergeBranches(fibers, depth + 1);
+  }
+
+  if (items.length) {
+    merged.items = Array.from(
+      { length: Math.max(...items.map((group) => group.length)) },
+      (_, i) =>
+        mergeBranches(
+          items.map((group) => group[i] ?? empty),
+          depth + 1
+        )
+    );
+  }
+
+  if (callables.length) {
+    merged.invoke = (args) =>
+      mergeBranches(callables.map((branch) => apply(branch, args)));
+  }
+
+  if (first.key && values.every(({ key }) => key === first.key)) {
+    merged.key = first.key;
+  }
+
+  if (known.some(({ opaqueFields }) => opaqueFields)) {
+    merged.opaqueFields = true;
+  }
+
+  if (keys.size) {
+    merged.fields = new Map(
+      keys
+        .values()
+        .filter((key) =>
+          known.every(
+            ({ fields, opaqueFields }) => !opaqueFields || fields?.has(key)
+          )
+        )
+        .map((key) => [
+          key,
+          mergeBranches(
+            known.map(({ fields }) => fields?.get(key) ?? empty),
+            depth + 1
+          ),
+        ])
+    );
+  }
+
+  return merged;
+};
+
+const branchHandler = (handlers: Value, key: string) => {
+  const handler = handlers.fields?.get(key);
+
+  assert.ok(
+    handler?.invoke || !handlers.opaqueFields,
+    `G5 cannot resolve match handler ${key} after an opaque spread`
+  );
+
+  return handler ?? empty;
+};
+
 const effectReference = (symbol: TsSymbol | undefined): Value | undefined => {
   if (!symbol) {
     return undefined;
@@ -289,8 +407,76 @@ const evaluator = (
   const symbols = referenceSymbols(project, files);
   const symbolOf = (node: Node) => symbols.get(node);
 
-  const registered = (symbol: TsSymbol | undefined) =>
-    registeredCapability(symbol, operations);
+  // Cache declaration identity only; evaluated values depend on the stack and installed providers.
+  const registrations = new WeakMap<
+    TsSymbol,
+    ReturnType<typeof registeredCapability> | null
+  >();
+
+  const registered = (symbol: TsSymbol | undefined) => {
+    if (!symbol) {
+      return;
+    }
+
+    let capability = registrations.get(symbol);
+
+    if (capability === undefined) {
+      capability = registeredCapability(symbol, operations) ?? null;
+      registrations.set(symbol, capability);
+    }
+
+    return capability ?? undefined;
+  };
+
+  const servicePort = (symbol: TsSymbol | undefined) =>
+    symbol && bindingServicePorts.has(symbol.name) && registered(symbol)
+      ? bindingServicePorts.get(symbol.name)
+      : undefined;
+
+  const matchCases = (callee: Expression, symbol = symbolOf(callee)) => {
+    if (
+      isPropertyAccessExpression(callee) &&
+      callee.name.text === "match" &&
+      declarationIn(symbol, /\/effect\/(?:dist|src)\/Schema\./iu)
+    ) {
+      const schema = registered(symbolOf(callee.expression));
+
+      return schema?.destination === "binding"
+        ? bindingCases.get(schema.name)
+        : undefined;
+    }
+  };
+
+  const matchBinding = (
+    node: CallExpression,
+    get: (arg: Expression | undefined) => Value
+  ): Value | undefined => {
+    const cases = matchCases(node.expression);
+
+    if (!cases) {
+      return;
+    }
+
+    const [first, second] = node.arguments;
+
+    const match = (input: Value, handlers: Value) =>
+      mergeBranches(
+        cases.map((key) => apply(branchHandler(handlers, key), [input]))
+      );
+
+    return second
+      ? match(get(first), get(second))
+      : { invoke: ([input = empty]) => match(input, get(first)) };
+  };
+
+  const serviceReceiver = (
+    callee: Expression,
+    get: (arg: Expression) => Value
+  ) =>
+    isPropertyAccessExpression(callee) &&
+    servicePort(symbolOf(callee.expression))
+      ? (get(callee.expression).result ?? empty)
+      : empty;
 
   const hasInlineDoor = hasProvenHolder(files, symbolOf);
 
@@ -317,12 +503,25 @@ const evaluator = (
   );
 
   // A local Office operation keeps its family when its function travels to a different caller.
-  const operationOf = (site: Expression) =>
-    operation(
-      symbolOf(site),
-      families.get(site.getSourceFile().fileName) ?? "external",
-      operations
-    );
+  const operationOf = (
+    site: Expression,
+    capability: ReturnType<typeof registered>
+  ): Capability | undefined => {
+    if (!capability || capability.mode === "adapter") {
+      return undefined;
+    }
+
+    const { destination, mode, name } = capability;
+
+    return {
+      destination:
+        destination === "local"
+          ? (families.get(site.getSourceFile().fileName) ?? "external")
+          : destination,
+      mode,
+      name,
+    };
+  };
 
   const declarations = new Map<number, Node | undefined>();
 
@@ -342,7 +541,46 @@ const evaluator = (
 
   const wired = new Map<number, Expression>();
   const ports = new Map<string, Expression>();
+  const provided = new Map<string, Expression>();
+  const providerInputs = new Map<number, Expression>();
+  const installedServices = new Map<string, Value>();
   const shortHands = new Map<Node, TsSymbol | undefined>();
+  const dataFirstProvides = new WeakMap<CallExpression, boolean>();
+
+  const dataFirstProvide = (node: CallExpression) => {
+    const previous = dataFirstProvides.get(node);
+
+    if (previous !== undefined) {
+      return previous;
+    }
+
+    const dataFirst =
+      node.arguments.length >= 2 &&
+      project.checker.getResolvedSignature(node)?.getParameters()[0]?.name ===
+        "self";
+
+    dataFirstProvides.set(node, dataFirst);
+
+    return dataFirst;
+  };
+
+  const stepsByBody = new WeakMap<
+    Node,
+    readonly (YieldExpression | ReturnStatement)[]
+  >();
+
+  const stepsOf = (body: Node) => {
+    const found = stepsByBody.get(body);
+
+    if (found) {
+      return found;
+    }
+
+    const steps = [...rules.functionSteps(body)];
+    stepsByBody.set(body, steps);
+
+    return steps;
+  };
 
   const shorthand = (node: ShorthandPropertyAssignment) => {
     if (!shortHands.has(node)) {
@@ -371,6 +609,31 @@ const evaluator = (
           bind(target, value.fields?.get(key.text) ?? empty, scope);
         }
       }
+    }
+  };
+
+  const contextUse = (
+    node: CallExpression,
+    symbol: TsSymbol | undefined,
+    get: (node: Expression) => Value
+  ) => {
+    const [first] = node.arguments;
+
+    if (
+      !first ||
+      !declarationIn(symbol, /\/effect\/(?:dist|src)\/Context\./iu)
+    ) {
+      return;
+    }
+
+    if (symbol?.name === "of") {
+      return get(first);
+    }
+
+    if (symbol?.name === "use" || symbol?.name === "useSync") {
+      const value = apply(get(first), [serviceReceiver(node.expression, get)]);
+
+      return symbol.name === "useSync" ? effect([], value) : value;
     }
   };
 
@@ -408,15 +671,11 @@ const evaluator = (
         name === "match" &&
         declarationIn(symbol, /\/effect\/(?:dist|src)\/Option\./iu)
       ) {
-        const branches = (input: Value, alternatives: Value) => {
-          const yes = apply(alternatives.fields?.get("onSome") ?? empty, [
-            input,
+        const branches = (input: Value, alternatives: Value) =>
+          mergeBranches([
+            apply(branchHandler(alternatives, "onSome"), [input]),
+            apply(branchHandler(alternatives, "onNone"), []),
           ]);
-
-          const no = apply(alternatives.fields?.get("onNone") ?? empty, []);
-
-          return effect([...runOf(yes), ...runOf(no)], yes.result ?? no.result);
-        };
 
         return second
           ? branches(get(first), get(second))
@@ -454,15 +713,7 @@ const evaluator = (
         }
       }
 
-      if (
-        name === "use" &&
-        first &&
-        declarationIn(symbol, /\/effect\/(?:dist|src)\/Context\./iu)
-      ) {
-        return apply(get(first), [empty]);
-      }
-
-      return undefined;
+      return contextUse(node, symbol, get);
     },
 
     call(
@@ -476,7 +727,8 @@ const evaluator = (
         arg ? engine.read(arg, scope, stack) : empty;
 
       const symbol = symbolOf(callee);
-      const cap = operationOf(callee);
+      const capability = registered(symbol);
+      const cap = operationOf(callee, capability);
 
       if (cap) {
         return invokeCapability(
@@ -485,7 +737,7 @@ const evaluator = (
         );
       }
 
-      const port = rules.portOf(registered(symbol));
+      const port = rules.portOf(capability);
 
       if (port) {
         const target = ports.get(port);
@@ -493,7 +745,8 @@ const evaluator = (
         return target ? apply(get(target), node.arguments.map(get)) : empty;
       }
 
-      const adapted = engine.adapter(node, symbol, get);
+      const adapted =
+        matchBinding(node, get) ?? engine.adapter(node, symbol, get);
 
       if (adapted) {
         return adapted;
@@ -531,7 +784,7 @@ const evaluator = (
             const run: Reach[] = [];
             let result: Value | undefined;
 
-            for (const step of rules.functionSteps(node.body)) {
+            for (const step of stepsOf(node.body)) {
               if (!step.expression) {
                 continue;
               }
@@ -560,6 +813,12 @@ const evaluator = (
       get: (node: Expression | undefined) => Value
     ): Value {
       const [first] = node.arguments;
+
+      if (name === "provide") {
+        return dataFirstProvide(node)
+          ? get(first)
+          : { invoke: ([left = empty]) => left };
+      }
 
       if (
         declarationIn(symbol, fiberDeclaration) &&
@@ -597,10 +856,7 @@ const evaluator = (
       }
 
       if (isConditionalExpression(node)) {
-        const yes = get(node.whenTrue);
-        const no = get(node.whenFalse);
-
-        return effect([...runOf(yes), ...runOf(no)], yes.result ?? no.result);
+        return mergeBranches([get(node.whenTrue), get(node.whenFalse)]);
       }
 
       if (isObjectLiteralExpression(node)) {
@@ -628,8 +884,31 @@ const evaluator = (
       stack: Set<Node>
     ): Value {
       const fields = new Map<string, Value>();
+      let opaqueFields = false;
 
       for (const field of node.properties) {
+        if (isSpreadAssignment(field)) {
+          const spread = engine.read(field.expression, scope, stack);
+
+          if (!spread.fields || spread.opaqueFields) {
+            fields.clear();
+            opaqueFields = true;
+          }
+
+          for (const [key, value] of spread.fields ?? []) {
+            fields.set(key, value);
+          }
+
+          continue;
+        }
+
+        if (
+          isMethodDeclaration(field) &&
+          (isIdentifier(field.name) || isStringLiteral(field.name))
+        ) {
+          fields.set(field.name.text, engine.callable(field, scope, stack));
+        }
+
         if (
           isPropertyAssignment(field) &&
           (isIdentifier(field.name) || isStringLiteral(field.name))
@@ -643,13 +922,14 @@ const evaluator = (
         if (isShorthandPropertyAssignment(field) && isIdentifier(field.name)) {
           const symbol = shorthand(field);
 
-          if (symbol) {
-            fields.set(field.name.text, engine.resolve(symbol, scope, stack));
-          }
+          fields.set(
+            field.name.text,
+            symbol ? engine.resolve(symbol, scope, stack) : empty
+          );
         }
       }
 
-      return { fields };
+      return { fields, opaqueFields };
     },
 
     read(
@@ -658,7 +938,7 @@ const evaluator = (
       stack = new Set<Node>()
     ): Value {
       // shortcut: bounded local flow; replace with summary iteration if a registered route exceeds this depth.
-      if (stack.has(node) || stack.size >= 45) {
+      if (stack.has(node) || stack.size >= flowDepth) {
         return empty;
       }
 
@@ -683,7 +963,7 @@ const evaluator = (
         return builtin;
       }
 
-      const cap = operationOf(node);
+      const cap = operationOf(node, registered(symbol));
 
       if (cap) {
         return { invoke: ([target]) => invokeCapability(cap, target?.key) };
@@ -738,6 +1018,19 @@ const evaluator = (
 
       if (bound) {
         return bound;
+      }
+
+      const port = servicePort(symbol);
+      const service = port && installedServices.get(port);
+
+      if (service) {
+        return effect([], service);
+      }
+
+      const providedInput = providerInputs.get(symbol.id);
+
+      if (providedInput) {
+        return engine.read(providedInput, scope, stack);
       }
 
       if (recoversBinding(symbol)) {
@@ -806,6 +1099,24 @@ const evaluator = (
 
   const read = (site: Expression) => {
     for (let owner = site.parent; owner; owner = owner.parent) {
+      if (
+        isPropertyAssignment(owner) &&
+        isObjectLiteralExpression(owner.parent) &&
+        isCallExpression(owner.parent.parent)
+      ) {
+        const matcher = owner.parent.parent;
+        const cases = matchCases(matcher.expression);
+
+        if (
+          cases &&
+          owner.parent === (matcher.arguments[1] ?? matcher.arguments[0]) &&
+          (isIdentifier(owner.name) || isStringLiteral(owner.name)) &&
+          !cases.includes(owner.name.text)
+        ) {
+          return empty;
+        }
+      }
+
       if (functionNode(owner) && isCallExpression(owner.parent)) {
         const symbol = symbolOf(owner.parent.expression);
 
@@ -823,7 +1134,22 @@ const evaluator = (
     return engine.read(site);
   };
 
-  return { ports, read, registered, symbolOf };
+  return {
+    bindingPort: (node: Node | undefined) =>
+      node && servicePort(symbolOf(node)),
+    ports,
+    provided,
+    providerInputs,
+    read,
+    registered,
+    symbolOf,
+    wireBindingServices: () => {
+      // The registration's values are built at its scope, not at a borrower's depth.
+      for (const [port, input] of provided) {
+        installedServices.set(port, engine.read(input));
+      }
+    },
+  };
 };
 
 const portOf = (capability: ReturnType<typeof registeredCapability>) => {
@@ -832,13 +1158,6 @@ const portOf = (capability: ReturnType<typeof registeredCapability>) => {
   }
 
   const { destination, name } = capability;
-
-  if (
-    destination === "binding" &&
-    ["autoReport", "clearMarker", "sealed"].includes(name)
-  ) {
-    return `binding.${name}`;
-  }
 
   if (
     destination === "station" &&

@@ -427,7 +427,7 @@ test("compiler guards index their source and project inputs without sharing unre
     architecture,
     semantic,
     conformance,
-    ...["completion", "seal", "snapshots"].map(
+    ...["binding-provide", "branches", "completion", "seal", "snapshots"].map(
       (name) => `test/architecture-semantic-${name}.test.ts`
     ),
   ].toSorted();
