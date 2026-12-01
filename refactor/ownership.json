@@ -1569,6 +1569,13 @@
         ]
       },
       {
+        "sources": [
+          "src/workflow/review/desk.ts",
+          "test/review-launches.test.ts"
+        ],
+        "usedBy": ["src/statecharts/30-review-actor.mmd"]
+      },
+      {
         "sources": ["src/workflow/review/lifecycle.ts"],
         "usedBy": [
           "src/statecharts/10-capture-generation.mmd",
@@ -1583,8 +1590,7 @@
           "src/statecharts/07-watchdog.mmd",
           "src/statecharts/10-capture-generation.mmd",
           "src/statecharts/20-settings-prefix.mmd",
-          "src/statecharts/22-host-activity.mmd",
-          "src/statecharts/30-review-actor.mmd"
+          "src/statecharts/22-host-activity.mmd"
         ]
       },
       {
@@ -1840,10 +1846,6 @@
           "src/statecharts/10-capture-generation.mmd",
           "src/statecharts/30-review-actor.mmd"
         ]
-      },
-      {
-        "sources": ["test/review-launches.test.ts"],
-        "usedBy": ["src/statecharts/30-review-actor.mmd"]
       },
       {
         "sources": ["test/review-recheck.test.ts"],
@@ -2156,6 +2158,7 @@
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
           "src/workflow/review/custody.ts",
+          "src/workflow/review/desk.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/lifecycle.ts",
           "src/workflow/review/logic.ts",
@@ -2163,6 +2166,7 @@
           "src/workflow/review/observer/definition.ts",
           "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
+          "src/workflow/review/protocol.ts",
           "src/workflow/review/request.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/ship-link.ts",
@@ -2304,12 +2308,14 @@
           "src/workflow/review/binding/summary.ts",
           "src/workflow/review/bureau.ts",
           "src/workflow/review/command.ts",
+          "src/workflow/review/desk.ts",
           "src/workflow/review/interrupted.ts",
           "src/workflow/review/logic.ts",
           "src/workflow/review/machine/selectors.ts",
           "src/workflow/review/observer/definition.ts",
           "src/workflow/review/observer/machine/machine.ts",
           "src/workflow/review/prefix.ts",
+          "src/workflow/review/protocol.ts",
           "src/workflow/review/review.ts",
           "src/workflow/review/tools.ts",
           "src/workflow/ship/command.ts",
@@ -4530,8 +4536,10 @@
           "src/feature/settings/configure.ts",
           "src/feature/settings/settings.ts",
           "src/feature/settings/store.ts",
+          "src/workflow/review/desk.ts",
           "src/workflow/review/interrupted.ts",
-          "src/workflow/review/logic.ts"
+          "src/workflow/review/logic.ts",
+          "src/workflow/review/protocol.ts"
         ],
         "usedBy": [
           "test/arbitraries.test.ts",
@@ -8967,6 +8975,7 @@
     "src/workflow/review/bureau.ts": "W2-b",
     "src/workflow/review/command.ts": "W2-b",
     "src/workflow/review/custody.ts": "W2-a",
+    "src/workflow/review/desk.ts": "W2-a",
     "src/workflow/review/interrupted.ts": "W2-c",
     "src/workflow/review/lifecycle.ts": "W2-a",
     "src/workflow/review/logic.ts": "W2-b",
@@ -8974,6 +8983,7 @@
     "src/workflow/review/observer/definition.ts": "W2-b",
     "src/workflow/review/observer/machine/machine.ts": "W2-b",
     "src/workflow/review/prefix.ts": "W2-b",
+    "src/workflow/review/protocol.ts": "W2-a",
     "src/workflow/review/request.ts": "W2-a",
     "src/workflow/review/review.ts": "orchestrator",
     "src/workflow/review/ship-link.ts": "W2-c",

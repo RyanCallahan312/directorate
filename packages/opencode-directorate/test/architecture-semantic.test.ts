@@ -308,10 +308,12 @@ ${member}
 ${origin}
 }`,
     [logic]: `${source(logic)}
+import { Schema as ProbeSchema } from "effect";
+import { SealIdSchema as ProbeSealId } from "../../seal/seal-id.ts";
 const probeMutate = (id: SealId) => ReviewDoor.use((door) =>
   door.mutate(id, RecoveryWake.make({}), () => Effect.succeed({ out: undefined }))
 ).pipe(Effect.asVoid);
-const ProbeInput = Schema.Struct({ id: SealIdSchema, other: SealIdSchema });
+const ProbeInput = ProbeSchema.Struct({ id: ProbeSealId, other: ProbeSealId });
 export const probeOfficeOnly = (id: SealId) => probeMutate(id);
 export const probeNoHolder = createEffectLogic({
   effect: ({ input }) => probeMutate(input.id),

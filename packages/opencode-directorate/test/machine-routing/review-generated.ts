@@ -10,6 +10,7 @@ import type { InputFrom } from "xstate";
 import { Actor } from "../../src/feature/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";
@@ -57,7 +58,7 @@ test("routing: generated Review schedules interleave settings, origins and offer
         session: parent,
       });
 
-      const at = 1_800_000_000_000;
+      const at = EpochMillis.make(1_800_000_000_000);
 
       const seal = bareSeal({
         createdAt: DateTime.makeUnsafe(at),

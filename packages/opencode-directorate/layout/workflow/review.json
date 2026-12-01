@@ -20,6 +20,8 @@
     "interrupted.ts": "",
     "tools.ts": "",
     "command.ts": "",
-    "prefix.ts": ""
+    "prefix.ts": "",
+    "desk.ts": "",
+    "protocol.ts": ""
   }
 }

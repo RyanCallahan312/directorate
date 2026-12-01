@@ -242,7 +242,7 @@ export const bindingStart = Arbitrary.all({
 
 /** Two valid startup modes, with one shared clock and one seal identity per case. */
 export const reviewStart = Arbitrary.all({
-  clock: clockMillis,
+  clock: clockMillis.pipe(Arbitrary.map(EpochMillis.make)),
   requestId: ids.request,
   seal: storedArbitraries.seal.arbitrary,
   window,
@@ -259,7 +259,7 @@ export const reviewStart = Arbitrary.all({
       version: undefined,
     } satisfies InputFrom<typeof reviewMachine>,
     held: {
-      at: DateTime.toEpochMillis(heldWindow.createdAt),
+      at: EpochMillis.make(DateTime.toEpochMillis(heldWindow.createdAt)),
       capture: undefined,
       id: seal.id,
       loadedAt: clock,

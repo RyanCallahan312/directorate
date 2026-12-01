@@ -280,7 +280,9 @@ src/
     │   ├── interrupted.ts
     │   ├── tools.ts
     │   ├── command.ts
-    │   └── prefix.ts
+    │   ├── prefix.ts
+    │   ├── desk.ts
+    │   └── protocol.ts
     └── ship/
         ├── ship.ts
         ├── state.ts*

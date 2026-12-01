@@ -5,7 +5,6 @@
 import { SessionMessage } from "@opencode/schema/session-message";
 import { createEffectLogic } from "@xstate/effect";
 import {
-  Clock,
   Context,
   DateTime,
   Effect,
@@ -13,7 +12,6 @@ import {
   Function,
   Option,
   Ref,
-  Schema,
 } from "effect";
 
 import { Liaison } from "../../feature/agents/agent.ts";
@@ -27,7 +25,6 @@ import {
 import { describe } from "../../feature/settings/file.ts";
 import { SettingsStore } from "../../feature/settings/settings.ts";
 import { ignore, warnUnlessInterrupted } from "../../platform/error.ts";
-import { SessionIdSchema } from "../../platform/host-id.ts";
 import {
   readHostSessionActivity,
   Host,
@@ -38,29 +35,62 @@ import {
   hostLocationKey,
   Mailroom,
   ProcessIdentity,
-  RequestIdSchema,
 } from "../../platform/platform.ts";
-import type { RequestId } from "../../platform/platform.ts";
+import { currentEpochMillis } from "../../platform/stored.ts";
+import type { EpochMillis } from "../../platform/stored.ts";
 import {
   Records,
   ReportPublication,
   sameVersion,
-  StoreVersion,
 } from "../../records/records.ts";
-import { Seal } from "../../seal/record.ts";
-import { SealIdSchema } from "../../seal/seal-id.ts";
+import type { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import {
-  ProseSchema,
   RecoveryWake,
   ReviewDoor,
   SessionMarkers,
   SessionRouting,
-  ToolCall,
 } from "../../seal/seal.ts";
 import { halted, Recovery, waking, woken } from "./custody.ts";
+import { ReviewDesk } from "./desk.ts";
 import { interruptedReview } from "./interrupted.ts";
+import {
+  FilingInputSchema,
+  FreshInputSchema,
+  IdInputSchema,
+  RefreshInputSchema,
+  RequestInputSchema,
+  SealInputSchema,
+  TransactedSchema,
+} from "./protocol.ts";
+import type { CommittedSchema, OutcomeSchema } from "./protocol.ts";
 import { GRACE_MS } from "./window.ts";
+
+export { ReviewDesk } from "./desk.ts";
+
+export {
+  AutoReportRequestSchema,
+  CommittedSchema,
+  FilingInputSchema,
+  FilingRequestSchema,
+  FreshInputSchema,
+  IdInputSchema,
+  LineAnswerSchema,
+  OutcomeSchema,
+  RefreshInputSchema,
+  RefreshRequestSchema,
+  ReportRequestSchema,
+  RequestInputSchema,
+  SealInputSchema,
+  TransactedSchema,
+} from "./protocol.ts";
+
+export type {
+  DoorJob,
+  FilingRequest,
+  RefreshRequest,
+  Transacted,
+} from "./protocol.ts";
 
 /** How long a recovery wake may wait for the host to admit it; past that it is uncertain, and never sent again. */
 export const WAKE_TIMEOUT = "20 seconds";
@@ -75,104 +105,6 @@ export const HOST_READ_TIMEOUT = "10 seconds";
 /** Why the deadline filing files a review the Liaison did not report. */
 export const OVERDUE_REASON =
   "the Liaison did not report before lockdown; filed automatically";
-
-/** How a busy state ended for the machine: what it did, and what it leaves the review as. */
-export const OutcomeSchema = Schema.Literals([
-  "revised",
-  "unchanged",
-  "refused",
-  "filed",
-  "cancelled",
-]);
-
-/**
- * What a busy state hands the machine to adopt: the seal as committed (none if it read nothing), when it ended, and the
- * store version it left. Only what is on disk is ever handed back.
- */
-export const TransactedSchema = Schema.Struct({
-  at: Schema.Finite,
-  outcome: OutcomeSchema,
-  seal: Schema.UndefinedOr(Seal),
-  version: Schema.UndefinedOr(StoreVersion),
-});
-
-export type Transacted = typeof TransactedSchema.Type;
-
-/** A door job a caller left for the actor: it runs the caller's transition, commits, and answers the caller itself. */
-export type DoorJob = Effect.Effect<Transacted>;
-
-/** directorate_report, as the review's `filing` state takes it: the Liaison's call, its prose, and the request. */
-export const ReportRequestSchema = Schema.TaggedStruct("Report", {
-  call: ToolCall,
-  prose: ProseSchema,
-  requestId: RequestIdSchema,
-});
-
-/**
- * An unattended filing: the review abandoned for a new one by `abandonedBy`, or past its deadline. Its request is the
- * caller's (a Binding retiring the review); the deadline's own filing has none, and answers no one.
- */
-export const AutoReportRequestSchema = Schema.TaggedStruct("AutoReport", {
-  abandonedBy: Schema.UndefinedOr(SessionIdSchema),
-  reason: Schema.String,
-  requestId: Schema.UndefinedOr(RequestIdSchema),
-});
-
-/** What the review's `filing` state files: the Liaison's Directive, or an unattended one. */
-export const FilingRequestSchema = Schema.Union([
-  ReportRequestSchema,
-  AutoReportRequestSchema,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type FilingRequest = typeof FilingRequestSchema.Type;
-
-/** directorate_refresh, as the review's `refreshing` state takes it: the Liaison's call and the request. */
-export const RefreshRequestSchema = Schema.Struct({
-  call: ToolCall,
-  requestId: RequestIdSchema,
-});
-
-export type RefreshRequest = typeof RefreshRequestSchema.Type;
-
-/**
- * What a Review actor's effects reach outside its context: the door jobs and captures callers left by request id (and
- * the latch a cancel trips in one), the filing and the refresh its own states run (each answers its caller on its reply
- * Channel), the answer to the requests for the settings line, and when this activation loaded.
- */
-export class ReviewDesk extends Context.Service<
-  ReviewDesk,
-  {
-    readonly cancel: (requestId: RequestId) => Effect.Effect<void>;
-    readonly file: (
-      sealId: SealId,
-      request: FilingRequest | undefined
-    ) => Effect.Effect<Transacted>;
-    readonly line: (
-      answer: typeof LineAnswerSchema.Type
-    ) => Effect.Effect<void>;
-    readonly loadedAt: () => number;
-    readonly refresh: (
-      sealId: SealId,
-      request: RefreshRequest | undefined
-    ) => Effect.Effect<Transacted>;
-    readonly take: (
-      requestId: RequestId
-    ) => Effect.Effect<Option.Option<DoorJob>>;
-  }
->()("directorate/ReviewDesk") {}
-
-/** An answer to the requests waiting for the settings line: the line (frozen or not), or none (`served` false). */
-export const LineAnswerSchema = Schema.Struct({
-  line: Schema.UndefinedOr(Schema.String),
-  requestIds: Schema.Array(RequestIdSchema),
-  served: Schema.Boolean,
-});
-
-/** A seal as committed, and the store version its commit left (none when nothing was written). */
-export const CommittedSchema = Schema.Struct({
-  seal: Seal,
-  version: Schema.UndefinedOr(StoreVersion),
-});
 
 type Committed = typeof CommittedSchema.Type;
 
@@ -200,7 +132,7 @@ export const adopted = Effect.fnUntraced(function* adopted(
   const store = yield* Records;
 
   return TransactedSchema.make({
-    at: yield* Clock.currentTimeMillis,
+    at: yield* currentEpochMillis,
     outcome,
     seal: committed?.seal,
     // A version that cannot be read keeps the one the actor has: the next look at the store reads it again.
@@ -230,34 +162,6 @@ const behindInnerDoor = <E, R>(
     return Option.getOrUndefined(yield* Ref.get(latest));
   });
 
-/** A busy state's seal: every state that runs one holds it (only `capturing` has none yet, and runs none of these). */
-export const SealInputSchema = Schema.Struct({
-  id: SealIdSchema,
-  seal: Schema.UndefinedOr(Seal),
-});
-
-export const IdInputSchema = Schema.Struct({ id: SealIdSchema });
-
-export const RequestInputSchema = Schema.Struct({
-  id: SealIdSchema,
-  requestId: RequestIdSchema,
-});
-
-export const FreshInputSchema = Schema.Struct({
-  id: SealIdSchema,
-  version: Schema.UndefinedOr(StoreVersion),
-});
-
-export const FilingInputSchema = Schema.Struct({
-  filing: Schema.UndefinedOr(FilingRequestSchema),
-  id: SealIdSchema,
-});
-
-export const RefreshInputSchema = Schema.Struct({
-  id: SealIdSchema,
-  refresh: Schema.UndefinedOr(RefreshRequestSchema),
-});
-
 /**
  * `capturing`: the new review's capture its caller left under `requestId`: it commits the first seal and ledger and
  * hands them back. None left (the caller gave up first) captures nothing.
@@ -271,7 +175,7 @@ export const captureLogic = createEffectLogic({
       return Option.isSome(job)
         ? yield* job.value
         : TransactedSchema.make({
-            at: yield* Clock.currentTimeMillis,
+            at: yield* currentEpochMillis,
             outcome: "cancelled",
             seal: undefined,
             version: undefined,
@@ -310,7 +214,7 @@ export const freshLogic = createEffectLogic({
             Effect.orElseSucceed(() => false)
           );
 
-    return Effect.all({ at: Clock.currentTimeMillis, changed });
+    return Effect.all({ at: currentEpochMillis, changed });
   },
   schemas: { input: FreshInputSchema },
 });
@@ -382,7 +286,7 @@ export const reconcileLogic = createEffectLogic({
  * A standalone review whose Liaison ended a turn without reporting before this instance loaded: it may be woken. A review
  * the user stopped, or one a ship owns, is not this instance's to continue.
  */
-export const recoverable = (seal: Seal, loadedAt: number) =>
+export const recoverable = (seal: Seal, loadedAt: typeof EpochMillis.Type) =>
   Liaison.is(seal.owner) &&
   !seal.reportedAt &&
   !seal.halted &&

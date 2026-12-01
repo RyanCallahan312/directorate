@@ -14,32 +14,35 @@ import {
 import { CallIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
 import type { RequestId } from "../../platform/platform.ts";
+import { EpochMillis } from "../../platform/stored.ts";
 import { StoreVersion } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
+import { ReviewDesk } from "./desk.ts";
 import {
-  AutoReportRequestSchema,
   captureLogic,
   epilogueLogic,
   fileLogic,
-  FilingRequestSchema,
   freshLogic,
-  LineAnswerSchema,
   OVERDUE_REASON,
   overdueAt,
   probeLogic,
   reconcileLogic,
   recoverable,
   refreshLogic,
-  RefreshRequestSchema,
-  ReportRequestSchema,
   restoreLogic,
-  ReviewDesk,
   settingsLogic,
   transactLogic,
   wakeLogic,
 } from "./logic.ts";
-import type { Transacted } from "./logic.ts";
+import {
+  AutoReportRequestSchema,
+  FilingRequestSchema,
+  LineAnswerSchema,
+  RefreshRequestSchema,
+  ReportRequestSchema,
+} from "./protocol.ts";
+import type { Transacted } from "./protocol.ts";
 import { GRACE_MS, isDraining, isNormal } from "./window.ts";
 
 /** How long a reported review stays live after its last command: long enough for stragglers to meet it there. */
@@ -76,15 +79,15 @@ const NOTHING_DUE = DueSchema.make({
  * in a bureau the plugin has not armed).
  */
 const ReviewInputSchema = Schema.Struct({
-  at: Schema.Finite,
+  at: EpochMillis,
   capture: Schema.UndefinedOr(RequestIdSchema),
   id: SealIdSchema,
-  loadedAt: Schema.Finite,
+  loadedAt: EpochMillis,
   /** A write its previous writer queued never reached it: it reconciles as it comes up, whatever else it owes. */
   owed: Schema.Boolean,
   quiet: Schema.Boolean,
-  seal: Schema.UndefinedOr(Seal),
-  version: Schema.UndefinedOr(StoreVersion),
+  seal: Schema.UndefinedOr(Schema.toType(Seal)),
+  version: Schema.UndefinedOr(Schema.toType(StoreVersion)),
 });
 
 /**
@@ -128,19 +131,19 @@ export const LaunchOriginSchema = Schema.Struct({
 const ReviewContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
   asking: Schema.Array(RequestIdSchema),
-  at: Schema.Finite,
+  at: EpochMillis,
   cancelled: Schema.Array(RequestIdSchema),
   due: DueSchema,
   filing: Schema.UndefinedOr(FilingRequestSchema),
   id: SealIdSchema,
   launches: Schema.Array(LaunchOriginSchema),
   line: Schema.UndefinedOr(Schema.String),
-  loadedAt: Schema.Finite,
+  loadedAt: EpochMillis,
   refresh: Schema.UndefinedOr(RefreshRequestSchema),
-  seal: Schema.UndefinedOr(Seal),
+  seal: Schema.UndefinedOr(Schema.toType(Seal)),
   serving: Schema.UndefinedOr(RequestIdSchema),
   taken: Schema.Array(RequestIdSchema),
-  version: Schema.UndefinedOr(StoreVersion),
+  version: Schema.UndefinedOr(Schema.toType(StoreVersion)),
 });
 
 type ReviewContext = typeof ReviewContextSchema.Type;
@@ -148,8 +151,8 @@ type ReviewContext = typeof ReviewContextSchema.Type;
 /** A review with its committed seal: every state but `capturing` holds one. */
 const HeldSchema = Schema.Struct({
   ...ReviewContextSchema.fields,
-  seal: Seal,
-  version: StoreVersion,
+  seal: Schema.toType(Seal),
+  version: Schema.toType(StoreVersion),
 });
 
 type Held = typeof HeldSchema.Type;
@@ -186,7 +189,8 @@ const adopt = (context: ReviewContext, done: Transacted): ReviewContext => ({
   version: done.version ?? context.version,
 });
 
-const deadlineOf = (seal: Seal) => DateTime.toEpochMillis(seal.deadline);
+const deadlineOf = (seal: Seal) =>
+  EpochMillis.make(DateTime.toEpochMillis(seal.deadline));
 
 /** Whether adopting `done` moved the budget's window, so its clock must be classified again. */
 const windowMoved = (context: ReviewContext, done: Transacted) =>
@@ -734,10 +738,8 @@ export const reviewMachine = setupEffect({
                 untilOverdue: ({ context }) => ({
                   context: {
                     ...context,
-                    at: ofHeld(
-                      context,
-                      context.at,
-                      ({ seal }) => deadlineOf(seal) + GRACE_MS
+                    at: ofHeld(context, context.at, ({ seal }) =>
+                      EpochMillis.make(deadlineOf(seal) + GRACE_MS)
                     ),
                   },
                   target: "overdue",
@@ -749,10 +751,8 @@ export const reviewMachine = setupEffect({
                 untilDrain: ({ context }) => ({
                   context: {
                     ...context,
-                    at: ofHeld(
-                      context,
-                      context.at,
-                      ({ seal }) => seal.window.drainsAt
+                    at: ofHeld(context, context.at, ({ seal }) =>
+                      EpochMillis.make(seal.window.drainsAt)
                     ),
                   },
                   target: "drain",
