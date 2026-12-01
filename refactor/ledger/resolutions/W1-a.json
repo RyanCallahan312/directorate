@@ -645,8 +645,8 @@
     "destination": "mode",
     "reason": "Aggregate liveness at the generic family boundary is a named snapshot selector; it tests active status only, never conflating it with an idle or presently serving Pump.",
     "proof": {
-      "digest": "ba88eb856768db003154a02236135f99430076f3c88124863589e360887618b8",
-      "name": "active",
+      "digest": "8cfa93dc4c56e5bd313d2faa0a872aa5ef810b72f1c182b2a3bca3150ee6854d",
+      "name": "activeReviewSnapshot",
       "path": "packages/opencode-directorate/src/workflow/review/machine/selectors.ts"
     }
   },

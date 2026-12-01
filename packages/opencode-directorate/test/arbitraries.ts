@@ -23,6 +23,12 @@ import type { reviewMachine } from "../src/workflow/review/actor.ts";
 import { SealInputSchema } from "../src/workflow/review/binding.ts";
 import type { bindingMachine } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
+import {
+  ForeignOutcomeSchema,
+  ForeignTurnSchema,
+  ReviewRecoveryTurnSchema,
+  TransactedSchema,
+} from "../src/workflow/review/protocol.ts";
 import { Window } from "../src/workflow/review/window.ts";
 import { InboxKindSchema } from "../src/workflow/ship/handoff.ts";
 import {
@@ -243,14 +249,16 @@ export const bindingStart = Arbitrary.all({
 /** Two valid startup modes, with one shared clock and one seal identity per case. */
 export const reviewStart = Arbitrary.all({
   clock: clockMillis.pipe(Arbitrary.map(EpochMillis.make)),
+  epoch: segment,
   requestId: ids.request,
   seal: storedArbitraries.seal.arbitrary,
   window,
 }).pipe(
-  Arbitrary.map(({ clock, requestId, seal, window: heldWindow }) => ({
+  Arbitrary.map(({ clock, epoch, requestId, seal, window: heldWindow }) => ({
     capture: {
       at: clock,
       capture: requestId,
+      holder: RequestIdSchema.make(`${epoch}:recovery-holder:1`),
       id: seal.id,
       loadedAt: clock,
       owed: false,
@@ -261,6 +269,7 @@ export const reviewStart = Arbitrary.all({
     held: {
       at: EpochMillis.make(DateTime.toEpochMillis(heldWindow.createdAt)),
       capture: undefined,
+      holder: RequestIdSchema.make(`${epoch}:recovery-holder:2`),
       id: seal.id,
       loadedAt: clock,
       owed: false,
@@ -269,6 +278,53 @@ export const reviewStart = Arbitrary.all({
       version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
     } satisfies InputFrom<typeof reviewMachine>,
   }))
+);
+
+export const reviewRecoveryTurn = Arbitrary.schema(
+  ReviewRecoveryTurnSchema.check(Schema.isGreaterThan(0))
+);
+
+const reviewForeign = Arbitrary.all({
+  held: reviewStart.pipe(Arbitrary.map(({ held }) => held)),
+  id: ids.seal,
+  turn: reviewRecoveryTurn,
+  version: Arbitrary.schema(StoreVersion),
+}).pipe(Arbitrary.filter(({ held, id }) => id !== held.seal.id));
+
+export const reviewForeignTurn = reviewForeign.pipe(
+  Arbitrary.map(({ held, id, turn, version }) =>
+    ForeignTurnSchema.make({
+      holder: held.holder,
+      id,
+      seal: held.seal,
+      turn,
+      version,
+    })
+  )
+);
+
+export const reviewForeignOutcome = Arbitrary.all({
+  reserved: reviewForeign,
+  result: Arbitrary.schema(
+    Schema.Literals(["failed", "version-only", "revised"])
+  ),
+}).pipe(
+  Arbitrary.map(({ reserved: { held, turn, version }, result }) =>
+    ForeignOutcomeSchema.make({
+      holder: held.holder,
+      result:
+        result === "failed"
+          ? undefined
+          : TransactedSchema.make({
+              at: held.at,
+              outcome: result === "revised" ? "revised" : "unchanged",
+              seal: result === "revised" ? held.seal : undefined,
+              version: held.version,
+            }),
+      turn,
+      version,
+    })
+  )
 );
 
 type PumpEvent = EventFromLogic<typeof pumpMachine>;

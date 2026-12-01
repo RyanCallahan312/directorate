@@ -7,7 +7,9 @@ import type { RequestId } from "../../../platform/platform.ts";
 import type { reviewMachine } from "../actor.ts";
 import { holds } from "./context.ts";
 
-const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
+export const activeReviewSnapshot = Schema.is(
+  Schema.Struct({ status: Schema.Literal("active") })
+);
 
 const quiet = (snapshot: SnapshotFrom<typeof reviewMachine>) =>
   !snapshot.hasTag("busy");
@@ -35,7 +37,7 @@ export const writerReaders = {
       }))
     ),
   running: (actor: EffectActor<typeof reviewMachine>) =>
-    active(actor.getSnapshot()),
+    activeReviewSnapshot(actor.getSnapshot()),
 };
 
 export const committedSeal = (snapshot: SnapshotFrom<typeof reviewMachine>) =>
@@ -58,7 +60,7 @@ export const liveReviewLaunches = (
 ) => {
   const snapshot = actor.getSnapshot();
 
-  return active(snapshot)
+  return activeReviewSnapshot(snapshot)
     ? Option.some({
         id: snapshot.context.id,
         launches: snapshot.context.launches,

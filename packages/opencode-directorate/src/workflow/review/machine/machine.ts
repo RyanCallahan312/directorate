@@ -3,6 +3,8 @@ import { Duration } from "effect";
 
 import { dueOnStart } from "../decision.ts";
 import { ReviewDesk } from "../desk.ts";
+import { foreignRecoveryLifetime } from "../effect/foreign-recovery-lifetime.ts";
+import { RecoveryProducer } from "../foreign-recovery.ts";
 import {
   captureLogic,
   epilogueLogic,
@@ -19,6 +21,7 @@ import {
 import {
   LaunchOriginSchema,
   ReviewHoldingSchema,
+  ReviewRecoveryTurnSchema,
   ReviewSchemas,
   ReviewStates,
 } from "../protocol.ts";
@@ -37,6 +40,7 @@ import {
   unserved,
 } from "./context.ts";
 import { holdRegion } from "./hold.ts";
+import { activeReviewSnapshot } from "./selectors.ts";
 import { settingsRegion } from "./settings.ts";
 import { REVIEW_WATCH, watchRegion } from "./watch.ts";
 import { windowRegion } from "./window.ts";
@@ -45,12 +49,21 @@ import { workRegion } from "./work.ts";
 const setup = setupEffect({
   actions: {
     line: (answer) => ReviewDesk.use((desk) => desk.line(answer)),
+    recoverForeign: ({ self, ...turn }) =>
+      RecoveryProducer.use((producer) =>
+        producer.start(turn, (outcome) => {
+          if (activeReviewSnapshot(self.getSnapshot())) {
+            self.send({ ...outcome, type: "RECOVERED_FOREIGN" });
+          }
+        })
+      ),
     trip: ({ requestId }) => ReviewDesk.use((desk) => desk.cancel(requestId)),
   },
   actors: {
     capture: captureLogic,
     epilogue: epilogueLogic,
     file: fileLogic,
+    foreignRecoveryLifetime,
     fresh: freshLogic,
     probe: probeLogic,
     reconcile: reconcileLogic,
@@ -91,6 +104,8 @@ export const reviewMachine = setup.createMachine({
     asking: [],
     at: input.at,
     due: dueOnStart(input),
+    foreignTurn: ReviewRecoveryTurnSchema.make(0),
+    holder: input.holder,
     holding: holdingAtStart(input),
     id: input.id,
     launches: launchesOf(input.seal),
@@ -112,6 +127,7 @@ export const reviewMachine = setup.createMachine({
     RECONCILE: ({ context }) => ({
       context: { ...context, due: { ...context.due, reconcile: true } },
     }),
+    RECOVERED_FOREIGN: {},
     TAKE_ORIGIN: ({ context, event }) => ({
       context: tookOrigin(context, event),
     }),

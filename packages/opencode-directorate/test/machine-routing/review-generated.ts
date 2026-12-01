@@ -12,6 +12,7 @@ import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";
+import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
 import {
   EpilogueOutputSchema,
   FilingInputSchema,
@@ -76,6 +77,7 @@ test("routing: generated Review schedules interleave settings, origins and offer
       const input = {
         at,
         capture: undefined,
+        holder: RequestIdSchema.make("generated-review:recovery-holder:1"),
         id: seal.id,
         loadedAt: at,
         owed: false,
@@ -193,7 +195,14 @@ test("routing: generated Review schedules interleave settings, origins and offer
         });
 
         checkInput(reviewMachine, input);
-        const writer = yield* createEffectActor(machine, { input });
+
+        const writer = yield* createEffectActor(machine, { input }).pipe(
+          Effect.provideService(RecoveryProducer, {
+            own: () => unreachable("own foreign recovery"),
+            start: () => unreachable("foreign recovery"),
+          })
+        );
+
         const trace = observe(writer, witness);
         yield* Effect.addFinalizer(() => Effect.sync(trace.close));
 

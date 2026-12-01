@@ -3,7 +3,7 @@ import { Schema } from "effect";
 
 import { CallIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/platform.ts";
-import { EpochMillis } from "../../platform/stored.ts";
+import { Count, EpochMillis } from "../../platform/stored.ts";
 import { StoreVersion } from "../../records/records.ts";
 import { ProseSchema, ToolCall } from "../../seal/door.ts";
 import { Seal } from "../../seal/record.ts";
@@ -108,6 +108,8 @@ export const ProbeOutputSchema = Schema.Boolean;
 
 export const EpilogueOutputSchema = Schema.Void;
 
+export const ForeignRecoveryLifetimeValueSchema = Schema.Undefined;
+
 export const DueSchema = Schema.Struct({
   fresh: Schema.Boolean,
   overdue: Schema.Boolean,
@@ -115,9 +117,31 @@ export const DueSchema = Schema.Struct({
   vigil: Schema.Boolean,
 });
 
+export const ReviewRecoveryTurnSchema = Count.pipe(
+  Schema.brand("ReviewRecoveryTurn")
+);
+
+const ForeignCorrelation = {
+  holder: RequestIdSchema,
+  turn: ReviewRecoveryTurnSchema,
+  version: Schema.toType(StoreVersion),
+};
+
+export const ForeignTurnSchema = Schema.Struct({
+  ...ForeignCorrelation,
+  id: SealIdSchema,
+  seal: Schema.toType(Seal),
+});
+
+export const ForeignOutcomeSchema = Schema.Struct({
+  ...ForeignCorrelation,
+  result: Schema.UndefinedOr(TransactedSchema),
+});
+
 export const ReviewInputSchema = Schema.Struct({
   at: EpochMillis,
   capture: Schema.UndefinedOr(RequestIdSchema),
+  holder: RequestIdSchema,
   id: SealIdSchema,
   loadedAt: EpochMillis,
   owed: Schema.Boolean,
@@ -146,6 +170,8 @@ export const ReviewContextSchema = Schema.Struct({
   asking: Schema.Array(RequestIdSchema),
   at: EpochMillis,
   due: DueSchema,
+  foreignTurn: ReviewRecoveryTurnSchema,
+  holder: RequestIdSchema,
   holding: ReviewHoldingSchema,
   id: SealIdSchema,
   launches: Schema.Array(LaunchOriginSchema),
@@ -167,6 +193,7 @@ export const TakeOriginSchema = Schema.Struct({
 export const ReviewSchemas = {
   actions: {
     line: { params: LineAnswerSchema },
+    recoverForeign: { params: ForeignTurnSchema },
     trip: { params: RequestSchema },
   },
   context: ReviewContextSchema,
@@ -179,6 +206,7 @@ export const ReviewSchemas = {
     GET_SETTINGS_LINE: RequestSchema,
     LAUNCH: LaunchOriginSchema,
     RECONCILE: Schema.Struct({}),
+    RECOVERED_FOREIGN: ForeignOutcomeSchema,
     REFRESH: RefreshRequestSchema,
     REPORT: Schema.Struct({
       call: ReportRequestSchema.fields.call,
@@ -262,6 +290,7 @@ export const ReviewStates = {
           idle: Leaf,
           probing: Leaf,
           reconciling: Leaf,
+          reconcilingForeign: { schemas: { input: ForeignTurnSchema } },
           refreshing: { schemas: { input: RefreshStateInputSchema } },
           restoring: Leaf,
           transacting: { schemas: { input: RequestSchema } },

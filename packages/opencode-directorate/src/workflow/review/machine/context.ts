@@ -4,6 +4,7 @@ import { isLaunching } from "../../../feature/dispatch/lifecycle.ts";
 import { RequestIdSchema } from "../../../platform/platform.ts";
 import type { RequestId } from "../../../platform/platform.ts";
 import { EpochMillis } from "../../../platform/stored.ts";
+import { sameVersion } from "../../../records/records.ts";
 import type { StoreVersion } from "../../../records/records.ts";
 import type { Seal } from "../../../seal/record.ts";
 import { OVERDUE_REASON } from "../logic.ts";
@@ -14,6 +15,8 @@ import {
 } from "../protocol.ts";
 import type {
   FilingRequestSchema,
+  ForeignOutcomeSchema,
+  ForeignTurnSchema,
   Held,
   RefreshRequestSchema,
   ReviewContext,
@@ -116,3 +119,11 @@ export const unserved = (requestIds: readonly RequestId[]) => ({
   requestIds,
   served: false,
 });
+
+export const matchesForeignTurn = (
+  reserved: typeof ForeignTurnSchema.Type,
+  completed: typeof ForeignOutcomeSchema.Type
+) =>
+  completed.holder === reserved.holder &&
+  completed.turn === reserved.turn &&
+  sameVersion(completed.version, reserved.version);

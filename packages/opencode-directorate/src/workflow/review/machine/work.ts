@@ -9,12 +9,14 @@ import {
   AutoReportRequestSchema,
   RefreshRequestSchema,
   ReportRequestSchema,
+  ReviewRecoveryTurnSchema,
 } from "../protocol.ts";
 import {
   OVERDUE_FILING,
   admitFiling,
   admitRefresh,
   applyCommitted,
+  matchesForeignTurn,
   reported,
   windowMoved,
 } from "./context.ts";
@@ -97,10 +99,32 @@ export const workRegion = (setup: ReviewSetup) =>
               context: { due: { ...due, fresh: false } },
               target: "freshening" as const,
             }),
-            SettleDispatches: () => ({
-              context: { due: { ...due, reconcile: false } },
-              target: "reconciling" as const,
-            }),
+            SettleDispatches: () => {
+              const pending = { ...due, reconcile: false };
+
+              if (context.id === seal.id) {
+                return {
+                  context: { due: pending },
+                  target: "reconciling" as const,
+                };
+              }
+
+              const turn = ReviewRecoveryTurnSchema.make(
+                context.foreignTurn + 1
+              );
+
+              return {
+                context: { due: pending, foreignTurn: turn },
+                input: {
+                  holder: context.holder,
+                  id: context.id,
+                  seal,
+                  turn,
+                  version: context.holding.version,
+                },
+                target: "reconcilingForeign" as const,
+              };
+            },
           });
         },
         on: {
@@ -173,6 +197,34 @@ export const workRegion = (setup: ReviewSetup) =>
           },
           onError: { target: "idle" },
           src: "reconcile",
+        },
+        tags: ["busy"],
+      },
+      reconcilingForeign: {
+        entry: ({ actions, input, self }, enq) => {
+          enq(actions.recoverForeign, { ...input, self });
+        },
+        invoke: {
+          input: ({ input }) => input.turn,
+          src: "foreignRecoveryLifetime",
+        },
+        on: {
+          RECOVERED_FOREIGN: ({ context, event, input }) => {
+            if (!matchesForeignTurn(input, event)) {
+              return;
+            }
+
+            if (event.result === undefined) {
+              return { target: "idle" };
+            }
+
+            const next = applyCommitted(context, event.result);
+
+            return {
+              context: next,
+              target: reported(next) ? "#review.closing" : "idle",
+            };
+          },
         },
         tags: ["busy"],
       },

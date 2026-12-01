@@ -256,25 +256,84 @@ test("the package project includes the .mts reader and G5 observes the real wire
     match("workflow/review/logic.ts", "review", "review", "inline", "mutate")
   );
 
-  const denied = rows.filter(({ allowed }) => !allowed);
-  const [reconciliation] = denied;
+  const logic = "workflow/review/logic.ts";
+  const producer = "workflow/review/foreign-recovery.ts";
 
-  assert.equal(denied.length, 1);
-  assert.ok(reconciliation);
-  assert.equal(reconciliation.file, "workflow/review/logic.ts");
-  assert.equal(reconciliation.caller, "review");
-  assert.equal(reconciliation.destination, "review");
-  assert.equal(reconciliation.insideActor, true);
-  assert.equal(reconciliation.mode, "wait");
-  assert.equal(reconciliation.operation, "mutate");
-  assert.match(
-    source(reconciliation.file).split("\n")[reconciliation.line - 2] ?? "",
-    /export const reconcileLogic =/u
+  const effectLine =
+    source(logic)
+      .split("\n")
+      .findIndex((line) => line.startsWith("export const reconcileLogic =")) +
+    2;
+
+  assert.ok(effectLine > 1);
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.file === logic &&
+        row.line === effectLine &&
+        row.caller === "review" &&
+        row.destination === "review" &&
+        row.insideActor &&
+        row.operation === "mutate" &&
+        row.mode === "inline" &&
+        row.allowed
+    ),
+    "the reconciliation invoke commits inline under the key it holds"
+  );
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.file === producer &&
+        row.caller === "review" &&
+        row.destination === "review" &&
+        row.operation === "mutate" &&
+        row.mode === "wait" &&
+        !row.insideActor &&
+        row.allowed
+    ),
+    "the external recovery producer waits for the foreign writer"
+  );
+  assert.deepEqual(
+    rows.filter(({ allowed }) => !allowed),
+    []
   );
 
   assert.deepEqual(askCycles(), []);
   const cyclic = new Map([...askDag, ["review", ["binding"]]] as const);
   assert.equal(askCycles(cyclic).length, 1);
+});
+
+test("G5 rejects using the embedded seal key inside the real Review reconciliation invoke", () => {
+  const logic = "workflow/review/logic.ts";
+
+  const mutant = substitute(
+    source(logic),
+    "settleChildren(seal, input.id)",
+    "settleChildren(seal)"
+  );
+
+  withFixtures({ [logic]: mutant }, (project) => {
+    const denied = proofWaits(project, logic).filter(({ allowed }) => !allowed);
+
+    assert.equal(denied.length, 1);
+    const [row] = denied;
+    assert.ok(row);
+    assert.deepEqual(
+      [
+        row.file,
+        row.caller,
+        row.destination,
+        row.insideActor,
+        row.mode,
+        row.operation,
+      ],
+      [logic, "review", "review", true, "wait", "mutate"]
+    );
+    assert.match(
+      mutant.split("\n")[row.line - 2] ?? "",
+      /export const reconcileLogic =/u
+    );
+  });
 });
 
 test("G5 requires a registry update after relocation and only exempts proven inline holder commits", () => {

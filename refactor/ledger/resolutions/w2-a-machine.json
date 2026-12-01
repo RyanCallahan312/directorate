@@ -49,7 +49,7 @@
     "destination": "mode",
     "reason": "Startup input itself names the held pair or capture request, read and activation samples, and quiet start; holdingAtStart constructs the startup variant.",
     "proof": {
-      "digest": "2425203d4d9e67bbe581d9b12037bab646cabb90b66a6d45b02c5d8a59cdac3d",
+      "digest": "39f99d79d45f06234fbb3c2fe9b4911f4da441ffb300bba1a5d137bad4e5d8c9",
       "name": "ReviewInputSchema"
     }
   },
@@ -67,7 +67,7 @@
     "destination": "property",
     "reason": "The host can resume before the first 30-second watch: no startup vigil and the first probe observes that resumption. This is separate from the A8 immediate-settlement control, the unmodified quiet-observer test, and dueOnStart's explicit exclusions for capture and reported records.",
     "proof": {
-      "digest": "fe32435c4405a5b2e451ad77c900fbc2727ffbec654bb6c25e4bd728962621e8",
+      "digest": "725b13c41289773a6ce451855463cbb0b34db3c8af99691befede8a88594d133",
       "name": "a restored Review gives its host until the first watch to resume its Liaison before probing"
     }
   },
@@ -85,7 +85,7 @@
     "destination": "mode",
     "reason": "The root schema retains shared clock, held data, pending settings, maintenance and request/launch receipts; immutable per-state payloads live in state input.",
     "proof": {
-      "digest": "0324d20d61a1dd068e2cb2f5856ca076b776e0883b084b19b2f56eb867b1bf71",
+      "digest": "adecc4f325bd446bbb27c8d9f7c8f39e3c4f1955cf8f2a8195daaae7708bd03d",
       "name": "ReviewContextSchema"
     }
   },
@@ -103,7 +103,7 @@
     "destination": "property",
     "reason": "The held capture visibly serves a writer but exposes neither committed seal nor version until the first pair arrives.",
     "proof": {
-      "digest": "c00ea3c9dc912058345383c9ef5651adddf920b9c9c25969d54a44eee9db8d8a",
+      "digest": "a06e3834cf708524698b68179aada20ca66799cf18f932669907227449a59b19",
       "name": "a served capturing Review exposes no committed seal or version until its first pair arrives"
     }
   },
@@ -139,7 +139,7 @@
     "destination": "property",
     "reason": "Adoption is authoritative and a version-only result keeps the same seal and existing settings state.",
     "proof": {
-      "digest": "177553a386f89f681fa57fef40989a603a7d4c8a6677b6d5ce77c3e81f777858",
+      "digest": "c081e94f09674ab4b2d8918cd5ab9a715ff555e8547c1bb0ce97b1edcf20803d",
       "name": "Review adopts a version-only result without replacing the held seal or reopening the settings region"
     }
   },
@@ -148,7 +148,7 @@
     "destination": "property",
     "reason": "A committed change to createdAt alone does not move the scheduled boundary. The windowMoved guard checks the deadline alone before transaction or refresh raises WINDOW_CHANGED.",
     "proof": {
-      "digest": "2db222b8d2dc9777ec8237008e77e38bb17c9be296262c7ce281d4a09c5ef717",
+      "digest": "3292dc5034dd3830ba8853fe21453571c693d9126daa152a0141ee025e9e049b",
       "name": "a transaction moving only the start of a Window keeps its existing drain timer"
     }
   },
@@ -184,7 +184,7 @@
     "destination": "property",
     "reason": "Removing an origin records the consuming request only once; an absent call does not earn a receipt.",
     "proof": {
-      "digest": "49ecfbad21ce47d56eac9d97b912302956f75479ade5567434c5365339625e8c",
+      "digest": "059691488b65a1f382bb2063ecd9c7d65b2a59585891ecc6c0b727d7ecb5874a",
       "name": "selectors: a take acknowledges only its own request, once per origin, and a stopped actor acknowledges none"
     }
   },
@@ -202,7 +202,7 @@
     "destination": "property",
     "reason": "Filing records admission and carries its full tagged payload in its selected state only.",
     "proof": {
-      "digest": "2cd700e05c0d8417f7928d87e9cddd214fd35291977999332a8a270cafb7e9a8",
+      "digest": "270f3d7f358f4f414e55d3eaea45dcae6aabbf2e8a8dd02a5b654af7cdccf4d0",
       "name": "filing and refresh carry only their admitted request as active state input and drop it on exit"
     }
   },
@@ -211,7 +211,7 @@
     "destination": "property",
     "reason": "Refresh records admission and carries its request in its selected state only.",
     "proof": {
-      "digest": "2cd700e05c0d8417f7928d87e9cddd214fd35291977999332a8a270cafb7e9a8",
+      "digest": "270f3d7f358f4f414e55d3eaea45dcae6aabbf2e8a8dd02a5b654af7cdccf4d0",
       "name": "filing and refresh carry only their admitted request as active state input and drop it on exit"
     }
   },
@@ -220,7 +220,7 @@
     "destination": "property",
     "reason": "Filing and refresh input are discarded automatically when the state exits, instead of manually clearing root fields.",
     "proof": {
-      "digest": "2cd700e05c0d8417f7928d87e9cddd214fd35291977999332a8a270cafb7e9a8",
+      "digest": "270f3d7f358f4f414e55d3eaea45dcae6aabbf2e8a8dd02a5b654af7cdccf4d0",
       "name": "filing and refresh carry only their admitted request as active state input and drop it on exit"
     }
   },
@@ -274,7 +274,7 @@
     "destination": "property",
     "reason": "An exact settings request while capture is held gets served:false, no line, and the same ID without leaving capturing or loading settings.",
     "proof": {
-      "digest": "c00ea3c9dc912058345383c9ef5651adddf920b9c9c25969d54a44eee9db8d8a",
+      "digest": "a06e3834cf708524698b68179aada20ca66799cf18f932669907227449a59b19",
       "name": "a served capturing Review exposes no committed seal or version until its first pair arrives"
     }
   },
@@ -283,7 +283,7 @@
     "destination": "property",
     "reason": "The transition to closing drains the exact pending request unserved before answering any new request. The independent settings-prefix test covers the caller's fallback read.",
     "proof": {
-      "digest": "3734407fe56285d1ec8e8918ed7ffb9df65d6a2812aa8051d74fbbdc95428d26",
+      "digest": "84dd7cb0550a16e34c813eb3a70fe7d96a7b0d459db1e6075cf7527fdbee8118",
       "name": "closing drains pending and new settings unserved and reopens after a restore drops the report"
     }
   },
@@ -292,7 +292,7 @@
     "destination": "property",
     "reason": "A new settings request in closing idle gets the exact unserved reply, not a frozen value or a new load.",
     "proof": {
-      "digest": "3734407fe56285d1ec8e8918ed7ffb9df65d6a2812aa8051d74fbbdc95428d26",
+      "digest": "84dd7cb0550a16e34c813eb3a70fe7d96a7b0d459db1e6075cf7527fdbee8118",
       "name": "closing drains pending and new settings unserved and reopens after a restore drops the report"
     }
   },
@@ -319,7 +319,7 @@
     "destination": "property",
     "reason": "Taking the final stored launch re-enters closing idle and uses the short timer from that take. An absent take also re-enters; LAUNCH alone keeps the original deadline.",
     "proof": {
-      "digest": "ff3cf1319eee58c141898c0c4079caf8d9839bd3c6bb2712242e81f33f502804",
+      "digest": "4fc77773bea96c8109ed376777034674a00302db990e310be8c88f2e2cdf4300",
       "name": "closing linger re-arms for the last or an absent take, not for a newly heard launch"
     }
   },
@@ -328,7 +328,7 @@
     "destination": "property",
     "reason": "A STORE_CHANGED while closing adopts the authoritative seal and reopens only when its report is gone.",
     "proof": {
-      "digest": "3734407fe56285d1ec8e8918ed7ffb9df65d6a2812aa8051d74fbbdc95428d26",
+      "digest": "84dd7cb0550a16e34c813eb3a70fe7d96a7b0d459db1e6075cf7527fdbee8118",
       "name": "closing drains pending and new settings unserved and reopens after a restore drops the report"
     }
   },
@@ -364,7 +364,7 @@
     "destination": "property",
     "reason": "The timed window leaf still drains at its original boundary after a committed start-only move. A deadline move or a wall-clock classification jump reclassifies under windowRegion; the sleep-skew test separately exercises the wall-clock path.",
     "proof": {
-      "digest": "2db222b8d2dc9777ec8237008e77e38bb17c9be296262c7ce281d4a09c5ef717",
+      "digest": "3292dc5034dd3830ba8853fe21453571c693d9126daa152a0141ee025e9e049b",
       "name": "a transaction moving only the start of a Window keeps its existing drain timer"
     }
   },
@@ -382,7 +382,7 @@
     "destination": "property",
     "reason": "An unchanged decline and an invoke error each return to open idle with the existing seal. The existing real filing test separately guards a gate hold and successful filing into closing; N4b/N4c only guard entry routing.",
     "proof": {
-      "digest": "13bf63dd6d57088b83cff2e82d2d4850a1c50ba744e4c5f16710d9cf3ef0d037",
+      "digest": "d716277dbcc21388ef2cb918c59ff49cc9aaaf6e9ebf4d8a2cdfe3ec90fa695a",
       "name": "a declined or failed filing returns to open idle without replacing the held seal"
     }
   },
@@ -600,6 +600,15 @@
     "proof": {
       "digest": "22301d48c693a83ffe88c3a16b4d5b1360aa98467ef9903b4eac5d40c8a37e8e",
       "name": "REVIEW_FILING_GRACE"
+    }
+  },
+  {
+    "id": "A1-00c0df7ec5d816b4",
+    "destination": "branch",
+    "reason": "Reconciliation uses the inner door only for the ID this writer holds; a differing embedded ID instead reserves a correlated foreign turn and waits outside the writer invocation. The same-key and embedded-key tests verify the ordered reread and write, and the 093e51b ordinary reciprocal and custody replays verify unchanged claim and deadline behavior.",
+    "proof": {
+      "digest": "fc87bf352009c91e5d49eecaafdcc147bd78d12c98523d046d820e961a7c76b6",
+      "name": "reconcileLogic"
     }
   },
   {

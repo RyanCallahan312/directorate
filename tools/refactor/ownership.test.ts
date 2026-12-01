@@ -104,6 +104,8 @@ test("foundation block paths have a single owner without admitting unrelated pat
     "src/workflow/review/capture.ts": "W2-b",
     "src/workflow/review/door.ts": "W2-b",
     "src/workflow/review/effect/file.ts": "W2-b",
+    "src/workflow/review/effect/foreign-recovery-lifetime.ts": "W2-b",
+    "src/workflow/review/foreign-recovery.ts": "W2-b",
     "src/workflow/review/lifecycle/capture.ts": "W2-a",
     "src/workflow/ship/outstanding-writes.ts": "W2-e",
     "test/arbitraries.test.ts": "orchestrator",

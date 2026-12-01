@@ -16,6 +16,7 @@ import { StoreVersion } from "../../src/records/records.ts";
 import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { reviewMachine } from "../../src/workflow/review/actor.ts";
+import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
 import {
   committedSeal,
   tookOriginFrom,
@@ -23,6 +24,7 @@ import {
 import {
   EpilogueOutputSchema,
   FilingInputSchema,
+  ForeignOutcomeSchema,
   FreshInputSchema,
   FreshOutputSchema,
   IdInputSchema,
@@ -33,6 +35,10 @@ import {
   SealInputSchema,
   SettingsOutputSchema,
   TransactedSchema,
+} from "../../src/workflow/review/protocol.ts";
+import type {
+  ForeignTurnSchema,
+  ReviewRecoveryTurnSchema,
 } from "../../src/workflow/review/protocol.ts";
 import { GRACE_MS } from "../../src/workflow/review/window.ts";
 import { reviewStart } from "../arbitraries.ts";
@@ -61,6 +67,7 @@ const inFlight = Dispatch.make({
 const restoredInput = (seal: Seal, now = at) => ({
   at: now,
   capture: undefined,
+  holder: request("routing-review:recovery-holder:1"),
   id: seal.id,
   loadedAt: now,
   owed: false,
@@ -87,6 +94,11 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const finishCommit = yield* Deferred.make<true>();
       const reconciled = yield* Deferred.make<true>();
       const finishWake = yield* Deferred.make<true>();
+      const foreignTurn = yield* Deferred.make<typeof ForeignTurnSchema.Type>();
+
+      const lifetimeTurn =
+        yield* Deferred.make<typeof ReviewRecoveryTurnSchema.Type>();
+
       const commit = request("committing-request");
       const closingWriteId = request("closing-write");
       const latch = yield* Deferred.make<typeof RequestIdSchema.Type>();
@@ -258,7 +270,18 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         input: InputFrom<typeof reviewMachine>
       ) {
         checkInput(reviewMachine, input);
-        const actor = yield* createEffectActor(machine, { input });
+
+        const actor = yield* createEffectActor(machine, { input }).pipe(
+          Effect.provideService(RecoveryProducer, {
+            own: (turn) =>
+              Deferred.succeed(lifetimeTurn, turn).pipe(
+                Effect.andThen(Effect.never)
+              ),
+            start: (turn) =>
+              Deferred.succeed(foreignTurn, turn).pipe(Effect.asVoid),
+          })
+        );
+
         const trace = observe(actor, witness);
         yield* Effect.addFinalizer(() => Effect.sync(trace.close));
         const initial = getInitialMicrosteps(machine, input);
@@ -507,6 +530,32 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       yield* waitFor(recovery.actor, workIdle);
       yield* recovery.trace.send({ type: "YIELD" });
       recovery.assertClean();
+
+      const foreign = yield* begin({
+        ...restoredInput(openSeal.withDispatches([inFlight])),
+        at: EpochMillis.make(at + 30_000),
+        holder: request("routing-review:recovery-holder:2"),
+        id: generated.capture.id,
+        owed: true,
+        quiet: false,
+      });
+
+      assert.ok(
+        foreign.actor.getSnapshot().matches("open.work.reconcilingForeign")
+      );
+      const turn = yield* Deferred.await(foreignTurn);
+
+      assert.notEqual(turn.id, turn.seal.id);
+      assert.ok(turn.turn > 0);
+      assert.equal(yield* Deferred.await(lifetimeTurn), turn.turn);
+      assert.ok(
+        (yield* foreign.trace.send({
+          ...ForeignOutcomeSchema.make({ ...turn, result: undefined }),
+          type: "RECOVERED_FOREIGN",
+        })).matches("open.work.idle")
+      );
+      yield* foreign.trace.send({ type: "YIELD" });
+      foreign.assertClean();
       assert.deepEqual(replies, [
         commit,
         manual.requestId,
