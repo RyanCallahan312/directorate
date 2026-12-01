@@ -115,7 +115,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "review",
     mode: "door",
     names: ["mutate"],
-    paths: [bureau],
+    paths: ["workflow/review/door-access.ts"],
   },
   {
     destination: "review",
@@ -169,7 +169,13 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "local",
     mode: "wait",
-    names: ["ask", "tell"],
+    names: ["ask"],
+    paths: ["platform/mailroom/command-paths.ts", "workflow/review/door.ts"],
+  },
+  {
+    destination: "local",
+    mode: "wait",
+    names: ["tell"],
     paths: ["platform/mailroom/command-paths.ts"],
   },
   {
@@ -188,7 +194,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "review",
     mode: "adapter",
     names: ["behindInnerDoor"],
-    paths: ["workflow/review/logic.ts"],
+    paths: ["workflow/review/inner-door.ts"],
   },
   {
     destination: "review",
@@ -206,7 +212,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "binding",
     mode: "adapter",
     names: ["clearWith"],
-    paths: [bureau],
+    paths: [bureau, "workflow/review/session-ports.ts"],
   },
   {
     destination: "binding",

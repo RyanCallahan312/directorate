@@ -1,0 +1,128 @@
+[
+  {
+    "id": "A1-2f335c0fe3b1c01b",
+    "destination": "mode",
+    "reason": "The command submits a host prompt rather than opening a seal. The re-check prompt distinguishes a follow-up to the original Liaison from dispatching a Liaison, and submitReviewPrompt uses reviewRequest with the ask policy. The plugin setup test checks the forwarded prompt fields and start, explicit re-check, bare re-check, and invalid flag cases.",
+    "proof": {
+      "digest": "5ee697991a16d51bda5db1ee1a6f3a2cc0bca56df042397c3fc4c3e7a0f40168",
+      "name": "reviewCommand"
+    }
+  },
+  {
+    "id": "A1-ebe27ed96394427e",
+    "destination": "protocol",
+    "reason": "Records the single hinted lookup, reuse of the same seal, and the order within each prefix hook. The surface fixture checks registration order; the sessionPrefix body checks the order of operations by construction.",
+    "proof": {
+      "digest": "0d55105fe690537c12becddd3babb84ff93db0a974e80f76e4b7aece6ebe9d31",
+      "name": "Session prefix order and cache"
+    }
+  },
+  {
+    "id": "A1-5e59b623d47eaeed",
+    "destination": "mode",
+    "reason": "The registered pipeline explicitly appends Liaison settings before applying lockdown to the confirmed seal.",
+    "proof": {
+      "digest": "5b285d25ece7c43edae3dfaccd307ca2115a4b8297456c5f776899b07ec47ecd",
+      "name": "sessionPrefix"
+    }
+  },
+  {
+    "id": "A1-9260cc45b242f886",
+    "destination": "branch",
+    "reason": "The uncached read distinguishes a completed directory lookup from an expired one, falls back to the host directory only after a completed lookup without a directory, and returns a request-local unreadable line on disk read failure.",
+    "proof": {
+      "digest": "92f7913d4676fba0d975c923373c5a6c2bdb4fa71975207f58151b635ecd4ed5",
+      "name": "readUnfrozenSettings"
+    }
+  },
+  {
+    "id": "A1-8279e784bed9097e",
+    "destination": "branch",
+    "reason": "The disk read spends the remaining hook deadline, not a new timeout; expiry returns no line. Q3b removes that bound and targets the wedged-disk hook assertion.",
+    "proof": {
+      "digest": "92f7913d4676fba0d975c923373c5a6c2bdb4fa71975207f58151b635ecd4ed5",
+      "name": "readUnfrozenSettings"
+    }
+  },
+  {
+    "id": "A1-61141f13da8c81db",
+    "destination": "mode",
+    "reason": "The adapter uses served settings, even when Review served no text, and reads defaults only if no settings were served. The settings-prefix suite verifies a shared load freezes text and no text separately, and checks that closure leaves the next read unfrozen.",
+    "proof": {
+      "digest": "9e2bd416c46a99f966ec09d9636149c00e33c186be360fe278c6a5eb0a435ef2",
+      "name": "appendLiaisonSettings"
+    }
+  },
+  {
+    "id": "A1-7e2d9738796a2b86",
+    "destination": "protocol",
+    "reason": "Documents why all three request kinds use the same pipeline and why phase alone changes neither prefix nor tools at drain. The session budget test checks drain text stays stable across turns, evacuation belongs in tool output, and lockdown strips context tools and appends the notice.",
+    "proof": {
+      "digest": "0d55105fe690537c12becddd3babb84ff93db0a974e80f76e4b7aece6ebe9d31",
+      "name": "Session prefix order and cache"
+    }
+  },
+  {
+    "id": "A1-fa5dbba2123a8bc9",
+    "destination": "mode",
+    "reason": "An expired hinted lookup restricts only the current request before returning, unlike a completed lookup without a seal. Q4b removes the restriction and targets the unconfirmed-review tool list assertion.",
+    "proof": {
+      "digest": "5b285d25ece7c43edae3dfaccd307ca2115a4b8297456c5f776899b07ec47ecd",
+      "name": "sessionPrefix"
+    }
+  },
+  {
+    "id": "A1-4ce027461fa00dae",
+    "destination": "protocol",
+    "reason": "Identifies per-session Binding as the seal ingress and per-seal Review as the refresh ingress, including the different returned results.",
+    "proof": {
+      "digest": "c18c6936c4b557dc69a87ab17b129971edb65acd3a48f49974390ccbad51ea91",
+      "name": "Seal and refresh ownership"
+    }
+  },
+  {
+    "id": "A1-0a7a5443a531c339",
+    "destination": "branch",
+    "reason": "The validation declaration lists the prohibited re-check options, rejects even explicitly false values, and keeps scope/target rejection first when resume is absent.",
+    "proof": {
+      "digest": "a776902c6b12205feaf758afbe073e7aa40bc9464202f832fdfd85e483ea90b2",
+      "name": "invalidSealRequest"
+    }
+  },
+  {
+    "id": "A1-f8b42213774d8f6a",
+    "destination": "protocol",
+    "reason": "Separates Station's use of Binding recovery from Binding's invocation of the injected Ship handoff.",
+    "proof": {
+      "digest": "c18c6936c4b557dc69a87ab17b129971edb65acd3a48f49974390ccbad51ea91",
+      "name": "Seal and refresh ownership"
+    }
+  },
+  {
+    "id": "A1-5de65bdcd9ba7e6c",
+    "destination": "protocol",
+    "reason": "Binding owns per-session serialization, not the adapter. The simultaneous-starts test asserts one success, one refusal naming that seal, and only the winner's open seal on disk.",
+    "proof": {
+      "digest": "c18c6936c4b557dc69a87ab17b129971edb65acd3a48f49974390ccbad51ea91",
+      "name": "Seal and refresh ownership"
+    }
+  },
+  {
+    "id": "A1-141e1e0d442d7896",
+    "destination": "protocol",
+    "reason": "Fresh, resumed, re-check, and replacement starts are all Binding decisions; this tool does not duplicate that routing.",
+    "proof": {
+      "digest": "c18c6936c4b557dc69a87ab17b129971edb65acd3a48f49974390ccbad51ea91",
+      "name": "Seal and refresh ownership"
+    }
+  },
+  {
+    "id": "A1-514fa73c3e849022",
+    "destination": "protocol",
+    "reason": "The owner-only refresh tool submits a typed request to Review, whose refresh command owns the one allowed re-pin; the freshness test checks that a second edit is stale.",
+    "proof": {
+      "digest": "c18c6936c4b557dc69a87ab17b129971edb65acd3a48f49974390ccbad51ea91",
+      "name": "Seal and refresh ownership"
+    }
+  }
+]

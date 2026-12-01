@@ -4,7 +4,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
+        file: "src/workflow/review/door-access.ts",
         find: 'return finished(undefined, "cancelled");\n          }\n\n          const committed = yield* base.commit(sealId, staged.value);',
         replace:
           'return finished(undefined, "cancelled");\n          }\n\n          const committed = { seal: staged.value.revision?.seal ?? staged.value.seal, version: undefined };',
@@ -25,9 +25,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/logic.ts",
-        find: "      if (prior && !prior.admitted) {",
-        replace: "      if (false) {",
+        file: "src/workflow/review/effect/wake.ts",
+        find: "  if (awaitingAcknowledgement) {",
+        replace: "  if (false) {",
       },
     ],
     guards: [
@@ -45,9 +45,10 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/observer/definition.ts",
-        find: '    : ({ target: "#observer.locating" } as const);',
-        replace: '    : ({ target: "#observer.ended" } as const);',
+        file: "src/workflow/review/observer/machine/machine.ts",
+        find: '          isOver(event.output) ? { target: "ended" } : { target: "locating" },',
+        replace:
+          '          isOver(event.output) ? { target: "ended" } : { target: "ended" },',
       },
     ],
     guards: [
@@ -65,7 +66,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
+        file: "src/workflow/review/active-seal.ts",
         find: "          holder !== undefined || Option.isSome(local) || bound.has(sealId)",
         replace: "          Option.isSome(local) || bound.has(sealId)",
       },
@@ -85,9 +86,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "      Effect.map(([open, reported]) => [...open, ...reported]),",
-        replace: "      Effect.map(([open]) => [...open]),",
+        file: "src/workflow/review/reconciliation.ts",
+        find: "    Effect.map(([open, reported]) => [...open, ...reported]),",
+        replace: "    Effect.map(([open]) => [...open]),",
       },
     ],
     guards: [
@@ -105,10 +106,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/logic.ts",
-        find: "        .context({ sessionID })\n        .pipe(Effect.timeoutOption(HOST_READ_TIMEOUT));",
-        replace:
-          "        .context({ sessionID })\n        .pipe(Effect.map(Option.some));",
+        file: "src/workflow/review/effect/wake.ts",
+        find: "      .context({ sessionID })\n      .pipe(boundRecoveryHostRead);",
+        replace: "      .context({ sessionID })\n      .pipe(Effect.asSome);",
       },
     ],
     guards: [
@@ -126,9 +126,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "        onSome: (clear) => clear(owner, seal.id),",
-        replace: "        onSome: () => base.removeMarkerIf(owner, seal.id),",
+        file: "src/workflow/review/session-ports.ts",
+        find: "          onSome: (clear) => clear(owner, seal.id),",
+        replace: "          onSome: () => base.removeMarkerIf(owner, seal.id),",
       },
     ],
     guards: [
@@ -166,9 +166,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "    return (seal: Seal) =>\n      seal.host === host.location.directory ||",
-        replace: "    return (seal: Seal) =>\n      true ||",
+        file: "src/workflow/review/reconciliation.ts",
+        find: "      seal.host === host.location.directory ||",
+        replace: "      true ||",
       },
     ],
     guards: [
@@ -187,6 +187,30 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
+        find: "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest\n  );",
+        replace:
+          "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest,\n    reviewWriterViews(office).adopt\n  );",
+      },
+      {
+        file: "src/workflow/review/launches.ts",
+        find: "  nextRequest: (kind: string) => RequestId\n) => {",
+        replace:
+          "  nextRequest: (kind: string) => RequestId,\n  adopt: (id: SealId) => Effect.Effect<void, unknown>\n) => {",
+      },
+      {
+        file: "src/workflow/review/launches.ts",
+        find: "    takeOrigin: takeOrigin(runningLaunches, carryover, running, nextRequest),",
+        replace:
+          "    takeOrigin: takeOrigin(runningLaunches, carryover, running, nextRequest, adopt),",
+      },
+      {
+        file: "src/workflow/review/launches.ts",
+        find: "    nextRequest: (kind: string) => RequestId\n  ) =>",
+        replace:
+          "    nextRequest: (kind: string) => RequestId,\n    adopt: (id: SealId) => Effect.Effect<void, unknown>\n  ) =>",
+      },
+      {
+        file: "src/workflow/review/launches.ts",
         find: "      if (sealId === undefined) {\n        return hinted;\n      }",
         replace:
           "      if (sealId === undefined) {\n        if (hinted !== undefined) {\n          yield* adopt(hinted).pipe(Effect.ignore);\n        }\n\n        return hinted;\n      }",
@@ -207,10 +231,10 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: '              Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),',
+        file: "src/workflow/review/reconciliation.ts",
+        find: '            Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),',
         replace:
-          '              Effect.catchTag("MailroomClosed", () => Effect.succeed(false)),',
+          '            Effect.catchTag("MailroomClosed", () => Effect.succeed(false)),',
       },
     ],
     guards: [
@@ -228,7 +252,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
+        file: "src/workflow/review/reconciliation.ts",
         find: "  const told = (sealId: SealId) =>\n    mailroom.detach(\n",
         replace: "  const told = (sealId: SealId) =>\n    Effect.asVoid(\n",
       },
@@ -248,9 +272,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "          ([session, sealId]) => hints.rehintSeal(session, sealId),\n",
-        replace: "          () => Effect.void,\n",
+        file: "src/workflow/review/reconciliation.ts",
+        find: "        ([session, sealId]) => hints.rehintSeal(session, sealId),\n",
+        replace: "        () => Effect.void,\n",
       },
     ],
     guards: [
@@ -313,10 +337,9 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "      hinted,\n      hintedSeal: base.boundTo,\n",
-        replace:
-          "      hinted: base.hinted,\n      hintedSeal: base.boundTo,\n",
+        file: "src/workflow/review/session-ports.ts",
+        find: "    hinted,\n    hintedSeal: base.boundTo,\n",
+        replace: "    hinted: base.hinted,\n    hintedSeal: base.boundTo,\n",
       },
     ],
     guards: [

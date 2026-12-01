@@ -1,0 +1,11 @@
+[
+  {
+    "id": "A1-00c0df7ec5d816b4",
+    "destination": "branch",
+    "reason": "The reconciliation invoke settles missed runs inline only when the loaded seal matches the installed writer key. Dispatch reads the host record and skips still-running children; the ordinary rehydrate test observes a missed ending settle on startup without advancing the clock. A mismatched key is the producer's separate turn, not inline authority.",
+    "proof": {
+      "digest": "168344e28e48943bd8cd05fab34bbbf8a388f8b998e498d8b15297fad38750aa",
+      "name": "reconcileLogic"
+    }
+  }
+]

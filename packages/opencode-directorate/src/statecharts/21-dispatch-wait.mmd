@@ -5,9 +5,9 @@ stateDiagram-v2
     %% Rule: Return as soon as a report is filed, the review phase changes, or a watched call is still present and no longer outstanding; never miss a change committed between the entry read and the first snapshot.
     %% Question: A run that ends and restarts within one commit is never seen ended. Can one transaction both end and restart a watched run?
     %% Source: export const waitTool
-    %% Source: const elsewhere = (sealId
-    %% Source: const observe = (sealId
-    %% Source: export const observerMachine = setupEffect
+    %% Source: const elsewhere = (
+    %% Source: observe: (sealId: SealId) =>
+    %% Source: export const observerMachine = setup.createMachine({
     %% Source: export const bulletinService = {
     %% Tests: directorate_wait wakes on a committed run ending
     %% Tests: test("a waiter spanning a handover between two activations wakes only once its run ends, and never takes the writer back", () =>

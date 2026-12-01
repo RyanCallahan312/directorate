@@ -2,57 +2,47 @@ import { createEffectLogic } from "@xstate/effect";
 import { Context, Duration, Schema } from "effect";
 import type { Effect } from "effect";
 
-// ---------- the observer ----------
-// The observer: one per observation of a review (`Sessions.observe`, which directorate_wait follows), a small machine
-// hosted by `createEffectActor` in the observing stream's scope. It follows the review wherever its committed state is:
-// the actor's snapshots while it runs here, the store while a writer in another activation (or this one's, coming up or
-// stepping down) holds it, and, once no writer anywhere has held it for a grace period, its actor brought up here to
-// serve the read. It never takes the writer from anyone.
-//
-//   opening ─▶ following.local ⇄ locating ⇄ following.remote
-//      │ unheld      ▲    │ unheld          ▲ announced
-//      ▼             │    ▼                 │
-//   adopting ◀──grace── unheld ─────────────┘
-//      │ a reported seal, or a read that failed (every following state)
-//      ▼
-//    ended
-//
-// What it follows is sent to the observation's sink on its desk; the stream reads the sink.
+import { ClaimHolder } from "../../../platform/platform.ts";
 
-/** Where the review's committed state is now: its actor runs here, a writer holds it elsewhere, or none does. */
-const WhereSchema = Schema.Literals(["local", "remote", "unheld"]);
-
-const isLocal = Schema.is(WhereSchema.pick(["local"]));
-
-const isRemote = Schema.is(WhereSchema.pick(["remote"]));
-
-/** Where the review is, and its holder's token while one holds it. */
-const LocatedSchema = Schema.Struct({
-  holder: Schema.UndefinedOr(Schema.String),
-  where: WhereSchema,
+export const RemoteInputSchema = Schema.Struct({
+  holder: Schema.toType(ClaimHolder),
 });
 
-/** How a stretch of following ended: the review moved on (look again), or the observation is over. */
+export const ObserverStates = {
+  adopting: {},
+  ended: { id: "observer.ended" satisfies "observer.ended", schemas: {} },
+  following: {
+    states: {
+      local: {},
+      remote: {
+        schemas: { input: RemoteInputSchema },
+      },
+    },
+  },
+  locating: {
+    id: "observer.locating" satisfies "observer.locating",
+    schemas: {},
+  },
+  opening: {},
+  unheld: {},
+};
+
+export const LocatedSchema = Schema.TaggedUnion({
+  Local: {},
+  Remote: RemoteInputSchema.fields,
+  Unheld: {},
+});
+
 const StretchSchema = Schema.Literals(["moved", "over"]);
 
-const isOver = Schema.is(StretchSchema.pick(["over"]));
+export const isOver = Schema.is(StretchSchema.pick(["over"]));
 
-/**
- * How long an observer waits, once a review it follows has no writer anywhere, before bringing the review up itself: a
- * claim is free for a moment in every handover, and the activation that asked for it announces as it takes it.
- */
 export const UNHELD_GRACE = Duration.seconds(1);
 
-/**
- * What an observation's effects reach: where the review is, each way of following it (each sends what it sees to the
- * observation's sink, and ends `over` once it sent a reported seal or failed the sink), and the next change announced.
- */
 const observerDesk = (
   locate: Effect.Effect<typeof LocatedSchema.Type>,
   local: Effect.Effect<typeof StretchSchema.Type>,
-  remote: (
-    holder: string | undefined
-  ) => Effect.Effect<typeof StretchSchema.Type>,
+  remote: (holder: ClaimHolder) => Effect.Effect<typeof StretchSchema.Type>,
   adopt: Effect.Effect<typeof StretchSchema.Type>,
   announced: Effect.Effect<void>,
   end: Effect.Effect<void>
@@ -63,52 +53,33 @@ export class ObserverDesk extends Context.Service<
   ReturnType<typeof observerDesk>
 >()("directorate/ObserverDesk") {}
 
-/** An observation's desk from its parts. */
 export const observerDeskOf = (...parts: Parameters<typeof observerDesk>) =>
   ObserverDesk.of(observerDesk(...parts));
 
 export const locateLogic = createEffectLogic({
   effect: ObserverDesk.use((desk) => desk.locate),
+  schemas: { output: LocatedSchema },
 });
 
 export const localLogic = createEffectLogic({
   effect: ObserverDesk.use((desk) => desk.local),
+  schemas: { output: StretchSchema },
 });
 
 export const remoteLogic = createEffectLogic({
   effect: ({ input }) => ObserverDesk.use((desk) => desk.remote(input.holder)),
   schemas: {
-    input: Schema.Struct({ holder: Schema.UndefinedOr(Schema.String) }),
+    input: RemoteInputSchema,
+    output: StretchSchema,
   },
 });
 
 export const adoptLogic = createEffectLogic({
   effect: ObserverDesk.use((desk) => desk.adopt),
+  schemas: { output: StretchSchema },
 });
 
 export const announcedLogic = createEffectLogic({
   effect: ObserverDesk.use((desk) => desk.announced),
+  schemas: { output: Schema.Void },
 });
-
-/** Where a look found the review: following it there, or (`unheld`) the state an unheld review goes to. */
-export const followed = (
-  located: typeof LocatedSchema.Type,
-  unheld: "adopting" | "unheld"
-) => {
-  if (isLocal(located.where)) {
-    return { target: "#observer.following.local" } as const;
-  }
-
-  return isRemote(located.where)
-    ? ({
-        context: { holder: located.holder },
-        target: "#observer.following.remote",
-      } as const)
-    : ({ context: { holder: undefined }, target: unheld } as const);
-};
-
-/** A stretch of following ended: over, or look again. */
-export const stretched = (stretch: typeof StretchSchema.Type) =>
-  isOver(stretch)
-    ? ({ target: "#observer.ended" } as const)
-    : ({ target: "#observer.locating" } as const);

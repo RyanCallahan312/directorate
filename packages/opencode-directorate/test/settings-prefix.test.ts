@@ -295,6 +295,50 @@ test("the line is served while the review is busy with a command", async () => {
   );
 });
 
+test("a busy Review serves its frozen settings directly, then filing restores the unfrozen fallback", async () => {
+  const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
+  Effect.runSync(Queue.offer(reads, read({ mode: "full" })));
+  Effect.runSync(Queue.offer(reads, read({ mode: "code-quality" })));
+
+  await prefixed(reads, ({ push, seal }) =>
+    Effect.gen(function* busy() {
+      const door = yield* ReviewDoor;
+      const entered = yield* Deferred.make<true>();
+      const release = yield* Deferred.make<true>();
+
+      // A command holds the review's `work` busy, as a wake does while the host admits it.
+      const command = yield* door
+        .mutate(seal.id, BackgroundWrite.make({}), (review) =>
+          Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({
+              out: undefined,
+              report: "# Directive",
+              seal: Seal.make({ ...review.seal, reportedAt: T0 }),
+            })
+          )
+        )
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(entered);
+
+      const [first, second, remaining] = yield* Effect.all([
+        push(),
+        push(),
+        Queue.size(reads),
+      ]).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+
+      yield* Fiber.join(command);
+      assert.deepEqual(first, ["[directorate settings] mode full"]);
+      assert.deepEqual(second, ["[directorate settings] mode full"]);
+      assert.equal(remaining, 1, "busy replies did not use the fallback read");
+      assert.deepEqual(yield* push(), [
+        "[directorate settings] mode code-quality",
+      ]);
+    })
+  );
+});
+
 test("filing cancels a load in flight and discards the frozen line: nothing is frozen after filing", async () => {
   const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
   const started = Deferred.makeUnsafe<true>();

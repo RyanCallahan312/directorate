@@ -603,15 +603,6 @@
     }
   },
   {
-    "id": "A1-00c0df7ec5d816b4",
-    "destination": "branch",
-    "reason": "Reconciliation uses the inner door only for the ID this writer holds; a differing embedded ID instead reserves a correlated foreign turn and waits outside the writer invocation. The same-key and embedded-key tests verify the ordered reread and write, and the 093e51b ordinary reciprocal and custody replays verify unchanged claim and deadline behavior.",
-    "proof": {
-      "digest": "fc87bf352009c91e5d49eecaafdcc147bd78d12c98523d046d820e961a7c76b6",
-      "name": "reconcileLogic"
-    }
-  },
-  {
     "id": "A1-5b809e244f8cd817",
     "destination": "discard",
     "reason": "SealJson uses the Seal root that re-applies windowCheck after StoredWindow.fields is spread. The root rejects reversed endpoints and round-trips equal endpoints. Removing only the root check fails this exact guard; the generated inverted-root decoder and aggregate rebuild cover adjacent boundaries.",
