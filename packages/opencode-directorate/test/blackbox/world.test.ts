@@ -4,10 +4,10 @@ import { test } from "node:test";
 import { Event } from "@opencode/schema/event";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Effect, Exit, Option, Stream } from "effect";
+import { Cause, Effect, Exit, Option, Stream } from "effect";
 
 import { recording } from "./recording.ts";
-import { worldFor } from "./world.ts";
+import { gate, worldFor } from "./world.ts";
 
 const roots = {
   home: "/fixture/home",
@@ -120,3 +120,129 @@ test(
     assert.ok(Exit.isFailure(await lastPull));
   }
 );
+
+test("the scripted world leaves an interrupted held event pending until stop", async () => {
+  const world = worldFor(roots, recording(), () => 0);
+  const host = await Effect.runPromise(world.activate);
+  const held = gate(0);
+  world.gates.set("event", held);
+  const head = Stream.runHead(host.context.event.subscribe());
+  const stop = new AbortController();
+  const last = new AbortController();
+
+  const event = {
+    created: 0,
+    data: { sessionID: "ses_held" },
+    id: Event.ID.make("evt_held"),
+    type: "session.created",
+  };
+
+  const lost = Effect.runPromise(host.emit(event, true));
+
+  try {
+    const interrupted = Effect.runPromiseExit(head, { signal: stop.signal });
+    await held.entered.promise;
+    assert.equal(
+      host.pending(),
+      true,
+      "the held pull did not acknowledge itself"
+    );
+    stop.abort();
+    const exit = await interrupted;
+    assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+    world.gates.delete("event");
+    held.release.resolve(true);
+
+    const next = { ...event, id: Event.ID.make("evt_next") };
+    const delivered = Effect.runPromise(host.emit(next, true));
+    assert.deepEqual(await Effect.runPromise(head), Option.some(next));
+    const lastPull = Effect.runPromiseExit(head, { signal: last.signal });
+    await delivered;
+    assert.equal(
+      host.pending(),
+      true,
+      "only the delivered event was acknowledged"
+    );
+    last.abort();
+    assert.ok(Exit.isFailure(await lastPull));
+    host.stopped.resolve(true);
+    await lost;
+    assert.equal(
+      host.pending(),
+      true,
+      "stop released the emitter without acknowledging"
+    );
+  } finally {
+    stop.abort();
+    last.abort();
+    held.release.resolve(true);
+    host.stopped.resolve(true);
+  }
+});
+
+test("the scripted world delivers prequeued events in FIFO order regardless of waiting", async ({
+  signal,
+}) => {
+  const host = await Effect.runPromise(
+    worldFor(roots, recording(), () => 0).activate
+  );
+
+  const head = Stream.runHead(host.context.event.subscribe());
+
+  const first = {
+    created: 0,
+    data: { sessionID: "ses_fifo" },
+    id: Event.ID.make("evt_first"),
+    type: "session.created",
+  };
+
+  const second = { ...first, id: Event.ID.make("evt_second") };
+  const third = { ...first, id: Event.ID.make("evt_third") };
+
+  try {
+    const firstAck = Effect.runPromise(host.emit(first, true));
+    await Effect.runPromise(host.emit(second, false));
+    const thirdAck = Effect.runPromise(host.emit(third, true));
+
+    await Effect.runPromise(
+      Effect.forEach(
+        [first, second, third],
+        (event) =>
+          head.pipe(
+            Effect.tap((received) =>
+              Effect.sync(() => {
+                assert.deepEqual(received, Option.some(event));
+                assert.equal(
+                  host.pending(),
+                  true,
+                  "the delivered event is still awaiting acknowledgement"
+                );
+              })
+            )
+          ),
+        { discard: true }
+      ),
+      { signal }
+    );
+
+    const stop = new AbortController();
+
+    const empty = Effect.runPromiseExit(head, {
+      signal: AbortSignal.any([signal, stop.signal]),
+    });
+
+    try {
+      await Promise.all([firstAck, thirdAck]);
+      assert.equal(
+        host.pending(),
+        false,
+        "the empty pull acknowledges the last event"
+      );
+    } finally {
+      stop.abort();
+      await empty;
+    }
+  } finally {
+    host.stopped.resolve(true);
+  }
+});

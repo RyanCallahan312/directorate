@@ -40,7 +40,6 @@ import {
   Exit,
   Function,
   Layer,
-  Queue,
   Schema,
   Scope,
   Stream,
@@ -53,6 +52,7 @@ import { nodeLayer } from "../src/platform/platform.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
+import { eventTransport } from "./blackbox/event-transport.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
@@ -220,14 +220,8 @@ class SubscriptionDropped extends Data.TaggedError("SubscriptionDropped") {}
 
 /** Serves one event per pull, so the plugin asking for the next event means it finished the previous one. */
 export const eventBus = (now: () => number) => {
-  const queue = Effect.runSync(
-    Queue.unbounded<{
-      event: BusEvent & { created: number };
-      handled: Deferred.Deferred<true>;
-    }>()
-  );
-
-  let current: Deferred.Deferred<true> | undefined;
+  const transport =
+    Effect.runSync(eventTransport<BusEvent & { created: number }>());
 
   let gate:
     | { entered: Deferred.Deferred<true>; release: Deferred.Deferred<true> }
@@ -246,9 +240,8 @@ export const eventBus = (now: () => number) => {
       runPromise(
         Effect.gen(function* emit() {
           const handled = yield* Deferred.make<true>();
-          yield* Queue.offer(queue, {
-            event: { created: now(), ...event },
-            handled,
+          yield* transport.enqueue({ created: now(), ...event }, () => {
+            Deferred.doneUnsafe(handled, Exit.succeed(true));
           });
           yield* Deferred.await(handled);
         })
@@ -264,20 +257,13 @@ export const eventBus = (now: () => number) => {
       };
     },
     post: (event: BusEvent) => {
-      Queue.offerUnsafe(queue, {
-        event: { created: now(), ...event },
-        handled: Deferred.makeUnsafe<true>(),
-      });
+      transport.post({ created: now(), ...event });
     },
     subscribe: ({ types }: { types?: readonly string[] } = {}) =>
       Stream.fromEffectRepeat(
         Effect.gen(function* subscribe() {
-          if (current) {
-            yield* Deferred.succeed(current, true);
-          }
-
           const next = yield* Effect.raceFirst(
-            Queue.take(queue),
+            transport.beginPull(),
             Deferred.await(dropped).pipe(
               Effect.andThen(
                 Effect.sync(() => {
@@ -288,7 +274,7 @@ export const eventBus = (now: () => number) => {
             )
           );
 
-          current = next.handled;
+          transport.acknowledgeOnNextPull(next.ack);
 
           if (gate) {
             const { entered, release } = gate;

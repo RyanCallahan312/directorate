@@ -2,8 +2,12 @@
 // with or without overlap, hands a review to the activation that replaces the old one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+
+import { Cause, Effect, Exit, Option, Stream } from "effect";
 
 import {
+  eventBus,
   harness,
   reload,
   repo,
@@ -58,4 +62,115 @@ test("ending a test cancels its wait for quiescence", async () => {
   const waiting = settled(undefined, controller.signal);
   controller.abort();
   await assert.rejects(waiting, { name: "AbortError" });
+});
+
+test("the harness acknowledges an interrupted held event on the following pull", async () => {
+  const bus = eventBus(() => 1);
+  const head = Stream.runHead(bus.subscribe());
+  const first = bus.holdNext();
+  const stop = new AbortController();
+  const interrupted = Effect.runPromiseExit(head, { signal: stop.signal });
+  const following = new AbortController();
+  const raw = { created: Number.NaN, data: { signed: -0 }, type: "arbitrary" };
+  let acknowledged = false;
+
+  const emit = bus.emit(raw).then(() => {
+    acknowledged = true;
+  });
+
+  try {
+    await first.entered;
+    // Sample the emitter after its queued Promise continuations, with the gate still held.
+    await turn();
+    assert.equal(
+      acknowledged,
+      false,
+      "the held pull did not acknowledge itself"
+    );
+    stop.abort();
+    const exit = await interrupted;
+    assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+
+    const second = bus.holdNext();
+
+    try {
+      const received = Effect.runPromiseExit(head, {
+        signal: following.signal,
+      });
+
+      bus.post(raw);
+      await second.entered;
+      await turn();
+      assert.equal(
+        acknowledged,
+        true,
+        "the following pull acknowledged the interrupted held event"
+      );
+      second.release();
+      assert.deepEqual(await received, Exit.succeed(Option.some(raw)));
+      await emit;
+    } finally {
+      following.abort();
+      second.release();
+    }
+  } finally {
+    stop.abort();
+    first.release();
+  }
+});
+
+test("the harness filters raw events and resets each dropped subscription", async ({
+  signal,
+}) => {
+  const bus = eventBus(() => 1);
+
+  const read = () =>
+    Effect.runPromiseExit(
+      Stream.runHead(bus.subscribe({ types: ["session.created"] })),
+      { signal }
+    );
+
+  const raw = {
+    created: Number.NaN,
+    data: { signed: -0 },
+    type: "session.created",
+  };
+
+  const next = { ...raw, data: { next: true } };
+  const skipped = bus.emit({ ...raw, type: "arbitrary" });
+  bus.post(raw);
+  const following = bus.emit(next);
+
+  assert.deepEqual(await read(), Exit.succeed(Option.some(raw)));
+  await skipped;
+  assert.deepEqual(await read(), Exit.succeed(Option.some(next)));
+
+  const dropAndReadGap = async (round: number) => {
+    let completed = false;
+
+    const empty = read().then((exit) => {
+      completed = true;
+
+      return exit;
+    });
+
+    await following;
+    await turn();
+    assert.equal(completed, false, `round ${round}: no stale drop`);
+
+    bus.drop();
+    const exit = await empty;
+    assert.ok(Exit.isFailure(exit));
+    assert.equal(
+      Option.getOrUndefined(Cause.findErrorOption(exit.cause))?._tag,
+      "SubscriptionDropped"
+    );
+
+    const gap = { ...raw, data: { round } };
+    bus.post(gap);
+    assert.deepEqual(await read(), Exit.succeed(Option.some(gap)));
+  };
+
+  await dropAndReadGap(1);
+  await dropAndReadGap(2);
 });

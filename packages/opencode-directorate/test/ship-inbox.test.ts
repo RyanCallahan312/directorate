@@ -14,17 +14,24 @@ import {
   sendAndAwait,
   waitFor,
 } from "@xstate/effect";
-import { Deferred, Effect, Option, Schema } from "effect";
+import type { EffectActorOptions } from "@xstate/effect";
+import { Deferred, Effect, Option, Predicate, Queue, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import {
   getInitialMicrosteps,
   getMicrosteps,
   initialTransition,
+  isMachineSnapshot,
   transition,
   types,
 } from "xstate";
-import type { InputFrom, StateNode, StateValue } from "xstate";
+import type {
+  InputFrom,
+  StateNode,
+  StateValue,
+  TransitionInspectionEvent,
+} from "xstate";
 
 import { shipClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
@@ -37,18 +44,30 @@ import {
   ShipCommandRefused,
   ShipElsewhere,
 } from "../src/workflow/ship/command.ts";
+import { SubmitDecision } from "../src/workflow/ship/decision.ts";
+import { ShipDesk } from "../src/workflow/ship/desk.ts";
+import type { committed } from "../src/workflow/ship/effect/committed.ts";
 import type { inquired } from "../src/workflow/ship/effect/inquire.ts";
 import type { load } from "../src/workflow/ship/effect/load.ts";
-import { JobSchema } from "../src/workflow/ship/logic.ts";
-import type { committed } from "../src/workflow/ship/logic.ts";
+import { retainInvocations } from "../src/workflow/ship/invocations.ts";
+import {
+  JobSchema,
+  TriggerSchema,
+  VerdictSchema,
+} from "../src/workflow/ship/job.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import {
   acceptedRequest,
   handover,
   heldJobOf,
   isBusy,
+  isSubmitting,
 } from "../src/workflow/ship/machine/selectors.ts";
-import { WriteNumberSchema } from "../src/workflow/ship/protocol.ts";
+import {
+  InvokeInputs,
+  InvokeOutputs,
+  WriteNumberSchema,
+} from "../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../src/workflow/ship/run.ts";
 import {
   delivered,
@@ -61,6 +80,12 @@ import {
 import { harness, present, repo, settled, storage } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { runPromise } from "./logs.ts";
+import {
+  marker,
+  origin,
+  waiting,
+  withPlan,
+} from "./machine-routing/ship-fixture.ts";
 import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
 
 let lettersBefore = 0;
@@ -324,6 +349,11 @@ const unexpectedReply = () => Effect.die("unexpected ship reply");
 
 const isJobArgument = Schema.is(Schema.Struct({ job: JobSchema }));
 
+const invoke = <K extends keyof typeof InvokeInputs>(name: K) => ({
+  input: InvokeInputs[name],
+  output: InvokeOutputs[name],
+});
+
 const routing = {
   actions: {
     abort: unexpectedReply,
@@ -354,6 +384,251 @@ const routing = {
     submitted: parked,
   },
 };
+
+test("Ship appends render rulings before Submit, drains them in FIFO, and answers new rulings while submitting", () =>
+  runPromise(
+    Effect.gen(function* verdictsDuringSubmit() {
+      const decide = yield* Deferred.make<true>();
+      const closing = yield* Deferred.make<true>();
+      const replies: (typeof RequestIdSchema.Type)[] = [];
+
+      const stale = ShipState.make({
+        ...withPlan,
+        boot: BootIdSchema.make("previous-boot"),
+      });
+
+      const submission = SubmitDecision.make({
+        id: marker,
+        intent: waiting,
+        manual: true,
+        submitted: waiting,
+        text: "Submit after checking the pending renders.",
+      });
+
+      const machine = shipMachine.provide({
+        actors: {
+          ...routing.actors,
+          decided: createEffectLogic({
+            effect: ({ input: seen }) =>
+              Deferred.await(decide).pipe(
+                Effect.as({ input: seen, value: submission })
+              ),
+            schemas: invoke("decided"),
+          }),
+          load: createEffectLogic({
+            effect: Effect.succeedSome({
+              attaching: undefined,
+              now: EpochMillis.make(0),
+              owned: false,
+              session: undefined,
+              ship: undefined,
+            }),
+            schemas: invoke("load"),
+          }),
+          promoted: createEffectLogic({
+            effect: ({ input: seen }) => {
+              const hidden = seen.entries.length === 0;
+
+              return Effect.succeed({
+                input: seen,
+                value: Option.some({
+                  base: hidden ? withPlan : stale,
+                  hidden,
+                  promoted: true,
+                  superseded: undefined,
+                }),
+              });
+            },
+            schemas: invoke("promoted"),
+          }),
+          replanned: createEffectLogic({
+            effect: ({ input: seen }) =>
+              Effect.succeed({ input: seen, value: Option.some(false) }),
+            schemas: invoke("replanned"),
+          }),
+        },
+      });
+
+      const desk = ShipDesk.of({
+        answerOnFailure: unexpectedReply,
+        closing,
+        finish: unexpectedReply,
+        invocations: retainInvocations(),
+        renderSettled: unexpectedReply,
+        supersede: unexpectedReply,
+        unrendered: (id) =>
+          Effect.sync(() => {
+            replies.push(id);
+          }),
+      });
+
+      const begin = Effect.fnUntraced(function* begin(
+        options: EffectActorOptions<typeof machine>
+      ) {
+        const actor = yield* createEffectActor(machine, options).pipe(
+          Effect.provideService(ShipDesk, desk)
+        );
+
+        const completions = yield* Queue.unbounded<TransitionInspectionEvent>();
+
+        const subscription = actor.inspect((event) => {
+          if (
+            event.type === "@xstate.transition" &&
+            Predicate.hasProperty(event.actorRef, "address") &&
+            event.actorRef.address === actor.address &&
+            (event.eventType === "xstate.done.actor" ||
+              event.eventType === "xstate.error.actor")
+          ) {
+            Queue.offerUnsafe(completions, event);
+          }
+        });
+
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => subscription.unsubscribe())
+        );
+
+        const entered = Effect.fnUntraced(function* entered(path: string) {
+          const { eventType, snapshot } = yield* Queue.take(completions);
+          assert.equal(eventType, "xstate.done.actor");
+          assert.ok(
+            isMachineSnapshot(snapshot) && snapshot.matches(path),
+            `invoke completion must enter ${path}`
+          );
+        });
+
+        // Inspection runs before enqueued actions; the next mailbox receipt observes them.
+        const barrier = sendAndAwait(actor, { type: "RECONCILE" });
+
+        return { actor, barrier, entered };
+      });
+
+      const render = Effect.fnUntraced(function* render(
+        writer: Effect.Success<ReturnType<typeof begin>>,
+        requestId: typeof RequestIdSchema.Type,
+        replan: boolean
+      ) {
+        const checking = yield* sendAndAwait(writer.actor, {
+          entries: replan
+            ? [
+                { id: origin, userTurn: true },
+                { id: marker, userTurn: true },
+              ]
+            : [],
+          requestId,
+          type: "RENDER_PLAN",
+        });
+
+        assert.ok(checking.matches("live.context.checking"));
+
+        if (replan) {
+          yield* writer.entered("live.context.replanning");
+        }
+
+        yield* writer.entered("live.context.idle");
+
+        return yield* writer.barrier;
+      });
+
+      const resumeWithRulings = Effect.fnUntraced(function* resumeWithRulings(
+        writer: Effect.Success<ReturnType<typeof begin>>,
+        rulings: readonly (typeof JobSchema.Type)[]
+      ) {
+        const persisted = writer.actor.getPersistedSnapshot();
+
+        const snapshot = {
+          ...persisted,
+          context: { ...persisted.context, rulings: [...rulings] },
+        };
+
+        writer.actor.stop();
+
+        return yield* begin({ snapshot });
+      });
+
+      const first = RequestIdSchema.make("before-submit-compacted");
+      const second = RequestIdSchema.make("before-submit-stale");
+      const original = yield* begin({ input });
+      yield* sendAndAwait(original.actor, {
+        attachments: false,
+        command: parseShipCommand("review this change"),
+        requestId: RequestIdSchema.make("submit"),
+        type: "COMMAND",
+      });
+      yield* original.entered("live.progress.preemptible.deciding");
+
+      const [prior] = (yield* render(original, first, false)).context.rulings;
+      assert.ok(prior, "promoted must append a ruling before submission");
+      assert.equal(prior.requestId, first);
+      assert.ok(TriggerSchema.isAnyOf(["Rendered"])(prior.trigger));
+      assert.ok(VerdictSchema.isAnyOf(["Unqueue"])(prior.trigger.verdict));
+
+      const deciding = yield* render(original, second, true);
+      const [, appended] = deciding.context.rulings;
+      assert.ok(
+        appended,
+        "replanned must append without losing the prior ruling"
+      );
+      assert.equal(appended.requestId, second);
+      assert.ok(TriggerSchema.isAnyOf(["Rendered"])(appended.trigger));
+      assert.ok(VerdictSchema.isAnyOf(["Unplan"])(appended.trigger.verdict));
+      assert.deepEqual(deciding.context.rulings, [prior, appended]);
+      assert.deepEqual(
+        replies,
+        [],
+        "queued rulings must not be answered before Submit"
+      );
+
+      // A live RENDER_PLAN always has a request ID. Seed the ID-less case in the reached deciding snapshot.
+      const rulings = [
+        prior,
+        JobSchema.make({ ...prior, requestId: undefined }),
+        appended,
+      ];
+
+      const writer = yield* resumeWithRulings(original, rulings);
+      yield* Deferred.succeed(decide, true);
+      yield* writer.entered("live.progress.submitting");
+      const submitting = yield* writer.barrier;
+      assert.ok(isSubmitting(submitting));
+      assert.deepEqual(
+        submitting.context.rulings,
+        [],
+        "Submit must clear the ruling queue"
+      );
+      assert.deepEqual(
+        replies,
+        [first, second],
+        "Submit must answer only present request IDs in FIFO order"
+      );
+
+      // Submit clears the queue on entry. Seed an existing FIFO in that reached state to test preservation.
+      const live = yield* resumeWithRulings(writer, rulings);
+      const answered = [first, second];
+
+      for (const registration of ["promoted", "replanned"] as const) {
+        const request = RequestIdSchema.make(`in-submit-${registration}`);
+
+        const after = yield* render(
+          live,
+          request,
+          registration === "replanned"
+        );
+
+        answered.push(request);
+        assert.ok(isSubmitting(after));
+        assert.deepEqual(
+          after.context.rulings,
+          rulings,
+          `${registration} must leave the submitting FIFO alone`
+        );
+        assert.deepEqual(
+          replies,
+          answered,
+          `${registration} must answer immediately while submitting`
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  ));
 
 test("Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work", () => {
   const preemptible = [

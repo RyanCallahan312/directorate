@@ -4,17 +4,10 @@ import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Event } from "@opencode/schema/event";
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
-import {
-  Data,
-  DateTime,
-  Effect,
-  Predicate,
-  Queue,
-  Schema,
-  Stream,
-} from "effect";
+import { Data, DateTime, Effect, Predicate, Schema, Stream } from "effect";
 import type { Types } from "effect";
 
+import { eventTransport } from "./event-transport.ts";
 import { generatedMessage } from "./recording.ts";
 import type { Causal, FilingNotice, Recording, Roots } from "./recording.ts";
 
@@ -202,10 +195,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const activate = Effect.gen(function* activate() {
     const bootStep = trace.step();
 
-    const queue = yield* Queue.unbounded<{
-      event: HostEvent;
-      ack: () => void;
-    }>();
+    const transport = yield* eventTransport<HostEvent>();
 
     const pull = Promise.withResolvers<true>();
     const stopped = Promise.withResolvers<true>();
@@ -215,7 +205,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     const rpcs = new Map<string, { method: RpcMethod; schema: Rpc.Method }>();
     const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
     const skills = new Map<string, Skill.Info>();
-    let acknowledge: (() => void) | undefined;
     let pending = 0;
 
     const emit = (event: HostEvent, wait: boolean) =>
@@ -229,12 +218,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           stamped
         );
         pending += 1;
-        yield* Queue.offer(queue, {
-          ack: () => {
-            pending -= 1;
-            handed.resolve(true);
-          },
-          event: stamped,
+        yield* transport.enqueue(stamped, () => {
+          pending -= 1;
+          handed.resolve(true);
         });
 
         if (wait) {
@@ -431,12 +417,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           Stream.fromEffectRepeat(
             Effect.gen(function* nextEvent() {
               pull.resolve(true);
-              const previous = acknowledge;
-              acknowledge = undefined;
-              previous?.();
-              const next = yield* Queue.take(queue);
+              const next = yield* transport.beginPull();
               yield* hold("event");
-              acknowledge = next.ack;
+              transport.acknowledgeOnNextPull(next.ack);
 
               return next.event;
             })
