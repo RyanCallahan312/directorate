@@ -56,14 +56,14 @@ test("G3 keeps the hinted committed read in the Review selector", () => {
     )
   );
 
-  const withHolds = substitute(
+  const withoutSelector = substitute(
     source(bureau),
     "  committedSeal as selectCommittedSeal,\n",
     ""
   );
 
   const mutant = substitute(
-    `import { holds } from "./machine/context.ts";\n${withHolds}`,
+    `import { holds } from "./machine/context.ts";\n${withoutSelector}`,
     "office.peekWith(id, selectCommittedSeal)",
     `office.peekWith(id, (snapshot) =>
       holds(snapshot.context)
