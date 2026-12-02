@@ -6,7 +6,7 @@ import { sealIdOf } from "../../records/records.ts";
 import { ToolCall } from "../../seal/seal.ts";
 import { bindings, SealInputSchema } from "./binding.ts";
 import type { AutoReporter, Sealed } from "./binding.ts";
-import { ReviewBureau } from "./bureau.ts";
+import { ReviewDoorRefresh } from "./filing-channels.ts";
 import type { refreshSeal } from "./lifecycle.ts";
 import { InvalidRequest } from "./request.ts";
 
@@ -47,7 +47,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   autoReport: AutoReporter,
   sealed: Sealed
 ) {
-  const bureau = yield* ReviewBureau;
+  const door = yield* ReviewDoorRefresh;
 
   const sessionBindings = yield* bindings(autoReport, sealed);
 
@@ -74,7 +74,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
       description:
         "After directorate_report's freshness gate (Containment Drift): re-pin the target once and re-capture it (diff, snapshot, regions); regions whose content is unchanged keep their read receipts, and entries whose anchor or evidence changed reopen for re-verification.",
       *execute(input, c, name) {
-        return yield* bureau.refresh(
+        return yield* door.refresh(
           yield* sealIdOf(input.seal, "door"),
           ToolCall.make({
             actor: actorFromToolContext(c),
@@ -88,5 +88,5 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
     });
   };
 
-  return { recover: sessionBindings.recover, tools };
+  return { repairPendingIntents: sessionBindings.repairPendingIntents, tools };
 });

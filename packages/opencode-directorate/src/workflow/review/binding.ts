@@ -14,6 +14,7 @@ import {
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
+import { ReviewReconciliation, SessionMarkers } from "../../seal/seal.ts";
 import {
   activationLatches,
   BindingCancellationLatches,
@@ -30,7 +31,6 @@ import {
 } from "./binding/ports.ts";
 import type { AutoReporter, Sealed } from "./binding/ports.ts";
 import type { SealInput } from "./binding/protocol.ts";
-import { ReviewBureau } from "./bureau.ts";
 
 export { bindingMachine } from "./binding/machine/machine.ts";
 
@@ -45,7 +45,7 @@ const warnRecoveryFailure = (session: SessionId) =>
 
 const eligibleBootIntents = Effect.fnUntraced(function* eligibleBootIntents(
   location: Location.Ref,
-  mine: ReviewBureau["Service"]["mine"]
+  isHome: ReviewReconciliation["Service"]["isHome"]
 ) {
   const store = yield* Records;
   const pending = yield* bindingIntents;
@@ -53,7 +53,7 @@ const eligibleBootIntents = Effect.fnUntraced(function* eligibleBootIntents(
   const legacyHome = Effect.fnUntraced(function* legacyHome(
     intent: BindingIntent
   ) {
-    const belongsHere = yield* mine;
+    const belongsHere = yield* isHome;
 
     const named = yield* Effect.forEach(
       [
@@ -104,19 +104,18 @@ export const bindings = Effect.fnUntraced(function* bindings(
   sealed: Sealed
 ) {
   const mailroom = yield* Mailroom;
-  const bureau = yield* ReviewBureau;
+  const recovery = yield* ReviewReconciliation;
+  const markers = yield* SessionMarkers;
   const { location } = yield* Host;
   const starts = yield* mailroom.channel<string, Error>();
-  const bootRecover = yield* eligibleBootIntents(location, bureau.mine);
+  const bootRecover = yield* eligibleBootIntents(location, recovery.isHome);
 
   const teller = yield* Deferred.make<MarkerTeller>();
 
   const clearMarker = (session: SessionId, seal: SealId) =>
     mailroom
       .detach(
-        Deferred.await(teller).pipe(
-          Effect.flatMap((tell) => tell(session, seal))
-        )
+        Effect.flatMap(Deferred.await(teller), (tell) => tell(session, seal))
       )
       .pipe(Effect.asVoid);
 
@@ -145,7 +144,7 @@ export const bindings = Effect.fnUntraced(function* bindings(
       .pipe(ignore(`could not clear the marker of ${session}`))
   );
 
-  yield* bureau.markers.clearWith(clearMarker);
+  yield* markers.clearWith(clearMarker);
 
   const recovered = (session: SessionId) =>
     office
@@ -157,7 +156,7 @@ export const bindings = Effect.fnUntraced(function* bindings(
       );
 
   return {
-    recover: bootRecover(recovered),
+    repairPendingIntents: bootRecover(recovered),
     start: (actor: Actor, request: SealInput) =>
       office.ask(starts, actor.session, (requestId) => ({
         actor,

@@ -1,6 +1,5 @@
 import {
   Context,
-  Duration,
   Effect,
   Exit,
   Function,
@@ -11,11 +10,11 @@ import {
   Scope,
 } from "effect";
 
-import { ProcessIdentity } from "../platform/platform.ts";
-import { leaseStaleAge, openLeaseFile } from "./lease/file.ts";
+import { Leased, ProcessIdentity, Refused } from "../platform/platform.ts";
+import { openLeaseFile } from "./lease/file.ts";
 import type { LeaseFile } from "./lease/file.ts";
 import { openHolding } from "./lease/holding.ts";
-import { leaseBeatInterval, LeaseGranted } from "./lease/protocol.ts";
+import { LeaseGranted, LeaseOutcomeSchema } from "./lease/protocol.ts";
 import type { HeldElsewhere } from "./lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "./lease/registry.ts";
 import { defaultStateRoot, StateRoot } from "./state-root.ts";
@@ -32,11 +31,6 @@ export {
 } from "./lease/protocol.ts";
 
 export type { LeaseOutcome } from "./lease/protocol.ts";
-
-const heartbeatMillis = Duration.toMillis(leaseBeatInterval);
-const staleMillis = Duration.toMillis(leaseStaleAge);
-
-export { heartbeatMillis as HEARTBEAT_MS, staleMillis as STALE_MS };
 
 const coveredRoots = Effect.gen(function* coveredRoots() {
   const paths = yield* Path.Path;
@@ -167,3 +161,27 @@ export class ServerLease extends Context.Service<
 >()("directorate/ServerLease") {
   static readonly layer = Layer.effect(ServerLease, make);
 }
+
+export const stationLease = (lease: ServerLease["Service"]) => ({
+  acquire: lease.acquire.pipe(
+    Effect.map(
+      LeaseOutcomeSchema.match({
+        Granted: ({ token }) => Leased.make({ token }),
+        HeldElsewhere: (held) =>
+          held.host === undefined
+            ? Refused.make({ pid: held.pid })
+            : Refused.make({ host: held.host, pid: held.pid }),
+      })
+    )
+  ),
+  holder: lease.holder.pipe(
+    Effect.map(
+      Option.map((held) =>
+        held.host === undefined
+          ? Refused.make({ pid: held.pid })
+          : Refused.make({ host: held.host, pid: held.pid })
+      )
+    )
+  ),
+  lost: (token: string) => lease.lost(LeaseGranted.make({ token })),
+});

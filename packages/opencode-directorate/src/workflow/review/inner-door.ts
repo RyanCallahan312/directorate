@@ -4,10 +4,10 @@ import type { SealId } from "../../seal/seal-id.ts";
 import type { Committed } from "./protocol.ts";
 
 export const InnerDoor = Context.Reference<{
-  readonly adopt: (committed: Committed) => Effect.Effect<void>;
+  readonly recordCommit: (committed: Committed) => Effect.Effect<void>;
   readonly holds: (sealId: SealId) => boolean;
 }>("directorate/InnerDoor", {
-  defaultValue: () => ({ adopt: () => Effect.void, holds: () => false }),
+  defaultValue: () => ({ holds: () => false, recordCommit: () => Effect.void }),
 });
 
 export const behindInnerDoor = <E, R>(
@@ -19,8 +19,9 @@ export const behindInnerDoor = <E, R>(
 
     yield* body.pipe(
       Effect.provideService(InnerDoor, {
-        adopt: (committed) => Ref.set(latestCommit, Option.some(committed)),
         holds: (id) => id === sealId,
+        recordCommit: (committed) =>
+          Ref.set(latestCommit, Option.some(committed)),
       })
     );
 

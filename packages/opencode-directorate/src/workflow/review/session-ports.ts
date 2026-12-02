@@ -14,13 +14,14 @@ export const reviewSessionRouting = (
     Base,
     | "active"
     | "agent"
-    | "bind"
-    | "boundSeals"
-    | "boundTo"
     | "directory"
+    | "hintSession"
     | "hinted"
+    | "hintedSeal"
+    | "hintedSeals"
     | "info"
     | "interrupt"
+    | "moveBinding"
     | "notify"
   >,
   hints: Pick<SessionHints["Service"], "sealHint">,
@@ -50,12 +51,13 @@ export const reviewSessionRouting = (
     active: base.active,
     agent: base.agent,
     directory: base.directory,
-    hintSession: base.bind,
+    hintSession: base.hintSession,
     hinted,
-    hintedSeal: base.boundTo,
-    hintedSeals: base.boundSeals,
+    hintedSeal: base.hintedSeal,
+    hintedSeals: base.hintedSeals,
     info: base.info,
     interrupt: base.interrupt,
+    moveBinding: base.moveBinding,
     notify: base.notify,
   });
 };
@@ -63,7 +65,10 @@ export const reviewSessionRouting = (
 type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;
 
 export const reviewSessionMarkers = (
-  base: Pick<Base, "release" | "putMarker" | "recordedSeal" | "removeMarkerIf">
+  base: Pick<
+    Base,
+    "release" | "putMarker" | "recordedMarker" | "removeMarkerIf"
+  >
 ) =>
   Effect.gen(function* makeReviewSessionMarkers() {
     const clearer = yield* Ref.make(Option.none<ClearMarker>());
@@ -86,12 +91,13 @@ export const reviewSessionMarkers = (
 
     const rawMarkers = {
       putMarker: base.putMarker,
-      recordedMarker: base.recordedSeal,
+      recordedMarker: base.recordedMarker,
       removeMarkerIf: base.removeMarkerIf,
     };
 
-    return {
+    return SessionMarkers.of({
       clearWith,
-      markers: SessionMarkers.of({ close, ...rawMarkers }),
-    };
+      close,
+      ...rawMarkers,
+    });
   });

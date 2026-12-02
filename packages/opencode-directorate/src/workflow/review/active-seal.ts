@@ -16,7 +16,7 @@ const unavailable = (seal: SealId, message: string) =>
 export const reviewActiveSeal = (
   base: Pick<
     Effect.Success<typeof sessionsBase>,
-    "active" | "boundSeals" | "directory"
+    "active" | "directory" | "hintedSeals"
   >,
   claims: Pick<WriterClaims["Service"], "holderOf">,
   recordWrites: Pick<RecordWrites["Service"], "applyPendingJournal">,
@@ -52,7 +52,7 @@ export const reviewActiveSeal = (
     Effect.all([
       claims.holderOf(reviewClaim(sealId)),
       localWriter(sealId),
-      base.boundSeals,
+      base.hintedSeals,
     ]).pipe(
       Effect.map(
         ([holder, local, bound]) =>

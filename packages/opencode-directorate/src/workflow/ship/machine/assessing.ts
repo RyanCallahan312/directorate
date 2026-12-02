@@ -12,7 +12,7 @@ import {
   isUserKind,
   noticeSettled,
   unclassified,
-  unconfirmed,
+  UNCONFIRMED_PROMPT_REASON,
 } from "../handoff.ts";
 import { TriggerSchema } from "../job.ts";
 import {
@@ -190,7 +190,7 @@ export const confirmingState = (setup: ShipSetup, transfer: TransferJob) =>
             context,
             value.value.superseded
               ? unqueued(submittedShip, value.value.superseded)
-              : paused(submittedShip, unconfirmed)
+              : paused(submittedShip, UNCONFIRMED_PROMPT_REASON)
           )
         );
       },

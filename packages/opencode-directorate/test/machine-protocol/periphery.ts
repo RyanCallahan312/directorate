@@ -33,7 +33,6 @@ import {
 import type { HostEvent } from "../../src/platform/station.ts";
 import {
   LeaseGranted,
-  HEARTBEAT_MS,
   LEASE_FILE,
   ServerLease,
 } from "../../src/records/lease.ts";
@@ -41,9 +40,10 @@ import { Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { ReviewReconciliation } from "../../src/seal/seal.ts";
 import type { ObservedSchema } from "../../src/seal/sessions.ts";
 import { ReviewDoor, ReviewObservation } from "../../src/seal/sessions.ts";
-import { ReviewBureau, bureauLayer } from "../../src/workflow/review/bureau.ts";
+import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo, stateConfig } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";
@@ -53,6 +53,8 @@ import {
   protocolTrace,
   runProtocol,
 } from "../machine-protocol.ts";
+
+const HEARTBEAT_MS = 15_000;
 
 const hostAt = Effect.fnUntraced(function* hostAt(directory: string) {
   const location = yield* Schema.decodeEffect(Location.Ref)({ directory });
@@ -295,7 +297,7 @@ test(
 
         const build = (base: typeof a) =>
           Layer.build(
-            bureauLayer.pipe(Layer.provide(Layer.succeedContext(base)))
+            reviewLayer.pipe(Layer.provide(Layer.succeedContext(base)))
           );
 
         const old = yield* build(a);
@@ -341,7 +343,7 @@ test(
         );
 
         yield* records.create(seal.id, records.saveBoth(seal, emptyLedger));
-        yield* Context.get(old, ReviewBureau).adopt(seal.id);
+        yield* Context.get(old, ReviewReconciliation).hydrateReview(seal.id);
         const seen = yield* Queue.unbounded<typeof ObservedSchema.Type>();
         const observation = Context.get(newer, ReviewObservation);
         const door = Context.get(newer, ReviewDoor);

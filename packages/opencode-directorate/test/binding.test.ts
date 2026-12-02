@@ -28,7 +28,7 @@ import { badArgument } from "effect/PlatformError";
 
 import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { locationKey, nodeLayer } from "../src/platform/platform.ts";
+import { hostLocationKey, nodeLayer } from "../src/platform/platform.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import type { RequestId } from "../src/platform/reply-channel.ts";
 import { Records, StateRoot } from "../src/records/records.ts";
@@ -279,7 +279,9 @@ test(
       BindingIntent.make({
         kind: "replace",
         link: "none",
-        location: locationKey(Schema.decodeSync(Location.Ref)({ directory })),
+        location: hostLocationKey(
+          Schema.decodeSync(Location.Ref)({ directory })
+        ),
         priorOwner: lead,
         priorSeal: prior,
         proposed: proposed.id,
@@ -522,7 +524,7 @@ test("boot repairs only its own Location's pending-binding intents: another Loca
     BindingIntent.make({
       kind: "replace",
       link: "none",
-      location: locationKey(
+      location: hostLocationKey(
         Schema.decodeSync(Location.Ref)({ directory: dirA })
       ),
       priorOwner: SessionIdSchema.make(lead),

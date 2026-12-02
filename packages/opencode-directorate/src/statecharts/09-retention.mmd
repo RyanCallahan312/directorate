@@ -8,7 +8,7 @@ stateDiagram-v2
     %% Source: const retentionFiles
     %% Source: const claimed = yield* Option.match(active, {
     %% Source: const claimed = (sealId
-    %% Source: store.gc().pipe(ignore("old seal cleanup failed", "Warn")),
+    %% Source: store.gc().pipe(ignore("old seal cleanup failed", "Warn"));
     %% Tests: retention removes an aged review
     %% Tests: retention keeps write evidence with an unreported mtime or at the exact cutoff
     %% Tests: test("retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one", () =>

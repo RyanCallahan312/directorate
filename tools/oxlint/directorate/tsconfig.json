@@ -1,4 +1,4 @@
 {
-  "extends": "../../refactor/tsconfig.json",
+  "extends": "../../tsconfig.json",
   "include": ["./**/*.ts"]
 }

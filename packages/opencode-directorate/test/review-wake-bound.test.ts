@@ -27,8 +27,10 @@ import { Host } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { ReviewReconciliation } from "../src/seal/seal.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { Recovery } from "../src/workflow/review/custody.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { wallSleep } from "./wall-sleep.ts";
@@ -95,7 +97,7 @@ const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
   );
 
 const activation = (asked: Deferred.Deferred<true>) =>
-  bureauLayer.pipe(
+  reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, stalledHost(asked))),
     Layer.provideMerge(platformLayer),
     Layer.provide(
@@ -136,9 +138,12 @@ test("a host read that never answers during a recovery wake does not keep the wr
         DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
       );
 
-      yield* ReviewBureau.use((bureau) =>
-        bureau.arm(loadedAt).pipe(Effect.andThen(bureau.adopt(ID)))
-      ).pipe(Effect.provide(services));
+      yield* Effect.gen(function* startReview() {
+        const arming = yield* ReviewLoadTime;
+        const recovery = yield* ReviewReconciliation;
+        yield* arming.arm(loadedAt);
+        yield* recovery.hydrateReview(ID);
+      }).pipe(Effect.provide(services));
 
       // The review's watch finds the stalled Liaison and starts the wake, which reads the session's history.
       yield* TestClock.adjust("30 seconds");

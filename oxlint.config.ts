@@ -29,7 +29,7 @@ export default defineConfig({
   overrides: [
     {
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
-      files: ["packages/opencode-directorate/src/**/*.ts"],
+      files: ["packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}"],
       rules: {
         "directorate/no-agent-id-in-string": [
           "error",
@@ -38,8 +38,12 @@ export default defineConfig({
             owner: "feature/agents/agent.ts",
           },
         ],
+        "directorate/no-anonymous-table": "error",
+        "directorate/no-comment": "error",
         "directorate/no-handwritten-object-type": "error",
         "directorate/no-name-comparison": "error",
+        "directorate/no-raw-time": "error",
+        "directorate/no-target-outside-machine": "error",
       },
     },
   ],

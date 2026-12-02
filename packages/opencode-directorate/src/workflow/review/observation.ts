@@ -1,15 +1,17 @@
-import { createEffectActor } from "@xstate/effect";
+import { createEffectActor, snapshots } from "@xstate/effect";
 import {
   DateTime,
   Duration,
   Effect,
   Function,
   Option,
+  Predicate,
   Queue,
   Schema,
   Stream,
 } from "effect";
 import type { Cause } from "effect";
+import type { SnapshotFrom } from "xstate";
 
 import { reviewClaim } from "../../platform/platform.ts";
 import type {
@@ -25,6 +27,9 @@ import type { Records } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { ObservedSchema } from "../../seal/seal.ts";
+import type { ReviewObservation } from "../../seal/seal.ts";
+import type { reviewMachine } from "./machine/machine.ts";
+import { committedSeal } from "./machine/selectors.ts";
 import {
   LocatedSchema,
   ObserverDesk,
@@ -33,6 +38,7 @@ import {
 import { observerMachine } from "./observer/machine/machine.ts";
 import type { reviewReading } from "./observer/reading.ts";
 import { budget, PhaseSchema } from "./window.ts";
+import type { reviewWriterViews } from "./writer-office.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
 
@@ -238,12 +244,13 @@ const followObservation = (
     return Stream.fromQueue(sink);
   });
 
-export const reviewObservation = (
+const reviewObservation = (
   store: Records["Service"],
   claims: WriterClaims["Service"],
   bulletin: ChangeBulletin["Service"],
   reading: ReturnType<typeof reviewReading>,
-  views: ReviewViews
+  views: ReviewViews,
+  states: ReviewObservation["Service"]["states"]
 ) => ({
   observe: (sealId: SealId) =>
     Stream.unwrap(
@@ -259,4 +266,45 @@ export const reviewObservation = (
       ),
       Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
     ),
+  states,
 });
+
+const sealsOf = <E>(
+  stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
+) =>
+  stream.pipe(
+    Stream.map(committedSeal),
+    Stream.filter(Predicate.isNotUndefined)
+  );
+
+export const observeReviewWriter = (
+  store: Records["Service"],
+  claims: WriterClaims["Service"],
+  bulletin: ChangeBulletin["Service"],
+  reading: ReturnType<typeof reviewReading>,
+  office: Parameters<typeof reviewWriterViews>[0],
+  { running, states }: ReturnType<typeof reviewWriterViews>
+) =>
+  reviewObservation(
+    store,
+    claims,
+    bulletin,
+    reading,
+    {
+      adoptedSeals: (id, unmark) =>
+        sealsOf(
+          office.observe(id).pipe(
+            Stream.tap(() => unmark),
+            Stream.ensuring(unmark)
+          )
+        ),
+      hasLocal: (id) => running(id).pipe(Effect.map(Predicate.isNotUndefined)),
+      localSeals: (id) =>
+        running(id).pipe(
+          Effect.map((actor) =>
+            actor === undefined ? undefined : sealsOf(snapshots(actor))
+          )
+        ),
+    },
+    states
+  );

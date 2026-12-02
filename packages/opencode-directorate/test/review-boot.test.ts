@@ -25,7 +25,8 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { ReviewReconciliation } from "../src/seal/seal.ts";
+import { reviewLayer, ReviewStartup } from "../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { processClaims } from "./process-claims.ts";
@@ -52,7 +53,7 @@ const host = () =>
   });
 
 const activation = () =>
-  bureauLayer.pipe(
+  reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host())),
     Layer.provideMerge(platformLayer),
     Layer.provide(
@@ -65,7 +66,7 @@ const activation = () =>
 test("a boot whose adoptions the standing-down activation refused fails, and adopts once the activation takes commands again", () =>
   runPromise(
     Effect.gen(function* boot() {
-      const bureau = yield* ReviewBureau;
+      const startup = yield* ReviewStartup;
       const mailroom = yield* Mailroom;
       const store = yield* Records;
       const claims = yield* processClaims;
@@ -88,7 +89,7 @@ test("a boot whose adoptions the standing-down activation refused fails, and ado
 
       yield* mailroom.suspend;
 
-      const refused = yield* Effect.exit(bureau.boot);
+      const refused = yield* Effect.exit(startup.bootOpen);
 
       assert.ok(Exit.isFailure(refused), "the boot failed");
       assert.equal(
@@ -100,7 +101,7 @@ test("a boot whose adoptions the standing-down activation refused fails, and ado
       assert.equal(yield* claims.holderOf(reviewClaim(id)), undefined);
 
       yield* mailroom.resume;
-      yield* bureau.boot;
+      yield* startup.bootOpen;
       assert.equal(
         (yield* claims.holderOf(reviewClaim(id)))?.epoch,
         mailroom.epoch,
@@ -112,7 +113,8 @@ test("a boot whose adoptions the standing-down activation refused fails, and ado
 test("the gap marks every home review without waiting for one another activation holds and never hands over: that one is owed, and keeps its writer", () =>
   runPromise(
     Effect.gen(function* gap() {
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
+      const startup = yield* ReviewStartup;
       const store = yield* Records;
       const claims = yield* processClaims;
 
@@ -140,8 +142,8 @@ test("the gap marks every home review without waiting for one another activation
       const [here, there, wedged] = ids;
 
       assert.ok(here && there && wedged);
-      yield* bureau.adopt(here);
-      yield* bureau.adopt(there);
+      yield* recovery.hydrateReview(here);
+      yield* recovery.hydrateReview(there);
 
       // Another activation holds the third, and never hands it over.
       yield* claims.claim(
@@ -155,7 +157,7 @@ test("the gap marks every home review without waiting for one another activation
       // failing: a gap that waits for the held review never ends here.)
       assert.equal(
         yield* Effect.raceFirst(
-          bureau.gap.pipe(Effect.as("done")),
+          startup.gap.pipe(Effect.as("done")),
           wallSleep(5000).pipe(Effect.as("waiting"))
         ),
         "done",

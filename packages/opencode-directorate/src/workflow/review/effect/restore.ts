@@ -2,7 +2,7 @@ import { createEffectLogic } from "@xstate/effect";
 import { Effect } from "effect";
 
 import { Records } from "../../../records/records.ts";
-import { adopted } from "../door.ts";
+import { commitResult } from "../door.ts";
 import { IdInputSchema, TransactedSchema } from "../protocol.ts";
 
 export const restoreLogic = createEffectLogic({
@@ -10,7 +10,7 @@ export const restoreLogic = createEffectLogic({
     Effect.gen(function* restore() {
       const store = yield* Records;
 
-      return yield* adopted(input.id, "unchanged", {
+      return yield* commitResult(input.id, "unchanged", {
         seal: yield* store.load(input.id),
         version: undefined,
       });

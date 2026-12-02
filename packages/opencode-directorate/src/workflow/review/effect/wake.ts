@@ -15,12 +15,16 @@ import type { SealId } from "../../../seal/seal-id.ts";
 import { RecoveryWake, ReviewDoor } from "../../../seal/seal.ts";
 import type { DoorReview } from "../../../seal/seal.ts";
 import { halted, recordWakeAdmitted, Recovery, waking } from "../custody.ts";
-import { adopted } from "../door.ts";
+import { commitResult } from "../door.ts";
 import { behindInnerDoor } from "../inner-door.ts";
 import { interruptedReview } from "../interrupted.ts";
 import { SealInputSchema, TransactedSchema } from "../protocol.ts";
 import { ReviewLoadTime } from "./arming.ts";
-import { boundRecoveryHostRead, recoverable, stalledOwner } from "./probe.ts";
+import {
+  boundRecoveryHostRead,
+  eligibleForOwnerWake,
+  stalledOwner,
+} from "./probe.ts";
 
 export const WAKE_TIMEOUT = "20 seconds";
 
@@ -33,7 +37,7 @@ const readEligibleOwnerHistory = Effect.fnUntraced(
   ) {
     if (
       !sessionID ||
-      !recoverable(current, loadedAt) ||
+      !eligibleForOwnerWake(current, loadedAt) ||
       current.ownerSession !== sessionID ||
       Option.getOrUndefined(
         yield* stalledOwner(current).pipe(boundRecoveryHostRead)
@@ -180,7 +184,7 @@ export const wakeLogic = createEffectLogic({
           )
         : undefined;
 
-      return yield* adopted(
+      return yield* commitResult(
         input.id,
         committed ? "revised" : "unchanged",
         committed

@@ -22,7 +22,7 @@ import {
   LaunchOrigins,
   ReviewDoor,
 } from "../src/seal/seal.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { useProcessClaims } from "./process-claims.ts";
@@ -39,7 +39,7 @@ const T0 = DateTime.makeUnsafe("2026-08-08T09:00:00.000Z");
 
 /** One activation's bureau over this file's own state directory; launches reach no host domain. */
 const activation = () =>
-  bureauLayer.pipe(
+  reviewLayer.pipe(
     // SAFETY: recording and taking launch origins reaches no host domain.
     Layer.provideMerge(
       Layer.succeed(Host, Object.create(null) as Plugin.Context)

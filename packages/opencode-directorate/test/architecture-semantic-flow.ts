@@ -109,10 +109,7 @@ const invokeCapability = (
     const completion = effect([{ ...edge, mode: "wait" }]);
 
     return effect([{ ...edge, mode: "notify" }], {
-      fields: new Map([
-        ["afterHandled", completion],
-        ["settled", completion],
-      ]),
+      fields: new Map([["afterHandled", completion]]),
     });
   }
 
@@ -488,7 +485,8 @@ const evaluator = (
     const capability = registered(symbol);
 
     return (
-      capability?.name === "recover" && capability.destination === "binding"
+      capability?.name === "repairPendingIntents" &&
+      capability.destination === "binding"
     );
   };
 

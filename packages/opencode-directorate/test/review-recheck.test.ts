@@ -41,9 +41,9 @@ import { history } from "../src/seal/views.ts";
 import { bindings } from "../src/workflow/review/binding.ts";
 import {
   BindingIntent,
-  intents,
+  bindingIntents,
 } from "../src/workflow/review/binding/intent.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { budget, Window } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger, recheckSeal } from "./fixtures.ts";
 import { runPromise } from "./logs.ts";
@@ -822,7 +822,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
     Effect.gen(function* closeRace() {
       const sessionMarkers = yield* SessionMarkers;
       const records = yield* Records;
-      const pending = yield* intents;
+      const pending = yield* bindingIntents;
 
       const binding = yield* bindings(
         () => Effect.void,
@@ -853,7 +853,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
           version: 1,
         })
       );
-      yield* binding.recover;
+      yield* binding.repairPendingIntents;
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(closing);
       const afterRace = yield* recordedBy(LEAD);
@@ -863,7 +863,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
     }).pipe(
-      Effect.provide(Layer.fresh(bureauLayer)),
+      Effect.provide(Layer.fresh(reviewLayer)),
       Effect.provideService(Host, host)
     )
   );

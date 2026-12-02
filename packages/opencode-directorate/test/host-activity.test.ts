@@ -1,4 +1,4 @@
-// `activity` against a host that stamps its session records the way OpenCode projects them: an execution's start takes
+// `readHostSessionActivity` against a host that stamps its session records the way OpenCode projects them: an execution's start takes
 // its event's millisecond, and each end lands strictly after the previous end, even within one millisecond. So after two
 // ends and a new start in one millisecond, the record shows a start older than the last end while the session executes.
 import assert from "node:assert/strict";
@@ -23,19 +23,21 @@ import {
 import { TestClock } from "effect/testing";
 
 import { Liaison } from "../src/feature/agents/agent.ts";
-import { recover } from "../src/platform/error.ts";
+import { warnUnlessInterrupted } from "../src/platform/error.ts";
 import { sha256 } from "../src/platform/hash.ts";
-import { turns } from "../src/platform/host-record.ts";
 import {
-  activity,
-  idleAt,
-  isIdle,
-  adapter,
-  Gate,
+  ActivationAdmission,
+  bindHostAdapter,
   Host,
-  locationKey,
+  hostIdleMessages,
+  hostLocationKey,
+  hostSessionIdleAt,
+  isHostSessionIdle,
+  isHostSessionOrphaned,
+  isHostSessionRunning,
   nodeLayer,
   ProcessIdentity,
+  readHostSessionActivity,
   ToolCatalog,
 } from "../src/platform/platform.ts";
 import { sortedFields } from "../src/platform/stored.ts";
@@ -109,7 +111,7 @@ const makeHost = Effect.gen(function* makeHost() {
     },
   };
 
-  // SAFETY: `activity` touches only the session domain above.
+  // SAFETY: `readHostSessionActivity` touches only the session domain above.
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
 
   return {
@@ -157,11 +159,13 @@ const run = <A, E>(body: (fake: FakeHost) => Effect.Effect<A, E>) =>
     makeHost.pipe(Effect.flatMap(body), Effect.provide(TestClock.layer()))
   );
 
-/** `activity` on the session as read now, moving the test clock past the wait's timeout if it blocks. */
+/** Observe the session as read now, moving the test clock past the wait's timeout if it blocks. */
 const observe = (fake: FakeHost) =>
   Effect.gen(function* observing() {
     const fiber = yield* Effect.forkChild(
-      fake.read.pipe(Effect.flatMap((info) => activity(fake.host, info)))
+      fake.read.pipe(
+        Effect.flatMap((info) => readHostSessionActivity(fake.host, info))
+      )
     );
 
     yield* Effect.yieldNow;
@@ -191,8 +195,8 @@ test("a start within the millisecond of two ends is executing, not idle", () =>
 
       const act = yield* observe(fake);
 
-      assert.equal(act.state, "running");
-      assert.ok(Option.isNone(idleAt(act)));
+      assert.ok(isHostSessionRunning(act));
+      assert.ok(Option.isNone(hostSessionIdleAt(act)));
     })
   ));
 
@@ -206,8 +210,11 @@ test("a settled session is idle at its last end", () =>
 
       const act = yield* observe(fake);
 
-      assert.ok(isIdle(act.state));
-      assert.deepEqual(idleAt(act), Option.some(T + 1));
+      assert.ok(isHostSessionIdle(act));
+      assert.deepEqual(
+        Option.map(hostSessionIdleAt(act), DateTime.toEpochMillis),
+        Option.some(T + 1)
+      );
       assert.equal(act.session.outcome, "failed");
     })
   ));
@@ -222,7 +229,9 @@ test("a session that settles during the wait is idle at its new end", () =>
       fake.start(T);
 
       const fiber = yield* Effect.forkChild(
-        fake.read.pipe(Effect.flatMap((info) => activity(fake.host, info)))
+        fake.read.pipe(
+          Effect.flatMap((info) => readHostSessionActivity(fake.host, info))
+        )
       );
 
       const waited = yield* Effect.raceFirst(
@@ -236,8 +245,11 @@ test("a session that settles during the wait is idle at its new end", () =>
 
       const act = yield* Fiber.join(fiber);
 
-      assert.ok(isIdle(act.state));
-      assert.deepEqual(idleAt(act), Option.some(T + 5));
+      assert.ok(isHostSessionIdle(act));
+      assert.deepEqual(
+        Option.map(hostSessionIdleAt(act), DateTime.toEpochMillis),
+        Option.some(T + 5)
+      );
       assert.equal(act.session.outcome, "failed");
     })
   ));
@@ -255,10 +267,13 @@ test("a record read before a later turn ended answers with that turn's end", () 
 
       fake.finish(T + 7, "failed");
 
-      const act = yield* activity(fake.host, before);
+      const act = yield* readHostSessionActivity(fake.host, before);
 
-      assert.ok(isIdle(act.state));
-      assert.deepEqual(idleAt(act), Option.some(T + 7));
+      assert.ok(isHostSessionIdle(act));
+      assert.deepEqual(
+        Option.map(hostSessionIdleAt(act), DateTime.toEpochMillis),
+        Option.some(T + 7)
+      );
       assert.equal(act.session.outcome, "failed");
     })
   ));
@@ -273,7 +288,7 @@ test("a start a restart left with no end is orphaned", () =>
 
       const act = yield* observe(fake);
 
-      assert.equal(act.state, "orphaned");
+      assert.ok(isHostSessionOrphaned(act));
     })
   ));
 
@@ -288,7 +303,7 @@ test("a start in the millisecond of its only end, left by a restart, reads as se
       const act = yield* observe(fake);
 
       // Equal times on both reads: the host's record cannot tell this from a turn that ended, so it reads as idle.
-      assert.ok(isIdle(act.state));
+      assert.ok(isHostSessionIdle(act));
     })
   ));
 
@@ -301,7 +316,7 @@ test("a session executing with its start after its last end is running", () =>
 
       const act = yield* observe(fake);
 
-      assert.equal(act.state, "running");
+      assert.ok(isHostSessionRunning(act));
     })
   ));
 
@@ -313,9 +328,9 @@ test("a typed wait failure returns the original record without trying to reread"
       fake.failWaits();
       fake.failReads();
 
-      const observed = yield* activity(fake.host, prior);
+      const observed = yield* readHostSessionActivity(fake.host, prior);
 
-      assert.equal(observed.state, "running");
+      assert.ok(isHostSessionRunning(observed));
       assert.equal(observed.session, prior);
     })
   ));
@@ -327,7 +342,9 @@ test("a successful quiet probe does not recover failure of the fresh record read
 
       fake.failReads();
 
-      const error = yield* activity(fake.host, prior).pipe(Effect.flip);
+      const error = yield* readHostSessionActivity(fake.host, prior).pipe(
+        Effect.flip
+      );
 
       assert.equal(error, fake.readFailure);
     })
@@ -364,7 +381,7 @@ test("turns select idle messages only, preserving input order rather than sortin
     type: "synthetic",
   });
 
-  assert.deepEqual(turns([idle, user, synthetic, laterInInput]), [
+  assert.deepEqual(hostIdleMessages([idle, user, synthetic, laterInInput]), [
     idle,
     laterInInput,
   ]);
@@ -373,11 +390,11 @@ test("turns select idle messages only, preserving input order rather than sortin
 test("location keys retain both the directory and the workspace without interpreting path text", () => {
   const directory = '/same/../same/quoted"directory';
   const decode = Schema.decodeUnknownSync(Location.Ref);
-  const without = locationKey(decode({ directory }));
+  const without = hostLocationKey(decode({ directory }));
   assert.equal(without, JSON.stringify([directory, ""]));
-  assert.equal(locationKey(decode({ directory })), without);
+  assert.equal(hostLocationKey(decode({ directory })), without);
   const workspaceID = "wrk_example";
-  const within = locationKey(decode({ directory, workspaceID }));
+  const within = hostLocationKey(decode({ directory, workspaceID }));
   assert.equal(within, JSON.stringify([directory, workspaceID]));
   assert.notEqual(within, without);
 });
@@ -385,7 +402,9 @@ test("location keys retain both the directory and the workspace without interpre
 test("hook supervision warns on failures, but a mixed cause keeps just the interrupt reasons", async () => {
   expectWarnings(/\[directorate\] boundary: .*visible/u);
 
-  await runPromise(Effect.die("visible").pipe(recover("boundary")));
+  await runPromise(
+    Effect.die("visible").pipe(warnUnlessInterrupted("boundary"))
+  );
 
   const interrupted = Cause.interrupt(42);
 
@@ -395,7 +414,7 @@ test("hook supervision warns on failures, but a mixed cause keeps just the inter
   ]);
 
   const exit = await runPromiseExit(
-    Effect.failCause(mixed).pipe(recover("boundary"))
+    Effect.failCause(mixed).pipe(warnUnlessInterrupted("boundary"))
   );
 
   assert.ok(Exit.isFailure(exit));
@@ -477,7 +496,7 @@ test("the tool catalog publishes default harness and lockdown policies and repla
       // SAFETY: no editor transform or tool invocation runs in this test.
       const host = Object.create(null) as Plugin.Context;
 
-      const bound = yield* adapter<never>().pipe(
+      const bound = yield* bindHostAdapter<never>().pipe(
         Effect.provideService(Host, host)
       );
 
@@ -535,9 +554,9 @@ test("tool admission, permission and execution preserve an existing host tool er
         sessionID: SESSION,
       };
 
-      const bound = yield* adapter<never>().pipe(
+      const bound = yield* bindHostAdapter<never>().pipe(
         Effect.provideService(Host, host),
-        Effect.provideService(Gate, {
+        Effect.provideService(ActivationAdmission, {
           admit: () =>
             Effect.sync(() => {
               calls.push("admit");

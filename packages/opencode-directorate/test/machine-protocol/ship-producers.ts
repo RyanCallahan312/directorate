@@ -7,9 +7,9 @@ import { Deferred, Effect, Exit, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Host } from "../../src/platform/host.ts";
-import { locationKey } from "../../src/platform/platform.ts";
+import { hostLocationKey } from "../../src/platform/platform.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import { bureauLayer } from "../../src/workflow/review/bureau.ts";
+import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { ShipReplies } from "../../src/workflow/ship/desk.ts";
 import { load } from "../../src/workflow/ship/effect/load.ts";
@@ -17,11 +17,8 @@ import { recovery } from "../../src/workflow/ship/effect/recovery.ts";
 import { renderCommitted } from "../../src/workflow/ship/effect/render-committed.ts";
 import { repaired } from "../../src/workflow/ship/effect/repaired.ts";
 import { isUnproven } from "../../src/workflow/ship/handoff.ts";
-import {
-  CommandTrigger,
-  JobSchema,
-  shipCapabilities,
-} from "../../src/workflow/ship/logic.ts";
+import { CommandTrigger, JobSchema } from "../../src/workflow/ship/job.ts";
+import { shipCapabilities } from "../../src/workflow/ship/logic.ts";
 import { InvokeOutputs } from "../../src/workflow/ship/protocol.ts";
 import {
   planRendered,
@@ -52,7 +49,7 @@ test("Ship producers decode correlated reads, nested absence and renders without
       });
 
       const rendered = planRendered(
-        ShipState.make({ ...withPlan, location: locationKey(location) })
+        ShipState.make({ ...withPlan, location: hostLocationKey(location) })
       );
 
       const requestId = RequestIdSchema.make("producer-command");
@@ -97,7 +94,7 @@ test("Ship producers decode correlated reads, nested absence and renders without
       const platform = Layer.succeedContext(context);
 
       const providers = shipCapabilities.pipe(
-        Layer.provide(bureauLayer.pipe(Layer.provideMerge(platform)))
+        Layer.provide(reviewLayer.pipe(Layer.provideMerge(platform)))
       );
 
       yield* Effect.gen(function* checkProducedValues() {

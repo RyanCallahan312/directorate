@@ -1,18 +1,36 @@
-import { Effect, Function, Stream } from "effect";
+import { Effect, Function, Option, Schema, Stream } from "effect";
 
 import { warnUnlessInterrupted } from "../../../platform/error.ts";
+import { SessionIdSchema } from "../../../platform/host-id.ts";
 import type { SessionId } from "../../../platform/host-id.ts";
 import {
   IO_CONCURRENCY,
   MailroomClosed,
   shipClaim,
 } from "../../../platform/platform.ts";
-import type { Mailroom, WriterCarryover } from "../../../platform/platform.ts";
+import type {
+  HostEvent,
+  Mailroom,
+  WriterCarryover,
+} from "../../../platform/platform.ts";
 import { isShipRunning } from "../state.ts";
 import type { ShipStore } from "../storage.ts";
 import type { ShipWriters } from "./writers.ts";
 
 type RecoveryStore = Pick<ShipStore["Service"], "owns" | "scan">;
+
+const decodeSession = Schema.decodeUnknownOption(
+  Schema.Struct({ data: Schema.Struct({ sessionID: SessionIdSchema }) })
+);
+
+export const reconcileNamedShip = (
+  event: HostEvent,
+  reconcile: (sessionID: SessionId) => Effect.Effect<void>
+) =>
+  Option.match(decodeSession(event), {
+    onNone: () => Effect.void,
+    onSome: ({ data }) => reconcile(data.sessionID),
+  });
 
 const collectLocalRunningSessions = (
   storage: RecoveryStore,

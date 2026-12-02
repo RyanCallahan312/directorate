@@ -1,6 +1,6 @@
 import { DateTime, Effect, Schema } from "effect";
 
-import { actor, str } from "../../platform/platform.ts";
+import { actorFromToolContext, str } from "../../platform/platform.ts";
 import { sealIdOf } from "../../records/records.ts";
 import { ReviewDoor, withBudgetFooter, ToolCall } from "../../seal/seal.ts";
 import { Auditor, Liaison, SeatAgent } from "../agents/agent.ts";
@@ -20,7 +20,7 @@ export const registerLedgerNote = (tool: DefineLedgerTool) =>
   tool({
     description: `Record a coverage limit, an unanswered question (such as an Auditor that failed twice, or a candidate you could not anchor), or an assumption. Limits and unanswered questions render under Outside Containment (Not Reviewed); unanswered questions make the report partial. ${Liaison.id} only: kind answered, with text = a failed Auditor's question: line verbatim, records that you answered it yourself, so it no longer counts as unanswered.`,
     *execute(input, c, name) {
-      const by = actor(c);
+      const by = actorFromToolContext(c);
 
       return yield* (yield* ReviewDoor).mutate(
         yield* sealIdOf(input.seal, "door"),

@@ -1,26 +1,24 @@
 import assert from "node:assert/strict";
 
+import { attachSealLogic } from "../../src/workflow/ship/effect/attached.ts";
 import { attribution } from "../../src/workflow/ship/effect/attribution.ts";
+import { blocked } from "../../src/workflow/ship/effect/blocked.ts";
+import { checkpointed } from "../../src/workflow/ship/effect/checkpointed.ts";
+import { classified } from "../../src/workflow/ship/effect/classified.ts";
+import { committed } from "../../src/workflow/ship/effect/committed.ts";
+import { confirmed } from "../../src/workflow/ship/effect/confirmed.ts";
+import { decided } from "../../src/workflow/ship/effect/decided.ts";
 import { dropped } from "../../src/workflow/ship/effect/drop.ts";
 import { inquired } from "../../src/workflow/ship/effect/inquire.ts";
+import { linked } from "../../src/workflow/ship/effect/linked.ts";
 import { load } from "../../src/workflow/ship/effect/load.ts";
+import { probed } from "../../src/workflow/ship/effect/probed.ts";
+import { promoted } from "../../src/workflow/ship/effect/promoted.ts";
 import { recovery } from "../../src/workflow/ship/effect/recovery.ts";
-import {
-  attached,
-  blocked,
-  checkpointed,
-  classified,
-  committed,
-  confirmed,
-  decided,
-  linked,
-  probed,
-  promoted,
-  renderCommitted,
-  repaired,
-  replanned,
-  submitted,
-} from "../../src/workflow/ship/logic.ts";
+import { renderCommitted } from "../../src/workflow/ship/effect/render-committed.ts";
+import { repaired } from "../../src/workflow/ship/effect/repaired.ts";
+import { replanned } from "../../src/workflow/ship/effect/replanned.ts";
+import { submitted } from "../../src/workflow/ship/effect/submitted.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import {
   InvokeInputs,
@@ -112,7 +110,7 @@ const newOutputs = Object.freeze([
 ]);
 
 const expectedActors = {
-  attached,
+  attached: attachSealLogic,
   attribution,
   blocked,
   checkpointed,

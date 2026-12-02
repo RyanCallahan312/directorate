@@ -13,21 +13,18 @@ import {
   WriterStopped,
 } from "../../src/platform/mailroom.ts";
 import {
-  locationKey,
+  hostLocationKey,
   ProcessIdentity,
   RequestIdSchema,
 } from "../../src/platform/platform.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
-import { bureauLayer } from "../../src/workflow/review/bureau.ts";
+import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import {
   isPause,
   ShipCommandRefused,
 } from "../../src/workflow/ship/command.ts";
-import {
-  isCommandTrigger,
-  StorageUnanswered,
-} from "../../src/workflow/ship/logic.ts";
+import { isCommandTrigger } from "../../src/workflow/ship/job.ts";
 import { registerShip } from "../../src/workflow/ship/office.ts";
 import { HeldWorkSchema, jobInHand } from "../../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
@@ -39,6 +36,7 @@ import {
   startShip,
   toStored,
 } from "../../src/workflow/ship/state.ts";
+import { StorageUnanswered } from "../../src/workflow/ship/storage.ts";
 import { repo } from "../harness.ts";
 import {
   expectFailure,
@@ -186,7 +184,7 @@ for (const cut of cuts) {
         const withShip = (context: Effect.Success<ReturnType<typeof build>>) =>
           registerShip().pipe(
             Effect.provide(
-              bureauLayer.pipe(
+              reviewLayer.pipe(
                 Layer.provideMerge(Layer.succeedContext(context))
               )
             )
@@ -199,7 +197,7 @@ for (const cut of cuts) {
           startShip({
             boot: BootIdSchema.make("prior-boot"),
             id,
-            location: locationKey(location),
+            location: hostLocationKey(location),
             pid,
             request: "",
             startedAt: EpochMillis.make(0),

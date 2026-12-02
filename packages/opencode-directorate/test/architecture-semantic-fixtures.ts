@@ -166,7 +166,7 @@ export const read = <S extends SnapshotFrom<typeof shipMachine>>(snapshot: S) =>
 export const pick = <M extends AnyStateMachine, A>(snapshot: SnapshotFrom<M>, select: (value: SnapshotFrom<M>) => A) => select(snapshot);
 `,
     [observer]: `import type { SnapshotFrom } from "xstate";
-import type { reviewMachine } from "${importedFrom(observer, "workflow/review/actor.ts")}";
+import type { reviewMachine } from "${importedFrom(observer, "workflow/review/machine/machine.ts")}";
 import { reviewSeal } from "${importedFrom(observer, selector)}";
 export const direct = (snapshot: SnapshotFrom<typeof reviewMachine>) => ${readHeldSeal};
 export const delegated = (snapshot: SnapshotFrom<typeof reviewMachine>) => reviewSeal(snapshot);
@@ -184,7 +184,7 @@ export const hostContext = (host: Plugin.Context, arg: Parameters<Plugin.Context
 export const fromParameter = ({ context }: ShipSnapshot) => context;
 `,
     [selector]: `import type { SnapshotFrom as ProbeSnapshotFrom } from "xstate";
-import type { reviewMachine as probeReviewMachine } from "${importedFrom(selector, "workflow/review/actor.ts")}";
+import type { reviewMachine as probeReviewMachine } from "${importedFrom(selector, "workflow/review/machine/machine.ts")}";
 export const reviewSeal = (snapshot: ProbeSnapshotFrom<typeof probeReviewMachine>) => ${readHeldSeal};
 ${existsSync(join(sourceRoot, selector)) ? source(selector) : ""}
 `,

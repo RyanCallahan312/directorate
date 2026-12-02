@@ -17,13 +17,13 @@ import {
 import type { ToolCatalog } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
 import { SessionRouting } from "../../seal/seal.ts";
-import { ReviewBureau } from "./bureau.ts";
+import { SettingsLine } from "./settings-line.ts";
 
 const liaisonSettings = (
   host: Host["Service"],
   routing: SessionRouting["Service"],
   settings: SettingsStore["Service"],
-  bureau: ReviewBureau["Service"]
+  line: SettingsLine["Service"]
 ) => {
   const readUnfrozenSettings = Effect.fnUntraced(function* readUnfrozenSettings(
     event: SessionContext,
@@ -67,7 +67,7 @@ const liaisonSettings = (
       }
 
       const servedSettings = seal
-        ? yield* bureau.settingsLine(seal.id)
+        ? yield* line.settingsLine(seal.id)
         : Option.none();
 
       const settingsText = Option.isNone(servedSettings)
@@ -90,15 +90,10 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const host = yield* Host;
   const routing = yield* SessionRouting;
   const settings = yield* SettingsStore;
-  const bureau = yield* ReviewBureau;
+  const line = yield* SettingsLine;
   const { hook } = yield* bindHostAdapter<ToolCatalog>();
 
-  const appendLiaisonSettings = liaisonSettings(
-    host,
-    routing,
-    settings,
-    bureau
-  );
+  const appendLiaisonSettings = liaisonSettings(host, routing, settings, line);
 
   for (const kind of ["context", "compaction", "generate"] as const) {
     yield* host.session.hook(

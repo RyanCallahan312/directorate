@@ -268,5 +268,3 @@ export const decideIntentRecovery = (
 
   return cases.ResumeCommittedBinding.make({ change, prior, seal: proposed });
 };
-
-export { bindingIntents as intents };

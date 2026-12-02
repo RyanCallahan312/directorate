@@ -243,7 +243,9 @@ export type BindingContext = typeof BindingContextSchema.Type;
 
 export const markerTimeout = Duration.seconds(10);
 
-export const settled = (context: BindingContext): BindingContext => ({
+export const resetBindingChange = (
+  context: BindingContext
+): BindingContext => ({
   ...context,
   work: BindingWorkSchema.cases.NoChange.make({}),
 });

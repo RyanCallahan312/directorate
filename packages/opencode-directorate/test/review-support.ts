@@ -29,8 +29,8 @@ import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { ReviewDoor, SessionMarkers } from "../src/seal/sessions.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
 import { commandFixture, createSeal } from "./fixtures.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -266,7 +266,7 @@ export const withBureau = <A, E>(
   effect: Effect.Effect<A, E, Platform | ReviewDoor>
 ): Effect.Effect<A, E, Platform> =>
   effect.pipe(
-    Effect.provide(Layer.fresh(bureauLayer)),
+    Effect.provide(Layer.fresh(reviewLayer)),
     // SAFETY: a background write's door reaches the store and the clock, never the host.
     Effect.provideService(Host, Object.create(null) as Plugin.Context)
   );
@@ -293,5 +293,5 @@ export const confirmedBy = (by: Actor, evidence: string[]) =>
 /** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
 export const recordedBy = (sessionID: SessionId) =>
   SessionMarkers.use((markers) => markers.recordedMarker(sessionID)).pipe(
-    Effect.provide(Layer.fresh(bureauLayer))
+    Effect.provide(Layer.fresh(reviewLayer))
   );

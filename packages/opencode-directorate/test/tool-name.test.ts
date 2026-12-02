@@ -21,7 +21,11 @@ import { ledgerTools } from "../src/feature/ledger/ledger.ts";
 import { registerReport } from "../src/feature/report/report.ts";
 import { configureTool } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
-import { adapter, Host, ToolCatalog } from "../src/platform/platform.ts";
+import {
+  bindHostAdapter,
+  Host,
+  ToolCatalog,
+} from "../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../src/records/records.ts";
 import { isToolCall } from "../src/seal/door.ts";
 import type { ToolCall } from "../src/seal/door.ts";
@@ -29,10 +33,13 @@ import {
   readTools,
   ReviewDoor,
   ReviewObservation,
+  ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
 } from "../src/seal/seal.ts";
-import { ReviewBureau, reviewTools } from "../src/workflow/review/review.ts";
+import { ReviewCapture } from "../src/workflow/review/capture.ts";
+import { ReviewDoorRefresh } from "../src/workflow/review/filing-channels.ts";
+import { reviewTools } from "../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -122,17 +129,17 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
   const layer = Layer.mergeAll(
     Layer.mock(ReviewDoor, toolDoor),
+    Layer.mock(ReviewCapture, {}),
+    Layer.succeed(ReviewDoorRefresh, { refresh: door }),
     Layer.mock(ReviewObservation, {}),
-    Layer.mock(SessionMarkers, { recordedMarker: () => Effect.undefined }),
+    Layer.mock(SessionMarkers, {
+      clearWith: () => Effect.void,
+      recordedMarker: () => Effect.undefined,
+    }),
     Layer.mock(SessionRouting, { directory: () => Effect.undefined }),
     Layer.succeed(Host, host),
-    Layer.mock(ReviewBureau, {
-      markers: {
-        clearWith: () => Effect.void,
-        moveBinding: () => Effect.die("this fixture does not move a Binding"),
-      },
-      // directorate_refresh is a command to the review's `refreshing` state.
-      refresh: door,
+    Layer.mock(ReviewReconciliation, {
+      isHome: Effect.die("this fixture does not recover a Binding"),
     }),
     Layer.succeed(ActiveSeal, activeSeal)
   ).pipe(
@@ -153,7 +160,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   await runPromise(
     Effect.gen(function* registerEvery() {
       yield* TestClock.setTime(Date.now());
-      const { tools } = yield* adapter<Layer.Success<typeof layer>>();
+      const { tools } = yield* bindHostAdapter<Layer.Success<typeof layer>>();
 
       const report = yield* registerReport();
 
@@ -237,7 +244,7 @@ test("the tool transform registers once and adds the same tools, in order, to ev
 
   const replies = await runPromise(
     Effect.gen(function* transformTwice() {
-      const { tools } = yield* adapter<never>();
+      const { tools } = yield* bindHostAdapter<never>();
 
       const toolList = yield* tools((tool) => {
         registrations += 1;

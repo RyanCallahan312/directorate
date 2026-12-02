@@ -101,14 +101,10 @@ const post = <TLogic extends AnyActorLogic, K, HE, A, E>(
       yield* channel.forget(requestId);
       yield* then(Exit.fail(closed));
 
-      const afterHandled = Effect.fail(closed);
-
-      return { afterHandled, settled: afterHandled };
+      return { afterHandled: Effect.fail(closed) };
     }
 
-    const { afterHandled } = yield* postedWork.own(delivered);
-
-    return { afterHandled, settled: afterHandled };
+    return yield* postedWork.own(delivered);
   });
 };
 

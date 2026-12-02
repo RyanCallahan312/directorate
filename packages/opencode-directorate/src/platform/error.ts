@@ -28,5 +28,3 @@ export const warnUnlessInterrupted =
           : Effect.logWarning(`[directorate] ${name}: ${Cause.pretty(cause)}`)
       )
     );
-
-export { warnUnlessInterrupted as recover };

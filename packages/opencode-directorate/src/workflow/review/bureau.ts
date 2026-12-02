@@ -1,6 +1,4 @@
-import { snapshots } from "@xstate/effect";
-import { Context, Deferred, Effect, Layer, Predicate, Stream } from "effect";
-import type { SnapshotFrom } from "xstate";
+import { Context, Deferred, Effect, Layer, Stream } from "effect";
 
 import {
   ChangeBulletin,
@@ -21,10 +19,9 @@ import {
   sessionsBase,
 } from "../../seal/seal.ts";
 import { reviewActiveSeal } from "./active-seal.ts";
-import type { reviewMachine } from "./actor.ts";
 import { reviewCancellation } from "./cancellation-latches.ts";
 import { pendingCaptures } from "./capture-requests.ts";
-import { reviewCapture } from "./capture.ts";
+import { ReviewCapture, reviewCapture } from "./capture.ts";
 import { ReviewDesk } from "./desk.ts";
 import { reviewMutation, reviewReads } from "./door-access.ts";
 import { ReviewJobs, reviewJobs } from "./door-jobs.ts";
@@ -38,13 +35,13 @@ import {
 import { ReviewLoadTime, reviewArming } from "./effect/arming.ts";
 import { ReviewFiling } from "./effect/file.ts";
 import { ReviewRefresh } from "./effect/refresh.ts";
-import { reviewFilingChannels } from "./filing-channels.ts";
+import { ReviewDoorRefresh, reviewFilingChannels } from "./filing-channels.ts";
 import { reviewLaunches } from "./launches.ts";
 import {
   committedSeal as selectCommittedSeal,
   writerPresent,
 } from "./machine/selectors.ts";
-import { reviewObservation } from "./observation.ts";
+import { observeReviewWriter } from "./observation.ts";
 import { reviewReading } from "./observer/reading.ts";
 import {
   bootReviews,
@@ -54,7 +51,11 @@ import {
   reviewNotices,
 } from "./reconciliation.ts";
 import { reviewSessionMarkers, reviewSessionRouting } from "./session-ports.ts";
-import { reviewSettingsLine, settingsLineChannel } from "./settings-line.ts";
+import {
+  reviewSettingsLine,
+  SettingsLine,
+  settingsLineChannel,
+} from "./settings-line.ts";
 import {
   hydrateReview,
   recoveryHolderIds,
@@ -75,7 +76,7 @@ const localReviewRequests = (epoch: Mailroom["Service"]["epoch"]) => {
 
 type Writer = Effect.Success<ReturnType<typeof registerReviewOffice>>;
 
-const registerBureauWriter =
+const registerWriter =
   (
     store: Effect.Success<typeof sessionsBase>["store"],
     arming: Effect.Success<ReturnType<typeof reviewArming>>,
@@ -182,7 +183,7 @@ const reviewCommandDesk = Effect.fnUntraced(function* reviewCommandDesk(
       ...filing.submit(submitTypedReviewCommand(office, cancels)),
     }),
     reading,
-    register: registerBureauWriter(
+    register: registerWriter(
       base.store,
       arming,
       captures,
@@ -194,39 +195,6 @@ const reviewCommandDesk = Effect.fnUntraced(function* reviewCommandDesk(
   };
 });
 
-const sealsOf = <E>(
-  stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
-) =>
-  stream.pipe(
-    Stream.map(selectCommittedSeal),
-    Stream.filter(Predicate.isNotUndefined)
-  );
-
-const observeReviewWriter = (
-  store: Effect.Success<typeof sessionsBase>["store"],
-  claims: WriterClaims["Service"],
-  bulletin: ChangeBulletin["Service"],
-  reading: ReturnType<typeof reviewReading>,
-  office: Writer,
-  { running }: ReturnType<typeof reviewWriterViews>
-) =>
-  reviewObservation(store, claims, bulletin, reading, {
-    adoptedSeals: (id, unmark) =>
-      sealsOf(
-        office.observe(id).pipe(
-          Stream.tap(() => unmark),
-          Stream.ensuring(unmark)
-        )
-      ),
-    hasLocal: (id) => running(id).pipe(Effect.map(Predicate.isNotUndefined)),
-    localSeals: (id) =>
-      running(id).pipe(
-        Effect.map((actor) =>
-          actor === undefined ? undefined : sealsOf(snapshots(actor))
-        )
-      ),
-  });
-
 const reviewPorts = (
   base: Effect.Success<typeof sessionsBase>,
   hints: SessionHints["Service"],
@@ -235,7 +203,7 @@ const reviewPorts = (
     Effect.Success<ReturnType<typeof reviewCommandDesk>>["commands"]
   >,
   observation: ReviewObservation["Service"],
-  reconcile: ReviewReconciliation["Service"]["reconcile"],
+  reconciliation: ReviewReconciliation["Service"],
   launches: LaunchOrigins["Service"],
   markers: SessionMarkers["Service"]
 ) => {
@@ -250,7 +218,7 @@ const reviewPorts = (
     report: commands.report,
   }).pipe(
     Context.add(ReviewObservation, observation),
-    Context.add(ReviewReconciliation, { reconcile }),
+    Context.add(ReviewReconciliation, reconciliation),
     Context.add(LaunchOrigins, launches),
     Context.add(SessionRouting, reviewSessionRouting(base, hints, local)),
     Context.add(SessionMarkers, markers)
@@ -270,7 +238,9 @@ const publishReviewPorts = Effect.fnUntraced(function* publishReviewPorts(
   observation: ReviewObservation["Service"],
   markers: SessionMarkers["Service"],
   nextRequest: ReturnType<typeof localReviewRequests>,
-  ready: Deferred.Deferred<Context.Context<ReviewPorts>>
+  ready: Deferred.Deferred<Context.Context<ReviewPorts>>,
+  isHome: ReviewReconciliation["Service"]["isHome"],
+  hydrate: ReviewReconciliation["Service"]["hydrateReview"]
 ) {
   const recordWrites = yield* RecordWrites;
 
@@ -298,13 +268,19 @@ const publishReviewPorts = Effect.fnUntraced(function* publishReviewPorts(
     nextRequest
   );
 
+  const reconciliation = ReviewReconciliation.of({
+    hydrateReview: hydrate,
+    isHome,
+    reconcile,
+  });
+
   const ports = reviewPorts(
     base,
     hints,
     office,
     commands,
     observation,
-    reconcile,
+    reconciliation,
     launches,
     markers
   );
@@ -314,7 +290,9 @@ const publishReviewPorts = Effect.fnUntraced(function* publishReviewPorts(
   return { activeSeal, ports, reconcile };
 });
 
-const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
+const make = Effect.fnUntraced(function* reviewActivation(
+  armedOnBuild: boolean
+) {
   const base = yield* sessionsBase;
   const mailroom = yield* Mailroom;
   const claims = yield* WriterClaims;
@@ -323,7 +301,7 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
   const bulletin = yield* ChangeBulletin;
   const { isHome } = yield* reviewHome;
   const arming = yield* reviewArming(armedOnBuild);
-  const { clearWith, markers } = yield* reviewSessionMarkers(base);
+  const markers = yield* reviewSessionMarkers(base);
   const desk = yield* reviewCommandDesk(base, mailroom, arming);
   const ready = yield* Deferred.make<Context.Context<ReviewPorts>>();
   const nextRequest = localReviewRequests(mailroom.epoch);
@@ -353,45 +331,42 @@ const make = Effect.fnUntraced(function* bureau(armedOnBuild: boolean) {
     observation,
     markers,
     nextRequest,
-    ready
+    ready,
+    isHome,
+    views.hydrateReview
   );
 
   const { home, owed } = yield* reviewDiscovery(isHome, base.store);
 
+  const bootOpen = bootReviews(home, owed, hints, views.hydrateReview);
+  const capture = desk.capture(nextRequest, office);
+  const gap = reconcileGap(office.keys, home, reconcile);
+  const settingsLine = desk.settings(office, nextRequest, views);
+
   return {
-    activeSeal,
-    ports,
-    reviewBureau: {
-      adopt: views.adopt,
-      arm: arming.arm,
-      armed: arming.armed,
-      boot: bootReviews(home, owed, hints, views.adopt),
-      capture: desk.capture(nextRequest, office),
-      gap: reconcileGap(office.keys, home, reconcile),
-      markers: { clearWith, moveBinding: base.moveBinding },
-      mine: isHome,
-      refresh: commands.refresh,
-      settingsLine: desk.settings(office, nextRequest, views),
-      states: views.states,
-    },
+    ports: ports.pipe(
+      Context.add(ActiveSeal, activeSeal),
+      Context.add(ReviewCapture, capture),
+      Context.add(ReviewDoorRefresh, { refresh: commands.refresh }),
+      Context.add(SettingsLine, settingsLine),
+      Context.add(ReviewLoadTime, arming)
+    ),
+    startup: { bootOpen, gap },
   };
 });
 
-export class ReviewBureau extends Context.Service<
-  ReviewBureau,
-  Effect.Success<ReturnType<typeof make>>["reviewBureau"]
->()("directorate/ReviewBureau") {}
+export class ReviewStartup extends Context.Service<
+  ReviewStartup,
+  Effect.Success<ReturnType<typeof make>>["startup"]
+>()("directorate/ReviewStartup") {}
 
 const layerOf = (armedOnBuild: boolean) =>
   Layer.effectContext(
-    Effect.map(make(armedOnBuild), ({ activeSeal, ports, reviewBureau }) =>
-      ports.pipe(
-        Context.add(ActiveSeal, activeSeal),
-        Context.add(ReviewBureau, reviewBureau)
-      )
+    Effect.map(make(armedOnBuild), ({ ports, startup }) =>
+      Context.add(ports, ReviewStartup, startup)
     )
   );
 
-export const armedBureauLayer = layerOf(true);
+export const armedReviewLayer = layerOf(true);
 
-export const bureauLayer = layerOf(false);
+export const reviewLayer = layerOf(false);

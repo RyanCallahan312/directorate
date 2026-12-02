@@ -12,8 +12,8 @@ import {
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { CallId, SessionId } from "../../platform/host-id.ts";
 import {
-  adapter,
   beforeHookDeadline,
+  bindHostAdapter,
   Host,
   isSubagentTool,
   pastHookDeadline,
@@ -340,7 +340,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const ports = yield* launchPorts;
   const store = yield* Records;
-  const { hook } = yield* adapter<never>();
+  const { hook } = yield* bindHostAdapter<never>();
 
   yield* host.tool.hook(
     "execute.before",

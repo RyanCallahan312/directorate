@@ -65,7 +65,7 @@ const bindingPath =
 const sealRecordPath =
   /\/directorate-\d{14}-[\da-f]{6}\/(?:seal|commit)\.json$/u;
 
-// host-record.ts: locationKey is JSON.stringify([directory, workspaceID ?? ""]).
+// host-record.ts: hostLocationKey is JSON.stringify([directory, workspaceID ?? ""]).
 const locationTuple = /^\["(?:\\.|[^"\\])*","(?:\\.|[^"\\])*"\]$/u;
 
 const stringContent = (word: string): string | undefined => {

@@ -32,7 +32,7 @@ import { finished, returned } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { adapter, Host } from "../src/platform/platform.ts";
+import { bindHostAdapter, Host } from "../src/platform/platform.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";
 import type { ActiveSeal } from "../src/records/records.ts";
 import type { ToolCall } from "../src/seal/door.ts";
@@ -44,7 +44,7 @@ import {
   ReviewDoor,
   ReviewObservation,
 } from "../src/seal/seal.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { budget } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -97,7 +97,7 @@ const host = Object.assign(Object.create(null) as Plugin.Context, {
   },
 });
 
-const services = bureauLayer.pipe(
+const services = reviewLayer.pipe(
   Layer.provideMerge(Layer.succeed(Host, host)),
   Layer.provideMerge(
     platformLayer.pipe(
@@ -198,7 +198,10 @@ const setup = (
         Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
       );
 
-    const observation = ReviewObservation.of({ observe });
+    const observation = ReviewObservation.of({
+      ...(yield* ReviewObservation),
+      observe,
+    });
 
     const door = ReviewDoor.of({
       ...real,
@@ -223,7 +226,7 @@ const setup = (
     const registered: Tool.Info[] = [];
 
     yield* Effect.gen(function* register() {
-      const { tools } = yield* adapter<
+      const { tools } = yield* bindHostAdapter<
         Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
       >();
 

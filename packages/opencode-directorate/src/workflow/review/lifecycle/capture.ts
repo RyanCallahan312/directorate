@@ -3,7 +3,6 @@ import { SecureRandom } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
 import { Actor } from "../../../feature/agents/agent.ts";
-import { Ledger } from "../../../feature/ledger/entry.ts";
 import {
   GitCommands,
   Host,
@@ -51,12 +50,6 @@ const SealRequestSchema = Schema.Struct({
   repo: Schema.String,
   target: Schema.toEncoded(Target),
 });
-
-const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
-
-export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
-
-export type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
 
 export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
   function* prepareFreshCapture(

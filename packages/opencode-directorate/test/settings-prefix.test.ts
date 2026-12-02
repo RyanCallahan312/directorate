@@ -35,13 +35,12 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {
   BackgroundWrite,
   ReviewDoor,
+  ReviewReconciliation,
   SessionRouting,
 } from "../src/seal/seal.ts";
-import {
-  bureauLayer,
-  ReviewBureau,
-  sessionPrefix,
-} from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { sessionPrefix } from "../src/workflow/review/review.ts";
+import { SettingsLine } from "../src/workflow/review/settings-line.ts";
 import { isolatedEnv } from "./env.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -77,7 +76,7 @@ const prefixed = <A, E>(
   }) => Effect.Effect<
     A,
     E,
-    ReviewDoor | ReviewBureau | Records | Mailroom | MailroomTelemetry
+    ReviewDoor | SettingsLine | Records | Mailroom | MailroomTelemetry
   >
 ) => {
   const hooks = new Map<string, Hook>();
@@ -131,7 +130,7 @@ const prefixed = <A, E>(
       ),
   });
 
-  const layer = bureauLayer.pipe(
+  const layer = reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(Layer.succeed(SettingsStore, store)),
     Layer.provideMerge(platformLayer),
@@ -165,7 +164,7 @@ const prefixed = <A, E>(
 
       yield* records.create(id, records.saveBoth(seal, emptyLedger));
       yield* SessionRouting.use((routing) => routing.hintSession(LEAD, id));
-      yield* ReviewBureau.use((bureau) => bureau.adopt(id));
+      yield* ReviewReconciliation.use((review) => review.hydrateReview(id));
 
       const hook = hooks.get("context");
       assert.ok(hook);
@@ -364,7 +363,7 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
   await prefixed(reads, ({ push, seal }) =>
     Effect.gen(function* filed() {
       const door = yield* ReviewDoor;
-      const bureau = yield* ReviewBureau;
+      const line = yield* SettingsLine;
 
       const waiting = yield* Effect.forkChild(push());
       yield* Deferred.await(started);
@@ -383,7 +382,7 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
       ]);
 
       // The reported review serves no frozen line, and the Liaison's next request reads its settings again.
-      assert.ok(Option.isNone(yield* bureau.settingsLine(seal.id)));
+      assert.ok(Option.isNone(yield* line.settingsLine(seal.id)));
       assert.deepEqual(yield* push(), ["[directorate settings] mode default"]);
       assert.equal(yield* Queue.size(reads), 0);
     })

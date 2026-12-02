@@ -1,5 +1,6 @@
 import { Context, Effect, FileSystem, Option, Schema } from "effect";
 
+import { ignore } from "../platform/error.ts";
 import { IO_CONCURRENCY } from "../platform/platform.ts";
 import type { Seal } from "../seal/record.ts";
 import { isSealId } from "../seal/seal-id.ts";
@@ -90,3 +91,6 @@ export class RecordDiscovery extends Context.Service<
   RecordDiscovery,
   Effect.Success<ReturnType<typeof discoveryOf>>
 >()("directorate/RecordDiscovery") {}
+
+export const gcAtBoot = (store: RecordDiscovery["Service"]) =>
+  store.gc().pipe(ignore("old seal cleanup failed", "Warn"));

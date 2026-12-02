@@ -12,7 +12,7 @@ import type {
 } from "../../platform/platform.ts";
 import type { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import type { reviewMachine } from "./actor.ts";
+import type { reviewMachine } from "./machine/machine.ts";
 import {
   hasLaunchesOf,
   liveReviewLaunches,

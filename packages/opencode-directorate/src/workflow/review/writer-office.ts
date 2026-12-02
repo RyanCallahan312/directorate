@@ -24,12 +24,12 @@ import type {
   SessionMarkers,
   SessionRouting,
 } from "../../seal/seal.ts";
-import { reviewMachine } from "./actor.ts";
 import type { reviewArming } from "./effect/arming.ts";
 import {
   foreignRecoveryProducer,
   RecoveryProducer,
 } from "./foreign-recovery.ts";
+import { reviewMachine } from "./machine/machine.ts";
 import {
   activeStatePaths,
   announced,
@@ -164,5 +164,5 @@ export const reviewWriterViews = (office: ReviewOffice) => {
       )
     );
 
-  return { adopt: startReviewWriter, running, states: liveStatePaths };
+  return { hydrateReview: startReviewWriter, running, states: liveStatePaths };
 };

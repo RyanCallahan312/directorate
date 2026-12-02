@@ -32,9 +32,14 @@ import {
 } from "../../src/records/records.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
-import { ReviewBureau, bureauLayer } from "../../src/workflow/review/bureau.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  ReviewReconciliation,
+} from "../../src/seal/seal.ts";
+import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { ReviewHoldingSchema } from "../../src/workflow/review/protocol.ts";
+import { SettingsLine } from "../../src/workflow/review/settings-line.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";
@@ -171,14 +176,15 @@ for (const [index, cut] of cuts.entries()) {
 
         const bureau = (ports: typeof context) =>
           Layer.build(
-            bureauLayer.pipe(Layer.provide(Layer.succeedContext(ports)))
+            reviewLayer.pipe(Layer.provide(Layer.succeedContext(ports)))
           );
 
         const services = yield* bureau(bureauContext);
-        const review = Context.get(services, ReviewBureau);
+        const recovery = Context.get(services, ReviewReconciliation);
+        const settingsLine = Context.get(services, SettingsLine);
         const door = Context.get(services, ReviewDoor);
         yield* raw.create(initial.id, raw.saveBoth(initial, emptyLedger));
-        yield* review.adopt(initial.id);
+        yield* recovery.hydrateReview(initial.id);
         const owner = yield* trace.until((event) => event.kind === "hydrate");
 
         const committedDescription = () =>
@@ -239,7 +245,7 @@ for (const [index, cut] of cuts.entries()) {
             });
 
             if (cut === "success") {
-              const settings = yield* review.settingsLine(initial.id);
+              const settings = yield* settingsLine.settingsLine(initial.id);
               assert.ok(
                 Option.isSome(settings) && settings.value === undefined,
                 "the registered Review line action served empty settings"

@@ -2,15 +2,15 @@ export { ActiveSeal, SealUnavailable } from "./active-seal.ts";
 
 export { CaptureArtifacts } from "./artifacts.ts";
 
-export { RecordDiscovery } from "./discovery.ts";
+export { gcAtBoot, RecordDiscovery } from "./discovery.ts";
 
 export { exportCommand, exportTools } from "./export-tools.ts";
 
 export {
-  HeldElsewhere,
   LeaseGranted,
   LeaseOutcomeSchema,
   ServerLease,
+  stationLease,
 } from "./lease.ts";
 
 export { ReportPublication } from "./publication.ts";

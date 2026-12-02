@@ -5,8 +5,8 @@ export const seal = [
     edits: [
       {
         file: "src/seal/session-markers.ts",
-        find: "    if ((yield* recordedSeal(sessionID)) !== sealId) {",
-        replace: "    if ((yield* recordedSeal(sessionID)) === undefined) {",
+        find: "    if ((yield* recordedMarker(sessionID)) !== sealId) {",
+        replace: "    if ((yield* recordedMarker(sessionID)) === undefined) {",
       },
     ],
     guards: [
@@ -25,8 +25,8 @@ export const seal = [
     edits: [
       {
         file: "src/seal/session-routing.ts",
-        find: / {8}yield\* read\(`the marker of \$\{sessionID\}`, recordedSeal\(sessionID\)\)\n/u,
-        replace: "        yield* recordedSeal(sessionID)\n",
+        find: / {8}yield\* read\(`the marker of \$\{sessionID\}`, recordedMarker\(sessionID\)\)\n/u,
+        replace: "        yield* recordedMarker(sessionID)\n",
       },
     ],
     guards: [

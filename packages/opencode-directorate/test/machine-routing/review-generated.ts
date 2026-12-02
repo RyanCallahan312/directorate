@@ -11,8 +11,8 @@ import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
-import { reviewMachine } from "../../src/workflow/review/actor.ts";
 import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
+import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
 import {
   EpilogueOutputSchema,
   FilingInputSchema,

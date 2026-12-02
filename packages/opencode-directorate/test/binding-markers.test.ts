@@ -40,7 +40,7 @@ import type { SessionId } from "../src/platform/host-id.ts";
 import {
   bindingClaim,
   Host,
-  locationKey,
+  hostLocationKey,
   RequestIdSchema,
   SessionHints,
   WriterClaims,
@@ -59,8 +59,8 @@ import { recoverLogic } from "../src/workflow/review/binding/effect/recover.ts";
 import { validateLogic } from "../src/workflow/review/binding/effect/validate.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { BindingReplies } from "../src/workflow/review/binding/ports.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { ReviewConflict } from "../src/workflow/review/lifecycle.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -160,7 +160,7 @@ const sharedHost = () => {
 
 const bureauServices = (host: Plugin.Context) =>
   Layer.build(
-    bureauLayer.pipe(
+    reviewLayer.pipe(
       Layer.provideMerge(Layer.succeed(Host, host)),
       Layer.provideMerge(platformLayer),
       Layer.provide(
@@ -426,7 +426,6 @@ test("close releases hints and compares markers inline only until the Binding cl
       const { host, marker, plant } = sharedHost();
       const services = yield* bureauServices(host);
       const markers = yield* SessionMarkers.pipe(Effect.provide(services));
-      const bureau = yield* ReviewBureau.pipe(Effect.provide(services));
       const hints = yield* SessionHints.pipe(Effect.provide(services));
       const owner = SessionIdSchema.make("ses_markers-no-binding");
       const closing = review(owner, true);
@@ -455,7 +454,7 @@ test("close releases hints and compares markers inline only until the Binding cl
           readonly [SessionId, SealId, SealId | undefined]
         >();
 
-      yield* bureau.markers.clearWith((session, seal) =>
+      yield* markers.clearWith((session, seal) =>
         Effect.gen(function* receiveClear() {
           const hint = yield* hints.sealHint(session);
 
@@ -526,7 +525,7 @@ test("a marker clear asked while the session's Binding is changing its review is
         )
       );
 
-      const recovering = yield* binding.recover.pipe(
+      const recovering = yield* binding.repairPendingIntents.pipe(
         Effect.provide(services),
         Effect.forkChild
       );
@@ -779,7 +778,7 @@ test("boot distinguishes workspaces sharing the same Location directory", () =>
         BindingIntent.make({
           kind: "repair",
           link: "none",
-          location: locationKey(home),
+          location: hostLocationKey(home),
           proposed: seal.id,
           session: owner,
           version: 1,
@@ -787,7 +786,9 @@ test("boot distinguishes workspaces sharing the same Location directory", () =>
       );
 
       const intended = readFileSync(file, "utf-8");
-      yield* foreign.binding.recover.pipe(Effect.provide(foreign.services));
+      yield* foreign.binding.repairPendingIntents.pipe(
+        Effect.provide(foreign.services)
+      );
       assert.ok(
         existsSync(file),
         "foreign workspace does not claim the intent"
@@ -796,7 +797,9 @@ test("boot distinguishes workspaces sharing the same Location directory", () =>
       assert.equal(marker(owner), undefined);
 
       const local = yield* activation({ ...host, location: home });
-      yield* local.binding.recover.pipe(Effect.provide(local.services));
+      yield* local.binding.repairPendingIntents.pipe(
+        Effect.provide(local.services)
+      );
       assert.ok(marker(owner)?.includes(seal.id));
       assert.equal(existsSync(file), false);
     }).pipe(Effect.scoped)
@@ -845,7 +848,7 @@ const recoveredKickoff = Effect.fnUntraced(function* recoveredKickoff(
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, text);
 
-  const recovering = yield* binding.recover.pipe(
+  const recovering = yield* binding.repairPendingIntents.pipe(
     Effect.provide(services),
     Effect.forkChild
   );
@@ -934,7 +937,7 @@ test("recovery clears a lost takeover, but retains an intent when unreported pri
       );
 
       const kept = readFileSync(heldFile, "utf-8");
-      yield* binding.recover.pipe(Effect.provide(services));
+      yield* binding.repairPendingIntents.pipe(Effect.provide(services));
 
       assert.equal(
         existsSync(lostFile),

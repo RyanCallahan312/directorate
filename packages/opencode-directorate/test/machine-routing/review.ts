@@ -15,8 +15,8 @@ import { currentEpochMillis, EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
-import { reviewMachine } from "../../src/workflow/review/actor.ts";
 import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
+import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
 import {
   committedSeal,
   tookOriginFrom,
@@ -40,7 +40,6 @@ import type {
   ForeignTurnSchema,
   ReviewRecoveryTurnSchema,
 } from "../../src/workflow/review/protocol.ts";
-import { GRACE_MS } from "../../src/workflow/review/window.ts";
 import { reviewStart } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
@@ -500,7 +499,10 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       for (const [now, phase] of [
         [halted.window.drainsAt, "drain"],
         [ends, "locked"],
-        [ends + GRACE_MS, "overdue"],
+        [
+          DateTime.toEpochMillis(DateTime.add(deadline, { minutes: 2 })),
+          "overdue",
+        ],
       ] as const) {
         const window = yield* begin(
           restoredInput(halted, EpochMillis.make(now))

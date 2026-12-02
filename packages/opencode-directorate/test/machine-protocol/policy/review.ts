@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Arbitrary, DateTime, Effect, Result, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema } from "effect";
 
 import { Dispatch } from "../../../src/feature/dispatch/lifecycle.ts";
 import { Directive, Gates } from "../../../src/feature/report/directive.ts";
+import { EpochMillis } from "../../../src/platform/stored.ts";
 import {
   admit,
   AdmissionDecisionSchema,
@@ -27,7 +28,6 @@ import {
   resumedBy,
   waking,
 } from "../../../src/workflow/review/custody.ts";
-import { overdueAt } from "../../../src/workflow/review/logic.ts";
 import { ShipIdSchema } from "../../../src/workflow/review/ship-link.ts";
 import { Window } from "../../../src/workflow/review/window.ts";
 import { bareSeal } from "../../fixtures.ts";
@@ -51,10 +51,6 @@ const drainLength = (elapsed: number) => {
 
   return elapsed <= 1_800_000 ? 360_000 : elapsed / 5;
 };
-
-// Adapt the clock at this seam when overdueAt itself accepts an instant.
-const isOverdue = (seal: Seal, now: DateTime.Utc) =>
-  overdueAt(seal, DateTime.toEpochMillis(now));
 
 const windowEdges = (elapsed: number, budgetMinutes: number) => {
   const end = epoch + elapsed;
@@ -104,22 +100,21 @@ const windowEdges = (elapsed: number, budgetMinutes: number) => {
   );
   assert.equal(phase(elapsed), "locked", "P-CLOCK deadline is inclusive");
   assert.equal(phase(elapsed + 1), "locked", "P-CLOCK phase after deadline");
-  const seal = bareSeal({ ...window });
+
+  const graceElapsed = (offset: number) =>
+    window.filingGraceElapsed(EpochMillis.make(epoch + offset));
+
   assert.equal(
-    isOverdue(seal, at(elapsed + 119_999)),
+    graceElapsed(elapsed + 119_999),
     false,
     "P-CLOCK overdue is separate from lock"
   );
   assert.equal(
-    isOverdue(seal, at(elapsed + 120_000)),
+    graceElapsed(elapsed + 120_000),
     true,
     "P-CLOCK grace exact boundary"
   );
-  assert.equal(
-    isOverdue(seal, at(elapsed + 120_001)),
-    true,
-    "P-CLOCK after grace"
-  );
+  assert.equal(graceElapsed(elapsed + 120_001), true, "P-CLOCK after grace");
 };
 
 test("P-CLOCK: exact drain, lock and grace boundaries", () => {

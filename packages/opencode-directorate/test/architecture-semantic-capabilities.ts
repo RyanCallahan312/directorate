@@ -127,14 +127,26 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "review",
     mode: "wait",
-    names: ["capture", "settingsLine", "refresh"],
-    paths: [bureau],
+    names: ["capture"],
+    paths: ["workflow/review/capture.ts"],
+  },
+  {
+    destination: "review",
+    mode: "wait",
+    names: ["settingsLine"],
+    paths: ["workflow/review/settings-line.ts"],
   },
   {
     destination: "review",
     mode: "wait",
     names: ["report", "autoReport"],
     paths: [sessions, bureau],
+  },
+  {
+    destination: "review",
+    mode: "wait",
+    names: ["refresh"],
+    paths: ["workflow/review/filing-channels.ts", bureau],
   },
   {
     destination: "review",
@@ -157,7 +169,7 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
   {
     destination: "binding",
     mode: "wait",
-    names: ["start", "recover"],
+    names: ["start", "repairPendingIntents"],
     paths: [binding],
     returned: true,
   },
@@ -237,12 +249,12 @@ export const capabilityAnchors: readonly CapabilityAnchor[] = [
     destination: "binding",
     mode: "adapter",
     names: ["clearWith"],
-    paths: [bureau, "workflow/review/session-ports.ts"],
+    paths: [sessions, "workflow/review/session-ports.ts"],
   },
   {
     destination: "binding",
     mode: "adapter",
-    names: ["reviewTools", "recover"],
+    names: ["reviewTools", "repairPendingIntents"],
     paths: ["workflow/review/tools.ts"],
   },
   {

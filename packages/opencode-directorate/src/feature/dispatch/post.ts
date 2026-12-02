@@ -50,7 +50,7 @@ const nothingAfter = () => Effect.void;
 
 const failedPost =
   (
-    reconciliation: ReviewReconciliation["Service"],
+    reconciliation: Pick<ReviewReconciliation["Service"], "reconcile">,
     seal: SealId,
     label: string
   ) =>
@@ -60,7 +60,8 @@ const failedPost =
     );
 
 export const hookWrite = <T extends Revision<unknown>, E>(
-  ports: Pick<ReviewDoor["Service"], "post"> & ReviewReconciliation["Service"],
+  ports: Pick<ReviewDoor["Service"], "post"> &
+    Pick<ReviewReconciliation["Service"], "reconcile">,
   sealId: SealId,
   label: string,
   transition: (review: DoorReview) => Effect.Effect<T, E>,
@@ -132,7 +133,8 @@ const failedTap =
         );
 
 export const tapWrite = <T extends Revision<unknown>, E>(
-  ports: Pick<ReviewDoor["Service"], "post"> & ReviewReconciliation["Service"],
+  ports: Pick<ReviewDoor["Service"], "post"> &
+    Pick<ReviewReconciliation["Service"], "reconcile">,
   event: SessionEvent,
   sealId: SealId,
   label: string,

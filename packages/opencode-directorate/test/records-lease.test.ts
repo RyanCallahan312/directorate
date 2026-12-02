@@ -50,19 +50,20 @@ import {
   ProcessIdentity,
 } from "../src/platform/process-identity.ts";
 import {
-  HEARTBEAT_MS,
   HeldElsewhere,
   LEASE_FILE,
   LeaseGranted,
   LeaseUnplaced,
   ServerLease,
-  STALE_MS,
 } from "../src/records/lease.ts";
 import type * as LeaseCopy from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
+
+const HEARTBEAT_MS = 15_000;
+const STALE_MS = 90_000;
 
 type LeaseModule = typeof LeaseCopy;
 

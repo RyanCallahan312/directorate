@@ -6,7 +6,6 @@ import {
   SessionMarkers as BureauSessionMarkers,
   SessionRouting,
 } from "../../../../seal/seal.ts";
-import { ReviewBureau } from "../../bureau.ts";
 import { PendingChangeSchema } from "../intent.ts";
 import { DetachedBindingMarker } from "../ports.ts";
 import {
@@ -37,7 +36,6 @@ const markerCustody = (commit: typeof CommittedBindingSchema.Type) =>
 export const markBindingLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* mark() {
-      const bureau = yield* ReviewBureau;
       const hints = yield* SessionHints;
       const { clearMarker } = yield* DetachedBindingMarker;
       const routing = yield* SessionRouting;
@@ -46,7 +44,7 @@ export const markBindingLogic = createEffectLogic({
       const { previousOwner, seal, resumed } = markerCustody(commit);
 
       if (resumed) {
-        yield* bureau.markers.moveBinding(seal, previousOwner);
+        yield* routing.moveBinding(seal, previousOwner);
 
         if (previousOwner && previousOwner !== session) {
           yield* hints.dropSealHint(previousOwner, seal.id);

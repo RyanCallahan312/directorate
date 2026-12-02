@@ -37,7 +37,7 @@ import {
   ReviewDoor,
   SessionRouting,
 } from "../src/seal/seal.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { dispatchConsumer } from "./dispatch-property-support.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
@@ -128,7 +128,7 @@ test("a launch's origin can be taken only once and disappears from the parent lo
       );
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
     }).pipe(
-      Effect.provide(bureauLayer),
+      Effect.provide(reviewLayer),
       // SAFETY: recording and taking launch origins reaches no host domain.
       Effect.provideService(Host, Object.create(null) as Plugin.Context),
       Effect.provide(testPlatform)
@@ -349,7 +349,7 @@ const withDispatch = <A, E>(
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(
         Effect.scoped,
-        Effect.provide(bureauLayer.pipe(Layer.provideMerge(records))),
+        Effect.provide(reviewLayer.pipe(Layer.provideMerge(records))),
         Effect.provideService(Host, fake.host)
       );
     }).pipe(Effect.provide(testPlatform))

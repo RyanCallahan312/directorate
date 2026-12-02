@@ -1,10 +1,10 @@
 import type { EffectActor } from "@xstate/effect";
-import { Deferred, Effect, Exit, Option } from "effect";
+import { Context, Deferred, Effect, Exit, Option } from "effect";
 
 import { beforeHookDeadline, HOOK_DEADLINE } from "../../platform/platform.ts";
 import type { Mailroom, RequestId } from "../../platform/platform.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import type { reviewMachine } from "./actor.ts";
+import type { reviewMachine } from "./machine/machine.ts";
 import { awaitReviewStopped } from "./machine/selectors.ts";
 import type { LineAnswerSchema } from "./protocol.ts";
 
@@ -68,5 +68,10 @@ export const reviewSettingsLine = (
       );
     });
 
-  return settingsLine;
+  return { settingsLine };
 };
+
+export class SettingsLine extends Context.Service<
+  SettingsLine,
+  ReturnType<typeof reviewSettingsLine>
+>()("directorate/SettingsLine") {}

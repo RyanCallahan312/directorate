@@ -53,7 +53,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     host,
     hints,
     { find: store.find, list: discovery.list },
-    markers.recordedSeal
+    markers.recordedMarker
   );
 
   return {
@@ -145,7 +145,6 @@ interface ReviewDoorService extends Record<"mutate", Mutate> {
     ) => Effect.Effect<void>
   ) => Effect.Effect<{
     readonly afterHandled: Effect.Effect<T["out"] | undefined, DoorError | E>;
-    readonly settled: Effect.Effect<T["out"] | undefined, DoorError | E>;
   }>;
 }
 
@@ -161,6 +160,7 @@ interface LaunchOriginsService {
 }
 
 interface ReviewObservationService {
+  readonly states: (sealId: SealId) => Stream.Stream<string[]>;
   readonly observe: (
     sealId: SealId
   ) => Stream.Stream<
@@ -169,11 +169,22 @@ interface ReviewObservationService {
   >;
 }
 
-interface ReviewReconciliationService {
+interface ReviewReconciliationService extends Readonly<
+  Record<"isHome", Effect.Effect<(seal: Seal) => boolean>>
+> {
+  readonly hydrateReview: (
+    sealId: SealId
+  ) => Effect.Effect<
+    void,
+    MailroomError | Effect.Error<ReturnType<Store["open"]>>
+  >;
   readonly reconcile: (sealId: SealId) => Effect.Effect<void>;
 }
 
 interface SessionMarkersService {
+  readonly clearWith: (
+    clear: (session: SessionId, sealId: SealId) => Effect.Effect<void>
+  ) => Effect.Effect<void>;
   readonly close: (seal: Seal) => Effect.Effect<void>;
   putMarker: (
     sessionID: SessionId,
@@ -210,6 +221,10 @@ interface SessionRoutingService extends Record<
   hintedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
   info: (sessionID: SessionId) => Effect.Effect<HostSession | undefined>;
   interrupt: (sessionID: SessionId) => Effect.Effect<void>;
+  moveBinding: (
+    seal: Seal,
+    previousOwner: SessionId | undefined
+  ) => Effect.Effect<void>;
   notify: (
     seal: Seal,
     text: string,
@@ -261,9 +276,11 @@ export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
 
 const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 
+export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
+
 export const openReview = <A, E, R>(
   id: SealId,
-  attempt: Effect.Effect<typeof OpenedSchema.Type & { readonly out: A }, E, R>
+  attempt: Effect.Effect<Opened<A>, E, R>
 ) =>
   Effect.flatMap(Effect.service(Records), (store) =>
     store.create(

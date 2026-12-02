@@ -11,6 +11,7 @@ import type { Plugin } from "@opencode/plugin/effect";
 import {
   Cause,
   ConfigProvider,
+  Context,
   DateTime,
   Effect,
   Fiber,
@@ -32,7 +33,6 @@ import {
   Host,
   Mailroom,
   reviewClaim,
-  WriterClaims,
 } from "../src/platform/platform.ts";
 import { RecordDamaged } from "../src/records/record-errors.ts";
 import { ActiveSeal, Records } from "../src/records/records.ts";
@@ -45,9 +45,8 @@ import {
   ReviewObservation,
   ReviewReconciliation,
 } from "../src/seal/seal.ts";
-import { reviewObservation } from "../src/workflow/review/observation.ts";
-import { reviewReading } from "../src/workflow/review/observer/reading.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { SettingsLine } from "../src/workflow/review/settings-line.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { processClaims } from "./process-claims.ts";
@@ -83,7 +82,7 @@ const makeHost = () =>
 
 /** One activation's bureau over this file's own temporary state directory, never the user's. */
 const activation = () =>
-  bureauLayer.pipe(
+  reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, makeHost())),
     Layer.provideMerge(platformLayer),
     Layer.provide(
@@ -324,8 +323,6 @@ test(
       Effect.gen(function* remoteReadFailures() {
         const id = SealIdSchema.make("directorate-20260505090000-001163");
         const { claim, here, key, seal, store } = yield* observationCase(id);
-        const claims = yield* WriterClaims.pipe(Effect.provide(here));
-        const bulletin = yield* ChangeBulletin.pipe(Effect.provide(here));
 
         const probeFailure = badArgument({
           description: "injected observer version probe failure",
@@ -359,24 +356,24 @@ test(
 
         yield* claim("read-failure-remote");
 
-        const observer = reviewObservation(
-          records,
-          claims,
-          bulletin,
-          reviewReading(),
-          {
-            adoptedSeals: () => Stream.die("unexpected local adoption"),
-            hasLocal: () => Effect.succeed(false),
-            localSeals: () => Effect.undefined,
-          }
+        const ports = yield* Layer.build(
+          reviewLayer.pipe(
+            Layer.provide(
+              Layer.succeedContext(Context.add(here, Records, records))
+            )
+          )
         );
 
-        const seen = yield* observer
-          .observe(id)
-          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+        const bulletin = yield* ChangeBulletin.pipe(Effect.provide(here));
+
+        const seen = yield* observed(id).pipe(
+          Stream.provideContext(ports),
+          Stream.toQueue({ capacity: "unbounded" })
+        );
 
         assert.deepEqual((yield* Queue.take(seen)).seal, seal);
         assert.deepEqual(reads, ["probe", "open"]);
+
         failOpen = true;
         yield* bulletin.announce(key);
 
@@ -612,7 +609,9 @@ test("an observer in one activation wakes on a commit another activation's write
       );
 
       // The other activation holds the review's writer before anyone here looks at it.
-      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(there));
+      yield* ReviewReconciliation.use((review) =>
+        review.hydrateReview(id)
+      ).pipe(Effect.provide(there));
       assert.equal(
         (yield* claims.holderOf(reviewClaim(id)))?.epoch,
         thereEpoch
@@ -692,16 +691,20 @@ test("after a handover, the activation that gave the review up never reaches the
         )
       );
 
-      const line = ReviewBureau.use((b) => b.settingsLine(id));
+      const line = SettingsLine.use((review) => review.settingsLine(id));
 
-      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(here));
+      yield* ReviewReconciliation.use((review) =>
+        review.hydrateReview(id)
+      ).pipe(Effect.provide(here));
       assert.ok(
         Option.isSome(yield* line.pipe(Effect.provide(here))),
         "served here"
       );
 
       // The other activation takes the review over: the actor here stops.
-      yield* ReviewBureau.use((b) => b.adopt(id)).pipe(Effect.provide(there));
+      yield* ReviewReconciliation.use((review) =>
+        review.hydrateReview(id)
+      ).pipe(Effect.provide(there));
       assert.equal((yield* claims.holderOf(key))?.epoch, thereEpoch);
 
       // Here, the settings line reaches no one, and takes nothing back.

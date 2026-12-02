@@ -56,8 +56,14 @@ test("G3 keeps the hinted committed read in the Review selector", () => {
     )
   );
 
+  const withHolds = substitute(
+    source(bureau),
+    "  committedSeal as selectCommittedSeal,\n",
+    ""
+  );
+
   const mutant = substitute(
-    `import { holds } from "./machine/context.ts";\n${source(bureau)}`,
+    `import { holds } from "./machine/context.ts";\n${withHolds}`,
     "office.peekWith(id, selectCommittedSeal)",
     `office.peekWith(id, (snapshot) =>
       holds(snapshot.context)
@@ -506,8 +512,8 @@ test("G5 requires a registry update after relocation and only exempts proven inl
       "interface LaunchOriginsService {",
       'interface LaunchOriginsService extends Pick<ReconcilePort, "takeOrigin"> {'
     ),
-    "interface ReviewReconciliationService {",
-    'interface ReviewReconciliationService extends Pick<ReconcilePort, "reconcile"> {'
+    "interface ReviewReconciliationService extends Readonly<",
+    'interface ReviewReconciliationService extends Pick<ReconcilePort, "reconcile">, Readonly<'
   );
 
   const overrides = {
@@ -631,9 +637,7 @@ export const probeSameHolder = createEffectLogic({
 
 const postedMarker = `mailroom
       .detach(
-        Deferred.await(teller).pipe(
-          Effect.flatMap((tell) => tell(session, seal))
-        )
+        Effect.flatMap(Deferred.await(teller), (tell) => tell(session, seal))
       )
       .pipe(Effect.asVoid)`;
 
@@ -657,7 +661,7 @@ test("G5 rejects awaiting the same marker tell without changing imports", () => 
   const mutant = substitute(
     source(binding),
     postedMarker,
-    `Deferred.await(teller).pipe(Effect.flatMap((tell) => tell(session, seal)))`
+    "Effect.flatMap(Deferred.await(teller), (tell) => tell(session, seal))"
   );
 
   const result = withFixtures({ [binding]: mutant }, (project) =>

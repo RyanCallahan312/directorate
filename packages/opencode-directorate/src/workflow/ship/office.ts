@@ -40,8 +40,6 @@ import type { ShipWriters } from "./office/writers.ts";
 import type { ShipState } from "./state.ts";
 import { ShipStore, STORAGE_DEADLINE } from "./storage.ts";
 
-export { ShipEventUnheard } from "./office/host-events.ts";
-
 const statusOf = (ship: ShipState | undefined) =>
   new ShipStatus({
     message: ship ? describe(ship) : "No Directorate ship in this session.",
@@ -187,7 +185,6 @@ export const registerShip = Effect.fn("Ship.register")(
     );
 
     return {
-      adopt: adoptLocalRunningShips,
       bootRunning: adoptLocalRunningShips,
       command: {
         description:

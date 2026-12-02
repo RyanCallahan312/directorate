@@ -59,13 +59,13 @@ import { ShipReplies } from "../src/workflow/ship/desk.ts";
 import { ShipIdentity } from "../src/workflow/ship/effect/identity.ts";
 import { inquired } from "../src/workflow/ship/effect/inquire.ts";
 import { ShipStamp } from "../src/workflow/ship/effect/stamp.ts";
+import { submitted } from "../src/workflow/ship/effect/submitted.ts";
 import {
   CommandTrigger,
   JobSchema,
   ReconcileTrigger,
-  shipCapabilities,
-  submitted,
-} from "../src/workflow/ship/logic.ts";
+} from "../src/workflow/ship/job.ts";
+import { shipCapabilities } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { heldJobOf } from "../src/workflow/ship/machine/selectors.ts";
 import { shipRecovery } from "../src/workflow/ship/office/recovery.ts";

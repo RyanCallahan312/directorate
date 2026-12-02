@@ -53,7 +53,7 @@ The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](..
 | 19 Region receipts and Liaison disposition | coverage transitions | pure transitions |
 | 20 Prompt settings freeze | Review's `open.settings` | live machine, one region |
 | 21 The Liaison's wait tool | `directorate_wait` over `Sessions.observe` and its observer machine (chart 36); replaces the 1 s poll | plain Effect |
-| 22 Host activity observation | `activity` (`platform/host-record.ts`) | plain Effect |
+| 22 Host activity observation | `readHostSessionActivity` (`platform/host-record.ts`) | plain Effect |
 | 23 Auditor and Compliance handoff obligations | report gaps | projection |
 | 24 Review budget clock | Review's `open.window` | live machine, one region |
 | 25 ZIP export staging and publication | export, copying under `ActiveSeal.quiesced` | plain Effect |

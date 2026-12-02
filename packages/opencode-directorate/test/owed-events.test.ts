@@ -24,7 +24,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
-import { locationKey } from "../src/platform/host-record.ts";
+import { hostLocationKey } from "../src/platform/host-record.ts";
 import { Mailroom } from "../src/platform/mailroom.ts";
 import { oweEvent, OWED_FOR, takeOwed } from "../src/platform/owed-events.ts";
 import {
@@ -124,7 +124,7 @@ const activate = (
 
 /** The Location key of a harness activation over `directory`. */
 const keyOf = (directory: string) =>
-  locationKey(Schema.decodeSync(Location.Ref)({ directory }));
+  hostLocationKey(Schema.decodeSync(Location.Ref)({ directory }));
 
 /** What a test's taps applied: each event's id, and when, on the test clock. */
 const appliedLog = Ref.make<readonly (readonly [id: string, at: number])[]>([]);

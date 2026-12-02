@@ -28,8 +28,13 @@ import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, ReviewDoor } from "../src/seal/seal.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  ReviewReconciliation,
+} from "../src/seal/seal.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
 import {
   finish,
   makeHost,
@@ -201,7 +206,8 @@ const reconcile = (mismatch: boolean) =>
 
     yield* Effect.gen(function* schedule() {
       const store = yield* Records;
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
+      const arming = yield* ReviewLoadTime;
       const sessions = yield* ReviewDoor;
 
       assert.equal(encodeSeal(yield* store.load(A)), original[0]);
@@ -220,9 +226,9 @@ const reconcile = (mismatch: boolean) =>
       );
 
       yield* Deferred.await(bHeld);
-      yield* bureau.arm(EpochMillis.make(T0 + 600));
+      yield* arming.arm(EpochMillis.make(T0 + 600));
 
-      const adoption = yield* Effect.forkChild(bureau.adopt(A));
+      const adoption = yield* Effect.forkChild(recovery.hydrateReview(A));
       yield* Deferred.await(reading);
 
       const competing = yield* Effect.forkChild(
@@ -295,7 +301,7 @@ const reconcile = (mismatch: boolean) =>
         )
       ),
       Effect.provide(
-        bureauLayer.pipe(
+        reviewLayer.pipe(
           Layer.provideMerge(Layer.succeed(Host, host)),
           Layer.provideMerge(platformLayer),
           Layer.provide(

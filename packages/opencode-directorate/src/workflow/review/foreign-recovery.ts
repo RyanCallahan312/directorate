@@ -7,7 +7,7 @@ import { ignore } from "../../platform/error.ts";
 import { Host } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import { ReviewDoor, SessionRouting } from "../../seal/seal.ts";
-import { adopted } from "./logic.ts";
+import { commitResult } from "./door.ts";
 import { ForeignOutcomeSchema } from "./protocol.ts";
 import type {
   ForeignTurnSchema,
@@ -48,7 +48,7 @@ const reserve = (turn: Turn) => {
 const recoverForeignTurn = ({ id, seal }: ForeignTurn) =>
   settleChildren(seal).pipe(
     ignore(`could not recover review ${id}`, "Warn"),
-    Effect.andThen(adopted(id, "unchanged"))
+    Effect.andThen(commitResult(id, "unchanged"))
   );
 
 const reportOutcome = (

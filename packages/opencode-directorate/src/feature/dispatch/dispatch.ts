@@ -1,9 +1,11 @@
 export {
   applySessionEvent,
   isSessionEvent,
+  onSessionEvent,
+  reconcileTouchedReviews,
   sealsTouched,
   SessionEventTypeSchema,
-  subscribeSessionEvents,
+  subscribeStationEvents,
 } from "./events.ts";
 
 export type { SessionEvent } from "./events.ts";

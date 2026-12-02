@@ -19,10 +19,10 @@ import { StoreVersion } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import type { reviewMachine } from "../src/workflow/review/actor.ts";
 import { SealInputSchema } from "../src/workflow/review/binding.ts";
 import type { bindingMachine } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
+import type { reviewMachine } from "../src/workflow/review/machine/machine.ts";
 import {
   ForeignOutcomeSchema,
   ForeignTurnSchema,
@@ -39,7 +39,7 @@ import {
   MovedTrigger,
   SettledTrigger,
   TerminalTrigger,
-} from "../src/workflow/ship/logic.ts";
+} from "../src/workflow/ship/job.ts";
 import { HandoverSchema } from "../src/workflow/ship/protocol.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import { AttachIntent } from "../src/workflow/ship/storage.ts";

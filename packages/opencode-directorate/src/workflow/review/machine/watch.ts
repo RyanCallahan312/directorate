@@ -1,7 +1,7 @@
 import { Duration } from "effect";
 
 import { outstandingDispatches } from "../../../feature/dispatch/lifecycle.ts";
-import { recoverable } from "../logic.ts";
+import { eligibleForOwnerWake } from "../effect/probe.ts";
 import type { ReviewSetup } from "./machine.ts";
 
 export const REVIEW_WATCH = Duration.seconds(30);
@@ -23,7 +23,7 @@ export const watchRegion = (setup: ReviewSetup) =>
                   outstandingDispatches(context.holding.seal).length > 0,
                 vigil:
                   context.due.vigil ||
-                  recoverable(context.holding.seal, context.loadedAt),
+                  eligibleForOwnerWake(context.holding.seal, context.loadedAt),
               },
             },
             reenter: true,

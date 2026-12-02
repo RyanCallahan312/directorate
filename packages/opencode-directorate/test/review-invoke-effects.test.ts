@@ -40,31 +40,29 @@ import {
   StoreVersion,
 } from "../src/records/records.ts";
 import { SessionMarkers, SessionRouting } from "../src/seal/seal.ts";
-import { reviewMachine } from "../src/workflow/review/actor.ts";
 import { reviewCancellation } from "../src/workflow/review/cancellation-latches.ts";
 import { Recovery } from "../src/workflow/review/custody.ts";
+import { ReviewDesk } from "../src/workflow/review/desk.ts";
 import { ReviewJobs, reviewJobs } from "../src/workflow/review/door-jobs.ts";
 import {
   finished,
   reviewJob,
   submitReviewCommand,
 } from "../src/workflow/review/door.ts";
+import { captureLogic } from "../src/workflow/review/effect/capture.ts";
+import { epilogueLogic } from "../src/workflow/review/effect/epilogue.ts";
+import { fileLogic } from "../src/workflow/review/effect/file.ts";
+import { freshLogic } from "../src/workflow/review/effect/fresh.ts";
+import { probeLogic } from "../src/workflow/review/effect/probe.ts";
+import { refreshLogic } from "../src/workflow/review/effect/refresh.ts";
+import { restoreLogic } from "../src/workflow/review/effect/restore.ts";
+import { settingsLogic } from "../src/workflow/review/effect/settings.ts";
+import { transactLogic } from "../src/workflow/review/effect/transact.ts";
+import { wakeLogic } from "../src/workflow/review/effect/wake.ts";
 import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
-import {
-  captureLogic,
-  epilogueLogic,
-  fileLogic,
-  freshLogic,
-  probeLogic,
-  reconcileLogic,
-  refreshLogic,
-  ReviewDesk,
-  restoreLogic,
-  settingsLogic,
-  TransactedSchema,
-  transactLogic,
-  wakeLogic,
-} from "../src/workflow/review/logic.ts";
+import { reconcileLogic } from "../src/workflow/review/logic.ts";
+import { reviewMachine } from "../src/workflow/review/machine/machine.ts";
+import { TransactedSchema } from "../src/workflow/review/protocol.ts";
 import type { LineAnswerSchema } from "../src/workflow/review/protocol.ts";
 import { makeHost } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
