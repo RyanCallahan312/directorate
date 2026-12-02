@@ -13,7 +13,15 @@ import {
   join,
   sendAndAwait,
 } from "@xstate/effect";
-import { DateTime, Deferred, Effect, Layer, Option, Schema } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
@@ -23,6 +31,7 @@ import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { settingsUnavailable } from "../src/feature/settings/store.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
+import { channelOf } from "../src/platform/reply-channel.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { SealNotFound } from "../src/records/record-errors.ts";
 import {
@@ -32,8 +41,14 @@ import {
 } from "../src/records/records.ts";
 import { SessionMarkers, SessionRouting } from "../src/seal/seal.ts";
 import { reviewMachine } from "../src/workflow/review/actor.ts";
+import { reviewCancellation } from "../src/workflow/review/cancellation-latches.ts";
 import { Recovery } from "../src/workflow/review/custody.ts";
-import { ReviewJobs } from "../src/workflow/review/door-jobs.ts";
+import { ReviewJobs, reviewJobs } from "../src/workflow/review/door-jobs.ts";
+import {
+  finished,
+  reviewJob,
+  submitReviewCommand,
+} from "../src/workflow/review/door.ts";
 import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
 import {
   captureLogic,
@@ -82,6 +97,81 @@ const inactive = <L extends AnyActorLogic>(_logic: L) =>
     effect: (): Effect.Effect<OutputFrom<L>> => Effect.never,
     schemas: { input: types<InputFrom<L>>() },
   });
+
+for (const taken of [false, true]) {
+  test(`an interrupted Review ask ${taken ? "keeps its taken job latch until settlement" : "drops its still-queued body and latch"}`, () =>
+    runPromise(
+      Effect.gen(function* latchCustody() {
+        const requestId = RequestIdSchema.make("ask-latch-custody");
+        const submitted = yield* Deferred.make<true>();
+        const jobs = reviewJobs();
+        const cancels = reviewCancellation();
+        const store = yield* Records;
+
+        const submit = submitReviewCommand(
+          {
+            ask: (_, _key, event) =>
+              Effect.sync(() => event(requestId)).pipe(
+                Effect.andThen(Deferred.succeed(submitted, true)),
+                Effect.andThen(Effect.never)
+              ),
+            post: () => Effect.die("not a post"),
+          },
+          channelOf<true, never>("1 minute"),
+          jobs,
+          cancels,
+          reviewJob(store)
+        );
+
+        const waiter = yield* submit(id, false, () =>
+          Effect.succeed(finished(undefined, "cancelled"))
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(submitted);
+        const latch = Option.getOrThrow(cancels.latchOf(requestId));
+        const job = taken ? yield* jobs.take(requestId) : Option.none();
+
+        yield* Fiber.interrupt(waiter);
+
+        if (!taken) {
+          assert.ok(
+            Option.isNone(yield* jobs.take(requestId)),
+            "untaken body is discarded"
+          );
+          assert.ok(
+            Option.isNone(cancels.latchOf(requestId)),
+            "untaken latch is discarded with its body"
+          );
+
+          return;
+        }
+
+        assert.equal(
+          Option.getOrUndefined(cancels.latchOf(requestId)),
+          latch,
+          "taken job retains its original latch"
+        );
+        assert.equal(
+          yield* Deferred.isDone(latch),
+          true,
+          "cancellation trips the retained latch"
+        );
+        yield* Option.getOrThrow(job);
+        assert.ok(
+          Option.isNone(cancels.latchOf(requestId)),
+          "taken job releases its latch on settlement"
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mock(Records, {
+            root: seal.repo,
+            version: () => Effect.succeed(absent()),
+          })
+        )
+      )
+    ));
+}
 
 test("empty capture and empty transaction have different store dependencies", () => {
   const events: string[] = [];

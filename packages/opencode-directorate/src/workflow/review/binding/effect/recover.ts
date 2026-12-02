@@ -23,7 +23,7 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
   const markers = yield* SessionMarkers;
   const store = yield* Records;
 
-  const marked = yield* markers
+  const markerWithinTimeout = yield* markers
     .recordedMarker(session)
     .pipe(
       Effect.timeoutOption(markerTimeout),
@@ -38,8 +38,8 @@ const rehint = Effect.fnUntraced(function* rehint(session: SessionId) {
         Effect.orElseSucceed(Option.none)
       );
 
-  const named = Option.isSome(marked)
-    ? yield* found(marked.value)
+  const named = Option.isSome(markerWithinTimeout)
+    ? yield* found(markerWithinTimeout.value)
     : Option.none();
 
   const hinted = Option.fromNullishOr(yield* hints.sealHint(session));

@@ -49,13 +49,13 @@ const MARKER =
   "Directorate Ship continuation marker. It does not request any action on its own.";
 
 const awaitAtMost = <A, E, L>(
-  fiber: Fiber.Fiber<A, E>,
-  deadline: Duration.Input,
+  detachedHostSend: Fiber.Fiber<A, E>,
+  joinDeadline: Duration.Input,
   late: () => L
 ) =>
-  Fiber.join(fiber).pipe(
+  Fiber.join(detachedHostSend).pipe(
     Effect.timeoutOrElse({
-      duration: deadline,
+      duration: joinDeadline,
       orElse: () => Effect.fail(late()),
     })
   );
@@ -118,11 +118,11 @@ const make = Effect.gen(function* makeShipPrompt() {
   const mailroom = yield* Mailroom;
   const desk = yield* ShipDesk;
 
-  const capped = <A, E>(send: Effect.Effect<A, E>) =>
-    mailroom.detach(send).pipe(
-      Effect.flatMap((fiber) =>
+  const capped = <A, E>(automaticHostSend: Effect.Effect<A, E>) =>
+    mailroom.detach(automaticHostSend).pipe(
+      Effect.flatMap((detachedHostSend) =>
         awaitAtMost(
-          fiber,
+          detachedHostSend,
           ADMISSION_CAP,
           () =>
             new AdmissionTimedOut({

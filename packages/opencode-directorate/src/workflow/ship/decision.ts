@@ -13,7 +13,7 @@ import {
   isActive,
   isPaused,
   isShipRunning,
-  isWaiting,
+  isWaiting as awaitsRecordedOwnDelivery,
   paused,
   queued,
   clearTurnState,
@@ -95,7 +95,7 @@ export const restingShip = (ship: ShipState | undefined) => {
     return rest.Absent.make({});
   }
 
-  if (isWaiting(ship)) {
+  if (awaitsRecordedOwnDelivery(ship)) {
     return rest.Waiting.make({});
   }
 
@@ -149,7 +149,7 @@ export const assessTerminal = (
     return terminal.Reconcile.make({ failed: reason, ship });
   }
 
-  if (isWaiting(ship)) {
+  if (awaitsRecordedOwnDelivery(ship)) {
     return terminal.Attribute.make({
       evidence: {
         at,

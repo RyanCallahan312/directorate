@@ -14,23 +14,23 @@ export const committed = createEffectLogic({
 
       return yield* writer.commit(input.sessionID, input.write).pipe(
         Effect.exit,
-        Effect.flatMap((exit) =>
-          Exit.isFailure(exit) || input.answer
+        Effect.flatMap((writeExit) =>
+          Exit.isFailure(writeExit) || input.answer
             ? desk
                 .finish(
                   input.job,
-                  Exit.isSuccess(exit) && input.status !== undefined
+                  Exit.isSuccess(writeExit) && input.status !== undefined
                     ? Exit.fail(new ShipStatus({ message: input.status }))
-                    : exit
+                    : writeExit
                 )
                 .pipe(
                   Effect.as(
-                    Exit.isSuccess(exit)
-                      ? Option.some(exit.value)
+                    Exit.isSuccess(writeExit)
+                      ? Option.some(writeExit.value)
                       : Option.none()
                   )
                 )
-            : Effect.succeedSome(exit.value)
+            : Effect.succeedSome(writeExit.value)
         ),
         Effect.uninterruptible
       );

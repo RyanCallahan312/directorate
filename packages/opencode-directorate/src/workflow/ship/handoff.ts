@@ -12,7 +12,7 @@ import {
   enqueued,
   isActive,
   isShipComplete,
-  isWaiting,
+  isWaiting as awaitsRecordedOwnDelivery,
   paused,
   planned,
   planRendered,
@@ -168,7 +168,8 @@ export const reached = (
 ) => boundary !== undefined && at >= boundary;
 
 export const yieldsTo = (ship: ShipState) =>
-  isActive(ship) || (isWaiting(ship) && ship.inbox?.continuation === true);
+  isActive(ship) ||
+  (awaitsRecordedOwnDelivery(ship) && ship.inbox?.continuation === true);
 
 export const noticeSettled = (
   ship: ShipState,
@@ -300,10 +301,13 @@ export const relinked = (
 
   const reason = Option.match(stampEvidence, {
     onNone: () => "its seal is gone.",
-    onSome: (recordedOwner) =>
-      recordedOwner === undefined
+    onSome: (recordedOwner) => {
+      const stampMissingFromAnswer = recordedOwner === undefined;
+
+      return stampMissingFromAnswer
         ? (why ?? unstamped)
-        : "it names another ship.",
+        : "it names another ship.";
+    },
   });
 
   const failure = unlinked(seal, reason);

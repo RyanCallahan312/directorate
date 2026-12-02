@@ -17,7 +17,9 @@ export const interruptedReview = (
   seal: Pick<Seal, "createdAt" | "halted" | "resumedAt">,
   messages: readonly SessionMessage.Info[]
 ) => {
-  if (seal.halted) {
+  const durablyHalted = seal.halted;
+
+  if (durablyHalted) {
     return true;
   }
 

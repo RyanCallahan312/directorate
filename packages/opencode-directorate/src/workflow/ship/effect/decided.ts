@@ -121,7 +121,7 @@ const startFor =
         id
       );
 
-      const created = startShip({
+      const activeBeforeSubmission = startShip({
         ...identity.run,
         id,
         request,
@@ -129,7 +129,7 @@ const startFor =
         step: ReviewStep.make({}),
       });
 
-      return yield* submit(created, kickoff, true, attachments);
+      return yield* submit(activeBeforeSubmission, kickoff, true, attachments);
     });
 
 export const decided = createEffectLogic({

@@ -328,7 +328,7 @@
     "destination": "mode",
     "reason": "The first invoke reads the target and routing and returns validated evidence, making no write.",
     "proof": {
-      "digest": "5002f1810f864c6b9a22d7fd5fc074027cbc63fb6513c6bb85999bf3f50ae7f3",
+      "digest": "bda92eeec72c1281c875e755fe781d686a3df6ee9ea7141c13eb9b8a55c64d29",
       "name": "validateLogic"
     }
   },

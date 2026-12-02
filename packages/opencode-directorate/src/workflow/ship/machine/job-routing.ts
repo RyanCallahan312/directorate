@@ -187,7 +187,7 @@ export const takeInboxOrReconcile = (context: Context) => {
 
 export const queue = (
   context: Context,
-  requestId: RequestId,
+  incomingRequestId: RequestId,
   kind: typeof JobSchema.Type.kind,
   label: string,
   trigger: typeof TriggerSchema.Type
@@ -196,14 +196,14 @@ export const queue = (
     inquired: false,
     kind,
     label,
-    requestId,
+    requestId: incomingRequestId,
     trigger,
   });
 
   return {
     context: {
       ...context,
-      accepted: requestId,
+      accepted: incomingRequestId,
       inbox: [...context.inbox, job],
     },
   };

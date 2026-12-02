@@ -292,7 +292,7 @@ export const decideShip = (
   state: ShipProgress,
   observation: ShipObservation
 ) => {
-  const { seal, ledger, fingerprint, error } = observation;
+  const { seal, ledger, fingerprint, error: inspectionFailure } = observation;
   const choices = shipChoices(state, observation);
   const { empty, next, pause } = choices;
   const missing = reportedMissingSeats(seal);
@@ -304,9 +304,9 @@ export const decideShip = (
     );
   }
 
-  if (error !== undefined) {
+  if (inspectionFailure !== undefined) {
     return pause(
-      `could not inspect the review (${error}).`,
+      `could not inspect the review (${inspectionFailure}).`,
       "Resolve the error, then run `/directorate-ship resume`."
     );
   }

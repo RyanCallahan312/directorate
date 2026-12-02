@@ -6,7 +6,11 @@ import {
   ReconcileDecisionSchema,
   relinked,
 } from "../handoff.ts";
-import { delivered, isWaiting, paused } from "../state.ts";
+import {
+  delivered,
+  isWaiting as awaitsRecordedOwnDelivery,
+  paused,
+} from "../state.ts";
 import {
   aborted,
   applyCommitted,
@@ -70,7 +74,7 @@ export const attributingState = (setup: ShipSetup, transfer: TransferJob) =>
         const ship = written?.ship ?? input.ship;
 
         if (isTraced(proof)) {
-          const known = isWaiting(ship)
+          const known = awaitsRecordedOwnDelivery(ship)
             ? delivered(ship, proof.origin, input.at)
             : ship;
 
@@ -82,7 +86,7 @@ export const attributingState = (setup: ShipSetup, transfer: TransferJob) =>
         }
 
         return transfer(
-          input.terminal && !isWaiting(ship)
+          input.terminal && !awaitsRecordedOwnDelivery(ship)
             ? succeeded(current, ship)
             : settleWith(current, input.fallback)
         );
@@ -175,16 +179,16 @@ export const repairingState = (setup: ShipSetup, transfer: TransferJob) =>
         why: input.why,
       }),
       onDone: ({ context, event }) => {
-        const { input, value: resolvedStamp } = event.output;
+        const { input, value: completedProbe } = event.output;
 
-        if (Option.isNone(resolvedStamp)) {
+        if (Option.isNone(completedProbe)) {
           return transfer(restored({ ...context, attachPending: true }));
         }
 
         const { failure, write } = relinked(
           context.owned ? context.ship : undefined,
           input.seal,
-          resolvedStamp.value,
+          completedProbe.value,
           input.why
         );
 

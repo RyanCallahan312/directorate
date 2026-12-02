@@ -22,8 +22,10 @@ export const REPORTED_LAUNCH_LINGER = Duration.minutes(10);
 export const closingRegion = (setup: ReviewSetup) =>
   setup.createStateConfig("closing", {
     entry: ({ actions, context, self }, enq) => {
-      if (context.asking.length) {
-        enq(actions.line, { ...unserved(context.asking), self });
+      const pendingSettingsRequests = context.asking;
+
+      if (pendingSettingsRequests.length) {
+        enq(actions.line, { ...unserved(pendingSettingsRequests), self });
       }
 
       return { context: { ...context, asking: [] } };

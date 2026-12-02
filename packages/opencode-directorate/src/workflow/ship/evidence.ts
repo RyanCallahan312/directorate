@@ -193,14 +193,16 @@ export const proven = (
       : Result.fail(checkpointID(messages) ? compacted : noProvenance);
   }
 
-  const after = messages.slice(messages.indexOf(input) + 1);
-  const ended = hostIdleMessages(after);
+  const afterOwnInput = messages.slice(messages.indexOf(input) + 1);
+  const ended = hostIdleMessages(afterOwnInput);
 
   if (!ended.length) {
     return;
   }
 
-  const turn = ended.find(({ outcome }) => !isHostOutcomeSucceeded(outcome));
+  const firstNonSuccess = ended.find(
+    ({ outcome }) => !isHostOutcomeSucceeded(outcome)
+  );
 
   const reason =
     plan && checkpointHidesPlan(messages, plan)
@@ -208,9 +210,10 @@ export const proven = (
       : superseded(messages, state.id, plan?.origin ?? input.id, plan?.id);
 
   return Result.succeed({
-    after,
+    after: afterOwnInput,
     origin: input.id,
-    reason: reason ?? (turn && (failed ?? turnFailure(turn))),
+    reason:
+      reason ?? (firstNonSuccess && (failed ?? turnFailure(firstNonSuccess))),
   });
 };
 

@@ -5,7 +5,7 @@ import {
   fromAgent,
   isForget,
   isPause,
-  isRecheck,
+  isRecheck as requestsExistingSealRecheck,
   isResume,
   isStart,
   isStatus,
@@ -23,7 +23,7 @@ import type { ShipState } from "../state.ts";
 import { isActive, isPaused, paused, queued, resumed } from "../state.ts";
 import {
   callerCancelled,
-  commit,
+  commit as requestShipCommit,
   finished,
   jobOf,
   refused,
@@ -124,7 +124,7 @@ export const act = (
 
   if (isPause(command)) {
     return state && isActive(state)
-      ? commit(current, paused(state, "Paused by the user."))
+      ? requestShipCommit(current, paused(state, "Paused by the user."))
       : refuse("No active Directorate ship to pause.");
   }
 
@@ -140,7 +140,7 @@ export const act = (
     return resuming(current, state);
   }
 
-  if (isRecheck(command)) {
+  if (requestsExistingSealRecheck(command)) {
     return refuse(
       "/directorate-ship starts a new review. Use /directorate-review --recheck to re-check an existing seal."
     );

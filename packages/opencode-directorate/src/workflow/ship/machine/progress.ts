@@ -61,13 +61,17 @@ export const progressRegion = (setup: ShipSetup, transfer: TransferJob) =>
       },
       committing: {
         invoke: {
-          input: ({ context, input }) => ({
-            answer: !inquiring(context),
-            job: jobOf(context),
-            sessionID: context.sessionID,
-            status: input.status,
-            write: input.write,
-          }),
+          input: ({ context, input }) => {
+            const replyOnWriteSuccess = !inquiring(context);
+
+            return {
+              answer: replyOnWriteSuccess,
+              job: jobOf(context),
+              sessionID: context.sessionID,
+              status: input.status,
+              write: input.write,
+            };
+          },
           onDone: ({ context, event }) => {
             if (Option.isNone(event.output)) {
               return transfer(restored(context));
