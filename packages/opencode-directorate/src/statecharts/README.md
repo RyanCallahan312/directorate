@@ -12,48 +12,61 @@ python3 build.py \
 
 Add `--check` after the two paths to render and format in a temporary directory and compare the result byte-for-byte against `index.html`. This is the mode used by `bun run ci`. Use `--validate` to run the same checks without comparing or writing `index.html`.
 
-The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. It checks every citation (below) before it renders anything, and that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
+The build uses Stately's pinned Pele renderer and Explain Domain's `figures.py` kit inliner. Use the same installations configured for CI (`DIRECTORATE_STATELY_CHECK` and `DIRECTORATE_EXPLAIN_DOMAIN` override the defaults above). It checks every citation before rendering and checks that each SVG contains the expected number of transitions. It does not verify that citations support the claims, run the plugin or tests, or check the statechart rules. Render an individual SVG with `stately-check render <chart.mmd>` if needed.
 
 ## Citations
 
 Use one `%% Source:` line per source anchor and one `%% Tests:` line per test anchor. Repeat the field for each citation:
 
 ```text
-%% Source: window: {
-%% Source: export const holdingMachine = setupEffect
-%% Tests: test("the budget clock files an overdue review once
+%% Source: export const shipMachine = setup.createMachine({
+%% Source: const shipHydration = (
+%% Tests: "the ship's claim stays while its write is held"
 ```
 
-The anchor is literal text, with no wrapping quotes or file path. It must occur on exactly one line of JavaScript or TypeScript code in the entire `src/` tree (for `Source`) or `test/` tree (for `Tests`), not in a comment. Choose a distinctive line or fragment that supports the chart's claim. If a control copies a test title, include the `test(` call or choose a distinctive assertion in that test. Both `build.py` and `test/statecharts-citations.test.ts` resolve anchors with the same checker. Moving code needs no citation edit; if an anchor changes, update just its metadata line. The rendered page shows the resolved file and line (`actor.ts:706`), linked to `path#L706`.
+The anchor is literal code, with no surrounding quote delimiters or file path. It must occur on exactly one line of JavaScript or TypeScript code in the entire `src/` tree (for `Source`) or `test/` tree (for `Tests`), not in a comment. Choose a distinctive line or fragment that supports the chart's claim. If a control copies a test title, include the `test(` call or choose a distinctive assertion in that test. Both `build.py` and `test/statecharts-citations.test.ts` use the same resolver. Moving code needs no citation edit; if an anchor changes, update its metadata line. Rebuild after moves or line shifts to refresh the rendered `path#L<n>` links.
 
 ## Charts and the live machines
 
-The plugin runs on four long-lived `@xstate/effect` actors ([ARCHITECTURE.md](../../ARCHITECTURE.md#one-server-many-activations)), fronted by the Mailroom's own two small machines (a Pump per aggregate key, and the activation), beside two more: the process's holding of the server lease, and an observer per `Sessions.observe` stream. Eight charts draw one machine whole, and every `createMachine` in `src/` is one of those eight or the Dispatch settlement machine, rebuilt per step and drawn with its evidence in chart 04; a chart that draws one region or path of an actor names its states as the machine's `createMachine` config does (`open.work.idle`, `resting.paused.pending`). `test/statecharts-conformance.test.ts` walks each of the eight machines with `xstate/graph` and fails unless its whole chart names exactly its states, so a whole chart draws every state, grouping none; it also fails if `src/` defines a machine it does not know. The others draw plain Effect code, pure transitions, or projections the actors invoke. Ranks are stable: a chart whose mechanism was replaced keeps its number and file name and takes a new title.
+Eight definitions run live with `createEffectActor` ([protocol](../../ARCHITECTURE.md#one-server-many-activations)). The Mailroom's Pump fronts Review, Binding, and Ship; the Station drives the activation machine. The process shares a lease holding per root, and each `ReviewObservation.observe` stream hosts its own observer.
+
+| Machine | Definition (relative to `src/`) | Whole chart |
+| --- | --- | --- |
+| Binding | `workflow/review/binding/machine/machine.ts` | [06](06-review-custody.mmd) |
+| Station | `platform/station/machine/machine.ts` | [28](28-plugin-activation.mmd) |
+| Review | `workflow/review/machine/machine.ts` | [30](30-review-actor.mmd) |
+| Ship | `workflow/ship/machine/machine.ts` | [31](31-ship-actor.mmd) |
+| Pump | `platform/pump/machine/machine.ts` | [33](33-pump.mmd) |
+| Activation | `platform/activation/machine/machine.ts` | [34](34-activation.mmd) |
+| Lease holding | `records/lease/machine/machine.ts` | [35](35-lease-holding.mmd) |
+| Observer | `workflow/review/observer/machine/machine.ts` | [36](36-review-observer.mmd) |
+
+Dispatch's [settlement machine](../feature/dispatch/machine/machine.ts) is the only pure `createMachine`. It is rebuilt for each step and drawn with its inputs in chart 04. `test/statecharts-conformance.test.ts` walks the eight live machines with `xstate/graph`, compares state names (not edges), and rejects unlisted definitions. Draw every state in the whole chart; a partial chart uses the same state names for the path it shows, such as `live.progress.resting.paused.pending`. The other charts show Effect workflows, pure transitions, or projections. Keep a chart's number and file name when its mechanism changes.
 
 | Chart | Draws | Kind |
 | --- | --- | --- |
 | 01 Ship progress: submission and turn attribution | Ship's `live.progress` region | live machine, one region |
 | 02 Single-server lease | `ServerLease` (`records/lease.ts`), over the holding machine (chart 35); replaces the cross-process mutation lock | plain Effect |
 | 03 Seal and ledger journal | `Records` pair commit | plain Effect |
-| 04 Dispatch launch, linking, and settlement | `settlement.ts`, rebuilt per step inside the Review actor's door, with its evidence and the launch registry | pure machine, in part |
+| 04 Dispatch launch, linking, and settlement | the pure settlement machine, applied inside the Review door, with its evidence and the launch registry | pure machine, in part |
 | 05 Directive filing and its epilogue | Review's `open.work` filing paths and `closing` | live machine, one path |
 | 06 Binding: custody changes and replacement | the Binding actor | live machine, whole |
 | 07 Review unattended work: watch, deadline filing, and recovery wake | Review's `open.work` and `open.watch`; replaces the watchdog | live machine, two regions |
-| 08 Session-to-seal routing | `Sessions.active`, over the Claims hints and the markers Binding writes | plain Effect |
+| 08 Session-to-seal routing | `SessionRouting.active`, over process hints and the markers Binding writes | plain Effect |
 | 09 Record retention | `Records.gc`, skipping reviews with a live writer | plain Effect |
-| 10 Capture generation publication | capture, run in Review's `capturing` or `transacting` | plain Effect |
-| 11 Ship-to-review attachment | Ship's `progress.attaching` | live machine, one path |
-| 12 Ship child notices and parent wake | Ship's `resting.driving.active` | live machine, one region |
+| 10 Capture generation publication | capture and refresh before the Review/Records commit selects a generation | plain Effect |
+| 11 Ship-to-review attachment | Ship's attach, link, and repair paths | live machine, one path |
+| 12 Ship child notices and parent wake | Ship's `live.progress.resting.driving.active` path | live machine, one path |
 | 13 The Station's session-event tap | Station's `active.tap` | live machine, one region |
-| 14 Ship progress and stop limits | `decideShip`, invoked in Ship's `progress.deciding` | pure policy |
+| 14 Ship progress and stop limits | `decideShip`, the next-step policy applied in `deciding` | pure policy |
 | 15 Scoped settings replacement and reset | `SettingsStore`, permit per canonical path | plain Effect |
 | 16 Settings wizard | the configure flow (`gui.ts`, `tui.ts`: no `xstate`) | plain Effect |
 | 17 Panel seat allocation and coverage | seat status | projection |
 | 18 Ledger adjudication, duplicates, and carry | `Entry` and `Ledger` transitions | pure transitions |
 | 19 Region receipts and Liaison disposition | coverage transitions | pure transitions |
 | 20 Prompt settings freeze | Review's `open.settings` | live machine, one region |
-| 21 The Liaison's wait tool | `directorate_wait` over `Sessions.observe` and its observer machine (chart 36); replaces the 1 s poll | plain Effect |
-| 22 Host activity observation | `activity` (`platform/host-record.ts`) | plain Effect |
+| 21 The Liaison's wait tool | `directorate_wait` over `ReviewObservation.observe` and its observer machine (chart 36); replaces the 1 s poll | plain Effect |
+| 22 Host activity observation | `readHostSessionActivity` (`platform/host-record.ts`) | plain Effect |
 | 23 Auditor and Compliance handoff obligations | report gaps | projection |
 | 24 Review budget clock | Review's `open.window` | live machine, one region |
 | 25 ZIP export staging and publication | export, copying under `ActiveSeal.quiesced` | plain Effect |

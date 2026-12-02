@@ -1927,12 +1927,12 @@
               <div class="note-box note-owns">
                 <h4>State ownership</h4>
                 <p>
-                  Ship persists the exact inbox ID, admission intent, origin,
-                  rendered plan, delivery time, and boot ID in
-                  <code>ship:&lt;sessionID&gt;</code>. The actor keeps only the
-                  stored ship, the job in hand, and its write number in context;
-                  <code>handoff.ts</code> decides each move from the stored
-                  record and the evidence a state gathered. OpenCode owns the
+                  Ship persists the inbox ID, admission intent, origin, rendered
+                  plan, delivery time, and boot ID in
+                  <code>ship:&lt;sessionID&gt;</code>. The actor tracks the
+                  ship, admitted work and the last adopted write number in
+                  memory; pure decisions in <code>handoff.ts</code> interpret
+                  the stored record and gathered evidence. OpenCode owns the
                   inbox queue, promoted message, and turn outcome; its history
                   settles what a missed callback left, live and after a reload
                   alike.
@@ -1964,8 +1964,8 @@
                 <a href="../workflow/ship/machine/recovery-routing.ts#L22"
                   >workflow/ship/machine/recovery-routing.ts:22</a
                 >,
-                <a href="../workflow/ship/machine/route.ts#L59"
-                  >workflow/ship/machine/route.ts:59</a
+                <a href="../workflow/ship/machine/route.ts#L54"
+                  >workflow/ship/machine/route.ts:54</a
                 >,
                 <a href="../workflow/ship/machine/progress.ts#L322"
                   >workflow/ship/machine/progress.ts:322</a
@@ -1973,8 +1973,8 @@
                 <a href="../workflow/ship/machine/reconciling.ts#L95"
                   >workflow/ship/machine/reconciling.ts:95</a
                 >,
-                <a href="../workflow/ship/machine/assessing.ts#L196"
-                  >workflow/ship/machine/assessing.ts:196</a
+                <a href="../workflow/ship/machine/assessing.ts#L198"
+                  >workflow/ship/machine/assessing.ts:198</a
                 >,
                 <a href="../workflow/ship/prompt.ts#L22"
                   >workflow/ship/prompt.ts:22</a
@@ -3325,8 +3325,8 @@
             <footer class="chart-citations">
               <p>
                 <strong>Source:</strong>
-                <a href="../workflow/ship/machine/route.ts#L148"
-                  >workflow/ship/machine/route.ts:148</a
+                <a href="../workflow/ship/machine/route.ts#L121"
+                  >workflow/ship/machine/route.ts:121</a
                 >,
                 <a href="../workflow/ship/machine/reconciling.ts#L53"
                   >workflow/ship/machine/reconciling.ts:53</a
@@ -3454,8 +3454,8 @@
             <footer class="chart-citations">
               <p>
                 <strong>Source:</strong>
-                <a href="../workflow/ship/machine/route.ts#L59"
-                  >workflow/ship/machine/route.ts:59</a
+                <a href="../workflow/ship/machine/route.ts#L54"
+                  >workflow/ship/machine/route.ts:54</a
                 >,
                 <a href="../workflow/ship/machine/job-routing.ts#L188"
                   >workflow/ship/machine/job-routing.ts:188</a
@@ -5699,25 +5699,18 @@
               <div class="note-box note-owns">
                 <h4>State ownership</h4>
                 <p>
-                  Context holds the ship as last stored, the number of the last
-                  write adopted, the job in hand, the jobs queued
-                  (<code>inbox</code>), queued renders, the render jobs left for
-                  <code>progress</code> (<code>rulings</code>),
-                  <code>due.reconcile</code>, whether an attach is still
-                  undecided (<code>attachPending</code>, which keeps the watch
-                  reconciling until the review decides it),
-                  <code>kinds</code> for inputs not yet settled, whether a
-                  submission is in flight, and whether it is being stopped
-                  (<code>yielding</code>). The desk holds reply channels, the
-                  per-session write permit (process-wide), and host access. The
-                  desk also tracks each session&#x27;s plugin-storage steps
-                  still running (<code>landed</code>), and the Claims owed table
-                  holds what a stopping ship left its next writer (its unapplied
-                  inbox, encoded as text) and the reconciliations it owes; the
-                  next writer in the process takes both up first as it comes up.
-                  <code>ship:&lt;sessionID&gt;</code> is the ship&#x27;s durable
+                  Context holds the last committed ship and adopted write
+                  number, the work in hand, the inbox and renders, render
+                  rulings for <code>progress</code>, input kinds, and
+                  reconciliation, pending-attach and yield data. The
+                  <code>submitting</code> state tags its admission in flight.
+                  The guarded writer takes the shared per-session write permit,
+                  outstanding writes are tracked separately, and
+                  <code>WriterCarryover</code> holds the stopped writer&#x27;s
+                  unapplied inbox as text and its reconciliation mark for the
+                  next writer. <code>ship:&lt;sessionID&gt;</code> is durable
                   state; <code>ship-attach:&lt;sessionID&gt;</code> holds an
-                  attach in flight, from its intent until its outcome.
+                  attach from intent to outcome.
                 </p>
               </div>
               <div class="note-box note-rule">
@@ -5771,6 +5764,9 @@
                 >,
                 <a href="../workflow/ship/office/writers.ts#L34"
                   >workflow/ship/office/writers.ts:34</a
+                >,
+                <a href="../workflow/ship/outstanding-writes.ts#L55"
+                  >workflow/ship/outstanding-writes.ts:55</a
                 >
               </p>
               <p>
@@ -6189,6 +6185,12 @@
             <footer class="chart-citations">
               <p>
                 <strong>Source:</strong>
+                <a href="../platform/activation/machine/machine.ts#L24"
+                  >platform/activation/machine/machine.ts:24</a
+                >,
+                <a href="../platform/activation/machine/standing-down.ts#L3"
+                  >platform/activation/machine/standing-down.ts:3</a
+                >,
                 <a href="../platform/activation/desk.ts#L4"
                   >platform/activation/desk.ts:4</a
                 >,
@@ -6390,16 +6392,12 @@
                 </h3>
               </div>
               <p class="chart-summary">
-                <code>Sessions.observe</code> (the stream
-                <code>directorate_wait</code> follows) hosts one observer
-                machine per observation, with <code>createEffectActor</code>, in
-                the stream&#x27;s scope. It follows the review wherever its
-                committed state is: the actor&#x27;s snapshots while it runs
-                here, the store while a writer in another activation (or this
-                one&#x27;s, coming up or stepping down) holds it, and, once no
-                writer anywhere has held it for a 1 s grace, its actor brought
-                up here to serve the read. It never takes the writer from
-                anyone.
+                Each Review observation stream hosts one observer machine in its
+                Scope. It follows committed state through a local writer&#x27;s
+                selectors or the store while a remote writer holds the claim. If
+                the opening lookup finds no holder, it attempts quiet adoption
+                immediately; after a move, an unheld lookup waits a 1 s grace
+                first.
               </p>
             </div>
             <figure class="diagram-figure">
@@ -6437,27 +6435,23 @@
               <div class="note-box note-owns">
                 <h4>State ownership</h4>
                 <p>
-                  Context is Schema data: the token of the holder it follows
-                  while one elsewhere holds the review. Its desk, built per
-                  observation, holds where to look (the bureau&#x27;s running
-                  actors and the Claims table), each way of following (each
-                  sends what it sees to the observation&#x27;s sink and ends
-                  <code>over</code> once it sent a reported seal or failed the
-                  sink, <code>moved</code> otherwise), the Claims bulletin
-                  subscription, and the sink&#x27;s end. The grace is an
-                  <code>after</code> delay on the Effect Clock; nothing polls
-                  the store.
+                  Root context is empty. Only
+                  <code>following.remote</code> receives the holder token as
+                  state input. The per-observation desk owns lookup, following,
+                  the bulletin wait, and its sink. A remote stretch subscribes
+                  before its first store read, then wakes on a bulletin or a
+                  phase boundary; it does not poll.
                 </p>
               </div>
               <div class="note-box note-rule">
                 <h4>Rule to preserve</h4>
                 <p>
-                  Never claim a review another activation holds, and never bring
-                  one up while a handover may be under way: the grace waits for
-                  the next writer to announce itself on the bulletin. A review
-                  brought up here only to serve a read is quiet (it asks nothing
-                  of the host as it comes up). The observation ends once a
-                  reported seal was sent or a read failed, in any state.
+                  Local and remote following do not request handover. Adoption
+                  only follows an unheld lookup, though an ordinary Pump
+                  handover can still occur if another writer wins the gap before
+                  adoption. A quietly adopted writer skips startup host work,
+                  not later watches. The observation ends after a reported seal
+                  or a read failure.
                 </p>
               </div>
               <div class="note-box note-question">
