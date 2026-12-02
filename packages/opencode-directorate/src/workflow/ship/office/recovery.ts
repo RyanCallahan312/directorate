@@ -14,7 +14,7 @@ import type { ShipWriters } from "./writers.ts";
 
 type RecoveryStore = Pick<ShipStore["Service"], "owns" | "scan">;
 
-const runningLocalShips = (
+const collectLocalRunningSessions = (
   storage: RecoveryStore,
   after?: string
 ): Effect.Effect<
@@ -22,16 +22,16 @@ const runningLocalShips = (
   Effect.Error<ReturnType<RecoveryStore["scan"]>>
 > =>
   storage.scan(after).pipe(
-    Effect.flatMap((page) => {
-      const running = page.ships.flatMap(({ sessionID, snapshot }) =>
+    Effect.flatMap(({ next, ships }) => {
+      const localRunning = ships.flatMap(({ sessionID, snapshot }) =>
         isShipRunning(snapshot) && storage.owns(snapshot) ? [sessionID] : []
       );
 
-      return page.next
-        ? runningLocalShips(storage, page.next).pipe(
-            Effect.map((rest) => [...running, ...rest])
+      return next
+        ? collectLocalRunningSessions(storage, next).pipe(
+            Effect.map((rest) => [...localRunning, ...rest])
           )
-        : Effect.succeed(running);
+        : Effect.succeed(localRunning);
     })
   );
 
@@ -58,9 +58,9 @@ export const shipRecovery = (
       }
     }).pipe(warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`));
 
-  const runningShips = runningLocalShips(storage);
+  const localShips = collectLocalRunningSessions(storage);
 
-  const adoptLocalRunningShips = runningShips.pipe(
+  const adoptLocalRunningShips = localShips.pipe(
     warnUnlessInterrupted("could not adopt this location's ships"),
     Effect.flatMap((found) =>
       Effect.forEach(
@@ -85,7 +85,7 @@ export const shipRecovery = (
   );
 
   const gap = Effect.gen(function* gap() {
-    const ids = new Set([...(yield* actors.keys), ...(yield* runningShips)]);
+    const ids = new Set([...(yield* actors.keys), ...(yield* localShips)]);
 
     yield* Effect.forEach(ids, reconcile, {
       concurrency: IO_CONCURRENCY,

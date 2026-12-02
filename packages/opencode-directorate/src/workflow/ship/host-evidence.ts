@@ -87,7 +87,7 @@ const chainReader = (
       yield* checkWorktree(sessionID, seal);
     }
 
-    return { chain: state.chain, seal };
+    return { seal };
   });
 };
 
@@ -106,46 +106,53 @@ const reviewReader = (
     return { fingerprint, ledger };
   }, Effect.provideContext(services));
 
-const decideFrom = (
+const inspectionError = (cause: Cause.Cause<unknown>) => ({
+  error: causeMessage(cause),
+});
+
+const inspectWith = (
   observeChain: ReturnType<typeof chainReader>,
   observeReview: ReturnType<typeof reviewReader>
 ) =>
-  Effect.fnUntraced(function* decide(
+  Effect.fnUntraced(function* inspect(
     sessionID: SessionId,
     state: ShipState,
-    manual = false
+    manual: boolean
   ) {
-    const observation = yield* observeChain(sessionID, state).pipe(
-      Effect.map(({ chain, seal }) => ({ chain, error: undefined, seal })),
+    const tip = yield* observeChain(sessionID, state).pipe(
       Effect.catch((error) =>
         Effect.succeed({
-          chain: state.chain,
-          error: causeMessage(Cause.fail(error)),
+          ...inspectionError(Cause.fail(error)),
           seal: undefined,
         })
       )
     );
 
-    const { chain, seal } = observation;
+    const current = observedChain(state, state.chain, manual);
 
-    const current = observedChain(state, chain, manual);
-
-    const review = seal?.reportedAt
-      ? yield* observeReview(seal).pipe(
+    const review = tip.seal?.reportedAt
+      ? yield* observeReview(tip.seal).pipe(
           Effect.catch((error) =>
-            Effect.succeed({ error: causeMessage(Cause.fail(error)) })
+            Effect.succeed(inspectionError(Cause.fail(error)))
           )
         )
       : {};
 
-    const decision = decideShip(current, {
-      error: observation.error,
-      ...review,
-      reviews: chain.length,
-      seal,
-    });
+    return {
+      current,
+      observation: { ...tip, ...review, reviews: state.chain.length },
+    };
+  });
 
-    return { current, decision };
+const decideFrom = (inspect: ReturnType<typeof inspectWith>) =>
+  Effect.fnUntraced(function* decide(
+    sessionID: SessionId,
+    state: ShipState,
+    manual = false
+  ) {
+    const { current, observation } = yield* inspect(sessionID, state, manual);
+
+    return { current, decision: decideShip(current, observation) };
   });
 
 const plannedBy = (decide: ReturnType<typeof decideFrom>) =>
@@ -271,8 +278,7 @@ const make = Effect.gen(function* makeHostEvidence() {
     records(sessionID).pipe(Effect.orElseSucceed(() => []));
 
   const decide = decideFrom(
-    chainReader(host, git, store),
-    reviewReader(store, services)
+    inspectWith(chainReader(host, git, store), reviewReader(store, services))
   );
 
   return {

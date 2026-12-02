@@ -220,8 +220,8 @@
     "destination": "branch",
     "reason": "The sink distinguishes a moved stretch, a last reported seal, and a failed read.",
     "proof": {
-      "digest": "ce6a0c1602ba51f29d04928e486c383427e927eb18d08f1e200f9600ce95def2",
-      "name": "into"
+      "digest": "1e2a1e2df38bb8c7e4ef471e14e0c9aa983785a71202d5de0e3570d9b9645fc8",
+      "name": "forwardSealsOrFail"
     }
   },
   {

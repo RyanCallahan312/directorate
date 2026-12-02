@@ -31,7 +31,7 @@ import {
 import { initialCustody } from "../custody.ts";
 import { recheckMinutes } from "../request.ts";
 import { Window } from "../window.ts";
-import { hostDirectory, sealId, toCapture } from "./capture.ts";
+import { hostDirectory, sealId } from "./capture.ts";
 import {
   CaptureEvidenceSchema,
   movedUnder,
@@ -252,8 +252,8 @@ const attemptRecheck = (
     });
   });
 
-export const rechecking = Effect.fn("Directorate.rechecking")(
-  function* rechecking(
+export const prepareRecheckCapture = Effect.fn("Directorate.rechecking")(
+  function* prepareRecheckCapture(
     input: typeof RecheckRequestSchema.Type,
     beforeCapture?: () => Effect.Effect<void>
   ) {
@@ -269,13 +269,17 @@ export const rechecking = Effect.fn("Directorate.rechecking")(
       input.budgetMinutes ?? recheckMinutes(prior.mode)
     );
 
-    return toCapture(
-      id,
-      attemptRecheck(input, { host, id, pid, window }, beforeCapture).pipe(
+    return {
+      attempt: attemptRecheck(
+        input,
+        { host, id, pid, window },
+        beforeCapture
+      ).pipe(
         retryCaptureOnDrift(
           "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
         )
-      )
-    );
+      ),
+      id,
+    };
   }
 );

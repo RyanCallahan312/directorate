@@ -139,7 +139,7 @@
     "destination": "discard",
     "reason": "The unchanged recheck summary reports carried and open review work.",
     "proof": {
-      "digest": "4e964f81f8ea51e3dac073cbf7aa35f86e3d4825db9be49750eecc0720d9eb7d",
+      "digest": "65ab3495eb255cf4d9c8e2d14d5f21f0e0d6726f535a612325a77984125d226d",
       "name": "recheckSummary"
     }
   },
@@ -373,7 +373,7 @@
     "destination": "branch",
     "reason": "Only a different owner of a spent review gets takeover time unless the caller explicitly names a budget.",
     "proof": {
-      "digest": "cc0d8503b1c1b1beddd8e7a2e06bd2127beda2d8f833cce63fc5202328ee7a22",
+      "digest": "04eb221334e377d8bd2b102476e60cc477e1517ced3712d68e618861fca77159",
       "name": "resumeReview"
     }
   },

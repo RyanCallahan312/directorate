@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import {
   epilogue,
   LiaisonFiling,
-  noticeId,
+  noticeId as stableNoticeId,
   UnattendedFiling,
 } from "../../../feature/report/report.ts";
 import { ignore, warnUnlessInterrupted } from "../../../platform/error.ts";
@@ -37,7 +37,7 @@ export const notifyRecoveredReview = Effect.fnUntraced(
       !parent.revert
     ) {
       yield* host.session.synthetic({
-        id: yield* noticeId(seal, "recovered"),
+        id: yield* stableNoticeId(seal, "recovered"),
         resume: false,
         sessionID: parentID,
         text: `The Directorate finished the recovered review ${seal.id}:\n\n${md}`,

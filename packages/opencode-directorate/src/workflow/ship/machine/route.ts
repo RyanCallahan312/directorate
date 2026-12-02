@@ -13,12 +13,18 @@ import {
 } from "../handoff.ts";
 import type { Settled } from "../handoff.ts";
 import { TriggerSchema, VerdictSchema } from "../job.ts";
-import type { Verdict, SealedTrigger, TerminalTrigger } from "../job.ts";
+import type {
+  EnqueuedTrigger,
+  SealedTrigger,
+  TerminalTrigger,
+  Verdict,
+} from "../job.ts";
 import type { Context, LoadedShip, MessageID } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
 import {
   appendSealToChain,
   awaited,
+  delivered as withDeliveredOwnInput,
   isShipComplete,
   isFinishStep,
   isReviewStep,
@@ -37,11 +43,24 @@ import {
   settleWith,
   continueJob,
 } from "./job-routing.ts";
-import { deliveredOwn } from "./recovery-routing.ts";
 
-const settledInbox = (context: Context, event: Settled) => {
-  const ship = context.owned ? context.ship : undefined;
+export const deliveredOwn = (
+  context: Context,
+  ship: ShipState,
+  { at, id }: Pick<Settled, "at" | "id">
+) =>
+  ship.plan?.id === id
+    ? continueJob(context, {
+        input: { at, id, plan: ship.plan, ship },
+        intent: "CheckCheckpoint",
+      })
+    : commit(context, withDeliveredOwnInput(ship, id, at));
 
+const settledInbox = (
+  context: Context,
+  ship: ShipState | undefined,
+  event: Settled
+) => {
   if (!ship) {
     return finished(context);
   }
@@ -49,35 +68,49 @@ const settledInbox = (context: Context, event: Settled) => {
   const { [event.id]: enqueuedKind, ...kinds } = context.kinds;
   const current = { ...context, kinds };
 
-  if (ship.inbox?.id !== event.id) {
-    const notice = ship.notices?.[event.id];
-    const kind = enqueuedKind ?? (notice ? { child: notice } : undefined);
-
-    if (event.delivered && yieldsTo(ship)) {
-      if (kind === undefined) {
-        return continueJob(current, {
-          input: { ...event, ship },
-          intent: "ClassifyDelivery",
-        });
-      }
-
-      if (isUserKind(kind)) {
-        return commit(current, paused(ship, handoff));
-      }
+  if (ship.inbox?.id === event.id) {
+    if (ship.inbox.deliveredAt !== undefined) {
+      return finished(current);
     }
 
-    return settleWith(current, noticeSettled(ship, kind, event));
+    return event.delivered
+      ? deliveredOwn(current, ship, event)
+      : commit(current, pausedWithoutPendingInput(ship, cancelled));
   }
 
-  if (ship.inbox.deliveredAt !== undefined) {
-    return finished(current);
+  const notice = ship.notices?.[event.id];
+  const kind = enqueuedKind ?? (notice ? { child: notice } : undefined);
+
+  if (event.delivered && yieldsTo(ship)) {
+    if (kind === undefined) {
+      return continueJob(current, {
+        input: { ...event, ship },
+        intent: "ClassifyDelivery",
+      });
+    }
+
+    if (isUserKind(kind)) {
+      return commit(current, paused(ship, handoff));
+    }
   }
 
-  if (!event.delivered) {
-    return commit(current, pausedWithoutPendingInput(ship, cancelled));
+  return settleWith(current, noticeSettled(ship, kind, event));
+};
+
+const enqueuedInbox = (
+  context: Context,
+  runningShip: ShipState | undefined,
+  { id, kind }: EnqueuedTrigger
+) => {
+  if (!runningShip) {
+    return finished(context);
   }
 
-  return deliveredOwn(current, ship, event);
+  const current = { ...context, kinds: { ...context.kinds, [id]: kind } };
+
+  return Predicate.isObject(kind)
+    ? commit(current, noticeQueued(runningShip, id, kind.child))
+    : finished(current);
 };
 
 export const terminal = (
@@ -120,12 +153,13 @@ const sealedFor = (context: Context, trigger: SealedTrigger) => {
       return finished(context);
     }
 
-    const request = parseRequest(state.request);
+    const request = Result.getOrUndefined(parseRequest(state.request));
+    const requestedScope = request?.scope;
 
-    if (
-      Result.isFailure(request) ||
-      (request.success.scope && trigger.scope !== request.success.scope)
-    ) {
+    const scopeMismatch =
+      requestedScope !== undefined && trigger.scope !== requestedScope;
+
+    if (!request || scopeMismatch) {
       return commit(
         context,
         paused(
@@ -184,18 +218,7 @@ export const route = (context: Context, loaded: LoadedShip) => {
   return TriggerSchema.match(jobOf(context).trigger, {
     Command: (trigger) => commanded(context, trigger, loaded),
     Deleted: () => finished(context),
-    Enqueued: ({ id, kind }) => {
-      if (!localRunningShip) {
-        return finished(context);
-      }
-
-      const kindsByInboxId = { ...context.kinds, [id]: kind };
-      const current = { ...context, kinds: kindsByInboxId };
-
-      return Predicate.isObject(kind)
-        ? commit(current, noticeQueued(localRunningShip, id, kind.child))
-        : finished(current);
-    },
+    Enqueued: (trigger) => enqueuedInbox(context, localRunningShip, trigger),
     Idle: ({ seen }) =>
       localRunningShip && Object.keys(seen).length
         ? commit(context, awaited(localRunningShip, seen))
@@ -228,8 +251,8 @@ export const route = (context: Context, loaded: LoadedShip) => {
     Rendered: ({ plan, verdict }) =>
       rendered(context, localRunningShip, plan, verdict),
     Sealed: (trigger) => sealedFor(context, trigger),
-    Settled: ({ at, delivered: isDelivered, id }) =>
-      settledInbox(context, { at, delivered: isDelivered, id }),
+    Settled: ({ at, delivered, id }) =>
+      settledInbox(context, localShip, { at, delivered, id }),
     Terminal: (trigger) => terminal(context, trigger, readAt),
   });
 };

@@ -21,12 +21,14 @@ export const renderCommitted = createEffectLogic({
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.succeedNone,
-              onSome: ({ applied, committed: written }) =>
+              onSome: ({ applied: storedPlanRendered, committed: written }) =>
                 renders
                   .reply(
                     input.requestId,
                     Exit.succeed(
-                      applied && input.text !== undefined && input.base.plan
+                      storedPlanRendered &&
+                        input.text !== undefined &&
+                        input.base.plan
                         ? Option.some({
                             id: input.base.plan.id,
                             text: input.text,

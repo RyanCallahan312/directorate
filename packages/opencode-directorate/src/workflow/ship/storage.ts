@@ -104,7 +104,7 @@ export class StorageUnanswered extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("StorageUnanswered", { message: Schema.String }) {}
 
-const guardWrites = Effect.gen(function* guardWrites() {
+const sessionWritePermit = Effect.gen(function* sessionWritePermit() {
   const mailroom = yield* Mailroom;
   const { landed, register } = yield* OutstandingWrites;
   const locks = yield* processLock("ship");
@@ -163,18 +163,17 @@ const shipRecordWrites = (
       const current = yield* storage.peek(sessionID);
       const { plan } = base;
 
-      const samePlan =
-        plan !== undefined &&
-        current !== undefined &&
-        isShipRunning(current) &&
-        current.plan?.id === plan.id;
-
-      if (!samePlan || !current) {
+      if (
+        !plan ||
+        !current ||
+        !isShipRunning(current) ||
+        current.plan?.id !== plan.id
+      ) {
         return { applied: false };
       }
 
-      if (!render || current.plan?.rendered) {
-        return { applied: current.plan?.rendered === true };
+      if (!render || current.plan.rendered) {
+        return { applied: current.plan.rendered };
       }
 
       const committed = yield* writeRecord(sessionID, planRendered(current));
@@ -188,7 +187,7 @@ const shipRecordWrites = (
 const makeWriter = Effect.gen(function* makeWriter() {
   const host = yield* Host;
   const storage = shipStorage(host);
-  const { guarded, landed } = yield* guardWrites;
+  const { guarded, landed } = yield* sessionWritePermit;
   const { renderShip, writeShip } = shipRecordWrites(host, storage);
 
   const intend = (sessionID: SessionId, seal: SealId) =>

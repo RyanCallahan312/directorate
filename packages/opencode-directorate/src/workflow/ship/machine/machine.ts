@@ -52,7 +52,11 @@ import {
 import type { Inputs } from "../protocol.ts";
 import { RunSchema } from "../run.ts";
 import { contextRegion } from "./context.ts";
-import { queue, restoresDue, JobDisposition } from "./job-routing.ts";
+import {
+  queue as admitJob,
+  restoresDue,
+  JobDisposition,
+} from "./job-routing.ts";
 import type { JobRoutes } from "./job-routing.ts";
 import { progressRegion } from "./progress.ts";
 import { watchRegion } from "./watch.ts";
@@ -183,7 +187,7 @@ export const shipMachine = setup.createMachine({
     live: {
       on: {
         COMMAND: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "command",
@@ -194,7 +198,7 @@ export const shipMachine = setup.createMachine({
             })
           ),
         DELETED: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",
@@ -202,7 +206,7 @@ export const shipMachine = setup.createMachine({
             DeletedTrigger.make({})
           ),
         ENQUEUED: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",
@@ -211,7 +215,7 @@ export const shipMachine = setup.createMachine({
           ),
         GONE: { target: "gone" },
         IDLE: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",
@@ -219,7 +223,7 @@ export const shipMachine = setup.createMachine({
             IdleTrigger.make({ seen: event.seen })
           ),
         MOVED: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",
@@ -227,7 +231,7 @@ export const shipMachine = setup.createMachine({
             MovedTrigger.make({})
           ),
         SEALED: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "event",
@@ -240,7 +244,7 @@ export const shipMachine = setup.createMachine({
             })
           ),
         SETTLED: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",
@@ -252,7 +256,7 @@ export const shipMachine = setup.createMachine({
             })
           ),
         TERMINAL: ({ context, event }) =>
-          queue(
+          admitJob(
             context,
             event.requestId,
             "hook",

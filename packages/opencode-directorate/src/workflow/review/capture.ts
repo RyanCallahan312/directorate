@@ -10,7 +10,7 @@ import type { pendingCaptures } from "./capture-requests.ts";
 import { ReviewDesk } from "./desk.ts";
 import type { reviewJobs } from "./door-jobs.ts";
 import { adopted, latched } from "./door.ts";
-import type { Opened } from "./lifecycle.ts";
+import type { CaptureAttempt } from "./lifecycle.ts";
 import type { DoorJob } from "./protocol.ts";
 
 class CaptureCancelled extends Schema.TaggedError<
@@ -30,7 +30,7 @@ const makeCaptureJob = <A, E>(
   store: Records["Service"],
   desk: ReviewDesk["Service"],
   id: SealId,
-  attempt: Effect.Effect<Opened<A>, E>,
+  attempt: CaptureAttempt<A, E>,
   cancel: Deferred.Deferred<true>,
   forgetLatch: () => void
 ) =>
@@ -95,7 +95,7 @@ export const reviewCapture = <
 ) => {
   const capture = Effect.fn("Review.capture")(function* capture<A, E, R>(
     id: SealId,
-    attempt: Effect.Effect<Opened<A>, E, R>,
+    deferredAttempt: CaptureAttempt<A, E, R>,
     latch?: Deferred.Deferred<true>
   ) {
     const caller = yield* Effect.context<R>();
@@ -106,7 +106,7 @@ export const reviewCapture = <
       store,
       desk,
       id,
-      Effect.provideContext(attempt, caller),
+      Effect.provideContext(deferredAttempt, caller),
       cancel,
       () => {
         cancels.forget(requestId);

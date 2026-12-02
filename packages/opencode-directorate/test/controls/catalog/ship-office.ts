@@ -117,9 +117,9 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/effect/stamp.ts",
-        find: "                  : Effect.succeedSome<ShipId | undefined>(found.ship);",
+        find: "                return Effect.succeedSome<ShipId | undefined>(found.ship);",
         replace:
-          "                  : Effect.fail(new StampUnanswered({ message: causeMessage(cause) }));",
+          "                return Effect.fail(new StampUnanswered({ message: causeMessage(cause) }));",
       },
     ],
     guards: [

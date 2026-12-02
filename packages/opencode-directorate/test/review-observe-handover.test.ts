@@ -20,13 +20,21 @@ import {
   Ref,
   Stream,
 } from "effect";
+import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { finished } from "../src/feature/dispatch/settlement.ts";
 import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
+import {
+  ChangeBulletin,
+  Host,
+  Mailroom,
+  reviewClaim,
+  WriterClaims,
+} from "../src/platform/platform.ts";
+import { RecordDamaged } from "../src/records/record-errors.ts";
 import { ActiveSeal, Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -37,6 +45,8 @@ import {
   ReviewObservation,
   ReviewReconciliation,
 } from "../src/seal/seal.ts";
+import { reviewObservation } from "../src/workflow/review/observation.ts";
+import { reviewReading } from "../src/workflow/review/observer/reading.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
@@ -140,7 +150,7 @@ const observationCase = (id: SealId) =>
       Stream.toQueue({ capacity: "unbounded" })
     );
 
-    return { claim, claims, epoch, key, seal, start, store };
+    return { claim, claims, epoch, here, key, seal, start, store };
   });
 
 const withinObservation = <A, E, R>(
@@ -305,6 +315,76 @@ test("a remote announcement from changed custody starts a fresh store read", () 
       );
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
+
+test(
+  "a failed observer version probe falls through, but a failed committed read fails the stream",
+  { timeout: 3000 },
+  () =>
+    runPromise(
+      Effect.gen(function* remoteReadFailures() {
+        const id = SealIdSchema.make("directorate-20260505090000-001163");
+        const { claim, here, key, seal, store } = yield* observationCase(id);
+        const claims = yield* WriterClaims.pipe(Effect.provide(here));
+        const bulletin = yield* ChangeBulletin.pipe(Effect.provide(here));
+
+        const probeFailure = badArgument({
+          description: "injected observer version probe failure",
+          method: "stat",
+          module: "FileSystem",
+        });
+
+        const readFailure = new RecordDamaged({
+          id,
+          what: "injected committed read failure",
+        });
+
+        const reads: string[] = [];
+        let failOpen = false;
+
+        const records = Records.of({
+          ...store,
+          open: (sealId) =>
+            Effect.suspend(() => {
+              reads.push("open");
+
+              return failOpen ? Effect.fail(readFailure) : store.open(sealId);
+            }),
+          version: () =>
+            Effect.suspend(() => {
+              reads.push("probe");
+
+              return Effect.fail(probeFailure);
+            }),
+        });
+
+        yield* claim("read-failure-remote");
+
+        const observer = reviewObservation(
+          records,
+          claims,
+          bulletin,
+          reviewReading(),
+          {
+            adoptedSeals: () => Stream.die("unexpected local adoption"),
+            hasLocal: () => Effect.succeed(false),
+            localSeals: () => Effect.undefined,
+          }
+        );
+
+        const seen = yield* observer
+          .observe(id)
+          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+
+        assert.deepEqual((yield* Queue.take(seen)).seal, seal);
+        assert.deepEqual(reads, ["probe", "open"]);
+        failOpen = true;
+        yield* bulletin.announce(key);
+
+        assert.equal(yield* Queue.take(seen).pipe(Effect.flip), readFailure);
+        assert.deepEqual(reads, ["probe", "open", "probe", "open"]);
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    )
+);
 
 test("an observation emits committed changes and phase-only changes through the reported seal", () =>
   runPromise(

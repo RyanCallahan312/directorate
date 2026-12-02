@@ -14,7 +14,7 @@ import { ReviewDoor, SessionRouting, Takeover } from "../../../../seal/seal.ts";
 import { recheckSummary, sealSummary } from "../../binding/summary.ts";
 import { ReviewBureau } from "../../bureau.ts";
 import { resumedBy } from "../../custody.ts";
-import { rechecking, ReviewConflict, sealing } from "../../lifecycle.ts";
+import * as Lifecycle from "../../lifecycle.ts";
 import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "../../request.ts";
 import { budget, isNormal, restarted, Window } from "../../window.ts";
 import { BindingCancellationLatches } from "../cancellation-latches.ts";
@@ -40,7 +40,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   const bureau = yield* ReviewBureau;
   const store = yield* Records;
 
-  const capturePlan = yield* rechecking({
+  const { attempt, id } = yield* Lifecycle.prepareRecheckCapture({
     budgetMinutes: request.budget_minutes,
     id: input.proposed,
     ledger: yield* store.loadLedger(earlier.id),
@@ -49,7 +49,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
     question: request.question,
   });
 
-  const r = yield* bureau.capture(capturePlan.id, capturePlan.attempt, latch);
+  const r = yield* bureau.capture(id, attempt, latch);
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal: r.seal,
@@ -73,7 +73,7 @@ const resumeReview = Effect.fnUntraced(function* resumeReview(
         const s = review.seal;
 
         if (s.reportedAt) {
-          return yield* new ReviewConflict({
+          return yield* new Lifecycle.ReviewConflict({
             message: `${s.id} was already reported; directorate_report with this seal shows the saved directive. To re-check it after fixes, pass recheck: "${s.id}" instead.`,
           });
         }
@@ -142,7 +142,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     panelModels: request.panel_models,
   });
 
-  const capturePlan = yield* sealing({
+  const { attempt, id } = yield* Lifecycle.prepareFreshCapture({
     budgetMinutes,
     id: input.proposed,
     lensesOff,
@@ -158,11 +158,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     },
   });
 
-  const seal = yield* bureau.capture(
-    capturePlan.id,
-    capturePlan.attempt,
-    latch
-  );
+  const seal = yield* bureau.capture(id, attempt, latch);
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal,

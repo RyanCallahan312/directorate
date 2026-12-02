@@ -22,7 +22,7 @@
     "destination": "mode",
     "reason": "The registered pipeline explicitly appends Liaison settings before applying lockdown to the confirmed seal.",
     "proof": {
-      "digest": "5b285d25ece7c43edae3dfaccd307ca2115a4b8297456c5f776899b07ec47ecd",
+      "digest": "00b74e3d70d0258955dfffce41979f991962cd84a3e9a10d512d615cd339a510",
       "name": "sessionPrefix"
     }
   },
@@ -67,7 +67,7 @@
     "destination": "mode",
     "reason": "An expired hinted lookup restricts only the current request before returning, unlike a completed lookup without a seal. Q4b removes the restriction and targets the unconfirmed-review tool list assertion.",
     "proof": {
-      "digest": "5b285d25ece7c43edae3dfaccd307ca2115a4b8297456c5f776899b07ec47ecd",
+      "digest": "00b74e3d70d0258955dfffce41979f991962cd84a3e9a10d512d615cd339a510",
       "name": "sessionPrefix"
     }
   },
