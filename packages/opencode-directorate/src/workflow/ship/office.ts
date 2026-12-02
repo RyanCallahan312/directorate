@@ -163,12 +163,11 @@ export const registerShip = Effect.fn("Ship.register")(
     const idle = idleShip(writers, storage, replies.hooks);
     const renderPlan = renderShipPlan(writers, storage, replies.renders);
 
-    const { bootRunning, gap, reconcile } = shipRecovery(
-      writers,
-      storage,
-      carryover,
-      mailroom
-    );
+    const {
+      bootRunning: adoptLocalRunningShips,
+      gap,
+      reconcile,
+    } = shipRecovery(writers, storage, carryover, mailroom);
 
     const sessionEvent = routeHostEvents(writers, storage, replies.hooks);
 
@@ -188,8 +187,8 @@ export const registerShip = Effect.fn("Ship.register")(
     );
 
     return {
-      adopt: bootRunning,
-      bootRunning,
+      adopt: adoptLocalRunningShips,
+      bootRunning: adoptLocalRunningShips,
       command: {
         description:
           "Review, fix, and re-check until the Directive is clean [request, --scope branch|local|repository] | status | pause | resume | stop | forget <pending-id>",

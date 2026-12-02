@@ -4,7 +4,7 @@
 
 The Review Office allocates one `reviewJobs` table and one `reviewCancellation` table per activation. Both use the existing `RequestId`; neither table mints IDs or survives reload. `ReviewJobs.take` reads and deletes the body left by a generic door command or a capture. An invocation that takes the body does not remove its latch.
 
-For generic asks and captures, caller interruption trips the latch. Caller cleanup removes the latch only if it can still discard the queued body. Once the actor has taken the body, cancellation can still reach that invocation until the job's own completion forgets the latch. A post uses the same conditional discard in `heard`, not in the completion waiter's finalizer. `forgetReviewLatch` is a no-op for an absent ID; a root cancellation for an already forgotten ID does nothing. Binding's separate cancellation table has different owners and release points.
+For generic asks and captures, caller interruption trips the latch. Caller cleanup removes the latch only if it can still discard the queued body. Once the actor has taken the body, cancellation can still reach that invocation until the job's own completion forgets the latch. A post uses the same conditional discard in `onPostedOutcome`, not in the completion waiter's finalizer. `forgetReviewLatch` is a no-op for an absent ID; a root cancellation for an already forgotten ID does nothing. Binding's separate cancellation table has different owners and release points.
 
 ## Generic command admission and reply
 
@@ -20,9 +20,9 @@ A generic door job completes its own domain reply before sending the `true` rece
 
 ## Posted completion
 
-When Mailroom reports a successful receipt, `heard` takes the outcome from the job's reply; on receipt failure it uses that cause without waiting for a reply. If the pump stopped before the job was taken, `heard` can discard the queued body and its latch; it cannot do so once the invocation owns it.
+When Mailroom reports a successful receipt, `onPostedOutcome` takes the outcome from `bodyReply`; on receipt failure it uses that cause without waiting for a reply. If the pump stopped before the job was taken, `onPostedOutcome` can discard the queued body and its latch; it cannot do so once the invocation owns it.
 
-`heard` passes the outcome to `then`. Only that callback's `ensuring` completes the `settled` Deferred, including when `then` fails. The returned `afterHandled` and `settled` are the same lazy wait on that Deferred. Leaving the wait unused, or interrupting a waiter, does not withdraw the post.
+`onPostedOutcome` passes the outcome to `then`. Only that callback's `ensuring` completes the `settled` Deferred, including when `then` fails. The returned `afterHandled` and `settled` both use `awaitPostedOutcome`, the same lazy wait on that Deferred. Leaving the wait unused, or interrupting a waiter, does not withdraw the post.
 
 ## Typed command admission
 

@@ -201,18 +201,18 @@ export const submitReviewCommand = (
 
 const completePosted =
   <A, E>(
-    reply: Deferred.Deferred<A, E>,
+    bodyReply: Deferred.Deferred<A, E>,
     settled: Deferred.Deferred<A, E>,
     then: (exit: Exit.Exit<A, E>) => Effect.Effect<void>,
     discardUntaken: () => void
   ) =>
-  (exit: Exit.Exit<unknown, E>) =>
+  (delivery: Exit.Exit<unknown, E>) =>
     Effect.gen(function* heardOutcome() {
       discardUntaken();
 
-      const outcome = Exit.isSuccess(exit)
-        ? yield* Effect.exit(Deferred.await(reply))
-        : Exit.failCause(exit.cause);
+      const outcome = Exit.isFailure(delivery)
+        ? Exit.failCause(delivery.cause)
+        : yield* Effect.exit(Deferred.await(bodyReply));
 
       yield* then(outcome).pipe(
         Effect.ensuring(Deferred.done(settled, outcome))
@@ -237,7 +237,10 @@ export const postReviewCommand =
     ) => Effect.Effect<void>
   ) =>
     Effect.gen(function* posted() {
-      const reply = yield* Deferred.make<T["out"] | undefined, DoorError | E>();
+      const bodyReply = yield* Deferred.make<
+        T["out"] | undefined,
+        DoorError | E
+      >();
 
       const settled = yield* Deferred.make<
         T["out"] | undefined,
@@ -245,13 +248,13 @@ export const postReviewCommand =
       >();
 
       const cancel = yield* Deferred.make<true>();
-      let taken: RequestId | undefined;
+      let queuedRequest: RequestId | undefined;
 
       const work = doorWork(sealId, writer, transition);
 
-      const heard = completePosted(reply, settled, then, () => {
-        if (taken !== undefined && jobs.discardQueued(taken)) {
-          cancels.forget(taken);
+      const onPostedOutcome = completePosted(bodyReply, settled, then, () => {
+        if (queuedRequest !== undefined && jobs.discardQueued(queuedRequest)) {
+          cancels.forget(queuedRequest);
         }
       });
 
@@ -259,7 +262,7 @@ export const postReviewCommand =
         doors,
         sealId,
         (requestId) => {
-          taken = requestId;
+          queuedRequest = requestId;
           cancels.register(requestId, cancel);
           jobs.queue(
             requestId,
@@ -268,7 +271,7 @@ export const postReviewCommand =
               false,
               cancel,
               (exit) =>
-                Deferred.done(reply, exit).pipe(
+                Deferred.done(bodyReply, exit).pipe(
                   Effect.andThen(doors.reply(requestId, Exit.succeed(true))),
                   Effect.andThen(forgetReviewLatch(cancels)(requestId))
                 ),
@@ -278,12 +281,12 @@ export const postReviewCommand =
 
           return { requestId, type: "TRANSACT" as const };
         },
-        heard
+        onPostedOutcome
       );
 
-      const afterHandled = Deferred.await(settled);
+      const awaitPostedOutcome = Deferred.await(settled);
 
-      return { afterHandled, settled: afterHandled };
+      return { afterHandled: awaitPostedOutcome, settled: awaitPostedOutcome };
     });
 
 export const submitTypedReviewCommand =

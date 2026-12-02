@@ -11,16 +11,20 @@ import { noProvenance } from "../evidence.ts";
 import type { Proof, Settled } from "../handoff.ts";
 import type { Context } from "../protocol.ts";
 import type { ShipState } from "../state.ts";
-import { delivered } from "../state.ts";
+import { delivered as withDeliveredOwnInput } from "../state.ts";
 import { commit, finished, continueJob } from "./job-routing.ts";
 
-export const deliveredOwn = (context: Context, ship: ShipState, at: Settled) =>
-  ship.plan?.id === at.id
+export const deliveredOwn = (
+  context: Context,
+  ship: ShipState,
+  { at, id }: Settled
+) =>
+  ship.plan?.id === id
     ? continueJob(context, {
-        input: { at: at.at, id: at.id, plan: ship.plan, ship },
+        input: { at, id, plan: ship.plan, ship },
         intent: "CheckCheckpoint",
       })
-    : commit(context, delivered(ship, at.id, at.at));
+    : commit(context, withDeliveredOwnInput(ship, id, at));
 
 export const advance = (context: Context, mode: AdvanceMode | StartMode) =>
   continueJob(context, {

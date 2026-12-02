@@ -82,30 +82,32 @@ const promptFor = (host: Host["Service"], desk: ShipDesk["Service"]) => {
     Effect.suspend(() => {
       const invocation = requestId && invocations.read(requestId);
 
-      return invocation
-        ? Effect.raceFirst(
-            host.session.prompt({
-              ...invocation.prompt,
-              delivery: invocation.delivery,
-              id,
-              metadata: shipMark(state.id),
-              sessionID,
-              text,
-            }),
-            Deferred.await(closing).pipe(
-              Effect.andThen(
-                Effect.fail(
-                  new AdmissionAbandoned({
-                    message:
-                      "The Directorate reloaded before OpenCode answered the admission.",
-                  })
-                )
-              )
+      if (!invocation) {
+        return Effect.fail(
+          new PromptGone({ message: "The ship command's prompt is gone." })
+        );
+      }
+
+      return Effect.raceFirst(
+        host.session.prompt({
+          ...invocation.prompt,
+          delivery: invocation.delivery,
+          id,
+          metadata: shipMark(state.id),
+          sessionID,
+          text,
+        }),
+        Deferred.await(closing).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new AdmissionAbandoned({
+                message:
+                  "The Directorate reloaded before OpenCode answered the admission.",
+              })
             )
           )
-        : Effect.fail(
-            new PromptGone({ message: "The ship command's prompt is gone." })
-          );
+        )
+      );
     });
 
   return { marker, prompt };

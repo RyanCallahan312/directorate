@@ -27,7 +27,7 @@ import {
   paused,
   rechecks,
   unplanned,
-  unqueued,
+  unqueued as pausedWithoutPendingInput,
 } from "../state.ts";
 import { commanded } from "./command-routing.ts";
 import {
@@ -46,12 +46,12 @@ const settledInbox = (context: Context, event: Settled) => {
     return finished(context);
   }
 
-  const { [event.id]: taken, ...kinds } = context.kinds;
+  const { [event.id]: enqueuedKind, ...kinds } = context.kinds;
   const current = { ...context, kinds };
 
   if (ship.inbox?.id !== event.id) {
     const notice = ship.notices?.[event.id];
-    const kind = taken ?? (notice ? { child: notice } : undefined);
+    const kind = enqueuedKind ?? (notice ? { child: notice } : undefined);
 
     if (event.delivered && yieldsTo(ship)) {
       if (kind === undefined) {
@@ -74,7 +74,7 @@ const settledInbox = (context: Context, event: Settled) => {
   }
 
   if (!event.delivered) {
-    return commit(current, unqueued(ship, cancelled));
+    return commit(current, pausedWithoutPendingInput(ship, cancelled));
   }
 
   return deliveredOwn(current, ship, event);
@@ -169,54 +169,64 @@ export const rendered = (
       current.plan?.rendered
         ? finished(context)
         : commit(context, unplanned(current)),
-    Unqueue: ({ reason }) => commit(context, unqueued(current, reason)),
+    Unqueue: ({ reason }) =>
+      commit(context, pausedWithoutPendingInput(current, reason)),
   });
 };
 
 export const route = (context: Context, loaded: LoadedShip) => {
   const { attaching, now: readAt } = loaded;
-  const visible = context.owned ? context.ship : undefined;
-  const running = visible && isShipRunning(visible) ? visible : undefined;
+  const localShip = context.owned ? context.ship : undefined;
+
+  const localRunningShip =
+    localShip && isShipRunning(localShip) ? localShip : undefined;
 
   return TriggerSchema.match(jobOf(context).trigger, {
     Command: (trigger) => commanded(context, trigger, loaded),
     Deleted: () => finished(context),
     Enqueued: ({ id, kind }) => {
-      if (!running) {
+      if (!localRunningShip) {
         return finished(context);
       }
 
-      const current = { ...context, kinds: { ...context.kinds, [id]: kind } };
+      const kindsByInboxId = { ...context.kinds, [id]: kind };
+      const current = { ...context, kinds: kindsByInboxId };
 
       return Predicate.isObject(kind)
-        ? commit(current, noticeQueued(running, id, kind.child))
+        ? commit(current, noticeQueued(localRunningShip, id, kind.child))
         : finished(current);
     },
     Idle: ({ seen }) =>
-      running && Object.keys(seen).length
-        ? commit(context, awaited(running, seen))
+      localRunningShip && Object.keys(seen).length
+        ? commit(context, awaited(localRunningShip, seen))
         : finished(context),
     Moved: () =>
-      running ? commit(context, paused(running, relocated)) : finished(context),
+      localRunningShip
+        ? commit(context, paused(localRunningShip, relocated))
+        : finished(context),
     Reconcile: ({ failed }) => {
       if (attaching !== undefined) {
         return continueJob(
           {
             ...context,
-            due: { reconcile: context.due.reconcile || running !== undefined },
+            due: {
+              reconcile:
+                context.due.reconcile || localRunningShip !== undefined,
+            },
           },
           { input: { seal: attaching }, intent: "RepairAttach" }
         );
       }
 
-      return running
+      return localRunningShip
         ? continueJob(context, {
-            input: { at: readAt, failed, ship: running },
+            input: { at: readAt, failed, ship: localRunningShip },
             intent: "ReadHostSession",
           })
         : finished(context);
     },
-    Rendered: ({ plan, verdict }) => rendered(context, running, plan, verdict),
+    Rendered: ({ plan, verdict }) =>
+      rendered(context, localRunningShip, plan, verdict),
     Sealed: (trigger) => sealedFor(context, trigger),
     Settled: ({ at, delivered: isDelivered, id }) =>
       settledInbox(context, { at, delivered: isDelivered, id }),

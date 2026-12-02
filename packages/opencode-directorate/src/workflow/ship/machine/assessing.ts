@@ -20,7 +20,13 @@ import {
   HeldWorkSchema,
   isCommandReading,
 } from "../protocol.ts";
-import { admitted, delivered, paused, unplanned, unqueued } from "../state.ts";
+import {
+  admitted,
+  delivered as withDeliveredOwnInput,
+  paused,
+  unplanned,
+  unqueued,
+} from "../state.ts";
 import { act } from "./command-routing.ts";
 import {
   aborted,
@@ -98,7 +104,7 @@ export const checkpointingState = (setup: ShipSetup, transfer: TransferJob) =>
             context,
             value.value
               ? unqueued(input.ship, compacted)
-              : delivered(input.ship, input.id, input.at)
+              : withDeliveredOwnInput(input.ship, input.id, input.at)
           )
         );
       },
@@ -242,7 +248,7 @@ export const loadingState = (setup: ShipSetup, transfer: TransferJob) =>
 
         const loaded = event.output.value;
 
-        const current = {
+        const readView = {
           ...context,
           owned: loaded.owned,
           ship: loaded.ship,
@@ -254,20 +260,20 @@ export const loadingState = (setup: ShipSetup, transfer: TransferJob) =>
             : context.work,
         };
 
-        const reading = route(current, loaded);
+        const reading = route(readView, loaded);
 
         return transfer(
           isCommandReading(reading)
             ? CommandReadingSchema.match(reading, {
                 Act: ({ attachments, command }) =>
-                  act(current, command, attachments),
+                  act(readView, command, attachments),
                 Inquire: ({ at, id, ship }) =>
-                  continueJob(current, {
+                  continueJob(readView, {
                     input: { at, id, ship },
                     intent: "ProbeOwnInput",
                   }),
                 Refuse: ({ refusal }) =>
-                  continueJob(current, {
+                  continueJob(readView, {
                     input: { refusal },
                     intent: "RefuseCommand",
                   }),

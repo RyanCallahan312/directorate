@@ -35,15 +35,16 @@ export const contextRegion = (setup: ShipSetup) =>
 
             const found = value.value;
             const plan = found?.base.plan;
+            const { unrendered: replyWithoutReplacement } = actions;
 
-            const unrendered = () => {
-              enq(actions.unrendered, { requestId, self });
+            const unchanged = () => {
+              enq(replyWithoutReplacement, { requestId, self });
 
               return { target: "idle" } as const;
             };
 
             if (!found || !plan) {
-              return unrendered();
+              return unchanged();
             }
 
             const { base } = found;
@@ -54,7 +55,7 @@ export const contextRegion = (setup: ShipSetup) =>
                 : ruled(context, requestId, plan.id, verdict);
 
               if (!ruling) {
-                enq(actions.unrendered, { requestId, self });
+                enq(replyWithoutReplacement, { requestId, self });
               }
 
               return {
@@ -75,7 +76,7 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             if (!isPromoted || !request.listed) {
-              return unrendered();
+              return unchanged();
             }
 
             const reason = request.originFirst
@@ -94,7 +95,7 @@ export const contextRegion = (setup: ShipSetup) =>
             }
 
             if (!request.userTurn) {
-              return unrendered();
+              return unchanged();
             }
 
             return {
@@ -162,8 +163,10 @@ export const contextRegion = (setup: ShipSetup) =>
               return { target: "idle" };
             }
 
+            const { unrendered: replyWithoutReplacement } = actions;
+
             if (!plan) {
-              enq(actions.unrendered, { requestId, self });
+              enq(replyWithoutReplacement, { requestId, self });
 
               return { target: "idle" };
             }
@@ -174,14 +177,14 @@ export const contextRegion = (setup: ShipSetup) =>
                 : ruled(context, requestId, plan.id, UnplanVerdict.make({}));
 
               if (!ruling) {
-                enq(actions.unrendered, { requestId, self });
+                enq(replyWithoutReplacement, { requestId, self });
               }
 
               return { context: ruling ?? context, target: "idle" };
             }
 
             if (!input.userTurn) {
-              enq(actions.unrendered, { requestId, self });
+              enq(replyWithoutReplacement, { requestId, self });
 
               return { target: "idle" };
             }

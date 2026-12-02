@@ -104,7 +104,7 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
   };
 });
 
-const changedInstalledDependencies = (seal: Seal, ledger: Ledger) =>
+const installedDependenciesNeedingRecheck = (seal: Seal, ledger: Ledger) =>
   Effect.filter(
     new Set(
       ledger.entries
@@ -113,8 +113,10 @@ const changedInstalledDependencies = (seal: Seal, ledger: Ledger) =>
     ),
     (dependency) =>
       readable(seal, dependency).pipe(
-        Effect.map((reading) => reading.live),
-        Effect.orElseSucceed(() => true)
+        Effect.match({
+          onFailure: () => true,
+          onSuccess: (reading) => reading.live,
+        })
       ),
     { concurrency: IO_CONCURRENCY }
   );
@@ -125,7 +127,7 @@ const carryRecheckEntries = (
   { captured, changes, liveDependencies }: typeof RecheckEvidenceSchema.Type
 ) => {
   const open = new Set(unresolved(ledger));
-  const live = new Set(liveDependencies);
+  const dependenciesNeedingRecheck = new Set(liveDependencies);
 
   const carriedStatus = (e: Entry) => {
     if (e.isConfirmed) {
@@ -144,7 +146,9 @@ const carryRecheckEntries = (
   const moved = movedUnder(prior, { captured, changes }, eligible);
 
   const reopenReason = ({ entry, status, why }: (typeof moved)[number]) => {
-    const onDisk = [...depsOf(entry)].filter((d) => live.has(d));
+    const affectedDependencies = [...depsOf(entry)].filter((dependency) =>
+      dependenciesNeedingRecheck.has(dependency)
+    );
 
     if (isUnverifiedCarry(status)) {
       return `unverified in ${prior.id}; decide it on the current code`;
@@ -158,8 +162,8 @@ const carryRecheckEntries = (
       return `code it rests on changed since ${prior.id} (${why.files}); decide whether it is still present (re-anchor) or resolved`;
     }
 
-    return onDisk.length
-      ? `it rests on installed dependencies read from disk (${onDisk.join(", ")}), which may have changed since ${prior.id}; decide whether it is still present (re-anchor) or resolved`
+    return affectedDependencies.length
+      ? `it rests on installed dependencies read from disk (${affectedDependencies.join(", ")}), which may have changed since ${prior.id}; decide whether it is still present (re-anchor) or resolved`
       : undefined;
   };
 
@@ -237,15 +241,13 @@ const attemptRecheck = (
     const changes = yield* changedBetween(prior, captured);
     const seal = carryMarks(captured, prior, (region) => region.isRead);
 
-    const liveDependencies = yield* changedInstalledDependencies(
-      seal,
-      input.ledger
-    );
-
     return finishRecheck(prior, input.ledger, {
       captured,
       changes,
-      liveDependencies,
+      liveDependencies: yield* installedDependenciesNeedingRecheck(
+        seal,
+        input.ledger
+      ),
       seal,
     });
   });

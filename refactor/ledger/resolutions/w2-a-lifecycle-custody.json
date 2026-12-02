@@ -194,8 +194,8 @@
     "destination": "branch",
     "reason": "Confirmed entries’ live or missing installed dependencies are sampled separately from Git evidence.",
     "proof": {
-      "digest": "a811782c688bfadfa7709cac0c75686287c55472df09bb56bd48c8436fe91747",
-      "name": "changedInstalledDependencies"
+      "digest": "efa12dc6789ca508c646261b609891314d39ffa30fbc7204cc872f09ca0a9cae",
+      "name": "installedDependenciesNeedingRecheck"
     }
   },
   {
@@ -203,7 +203,7 @@
     "destination": "branch",
     "reason": "The carry policy selects confirmed findings and unresolved entries, retaining neither refuted entries nor unrelated notes.",
     "proof": {
-      "digest": "485c3411683c25cf1825c39c5e8336ac232a06c9cf477e1a45c54f9872b7866b",
+      "digest": "2e7c80ace6a879550b80d24580d4736ab6bfe7915902cc0cfadde16615ba5d16",
       "name": "carryRecheckEntries"
     }
   },
@@ -212,7 +212,7 @@
     "destination": "discard",
     "reason": "The reopening order is unverified, gone anchor, moved evidence, or live dependency; otherwise a confirmed finding keeps its status.",
     "proof": {
-      "digest": "8bf06848418cb043c32afcc43b0952d6b06f69e0124d240bbcd15c47d5da9bf4",
+      "digest": "50ceefefcad3cefdafb1e188ac6befbeac5fdad87d37825de2255a9ab0f6166a",
       "name": "reopenReason"
     }
   },
