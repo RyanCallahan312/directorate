@@ -100,6 +100,7 @@ const windowEdges = (elapsed: number, budgetMinutes: number) => {
   );
   assert.equal(phase(elapsed), "locked", "P-CLOCK deadline is inclusive");
   assert.equal(phase(elapsed + 1), "locked", "P-CLOCK phase after deadline");
+
   const graceElapsed = (offset: number) =>
     window.filingGraceElapsed(EpochMillis.make(epoch + offset));
 
