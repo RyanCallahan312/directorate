@@ -22,7 +22,7 @@
     "destination": "mode",
     "reason": "Opening the directory and committing the pair frame a named attempt whose cancellation guard is the only restored effect.",
     "proof": {
-      "digest": "4009a72cefb1a514c3e69035a83e14264680f82b106ee41429bbe08eb336e95d",
+      "digest": "81126fc7f5f4bfeacea5d5c92775a703ea3e581777dd0508a67aedd2190f84a6",
       "name": "commitCapture"
     }
   },

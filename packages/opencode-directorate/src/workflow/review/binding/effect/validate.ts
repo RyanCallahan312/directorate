@@ -4,7 +4,10 @@ import { Effect } from "effect";
 import { Records, sealIdOf } from "../../../../records/records.ts";
 import { SessionRouting } from "../../../../seal/seal.ts";
 import { AbandonRefused } from "../../custody.ts";
-import { recheckable, ReviewConflict } from "../../lifecycle.ts";
+import {
+  recheckable as requireReportedRecheckSource,
+  ReviewConflict,
+} from "../../lifecycle.ts";
 import { BindingCancellationLatches } from "../cancellation-latches.ts";
 import { answering } from "../ports.ts";
 import { StartInputSchema, ValidatedBindingSchema } from "../protocol.ts";
@@ -23,7 +26,7 @@ export const validateLogic = createEffectLogic({
           : undefined;
 
         if (earlier) {
-          yield* recheckable(earlier);
+          yield* requireReportedRecheckSource(earlier);
         }
 
         const prior = yield* routing.active(actor.session);

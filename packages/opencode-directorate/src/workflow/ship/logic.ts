@@ -99,7 +99,7 @@ export const RenderReplySchema = Schema.Struct({
 
 export type RenderReply = typeof RenderReplySchema.Type;
 
-const activationDeskAndPrompt = ShipPrompt.layer.pipe(
+const sharedActivationDeskAndPrompt = ShipPrompt.layer.pipe(
   Layer.provideMerge(ShipDesk.layer),
   Layer.provideMerge(ShipReplies.layer)
 );
@@ -110,5 +110,5 @@ export const shipCapabilities = Layer.mergeAll(
   ShipStamp.layer,
   ShipStore.layer,
   ShipWriter.layer,
-  activationDeskAndPrompt
+  sharedActivationDeskAndPrompt
 );

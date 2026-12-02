@@ -4,7 +4,7 @@ import { reviewClaim, WriterStopped } from "../../platform/platform.ts";
 import type { MailroomError, RequestId } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import { openReview } from "../../seal/seal.ts";
+import { openReview as commitInitialSealAndLedger } from "../../seal/seal.ts";
 import type { reviewCancellation } from "./cancellation-latches.ts";
 import type { pendingCaptures } from "./capture-requests.ts";
 import { ReviewDesk } from "./desk.ts";
@@ -40,13 +40,13 @@ const makeCaptureJob = <A, E>(
         effect: Effect.Effect<X, EX, RX>
       ) => Effect.Effect<X, EX, RX>
     ) =>
-      openReview(
+      commitInitialSealAndLedger(
         id,
-        Effect.gen(function* attemptUntilCancelled() {
-          const opened = yield* restore(latched(cancel)(attempt));
+        Effect.gen(function* prepareUntilCancelled() {
+          const preparedPair = yield* restore(latched(cancel)(attempt));
 
-          return Option.isSome(opened)
-            ? opened.value
+          return Option.isSome(preparedPair)
+            ? preparedPair.value
             : yield* new CaptureCancelled({});
         })
       ).pipe(Effect.provideService(Records, store));

@@ -60,11 +60,12 @@ const finishWith =
       const channel = isHookJob(job.kind) ? replies.hooks : replies.events;
 
       if (requestId && isRenderJob(job.kind)) {
-        return logged.pipe(
-          Effect.andThen(
-            replies.renders.reply(requestId, Exit.succeed(Option.none()))
-          )
+        const replyWithoutReplacement = replies.renders.reply(
+          requestId,
+          Exit.succeed(Option.none())
         );
+
+        return logged.pipe(Effect.andThen(replyWithoutReplacement));
       }
 
       return logged.pipe(

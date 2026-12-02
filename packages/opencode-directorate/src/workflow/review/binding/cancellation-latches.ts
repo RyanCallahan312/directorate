@@ -11,16 +11,16 @@ const makeBindingCancellationLatches = () => {
   const cancellationLatches = new Map<RequestId, Deferred.Deferred<true>>();
 
   const latch = (requestId: RequestId) => {
-    const found = cancellationLatches.get(requestId);
+    const existingLatch = cancellationLatches.get(requestId);
 
-    if (found) {
-      return found;
+    if (existingLatch) {
+      return existingLatch;
     }
 
-    const made = Deferred.makeUnsafe<true>();
-    cancellationLatches.set(requestId, made);
+    const firstUseLatch = Deferred.makeUnsafe<true>();
+    cancellationLatches.set(requestId, firstUseLatch);
 
-    return made;
+    return firstUseLatch;
   };
 
   return {

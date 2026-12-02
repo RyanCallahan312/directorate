@@ -16,9 +16,12 @@ import path from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Location } from "@opencode/schema/location";
 import { ProjectID } from "@opencode/schema/project-id";
+import { createEffectActor, join } from "@xstate/effect";
 import {
   ConfigProvider,
   DateTime,
@@ -28,6 +31,7 @@ import {
   Layer,
   Schema,
 } from "effect";
+import { TestClock } from "effect/testing";
 
 import { Actor } from "../src/feature/agents/agent.ts";
 import { platformLayer } from "../src/index.ts";
@@ -37,6 +41,7 @@ import {
   bindingClaim,
   Host,
   locationKey,
+  RequestIdSchema,
   SessionHints,
   WriterClaims,
 } from "../src/platform/platform.ts";
@@ -44,9 +49,16 @@ import { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { SessionMarkers } from "../src/seal/seal.ts";
+import { SessionMarkers, SessionRouting } from "../src/seal/seal.ts";
 import { bindings, SealInputSchema } from "../src/workflow/review/binding.ts";
+import {
+  activationLatches,
+  BindingCancellationLatches,
+} from "../src/workflow/review/binding/cancellation-latches.ts";
+import { recoverLogic } from "../src/workflow/review/binding/effect/recover.ts";
+import { validateLogic } from "../src/workflow/review/binding/effect/validate.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
+import { BindingReplies } from "../src/workflow/review/binding/ports.ts";
 import { ReviewConflict } from "../src/workflow/review/lifecycle.ts";
 import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
@@ -589,6 +601,148 @@ test("a session's Binding coming up with no change pending rebuilds the session'
         "the session is hinted to the open review again"
       );
     }).pipe(Effect.scoped)
+  ));
+
+test("an unreported recheck source is rejected before looking up the active prior", () =>
+  runPromise(
+    Effect.gen(function* rejectedRecheck() {
+      const session = SessionIdSchema.make("ses_recheck-validation");
+      const source = review(session);
+      const prior = review(session);
+      let lookedUpPrior = false;
+
+      const error = yield* createEffectActor(validateLogic, {
+        input: {
+          requestId: RequestIdSchema.make("invalid-recheck"),
+          session,
+          start: {
+            actor: Actor.make({ agent: "directorate_liaison", session }),
+            request: { recheck: source.id },
+          },
+        },
+      }).pipe(
+        Effect.flatMap(join),
+        Effect.flip,
+        Effect.provide([
+          Layer.effect(BindingCancellationLatches, activationLatches),
+          Layer.mock(BindingReplies, {
+            deadline: "1 minute",
+            reply: () => Effect.succeed(true),
+          }),
+          Layer.mock(Records, {
+            load: () => Effect.succeed(source),
+            root: stateDir,
+          }),
+          Layer.mock(SessionRouting, {
+            active: () =>
+              Effect.sync(() => {
+                lookedUpPrior = true;
+
+                return prior;
+              }),
+          }),
+        ])
+      );
+
+      assert.equal(
+        lookedUpPrior,
+        false,
+        "rejected recheck never looks up prior"
+      );
+      assert.ok(
+        Schema.is(ReviewConflict)(error),
+        "recheck rejects with conflict"
+      );
+    }).pipe(Effect.scoped)
+  ));
+
+test("no-intent recovery times out the recorded marker, not the stored seal lookup", () =>
+  runPromise(
+    Effect.gen(function* recoveryDeadline() {
+      const session = SessionIdSchema.make("ses_rehint-deadline");
+      const seal = review(session);
+      const markerStarted = yield* Deferred.make<true>();
+      const sealLookupStarted = yield* Deferred.make<true>();
+      let markerInterrupted = false;
+      let hinted: SealId | undefined;
+
+      const recover = (
+        recordedMarker: SessionMarkers["Service"]["recordedMarker"],
+        find: Records["Service"]["find"]
+      ) =>
+        createEffectActor(recoverLogic, { input: { session } }).pipe(
+          Effect.flatMap(join),
+          Effect.provide([
+            NodeFileSystem.layer,
+            NodePath.layer,
+            Layer.mock(Records, {
+              find,
+              root: path.join(stateDir, "no-intent-deadline"),
+            }),
+            Layer.mock(SessionHints, {
+              hintSeal: (_, id) =>
+                Effect.sync(() => {
+                  hinted = id;
+                }),
+              sealHint: () => Effect.undefined,
+            }),
+            Layer.mock(SessionMarkers, { recordedMarker }),
+          ]),
+          Effect.forkChild
+        );
+
+      const readingMarker = yield* recover(
+        () =>
+          Deferred.succeed(markerStarted, true).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                markerInterrupted = true;
+              })
+            )
+          ),
+        () => Effect.die("a timed-out marker cannot drive a seal lookup")
+      );
+
+      yield* Deferred.await(markerStarted);
+      yield* TestClock.adjust("9 seconds");
+      assert.equal(
+        markerInterrupted,
+        false,
+        "marker read survives before its deadline"
+      );
+      yield* TestClock.adjust("1 second");
+      assert.equal(
+        markerInterrupted,
+        true,
+        "recorded marker stops at ten seconds"
+      );
+      yield* Fiber.join(readingMarker);
+
+      const readingSeal = yield* recover(
+        () => Effect.succeed(seal.id),
+        () =>
+          Deferred.succeed(sealLookupStarted, true).pipe(
+            Effect.andThen(Effect.sleep("11 seconds")),
+            Effect.as(seal)
+          )
+      );
+
+      yield* Deferred.await(sealLookupStarted);
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(
+        readingSeal.pollUnsafe(),
+        undefined,
+        "stored seal lookup outlives marker deadline"
+      );
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(readingSeal);
+      assert.equal(
+        hinted,
+        seal.id,
+        "the late readable seal still rebuilds the hint"
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));
 
 const persistIntent = (intent: BindingIntent) => {

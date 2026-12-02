@@ -58,58 +58,64 @@ export const deliveredOwn = (
 
 const settledInbox = (
   context: Context,
-  ship: ShipState | undefined,
+  localShip: ShipState | undefined,
   event: Settled
 ) => {
-  if (!ship) {
+  if (!localShip) {
     return finished(context);
   }
 
-  const { [event.id]: enqueuedKind, ...kinds } = context.kinds;
-  const current = { ...context, kinds };
+  const { [event.id]: enqueuedKind, ...remainingQueuedKinds } = context.kinds;
+  const current = { ...context, kinds: remainingQueuedKinds };
 
-  if (ship.inbox?.id === event.id) {
-    if (ship.inbox.deliveredAt !== undefined) {
+  if (localShip.inbox?.id === event.id) {
+    if (localShip.inbox.deliveredAt !== undefined) {
       return finished(current);
     }
 
     return event.delivered
-      ? deliveredOwn(current, ship, event)
-      : commit(current, pausedWithoutPendingInput(ship, cancelled));
+      ? deliveredOwn(current, localShip, event)
+      : commit(current, pausedWithoutPendingInput(localShip, cancelled));
   }
 
-  const notice = ship.notices?.[event.id];
+  const notice = localShip.notices?.[event.id];
   const kind = enqueuedKind ?? (notice ? { child: notice } : undefined);
 
-  if (event.delivered && yieldsTo(ship)) {
+  if (event.delivered && yieldsTo(localShip)) {
     if (kind === undefined) {
       return continueJob(current, {
-        input: { ...event, ship },
+        input: { ...event, ship: localShip },
         intent: "ClassifyDelivery",
       });
     }
 
     if (isUserKind(kind)) {
-      return commit(current, paused(ship, handoff));
+      return commit(current, paused(localShip, handoff));
     }
   }
 
-  return settleWith(current, noticeSettled(ship, kind, event));
+  return settleWith(current, noticeSettled(localShip, kind, event));
 };
 
 const enqueuedInbox = (
   context: Context,
-  runningShip: ShipState | undefined,
-  { id, kind }: EnqueuedTrigger
+  localRunningShip: ShipState | undefined,
+  { id: queuedInboxId, kind: queuedKind }: EnqueuedTrigger
 ) => {
-  if (!runningShip) {
+  if (!localRunningShip) {
     return finished(context);
   }
 
-  const current = { ...context, kinds: { ...context.kinds, [id]: kind } };
+  const current = {
+    ...context,
+    kinds: { ...context.kinds, [queuedInboxId]: queuedKind },
+  };
 
-  return Predicate.isObject(kind)
-    ? commit(current, noticeQueued(runningShip, id, kind.child))
+  return Predicate.isObject(queuedKind)
+    ? commit(
+        current,
+        noticeQueued(localRunningShip, queuedInboxId, queuedKind.child)
+      )
     : finished(current);
 };
 

@@ -162,7 +162,7 @@ export const submitReviewCommand = (
   ) {
     const reply = yield* Deferred.make<A, E>();
     const cancel = yield* Deferred.make<true>();
-    let taken: RequestId | undefined;
+    let queuedId: RequestId | undefined;
 
     const job = (requestId: RequestId): DoorJob =>
       jobOf(
@@ -179,7 +179,7 @@ export const submitReviewCommand = (
 
     yield* office
       .ask(doors, sealId, (requestId) => {
-        taken = requestId;
+        queuedId = requestId;
         jobs.queue(requestId, job(requestId));
         cancels.register(requestId, cancel);
 
@@ -189,8 +189,8 @@ export const submitReviewCommand = (
         Effect.onInterrupt(() => Deferred.succeed(cancel, true)),
         Effect.ensuring(
           Effect.sync(() => {
-            if (taken !== undefined && jobs.discardQueued(taken)) {
-              cancels.forget(taken);
+            if (queuedId !== undefined && jobs.discardQueued(queuedId)) {
+              cancels.forget(queuedId);
             }
           })
         )
