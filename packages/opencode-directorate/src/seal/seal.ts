@@ -40,6 +40,6 @@ export {
   withBudgetFooter,
 } from "./sessions.ts";
 
-export type { DoorReview, DoorStepError } from "./sessions.ts";
+export type { DoorReview, DoorStepError, Opened } from "./sessions.ts";
 
 export { readTools } from "./tools.ts";

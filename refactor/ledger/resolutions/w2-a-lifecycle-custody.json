@@ -65,11 +65,11 @@
   {
     "id": "A1-29b3f81484423c1d",
     "destination": "discard",
-    "reason": "The capture plan’s returned data contains a Seal and Ledger, with generic caller output layered on top.",
+    "reason": "The Seal opening contract consumed by openReview owns the first Seal and Ledger pair. The capture attempt uses that same Opened type with generic caller output layered on top.",
     "proof": {
       "digest": "4d4b20aab06e2549751892c2414253d72280dc13758f77e92f002a01dc5448f1",
       "name": "OpenedSchema",
-      "path": "packages/opencode-directorate/src/workflow/review/lifecycle/capture.ts"
+      "path": "packages/opencode-directorate/src/seal/sessions.ts"
     }
   },
   {
@@ -383,7 +383,7 @@
     "destination": "discard",
     "reason": "Unattended filing rejects a different session before applying abandoned to the Seal; the ordinary overdue path does not abandon it.",
     "proof": {
-      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
+      "digest": "f66e21302185e64983a11a2700e6deb3cf447a17ca6e166e79c8882a3120715b",
       "name": "fileUnattended"
     }
   },

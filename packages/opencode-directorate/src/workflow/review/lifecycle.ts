@@ -11,8 +11,6 @@ export {
   sealId,
 } from "./lifecycle/capture.ts";
 
-export type { Opened } from "./lifecycle/capture.ts";
-
 export { ReviewConflict } from "./lifecycle/evidence.ts";
 
 export {

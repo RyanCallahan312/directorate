@@ -791,10 +791,10 @@
     "destination": "branch",
     "id": "A1-571715ba92349690",
     "proof": {
-      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
+      "digest": "f66e21302185e64983a11a2700e6deb3cf447a17ca6e166e79c8882a3120715b",
       "name": "fileUnattended"
     },
-    "reason": "The typed duration preserves the exact deadline comparison and is considered only if no abandoning owner was supplied."
+    "reason": "A valid abandonment skips the clock. Otherwise the door samples the current time once and uses the Window's inclusive deadline-plus-grace check before loading the ledger."
   },
   {
     "destination": "branch",
@@ -872,7 +872,7 @@
     "destination": "branch",
     "id": "A1-e1def694d9ac715f",
     "proof": {
-      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
+      "digest": "f66e21302185e64983a11a2700e6deb3cf447a17ca6e166e79c8882a3120715b",
       "name": "fileUnattended"
     },
     "reason": "Separates owner-abandonment admission and deadline grace before either can load the dossier and file."
@@ -1837,7 +1837,7 @@
     "destination": "branch",
     "id": "A1-b1500bb630350555",
     "proof": {
-      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
+      "digest": "f66e21302185e64983a11a2700e6deb3cf447a17ca6e166e79c8882a3120715b",
       "name": "fileUnattended"
     },
     "reason": "An absent owner triggers the typed grace comparison; a prospective abandoning owner must match the seal owner before any filing."
