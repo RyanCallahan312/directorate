@@ -5,12 +5,12 @@ import type { MailroomError, RequestId } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { openReview as commitInitialSealAndLedger } from "../../seal/seal.ts";
+import type { Opened } from "../../seal/seal.ts";
 import type { reviewCancellation } from "./cancellation-latches.ts";
 import type { pendingCaptures } from "./capture-requests.ts";
 import { ReviewDesk } from "./desk.ts";
 import type { reviewJobs } from "./door-jobs.ts";
 import { commitResult, latched } from "./door.ts";
-import type { Opened } from "./lifecycle.ts";
 import type { DoorJob } from "./protocol.ts";
 
 type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;

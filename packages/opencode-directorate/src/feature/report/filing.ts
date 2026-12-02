@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Result, Schema } from "effect";
 
 import type { SessionId } from "../../platform/host-id.ts";
 import {
@@ -7,6 +7,7 @@ import {
   str,
 } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
+import { currentEpochMillis } from "../../platform/stored.ts";
 import { ReportPublication, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
@@ -20,7 +21,7 @@ import {
 } from "../../seal/seal.ts";
 import type { Current, ProseSchema } from "../../seal/seal.ts";
 import { abandoned, AbandonRefused } from "../../workflow/review/custody.ts";
-import { budget, REVIEW_FILING_GRACE } from "../../workflow/review/window.ts";
+import { budget } from "../../workflow/review/window.ts";
 import { Liaison } from "../agents/agent.ts";
 import type { Ledger } from "../ledger/entry.ts";
 import {
@@ -143,13 +144,12 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
       return yield* new AbandonRefused({ seal: seal.id });
     }
 
-    if (
-      !abandonedBy &&
-      (yield* Clock.currentTimeMillis) <
-        DateTime.toEpochMillis(seal.deadline) +
-          Duration.toMillis(REVIEW_FILING_GRACE)
-    ) {
-      return { out: undefined };
+    if (!abandonedBy) {
+      const now = yield* currentEpochMillis;
+
+      if (!seal.window.filingGraceElapsed(now)) {
+        return { out: undefined };
+      }
     }
 
     const directive = yield* finalize(

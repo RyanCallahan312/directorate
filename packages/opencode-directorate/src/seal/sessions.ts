@@ -276,9 +276,11 @@ export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
 
 const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 
+export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
+
 export const openReview = <A, E, R>(
   id: SealId,
-  attempt: Effect.Effect<typeof OpenedSchema.Type & { readonly out: A }, E, R>
+  attempt: Effect.Effect<Opened<A>, E, R>
 ) =>
   Effect.flatMap(Effect.service(Records), (store) =>
     store.create(

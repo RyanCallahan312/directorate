@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { MessageIdSchema, SessionIdSchema } from "../../platform/host-id.ts";
+import { SessionIdSchema } from "../../platform/host-id.ts";
 import { RequestIdSchema } from "../../platform/reply-channel.ts";
 import { EpochMillis } from "../../platform/stored.ts";
 import { SealIdSchema } from "../../seal/seal-id.ts";
@@ -9,7 +9,7 @@ import { ShipIdSchema } from "../review/ship-link.ts";
 import { ShipCommandSchema } from "./command.ts";
 import { InboxKindSchema, SettledSchema } from "./handoff.ts";
 
-export const MessageID = Schema.toType(MessageIdSchema);
+export const MessageID = SettledSchema.fields.id;
 
 export const SessionID = Schema.toType(SessionIdSchema);
 
