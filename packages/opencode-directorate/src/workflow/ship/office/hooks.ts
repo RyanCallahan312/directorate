@@ -34,12 +34,12 @@ export const idleShip =
     storage: Pick<ShipStore["Service"], "load">,
     hooks: ShipReplies["Service"]["hooks"]
   ) =>
-  ({ sessionID, background }: SessionIdle) =>
+  ({ sessionID, background: runningBackground }: SessionIdle) =>
     Effect.gen(function* observeBackground() {
       const at = yield* currentEpochMillis;
 
-      const seen = Object.fromEntries(
-        background.flatMap((work) =>
+      const runningChildrenSeenAt = Object.fromEntries(
+        runningBackground.flatMap((work) =>
           isSubagentWork(work) && work.sessionID === sessionID
             ? [[work.childSessionID, at] as const]
             : []
@@ -47,7 +47,7 @@ export const idleShip =
       );
 
       const heard =
-        Object.keys(seen).length > 0 &&
+        Object.keys(runningChildrenSeenAt).length > 0 &&
         ((yield* runsHere(sessionID)) ||
           (yield* storedOnHook(storage, sessionID).pipe(
             Effect.map(({ owned }) => owned),
@@ -57,7 +57,7 @@ export const idleShip =
       if (heard) {
         yield* deliver(hooks, sessionID, (requestId) => ({
           requestId,
-          seen,
+          seen: runningChildrenSeenAt,
           type: "IDLE" as const,
         }));
       }

@@ -447,7 +447,7 @@ test("Ship write numbers count prompt intent and render writes, not attach inten
         "only the physical render counts"
       );
       assert.deepEqual(yield* writer.commitRender(LEAD, ship, true), {
-        applied: true,
+        storedPlanRendered: true,
       });
       yield* writer.recordAttachIntent(LEAD, SEAL);
       const linked = yield* writer.link(LEAD, ship);
@@ -514,7 +514,7 @@ test("Ship deletion cannot remove a record while the render holds its write perm
       const beforeRelease = fake.values.has(SHIP_KEY);
 
       yield* Deferred.succeed(release, true);
-      assert.equal((yield* Fiber.join(rendering)).applied, true);
+      assert.equal((yield* Fiber.join(rendering)).storedPlanRendered, true);
       yield* Fiber.join(deleting);
       assert.equal(
         beforeRelease,

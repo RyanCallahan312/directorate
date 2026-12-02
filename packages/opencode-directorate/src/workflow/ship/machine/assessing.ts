@@ -40,7 +40,7 @@ import {
 import type { TransferJob } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
 import { advance, prove } from "./recovery-routing.ts";
-import { deliveredOwn, route } from "./route.ts";
+import { recordOwnDelivery, route } from "./route.ts";
 
 export const blockingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.blocking", {
@@ -93,16 +93,18 @@ export const checkpointingState = (setup: ShipSetup, transfer: TransferJob) =>
         sessionID: context.sessionID,
       }),
       onDone: ({ context, event }) => {
-        const { input, value } = event.output;
+        const { input, value: checkpoint } = event.output;
 
-        if (Option.isNone(value)) {
+        if (Option.isNone(checkpoint)) {
           return transfer(restored(context));
         }
+
+        const { value: checkpointHidesPlan } = checkpoint;
 
         return transfer(
           commit(
             context,
-            value.value
+            checkpointHidesPlan
               ? unqueued(input.ship, compacted)
               : withDeliveredOwnInput(input.ship, input.id, input.at)
           )
@@ -214,7 +216,7 @@ export const inquiringState = (setup: ShipSetup, transfer: TransferJob) =>
         }
 
         if (value.value) {
-          return transfer(deliveredOwn(context, input.ship, input));
+          return transfer(recordOwnDelivery(context, input.ship, input));
         }
 
         return transfer(
