@@ -4,6 +4,8 @@ stateDiagram-v2
     %% Owns: Standing down runs one drain. Its child state records whether completion should suspend or reopen without restarting that drain. The process-wide Claims table holds the epoch's fence, set first, so a claim or a command racing the FENCE is refused at once. Its drain is every actor family's: each Pump hears a close (chart 33). Beside the Pumps, the activation's root scope holds its fire-and-forget work (Mailroom `detach`) and every command a hook or the tap posted (Mailroom `post`); the root scope closes only once every Pump stopped and posted callbacks had their own bounded join. The close's own drain (`forkDetach`) must outlive the closer's 30-second wait.
     %% Rule: Only `open` takes commands; standing down, suspended, fenced, and drained refuse them (`MailroomClosed`) and claim nothing. Standing down and fencing each stop every Pump, its command in flight finishing first and its actor told first. The closer waits for `drained` at most 30 s; only once it is reached do the Pumps' Scopes close, the epoch's leftover claims and its fence go, and `afterDrain` (the server lease) closes.
     %% Question: A stand-down whose writer never stops keeps the activation from leasing again usefully: the Station stands by after 30 s, and a resume waits for the drain. Is a writer that never stops possible once every host call in a commit is bounded?
+    %% Source: export const activationMachine = setup.createMachine({
+    %% Source: export const standingDown = (setup: ActivationSetup)
     %% Source: const activationDesk =
     %% Source: const activation = yield* createEffectActor(activationMachine)
     %% Source: yield* fence;
