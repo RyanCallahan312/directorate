@@ -1,5 +1,0 @@
-{
-  "extends": "../../packages/opencode-directorate/tsconfig.json",
-  "compilerOptions": { "rootDir": "../.." },
-  "include": ["./**/*.ts", "../ci*.ts", "../oracle*.ts", "../revision*.ts"]
-}

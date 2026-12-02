@@ -248,15 +248,8 @@ const charts = Effect.gen(function* checkAtlas() {
     )
   );
 
-  const lane = yield* Config.String("SEM_LANE").pipe(Config.withDefault(""));
-
   yield* stage("Statechart atlas", {
-    args: [
-      "build.py",
-      renderer,
-      explain,
-      lane === "1" ? "--validate" : "--check",
-    ],
+    args: ["build.py", renderer, explain, "--check"],
     command: "python3",
     cwd: atlas,
     quietStderr: true,
@@ -297,12 +290,12 @@ const ci = all(
     ),
     bun("Lint and format", "lint"),
     bun("Patched typecheck", "typecheck", pkg),
-    bun("Refactor tools typecheck", "check:refactor"),
+    bun("Tools typecheck", "check:tools"),
     stage(
       "Oxlint rules and CI harness tests",
       nodeTests(2, root, [
         "tools/oxlint/directorate/**/*.test.ts",
-        "tools/refactor/**/*.test.ts",
+        "tools/architecture/*.test.ts",
         "tools/*.test.ts",
         "packages/opencode-directorate/test/blackbox/*.test.ts",
         "packages/opencode-directorate/test/ci/*.test.ts",
@@ -314,13 +307,6 @@ const ci = all(
   ],
   6
 );
-
-const oracle = stage("Differential oracle", {
-  args: ["tools/oracle.ts", "--ci"],
-  command: "node",
-  cwd: root,
-  quietStderr: true,
-});
 
 const stress = build.pipe(
   Effect.flatMap((config) =>
@@ -348,7 +334,7 @@ export const run = async (stressOnly: boolean) => {
   process.once("SIGTERM", stop);
 
   try {
-    const program = (stressOnly ? stress : all([oracle, ci], 1)).pipe(
+    const program = (stressOnly ? stress : ci).pipe(
       Effect.scoped,
       Effect.provide(platform)
     );

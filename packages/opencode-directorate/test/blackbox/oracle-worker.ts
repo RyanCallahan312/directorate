@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { parentPort, workerData } from "node:worker_threads";
 
 import { runScript } from "./host.ts";
@@ -11,4 +12,9 @@ if (entry === undefined || parentPort === null) {
 
 const script: Script = workerData;
 
-parentPort.postMessage(await runScript(new URL(entry), script), []);
+try {
+  parentPort.postMessage(await runScript(new URL(entry), script), []);
+} catch (error) {
+  // Worker error transport drops Effect's custom inspector and its evidence.
+  throw new Error(inspect(error), { cause: error });
+}

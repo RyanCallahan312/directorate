@@ -1,0 +1,15 @@
+# ADR: Boundary names and a temporary deep gate
+
+## G8: one name per boundary concept
+
+Exports visible across slices must not give the same name to different declarations. Compare primitive, slice-entry and package/root-entry export names together across `src/`, including type exports and direct/transitive aliases. Re-exporting the same resolved symbol under the same name is not a collision. `make` and `layer` are intentionally conventional. Host-required `default` exports at `index.ts`, `tui.ts` and `gui.ts` are not names we get to choose. Private and slice-internal names are not globally checked; don't add prefixes just to make all source names unique. The [G8 implementation](../../packages/opencode-directorate/test/architecture-graph.ts) and [alias fixture](../../packages/opencode-directorate/test/architecture.test.ts) pin that interpretation.
+
+Prefer a verb or participle with its object when the name crosses a boundary: `jobFinished`, `sealCommitted`, `restingStateOf` are examples, not blanket rename instructions. A wait, a completion event, a quiescence probe and a durable commit are different concepts. The **[approved internal vocabulary](approved-vocabulary.md)** records the old-to-new mapping and keep-list, including the splits of Office, ReviewBureau, Claims and Sessions and the owner-specific completions, startup/recovery, roles, admission and status names. In particular, use `LaunchOrigins`, not the provisional `ReviewLaunches`; one Review family remains shared by its capabilities.
+
+The mapping changes internal names, not contracts: published tool/agent IDs, host markers and copy, storage keys/tags, process slot keys, and `inspect@1.settled` keep their exact spellings. In particular, renaming `mailroom.settled` to `mailroom.isQuiescent` does not rename that process field. Move cross-slice consumers through expand/contract; don't add permanent aliases.
+
+## `ci:deep` is for this refactor only
+
+Run `bun run ci:deep` against pinned `sem-base` for final acceptance (2,000 scripts with a fresh seed; retain seed and evidence) or to replay it later. Regular CI, stress repetitions, and mutation sandboxes do not run the oracle ([scripts](../../package.json), [test README](../../packages/opencode-directorate/test/README.md), [oracle runner admission](https://github.com/RyanCallahan312/directorate/blob/da1eacf69be7f70badfbeb05e6c3621982aa50f2/refactor/admissions/oracle-runner.md)). The [pilot gate pin](README.md#evidence-pin) records pilot results, not later candidate runs.
+
+Do not make the oracle a permanent pre-merge check or roll its baseline forward: future releases may intentionally change behavior. Keep the durable two-direction stored contracts and same-process overlap against the previous release, and the property suites; those enforce invariants rather than whole-plugin equality ([wire admission](https://github.com/RyanCallahan312/directorate/blob/da1eacf69be7f70badfbeb05e6c3621982aa50f2/refactor/admissions/wire.md), [overlap admission](https://github.com/RyanCallahan312/directorate/blob/da1eacf69be7f70badfbeb05e6c3621982aa50f2/refactor/admissions/overlap.md)).

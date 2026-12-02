@@ -22,7 +22,6 @@
     },
     "test": {
       "dependsOn": ["build"],
-      "env": ["SEM_LANE"],
       "outputs": []
     }
   }
