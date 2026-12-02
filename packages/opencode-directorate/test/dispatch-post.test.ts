@@ -54,12 +54,12 @@ test("a tap deadline cannot take failure ownership back from the posted callback
 
             const afterHandled = Deferred.await(receipt);
 
-            return { afterHandled, settled: afterHandled };
+            return { afterHandled };
           }),
         reconcile: () =>
           Effect.die("a late callback must not own this failure"),
       } satisfies Pick<ReviewDoor["Service"], "post"> &
-        ReviewReconciliation["Service"];
+        Pick<ReviewReconciliation["Service"], "reconcile">;
 
       const share = yield* tapWrite(ports, event, seal, "probe", () =>
         Effect.succeed({ out: undefined })

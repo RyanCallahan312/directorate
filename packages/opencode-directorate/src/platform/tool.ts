@@ -102,8 +102,6 @@ export const ActivationAdmission = Context.Reference<{
   }),
 });
 
-export { ActivationAdmission as Gate };
-
 export const str = Schema.String;
 export const strArr = Schema.Array(str);
 export const optional = Schema.optionalKey;
@@ -111,8 +109,6 @@ export const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 export const actorFromToolContext = (c: Tool.Context) =>
   Actor.make({ agent: c.agent, session: c.sessionID });
-
-export { actorFromToolContext as actor };
 
 const toHostToolError = (error: Error) =>
   error instanceof Tool.Error
@@ -215,5 +211,3 @@ export const bindHostAdapter = <R>() =>
       tools: registerTools(installTool(services, host, admit)),
     };
   });
-
-export { bindHostAdapter as adapter };

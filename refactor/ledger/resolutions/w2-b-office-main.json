@@ -4,7 +4,7 @@
     "destination": "property",
     "reason": "The supplied latch cancels without interrupting its waiting caller, who receives CaptureCancelled, and no directory or seal remains. A caller interruption and a writer stop still use their own outcomes.",
     "proof": {
-      "digest": "d576b812ba9273089c62dbf04f39b648b2fcb8fdaf736a2aab48f1aeca5c0c83",
+      "digest": "6aa216ecd65074e990c4b423b448ff38a27214144a63aa63fd9c26e0897731a5",
       "name": "a pre-tripped capture latch answers its caller without publishing a seal"
     }
   },
@@ -31,7 +31,7 @@
     "destination": "discard",
     "reason": "The named capture factory replaces the section divider.",
     "proof": {
-      "digest": "cd89e1f30b4016a0c3620ffe9689c537fba1dd295d4d493af46efbe0f1081758",
+      "digest": "7321bf80b15a86dc924edd16ee71d8fef6a8e5a8b55a4744344b1a8b16de92c4",
       "name": "reviewCapture"
     }
   },

@@ -33,15 +33,17 @@ import { Host, SessionHints } from "../src/platform/platform.ts";
 import { ActiveSeal, Records } from "../src/records/records.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { ReviewReconciliation } from "../src/seal/seal.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { ReviewCapture } from "../src/workflow/review/capture.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { sessionsPortSuite } from "./sessions-port.ts";
 
 afterEach(verifyLogs);
 
-const reviewLayer = (host: Plugin.Context, stateDir: string) =>
-  bureauLayer.pipe(
+const reviewOver = (host: Plugin.Context, stateDir: string) =>
+  reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(platformLayer),
     Layer.provide(
@@ -65,15 +67,15 @@ const authorityLayer = (t: TestContext) => {
     location: { directory: root },
   });
 
-  return reviewLayer(host, root);
+  return reviewOver(host, root);
 };
 
-sessionsPortSuite("the Review bureau", reviewLayer);
+sessionsPortSuite("the Review bureau", reviewOver);
 
 test("quiescence applies the pending journal before the caller body and releases the writer on interruption", async (t) => {
   await runPromise(
     Effect.gen(function* quiescedAuthority() {
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
       const records = yield* Records;
       const active = yield* ActiveSeal;
       const createdAt = yield* DateTime.now;
@@ -90,7 +92,7 @@ test("quiescence applies the pending journal before the caller body and releases
       const canonical = path.join(records.root, id, "seal.json");
 
       yield* records.create(id, records.saveBoth(seal, emptyLedger));
-      yield* bureau.adopt(id);
+      yield* recovery.hydrateReview(id);
 
       writeFileSync(
         journal,
@@ -229,12 +231,12 @@ test("a pre-tripped capture latch answers its caller without publishing a seal",
 
   await runPromise(
     Effect.gen(function* preTrippedCapture() {
-      const bureau = yield* ReviewBureau;
+      const capture = yield* ReviewCapture;
       const store = yield* Records;
       const latch = yield* Deferred.make<true>();
       yield* Deferred.succeed(latch, true);
 
-      const result = yield* bureau
+      const result = yield* capture
         .capture(
           id,
           Effect.yieldNow.pipe(
@@ -247,6 +249,6 @@ test("a pre-tripped capture latch answers its caller without publishing a seal",
       assert.equal(result._tag, "Failure", "the caller hears cancellation");
       assert.equal(result.failure._tag, "CaptureCancelled");
       assert.equal(existsSync(path.join(store.root, id)), false);
-    }).pipe(Effect.provide(reviewLayer(host, root)))
+    }).pipe(Effect.provide(reviewOver(host, root)))
   );
 });

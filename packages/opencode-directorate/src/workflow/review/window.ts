@@ -26,8 +26,6 @@ export const REVIEW_FILING_GRACE = Duration.minutes(2);
 
 const filingGraceMillis = Duration.toMillis(REVIEW_FILING_GRACE);
 
-export { filingGraceMillis as GRACE_MS };
-
 const TAKEOVER_MIN_MINUTES = 5;
 
 const DRAIN_FRACTION = 0.2;

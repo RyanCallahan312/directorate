@@ -1276,7 +1276,6 @@ test("activation quiescence does not join an entered post callback", () =>
         );
       }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
 
-      assert.equal(posted.settled, posted.afterHandled);
       assert.equal(yield* posted.afterHandled, 1);
     })
   ));
@@ -2158,6 +2157,28 @@ test("closing waits for every posted command to be heard before the root goes: a
             "it recorded that the post was refused"
           );
           yield* claims.release(reviewClaim(key), "elsewhere");
+
+          const posted = yield* a.office.post(
+            a.adds,
+            key,
+            (requestId) => ({ fail: false, n: 1, requestId, type: "ADD" }),
+            (exit) => Ref.update(recorded, (seen) => [...seen, exit])
+          );
+
+          const [, inline] = yield* Ref.get(recorded);
+
+          assert.ok(
+            inline,
+            "the refused post calls back before returning its receipt"
+          );
+
+          const refused = yield* Effect.flip(posted.afterHandled);
+
+          assert.ok(Predicate.isTagged(refused, "MailroomClosed"));
+          assert.equal(
+            Option.getOrUndefined(Exit.findErrorOption(inline)),
+            refused
+          );
         }).pipe(Effect.provide(writerCapabilities))
       ),
       Effect.scoped,

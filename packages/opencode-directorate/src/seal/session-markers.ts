@@ -10,7 +10,7 @@ import type { SealId } from "./seal-id.ts";
 const SEAL_ENTRY = "directorate-seal";
 
 export const sessionMarkers = (host: Host["Service"]) => {
-  const recordedSeal = Effect.fnUntraced(function* recordedSeal(
+  const recordedMarker = Effect.fnUntraced(function* recordedMarker(
     sessionID: SessionId
   ) {
     const entries = yield* host.session.instructions.entry
@@ -33,7 +33,7 @@ export const sessionMarkers = (host: Host["Service"]) => {
     sessionID: SessionId,
     sealId: SealId
   ) {
-    if ((yield* recordedSeal(sessionID)) !== sealId) {
+    if ((yield* recordedMarker(sessionID)) !== sealId) {
       return;
     }
 
@@ -42,5 +42,5 @@ export const sessionMarkers = (host: Host["Service"]) => {
       .pipe(ignore("could not clear seal instructions"));
   });
 
-  return { putMarker, recordedSeal, removeMarkerIf };
+  return { putMarker, recordedMarker, removeMarkerIf };
 };

@@ -31,7 +31,7 @@
     "destination": "mode",
     "reason": "The helper scopes the held key and returns the last whole commit handed to its callback, or no result.",
     "proof": {
-      "digest": "5a17abdc3daa71b783a0232c2d290f40c6cb4c9927efdc77fdf18f5ec6c33e64",
+      "digest": "4f203ebaf40036143ff03955106f846cb1440b21a917a6cb68c0a828f2acf0a5",
       "name": "behindInnerDoor"
     }
   },
@@ -40,8 +40,8 @@
     "destination": "branch",
     "reason": "The guard compares the unrounded load sample and excludes reported, halted, shipped, and non-Liaison reviews.",
     "proof": {
-      "digest": "a70857528b8f468bfbff41a25526aeacff5c53db5be74caac79eeb583deca4c3",
-      "name": "recoverable"
+      "digest": "7f0da00dc5a3cbcc56f9402ef72d9a7de799ffda4daf6fe1fd9f136a275352ac",
+      "name": "eligibleForOwnerWake"
     }
   },
   {
@@ -58,7 +58,7 @@
     "destination": "mode",
     "reason": "This read-only invocation yields a wake recommendation only for a stalled owner whose recorded marker still names the seal.",
     "proof": {
-      "digest": "8ae75bc04cfec4e37bc5184023d9d1b5b04758cf7fdf3fa314eb81f62f1391ce",
+      "digest": "4c7f7e18a6e840ed1260a98e6dae5378aaf0f0b456a992107b600ed0720def9f",
       "name": "probeLogic"
     }
   },
@@ -112,7 +112,7 @@
     "destination": "mode",
     "reason": "The waking invocation opens the inner door for the input key, preserves the recovery warning, and returns any commit for adoption.",
     "proof": {
-      "digest": "ade1a43fa6b0cc3ee27ef4542de2b98c37c6573e78e3b6528345268afd42eef8",
+      "digest": "edf4b8b4350c5f8cc20ad34a40873c464cea499f53c5fc0e2ad66442cbe501cd",
       "name": "wakeLogic"
     }
   }

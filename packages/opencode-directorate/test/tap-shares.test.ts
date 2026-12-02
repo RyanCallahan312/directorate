@@ -367,12 +367,12 @@ const sessionsOver = (door: Effect.Effect<undefined, MailroomError>) => {
 
       const afterHandled = Deferred.await(outcome);
 
-      return { afterHandled, settled: afterHandled };
+      return { afterHandled };
     });
 
   const sessions = Layer.mergeAll(
     Layer.mock(ReviewDoor, { post }),
-    Layer.succeed(ReviewReconciliation, { reconcile }),
+    Layer.mock(ReviewReconciliation, { reconcile }),
     Layer.mock(SessionRouting, childRouting),
     Layer.mock(LaunchOrigins, {})
   );

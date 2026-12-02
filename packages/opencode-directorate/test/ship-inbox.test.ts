@@ -37,10 +37,10 @@ import {
   ShipCommandRefused,
   ShipElsewhere,
 } from "../src/workflow/ship/command.ts";
+import type { committed } from "../src/workflow/ship/effect/committed.ts";
 import type { inquired } from "../src/workflow/ship/effect/inquire.ts";
 import type { load } from "../src/workflow/ship/effect/load.ts";
-import { JobSchema } from "../src/workflow/ship/logic.ts";
-import type { committed } from "../src/workflow/ship/logic.ts";
+import { JobSchema } from "../src/workflow/ship/job.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import {
   acceptedRequest,

@@ -33,7 +33,7 @@ import { TestClock } from "effect/testing";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { claimKey } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { locationKey } from "../src/platform/host-record.ts";
+import { hostLocationKey } from "../src/platform/host-record.ts";
 import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
 import {
@@ -54,7 +54,7 @@ import {
   RouteItemSchema,
   StationAddressSchema,
 } from "../src/platform/station/protocol.ts";
-import { Gate } from "../src/platform/tool.ts";
+import { ActivationAdmission } from "../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 import { readersFor } from "./machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "./process-claims.ts";
@@ -156,7 +156,7 @@ const activate = (location: string, given: ReturnType<typeof duties>) =>
     return {
       close: Scope.close(scope, Exit.void),
       family: Context.get(services, KeyedActorFamily),
-      gate: Context.get(services, Gate),
+      gate: Context.get(services, ActivationAdmission),
       mailroom: Context.get(services, Mailroom),
     };
   });
@@ -869,7 +869,7 @@ test("a named shutdown addresses the whole Location and neither foreign nor loca
       });
 
       const live = hostEvent("session.idle");
-      const a = yield* activate(locationKey(here), duties(world));
+      const a = yield* activate(hostLocationKey(here), duties(world));
 
       yield* gapsReach(world, 1);
       yield* PubSub.publish(

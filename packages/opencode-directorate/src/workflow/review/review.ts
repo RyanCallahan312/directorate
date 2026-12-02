@@ -8,4 +8,4 @@ export { sessionPrefix } from "./prefix.ts";
 
 export { reviewTools } from "./tools.ts";
 
-export { armedBureauLayer, bureauLayer, ReviewBureau } from "./bureau.ts";
+export { armedReviewLayer, ReviewStartup } from "./bureau.ts";

@@ -16,13 +16,13 @@ A generic door job completes its own domain reply before sending the `true` rece
 
 `reviewJob` runs in an uninterruptible region, including the commit and reply. The guard restores interruption only for the work passed to it unless `whole` is set (as it is for a recovery wake). If the latch wins, `latched` interrupts that guarded work and yields `None`; it does not race the later commit or reply.
 
-`reviewDoorWork` runs `stage` (load, writer guards, transition) under the guard, skips `commit` on `None`, and commits the staged result otherwise. A transacted result includes a seal only from a completed commit. `adopted` prefers that commit's version; without it, it tries the store. If the version read fails, the result carries no replacement version: the actor retains its existing version and a later store look can try again. A version-only result need not replace the actor's seal.
+`reviewDoorWork` runs `stage` (load, writer guards, transition) under the guard, skips `commit` on `None`, and commits the staged result otherwise. A transacted result includes a seal only from a completed commit. `commitResult` prefers that commit's version; without it, it tries the store. If the version read fails, the result carries no replacement version: the actor retains its existing version and a later store look can try again. A version-only result need not replace the actor's seal.
 
 ## Posted completion
 
 When Mailroom reports a successful receipt, `onPostedOutcome` takes the outcome from `bodyReply`; on receipt failure it uses that cause without waiting for a reply. If the pump stopped before the job was taken, `onPostedOutcome` can discard the queued body and its latch; it cannot do so once the invocation owns it.
 
-`onPostedOutcome` passes the outcome to `then`. Only that callback's `ensuring` completes the `settled` Deferred, including when `then` fails. The returned `afterHandled` and `settled` both use `awaitPostedOutcome`, the same lazy wait on that Deferred. Leaving the wait unused, or interrupting a waiter, does not withdraw the post.
+`onPostedOutcome` passes the outcome to `then`. Only that callback's `ensuring` completes the `settled` Deferred, including when `then` fails. The returned `afterHandled` is `awaitPostedOutcome`, a lazy wait on that Deferred. Leaving the wait unused, or interrupting a waiter, does not withdraw the post.
 
 ## Typed command admission
 

@@ -3,11 +3,6 @@ import { Context, Deferred, Effect, Ref } from "effect";
 import { currentEpochMillis } from "../../../platform/stored.ts";
 import type { EpochMillis } from "../../../platform/stored.ts";
 
-export class ReviewLoadTime extends Context.Service<
-  ReviewLoadTime,
-  { readonly loadedAt: () => typeof EpochMillis.Type }
->()("directorate/ReviewLoadTime") {}
-
 export const reviewArming = Effect.fnUntraced(function* armReview(
   armedOnBuild: boolean
 ) {
@@ -32,3 +27,11 @@ export const reviewArming = Effect.fnUntraced(function* armReview(
     sample: Ref.get(loaded),
   };
 });
+
+export class ReviewLoadTime extends Context.Service<
+  ReviewLoadTime,
+  Pick<
+    Effect.Success<ReturnType<typeof reviewArming>>,
+    "arm" | "armed" | "loadedAt"
+  >
+>()("directorate/ReviewLoadTime") {}

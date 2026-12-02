@@ -60,7 +60,7 @@ import type { CallId } from "${importedFrom(observer, "platform/host-id.ts")}";
 import type { SealId } from "${importedFrom(observer, "seal/seal-id.ts")}";
 import { BackgroundWrite } from "${importedFrom(observer, "seal/door.ts")}";
 import { LaunchOrigins, ReviewDoor, ReviewReconciliation } from "${importedFrom(observer, "seal/sessions.ts")}";
-const unwrap = <A, E, R>({ settled }: { settled: Fx.Effect<A, E, R> }) => settled;
+const unwrap = <A, E, R>({ afterHandled }: { afterHandled: Fx.Effect<A, E, R> }) => afterHandled;
 class Refused extends Data.TaggedError("CompletionProbeRefused")<{}> {}
 declare const ready: boolean;
 export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summary: wait
@@ -71,18 +71,18 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   const unusedPost = post();
   void unusedPost;
   yield* post().pipe(Fx.tap(() => Fx.void)); // notify
-  const retained = yield* post().pipe(Fx.map(({ settled }) => settled)); // notify
+  const retained = yield* post().pipe(Fx.map(({ afterHandled }) => afterHandled)); // notify
   void retained;
   const flaky: Fx.Effect<Fx.Success<ReturnType<typeof post>>, Refused> = ready ? post() : Fx.fail(new Refused());
   const handled = yield* flaky.pipe(Fx.catchTag("CompletionProbeRefused", () => Fx.die("closed"))); // notify
-  yield* handled.settled; // catchTag: wait
+  yield* handled.afterHandled; // catchTag: wait
   const tapped = yield* post().pipe(Fx.tap(() => Fx.void)); // notify
-  yield* tapped.settled; // preserving tap: wait
-  const boxed = yield* post().pipe(Fx.map((receipt) => ({ done: receipt.settled }))); // notify
+  yield* tapped.afterHandled; // preserving tap: wait
+  const boxed = yield* post().pipe(Fx.map((receipt) => ({ done: receipt.afterHandled }))); // notify
   yield* boxed.done; // mapped record: wait
   const unwrapped = yield* post().pipe(Fx.map(unwrap)); // notify
   yield* unwrapped; // destructured parameter: wait
-  const { done: renamed } = yield* post().pipe(Fx.map(({ settled }) => ({ done: settled }))); // notify
+  const { done: renamed } = yield* post().pipe(Fx.map(({ afterHandled }) => ({ done: afterHandled }))); // notify
   yield* renamed; // destructured variable: wait
   const ordinary = { takeOrigin: (_call: CallId) => Fx.void };
   yield* ordinary.takeOrigin(call);
@@ -102,7 +102,6 @@ export const probe = (id: SealId, call: CallId) => Fx.gen(function* () { // summ
   const unusedCompletion = posted.afterHandled; // no edge
   void unusedCompletion;
   yield* posted.afterHandled; // narrow posted completion: wait
-  yield* posted.settled; // narrow posted completion: wait
   yield* door.mutate(id, BackgroundWrite.make({}), () => Fx.succeed({ out: true })); // narrow door: wait
 });`,
 };
@@ -225,10 +224,11 @@ ${idle}`
       ),
       [root]: substitute(
         source(root),
-        "onSome: ({ data }) => ship.reconcile(data.sessionID),",
-        `onSome: ({ data }) => isSessionEvent(event)
-                ? ship.sessionEvent(event).pipe(Effect.andThen(ship.reconcile(data.sessionID)), ignore("missed share probe"))
-                : ship.reconcile(data.sessionID),`
+        "? reconcileNamedShip(event, ship.reconcile)",
+        `? onSessionEvent(ship.sessionEvent)(event).pipe(
+                Effect.andThen(reconcileNamedShip(event, ship.reconcile)),
+                Effect.ignore
+              )`
       ),
     },
     (project) => {

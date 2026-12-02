@@ -19,7 +19,8 @@ import {
   SessionRouting,
   ToolCall,
 } from "../src/seal/seal.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { SettingsLine } from "../src/workflow/review/settings-line.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import {
   harness,
@@ -124,7 +125,7 @@ test("lockless reads answer at once while the review's actor is busy in a long c
   runPromise(
     Effect.gen(function* busy() {
       const services = yield* Layer.build(
-        bureauLayer.pipe(
+        reviewLayer.pipe(
           Layer.provideMerge(Layer.succeed(Host, quietHost())),
           Layer.provideMerge(platformLayer),
           // Every root and the settings file under the harness's temporary directory.
@@ -187,7 +188,7 @@ test("lockless reads answer at once while the review's actor is busy in a long c
               Effect.succeed
             )
           ),
-          ReviewBureau.use((b) => b.settingsLine(seal)),
+          SettingsLine.use((line) => line.settingsLine(seal)),
         ],
         { concurrency: "unbounded" }
       ).pipe(Effect.provide(services), Effect.timeoutOption("1 second"));

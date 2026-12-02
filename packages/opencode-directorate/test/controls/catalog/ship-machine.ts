@@ -148,7 +148,7 @@ export const shipMachine = [
     edits: [
       {
         file: "src/workflow/ship/machine/assessing.ts",
-        find: "        return transfer(\n          commit(\n            context,\n            value.value.superseded\n              ? unqueued(submittedShip, value.value.superseded)\n              : paused(submittedShip, unconfirmed)\n          )\n        );",
+        find: "        return transfer(\n          commit(\n            context,\n            value.value.superseded\n              ? unqueued(submittedShip, value.value.superseded)\n              : paused(submittedShip, UNCONFIRMED_PROMPT_REASON)\n          )\n        );",
         replace:
           '        if (!value.value.superseded) {\n          return transfer(continueJob({ ...context, rulings: [] }, { input: { id: inbox.id, intent: input.ship, manual: false, submitted: submittedShip, text: plan.text }, intent: "SubmitInput" }));\n        }\n\n        return transfer(commit(context, unqueued(submittedShip, value.value.superseded)));',
       },

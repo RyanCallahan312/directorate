@@ -6,7 +6,7 @@ import { Records } from "../../../records/records.ts";
 import type { SealId } from "../../../seal/seal-id.ts";
 import type { DoorStepError, withBudgetFooter } from "../../../seal/seal.ts";
 import type { forgetReviewLatch } from "../cancellation-latches.ts";
-import { adopted, answerOf, gone } from "../door.ts";
+import { answerOf, commitResult, gone } from "../door.ts";
 import type { reviewJob, reviewDoorWork, ReviewLatchLookup } from "../door.ts";
 import { refreshed } from "../lifecycle.ts";
 import { RefreshInputSchema, TransactedSchema } from "../protocol.ts";
@@ -52,7 +52,7 @@ export const reviewRefresh =
       const latch = latchOf(request?.requestId);
 
       if (request === undefined || Option.isNone(latch)) {
-        return adopted(sealId, "cancelled").pipe(
+        return commitResult(sealId, "cancelled").pipe(
           Effect.provideService(Records, store)
         );
       }

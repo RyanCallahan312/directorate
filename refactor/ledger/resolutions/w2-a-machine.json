@@ -355,7 +355,7 @@
     "destination": "discard",
     "reason": "The watch re-enters after the named 30-second span; it independently marks freshness, outstanding dispatches, and recovery eligibility using the immutable activation sample.",
     "proof": {
-      "digest": "a28ae25298a0aa587f28e3fa1829a6f2ba81f2d6faa86b6b43c0307c90037e54",
+      "digest": "a39c82759e30c5f1b2e867f4dc924111ac5330081d234dca29753ed0fb26d68f",
       "name": "watchRegion"
     }
   },

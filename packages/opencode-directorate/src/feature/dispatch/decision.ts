@@ -4,9 +4,9 @@ import { DateTime, Equal } from "effect";
 
 import type { MessageId, SessionId } from "../../platform/host-id.ts";
 import {
-  createdAt,
   hostIdleMessages,
-  isSucceeded,
+  hostMessageCreatedAt,
+  isHostOutcomeSucceeded,
   isUserInput,
 } from "../../platform/platform.ts";
 import {
@@ -70,7 +70,8 @@ export const promotedInput = (
       (inbox
         ? message.id === inbox
         : message.text === followUpPrompt(run) &&
-          createdAt(message) >= DateTime.toEpochMillis(run.startedAt))
+          DateTime.toEpochMillis(hostMessageCreatedAt(message)) >=
+            DateTime.toEpochMillis(run.startedAt))
   );
 
   const found = messages[input];
@@ -86,7 +87,9 @@ export const promotedInput = (
       firstEnding &&
       RunEndSchema.make({
         endedAt: firstEnding.time.created,
-        status: isSucceeded(firstEnding.outcome) ? "completed" : "failed",
+        status: isHostOutcomeSucceeded(firstEnding.outcome)
+          ? "completed"
+          : "failed",
       }),
     inbox: found.id,
   };

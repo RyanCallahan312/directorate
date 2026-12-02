@@ -2,7 +2,7 @@ import type { Tool } from "@opencode/schema/tool";
 import { DateTime, Effect, Option, Schema } from "effect";
 
 import {
-  actor,
+  actorFromToolContext,
   optional,
   positiveInt,
   str,
@@ -107,7 +107,7 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
   c: Tool.Context,
   name: string
 ) {
-  const by = actor(c);
+  const by = actorFromToolContext(c);
 
   return yield* (yield* ReviewDoor).mutate(
     yield* sealIdOf(input.seal, "door"),

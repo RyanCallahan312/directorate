@@ -67,7 +67,7 @@
     "destination": "protocol",
     "reason": "The whole job is masked, with restoration only for guarded work unless `whole` is set. If cancellation wins that guard it returns no staged result; commit and answer are outside the race, and adoption uses the committed result.",
     "proof": {
-      "digest": "d0401bace52058512a953a1264d223fc4637a2b1c8c2840e4f15f571d917233f",
+      "digest": "4200f72f28b1f0d57b1529acc8226000883e5117baff3bd9f218c38f0dc9271c",
       "name": "Staging, commit and adoption"
     }
   },
@@ -110,9 +110,9 @@
   {
     "id": "A1-71a25c1484fef635",
     "destination": "protocol",
-    "reason": "The same resolved outcome goes to `then` and the waiting caller; `then`'s `ensuring` settles after it exits, including on failure. `afterHandled` and `settled` both refer to the one lazy Deferred wait.",
+    "reason": "The same resolved outcome goes to `then` and the waiting caller; `then`'s `ensuring` settles after it exits, including on failure. `afterHandled` is the lazy Deferred wait.",
     "proof": {
-      "digest": "ccd5c524798f0d31532e81dd668e7357292313f4cdb69896db0d078e77261963",
+      "digest": "a6ef63066add8e83b0bfbb352e57559330d12bd8526f8f6dc446b1454764f051",
       "name": "Posted completion"
     }
   },
@@ -157,8 +157,8 @@
     "destination": "branch",
     "reason": "A transacted result carries only the seal from the optional committed pair. The supplied version wins without a store read; absent that version, the store lookup supplies the version if readable.",
     "proof": {
-      "digest": "76b221b91ecd00db60e41a223d6c299520a4d5e92ede748a9955d6f2d0495f38",
-      "name": "adopted"
+      "digest": "08b4dce9922accc7ca22622377b31002d1bcb146ff3303ecd8189da48f830ab4",
+      "name": "commitResult"
     }
   },
   {
@@ -166,7 +166,7 @@
     "destination": "protocol",
     "reason": "The failed store-version read yields no replacement; the actor keeps its held version and the next store look can retry. A version-only result does not itself replace the held seal.",
     "proof": {
-      "digest": "d0401bace52058512a953a1264d223fc4637a2b1c8c2840e4f15f571d917233f",
+      "digest": "4200f72f28b1f0d57b1529acc8226000883e5117baff3bd9f218c38f0dc9271c",
       "name": "Staging, commit and adoption"
     }
   }

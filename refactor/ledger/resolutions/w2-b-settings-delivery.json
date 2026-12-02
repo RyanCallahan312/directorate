@@ -22,7 +22,7 @@
     "destination": "discard",
     "reason": "The dedicated settings-line module and its named local request operation replace the section divider.",
     "proof": {
-      "digest": "fde89ebbe3c75c4af822f35762e7b83fdb075f87974356dd2dfc96842857e5ff",
+      "digest": "87935a048ac7fb33d031dd1a2f5f18f8b68c17faca0eac1da5d1efc0d4ef2929",
       "name": "reviewSettingsLine"
     }
   }

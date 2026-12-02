@@ -15,10 +15,10 @@ import type {
   DoorStepError,
   sessionsBase,
 } from "../../seal/seal.ts";
-import type { reviewMachine } from "./actor.ts";
 import { forgetReviewLatch } from "./cancellation-latches.ts";
 import type { reviewCancellation } from "./cancellation-latches.ts";
 import type { ReviewJobs } from "./door-jobs.ts";
+import type { reviewMachine } from "./machine/machine.ts";
 import { TransactedSchema } from "./protocol.ts";
 import type { Committed, DoorJob, OutcomeSchema } from "./protocol.ts";
 
@@ -30,7 +30,7 @@ export const latched =
       Deferred.await(cancel).pipe(Effect.as(Option.none<X>()))
     );
 
-export const adopted = Effect.fnUntraced(function* adopted(
+export const commitResult = Effect.fnUntraced(function* commitResult(
   sealId: SealId,
   outcome: typeof OutcomeSchema.Type,
   committed?: Committed
@@ -104,9 +104,9 @@ export const reviewJob =
         answer(exit.pipe(Exit.map(({ out }) => out))).pipe(
           Effect.andThen(
             Exit.match(exit, {
-              onFailure: () => adopted(sealId, "refused"),
+              onFailure: () => commitResult(sealId, "refused"),
               onSuccess: (done) =>
-                adopted(sealId, done.outcome, done.committed),
+                commitResult(sealId, done.outcome, done.committed),
             })
           )
         )
@@ -286,7 +286,7 @@ export const postReviewCommand =
 
       const awaitPostedOutcome = Deferred.await(settled);
 
-      return { afterHandled: awaitPostedOutcome, settled: awaitPostedOutcome };
+      return { afterHandled: awaitPostedOutcome };
     });
 
 export const submitTypedReviewCommand =

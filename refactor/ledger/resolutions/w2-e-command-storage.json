@@ -4,7 +4,7 @@
     "destination": "protocol",
     "reason": "The command boundary parses, expresses typed refusals and presents status without authorizing an action.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -22,7 +22,7 @@
     "destination": "protocol",
     "reason": "ShipElsewhere names an authorization refusal; command routing still distinguishes the agent, location and server messages.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -31,7 +31,7 @@
     "destination": "protocol",
     "reason": "ShipCommandRefused keeps disallowed input and state separate from location and informational status.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -40,7 +40,7 @@
     "destination": "protocol",
     "reason": "ShipStatus handles both explicit status and no-continuation information without changing the refusal class.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -67,7 +67,7 @@
     "destination": "protocol",
     "reason": "Status displays the record without changing it; parsing alone does not execute the action.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -76,7 +76,7 @@
     "destination": "protocol",
     "reason": "Pause requires active work and leaves a paused ship for the caller to resume.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -85,7 +85,7 @@
     "destination": "protocol",
     "reason": "Resume chooses continue only for a paused ship and preserves the attachment restart outcome.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -94,7 +94,7 @@
     "destination": "protocol",
     "reason": "Stop clears the record only once no queued input still needs attention.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -103,7 +103,7 @@
     "destination": "protocol",
     "reason": "Forget conditionally carries exactly one ID unchanged; the router requires the exact pending input and does not cancel it.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },
@@ -164,9 +164,9 @@
   {
     "id": "A1-8dcea9c224263418",
     "destination": "protocol",
-    "reason": "The canonical refusal union moved without replacing the original class members; logic re-exports that identical value.",
+    "reason": "The canonical refusal union moved without replacing the original class members; the machine imports that identical value directly.",
     "proof": {
-      "digest": "8900a0fb78f0fdfd7a7e5b737a6033da430c89459fecb92fa6cc18c62fbb16b1",
+      "digest": "223da3a35967132bd68f00f8624ceaeede46f2f7d7d5d2844c72409909a9131c",
       "name": "Command outcomes"
     }
   },

@@ -20,7 +20,10 @@ export const HOST_READ_TIMEOUT = "10 seconds";
 
 export const boundRecoveryHostRead = Effect.timeoutOption(HOST_READ_TIMEOUT);
 
-export const recoverable = (seal: Seal, loadedAt: typeof EpochMillis.Type) =>
+export const eligibleForOwnerWake = (
+  seal: Seal,
+  loadedAt: typeof EpochMillis.Type
+) =>
   Liaison.is(seal.owner) &&
   !seal.reportedAt &&
   !seal.halted &&
@@ -68,7 +71,7 @@ export const probeLogic = createEffectLogic({
       const markers = yield* SessionMarkers;
       const { seal } = input;
 
-      if (!seal || !recoverable(seal, arming.loadedAt())) {
+      if (!seal || !eligibleForOwnerWake(seal, arming.loadedAt())) {
         return false;
       }
 

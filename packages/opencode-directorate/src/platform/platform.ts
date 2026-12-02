@@ -11,15 +11,9 @@ import { nodeProcessIdentity } from "./process-identity.ts";
 export {
   bindingClaim,
   ChangeBulletin,
-  ClaimFamilySchema,
-  ClaimGranted,
   ClaimHolder,
   claimKey,
   ClaimKeySchema,
-  ClaimResultSchema,
-  Fenced,
-  HeldBy,
-  isClaimGranted,
   reviewClaim,
   SessionHints,
   shipClaim,
@@ -28,12 +22,7 @@ export {
   WriterClaims,
 } from "./claims.ts";
 
-export type {
-  ClaimFamily,
-  ClaimKey,
-  ClaimResult,
-  YieldThunk,
-} from "./claims.ts";
+export type { ClaimKey } from "./claims.ts";
 
 export { command, runChildCommand } from "./command.ts";
 
@@ -59,39 +48,26 @@ export { sha256 } from "./hash.ts";
 export { Host } from "./host.ts";
 
 export {
-  activity,
-  createdAt,
   HostActivitySchema,
   hostIdleMessages,
   hostLocationKey,
   HostLocationKeySchema,
   hostMessageCreatedAt,
   hostSessionIdleAt,
-  idleAt,
   isHostOutcomeFailed,
   isHostOutcomeInterrupted,
   isHostOutcomeSucceeded,
   isHostSessionIdle,
   isHostSessionOrphaned,
   isHostSessionRunning,
-  isIdle,
-  isInterrupted,
-  isOrphaned,
   isShutdown,
-  isSucceeded,
   isSynthetic,
   isUserInput,
   isUserStop,
-  locationKey,
   readHostSessionActivity,
-  turns,
 } from "./host-record.ts";
 
-export type {
-  Activity,
-  HostLocationKey,
-  HostSessionActivity,
-} from "./host-record.ts";
+export type { HostLocationKey, HostSessionActivity } from "./host-record.ts";
 
 export {
   asHook,
@@ -101,17 +77,15 @@ export {
   pastHookDeadline,
 } from "./hook-deadline.ts";
 
-export { keyedLock, processLock } from "./keyed-lock.ts";
+export { processLock } from "./keyed-lock.ts";
 
 export {
   AskTimedOut,
   ClaimContested,
-  CLOSE_DEADLINE,
   KeyedActorFamily,
   Mailroom,
   MailroomClosed,
   NotAdmitted,
-  TOOL_DEADLINE,
   WriterStopped,
 } from "./mailroom.ts";
 
@@ -126,7 +100,6 @@ export type { Channel, RequestId } from "./reply-channel.ts";
 export { ProcessIdentity } from "./process-identity.ts";
 
 export {
-  LeaseUnavailable,
   Leased,
   Refused,
   isShipShare,
@@ -141,12 +114,9 @@ export type { HostEvent } from "./station.ts";
 
 export {
   ActivationAdmission,
-  actor,
   actorFromToolContext,
-  adapter,
-  Gate,
-  isSubagentTool,
   bindHostAdapter,
+  isSubagentTool,
   optional,
   positiveInt,
   str,

@@ -41,7 +41,8 @@ import {
   withBudgetFooter,
 } from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
-import { bureauLayer, shipStamp } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { shipStamp } from "../src/workflow/review/review.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
@@ -208,7 +209,7 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
         "competing stamp must not rewrite the stored seal"
       );
     }).pipe(
-      Effect.provide(Layer.fresh(bureauLayer)),
+      Effect.provide(Layer.fresh(reviewLayer)),
       Effect.provideService(Host, host)
     )
   );
@@ -324,7 +325,7 @@ test("a tool queued before lockdown is refused at admission after its deadline",
         assert.equal(entered, false);
       }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
     }).pipe(
-      Effect.provide(bureauLayer.pipe(Layer.provideMerge(testPlatform))),
+      Effect.provide(reviewLayer.pipe(Layer.provideMerge(testPlatform))),
       Effect.provideService(Host, host),
       Effect.provide(TestClock.layer()),
       Effect.scoped

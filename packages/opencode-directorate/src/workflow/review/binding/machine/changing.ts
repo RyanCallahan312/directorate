@@ -4,7 +4,7 @@ import {
   BindingWorkSchema,
   retiring,
   servingRequest,
-  settled,
+  resetBindingChange,
 } from "../protocol.ts";
 import type { BindingSetup } from "./machine.ts";
 
@@ -34,7 +34,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           onError: ({ actions, context, self }, enq) => {
             const requestId = servingRequest(context.work);
@@ -43,7 +46,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           src: "finish",
         },
@@ -113,7 +119,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           src: "open",
         },
@@ -137,7 +146,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           src: "reserve",
         },
@@ -154,7 +166,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           src: "retire",
         },
@@ -174,7 +189,10 @@ export const changingState = (setup: BindingSetup) =>
               enq(actions.release, { requestId, self });
             }
 
-            return { context: settled(context), target: "#binding.idle" };
+            return {
+              context: resetBindingChange(context),
+              target: "#binding.idle",
+            };
           },
           src: "validate",
         },

@@ -20,11 +20,11 @@ import { EpochMillis } from "../src/platform/stored.ts";
 import { BeatOutputSchema } from "../src/records/lease/protocol.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
-import { reviewMachine } from "../src/workflow/review/actor.ts";
 import {
   bindingMachine,
   SealInputSchema,
 } from "../src/workflow/review/binding.ts";
+import { reviewMachine } from "../src/workflow/review/machine/machine.ts";
 import {
   EpilogueOutputSchema,
   FilingInputSchema,
@@ -46,7 +46,7 @@ import {
   CommandTrigger,
   JobSchema,
   MovedTrigger,
-} from "../src/workflow/ship/logic.ts";
+} from "../src/workflow/ship/job.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { handover } from "../src/workflow/ship/machine/selectors.ts";
 import { HandoverSchema } from "../src/workflow/ship/protocol.ts";

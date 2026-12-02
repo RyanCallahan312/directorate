@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 
 import {
-  actor,
+  actorFromToolContext,
   GitCommands,
   Host,
   optional,
@@ -58,7 +58,7 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
       return yield* withBudgetFooter(
         seal,
         ledgerShown(seal, ledger, pick, input.brief ?? false),
-        actor(c)
+        actorFromToolContext(c)
       );
     },
     input: Schema.Struct({

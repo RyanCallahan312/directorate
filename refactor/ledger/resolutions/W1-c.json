@@ -66,7 +66,7 @@
     "destination": "property",
     "id": "A1-5d53d7085f564b59",
     "proof": {
-      "digest": "3324faa1e934f90b36c8577ec74b04a1dd85434848a9051e8ce47ebfc2a2621b",
+      "digest": "29637ffedcece0fd427f89b0fddd402bb398abe82e031f99fc1544c3f04aeaaf",
       "name": "hook supervision warns on failures, but a mixed cause keeps just the interrupt reasons"
     },
     "reason": "The guard observes the warning and requires precisely the original interrupt reasons with no mixed-cause warning."
@@ -471,7 +471,7 @@
     "destination": "discard",
     "id": "A1-e6dac510b6dc861f",
     "proof": {
-      "digest": "f3bf7b7ff57dbeee874a415b97784e06d75308ba8e4571cd91d72228dbe404c3",
+      "digest": "94603bab778b8b9ada7d484464459fe7ed29485c9973f6db277900268eb59152",
       "name": "a start within the millisecond of two ends is executing, not idle"
     },
     "reason": "The existing executing-host fixture holds the quiet probe until its deadline; its misleading timestamps must not be taken for idle."
@@ -480,7 +480,7 @@
     "destination": "discard",
     "id": "A1-bb2f93f90cedb18b",
     "proof": {
-      "digest": "f70e39614a00bb9160d83e90f737af4fa6656520e1f39c190c4b110251a9b78f",
+      "digest": "c2b1870412050f7f5c020f55cffd9313a8def6baf0def149126167e4c38925b7",
       "name": "a record read before a later turn ended answers with that turn's end"
     },
     "reason": "The existing guard passes a prior snapshot and requires the later record and its end. Fresh-read failure has a separate guard and is not evidence of freshness by itself."
@@ -570,7 +570,7 @@
     "destination": "property",
     "id": "A1-40e1d7b6532aab8c",
     "proof": {
-      "digest": "bee521f9a9d9e3075c667868c689638f6ec988cc8ae189d6657573af3210352b",
+      "digest": "1adcfe7e5603082fb36a7c76c60252fc04c610dc889f8c478b1a7c903ab64f89",
       "name": "turns select idle messages only, preserving input order rather than sorting by timestamp"
     },
     "reason": "The filter selects by message type, including interrupted idle markers; it neither sorts by time nor independently filters interruption reasons."
@@ -696,7 +696,7 @@
     "destination": "discard",
     "id": "A1-54886623b3b66b33",
     "proof": {
-      "digest": "549bd28b9afaa22f607458c212d08044138d185aac3794e6df60afd7de316295",
+      "digest": "4624faa9c75ecb22e4829741042c18332f1730e33c4064ab74e3208a83856458",
       "name": "every door-guarded tool hands the door the name it registered under"
     },
     "reason": "The existing door test already compares the actual authorized call name with the registration name."
@@ -705,7 +705,7 @@
     "destination": "property",
     "id": "A1-c06614ff75c150e4",
     "proof": {
-      "digest": "db70a2ef36df675259cfd8d0ee2ac483058867554b56584356a9078ad361dba6",
+      "digest": "0be60f14dfcc8c46dc260b211727f534231baade005adf0a992c2033b4639f9e",
       "name": "tool admission, permission and execution preserve an existing host tool error"
     },
     "reason": "The invocation trace asserts the file resources are sent along with the seal before the body starts."
@@ -714,7 +714,7 @@
     "destination": "property",
     "id": "A1-2b823edba50d3d64",
     "proof": {
-      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "digest": "275d693f690ea19f6ec5b0411377bca608bb5fb25983254e71f93352e9e8eb81",
       "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
     },
     "reason": "An omitted lockdown list retains no caller; a replacement can allow a recognized agent, but cannot allow an unrelated host agent."
@@ -723,7 +723,7 @@
     "destination": "property",
     "id": "A1-18049e6b0aecb316",
     "proof": {
-      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "digest": "275d693f690ea19f6ec5b0411377bca608bb5fb25983254e71f93352e9e8eb81",
       "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
     },
     "reason": "Registration defaults a Directorate tool to harness participation, respects an explicit false, and never treats another namespace as harness."
@@ -741,7 +741,7 @@
     "destination": "property",
     "id": "A1-3713566d053cda82",
     "proof": {
-      "digest": "6d586018a683c5b7d287770c2f34f5834ebbe6bd4ba218f39ff6dc2575ddc069",
+      "digest": "275d693f690ea19f6ec5b0411377bca608bb5fb25983254e71f93352e9e8eb81",
       "name": "the tool catalog publishes default harness and lockdown policies and replaces a declaration by name"
     },
     "reason": "Publishing a second declaration with the same name replaces both policy fields immediately rather than keeping the first declaration."
@@ -813,7 +813,7 @@
     "destination": "property",
     "id": "A1-f6cd5e0a31ce76f7",
     "proof": {
-      "digest": "db70a2ef36df675259cfd8d0ee2ac483058867554b56584356a9078ad361dba6",
+      "digest": "0be60f14dfcc8c46dc260b211727f534231baade005adf0a992c2033b4639f9e",
       "name": "tool admission, permission and execution preserve an existing host tool error"
     },
     "reason": "The trace requires admission then permission on the registered action/seal/files then the body. There is no separate role guard in this adapter."
@@ -849,7 +849,7 @@
     "destination": "discard",
     "id": "A1-b38331747ef17bab",
     "proof": {
-      "digest": "6170938f0ef1c32201c3a62692f448ec9183cd4e7fcb9f91ea0b6939048e8dba",
+      "digest": "1b14519b49c6cfde7a20a380072cbc074c04ce4738b69e5bd84b86fca130160a",
       "name": "the tool transform registers once and adds the same tools, in order, to every editor"
     },
     "reason": "The existing transform test checks fresh object identity on subsequent editors, not merely the same names."

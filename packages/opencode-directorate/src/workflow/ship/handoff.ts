@@ -39,7 +39,7 @@ export type InboxKind = typeof InboxKindSchema.Type;
 export const relocated =
   "The session moved to another OpenCode location. Start a new ship there.";
 
-export const unconfirmed =
+export const UNCONFIRMED_PROMPT_REASON =
   "Could not confirm whether the queued Directorate ship prompt was delivered or cancelled. Check the exact inbox ID before resuming.";
 
 export const cancelled = "The queued Directorate ship prompt was cancelled.";

@@ -2,7 +2,7 @@
 
 ## Invoke ownership and dependencies
 
-The Review machine registers the invoked actors. `logic.ts` keeps their expansion exports; the moved invokes use the single inputs and outputs in `protocol.ts`. The Review desk serves machine actions outside the snapshot. The capture and transaction invokes use `ReviewJobs.take(requestId)`; they do not run the caller's business operation themselves except by executing the returned job. Filing, refresh, missed-run settlement, probe and wake remain separate invokes; the inner door lets the busy writer commit its own seal without asking itself.
+The Review machine registers the invoked actors directly from their owning modules, using the single inputs and outputs in `protocol.ts`. `logic.ts` retains the same-key reconciliation invoke, not the separate foreign recovery producer. The Review desk serves machine actions outside the snapshot. The capture and transaction invokes use `ReviewJobs.take(requestId)`; they do not run the caller's business operation themselves except by executing the returned job. Filing, refresh, missed-run settlement, probe and wake remain separate invokes; the inner door lets the busy writer commit its own seal without asking itself.
 
 An empty capture job returns `cancelled` at the Effect clock with neither seal nor version and never reads Records. An empty transaction job returns `cancelled` with no seal through `adopted`, which attempts `Records.version(input.id)` and returns no version on typed read failure. A present job supplies its own outcome, seal, version and clock sample; neither invoke substitutes a store read for it.
 

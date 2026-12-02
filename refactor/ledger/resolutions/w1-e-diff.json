@@ -49,7 +49,7 @@
     "destination": "mode",
     "reason": "The section cursor consumes sectionsRequired for the current record and slices up to the start of the next record's first section.",
     "proof": {
-      "digest": "af55953542623044328af30738f796988cc24a7a32943d60de49dbc4abd3acee",
+      "digest": "9493915ddcc2e8e28883d86cc388e849e9c37d3fdba738fc3cffb9ae7c4fa51b",
       "name": "decodeGitPatch"
     }
   },

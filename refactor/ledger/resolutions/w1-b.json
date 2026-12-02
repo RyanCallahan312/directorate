@@ -1054,7 +1054,7 @@
     "destination": "regression",
     "reason": "Matching and unnamed shutdown drain, foreign named shutdown does not; all bypass the normal share path.",
     "proof": {
-      "digest": "2c95b60caf7bd4ca0c5db2991dd84ddeb76523cce890f96b176f7617e2d81bea",
+      "digest": "57a1b80e08e58f6b3b93525d7d09ecfeffc78bec26992da8a20fa57e80b65dbb",
       "name": "a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches a share",
       "path": "packages/opencode-directorate/test/station-tap.test.ts"
     }

@@ -3,11 +3,26 @@ import { Duration, Exit, Schema } from "effect";
 
 import { EpochMillis } from "../../../platform/stored.ts";
 import { RefusalSchema } from "../command.ts";
+import { ShipDesk } from "../desk.ts";
+import { attachSealLogic } from "../effect/attached.ts";
 import { attribution } from "../effect/attribution.ts";
+import { blocked } from "../effect/blocked.ts";
+import { checkpointed } from "../effect/checkpointed.ts";
+import { classified } from "../effect/classified.ts";
+import { committed } from "../effect/committed.ts";
+import { confirmed } from "../effect/confirmed.ts";
+import { decided } from "../effect/decided.ts";
 import { dropped } from "../effect/drop.ts";
 import { inquired } from "../effect/inquire.ts";
+import { linked } from "../effect/linked.ts";
 import { load } from "../effect/load.ts";
+import { probed } from "../effect/probed.ts";
+import { promoted } from "../effect/promoted.ts";
 import { recovery } from "../effect/recovery.ts";
+import { renderCommitted } from "../effect/render-committed.ts";
+import { repaired } from "../effect/repaired.ts";
+import { replanned } from "../effect/replanned.ts";
+import { submitted } from "../effect/submitted.ts";
 import {
   CommandTrigger,
   DeletedTrigger,
@@ -20,23 +35,6 @@ import {
   TerminalTrigger,
   TriggerFields,
 } from "../job.ts";
-import {
-  attached,
-  blocked,
-  checkpointed,
-  classified,
-  committed,
-  confirmed,
-  decided,
-  linked,
-  probed,
-  promoted,
-  renderCommitted,
-  repaired,
-  replanned,
-  ShipDesk,
-  submitted,
-} from "../logic.ts";
 import {
   ContextSchema,
   HandoverSchema,
@@ -79,7 +77,7 @@ const setup = setupEffect({
       ShipDesk.use((desk) => desk.unrendered(requestId)),
   },
   actors: {
-    attached,
+    attached: attachSealLogic,
     attribution,
     blocked,
     checkpointed,

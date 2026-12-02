@@ -16,7 +16,7 @@ import type {
   ProtocolHold,
 } from "../../../seal/seal.ts";
 import type { forgetReviewLatch } from "../cancellation-latches.ts";
-import { adopted, answerOf, gone } from "../door.ts";
+import { answerOf, commitResult, gone } from "../door.ts";
 import type { reviewJob, reviewDoorWork, ReviewLatchLookup } from "../door.ts";
 import {
   FilingInputSchema,
@@ -118,7 +118,7 @@ export const reviewFiling =
       const unarmed = request?.requestId === undefined && !(yield* armed);
 
       if (request === undefined || Option.isNone(latch) || unarmed) {
-        return yield* adopted(sealId, "cancelled").pipe(
+        return yield* commitResult(sealId, "cancelled").pipe(
           Effect.provideService(Records, store)
         );
       }

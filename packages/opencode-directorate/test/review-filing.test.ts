@@ -24,9 +24,11 @@ import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";
 import { ToolCall } from "../src/seal/door.ts";
-import { ReviewDoor } from "../src/seal/seal.ts";
+import { ReviewDoor, ReviewObservation } from "../src/seal/seal.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { ReviewCapture } from "../src/workflow/review/capture.ts";
+import { ReviewDoorRefresh } from "../src/workflow/review/filing-channels.ts";
 import { sealing } from "../src/workflow/review/lifecycle.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
 import { orTestEnd, repo, stateConfig } from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -104,7 +106,7 @@ const bureauIn = (
   dir: string,
   commands: Layer.Layer<ChildProcessSpawner> = spawner
 ) =>
-  bureauLayer.pipe(
+  reviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, makeHost(dir))),
     Layer.provideMerge(platformLayer),
     Layer.provide(stateConfig),
@@ -114,7 +116,7 @@ const bureauIn = (
 /** Seals the repository's local changes for the Liaison, captured and committed by the new review's own actor. */
 const sealed = (dir: string) =>
   Effect.gen(function* seal() {
-    const bureau = yield* ReviewBureau;
+    const capture = yield* ReviewCapture;
 
     const fresh = yield* sealing({
       mode: "default",
@@ -123,16 +125,18 @@ const sealed = (dir: string) =>
       target: { kind: "local" },
     });
 
-    return yield* bureau.capture(fresh.id, fresh.attempt);
+    return yield* capture.capture(fresh.id, fresh.attempt);
   });
 
 /** Every state path the review's actor passes through from now on, as it runs here. */
-const traced = (sealId: Parameters<ReviewBureau["Service"]["states"]>[0]) =>
+const traced = (
+  sealId: Parameters<ReviewObservation["Service"]["states"]>[0]
+) =>
   Effect.gen(function* trace() {
-    const bureau = yield* ReviewBureau;
+    const observation = yield* ReviewObservation;
     const seen: string[] = [];
 
-    yield* Stream.runForEach(bureau.states(sealId), (now) =>
+    yield* Stream.runForEach(observation.states(sealId), (now) =>
       Effect.sync(() => seen.push(...now))
     ).pipe(Effect.forkScoped);
 
@@ -298,7 +302,7 @@ test("directorate_refresh runs in the review's `refreshing` state and re-pins th
 
   return runPromise(
     Effect.gen(function* refreshing() {
-      const bureau = yield* ReviewBureau;
+      const door = yield* ReviewDoorRefresh;
       const store = yield* Records;
       const seal = yield* sealed(dir);
       const seen = yield* traced(seal.id);
@@ -306,7 +310,7 @@ test("directorate_refresh runs in the review's `refreshing` state and re-pins th
       writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
 
       // Run in its own state, not as a generic door job: its answer comes from `refreshing`, or not at all.
-      const answered = yield* bureau
+      const answered = yield* door
         .refresh(seal.id, refreshCall)
         .pipe(Effect.timeoutOption("10 seconds"));
 
@@ -319,7 +323,7 @@ test("directorate_refresh runs in the review's `refreshing` state and re-pins th
       assert.equal((yield* store.load(seal.id)).refreshes, 1);
 
       // Once only: a second refresh is refused, and nothing more is written.
-      const again = yield* Effect.exit(bureau.refresh(seal.id, refreshCall));
+      const again = yield* Effect.exit(door.refresh(seal.id, refreshCall));
 
       assert.ok(Exit.isFailure(again));
       assert.match(String(again), /already re-contained once/u);
@@ -333,7 +337,7 @@ test("a refresh its caller cancels before the commit commits nothing, and the re
 
   return runPromise(
     Effect.gen(function* cancelled() {
-      const bureau = yield* ReviewBureau;
+      const door = yield* ReviewDoorRefresh;
       const store = yield* Records;
       const seal = yield* sealed(dir);
       const before = yield* store.load(seal.id);
@@ -342,7 +346,7 @@ test("a refresh its caller cancels before the commit commits nothing, and the re
       writeFileSync(path.join(dir, "src/b.ts"), "export const b = 4\n");
       commands.arm();
 
-      const refresh = yield* bureau
+      const refresh = yield* door
         .refresh(seal.id, refreshCall)
         .pipe(Effect.forkChild);
 
@@ -360,7 +364,7 @@ test("a refresh its caller cancels before the commit commits nothing, and the re
       assert.equal(after.fingerprint, before.fingerprint);
 
       // The review is back at idle and serves the next refresh, which re-pins the moved target.
-      const { content } = yield* bureau.refresh(seal.id, refreshCall);
+      const { content } = yield* door.refresh(seal.id, refreshCall);
 
       assert.match(content, /Re-contained/u);
       assert.equal((yield* store.load(seal.id)).refreshes, 1);

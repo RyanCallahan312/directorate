@@ -13,7 +13,7 @@
     "destination": "property",
     "reason": "The local projection is still old immediately after the out-of-band rewrite but is already replaced when the queued command begins.",
     "proof": {
-      "digest": "911b9cbc7abd1d5d7c20ed810a7ead3e678136c4cd47f3cb33f2936c1da046e0",
+      "digest": "4437210b63bbff7a0795bd879283562df0cb2b9dc52168812f890d770dfd4aac",
       "name": "Review adopts an external seal before its next command enters"
     }
   },

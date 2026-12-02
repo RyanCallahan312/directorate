@@ -71,24 +71,29 @@ import {
   BackgroundWrite,
   RecoveryWake,
   ReviewDoor,
+  ReviewObservation,
   ReviewReconciliation,
 } from "../src/seal/seal.ts";
-import { reviewMachine } from "../src/workflow/review/actor.ts";
-import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
 import {
-  captureLogic,
-  epilogueLogic,
-  fileLogic,
-  freshLogic,
-  probeLogic,
-  reconcileLogic,
-  refreshLogic,
-  ReportRequestSchema,
-  restoreLogic,
-  settingsLogic,
-  transactLogic,
-  wakeLogic,
-} from "../src/workflow/review/logic.ts";
+  armedReviewLayer,
+  reviewLayer,
+  ReviewStartup,
+} from "../src/workflow/review/bureau.ts";
+import { ReviewCapture } from "../src/workflow/review/capture.ts";
+import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
+import { captureLogic } from "../src/workflow/review/effect/capture.ts";
+import { epilogueLogic } from "../src/workflow/review/effect/epilogue.ts";
+import { fileLogic } from "../src/workflow/review/effect/file.ts";
+import { freshLogic } from "../src/workflow/review/effect/fresh.ts";
+import { probeLogic } from "../src/workflow/review/effect/probe.ts";
+import { refreshLogic } from "../src/workflow/review/effect/refresh.ts";
+import { restoreLogic } from "../src/workflow/review/effect/restore.ts";
+import { settingsLogic } from "../src/workflow/review/effect/settings.ts";
+import { transactLogic } from "../src/workflow/review/effect/transact.ts";
+import { wakeLogic } from "../src/workflow/review/effect/wake.ts";
+import { RecoveryProducer } from "../src/workflow/review/foreign-recovery.ts";
+import { reconcileLogic } from "../src/workflow/review/logic.ts";
+import { reviewMachine } from "../src/workflow/review/machine/machine.ts";
 import {
   activeStatePaths,
   committedSeal,
@@ -105,15 +110,11 @@ import {
 import {
   ForeignOutcomeSchema,
   FreshOutputSchema,
+  ReportRequestSchema,
   SettingsOutputSchema,
   TransactedSchema,
 } from "../src/workflow/review/protocol.ts";
 import type { LineAnswerSchema } from "../src/workflow/review/protocol.ts";
-import {
-  armedBureauLayer,
-  bureauLayer,
-  ReviewBureau,
-} from "../src/workflow/review/review.ts";
 import { Window } from "../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -158,7 +159,7 @@ const makeHost = (interrupted: string[] = [], directory = "/review-actor") =>
 const bureauOver = (
   interrupted: string[] = [],
   directory?: string,
-  layer = bureauLayer
+  layer = reviewLayer
 ) =>
   layer.pipe(
     Layer.provideMerge(Layer.succeed(Host, makeHost(interrupted, directory))),
@@ -254,16 +255,19 @@ test("the budget clock files an overdue review once, past the deadline and its g
   run(
     Effect.gen(function* overdue() {
       yield* TestClock.setTime(DateTime.toEpochMillis(T0));
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
+      const arming = yield* ReviewLoadTime;
+      const observation = yield* ReviewObservation;
       const store = yield* Records;
       const seal = yield* storeSeal(10);
       const states: string[] = [];
 
-      yield* bureau.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
-      yield* bureau.adopt(seal.id);
+      yield* arming.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
+      yield* recovery.hydrateReview(seal.id);
 
-      const watched = yield* Stream.runForEach(bureau.states(seal.id), (now) =>
-        Effect.sync(() => states.push(...now))
+      const watched = yield* Stream.runForEach(
+        observation.states(seal.id),
+        (now) => Effect.sync(() => states.push(...now))
       ).pipe(Effect.forkScoped);
 
       // Locked at minute 10, still inside the two-minute grace period at minute 11.
@@ -299,14 +303,15 @@ test("the budget clock files an overdue review once, past the deadline and its g
 test("the activation's bureau is armed as it is built: a review it brings up does its unattended work with no arm call", () =>
   runPromise(
     Effect.gen(function* armedOnBuild() {
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
+      const arming = yield* ReviewLoadTime;
       const store = yield* Records;
 
-      assert.equal(yield* bureau.armed, true, "armed before anything ran");
+      assert.equal(yield* arming.armed, true, "armed before anything ran");
 
       yield* TestClock.setTime(DateTime.toEpochMillis(T0));
       const seal = yield* storeSeal(10);
-      yield* bureau.adopt(seal.id);
+      yield* recovery.hydrateReview(seal.id);
       yield* TestClock.adjust("12 minutes");
 
       assert.ok(
@@ -317,7 +322,7 @@ test("the activation's bureau is armed as it is built: a review it brings up doe
     }).pipe(
       // Built on the test clock at its start, long before the review was sealed: none of its reviews may be woken.
       Effect.provide(
-        bureauOver([], undefined, armedBureauLayer).pipe(
+        bureauOver([], undefined, armedReviewLayer).pipe(
           Layer.provideMerge(TestClock.layer())
         )
       ),
@@ -331,17 +336,19 @@ test("a deadline filing that fails once is filed again on the review's next watc
   return run(
     Effect.gen(function* retried() {
       yield* TestClock.setTime(DateTime.toEpochMillis(T0));
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
+      const arming = yield* ReviewLoadTime;
+      const observation = yield* ReviewObservation;
       const store = yield* Records;
       const seal = yield* storeSeal(10);
       const dir = path.join(store.root, seal.id);
       const states: (readonly string[])[] = [];
 
-      yield* bureau.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
+      yield* arming.arm(EpochMillis.make(DateTime.toEpochMillis(T0)));
       // Brought up 10 seconds in, so its 30-second watch never ticks in the instant the deadline's grace ends.
       yield* TestClock.adjust("10 seconds");
-      yield* bureau.adopt(seal.id);
-      yield* Stream.runForEach(bureau.states(seal.id), (now) =>
+      yield* recovery.hydrateReview(seal.id);
+      yield* Stream.runForEach(observation.states(seal.id), (now) =>
         Effect.sync(() => states.push(now))
       ).pipe(Effect.forkScoped);
       // The permission bits, to restore them as they were.
@@ -406,12 +413,12 @@ test("retention keeps an aged review whose actor runs, here or in another activa
       const unclaimed = yield* storeSeal(60).pipe(Effect.provide(here));
 
       // Each live review's actor comes up with no command and no bound session.
-      yield* ReviewBureau.use((b) => b.adopt(live.id)).pipe(
-        Effect.provide(here)
-      );
-      yield* ReviewBureau.use((b) => b.adopt(elsewhere.id)).pipe(
-        Effect.provide(there)
-      );
+      yield* ReviewReconciliation.use((review) =>
+        review.hydrateReview(live.id)
+      ).pipe(Effect.provide(here));
+      yield* ReviewReconciliation.use((review) =>
+        review.hydrateReview(elsewhere.id)
+      ).pipe(Effect.provide(there));
 
       for (const seal of [live, elsewhere, unclaimed]) {
         age(path.join(store.root, seal.id), 32);
@@ -441,7 +448,7 @@ test("boot finishes a filing whose epilogue a stop cut short: its running childr
   return runPromise(
     Effect.gen(function* owed() {
       const store = yield* Records;
-      const bureau = yield* ReviewBureau;
+      const startup = yield* ReviewStartup;
       const id = freshId();
 
       const open = bareSeal({
@@ -471,7 +478,7 @@ test("boot finishes a filing whose epilogue a stop cut short: its running childr
         "# Directive"
       );
 
-      yield* bureau.boot;
+      yield* startup.bootOpen;
 
       assert.ok(
         yield* eventually(
@@ -575,11 +582,11 @@ const heldBy = (claims: ProcessClaims) => (id: SealId) =>
 test("a new review is captured and committed in its own actor, which then serves it open", () =>
   run(
     Effect.gen(function* captured() {
-      const bureau = yield* ReviewBureau;
+      const capture = yield* ReviewCapture;
       const store = yield* Records;
       const id = freshId();
 
-      const out = yield* bureau.capture(
+      const out = yield* capture.capture(
         id,
         Effect.succeed({
           ledger: emptyLedger,
@@ -604,13 +611,13 @@ test("a new review is captured and committed in its own actor, which then serves
 test("a capture that fails before its commit leaves no directory, and its actor ends", () =>
   run(
     Effect.gen(function* failed() {
-      const bureau = yield* ReviewBureau;
+      const capture = yield* ReviewCapture;
       const store = yield* Records;
       const id = freshId();
       const dir = path.join(store.root, id);
       const held = heldBy(yield* processClaims);
 
-      const failure = yield* bureau
+      const failure = yield* capture
         .capture(
           id,
           Effect.sync(() => {
@@ -633,7 +640,7 @@ test("a capture that fails before its commit leaves no directory, and its actor 
 test("a capture that fails after its pair commit's journal was written keeps that commit", () =>
   run(
     Effect.gen(function* journaled() {
-      const bureau = yield* ReviewBureau;
+      const capture = yield* ReviewCapture;
       const store = yield* Records;
       const id = freshId();
 
@@ -642,7 +649,7 @@ test("a capture that fails after its pair commit's journal was written keeps tha
         seal: yield* Schema.encodeEffect(SealJson)(firstSeal(id)),
       });
 
-      yield* bureau
+      yield* capture
         .capture(
           id,
           Effect.sync(() => {
@@ -660,13 +667,13 @@ test("a capture that fails after its pair commit's journal was written keeps tha
 test("cancelling a capture stops it before its commit: nothing is left, and its actor ends", () =>
   run(
     Effect.gen(function* cancelled() {
-      const bureau = yield* ReviewBureau;
+      const capture = yield* ReviewCapture;
       const store = yield* Records;
       const id = freshId();
       const started = yield* Deferred.make<true>();
       const held = heldBy(yield* processClaims);
 
-      const capturing = yield* bureau
+      const capturing = yield* capture
         .capture(
           id,
           Deferred.succeed(started, true).pipe(
@@ -704,8 +711,8 @@ test("a capture stopped by its activation closing commits nothing, and its calle
       const id = freshId();
       const started = yield* Deferred.make<true>();
 
-      const capturing = yield* ReviewBureau.use((bureau) =>
-        bureau.capture(
+      const capturing = yield* ReviewCapture.use((capture) =>
+        capture.capture(
           id,
           Deferred.succeed(started, true).pipe(
             Effect.andThen(Effect.never),
@@ -733,11 +740,11 @@ test("Review adopts an external seal before its next command enters", () =>
     Effect.gen(function* externalReadback() {
       const store = yield* Records;
       const door = yield* ReviewDoor;
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
       const seal = yield* storeSeal(60);
       const session = SessionIdSchema.make("ses_external-readback");
 
-      yield* bureau.adopt(seal.id);
+      yield* recovery.hydrateReview(seal.id);
 
       const external = Seal.make({
         ...seal,
@@ -771,11 +778,11 @@ test("Review adopts an external seal before its next command enters", () =>
 test("a gap marked on a review without runs to settle leaves it serving the door", () =>
   run(
     Effect.gen(function* gap() {
-      const bureau = yield* ReviewBureau;
+      const recovery = yield* ReviewReconciliation;
       const store = yield* Records;
       const seal = yield* storeSeal(60);
 
-      yield* bureau.adopt(seal.id);
+      yield* recovery.hydrateReview(seal.id);
       yield* ReviewReconciliation.use((review) => review.reconcile(seal.id));
       yield* describe(seal.id, "after the gap");
 
@@ -809,12 +816,13 @@ test("a wall clock that passed a budget boundary while the machine slept re-arms
       };
 
       yield* Effect.gen(function* review() {
-        const bureau = yield* ReviewBureau;
+        const recovery = yield* ReviewReconciliation;
+        const observation = yield* ReviewObservation;
         const seal = yield* storeSeal(60);
         const states: (readonly string[])[] = [];
 
-        yield* bureau.adopt(seal.id);
-        yield* Stream.runForEach(bureau.states(seal.id), (now) =>
+        yield* recovery.hydrateReview(seal.id);
+        yield* Stream.runForEach(observation.states(seal.id), (now) =>
           Effect.sync(() => states.push(now))
         ).pipe(Effect.forkScoped);
 

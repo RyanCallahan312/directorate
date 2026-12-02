@@ -265,7 +265,7 @@
     "destination": "property",
     "reason": "The reported quiet writer is exercised on disk and the witness verifies its body never ran. RecoveryWake shares the same table rule, checked by the retained W1e-P1 matrix.",
     "proof": {
-      "digest": "1e51decb8ede2315b7abb4adf83278913fb64b17edff107d0f7d6defc305e85a",
+      "digest": "e2329714329316ab54ec31402603aa26c8d837f655d47bd3033692d20c222c33",
       "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
   },
@@ -283,7 +283,7 @@
     "destination": "property",
     "reason": "The same tool succeeds before lockdown, then queues behind a held write while the clock reaches its deadline. Its callback never enters and it returns the exact Lockdown refusal. A stale phase sample let the callback run on sem-base.",
     "proof": {
-      "digest": "d316dc4717a64294b351919d4ce664c6bce56d3fbc21e439e24e5c5d9956df4f",
+      "digest": "a0f10255e72f076c64a20e73c2eeab1115c05e9a93a0ca578b2b2f4397c81e03",
       "name": "a tool queued before lockdown is refused at admission after its deadline"
     }
   },
@@ -292,7 +292,7 @@
     "destination": "property",
     "reason": "The real-store witness exercises all three success outcomes together: the quiet body never enters, the read-only body enters without either write, and the Ship writer obtains a store version. The retained matrix separately checks exact typed refusals.",
     "proof": {
-      "digest": "1e51decb8ede2315b7abb4adf83278913fb64b17edff107d0f7d6defc305e85a",
+      "digest": "e2329714329316ab54ec31402603aa26c8d837f655d47bd3033692d20c222c33",
       "name": "the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision"
     }
   },

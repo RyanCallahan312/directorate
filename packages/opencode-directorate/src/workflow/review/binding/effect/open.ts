@@ -12,7 +12,7 @@ import type { Seal } from "../../../../seal/record.ts";
 import type { SealId } from "../../../../seal/seal-id.ts";
 import { ReviewDoor, SessionRouting, Takeover } from "../../../../seal/seal.ts";
 import { recheckSummary, sealSummary } from "../../binding/summary.ts";
-import { ReviewBureau } from "../../bureau.ts";
+import { ReviewCapture } from "../../capture.ts";
 import { resumedBy } from "../../custody.ts";
 import * as Lifecycle from "../../lifecycle.ts";
 import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "../../request.ts";
@@ -37,7 +37,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   latch: CaptureLatch
 ) {
   const { actor: a, request } = input.start;
-  const bureau = yield* ReviewBureau;
+  const capture = yield* ReviewCapture;
   const store = yield* Records;
 
   const { attempt, id } = yield* Lifecycle.prepareRecheckCapture({
@@ -49,7 +49,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
     question: request.question,
   });
 
-  const r = yield* bureau.capture(id, attempt, latch);
+  const r = yield* capture.capture(id, attempt, latch);
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal: r.seal,
@@ -119,7 +119,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
 ) {
   const { actor: a, request } = input.start;
   const host = yield* Host;
-  const bureau = yield* ReviewBureau;
+  const capture = yield* ReviewCapture;
   const routing = yield* SessionRouting;
   const settings = yield* SettingsStore;
   const desk = yield* BindingCancellationLatches;
@@ -158,7 +158,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     },
   });
 
-  const seal = yield* bureau.capture(id, attempt, latch);
+  const seal = yield* capture.capture(id, attempt, latch);
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal,

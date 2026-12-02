@@ -23,7 +23,7 @@ import { AskTimedOut, WriterStopped } from "../../src/platform/mailroom.ts";
 import { Records } from "../../src/records/records.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bindings } from "../../src/workflow/review/binding.ts";
-import { bureauLayer } from "../../src/workflow/review/bureau.ts";
+import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo } from "../harness.ts";
 import {
@@ -185,7 +185,7 @@ for (const [index, cut] of cuts.entries()) {
               )
             );
 
-            const bureau = bureauLayer.pipe(
+            const bureau = reviewLayer.pipe(
               Layer.provideMerge(Layer.succeedContext(ports))
             );
 
@@ -275,7 +275,7 @@ for (const [index, cut] of cuts.entries()) {
           if (cut === "stop after" || cut === "stop after publication") {
             replacing = false;
             const successor = yield* build(yield* traceContext(), native);
-            yield* successor.recover;
+            yield* successor.repairPendingIntents;
             assert.equal(yield* native.exists(intent), false);
           }
 

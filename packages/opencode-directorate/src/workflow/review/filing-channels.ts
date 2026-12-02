@@ -1,4 +1,4 @@
-import { Deferred, Effect, Option } from "effect";
+import { Context, Deferred, Effect, Option } from "effect";
 
 import type {
   fileUnattended,
@@ -53,6 +53,11 @@ const filingSubmissions = (
       type: "REPORT" as const,
     })).pipe(Effect.withSpan("Review.report")),
 });
+
+export class ReviewDoorRefresh extends Context.Service<
+  ReviewDoorRefresh,
+  Pick<ReturnType<typeof filingSubmissions>, "refresh">
+>()("directorate/ReviewDoorRefresh") {}
 
 export const reviewFilingChannels = Effect.fnUntraced(function* filingChannels(
   mailroom: Mailroom["Service"],

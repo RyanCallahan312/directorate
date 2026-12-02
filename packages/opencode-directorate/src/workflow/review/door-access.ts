@@ -43,7 +43,7 @@ export const reviewMutation = (
       if (inner.holds(sealId)) {
         const body = Effect.gen(function* inline() {
           const staged = yield* base.stage(sealId, writer, transition);
-          yield* inner.adopt(yield* base.commit(sealId, staged));
+          yield* inner.recordCommit(yield* base.commit(sealId, staged));
 
           return staged.revision?.out;
         });

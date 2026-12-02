@@ -1156,7 +1156,7 @@
     "destination": "discard",
     "reason": "Redundant with registerLaunches: The Dispatch entry exposes hooks, ordered session evidence, wait, and across-gap settlement, but does not own the Review writer.",
     "proof": {
-      "digest": "825c1420e80ccf332546296b5504bd3b5163c311d50017a11cc8d563dbba6200",
+      "digest": "0e59eaa99437da22576c4cfd9a2f0dbff0ab62ce7fd77a3f2949f3f814c6d4dc",
       "name": "registerLaunches"
     }
   },
@@ -1282,7 +1282,7 @@
     "destination": "regression",
     "reason": "A fired timer cannot take failure ownership back once the callback already won; join the completion receipt and expose that failure.",
     "proof": {
-      "digest": "0cea279bbd42d173f126c94a5f23a6767783c4821fbfc3c12e38fc7dba70317b",
+      "digest": "0f9bbe1b02c4f878e0e369051d049282a89fbc65277697a906ae51e95c34d3db",
       "name": "a tap deadline cannot take failure ownership back from the posted callback"
     }
   },

@@ -610,7 +610,7 @@
     "destination": "branch",
     "id": "A1-ca20b9491005aea6",
     "proof": {
-      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
+      "digest": "bdcd47fe87b0934d1cd3eabb455040c159eed5c1afedbf6fcd0e178d70b6aad3",
       "name": "registerLedgerList"
     },
     "reason": "Its route distinguishes repository index without a seal from a seal-specific dossier."
@@ -665,7 +665,7 @@
     "destination": "branch",
     "id": "A1-7011100374adee63",
     "proof": {
-      "digest": "d7bbe4963e0e9ab8c2001906bba215c6a2a36eb7bb5374d98672652d74072f3e",
+      "digest": "bdcd47fe87b0934d1cd3eabb455040c159eed5c1afedbf6fcd0e178d70b6aad3",
       "name": "registerLedgerList"
     },
     "reason": "Git.rootOption is the only conversion of nonrepository to absence; other failures still leave this command through the typed error."
@@ -791,7 +791,7 @@
     "destination": "branch",
     "id": "A1-571715ba92349690",
     "proof": {
-      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
       "name": "fileUnattended"
     },
     "reason": "The typed duration preserves the exact deadline comparison and is considered only if no abandoning owner was supplied."
@@ -872,7 +872,7 @@
     "destination": "branch",
     "id": "A1-e1def694d9ac715f",
     "proof": {
-      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
       "name": "fileUnattended"
     },
     "reason": "Separates owner-abandonment admission and deadline grace before either can load the dossier and file."
@@ -1837,7 +1837,7 @@
     "destination": "branch",
     "id": "A1-b1500bb630350555",
     "proof": {
-      "digest": "de40e230fb8313701b06043f30eaab2354957a5affdfaf3cb8b5f7d45ceb41d4",
+      "digest": "ac27dc3c14a584c89186594ce78748777c10137b8b0efcc1e1c51861ff938c3a",
       "name": "fileUnattended"
     },
     "reason": "An absent owner triggers the typed grace comparison; a prospective abandoning owner must match the seal owner before any filing."

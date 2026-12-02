@@ -2,9 +2,9 @@
   {
     "id": "A1-0db0b36d35479145",
     "destination": "protocol",
-    "reason": "The machine registers the invokes, logic retains their expansion exports, protocol owns their schemas, and the Review desk and same-seal inner door remain outside actor state.",
+    "reason": "The machine registers invokes from their owning modules, protocol owns their schemas, and the Review desk and same-seal inner door remain outside actor state. The same-key reconciliation invoke is distinct from the foreign recovery producer.",
     "proof": {
-      "digest": "caa51696d441f9d49d1951a0bde9dd89205c618cab85a1b6f765d6d7a85d81cd",
+      "digest": "45743e9a56600f924bf56c300fce6f2c33fc8239f5be8a06bfc7856e0ffa5a5d",
       "name": "Invoke ownership and dependencies"
     }
   },

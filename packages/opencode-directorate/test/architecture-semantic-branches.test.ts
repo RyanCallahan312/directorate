@@ -74,7 +74,7 @@ export const joined = createEffectLogic({
   }),
   schemas: { input: Input },
 });
-const inert = () => Effect.succeed({ afterHandled: Effect.void, settled: Effect.void });
+const inert = () => Effect.succeed({ afterHandled: Effect.void });
 const post = (input: Input, door: ReviewDoor["Service"]) =>
   door.post(input.seal.id, BackgroundWrite.make({}), () => Effect.succeed({ out: undefined }), () => Effect.void);
 export const afterHandled = createEffectLogic({
@@ -89,7 +89,7 @@ export const settled = createEffectLogic({
   effect: ({ input }) => Effect.gen(function* () { // completion
     const door = yield* ReviewDoor;
     const chosen = yield* Option.match(Option.some(input.ready), { onSome: inert, onNone: () => post(input, door) });
-    yield* chosen.settled;
+    yield* chosen.afterHandled;
   }),
   schemas: { input: Input },
 });

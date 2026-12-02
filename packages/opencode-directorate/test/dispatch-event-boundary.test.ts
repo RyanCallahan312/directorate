@@ -5,7 +5,7 @@ import { Ref as LocationRef } from "@opencode/schema/location";
 import * as SessionEvent from "@opencode/schema/session-event";
 import { Schema } from "effect";
 
-import { locationKey, oweEvent } from "../src/platform/platform.ts";
+import { hostLocationKey, oweEvent } from "../src/platform/platform.ts";
 import type { HostEvent } from "../src/platform/station.ts";
 import { harness, repo } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -19,7 +19,7 @@ test("Dispatch ignores an owed raw move without data and a shutdown with an inva
   const moved = { type: "session.moved" } as HostEvent;
 
   const at = Schema.decodeSync(LocationRef)({ directory: h.built.dir });
-  await runPromise(oweEvent(locationKey(at), moved));
+  await runPromise(oweEvent(hostLocationKey(at), moved));
   await h.bus.emit({
     created: Number.NaN,
     data: { reason: "shutdown", sessionID: h.S("unbound") },

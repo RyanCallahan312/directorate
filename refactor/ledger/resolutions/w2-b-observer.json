@@ -166,7 +166,7 @@
     "destination": "discard",
     "reason": "The standalone divider added no rule; the observation call and module already name the boundary.",
     "proof": {
-      "digest": "3a96c6356abb3d851588286a88d8a4b46f85271a1b45d899edb3824ee68915d9",
+      "digest": "454e2d4ddf027dc99a57f3268f11c20e306d763ec0dba541f09239de70488fe8",
       "name": "reviewObservation"
     }
   },

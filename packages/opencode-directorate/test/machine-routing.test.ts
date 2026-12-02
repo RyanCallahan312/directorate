@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 
 import { getInitialMicrosteps } from "xstate";
 
-import { adopt } from "../src/workflow/ship/machine/job-routing.ts";
+import { applyCommitted } from "../src/workflow/ship/machine/job-routing.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { WriteNumberSchema } from "../src/workflow/ship/protocol.ts";
 import { verifyLogs } from "./logs.ts";
@@ -48,13 +48,17 @@ test("Ship adopts only strictly newer write completions even when they arrive in
     version: WriteNumberSchema.make(2),
   };
 
-  const latest = adopt(initial.context, next);
+  const latest = applyCommitted(initial.context, next);
 
   assert.equal(latest.ship, waiting);
   assert.equal(latest.version, 2);
-  assert.equal(adopt(latest, old), latest, "older write must not be adopted");
   assert.equal(
-    adopt(latest, { ...old, version: next.version }),
+    applyCommitted(latest, old),
+    latest,
+    "older write must not be adopted"
+  );
+  assert.equal(
+    applyCommitted(latest, { ...old, version: next.version }),
     latest,
     "equal write must not be adopted"
   );

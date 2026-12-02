@@ -392,9 +392,3 @@ export const stopped = (ship: ShipFields, reason: string, recovery: string) =>
 
 export const completed = (ship: ShipFields, reason: string) =>
   ShipState.make({ ...ship, reason, status: "complete", step: undefined });
-
-export { appendSealToChain as attached, clearTurnState as settled };
-
-export { isShipComplete as isComplete, isShipRunning as isRunning };
-
-export { markShipWoken as woken, startShip as started };

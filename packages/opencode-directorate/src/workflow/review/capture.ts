@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Option, Schema } from "effect";
 
 import { reviewClaim, WriterStopped } from "../../platform/platform.ts";
 import type { MailroomError, RequestId } from "../../platform/platform.ts";
@@ -9,9 +9,11 @@ import type { reviewCancellation } from "./cancellation-latches.ts";
 import type { pendingCaptures } from "./capture-requests.ts";
 import { ReviewDesk } from "./desk.ts";
 import type { reviewJobs } from "./door-jobs.ts";
-import { adopted, latched } from "./door.ts";
-import type { CaptureAttempt } from "./lifecycle.ts";
+import { commitResult, latched } from "./door.ts";
+import type { Opened } from "./lifecycle.ts";
 import type { DoorJob } from "./protocol.ts";
+
+type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
 
 class CaptureCancelled extends Schema.TaggedError<
   CaptureCancelled,
@@ -65,9 +67,9 @@ const makeCaptureJob = <A, E>(
             forgetLatch();
 
             return yield* Exit.match(exit, {
-              onFailure: () => adopted(id, "refused"),
+              onFailure: () => commitResult(id, "refused"),
               onSuccess: ({ seal, version }) =>
-                adopted(id, "revised", { seal, version }),
+                commitResult(id, "revised", { seal, version }),
             });
           })
         )
@@ -144,5 +146,10 @@ export const reviewCapture = <
     );
   });
 
-  return capture;
+  return { capture };
 };
+
+export class ReviewCapture extends Context.Service<
+  ReviewCapture,
+  ReturnType<typeof reviewCapture>
+>()("directorate/ReviewCapture") {}

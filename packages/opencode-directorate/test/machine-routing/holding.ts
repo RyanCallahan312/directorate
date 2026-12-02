@@ -30,7 +30,6 @@ import type { EventObject, EventRejection, SnapshotFrom } from "xstate";
 import { nodeProcessIdentity } from "../../src/platform/process-identity.ts";
 import {
   LeaseGranted,
-  HEARTBEAT_MS,
   HeldElsewhere,
   holdingMachine,
   LEASE_FILE,
@@ -42,6 +41,7 @@ import { runPromise } from "../logs.ts";
 import { checkInput, coverage } from "../machine-routing.ts";
 
 const AT = 1_800_000_000_000;
+const HEARTBEAT_MS = 15_000;
 const { join } = path;
 
 type Snapshot = SnapshotFrom<typeof holdingMachine>;

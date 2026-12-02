@@ -45,5 +45,3 @@ export const failInvalidSchemaValue = (
   options: SchemaAST.ParseOptions,
   message: string
 ) => Effect.fail(new SchemaIssue.InvalidValue({ message }, input, options));
-
-export { failInvalidSchemaValue as invalid };

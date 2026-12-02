@@ -8,7 +8,7 @@ import {
 import type { SchemaAST } from "effect";
 
 import { isRenameOrCopy, isTypechange } from "../platform/platform.ts";
-import { invalid } from "../platform/stored.ts";
+import { failInvalidSchemaValue } from "../platform/stored.ts";
 
 const PieceSchema = Schema.Struct({
   code: Schema.String,
@@ -47,7 +47,11 @@ const readRawPaths = (
     const oldPath = hasOldPath ? fields[i + 1] : undefined;
 
     if (!path || (hasOldPath && !oldPath)) {
-      return invalid(field, options, "git raw diff record is missing a path");
+      return failInvalidSchemaValue(
+        field,
+        options,
+        "git raw diff record is missing a path"
+      );
     }
 
     records.push(oldPath ? { code, oldPath, path } : { code, path });
@@ -81,7 +85,7 @@ const decodeGitPatch = Effect.fnUntraced(function* decodeGitPatch(
   const expected = records.reduce((n, r) => n + sectionsRequired(r.code), 0);
 
   if (sectionStarts.length !== expected) {
-    return yield* invalid(
+    return yield* failInvalidSchemaValue(
       output.slice(0, 200),
       options,
       `git listed ${expected} patch sections but wrote ${sectionStarts.length}`

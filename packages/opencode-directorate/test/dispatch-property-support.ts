@@ -32,22 +32,23 @@ import {
   applySessionEvent,
   registerDispatch,
   settleChildren,
-  subscribeSessionEvents,
 } from "../src/feature/dispatch/dispatch.ts";
+import { subscribeSessionEvents } from "../src/feature/dispatch/events.ts";
 import { registerReport } from "../src/feature/report/report.ts";
 import { platformLayer } from "../src/index.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { Host, locationKey } from "../src/platform/platform.ts";
+import { Host, hostLocationKey } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { SessionMarkers } from "../src/seal/seal.ts";
+import { ReviewReconciliation, SessionMarkers } from "../src/seal/seal.ts";
 import { bindings } from "../src/workflow/review/binding.ts";
 import {
   BindingIntent,
-  intents,
+  bindingIntents,
 } from "../src/workflow/review/binding/intent.ts";
-import { bureauLayer, ReviewBureau } from "../src/workflow/review/review.ts";
+import { reviewLayer } from "../src/workflow/review/bureau.ts";
+import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -438,7 +439,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   yield* fake.rebus;
 
   const services = yield* Layer.buildWithScope(
-    bureauLayer.pipe(
+    reviewLayer.pipe(
       Layer.provideMerge(Layer.succeed(Host, fake.host)),
       Layer.provideMerge(platformLayer),
       Layer.provide(
@@ -450,7 +451,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     scope
   );
 
-  const { recover: recoverBinding } = yield* Effect.gen(function* register() {
+  const { repairPendingIntents } = yield* Effect.gen(function* register() {
     const report = yield* registerReport();
     const binding = yield* bindings(report.autoReport, () => Effect.void);
     yield* dispatchConsumer;
@@ -461,7 +462,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   return {
     /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
     adopt: (seal: SealId) =>
-      ReviewBureau.use((bureau) => bureau.adopt(seal)).pipe(
+      ReviewReconciliation.use((review) => review.hydrateReview(seal)).pipe(
         Effect.provide(services)
       ),
     /**
@@ -470,7 +471,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
      */
     arm: now.pipe(
       Effect.flatMap((at) =>
-        ReviewBureau.use((bureau) => bureau.arm(EpochMillis.make(at)))
+        ReviewLoadTime.use((arming) => arming.arm(EpochMillis.make(at)))
       ),
       Effect.provide(services)
     ),
@@ -486,18 +487,18 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     /** The fixture pre-commits its seal; Binding repairs the remaining session marker. */
     record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const pending = yield* intents;
+        const pending = yield* bindingIntents;
         yield* pending.save(
           BindingIntent.make({
             kind: "repair",
             link: "none",
-            location: locationKey(fake.host.location),
+            location: hostLocationKey(fake.host.location),
             proposed: seal,
             session,
             version: 1,
           })
         );
-        yield* recoverBinding;
+        yield* repairPendingIntents;
         assert.equal(
           yield* SessionMarkers.use((markers) =>
             markers.recordedMarker(session)

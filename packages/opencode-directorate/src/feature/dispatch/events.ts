@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { Effect, Match, Option, Predicate, Schema } from "effect";
 import type { Stream } from "effect";
 
+import { ignore } from "../../platform/error.ts";
 import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { SessionHints } from "../../platform/platform.ts";
@@ -46,6 +47,16 @@ const isSessionEventType = Schema.is(SessionEventTypeSchema);
 
 export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
   isSessionEventType(event.type);
+
+export const subscribeStationEvents = (host: Plugin.Context) =>
+  host.event.subscribe({
+    types: [...SessionEventTypeSchema.literals, "location.shutdown"],
+  });
+
+export const onSessionEvent =
+  <E, R>(apply: (event: SessionEvent) => Effect.Effect<void, E, R>) =>
+  (event: HostEvent) =>
+    isSessionEvent(event) ? apply(event) : Effect.void;
 
 const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   event: SessionEvent,
@@ -233,3 +244,16 @@ export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
     return [...new Set(seals.filter(Predicate.isNotUndefined))];
   }
 );
+
+export const reconcileTouchedReviews = (
+  event: HostEvent,
+  routing: SessionRouting["Service"],
+  recovery: ReviewReconciliation["Service"]
+) =>
+  sealsTouched(event).pipe(
+    Effect.flatMap((seals) =>
+      Effect.forEach(seals, recovery.reconcile, { discard: true })
+    ),
+    Effect.provideService(SessionRouting, routing),
+    ignore("could not mark a review to reconcile", "Warn")
+  );

@@ -20,7 +20,7 @@ import {
 } from "../../seal/seal.ts";
 import type { Current, ProseSchema } from "../../seal/seal.ts";
 import { abandoned, AbandonRefused } from "../../workflow/review/custody.ts";
-import { budget, GRACE_MS } from "../../workflow/review/window.ts";
+import { budget, REVIEW_FILING_GRACE } from "../../workflow/review/window.ts";
 import { Liaison } from "../agents/agent.ts";
 import type { Ledger } from "../ledger/entry.ts";
 import {
@@ -131,8 +131,6 @@ interface FilingReview<E> {
   readonly seal: Seal;
 }
 
-const UNATTENDED_GRACE = Duration.millis(GRACE_MS);
-
 export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
   function* fileUnattended<E>(
     review: FilingReview<E>,
@@ -149,7 +147,7 @@ export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
       !abandonedBy &&
       (yield* Clock.currentTimeMillis) <
         DateTime.toEpochMillis(seal.deadline) +
-          Duration.toMillis(UNATTENDED_GRACE)
+          Duration.toMillis(REVIEW_FILING_GRACE)
     ) {
       return { out: undefined };
     }

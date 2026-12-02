@@ -6,7 +6,7 @@ Command parsing names an action; it does not authorize that action. Only exact `
 
 `status` reports without acting. `pause` requires active work; `resume` requires a paused ship and may ask the user to restart with attachments. `stop` clears only when no queued input still needs attention. These decisions live in command routing, not in the parser. Status gives a pending-input warning priority over paused recovery instructions and distinguishes a host outcome before delivery from a failure attributed to the ship.
 
-The command module owns the three refusal classes and their union. `ShipStatus` serves status or reports that no continuation was sent; `ShipElsewhere` rejects a Directorate agent or an incompatible location or server; `ShipCommandRefused` explains a disallowed command or input. `logic.ts` re-exports the same schema, not a second union.
+The command module owns the three refusal classes and their union. `ShipStatus` serves status or reports that no continuation was sent; `ShipElsewhere` rejects a Directorate agent or an incompatible location or server; `ShipCommandRefused` explains a disallowed command or input. The machine imports that same schema directly from the command module.
 
 ## Stored Ship and attach intent
 

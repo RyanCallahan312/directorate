@@ -6,7 +6,6 @@
     "custody.ts*": "",
     "request.ts*": "",
     "ship-link.ts*": "",
-    "actor.ts": "",
     "machine/selectors.ts": "Review writer receipt, liveness, and committed-seal projections",
     "logic.ts": "",
     "bureau.ts": "",

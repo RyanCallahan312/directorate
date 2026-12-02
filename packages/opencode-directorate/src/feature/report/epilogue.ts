@@ -2,7 +2,7 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Effect, Schema } from "effect";
 import type { Digest } from "effect/crypto";
 
-import { recover } from "../../platform/error.ts";
+import { warnUnlessInterrupted } from "../../platform/error.ts";
 import { sha256 } from "../../platform/platform.ts";
 import type { Host } from "../../platform/platform.ts";
 import type { Seal } from "../../seal/record.ts";
@@ -66,7 +66,9 @@ export const epilogue = (wires: EpilogueWires) =>
 
     yield* markers
       .close(seal)
-      .pipe(recover(`closing the sessions of the filed ${seal.id}`));
+      .pipe(
+        warnUnlessInterrupted(`closing the sessions of the filed ${seal.id}`)
+      );
 
     const noticeAfterClose = FilingKindSchema.match(filing, {
       Liaison: () =>
@@ -89,7 +91,7 @@ export const epilogue = (wires: EpilogueWires) =>
 
     if (noticeAfterClose) {
       yield* noticeAfterClose.pipe(
-        recover(`telling of the filing of ${seal.id}`)
+        warnUnlessInterrupted(`telling of the filing of ${seal.id}`)
       );
     }
   });

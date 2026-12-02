@@ -156,7 +156,7 @@
     "id": "A1-c6f2c3bbe0750332",
     "destination": "discard",
     "proof": {
-      "digest": "5191811ff1f46086da2704431bf0dd78fb47c341e443eff6c360e9428a61526f",
+      "digest": "ac89c5eb4777b02037f380f63addc44a474366f7287e7465675ce30696438593",
       "name": "I5"
     },
     "reason": "Redundant with armedBureauLayer's true build mode and the unchanged I5 guard, which fails if the live activation waits for an arm call. The new arming property measures the retained build time directly."

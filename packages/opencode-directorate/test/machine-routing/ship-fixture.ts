@@ -10,13 +10,11 @@ import {
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import { isStatus } from "../../src/workflow/ship/command.ts";
+import { SubmitDecision } from "../../src/workflow/ship/decision.ts";
 import { HostSessionSchema, Traced } from "../../src/workflow/ship/handoff.ts";
-import type { JobSchema } from "../../src/workflow/ship/logic.ts";
-import {
-  isCommandTrigger,
-  RenderReplySchema,
-  SubmitDecision,
-} from "../../src/workflow/ship/logic.ts";
+import { isCommandTrigger } from "../../src/workflow/ship/job.ts";
+import type { JobSchema } from "../../src/workflow/ship/job.ts";
+import { RenderReplySchema } from "../../src/workflow/ship/logic.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import {
   HandoverSchema,

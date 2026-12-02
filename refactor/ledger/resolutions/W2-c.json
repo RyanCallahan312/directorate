@@ -49,7 +49,7 @@
     "destination": "property",
     "reason": "The baseline comment wrongly combined a lost takeover and lost prior custody. The admitted real recovery witness shows the former clears and the latter keeps the intent.",
     "proof": {
-      "digest": "5cf42c606fdbc1ef80842d8dbad45f2ffb743567e57edf4cf00b640b35e57822",
+      "digest": "9f21c8dd847cf03e7bfb1915d303028f5d726b0db2f063abf390d527361105c3",
       "name": "recovery clears a lost takeover, but retains an intent when unreported prior custody moved"
     }
   },
@@ -580,8 +580,8 @@
     "destination": "mode",
     "reason": "Settlement clears the active work and preserves the last admission and clear queue.",
     "proof": {
-      "digest": "3924bbf6b1b068be00b02a3f0d15c792b8dbb6b51846171a4a4b4711d8e9da46",
-      "name": "settled"
+      "digest": "be706863d99eebd8db430c9c04883a81aea23c4d716e019477ed9dce8755821b",
+      "name": "resetBindingChange"
     }
   },
   {
@@ -625,7 +625,7 @@
     "destination": "property",
     "reason": "Boot selects located intents by the exact workspace and directory, not the legacy seal-home fallback. The admitted fixture shares the directory and kills the directory-only comparison.",
     "proof": {
-      "digest": "30566f19d294935994c564adbc4863e4be0d210b7d56c0565468f4857f263096",
+      "digest": "845593ceff7f1389ed07c9a2d8ddb1686b95f839a32202121e289a6ce34c8750",
       "name": "boot distinguishes workspaces sharing the same Location directory"
     }
   },

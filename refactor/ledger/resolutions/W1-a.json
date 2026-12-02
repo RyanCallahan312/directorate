@@ -1513,7 +1513,7 @@
     "destination": "branch",
     "id": "A1-a2dffdcf14111721",
     "proof": {
-      "digest": "017134c7f178379f79ff248c32d5ea2a917eb36e397c11692dab56d656fb2fe2",
+      "digest": "3945d8bc852f394b80c3747fba0d25d87d68f3e7f379569534ff5a614e8aec51",
       "name": "post",
       "path": "packages/opencode-directorate/src/platform/mailroom/command-paths.ts"
     },

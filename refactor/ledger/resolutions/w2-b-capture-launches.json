@@ -31,7 +31,7 @@
     "destination": "property",
     "reason": "A tripped latch after entering real Records.commit leaves the pair and still yields the capture output.",
     "proof": {
-      "digest": "b5efcc47e626ccd4e014887de670608f49103746c87baf3367e90237b761f34f",
+      "digest": "54a335a765975d91f0d1116c6fc2881e924bc2d7fa46df496f724567e10a1fab",
       "name": "capture keeps its pair commit and reply after the explicit latch trips inside commit"
     }
   },

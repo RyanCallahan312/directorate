@@ -147,8 +147,8 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "export const armedBureauLayer = layerOf(true);",
-        replace: "export const armedBureauLayer = layerOf(false);",
+        find: "export const armedReviewLayer = layerOf(true);",
+        replace: "export const armedReviewLayer = layerOf(false);",
       },
     ],
     guards: [
@@ -189,7 +189,7 @@ export const reviewBureau = [
         file: "src/workflow/review/bureau.ts",
         find: "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest\n  );",
         replace:
-          "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest,\n    reviewWriterViews(office).adopt\n  );",
+          "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest,\n    reviewWriterViews(office).hydrateReview\n  );",
       },
       {
         file: "src/workflow/review/launches.ts",
@@ -338,8 +338,8 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/session-ports.ts",
-        find: "    hinted,\n    hintedSeal: base.boundTo,\n",
-        replace: "    hinted: base.hinted,\n    hintedSeal: base.boundTo,\n",
+        find: "    hinted,\n    hintedSeal: base.hintedSeal,\n",
+        replace: "    hinted: base.hinted,\n    hintedSeal: base.hintedSeal,\n",
       },
     ],
     guards: [

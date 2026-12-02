@@ -106,8 +106,6 @@ export const applyCommitted = (
       }
     : context;
 
-export { applyCommitted as adopt };
-
 export const restoresDue = (
   owned: boolean,
   run: typeof RunSchema.Type,
