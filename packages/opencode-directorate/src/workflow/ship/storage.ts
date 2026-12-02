@@ -169,16 +169,16 @@ const shipRecordWrites = (
         !isShipRunning(current) ||
         current.plan?.id !== plan.id
       ) {
-        return { applied: false };
+        return { storedPlanRendered: false };
       }
 
       if (!render || current.plan.rendered) {
-        return { applied: current.plan.rendered };
+        return { storedPlanRendered: current.plan.rendered };
       }
 
       const committed = yield* writeRecord(sessionID, planRendered(current));
 
-      return { applied: true, committed };
+      return { committed, storedPlanRendered: true };
     });
 
   return { renderShip, writeShip };

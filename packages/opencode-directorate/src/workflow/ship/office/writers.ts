@@ -150,6 +150,10 @@ export const directDelivery = (
         const reply = yield* channel.open(requestId);
         const message = event(requestId);
 
+        const withinRemainingHookBudget = beforeHookDeadline(
+          `the ship in ${sessionID}`
+        );
+
         const brought = actors.observe(sessionID).pipe(
           Stream.take(1),
           Stream.runDrain,
@@ -159,7 +163,7 @@ export const directDelivery = (
 
         const taken = yield* actors.direct(sessionID, message).pipe(
           Effect.flatMap((took) => (took ? Effect.succeed(true) : brought)),
-          beforeHookDeadline(`the ship in ${sessionID}`),
+          withinRemainingHookBudget,
           Effect.catchTag("HookDeadlinePassed", () => Effect.succeed(false))
         );
 
@@ -181,7 +185,7 @@ export const directDelivery = (
           ),
           stopped
         ).pipe(
-          beforeHookDeadline(`the ship in ${sessionID}`),
+          withinRemainingHookBudget,
           Effect.catchTag("HookDeadlinePassed", () =>
             Effect.succeed(unanswered)
           )

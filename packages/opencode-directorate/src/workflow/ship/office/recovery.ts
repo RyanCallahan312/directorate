@@ -47,35 +47,40 @@ export const shipRecovery = (
         return;
       }
 
-      if (!(yield* actors.direct(sessionID, { type: "RECONCILE" as const }))) {
-        yield* carryover.oweReconcile(shipClaim(sessionID));
-        yield* mailroom.detach(
-          actors.tell(sessionID, { type: "RECONCILE" as const }).pipe(
-            Effect.catchTag("MailroomClosed", () => Effect.void),
-            warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
-          )
-        );
+      const event = { type: "RECONCILE" as const };
+
+      if (yield* actors.direct(sessionID, event)) {
+        return;
       }
+
+      yield* carryover.oweReconcile(shipClaim(sessionID));
+
+      const requestWriterReconciliation = actors.tell(sessionID, event).pipe(
+        Effect.catchTag("MailroomClosed", () => Effect.void),
+        warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`)
+      );
+
+      yield* mailroom.detach(requestWriterReconciliation);
     }).pipe(warnUnlessInterrupted(`could not reconcile ship in ${sessionID}`));
 
   const localShips = collectLocalRunningSessions(storage);
 
+  const requestWriterSnapshot = (sessionID: SessionId) =>
+    actors.observe(sessionID).pipe(
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.as(false),
+      Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
+      warnUnlessInterrupted(`could not adopt ship in ${sessionID}`),
+      Effect.map((refused) => refused === true)
+    );
+
   const adoptLocalRunningShips = localShips.pipe(
     warnUnlessInterrupted("could not adopt this location's ships"),
     Effect.flatMap((found) =>
-      Effect.forEach(
-        found ?? [],
-        (sessionID) =>
-          actors.observe(sessionID).pipe(
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.as(false),
-            Effect.catchTag("MailroomClosed", () => Effect.succeed(true)),
-            warnUnlessInterrupted(`could not adopt ship in ${sessionID}`),
-            Effect.map((refused) => refused === true)
-          ),
-        { concurrency: IO_CONCURRENCY }
-      )
+      Effect.forEach(found ?? [], requestWriterSnapshot, {
+        concurrency: IO_CONCURRENCY,
+      })
     ),
     Effect.flatMap((refused) =>
       refused.some(Function.identity)
