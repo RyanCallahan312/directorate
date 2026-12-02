@@ -60,7 +60,7 @@ export const shipRecovery = (
 
   const runningShips = runningLocalShips(storage);
 
-  const bootRunning = runningShips.pipe(
+  const adoptLocalRunningShips = runningShips.pipe(
     warnUnlessInterrupted("could not adopt this location's ships"),
     Effect.flatMap((found) =>
       Effect.forEach(
@@ -93,5 +93,5 @@ export const shipRecovery = (
     });
   }).pipe(warnUnlessInterrupted("could not reconcile this location's ships"));
 
-  return { bootRunning, gap, reconcile };
+  return { bootRunning: adoptLocalRunningShips, gap, reconcile };
 };

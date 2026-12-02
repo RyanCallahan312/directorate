@@ -40,7 +40,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   const bureau = yield* ReviewBureau;
   const store = yield* Records;
 
-  const recheck = yield* rechecking({
+  const capturePlan = yield* rechecking({
     budgetMinutes: request.budget_minutes,
     id: input.proposed,
     ledger: yield* store.loadLedger(earlier.id),
@@ -49,7 +49,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
     question: request.question,
   });
 
-  const r = yield* bureau.capture(recheck.id, recheck.attempt, latch);
+  const r = yield* bureau.capture(capturePlan.id, capturePlan.attempt, latch);
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal: r.seal,
@@ -142,7 +142,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     panelModels: request.panel_models,
   });
 
-  const fresh = yield* sealing({
+  const capturePlan = yield* sealing({
     budgetMinutes,
     id: input.proposed,
     lensesOff,
@@ -158,7 +158,11 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     },
   });
 
-  const seal = yield* bureau.capture(fresh.id, fresh.attempt, latch);
+  const seal = yield* bureau.capture(
+    capturePlan.id,
+    capturePlan.attempt,
+    latch
+  );
 
   return OpenedBindingSchema.cases.CapturedBinding.make({
     seal,

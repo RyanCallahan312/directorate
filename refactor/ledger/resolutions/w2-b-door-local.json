@@ -40,7 +40,7 @@
     "destination": "protocol",
     "reason": "The distinct Review latch table correlates cancellation by request ID. Untaken work is cleaned by the submitting boundary; a taken generic or capture job retains its latch until its own completion, even if the caller has stopped waiting.",
     "proof": {
-      "digest": "c5ed17e8e37bb8760a553614828c2b4cf8def35fdbc1807424bc04ce7208f3de",
+      "digest": "91850641d8cd433e06fb8d9beb5abe9568482a59b448f066a333b7b36542c8fe",
       "name": "Queued bodies and cancellation latches"
     }
   },
@@ -103,7 +103,7 @@
     "destination": "protocol",
     "reason": "Caller cleanup forgets only if `discardQueued` wins; after actor take it no longer owns the latch, which remains reachable by cancellation until job completion forgets it.",
     "proof": {
-      "digest": "c5ed17e8e37bb8760a553614828c2b4cf8def35fdbc1807424bc04ce7208f3de",
+      "digest": "91850641d8cd433e06fb8d9beb5abe9568482a59b448f066a333b7b36542c8fe",
       "name": "Queued bodies and cancellation latches"
     }
   },
@@ -112,7 +112,7 @@
     "destination": "protocol",
     "reason": "The same resolved outcome goes to `then` and the waiting caller; `then`'s `ensuring` settles after it exits, including on failure. `afterHandled` and `settled` both refer to the one lazy Deferred wait.",
     "proof": {
-      "digest": "268f2908c079e2cc761f5fc02859d6524df3a05fe29e5ae0369ed1aa6320b5d3",
+      "digest": "ccd5c524798f0d31532e81dd668e7357292313f4cdb69896db0d078e77261963",
       "name": "Posted completion"
     }
   },
@@ -121,8 +121,8 @@
     "destination": "branch",
     "reason": "The post receipt handler deletes the latch only when it successfully discards an untaken queued body. Receipt failure bypasses the reply wait, so it can finish the callback even when the Pump never ran that job.",
     "proof": {
-      "digest": "4b1844d45a489c09f6427a44e6ebb2835af44813ccafde99b6edc110f642d744",
-      "name": "heard"
+      "digest": "958ffd9ee4130116dbce3203fc36af598029993e545e86dda2ab423a1a1f33c0",
+      "name": "onPostedOutcome"
     }
   },
   {

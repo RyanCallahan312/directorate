@@ -86,26 +86,26 @@ const readStored = (
   last: Option.Option<typeof SeenSchema.Type>
 ) =>
   Effect.gen(function* read() {
-    const version = yield* store
+    const bestEffortVersion = yield* store
       .version(sealId)
       .pipe(Effect.orElseSucceed(Function.constUndefined));
 
     if (
       Option.isSome(last) &&
-      version !== undefined &&
-      sameVersion(version, last.value.version)
+      bestEffortVersion !== undefined &&
+      sameVersion(bestEffortVersion, last.value.version)
     ) {
       return [last.value.seal, last] as const;
     }
 
-    const opened = yield* store.open(sealId);
+    const committed = yield* store.open(sealId);
 
     return [
-      opened.seal,
+      committed.seal,
       Option.some(
         SeenSchema.make({
-          seal: opened.seal,
-          version: opened.version,
+          seal: committed.seal,
+          version: committed.version,
         })
       ),
     ] as const;

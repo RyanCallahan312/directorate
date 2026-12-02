@@ -19,7 +19,7 @@ import {
   queued,
   ShipState,
   toStored,
-  unqueued,
+  unqueued as pausedWithoutPendingInput,
   markShipWoken,
 } from "./state.ts";
 
@@ -244,6 +244,12 @@ export const admission = (ship: ShipState, admit: typeof AdmitSchema.Type) => {
   return { intent, submitted };
 };
 
+export const unsentWith = (submitted: ShipState, message: string) =>
+  pausedWithoutPendingInput(
+    submitted,
+    `Could not send the ship prompt: ${message}`
+  );
+
 export const refusedWith = (
   submitted: ShipState,
   message: string,
@@ -254,7 +260,7 @@ export const refusedWith = (
         submitted,
         `Could not confirm whether OpenCode queued the ship prompt: ${message}`
       )
-    : unqueued(submitted, `Could not send the ship prompt: ${message}`);
+    : unsentWith(submitted, message);
 
 export const sameShip = (a: ShipState | undefined, b: ShipState | undefined) =>
   a === undefined || b === undefined
@@ -281,21 +287,26 @@ export const unstamped =
 export const relinked = (
   ship: ShipState | undefined,
   seal: SealId,
-  stamp: Option.Option<ShipId | undefined>,
+  stampEvidence: Option.Option<ShipId | undefined>,
   why: string | undefined
 ) => {
   if (!ship || ship.chain.includes(seal)) {
     return {};
   }
 
-  if (Option.isSome(stamp) && stamp.value === ship.id) {
+  if (Option.isSome(stampEvidence) && stampEvidence.value === ship.id) {
     return { write: appendSealToChain(ship, seal) };
   }
 
-  const reason = Option.match(stamp, {
+  const reason = Option.match(stampEvidence, {
     onNone: () => "its seal is gone.",
-    onSome: (named) =>
-      named === undefined ? (why ?? unstamped) : "it names another ship.",
+    onSome: (recordedOwner) => {
+      const answeredWithoutShip = recordedOwner === undefined;
+
+      return answeredWithoutShip
+        ? (why ?? unstamped)
+        : "it names another ship.";
+    },
   });
 
   return isShipComplete(ship)
@@ -305,6 +316,3 @@ export const relinked = (
         write: paused(ship, unlinked(seal, reason)),
       };
 };
-
-export const unsentWith = (submitted: ShipState, message: string) =>
-  unqueued(submitted, `Could not send the ship prompt: ${message}`);

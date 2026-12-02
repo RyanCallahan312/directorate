@@ -66,7 +66,9 @@ const make = Effect.gen(function* makeShipStamp() {
                   return Effect.succeed(Option.none<ShipId | undefined>());
                 }
 
-                return found.ship === undefined
+                const storedStampStillUnknown = found.ship === undefined;
+
+                return storedStampStillUnknown
                   ? Effect.fail(
                       new StampUnanswered({ message: causeMessage(cause) })
                     )
