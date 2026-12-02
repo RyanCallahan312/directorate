@@ -337,11 +337,8 @@ test("a module directly in src/ other than the root modules breaks no import rul
 // src/ today
 
 test("src/ matches the Layout manifests and follows the import boundaries", () => {
-  const violations = checkLayout(
-    graph,
-    LAYOUT,
-    () => readFileSync(architectureDoc, "utf-8"),
-    process.env.SEM_LANE === "1"
+  const violations = checkLayout(graph, LAYOUT, () =>
+    readFileSync(architectureDoc, "utf-8")
   );
 
   assert.deepEqual(violations, [], violations.join("\n"));

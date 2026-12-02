@@ -13,7 +13,7 @@ import {
   decodeRunRequest,
   hashScript,
 } from "../packages/opencode-directorate/test/blackbox/script.ts";
-import { gitText, resolveSemBase } from "./refactor/pinned.ts";
+import { gitText, resolveSemBase } from "./pinned.ts";
 
 const originalResults =
   "packages/opencode-directorate/test/controls/RESULTS.md";
