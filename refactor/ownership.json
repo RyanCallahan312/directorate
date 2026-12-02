@@ -846,6 +846,16 @@
       ],
       "owner": "W1-b"
     },
+    "P03": {
+      "edits": ["src/records/reads.ts"],
+      "guards": [
+        {
+          "file": "test/binding.test.ts",
+          "title": "Binding finishes a replacement whose proposal exists only in the pair journal"
+        }
+      ],
+      "owner": "W1-d"
+    },
     "P1": {
       "edits": ["src/workflow/review/door-access.ts"],
       "guards": [
@@ -1567,6 +1577,8 @@
       {
         "sources": [
           "src/workflow/review/binding.ts",
+          "src/workflow/review/binding/effect/open.ts",
+          "src/workflow/review/binding/effect/reserve.ts",
           "src/workflow/review/binding/effect/validate.ts",
           "src/workflow/review/binding/intent.ts",
           "src/workflow/review/binding/machine/machine.ts",
@@ -2619,6 +2631,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -2753,6 +2766,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -2878,6 +2892,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -2968,6 +2983,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3032,6 +3048,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3131,6 +3148,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3273,6 +3291,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3370,6 +3389,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3481,6 +3501,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3575,6 +3596,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3676,6 +3698,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3765,6 +3788,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3853,6 +3877,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -3930,6 +3955,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4007,6 +4033,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4059,7 +4086,7 @@
           "test/property-dispatch-pair.ts",
           "test/property.ts"
         ],
-        "usedBy": ["A3", "KEPOCH", "L1", "L3", "L5b", "P2a", "P3b", "P4"]
+        "usedBy": ["A3", "KEPOCH", "L1", "L3", "L5b", "P03", "P2a", "P3b", "P4"]
       },
       {
         "sources": [
@@ -4120,6 +4147,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4149,6 +4177,7 @@
         "sources": ["test/fixtures.ts"],
         "usedBy": [
           "A1",
+          "A3",
           "A7",
           "A7b",
           "A8",
@@ -4165,10 +4194,14 @@
           "I5",
           "KADOPT",
           "KRENDER",
+          "L1",
           "L2",
+          "L3",
           "L4",
           "L5",
+          "L5b",
           "N11",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4236,6 +4269,7 @@
           "N4c",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4305,6 +4339,7 @@
           "N4b",
           "N4c",
           "N7",
+          "P03",
           "P1",
           "P2a",
           "P2b",
@@ -4429,6 +4464,7 @@
           "L5b",
           "N7",
           "N7b",
+          "P03",
           "P1",
           "P5",
           "P6",
@@ -9111,6 +9147,7 @@
         "sources": ["test/fixtures.ts"],
         "usedBy": [
           "test/binding-markers.test.ts",
+          "test/binding.test.ts",
           "test/contracts.test.ts",
           "test/dispatch-claim.test.ts",
           "test/dispatch-end-compat.test.ts",

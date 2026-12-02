@@ -88,4 +88,28 @@ export const reviewBinding = [
       "a Binding's `recovering` with no intent pending returns at once: no hint is rebuilt, and a marker left on a reported review stays",
     rule: "a Binding with nothing pending rebuilds its session's hint and clears a stale marker (plan, Binding `recovering`; final audit ii-2)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/records/reads.ts",
+        find: `    const committed = yield* pending(id);
+
+    const raw = committed
+      ? committed.seal
+      : yield* readRecord(id, file(id, "seal.json"), \`Cannot read seal \${id}\`);`,
+        replace: `    const raw = yield* readRecord(id, file(id, "seal.json"), \`Cannot read seal \${id}\`);`,
+      },
+    ],
+    guards: [
+      {
+        file: "test/binding.test.ts",
+        title:
+          "Binding finishes a replacement whose proposal exists only in the pair journal",
+      },
+    ],
+    id: "P03",
+    mutation:
+      "Records reads seal.json alone instead of taking the committed seal from the pair journal",
+    rule: "Binding finishes a committed replacement even before its pair journal has been applied",
+  }),
 ];

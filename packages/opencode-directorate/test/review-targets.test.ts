@@ -41,7 +41,8 @@ import {
   withBudgetFooter,
 } from "../src/seal/sessions.ts";
 import { history, renderRegions } from "../src/seal/views.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
+import { bureauLayer, shipStamp } from "../src/workflow/review/review.ts";
+import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
 import { bareSeal, createSeal, emptyLedger } from "./fixtures.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { runPromise } from "./logs.ts";
@@ -110,6 +111,14 @@ test("freshness stays pending before 20 seconds and reports its exact timeout at
 });
 
 test("the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision", async () => {
+  // SAFETY: hydrating this reported review only needs the location and its marker lookup during the epilogue.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    location: { directory: "/test" },
+    session: {
+      instructions: { entry: { list: () => Effect.succeed([]) } },
+    },
+  });
+
   await run(
     Effect.gen(function* reportedDoor() {
       const store = yield* Records;
@@ -168,9 +177,39 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
       assert.ok(committed.version);
       assert.deepEqual(committed.seal, seal);
       assert.deepEqual(seen, ["takeover body", "ship body"]);
+
+      const stamp = yield* shipStamp;
+      const first = ShipIdSchema.make("11111111-1111-4111-8111-111111111111");
+      const second = ShipIdSchema.make("22222222-2222-4222-8222-222222222222");
+
+      assert.equal(yield* stamp(seal.id, first), first);
+      const firstSaved = yield* store.load(seal.id);
+      assert.equal(
+        firstSaved.ship,
+        first,
+        "first stamp must persist on a reported seal"
+      );
+      assert.deepEqual(firstSaved.reportedAt, seal.reportedAt);
+      const firstVersion = yield* store.version(seal.id);
+
+      assert.equal(
+        yield* stamp(seal.id, second),
+        first,
+        "competing stamp must return the first Ship ID"
+      );
+      assert.deepEqual(
+        yield* store.load(seal.id),
+        firstSaved,
+        "competing stamp must not change the stored seal"
+      );
+      assert.deepEqual(
+        yield* store.version(seal.id),
+        firstVersion,
+        "competing stamp must not rewrite the stored seal"
+      );
     }).pipe(
-      // SAFETY: neither a quiet writer, a takeover, nor a ship link consults the host here.
-      Effect.provideService(Host, Object.create(null) as Plugin.Context)
+      Effect.provide(Layer.fresh(bureauLayer)),
+      Effect.provideService(Host, host)
     )
   );
 });

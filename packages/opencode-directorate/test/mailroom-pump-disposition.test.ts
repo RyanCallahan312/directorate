@@ -31,6 +31,7 @@ import {
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
+import type { EventRejection } from "xstate";
 
 import {
   claimKey,
@@ -302,6 +303,46 @@ test("a replied ask waits on its busy writer but need not wait for idle after st
         Exit.succeed(1),
         "stop released the waiter at the same clock time"
       );
+    })
+  ));
+
+test("a writer stopped by the ask event factory is replaced without sending it a dead letter", () =>
+  run((rig) =>
+    Effect.gen(function* stoppedBeforeOffer() {
+      assert.equal(yield* rig.ask(4), 4);
+      const [incumbent] = rig.actors;
+      assert.ok(incumbent);
+
+      const rejected: string[] = [];
+
+      const subscription = incumbent.system.onRejectedEvent(
+        ({ event }: EventRejection) => {
+          rejected.push(event.type);
+        }
+      );
+
+      rig.controls.beforeOffer = (actor) => {
+        if (actor === incumbent) {
+          actor.stop();
+          assert.equal(actor.getSnapshot().status, "stopped");
+        }
+      };
+
+      const answer = yield* rig
+        .ask(1)
+        .pipe(Effect.ensuring(Effect.sync(() => subscription.unsubscribe())));
+
+      assert.equal(answer, 5);
+      assert.equal(rig.read(), 5);
+      assert.equal(rig.actors.length, 2);
+
+      const [, first] = rig.offers;
+      assert.ok(first);
+      assert.deepEqual(rig.offers.slice(1), [
+        { id: first.id, writer: 1 },
+        { id: first.id, writer: 2 },
+      ]);
+      assert.deepEqual(rejected, []);
     })
   ));
 
