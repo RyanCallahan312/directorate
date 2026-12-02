@@ -31,7 +31,7 @@
     "destination": "discard",
     "reason": "The named capture factory replaces the section divider.",
     "proof": {
-      "digest": "7f8143ca58a49aa7ee2f0b3ab9e03a45dfc47c1cedf785fd6820dadfae9921dc",
+      "digest": "cd89e1f30b4016a0c3620ffe9689c537fba1dd295d4d493af46efbe0f1081758",
       "name": "reviewCapture"
     }
   },

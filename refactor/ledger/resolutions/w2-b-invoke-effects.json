@@ -49,7 +49,7 @@
     "destination": "mode",
     "reason": "The production notifier finds the owner's parent and sends only to a local, unarchived, unreverted session, without resuming it. Report applies the recovered-owner qualification before reaching this invoke dependency.",
     "proof": {
-      "digest": "12ca866521ac478bbf0ad97294fdf1e7e957bc427671d5f40800ef500c8dce66",
+      "digest": "38cff7e09091a532b5625467e0aa2355fba038ff85c9c152f99127c13cc970f0",
       "name": "notifyRecoveredReview"
     }
   },

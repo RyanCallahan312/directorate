@@ -39,8 +39,8 @@ import {
 } from "./job-routing.ts";
 import type { TransferJob } from "./job-routing.ts";
 import type { ShipSetup } from "./machine.ts";
-import { advance, deliveredOwn, prove } from "./recovery-routing.ts";
-import { route } from "./route.ts";
+import { advance, prove } from "./recovery-routing.ts";
+import { deliveredOwn, route } from "./route.ts";
 
 export const blockingState = (setup: ShipSetup, transfer: TransferJob) =>
   setup.createStateConfig("live.progress.preemptible.blocking", {
@@ -214,13 +214,7 @@ export const inquiringState = (setup: ShipSetup, transfer: TransferJob) =>
         }
 
         if (value.value) {
-          return transfer(
-            deliveredOwn(context, input.ship, {
-              at: input.at,
-              delivered: true,
-              id: input.id,
-            })
-          );
+          return transfer(deliveredOwn(context, input.ship, input));
         }
 
         return transfer(

@@ -84,13 +84,14 @@ export const reviewSessionMarkers = (
     const clearWith = (clear: ClearMarker) =>
       Ref.set(clearer, Option.some(clear));
 
+    const rawMarkers = {
+      putMarker: base.putMarker,
+      recordedMarker: base.recordedSeal,
+      removeMarkerIf: base.removeMarkerIf,
+    };
+
     return {
       clearWith,
-      markers: SessionMarkers.of({
-        close,
-        putMarker: base.putMarker,
-        recordedMarker: base.recordedSeal,
-        removeMarkerIf: base.removeMarkerIf,
-      }),
+      markers: SessionMarkers.of({ close, ...rawMarkers }),
     };
   });

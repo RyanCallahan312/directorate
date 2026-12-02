@@ -2,7 +2,7 @@ import { createEffectLogic } from "@xstate/effect";
 import { Effect } from "effect";
 
 import { SessionHints } from "../../../../platform/platform.ts";
-import { SessionMarkers } from "../../../../seal/seal.ts";
+import { SessionMarkers as BureauSessionMarkers } from "../../../../seal/seal.ts";
 import {
   ClearInputSchema,
   ClearedPrefixSchema,
@@ -12,7 +12,7 @@ import {
 export const clearLogic = createEffectLogic({
   effect: ({ input }) =>
     Effect.gen(function* clear() {
-      const markers = yield* SessionMarkers;
+      const markers = yield* BureauSessionMarkers;
       const hints = yield* SessionHints;
 
       yield* Effect.forEach(

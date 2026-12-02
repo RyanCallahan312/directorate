@@ -22,8 +22,8 @@
     "destination": "discard",
     "reason": "The window calculation takes an explicit budget first and otherwise multiplies a panel review’s per-mode default by PANEL_BUDGET_FACTOR.",
     "proof": {
-      "digest": "4dbde3607c8fda4e2205a48ca58049f1cc8f1f255c771259d779bbeb68dff559",
-      "name": "sealing"
+      "digest": "cd39cf06b81af4fb3fa151d1a44046fe3931c6973dd81f17a95149d0e773c9c1",
+      "name": "prepareFreshCapture"
     }
   },
   {

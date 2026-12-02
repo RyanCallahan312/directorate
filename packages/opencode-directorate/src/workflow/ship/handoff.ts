@@ -300,19 +300,15 @@ export const relinked = (
 
   const reason = Option.match(stampEvidence, {
     onNone: () => "its seal is gone.",
-    onSome: (recordedOwner) => {
-      const answeredWithoutShip = recordedOwner === undefined;
-
-      return answeredWithoutShip
+    onSome: (recordedOwner) =>
+      recordedOwner === undefined
         ? (why ?? unstamped)
-        : "it names another ship.";
-    },
+        : "it names another ship.",
   });
 
+  const failure = unlinked(seal, reason);
+
   return isShipComplete(ship)
-    ? { failure: unlinked(seal, reason) }
-    : {
-        failure: unlinked(seal, reason),
-        write: paused(ship, unlinked(seal, reason)),
-      };
+    ? { failure }
+    : { failure, write: paused(ship, failure) };
 };

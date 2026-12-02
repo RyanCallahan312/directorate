@@ -4,7 +4,10 @@ import { scopeOf } from "../../../exclusions.ts";
 import { reopen } from "../../../feature/ledger/decide.ts";
 import { Ledger } from "../../../feature/ledger/entry.ts";
 import { driftCleared } from "../../../feature/report/directive.ts";
-import { carryMarks, coverageSummary } from "../../../seal/coverage.ts";
+import {
+  carryMarks as carryUnchangedCoverage,
+  coverageSummary,
+} from "../../../seal/coverage.ts";
 import { Seal } from "../../../seal/record.ts";
 import { Region } from "../../../seal/region.ts";
 import {
@@ -50,7 +53,7 @@ const applyRefreshEvidence = (
   ledger: Ledger,
   { captured, changes }: typeof CaptureEvidenceSchema.Type
 ) => {
-  const next = carryMarks(captured, seal);
+  const next = carryUnchangedCoverage(captured, seal);
 
   const moved = movedUnder(
     seal,

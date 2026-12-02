@@ -221,7 +221,7 @@ const completePosted =
 
 export const postReviewCommand =
   (
-    office: ReviewSubmission,
+    { post: postOnActivation }: Pick<ReviewSubmission, "post">,
     doors: Channel<true, never>,
     jobs: ReviewJobs["Service"],
     cancels: ReturnType<typeof reviewCancellation>,
@@ -258,7 +258,7 @@ export const postReviewCommand =
         }
       });
 
-      yield* office.post(
+      yield* postOnActivation(
         doors,
         sealId,
         (requestId) => {

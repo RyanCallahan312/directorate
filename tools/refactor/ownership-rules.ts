@@ -102,7 +102,7 @@ const TEST: ReadonlyMap<Owner, RegExp> = new Map<Owner, RegExp>([
   ["W2-c", /^binding(?:-markers)?\.test\.ts$/u],
   [
     "W2-d",
-    /^ship(?:-(?:actor|handoff(?:\.property)?|handover|inbox|transitions|yield))?\.test\.ts$/u,
+    /^ship(?:-(?:actor|handoff(?:\.property)?|handover|inbox|live-routing|transitions|yield))?\.test\.ts$/u,
   ],
   ["W2-e", /^ship-(?:bounds|command|evidence|landed)\.test\.ts$/u],
   ["W3-b", /^(?:git-fixture|harness)\.test\.ts$/u],

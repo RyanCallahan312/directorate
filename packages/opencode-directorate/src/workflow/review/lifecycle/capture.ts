@@ -12,7 +12,6 @@ import {
 import { emptyLedger } from "../../../records/records.ts";
 import { Seal } from "../../../seal/record.ts";
 import { SealIdSchema } from "../../../seal/seal-id.ts";
-import type { SealId } from "../../../seal/seal-id.ts";
 import {
   capture,
   resolveEnds,
@@ -55,63 +54,62 @@ const SealRequestSchema = Schema.Struct({
 
 const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 
-export const toCapture = <A, E, R>(
-  id: SealId,
-  attempt: Effect.Effect<Opened<A>, E, R>
-) => ({ attempt, id });
-
 export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
 
-export const sealing = Effect.fn("Directorate.sealing")(function* sealing(
-  input: typeof SealRequestSchema.Type,
-  beforeCapture?: () => Effect.Effect<void>
-) {
-  const top = yield* (yield* GitCommands).root(input.repo);
-  const host = yield* hostDirectory;
-  const { pid } = yield* ProcessIdentity;
-  const createdAt = yield* DateTime.now;
-  const id = input.id ?? (yield* sealId(createdAt));
-  const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
+export type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
 
-  const window = Window.open(
-    createdAt,
-    input.budgetMinutes ??
-      DEFAULT_BUDGET[input.mode] * (panel ? PANEL_BUDGET_FACTOR : 1)
-  );
+export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
+  function* prepareFreshCapture(
+    input: typeof SealRequestSchema.Type,
+    beforeCapture?: () => Effect.Effect<void>
+  ) {
+    const top = yield* (yield* GitCommands).root(input.repo);
+    const host = yield* hostDirectory;
+    const { pid } = yield* ProcessIdentity;
+    const createdAt = yield* DateTime.now;
+    const id = input.id ?? (yield* sealId(createdAt));
+    const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
 
-  return toCapture(
-    id,
-    Effect.gen(function* attempt() {
-      const ends = yield* resolveEnds(top, Target.make(input.target));
+    const window = Window.open(
+      createdAt,
+      input.budgetMinutes ??
+        DEFAULT_BUDGET[input.mode] * (panel ? PANEL_BUDGET_FACTOR : 1)
+    );
 
-      const seal = yield* capture(
-        Seal.open(
-          {
-            baseSha: ends.baseSha,
-            baseTip: ends.baseTip,
-            description: ends.description,
-            headSha: ends.headSha,
-            id,
-            lensesOff: input.lensesOff,
-            mode: input.mode,
-            panel,
-            postImage: ends.postImage,
-            question: input.question,
-            repo: top,
-            target: ends.target,
-          },
-          window,
-          initialCustody(input.owner, host, pid)
-        ),
-        ends.scope,
-        beforeCapture
-      );
+    return {
+      attempt: Effect.gen(function* attempt() {
+        const ends = yield* resolveEnds(top, Target.make(input.target));
 
-      return { ledger: emptyLedger, out: seal, seal };
-    }).pipe(
-      retryCaptureOnDrift(
-        "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
-      )
-    )
-  );
-});
+        const seal = yield* capture(
+          Seal.open(
+            {
+              baseSha: ends.baseSha,
+              baseTip: ends.baseTip,
+              description: ends.description,
+              headSha: ends.headSha,
+              id,
+              lensesOff: input.lensesOff,
+              mode: input.mode,
+              panel,
+              postImage: ends.postImage,
+              question: input.question,
+              repo: top,
+              target: ends.target,
+            },
+            window,
+            initialCustody(input.owner, host, pid)
+          ),
+          ends.scope,
+          beforeCapture
+        );
+
+        return { ledger: emptyLedger, out: seal, seal };
+      }).pipe(
+        retryCaptureOnDrift(
+          "Files kept changing while sealing (3 attempts). Wait until edits stop, then seal again."
+        )
+      ),
+      id,
+    };
+  }
+);

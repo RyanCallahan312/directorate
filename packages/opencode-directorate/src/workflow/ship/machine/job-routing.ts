@@ -191,16 +191,23 @@ export const queue = (
   kind: typeof JobSchema.Type.kind,
   label: string,
   trigger: typeof TriggerSchema.Type
-) => ({
-  context: {
-    ...context,
-    accepted: requestId,
-    inbox: [
-      ...context.inbox,
-      JobSchema.make({ inquired: false, kind, label, requestId, trigger }),
-    ],
-  },
-});
+) => {
+  const job = JobSchema.make({
+    inquired: false,
+    kind,
+    label,
+    requestId,
+    trigger,
+  });
+
+  return {
+    context: {
+      ...context,
+      accepted: requestId,
+      inbox: [...context.inbox, job],
+    },
+  };
+};
 
 export const aborted = (context: Context) =>
   continueJob(context, { intent: "FailUnexpectedly" });

@@ -6,7 +6,7 @@ import { currentSeverity } from "../../../feature/ledger/decide.ts";
 import type { EntryId } from "../../../feature/ledger/entry.ts";
 import { coverageSummary } from "../../../seal/coverage.ts";
 import type { Seal } from "../../../seal/record.ts";
-import type { rechecking } from "../lifecycle.ts";
+import type { prepareRecheckCapture } from "../lifecycle.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
@@ -61,7 +61,7 @@ export const sealSummary = (seal: Seal) => {
 export const recheckSummary = (
   earlier: Seal,
   r: Effect.Success<
-    Effect.Success<ReturnType<typeof rechecking>>["attempt"]
+    Effect.Success<ReturnType<typeof prepareRecheckCapture>>["attempt"]
   >["out"]
 ) => {
   const cov = coverageSummary(r.seal);

@@ -14,7 +14,12 @@ import { EpochMillis } from "../src/platform/stored.ts";
 import { Region } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { ShipIdSchema } from "../src/workflow/review/ship-link.ts";
-import { NoDecision, StartMode } from "../src/workflow/ship/decision.ts";
+import {
+  NoDecision,
+  RestingShipSchema,
+  restingShip,
+  StartMode,
+} from "../src/workflow/ship/decision.ts";
 import type { Proof } from "../src/workflow/ship/handoff.ts";
 import { JobSchema, ReconcileTrigger } from "../src/workflow/ship/job.ts";
 import type { shipMachine } from "../src/workflow/ship/machine/machine.ts";
@@ -160,6 +165,21 @@ const fields = {
 
 const waiting = ShipState.make({ ...fields, status: "waiting" });
 const active = ShipState.make({ ...fields, status: "active" });
+
+test("resting waits for its own input and can be executing before submission", () => {
+  const rest = RestingShipSchema.cases;
+  const beforeSubmission = clearTurnState(active);
+  const queuedInput = enqueued(beforeSubmission, { id: MARKER }, false);
+  const deliveredInput = delivered(queuedInput, MARKER, EpochMillis.make(0));
+
+  assert.deepEqual(restingShip(beforeSubmission), rest.Executing.make({}));
+  assert.deepEqual(restingShip(queuedInput), rest.Waiting.make({}));
+  assert.deepEqual(restingShip(deliveredInput), rest.Executing.make({}));
+  assert.deepEqual(
+    restingShip(paused(queuedInput, "paused")),
+    rest.PausedPending.make({})
+  );
+});
 
 test("Ship invoke outputs distinguish an answered failure from successful absence and a direct decision", () => {
   const job = JobSchema.make({

@@ -175,16 +175,16 @@ export const repairingState = (setup: ShipSetup, transfer: TransferJob) =>
         why: input.why,
       }),
       onDone: ({ context, event }) => {
-        const { input, value } = event.output;
+        const { input, value: resolvedStamp } = event.output;
 
-        if (Option.isNone(value)) {
+        if (Option.isNone(resolvedStamp)) {
           return transfer(restored({ ...context, attachPending: true }));
         }
 
         const { failure, write } = relinked(
           context.owned ? context.ship : undefined,
           input.seal,
-          value.value,
+          resolvedStamp.value,
           input.why
         );
 

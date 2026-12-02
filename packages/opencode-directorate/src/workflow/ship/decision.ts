@@ -85,6 +85,9 @@ export const RestingShipSchema = Schema.TaggedUnion({
   WokenByNotice: {},
 });
 
+const awaitsChildren = (ship: ShipState) =>
+  Object.keys(ship.awaiting ?? {}).length > 0;
+
 export const restingShip = (ship: ShipState | undefined) => {
   const rest = RestingShipSchema.cases;
 
@@ -97,11 +100,13 @@ export const restingShip = (ship: ShipState | undefined) => {
   }
 
   if (isActive(ship)) {
-    if (!ship.inbox && ship.wokeAt !== undefined) {
+    const betweenOwnTurns = !ship.inbox;
+
+    if (betweenOwnTurns && ship.wokeAt !== undefined) {
       return rest.WokenByNotice.make({});
     }
 
-    return !ship.inbox && Object.keys(ship.awaiting ?? {}).length
+    return betweenOwnTurns && awaitsChildren(ship)
       ? rest.ParkedForChildren.make({})
       : rest.Executing.make({});
   }
@@ -178,7 +183,7 @@ export const consumeSucceededTurn = (ship: ShipState, unproven: string) => {
 
   const used = consumed(ship);
 
-  return Object.keys(used.awaiting ?? {}).length
+  return awaitsChildren(used)
     ? outcome.Store.make({ ship: used })
     : outcome.Advance.make({ from: used });
 };

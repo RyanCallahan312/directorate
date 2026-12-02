@@ -37,11 +37,14 @@ import { getMicrosteps, types } from "xstate";
 import type { AnyStateMachine } from "xstate";
 
 import { platformLayer } from "../src/index.ts";
+import type { Platform } from "../src/index.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   Host,
+  Mailroom,
   processLock,
   RequestIdSchema,
+  WriterCarryover,
 } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
@@ -65,6 +68,8 @@ import {
 } from "../src/workflow/ship/logic.ts";
 import { shipMachine } from "../src/workflow/ship/machine/machine.ts";
 import { heldJobOf } from "../src/workflow/ship/machine/selectors.ts";
+import { shipRecovery } from "../src/workflow/ship/office/recovery.ts";
+import { registerWriters } from "../src/workflow/ship/office/writers.ts";
 import { ShipPrompt } from "../src/workflow/ship/prompt.ts";
 import type { Handover } from "../src/workflow/ship/protocol.ts";
 import { BootIdSchema } from "../src/workflow/ship/run.ts";
@@ -231,7 +236,7 @@ const doorReview = (
 };
 
 type Services = Context.Context<
-  Host | Layer.Success<typeof shipCapabilities> | Records
+  Host | Layer.Success<typeof shipCapabilities> | Platform
 >;
 
 /** Runs `body` with a Ship desk over `host` and the Review door, on the test clock, with a stored seal. */
@@ -287,6 +292,88 @@ const pausedShip = (location: string, boot: BootId, pid: number) =>
 
 const storedShip = (values: Map<string, Schema.Json>) =>
   Schema.decodeUnknownSync(ShipState)(values.get(SHIP_KEY));
+
+test("Ship boot adopts local running writers after collecting every storage page", () => {
+  const fake = fakeHost();
+  const later = SessionIdSchema.make("ses_bounds-later");
+  const laterKey = `ship:${later}`;
+  const pausedKey = "ship:ses_paused";
+  const foreignKey = "ship:ses_foreign";
+  const corruptKey = "ship:ses_corrupt";
+  const pages: (string | undefined)[] = [];
+  const hydrated: string[] = [];
+
+  const entries = (keys: readonly string[]) =>
+    keys.map((key) => ({ key, value: fake.values.get(key) ?? null }));
+
+  const host = {
+    ...fake.host,
+    storage: {
+      ...fake.host.storage,
+      get: (key: string) =>
+        fake.host.storage.get(key).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (key.startsWith("ship:")) {
+                assert.deepEqual(pages, [undefined, SHIP_KEY]);
+                hydrated.push(key);
+              }
+            })
+          )
+        ),
+      scan: ({
+        after,
+        prefix,
+      }: Parameters<Plugin.Context["storage"]["scan"]>[0]) =>
+        Effect.sync(() => {
+          assert.equal(prefix, "ship:");
+          pages.push(after);
+
+          return after === undefined
+            ? { entries: entries([SHIP_KEY, pausedKey]), next: SHIP_KEY }
+            : { entries: entries([foreignKey, laterKey, corruptKey]) };
+        }),
+    },
+  };
+
+  const review = doorReview(() => Effect.void);
+
+  return withDesk(host, review.door, (services) =>
+    Effect.gen(function* boot() {
+      const { run } = yield* ShipIdentity;
+      const store = yield* ShipStore;
+      const carryover = yield* WriterCarryover;
+      const mailroom = yield* Mailroom;
+
+      const ship = startShip({
+        ...run,
+        id: SHIP,
+        request: "",
+        startedAt: EpochMillis.make(0),
+        step: ReviewStep.make({}),
+      });
+
+      fake.values.set(SHIP_KEY, toStored(ship));
+      fake.values.set(laterKey, toStored(ship));
+      fake.values.set(pausedKey, toStored(paused(ship, "paused")));
+      fake.values.set(
+        foreignKey,
+        toStored(ShipState.make({ ...ship, location: "elsewhere" }))
+      );
+      fake.values.set(corruptKey, {});
+
+      const writers = yield* registerWriters(store, carryover);
+      yield* mailroom.resume;
+      yield* shipRecovery(writers, store, carryover, mailroom).bootRunning;
+
+      assert.deepEqual(hydrated.toSorted(), [SHIP_KEY, laterKey].toSorted());
+      assert.deepEqual(
+        new Set(yield* writers.actors.keys),
+        new Set([LEAD, later])
+      );
+    }).pipe(Effect.provideContext(services))
+  );
+});
 
 test("Ship write numbers count prompt intent and render writes, not attach intent or no-op render", () => {
   const id = MessageIdSchema.make("msg_numbered_write");

@@ -108,23 +108,25 @@ export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
           return;
         }
 
-        const reviewWithinDeadline = yield* routing
+        const lookupTimedOut = Option.none<Seal | undefined>();
+
+        const confirmedReview = yield* routing
           .hinted(event.sessionID)
           .pipe(
             Effect.asSome,
             pastHookDeadline(
-              Option.none<Seal | undefined>(),
+              lookupTimedOut,
               "the request offers only the tools kept at lockdown"
             )
           );
 
-        if (Option.isNone(reviewWithinDeadline)) {
+        if (Option.isNone(confirmedReview)) {
           yield* restrictUnconfirmedRequest(event);
 
           return;
         }
 
-        const confirmedSeal = reviewWithinDeadline.value;
+        const confirmedSeal = confirmedReview.value;
 
         yield* appendLiaisonSettings(event, confirmedSeal);
 

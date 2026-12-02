@@ -2,7 +2,10 @@ import { createEffectLogic } from "@xstate/effect";
 import { Effect, Option } from "effect";
 
 import { SessionHints } from "../../../../platform/platform.ts";
-import { SessionMarkers, SessionRouting } from "../../../../seal/seal.ts";
+import {
+  SessionMarkers as BureauSessionMarkers,
+  SessionRouting,
+} from "../../../../seal/seal.ts";
 import { ReviewBureau } from "../../bureau.ts";
 import { PendingChangeSchema } from "../intent.ts";
 import { DetachedBindingMarker } from "../ports.ts";
@@ -38,7 +41,7 @@ export const markBindingLogic = createEffectLogic({
       const hints = yield* SessionHints;
       const { clearMarker } = yield* DetachedBindingMarker;
       const routing = yield* SessionRouting;
-      const markers = yield* SessionMarkers;
+      const markers = yield* BureauSessionMarkers;
       const { commit, session } = input;
       const { previousOwner, seal, resumed } = markerCustody(commit);
 

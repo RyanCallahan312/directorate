@@ -80,35 +80,27 @@ const announcedOr = (
         Effect.asVoid
       );
 
-const readStored = (
+const readCommittedUnlessUnchanged = (
   store: Records["Service"],
   sealId: SealId,
   last: Option.Option<typeof SeenSchema.Type>
 ) =>
-  Effect.gen(function* read() {
-    const bestEffortVersion = yield* store
+  Effect.gen(function* readCommitted() {
+    const probedVersion = yield* store
       .version(sealId)
       .pipe(Effect.orElseSucceed(Function.constUndefined));
 
     if (
       Option.isSome(last) &&
-      bestEffortVersion !== undefined &&
-      sameVersion(bestEffortVersion, last.value.version)
+      probedVersion !== undefined &&
+      sameVersion(probedVersion, last.value.version)
     ) {
       return [last.value.seal, last] as const;
     }
 
-    const committed = yield* store.open(sealId);
+    const { seal, version } = yield* store.open(sealId);
 
-    return [
-      committed.seal,
-      Option.some(
-        SeenSchema.make({
-          seal: committed.seal,
-          version: committed.version,
-        })
-      ),
-    ] as const;
+    return [seal, Option.some(SeenSchema.make({ seal, version }))] as const;
   });
 
 const elsewhere = (
@@ -144,7 +136,7 @@ const elsewhere = (
             }
           }
 
-          return yield* readStored(store, sealId, last);
+          return yield* readCommittedUnlessUnchanged(store, sealId, last);
         })
       );
     })
@@ -152,7 +144,7 @@ const elsewhere = (
 
 type ObserveError = Stream.Error<ReturnType<typeof elsewhere>> | MailroomError;
 
-const into =
+const forwardSealsOrFail =
   (sink: Queue.Queue<Seal, ObserveError | Cause.Done>) =>
   (seals: Stream.Stream<Seal, ObserveError>) =>
     seals.pipe(
@@ -195,7 +187,7 @@ const followObservation = (
   Effect.gen(function* observing() {
     const key = reviewClaim(sealId);
     const sink = yield* Queue.unbounded<Seal, ObserveError | Cause.Done>();
-    const send = into(sink);
+    const send = forwardSealsOrFail(sink);
 
     const following = observerDeskOf(
       Effect.gen(function* locate() {

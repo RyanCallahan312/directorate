@@ -66,13 +66,13 @@ const make = Effect.gen(function* makeShipStamp() {
                   return Effect.succeed(Option.none<ShipId | undefined>());
                 }
 
-                const storedStampStillUnknown = found.ship === undefined;
+                if (found.ship === undefined) {
+                  return Effect.fail(
+                    new StampUnanswered({ message: causeMessage(cause) })
+                  );
+                }
 
-                return storedStampStillUnknown
-                  ? Effect.fail(
-                      new StampUnanswered({ message: causeMessage(cause) })
-                    )
-                  : Effect.succeedSome<ShipId | undefined>(found.ship);
+                return Effect.succeedSome<ShipId | undefined>(found.ship);
               })
             )
         )
