@@ -76,15 +76,15 @@ import {
 import { inspectPrivate } from "./arbitraries/private.ts";
 import { assertShipRoots } from "./arbitraries/ship.ts";
 import {
+  source,
+  substitute,
+  withFixtures,
+} from "./arbitraries/source-fixtures.ts";
+import {
   assertJsonCodecInventory,
   shipWriter,
   wireRoots,
 } from "./arbitraries/wire.ts";
-import {
-  source,
-  substitute,
-  withFixtures,
-} from "./architecture-semantic-fixtures.ts";
 import { machines } from "./machines/fixtures.ts";
 import { check } from "./property.ts";
 import { epochs } from "./wire/cases.ts";

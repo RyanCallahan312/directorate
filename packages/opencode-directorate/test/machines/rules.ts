@@ -14,7 +14,6 @@ export interface LiveMachine {
   readonly exported: string;
   readonly name: string;
   readonly machine: AnyStateMachine;
-  readonly chart: string;
   readonly excluded: readonly CannotArrive[];
 }
 

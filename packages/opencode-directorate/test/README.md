@@ -7,7 +7,7 @@ The two overlap worker-reap fixtures also have 120 seconds for revision staging,
 ## While you work: one file, or what your change reaches
 
 - `bun run test:file test/<file>.test.ts`: one file (`node --test --test-timeout=60000`). Add `--test-name-pattern="<title fragment>"` to run one test.
-- `bun run test:changed [<git-ref>]`: the test files that changed since `ref`, plus every test file that imports a changed file, directly or not. The ref defaults to the merge-base with `v0.2.0-development`. `node test/changed.ts [<ref>]` only lists them. The scan reads literal relative imports. It cannot see computed import specifiers, files a test reads at run time (fixtures, `agents/`, `skills/`, the built `dist/` bundle, the statecharts), scripts a test spawns, or dependencies under `node_modules`. A change to any of those needs the full suite.
+- `bun run test:changed [<git-ref>]`: the test files that changed since `ref`, plus every test file that imports a changed file, directly or not. The ref defaults to the merge-base with `v0.2.0-development`. `node test/changed.ts [<ref>]` only lists them. The scan reads literal relative imports. It cannot see computed import specifiers, files a test reads at run time (fixtures, `agents/`, `skills/`, the built `dist/` bundle), scripts a test spawns, or dependencies under `node_modules`. A change to any of those needs the full suite.
 - `bun run controls --changed [<git-ref>]`: only the negative controls whose mutated file or guarding test changed since `ref`, or a test helper that guard imports. It prints the controls it skipped and leaves `controls/RESULTS.md` alone. `--only <id>[,<id>…]` runs named controls.
 
 The TypeScript 7.0.2 dependency patch lets `API.close()` shut down on EOF instead of racing it with SIGTERM. Its five-second watchdog starts after the transport hands off EOF and watches process exit, not stdio drain. On a TypeScript upgrade, run `bun run test:file 'test/native-compiler*.test.ts'` to check whether the patch is still needed. Keep the patch registered in the root manifest as well as the lockfile: Bun 1.3.14 does not apply a lockfile-only patch on a clean frozen install.
@@ -26,7 +26,7 @@ A change to a shared piece reaches every host. Run `node --test 'test/blackbox/*
 
 ## Before a merge: run local CI once
 
-Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml` and the [atlas tools](../src/statecharts/README.md). The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), every mutation and its pristine baseline, and rebuilding and comparing the atlas. A missing tool or stale atlas fails CI. CI leaves the published atlas and the committed controls report alone.
+Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml`. The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), and every mutation and its pristine baseline. CI leaves the committed controls report alone.
 
 Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation.
 
@@ -40,6 +40,6 @@ Each package pass gets a private home and XDG directories so your global Git ign
 
 On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `xcrun`. If `/bin/dash` is executable and the temporary path contains no colon, CI puts a directory containing only a Git launcher first on the test `PATH`, leaving the remaining entries in order. Otherwise, CI keeps the resolved Git directory just before `/usr/bin`.
 
-## Concurrency or harness changes: also run stress
+## Stress testing: explicit request only
 
-Run `bun run ci:stress` at the root on the same revision. It runs the entire package suite five times at normal concurrency and twice with `--test-concurrency=18`, in sequence. The stress campaign is timed separately and does not repeat the mutation, atlas, lint, or typecheck stages. When a pass fails, reproduce the named test at the reported concurrency before running the campaign again.
+Run `bun run ci:stress` only when explicitly requested, even for concurrency or harness changes. While iterating, use fast checks and scoped tests. The stress campaign runs the entire package suite five times at normal concurrency and twice with `--test-concurrency=18`, in sequence, without repeating the mutation, lint, or typecheck stages. If a pass fails, reproduce the named test at the reported concurrency.

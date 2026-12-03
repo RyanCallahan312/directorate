@@ -12,7 +12,7 @@
     "format": "ultracite fix",
     "typecheck": "turbo run typecheck && bun run check:tools",
     "test": "turbo run test && bun run test:tools",
-    "test:tools": "node --test --test-timeout=60000 'tools/*.test.ts' 'tools/architecture/*.test.ts' 'tools/oxlint/directorate/**/*.test.ts' 'packages/opencode-directorate/test/blackbox/*.test.ts' '.agents/skills/model-based-testing/scripts/*.test.mjs'",
+    "test:tools": "node --test --test-timeout=60000 'tools/*.test.ts' 'tools/oxlint/directorate/**/*.test.ts' 'packages/opencode-directorate/test/blackbox/*.test.ts' '.agents/skills/model-based-testing/scripts/*.test.mjs'",
     "controls": "bun run --cwd packages/opencode-directorate controls",
     "check": "turbo run lint typecheck test --continue=dependencies-successful && bun run check:tools && bun run test:tools && bun run controls --applies",
     "check:tools": "tsc -p tools/tsconfig.json && tsc -p tools/oxlint/directorate/tsconfig.json",

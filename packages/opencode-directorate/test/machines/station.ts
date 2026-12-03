@@ -2,7 +2,6 @@ import { stationMachine } from "../../src/platform/station/machine/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const station = {
-  chart: "28-plugin-activation.mmd",
   excluded: [
     {
       events: ["SUBSCRIBED"],

@@ -6,8 +6,9 @@ Run `bun install --frozen-lockfile` to install dependencies and patch TypeScript
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 
-- `bun run check` runs lint, formatting checks, type checking, and tests.
-- `bun run ci` is the complete local verification gate. For concurrency or test-harness changes also run `bun run ci:stress` (see `packages/opencode-directorate/test/README.md`).
+- While iterating, run only fast checks (lint, formatting, and type checking) and tests scoped to the change.
+- `bun run check` runs lint, formatting checks, type checking, and tests. `bun run ci` is the complete local verification gate.
+- Do not run `bun run ci:stress` unless the user explicitly asks for it, even for concurrency or test-harness changes.
 - `bun run lint` runs lint and formatting checks without type checking or tests.
 - `bun run oxlint <path>` runs only Oxlint on the specified files or directories.
 - `bun run oxfmt <path>` formats the specified files or directories in place.

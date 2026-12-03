@@ -3,7 +3,7 @@
 // `--run` runs them under node --test. The ref defaults to the merge-base with v0.2.0-development.
 //
 // What the scan cannot see: an import whose specifier is computed, files a test reads at run time rather than imports
-// (fixtures, agents/, skills/, the built dist/ bundle, the statecharts), scripts a test spawns, and dependencies under
+// (fixtures, agents/, skills/, the built dist/ bundle), scripts a test spawns, and dependencies under
 // node_modules. A change to any of those reaches no test here; the full suite is the gate for them.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";

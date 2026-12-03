@@ -1,4 +1,4 @@
-import { devNull, homedir } from "node:os";
+import { devNull } from "node:os";
 import path from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
@@ -7,7 +7,6 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Cause,
   Clock,
-  Config,
   Console,
   Effect,
   Exit,
@@ -23,7 +22,6 @@ import { testPath } from "./git-path.ts";
 
 const pkg = path.resolve(import.meta.dirname, "../..");
 const root = path.resolve(pkg, "../..");
-const atlas = path.join(pkg, "src", "statecharts");
 const reporter = path.join(root, "tools", "ci-reporter.ts");
 const normalWorkers = 10;
 
@@ -226,38 +224,8 @@ const packageTests = (
   });
 };
 
-const charts = Effect.gen(function* checkAtlas() {
-  const home = homedir();
-
-  const renderer = yield* Config.String("DIRECTORATE_STATELY_CHECK").pipe(
-    Config.withDefault(
-      path.join(
-        home,
-        ".agents",
-        "skills",
-        "stately",
-        "scripts",
-        "stately-check"
-      )
-    )
-  );
-
-  const explain = yield* Config.String("DIRECTORATE_EXPLAIN_DOMAIN").pipe(
-    Config.withDefault(
-      path.join(home, ".config", "opencode", "skills", "explain-domain")
-    )
-  );
-
-  yield* stage("Statechart atlas", {
-    args: ["build.py", renderer, explain, "--check"],
-    command: "python3",
-    cwd: atlas,
-    quietStderr: true,
-  });
-});
-
 const all = <R>(
-  tasks: readonly Effect.Effect<void, StageError | Config.ConfigError, R>[],
+  tasks: readonly Effect.Effect<void, StageError, R>[],
   concurrency: number
 ) =>
   Effect.validate(tasks, (task) => task, { concurrency, discard: true }).pipe(
@@ -295,7 +263,6 @@ const ci = all(
       "Oxlint rules and CI harness tests",
       nodeTests(2, root, [
         "tools/oxlint/directorate/**/*.test.ts",
-        "tools/architecture/*.test.ts",
         "tools/*.test.ts",
         "packages/opencode-directorate/test/blackbox/*.test.ts",
         "packages/opencode-directorate/test/ci/*.test.ts",
@@ -304,7 +271,6 @@ const ci = all(
       ])
     ),
     bun("Effect skill", "check:effect-skill", root, false),
-    charts,
   ],
   6
 );

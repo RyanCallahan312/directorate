@@ -3,7 +3,6 @@ import { offeredOnlyIdle } from "./rules.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const review = {
-  chart: "30-review-actor.mmd",
   excluded: [
     offeredOnlyIdle([
       "AUTO_REPORT",

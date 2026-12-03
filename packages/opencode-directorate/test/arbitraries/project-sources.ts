@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import type { Node, SourceFile } from "typescript/unstable/ast";
-import type { Project, Symbol as TsSymbol } from "typescript/unstable/sync";
+import type { Project } from "typescript/unstable/sync";
 
-export const walk = function* walk(node: Node): Generator<Node> {
+const walk = function* walk(node: Node): Generator<Node> {
   yield node;
   const children: Node[] = [];
   node.forEachChild((child) => {
@@ -27,11 +27,7 @@ export const locationOf = (root: string, node: Node) => {
   };
 };
 
-export const declarationIn = (symbol: TsSymbol | undefined, file: RegExp) =>
-  symbol?.declarations.some((declaration) => file.test(declaration.path)) ??
-  false;
-
-export interface SemanticFile {
+interface SemanticFile {
   readonly source: SourceFile;
   readonly nodes: readonly Node[];
 }

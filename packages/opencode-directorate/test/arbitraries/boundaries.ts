@@ -21,8 +21,8 @@ import {
 import { SignatureKind } from "typescript/unstable/sync";
 import type { Project, Signature } from "typescript/unstable/sync";
 
-import { withArchitectureProject } from "../architecture-graph.ts";
-import { locationOf, semanticFiles } from "../architecture-semantic-project.ts";
+import { withTypeScriptProject } from "../typescript-project.ts";
+import { locationOf, semanticFiles } from "./project-sources.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "../..");
 const src = path.join(packageRoot, "src");
@@ -232,6 +232,6 @@ export const assertRegisteredCodecs = (boundaries: readonly string[]) => {
 };
 
 export const assertJsonCodecInventory = () =>
-  withArchitectureProject(packageRoot, (project) =>
+  withTypeScriptProject(packageRoot, (project) =>
     assertRegisteredCodecs(codecBoundaries(project))
   );
