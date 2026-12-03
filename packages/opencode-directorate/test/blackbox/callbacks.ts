@@ -360,7 +360,7 @@ export const callbacks = (
     name: string,
     input: Schema.Json | undefined
   ) => {
-    const { method, schema } = required(host.rpcs.get(name), `RPC ${name}`);
+    const { method, schema } = required(host.rpcMethod(name), `RPC ${name}`);
     const parsed = await decode(schema.input, input);
 
     if (parsed.issues) {

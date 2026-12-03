@@ -1,10 +1,7 @@
-import { Agent } from "@opencode/plugin/effect";
-import type { Plugin, Rpc, Skill, Tool } from "@opencode/plugin/effect";
-import type { CommandDefinition } from "@opencode/plugin/effect/command";
+import type { Plugin, Tool } from "@opencode/plugin/effect";
 import { Event } from "@opencode/schema/event";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Data, DateTime, Effect, Predicate, Schema } from "effect";
-import type { Types } from "effect";
 
 import {
   instructionEntries,
@@ -19,6 +16,7 @@ import { hostInbox } from "./inbox.ts";
 import type { InboxItem } from "./inbox.ts";
 import { generatedMessage } from "./recording.ts";
 import type { Causal, FilingNotice, Recording, Roots } from "./recording.ts";
+import { hostRegistry } from "./registry.ts";
 
 type Context = Plugin.Context;
 
@@ -107,13 +105,6 @@ const isSubmissionIntent = (value: Schema.Json | undefined) => {
 };
 
 class Refused extends Data.TaggedError("Refused")<{ message: string }> {}
-
-const register = <A>(transform: (editor: A) => void, editor: A) =>
-  Effect.sync(() => {
-    transform(editor);
-
-    return { dispose: Effect.void };
-  });
 
 export const gate = (skip: number) => ({
   entered: Promise.withResolvers<true>(),
@@ -213,12 +204,15 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     });
 
     const stopped = Promise.withResolvers<true>();
-    const hooks = new Map<string, Hook[]>();
-    const commands = new Map<string, CommandDefinition>();
-    const tools = new Map<string, Tool.Info>();
-    const rpcs = new Map<string, { method: RpcMethod; schema: Rpc.Method }>();
-    const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
-    const skills = new Map<string, Skill.Info>();
+
+    const registry = hostRegistry<Tool.Info, RpcMethod, Hook>({
+      defaultAgent: (id) =>
+        trace.observe("host.defaultAgent", "registration", id),
+      edits: "applied",
+      rpcEvent: (id, args) => {
+        trace.observe("rpc.event", id, args);
+      },
+    });
 
     const emit = (event: HostEvent, wait: boolean) =>
       Effect.gen(function* publish() {
@@ -239,14 +233,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             Promise.race([handed.promise, stopped.promise])
           );
         }
-      });
-
-    const hook = (domain: string) => (name: string, handle: Hook) =>
-      Effect.sync(() => {
-        const key = `${domain}.${name}`;
-        hooks.set(key, [...(hooks.get(key) ?? []), handle]);
-
-        return { dispose: Effect.void };
       });
 
     const reportRoute = (input: Prompt | Synthetic, ship: boolean) => {
@@ -392,36 +378,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       });
 
     const ctx = {
-      agent: {
-        transform: (transform: Parameters<Context["agent"]["transform"]>[0]) =>
-          register(transform, {
-            default: (id) =>
-              trace.observe("host.defaultAgent", "registration", id),
-            get: (id) => agents.get(id),
-            list: () => [...agents.values()],
-            remove: (id) => {
-              agents.delete(id);
-            },
-            update: (id, update) => {
-              const agent =
-                agents.get(id) ?? Agent.Info.default(Agent.ID.make(id));
-
-              update(agent);
-              agents.set(id, agent);
-            },
-          }),
-      },
+      agent: registry.agent,
       app: { version: "2.4.2" },
-      command: {
-        transform: (
-          transform: Parameters<Context["command"]["transform"]>[0]
-        ) =>
-          register(transform, {
-            add: (definition) => {
-              commands.set(definition.name, definition);
-            },
-          }),
-      },
+      command: registry.command,
       event: { subscribe: bus.subscribe },
       location: { directory: roots.repo },
       model: { list: () => Effect.succeed({ data: [] }) },
@@ -436,36 +395,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             ),
             Effect.andThen(hold(`permissionAsserted:${input.sessionID}`))
           ),
-        hook: hook("permission"),
+        hook: registry.hook("permission"),
       },
-      rpc: {
-        register: (
-          definition: Rpc.Definition,
-          handlers: Record<string, RpcMethod>
-        ) =>
-          Effect.sync(() => {
-            for (const [method, schema] of Object.entries(definition.methods)) {
-              const handle = handlers[method];
-
-              if (handle) {
-                rpcs.set(`${definition.id}.${method}`, {
-                  method: handle,
-                  schema,
-                });
-              }
-            }
-
-            return {
-              dispose: Effect.void,
-              events: {
-                emit: (...args: unknown[]) =>
-                  Effect.sync(() => {
-                    trace.observe("rpc.event", definition.id, args);
-                  }),
-              },
-            };
-          }),
-      },
+      rpc: registry.rpc,
       session: {
         context: sessionContext(holdAt, inbox, (sessionID, messages) => {
           trace.observe("history.read", sessionID, messages);
@@ -498,7 +430,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             },
           };
         }),
-        hook: hook("session"),
+        hook: registry.hook("session"),
         instructions: {
           entry: instructionEntries(instructions, holdAt, {
             listed: (sessionID, entries) => {
@@ -528,26 +460,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           );
         }).wait,
       },
-      skill: {
-        transform: (transform: Parameters<Context["skill"]["transform"]>[0]) =>
-          register(transform, {
-            add: (skill) => {
-              skills.set(skill.id, skill);
-            },
-            get: (id) => skills.get(id),
-            list: () => [...skills.values()],
-            remove: (id) => {
-              skills.delete(id);
-            },
-            update: (id, update) => {
-              const skill = skills.get(id);
-
-              if (skill) {
-                update(skill);
-              }
-            },
-          }),
-      },
+      skill: registry.skill,
       storage: storageDouble(storage, holdAt, {
         read: (key, value) => {
           change("storage.read", key, value);
@@ -614,32 +527,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           change("storage.write", key, value, before, causal);
         },
       }),
-      tool: {
-        hook: hook("tool"),
-        transform: (transform: Parameters<Context["tool"]["transform"]>[0]) =>
-          register(transform, {
-            add: (tool) => {
-              tools.set(tool.name, tool);
-            },
-            get: (id) => {
-              const tool = tools.get(id);
-
-              return tool ? { ...tool, id } : undefined;
-            },
-            list: () => [...tools].map(([id, tool]) => ({ ...tool, id })),
-            namespace: () => {
-              throw new Error(
-                "Blackbox host does not implement tool namespaces"
-              );
-            },
-            remove: (id) => {
-              tools.delete(id);
-            },
-            update: () => {
-              throw new Error("Blackbox host does not implement tool edits");
-            },
-          }),
-      },
+      tool: { hook: registry.hook("tool"), transform: registry.tool.transform },
     };
 
     // SAFETY: the controlled host implements the domains exercised by the driver; an unknown domain is a hard test failure.
@@ -657,15 +545,15 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     );
 
     return {
-      commands,
+      commands: registry.commands,
       context,
       emit,
-      hooks,
+      hooks: registry.hooks,
       pending: bus.pending,
       pull: bus.pulled,
-      rpcs,
+      rpcMethod: registry.rpcMethod,
       stopped,
-      tools,
+      tools: registry.tools,
     };
   });
 

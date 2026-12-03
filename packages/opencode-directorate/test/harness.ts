@@ -20,8 +20,7 @@ import {
   setImmediate as turn,
 } from "node:timers/promises";
 
-import { Agent } from "@opencode/plugin/effect";
-import type { Skill } from "@opencode/plugin/effect";
+import type { Agent, Skill } from "@opencode/plugin/effect";
 import type {
   SessionContext,
   SessionIdle as IdleEvent,
@@ -38,7 +37,6 @@ import {
   Deferred,
   Effect,
   Exit,
-  Function,
   Layer,
   Schema,
   Scope,
@@ -62,6 +60,7 @@ import type { HeldOperation, Hold } from "./blackbox/doubles.ts";
 import { hostEventBus } from "./blackbox/event-bus.ts";
 import { hostInbox } from "./blackbox/inbox.ts";
 import type { InboxItem } from "./blackbox/inbox.ts";
+import { hostRegistry } from "./blackbox/registry.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
@@ -505,15 +504,44 @@ export interface ToolAfterEvent {
   tool: string;
 }
 
+/** The hooks the plugin registered, as a test calls them: absent until the plugin registers one. */
 export interface Hooks {
-  "permission.evaluate"?: (event: PermissionHookEvent) => Promise<void>;
-  "session.compaction"?: (event: SessionHookEvent) => Promise<void>;
-  "session.context"?: (event: SessionHookEvent) => Promise<void>;
-  "session.experimental.idle"?: (event: IdleEvent) => Promise<void>;
-  "session.generate"?: (event: SessionHookEvent) => Promise<void>;
-  "tool.execute.after"?: (event: ToolAfterEvent) => Promise<void>;
-  "tool.execute.before"?: (event: ToolBeforeEvent) => Promise<void>;
+  readonly "permission.evaluate":
+    | ((event: PermissionHookEvent) => Promise<void>)
+    | undefined;
+  readonly "session.compaction":
+    | ((event: SessionHookEvent) => Promise<void>)
+    | undefined;
+  readonly "session.context":
+    | ((event: SessionHookEvent) => Promise<void>)
+    | undefined;
+  readonly "session.experimental.idle":
+    | ((event: IdleEvent) => Promise<void>)
+    | undefined;
+  readonly "session.generate":
+    | ((event: SessionHookEvent) => Promise<void>)
+    | undefined;
+  readonly "tool.execute.after":
+    | ((event: ToolAfterEvent) => Promise<void>)
+    | undefined;
+  readonly "tool.execute.before":
+    | ((event: ToolBeforeEvent) => Promise<void>)
+    | undefined;
 }
+
+/** Runs each of a hook's handlers in turn. */
+const runEvery = async (
+  run: (effect: Effect.Effect<void>) => Promise<void>,
+  event: SessionHookEvent,
+  handlers: readonly HookHandler[]
+): Promise<void> => {
+  const [handler, ...rest] = handlers;
+
+  if (handler) {
+    await run(handler(event));
+    await runEvery(run, event, rest);
+  }
+};
 
 export type RpcMethodInput =
   | { previous?: ToolInput; scope: string; settings: ToolInput }
@@ -536,6 +564,16 @@ export type RpcHandler = (
 ) => Effect.Effect<RpcMethodOutput, RpcError>;
 
 export type RpcHandlerMap = Record<string, RpcHandler>;
+
+type HookEvent =
+  | PermissionHookEvent
+  | SessionHookEvent
+  | IdleEvent
+  | ToolBeforeEvent
+  | ToolAfterEvent;
+
+/** A hook handler the plugin registered, as the harness calls it. */
+type HookHandler = (event: HookEvent) => Effect.Effect<void>;
 
 export interface TestRpcClient {
   rpc: (
@@ -581,17 +619,65 @@ export const harness = async (
 ) => {
   const tag = ids ?? `h${(uid += 1)}`;
   const S = (name: string) => SessionIdSchema.make(`ses_${name}-${tag}`);
-  const tools = new Map<string, RegisteredTool>();
-  const hooks: Hooks = {};
+
+  const registry = hostRegistry<RegisteredTool, RpcHandler, HookHandler>({
+    edits: "ignored",
+  });
+
+  const { agents, commands, rpcs, skills, tools } = registry;
+
+  /** The last handler registered for `key`: the one the host calls. */
+  const lastHandler = <Event extends HookEvent>(key: string) => {
+    const handler = registry.hookHandlers(key).at(-1);
+
+    return handler && ((event: Event) => run(handler(event)));
+  };
+
+  /**
+   * Every handler registered for a session prompt hook, in order, for an event with a system prompt; otherwise the last.
+   */
+  const chained = (key: string) => {
+    const handlers = registry.hookHandlers(key);
+
+    return handlers.length === 0
+      ? undefined
+      : (event: SessionHookEvent) =>
+          runEvery(
+            run,
+            event,
+            "system" in event ? handlers : handlers.slice(-1)
+          );
+  };
+
+  const hooks: Hooks = {
+    get "permission.evaluate"() {
+      return lastHandler<PermissionHookEvent>("permission.evaluate");
+    },
+    get "session.compaction"() {
+      return chained("session.compaction");
+    },
+    get "session.context"() {
+      return chained("session.context");
+    },
+    get "session.experimental.idle"() {
+      return lastHandler<IdleEvent>("session.experimental.idle");
+    },
+    get "session.generate"() {
+      return chained("session.generate");
+    },
+    get "tool.execute.after"() {
+      return lastHandler<ToolAfterEvent>("tool.execute.after");
+    },
+    get "tool.execute.before"() {
+      return lastHandler<ToolBeforeEvent>("tool.execute.before");
+    },
+  };
+
   const asserted: string[] = [];
   const requests: { action: string; resources: string[] }[] = [];
   const interrupted: string[] = [];
   const notices: string[] = [];
   const notified = Deferred.makeUnsafe<string>();
-  const rpcs = new Map<string, RpcHandlerMap>();
-  const commands = new Map<string, CommandDefinition>();
-  const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
-  const skills = new Map<string, Skill.Info>();
 
   if (existing) {
     agents.set(existing.agent.id, structuredClone(existing.agent));
@@ -690,35 +776,9 @@ export const harness = async (
   };
 
   const ctx = {
-    agent: {
-      transform: (register: Parameters<HostContext["agent"]["transform"]>[0]) =>
-        Effect.sync(() =>
-          register({
-            default: Function.constVoid,
-            get: (id) => agents.get(id),
-            list: () => [...agents.values()],
-            remove: Function.constVoid,
-            update: (id, update) => {
-              const agent =
-                agents.get(id) ?? Agent.Info.default(Agent.ID.make(id));
-
-              update(agent);
-              agents.set(id, agent);
-            },
-          })
-        ),
-    },
+    agent: registry.agent,
     app: { version: "2.4.2" },
-    command: {
-      transform: (register: (editor: CommandEditor) => void) =>
-        Effect.sync(() => {
-          register({
-            add: (definition) => {
-              commands.set(definition.name, definition);
-            },
-          });
-        }),
-    },
+    command: registry.command,
     event: { subscribe: bus.subscribe },
     location: { directory: dir },
     model: {
@@ -769,23 +829,9 @@ export const harness = async (
             )
           : Effect.void;
       },
-      hook: (
-        name: "evaluate",
-        handler: (event: PermissionHookEvent) => Effect.Effect<void>
-      ) =>
-        Effect.sync(() => {
-          hooks[`permission.${name}`] = (event: PermissionHookEvent) =>
-            run(handler(event));
-        }),
+      hook: registry.hook("permission"),
     },
-    rpc: {
-      register: (def: { id: string }, handlers: RpcHandlerMap) =>
-        Effect.sync(() => {
-          rpcs.set(def.id, handlers);
-
-          return { events: { emit: () => Effect.void } };
-        }),
-    },
+    rpc: registry.rpc,
     session: {
       context: sessionContext(hold, hostQueue, (sessionID, messages) => {
         const checkpoint = checkpoints.get(sessionID);
@@ -806,24 +852,7 @@ export const harness = async (
               ...sessionRecords.get(sessionID),
             }
       ),
-      hook: (
-        name: "compaction" | "context" | "generate" | "experimental.idle",
-        handler: (event: SessionHookEvent | IdleEvent) => Effect.Effect<void>
-      ) =>
-        Effect.sync(() => {
-          const earlier =
-            name === "experimental.idle" ? undefined : hooks[`session.${name}`];
-
-          hooks[`session.${name}`] = async (
-            event: SessionHookEvent | IdleEvent
-          ) => {
-            if ("system" in event) {
-              await earlier?.(event);
-            }
-
-            await run(handler(event));
-          };
-        }),
+      hook: registry.hook("session"),
       instructions: {
         entry: instructionEntries(entries, hold, {
           refuse: (sessionID, key) =>
@@ -915,53 +944,14 @@ export const harness = async (
           return waits.wait(input);
         }),
     },
-    skill: {
-      transform: (register: Parameters<HostContext["skill"]["transform"]>[0]) =>
-        Effect.sync(() =>
-          register({
-            add: (skill) => {
-              skills.set(skill.id, skill);
-            },
-            get: (id) => skills.get(id),
-            list: () => [...skills.values()],
-            remove: Function.constVoid,
-            update: Function.constVoid,
-          })
-        ),
-    },
+    skill: registry.skill,
     storage: storageDouble(storage, hold, {
       read: (key) => {
         storageReads.push(key);
       },
       scan: "insertion",
     }),
-    tool: {
-      hook: (
-        name: "execute.after" | "execute.before",
-        handler: (
-          event: ToolBeforeEvent | ToolAfterEvent
-        ) => Effect.Effect<void>
-      ) =>
-        Effect.sync(() => {
-          if (name === "execute.before") {
-            hooks["tool.execute.before"] = (event: ToolBeforeEvent) =>
-              run(handler(event));
-          } else {
-            hooks["tool.execute.after"] = (event: ToolAfterEvent) =>
-              run(handler(event));
-          }
-        }),
-      transform: (
-        register: (editor: { add: (tool: RegisteredTool) => void }) => void
-      ) =>
-        Effect.sync(() =>
-          register({
-            add: (tool) => {
-              tools.set(tool.name, tool);
-            },
-          })
-        ),
-    },
+    tool: { hook: registry.hook("tool"), transform: registry.tool.transform },
   };
 
   const scope = Scope.makeUnsafe();
@@ -1114,7 +1104,7 @@ export const harness = async (
               );
             }
 
-            const handlers = present(rpcs.get(def.id));
+            const { handlers } = present(rpcs.get(def.id));
             const handler = present(handlers[name]);
 
             const exit = await runPromiseExit(
