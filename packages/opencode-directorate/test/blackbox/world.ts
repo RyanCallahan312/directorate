@@ -6,6 +6,14 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { Data, DateTime, Effect, Predicate, Schema } from "effect";
 import type { Types } from "effect";
 
+import {
+  instructionEntries,
+  sessionContext,
+  sessionGet,
+  sessionWait,
+  storageDouble,
+} from "./doubles.ts";
+import type { Hold } from "./doubles.ts";
 import { hostEventBus } from "./event-bus.ts";
 import { hostInbox } from "./inbox.ts";
 import type { InboxItem } from "./inbox.ts";
@@ -100,10 +108,6 @@ const isSubmissionIntent = (value: Schema.Json | undefined) => {
 
 class Refused extends Data.TaggedError("Refused")<{ message: string }> {}
 
-const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
-  sessionID: Schema.String,
-});
-
 const register = <A>(transform: (editor: A) => void, editor: A) =>
   Effect.sync(() => {
     transform(editor);
@@ -156,6 +160,24 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         Effect.andThen(Effect.promise(() => first.release.promise))
       );
     });
+
+  /** The named gate for a held operation: a removal holds where a write does. */
+  const holdAt: Hold = (operation) => {
+    switch (operation.kind) {
+      case "storageRead":
+      case "storageWrite": {
+        return hold(`${operation.kind}:${operation.key}`);
+      }
+
+      case "storageRemove": {
+        return hold(`storageWrite:${operation.key}`);
+      }
+
+      default: {
+        return hold(`${operation.kind}:${operation.sessionID}`);
+      }
+    }
+  };
 
   const takeFault = (session: string, name: string) => {
     if (faults.get(session) !== name) {
@@ -445,89 +467,50 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           }),
       },
       session: {
-        context: ({ sessionID }: { sessionID: string }) =>
-          hold(`sessionHistory:${sessionID}`).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                const messages = inbox.messages(sessionID);
+        context: sessionContext(holdAt, inbox, (sessionID, messages) => {
+          trace.observe("history.read", sessionID, messages);
 
-                trace.observe("history.read", sessionID, messages);
+          return messages;
+        }),
+        get: sessionGet(holdAt, (sessionID) => {
+          const record = sessions.get(sessionID);
+          trace.observe("session.read", sessionID, record);
 
-                return messages;
-              })
-            )
-          ),
-        get: ({ sessionID }: { sessionID: string }) =>
-          hold(`sessionGet:${sessionID}`).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                const record = sessions.get(sessionID);
-                trace.observe("session.read", sessionID, record);
+          if (!record || record.deleted) {
+            return;
+          }
 
-                if (!record || record.deleted) {
-                  return Effect.fail(SessionNotFound.make({ sessionID }));
-                }
-
-                return Effect.succeed({
-                  agent: record.agent,
-                  id: sessionID,
-                  location: { directory: roots.repo },
-                  outcome: record.outcome,
-                  parentID: record.parentID,
-                  time: {
-                    busy:
-                      record.busy === undefined
-                        ? undefined
-                        : DateTime.makeUnsafe(record.busy),
-                    idle:
-                      record.idle === undefined
-                        ? undefined
-                        : DateTime.makeUnsafe(record.idle),
-                  },
-                });
-              })
-            )
-          ),
+          return {
+            agent: record.agent,
+            id: sessionID,
+            location: { directory: roots.repo },
+            outcome: record.outcome,
+            parentID: record.parentID,
+            time: {
+              busy:
+                record.busy === undefined
+                  ? undefined
+                  : DateTime.makeUnsafe(record.busy),
+              idle:
+                record.idle === undefined
+                  ? undefined
+                  : DateTime.makeUnsafe(record.idle),
+            },
+          };
+        }),
         hook: hook("session"),
         instructions: {
-          entry: {
-            list: ({ sessionID }: { sessionID: string }) =>
-              hold(`instructionRead:${sessionID}`).pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    const entries = [
-                      ...(instructions.get(sessionID) ?? []),
-                    ].map(([key, value]) => ({ key, value }));
-
-                    trace.observe("instructions.read", sessionID, entries);
-
-                    return entries;
-                  })
-                )
-              ),
-            put: ({
-              sessionID,
-              key,
-              value,
-            }: {
-              sessionID: string;
-              key: string;
-              value: string;
-            }) =>
-              Effect.sync(() => {
-                const entries =
-                  instructions.get(sessionID) ?? new Map<string, string>();
-
-                instructions.set(sessionID, entries);
-                entries.set(key, value);
-                trace.observe("instructions.write", sessionID, { key, value });
-              }),
-            remove: ({ sessionID, key }: { sessionID: string; key: string }) =>
-              Effect.sync(() => {
-                instructions.get(sessionID)?.delete(key);
-                trace.observe("instructions.remove", sessionID, { key });
-              }),
-          },
+          entry: instructionEntries(instructions, holdAt, {
+            listed: (sessionID, entries) => {
+              trace.observe("instructions.read", sessionID, entries);
+            },
+            removed: (sessionID, key) => {
+              trace.observe("instructions.remove", sessionID, { key });
+            },
+            written: (sessionID, key, value) => {
+              trace.observe("instructions.write", sessionID, { key, value });
+            },
+          }),
         },
         interrupt: ({ sessionID }: { sessionID: string }) =>
           Effect.sync(() => {
@@ -535,16 +518,15 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           }),
         prompt: (input: Prompt) => admitted("prompt", input),
         synthetic: (input: Synthetic) => admitted("synthetic", input),
-        wait: ({ sessionID }: { sessionID: string }) =>
-          Effect.suspend(() => {
-            const record = sessions.get(sessionID);
-            trace.observe("session.wait", sessionID, record);
+        wait: sessionWait((sessionID) => {
+          const record = sessions.get(sessionID);
+          trace.observe("session.wait", sessionID, record);
 
-            return record?.busy !== undefined &&
-              (record.idle === undefined || record.idle < record.busy)
-              ? Effect.never
-              : Effect.void;
-          }),
+          return (
+            record?.busy !== undefined &&
+            (record.idle === undefined || record.idle < record.busy)
+          );
+        }).wait,
       },
       skill: {
         transform: (transform: Parameters<Context["skill"]["transform"]>[0]) =>
@@ -566,122 +548,72 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             },
           }),
       },
-      storage: {
-        get: (key: string) =>
-          hold(`storageRead:${key}`).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                const value = structuredClone(storage.get(key));
-                change("storage.read", key, value);
+      storage: storageDouble(storage, holdAt, {
+        read: (key, value) => {
+          change("storage.read", key, value);
+        },
+        refuse: (key, value, before) => {
+          const session = shipSession(key);
+          const id = inboxId(value);
+          const intent = Predicate.isString(id) && !inbox.has(id);
 
-                return value;
-              })
-            )
-          ),
-        remove: (key: string) =>
-          hold(`storageWrite:${key}`).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                const before = storage.get(key);
-                storage.delete(key);
-                change("storage.remove", key, undefined, before);
-              })
-            )
-          ),
-        scan: ({
-          prefix,
-          after,
-          limit,
-        }: {
-          prefix: string;
-          after?: string;
-          limit?: number;
-        }) =>
-          Effect.sync(() => {
-            const matches = [...storage.keys()]
-              .toSorted()
-              .filter(
-                (key) =>
-                  key.startsWith(prefix) && (after === undefined || key > after)
-              );
+          // The intent can fail before admission exposes the generated ID.
+          if (
+            key.startsWith("ship:") &&
+            generatedMessage(id) &&
+            isSubmissionIntent(value) &&
+            !(isSubmissionIntent(before) && inboxId(before) === id)
+          ) {
+            const count = promptCounts.get(session) ?? 0;
+            promptCounts.set(session, count + 1);
+            trace.fresh("ship-message", id, `prompt:${session}:${count}`);
+          }
 
-            const entries = matches.slice(0, limit).map((key) => ({
-              key,
-              value: structuredClone(storage.get(key)),
-            }));
+          if (
+            key.startsWith("ship:") &&
+            ((intent && takeFault(session, "intent")) ||
+              ack.delete(session) ||
+              crashed.has(session))
+          ) {
+            const error = new Error("scripted storage write failure");
+            trace.observe("storage.error", key, { error, key, value });
 
-            const next =
-              entries.length < matches.length ? entries.at(-1)?.key : undefined;
+            return error;
+          }
+        },
+        removed: (key, before) => {
+          change("storage.remove", key, undefined, before);
+        },
+        scan: "sorted",
+        scanned: (prefix, page) => {
+          trace.observe("storage.scan", prefix, page, undefined, bootStep);
+        },
+        written: (key, value, before) => {
+          const session = shipSession(key);
+          const id = inboxId(value);
+          const intent = Predicate.isString(id) && !inbox.has(id);
 
-            trace.observe(
-              "storage.scan",
-              prefix,
-              { after, entries, next },
-              undefined,
-              bootStep
-            );
+          const commit =
+            Predicate.isString(id) &&
+            inbox.has(id) &&
+            field(value, "status") === "waiting";
 
-            return { entries, next };
-          }),
-        set: (key: string, value: Schema.Json) =>
-          hold(`storageWrite:${key}`).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                const before = storage.get(key);
-                const session = shipSession(key);
-                const id = inboxId(value);
-                const intent = Predicate.isString(id) && !inbox.has(id);
+          let phase: Causal["phase"] | undefined;
 
-                // The intent can fail before admission exposes the generated ID.
-                if (
-                  key.startsWith("ship:") &&
-                  generatedMessage(id) &&
-                  isSubmissionIntent(value) &&
-                  !(isSubmissionIntent(before) && inboxId(before) === id)
-                ) {
-                  const count = promptCounts.get(session) ?? 0;
-                  promptCounts.set(session, count + 1);
-                  trace.fresh("ship-message", id, `prompt:${session}:${count}`);
-                }
+          if (intent) {
+            phase = "intent";
+          } else if (commit) {
+            phase = "commit";
+          }
 
-                const commit =
-                  Predicate.isString(id) &&
-                  inbox.has(id) &&
-                  field(value, "status") === "waiting";
+          const causal: readonly Causal[] | undefined =
+            phase && Predicate.isString(id)
+              ? [{ key: correlation(session, id), phase }]
+              : undefined;
 
-                if (
-                  key.startsWith("ship:") &&
-                  ((intent && takeFault(session, "intent")) ||
-                    ack.delete(session) ||
-                    crashed.has(session))
-                ) {
-                  const error = new Error("scripted storage write failure");
-                  trace.observe("storage.error", key, { error, key, value });
-
-                  return Effect.die(error);
-                }
-
-                storage.set(key, structuredClone(value));
-                let phase: Causal["phase"] | undefined;
-
-                if (intent) {
-                  phase = "intent";
-                } else if (commit) {
-                  phase = "commit";
-                }
-
-                const causal: readonly Causal[] | undefined =
-                  phase && Predicate.isString(id)
-                    ? [{ key: correlation(session, id), phase }]
-                    : undefined;
-
-                change("storage.write", key, value, before, causal);
-
-                return Effect.void;
-              })
-            )
-          ),
-      },
+          change("storage.write", key, value, before, causal);
+        },
+      }),
       tool: {
         hook: hook("tool"),
         transform: (transform: Parameters<Context["tool"]["transform"]>[0]) =>

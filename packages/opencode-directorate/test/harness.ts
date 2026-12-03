@@ -51,6 +51,14 @@ import { nodeLayer } from "../src/platform/platform.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
+import {
+  instructionEntries,
+  sessionContext,
+  sessionGet,
+  sessionWait,
+  storageDouble,
+} from "./blackbox/doubles.ts";
+import type { HeldOperation, Hold } from "./blackbox/doubles.ts";
 import { hostEventBus } from "./blackbox/event-bus.ts";
 import { hostInbox } from "./blackbox/inbox.ts";
 import type { InboxItem } from "./blackbox/inbox.ts";
@@ -272,9 +280,7 @@ let uid = 0;
 /** A permission rule's denial, as the host reports it. */
 export class Denied extends Data.TaggedError("Denied")<{ message: string }> {}
 
-export const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
-  sessionID: Schema.String,
-});
+export { SessionNotFound } from "./blackbox/doubles.ts";
 
 /** Host state that outlives a plugin reload: instruction entries per session, and each child session's parent. */
 export const entries = new Map<string, Map<string, string>>();
@@ -319,11 +325,11 @@ export const sessionRecords = new Map<
 /** Sessions the host is executing right now, whatever their recorded times say. */
 export const executing = new Set<string>();
 
-/** `session.wait` calls blocked on an executing session, until the caller's timeout interrupts them. */
-let waitsBlocked = 0;
+/** `session.wait` calls block on an executing session, until the caller's timeout interrupts them. */
+const waits = sessionWait((sessionID) => executing.has(sessionID));
 
 /** How many `session.wait` calls are blocked on an executing session now. */
-export const blockedWaits = () => waitsBlocked;
+export const blockedWaits = waits.blocked;
 
 /** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
 export const quiet = inspectionQuiet;
@@ -637,6 +643,39 @@ export const harness = async (
     | ((key: string, value: Schema.Json) => Promise<void>)
     | undefined;
 
+  /** What the test holds `operation` on, if it asked to: neither a history read nor a storage removal is ever held. */
+  const heldOn = (operation: HeldOperation) => {
+    switch (operation.kind) {
+      case "sessionGet": {
+        return beforeGet?.(operation.sessionID);
+      }
+
+      case "instructionRead": {
+        return beforeEntries?.(operation.sessionID);
+      }
+
+      case "storageRead": {
+        return beforeStorageGet?.(operation.key);
+      }
+
+      case "storageWrite": {
+        return beforeSet?.(operation.key, operation.value);
+      }
+
+      default: {
+        return null;
+      }
+    }
+  };
+
+  /** Holds an operation until the test's hook resolves, or the test ends. */
+  const hold: Hold = (operation) =>
+    Effect.suspend(() => {
+      const held = heldOn(operation);
+
+      return held ? Effect.promise(() => releasable(held)) : Effect.void;
+    });
+
   const enqueue = (input: InboxItem) => {
     const { fresh, item } = hostQueue.admit(input);
 
@@ -748,38 +787,25 @@ export const harness = async (
         }),
     },
     session: {
-      context: ({ sessionID }: { sessionID: string }) =>
-        Effect.sync(() => {
-          const checkpoint = checkpoints.get(sessionID);
-          const messages = hostQueue.messages(sessionID);
+      context: sessionContext(hold, hostQueue, (sessionID, messages) => {
+        const checkpoint = checkpoints.get(sessionID);
 
-          return checkpoint ? [checkpoint, ...messages] : messages;
-        }),
-      get: ({ sessionID }: { sessionID: string }) =>
-        Effect.suspend(() => {
-          const hold = beforeGet;
-
-          return hold === undefined
-            ? Effect.void
-            : Effect.promise(() => releasable(hold(sessionID)));
-        }).pipe(
-          Effect.andThen(
-            Effect.suspend(() =>
-              deleted.has(sessionID)
-                ? Effect.fail(SessionNotFound.make({ sessionID }))
-                : Effect.succeed({
-                    agent: sessionAgents.get(sessionID),
-                    id: sessionID,
-                    location: {
-                      directory: movedSessions.get(sessionID) ?? dir,
-                    },
-                    parentID: parents.get(sessionID),
-                    time: {},
-                    ...sessionRecords.get(sessionID),
-                  })
-            )
-          )
-        ),
+        return checkpoint ? [checkpoint, ...messages] : messages;
+      }),
+      get: sessionGet(hold, (sessionID) =>
+        deleted.has(sessionID)
+          ? undefined
+          : {
+              agent: sessionAgents.get(sessionID),
+              id: sessionID,
+              location: {
+                directory: movedSessions.get(sessionID) ?? dir,
+              },
+              parentID: parents.get(sessionID),
+              time: {},
+              ...sessionRecords.get(sessionID),
+            }
+      ),
       hook: (
         name: "compaction" | "context" | "generate" | "experimental.idle",
         handler: (event: SessionHookEvent | IdleEvent) => Effect.Effect<void>
@@ -799,51 +825,14 @@ export const harness = async (
           };
         }),
       instructions: {
-        entry: {
-          list: ({ sessionID }: { sessionID: string }) =>
-            Effect.suspend(() => {
-              const hold = beforeEntries;
-
-              return hold === undefined
-                ? Effect.void
-                : Effect.promise(() => releasable(hold(sessionID)));
-            }).pipe(
-              Effect.andThen(
-                Effect.sync(() =>
-                  [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
-                    key,
-                    value,
-                  }))
-                )
-              )
-            ),
-          put: ({
-            sessionID,
-            key,
-            value,
-          }: {
-            key: string;
-            sessionID: string;
-            value: string;
-          }) =>
+        entry: instructionEntries(entries, hold, {
+          refuse: (sessionID, key) =>
             failingEntries.has(sessionID)
-              ? Effect.fail(
-                  new Denied({
-                    message: `the host refused ${key} for ${sessionID}`,
-                  })
-                )
-              : Effect.sync(() => {
-                  const map =
-                    entries.get(sessionID) ?? new Map<string, string>();
-
-                  entries.set(sessionID, map);
-                  map.set(key, value);
-                }),
-          remove: ({ sessionID, key }: { key: string; sessionID: string }) =>
-            Effect.sync(() => {
-              entries.get(sessionID)?.delete(key);
-            }),
-        },
+              ? new Denied({
+                  message: `the host refused ${key} for ${sessionID}`,
+                })
+              : undefined,
+        }),
       },
       interrupt: ({ sessionID }: { sessionID: string }) =>
         Effect.sync(() => {
@@ -918,24 +907,12 @@ export const harness = async (
           Effect.tap(() => admitting(input)),
           Effect.tap(() => Deferred.succeed(notified, input.text))
         ),
-      wait: ({ sessionID }: { sessionID: string }) =>
+      wait: (input: { sessionID: string }) =>
         Effect.suspend(() => {
-          finishOnWait.get(sessionID)?.();
-          finishOnWait.delete(sessionID);
+          finishOnWait.get(input.sessionID)?.();
+          finishOnWait.delete(input.sessionID);
 
-          if (!executing.has(sessionID)) {
-            return Effect.void;
-          }
-
-          waitsBlocked += 1;
-
-          return Effect.never.pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                waitsBlocked -= 1;
-              })
-            )
-          );
+          return waits.wait(input);
         }),
     },
     skill: {
@@ -952,48 +929,12 @@ export const harness = async (
           })
         ),
     },
-    storage: {
-      get: (key: string) =>
-        Effect.suspend(() => {
-          const hold = beforeStorageGet;
-
-          return hold === undefined
-            ? Effect.void
-            : Effect.promise(() => releasable(hold(key)));
-        }).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              storageReads.push(key);
-
-              return structuredClone(storage.get(key));
-            })
-          )
-        ),
-      remove: (key: string) =>
-        Effect.sync(() => {
-          storage.delete(key);
-        }),
-      scan: ({ prefix }: { prefix: string }) =>
-        Effect.sync(() => ({
-          entries: [...storage].flatMap(([key, value]) =>
-            key.startsWith(prefix) ? [{ key, value }] : []
-          ),
-        })),
-      set: (key: string, value: Schema.Json) =>
-        Effect.suspend(() => {
-          const hold = beforeSet;
-
-          return hold === undefined
-            ? Effect.void
-            : Effect.promise(() => releasable(hold(key, value)));
-        }).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              storage.set(key, structuredClone(value));
-            })
-          )
-        ),
-    },
+    storage: storageDouble(storage, hold, {
+      read: (key) => {
+        storageReads.push(key);
+      },
+      scan: "insertion",
+    }),
     tool: {
       hook: (
         name: "execute.after" | "execute.before",
