@@ -117,7 +117,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const storage = new Map<string, Schema.Json>();
   const sessions = new Map<string, RecordState>();
   const instructions = new Map<string, Map<string, string>>();
-  const inbox = hostInbox();
+  const inbox = hostInbox({ dedupe: "held" });
   const gates = new Map<string, Gate>();
   const promptCounts = new Map<string, number>();
   const faults = hostFaults();
@@ -347,7 +347,8 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       },
       rpc: registry.rpc,
       session: {
-        context: sessionContext(holdAt, inbox, (sessionID, messages) => {
+        context: sessionContext(holdAt, (sessionID) => {
+          const messages = inbox.messages(sessionID);
           trace.observe("history.read", sessionID, messages);
 
           return messages;

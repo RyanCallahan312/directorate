@@ -1,7 +1,5 @@
 import { Effect, Schema } from "effect";
 
-import type { HostInbox } from "./inbox.ts";
-
 /** Where the fake host can hold a read or a write until a test or a script lets it go. */
 export type HeldOperation =
   | { readonly kind: "sessionGet"; readonly sessionID: string }
@@ -21,44 +19,74 @@ export const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
   sessionID: Schema.String,
 });
 
+export interface SessionReadOptions {
+  /**
+   * Where the host holds a session read: before it reads, so the read returns what the host holds once let go (the
+   * default), or after it reads, so the read returns what the host held before the hold (the Dispatch property's
+   * barrier between a sweep's read and its write).
+   */
+  readonly holdAt?: "beforeRead" | "afterRead";
+}
+
 /**
- * `session.get`: the record `read` finds once the read is let go, or the host's not-found error. Each host keeps its own
- * session records and projects them itself.
+ * `session.get`: the record `read` finds, or the host's not-found error, which no hold delays after a read. Each host
+ * keeps its own session records and projects them itself.
  */
 export const sessionGet =
-  <Info>(hold: Hold, read: (sessionID: string) => Info | undefined) =>
-  ({ sessionID }: { sessionID: string }) =>
-    hold({ kind: "sessionGet", sessionID }).pipe(
-      Effect.andThen(
-        Effect.suspend(() => {
-          const info = read(sessionID);
+  <Info>(
+    hold: Hold,
+    read: (sessionID: string) => Info | undefined,
+    { holdAt = "beforeRead" }: SessionReadOptions = {}
+  ) =>
+  ({ sessionID }: { sessionID: string }) => {
+    const held = hold({ kind: "sessionGet", sessionID });
 
-          return info === undefined
-            ? Effect.fail(SessionNotFound.make({ sessionID }))
-            : Effect.succeed(info);
-        })
-      )
-    );
+    const found = Effect.suspend(() => {
+      const info = read(sessionID);
 
-/** `session.context`: the session's projected history, as `answer` presents it. */
+      return info === undefined
+        ? Effect.fail(SessionNotFound.make({ sessionID }))
+        : Effect.succeed(info);
+    });
+
+    return holdAt === "beforeRead"
+      ? held.pipe(Effect.andThen(found))
+      : found.pipe(Effect.tap(() => held));
+  };
+
+/** `session.context`: the session's history as `read` projects it. Each host keeps its own history. */
 export const sessionContext =
   <A>(
     hold: Hold,
-    inbox: HostInbox,
-    answer: (
-      sessionID: string,
-      messages: ReturnType<HostInbox["messages"]>
-    ) => A
+    read: (sessionID: string) => A,
+    { holdAt = "beforeRead" }: SessionReadOptions = {}
   ) =>
-  ({ sessionID }: { sessionID: string }) =>
-    hold({ kind: "sessionHistory", sessionID }).pipe(
-      Effect.andThen(
-        Effect.sync(() => answer(sessionID, inbox.messages(sessionID)))
-      )
-    );
+  ({ sessionID }: { sessionID: string }) => {
+    const held = hold({ kind: "sessionHistory", sessionID });
+    const history = Effect.sync(() => read(sessionID));
+
+    return holdAt === "beforeRead"
+      ? held.pipe(Effect.andThen(history))
+      : history.pipe(Effect.tap(() => held));
+  };
+
+/**
+ * The millisecond the host stamps an execution's end with, as OpenCode projects it: `at`, or past the previous end, even
+ * within one millisecond.
+ */
+export const idleAfter = (previous: number | undefined, at: number) =>
+  previous === undefined ? at : Math.max(at, previous + 1);
 
 /** `session.wait`: returns at once unless the session is executing, and then blocks until its caller gives up. */
-export const sessionWait = (executing: (sessionID: string) => boolean) => {
+export const sessionWait = (
+  executing: (sessionID: string) => boolean,
+  {
+    waiting,
+  }: {
+    /** Runs as a wait blocks, so a host whose caller times out on a virtual clock can move the clock on. */
+    readonly waiting?: (sessionID: string) => Effect.Effect<void>;
+  } = {}
+) => {
   let blocked = 0;
 
   return {
@@ -72,7 +100,11 @@ export const sessionWait = (executing: (sessionID: string) => boolean) => {
 
         blocked += 1;
 
-        return Effect.never.pipe(
+        const blocking = waiting
+          ? waiting(sessionID).pipe(Effect.andThen(Effect.never))
+          : Effect.never;
+
+        return blocking.pipe(
           Effect.ensuring(
             Effect.sync(() => {
               blocked -= 1;

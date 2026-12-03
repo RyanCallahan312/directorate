@@ -8,6 +8,7 @@ import { Scope } from "effect";
 import type { Schema } from "effect";
 
 import { callbacks, required } from "./callbacks.ts";
+import { idleAfter } from "./doubles.ts";
 import type { HostFault } from "./faults.ts";
 import { snapshot, startTime } from "./files.ts";
 import type { Recording, Roots } from "./recording.ts";
@@ -187,10 +188,7 @@ export const driver = (
     if (outcome === "started") {
       record.busy = now;
     } else {
-      record.idle = Math.max(
-        record.idle === undefined ? now : record.idle + 1,
-        now
-      );
+      record.idle = idleAfter(record.idle, now);
       record.outcome = outcome;
       world.inbox.append(
         sessionID,
