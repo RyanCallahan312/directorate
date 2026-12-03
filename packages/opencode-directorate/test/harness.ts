@@ -42,7 +42,6 @@ import {
   Layer,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -52,7 +51,7 @@ import { nodeLayer } from "../src/platform/platform.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
-import { eventTransport } from "./blackbox/event-transport.ts";
+import { hostEventBus } from "./blackbox/event-bus.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
@@ -215,37 +214,40 @@ export interface BusEvent {
   type: string;
 }
 
-/** The host dropped the plugin's event subscription. */
-class SubscriptionDropped extends Data.TaggedError("SubscriptionDropped") {}
-
-/** Serves one event per pull, so the plugin asking for the next event means it finished the previous one. */
+/**
+ * The shared event bus, as the harness drives it: events stamped with the host's clock, the next one held at a test's
+ * request until it lets go or ends, and a held event acknowledged by the following pull even if its own was interrupted.
+ */
 export const eventBus = (now: () => number) => {
-  const transport =
-    Effect.runSync(eventTransport<BusEvent & { created: number }>());
-
   let gate:
     | { entered: Deferred.Deferred<true>; release: Deferred.Deferred<true> }
     | undefined;
 
-  /** Fails the subscription that is waiting for its next event, as a dropped connection to the host would. */
-  let dropped = Deferred.makeUnsafe<true>();
+  const bus = Effect.runSync(
+    hostEventBus<BusEvent & { created: number }>({
+      acknowledgeHeld: true,
+      droppable: true,
+      hold: Effect.suspend(() => {
+        if (!gate) {
+          return Effect.void;
+        }
+
+        const { entered, release } = gate;
+        gate = undefined;
+
+        return Deferred.succeed(entered, true).pipe(
+          Effect.andThen(orTestEnd(Deferred.await(release)))
+        );
+      }),
+    })
+  );
 
   return {
     /** The host drops the plugin's subscription; events emitted from now on wait for the next one. */
-    drop: () => {
-      Effect.runSync(Deferred.succeed(dropped, true));
-    },
+    drop: bus.drop,
     /** Resolves once the plugin has handled the event. */
     emit: (event: BusEvent) =>
-      runPromise(
-        Effect.gen(function* emit() {
-          const handled = yield* Deferred.make<true>();
-          yield* transport.enqueue({ created: now(), ...event }, () => {
-            Deferred.doneUnsafe(handled, Exit.succeed(true));
-          });
-          yield* Deferred.await(handled);
-        })
-      ),
+      runPromise(bus.emit({ created: now(), ...event })),
     holdNext: () => {
       const entered = Deferred.makeUnsafe<true>();
       const release = Deferred.makeUnsafe<true>();
@@ -257,35 +259,9 @@ export const eventBus = (now: () => number) => {
       };
     },
     post: (event: BusEvent) => {
-      transport.post({ created: now(), ...event });
+      bus.post({ created: now(), ...event });
     },
-    subscribe: ({ types }: { types?: readonly string[] } = {}) =>
-      Stream.fromEffectRepeat(
-        Effect.gen(function* subscribe() {
-          const next = yield* Effect.raceFirst(
-            transport.beginPull(),
-            Deferred.await(dropped).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  dropped = Deferred.makeUnsafe<true>();
-                })
-              ),
-              Effect.andThen(Effect.fail(new SubscriptionDropped()))
-            )
-          );
-
-          transport.acknowledgeOnNextPull(next.ack);
-
-          if (gate) {
-            const { entered, release } = gate;
-            gate = undefined;
-            yield* Deferred.succeed(entered, true);
-            yield* orTestEnd(Deferred.await(release));
-          }
-
-          return next.event;
-        })
-      ).pipe(Stream.filter((event) => !types || types.includes(event.type))),
+    subscribe: bus.subscribe,
   };
 };
 

@@ -4,10 +4,10 @@ import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Event } from "@opencode/schema/event";
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Data, DateTime, Effect, Predicate, Schema, Stream } from "effect";
+import { Data, DateTime, Effect, Predicate, Schema } from "effect";
 import type { Types } from "effect";
 
-import { eventTransport } from "./event-transport.ts";
+import { hostEventBus } from "./event-bus.ts";
 import { generatedMessage } from "./recording.ts";
 import type { Causal, FilingNotice, Recording, Roots } from "./recording.ts";
 
@@ -195,9 +195,12 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const activate = Effect.gen(function* activate() {
     const bootStep = trace.step();
 
-    const transport = yield* eventTransport<HostEvent>();
+    const bus = yield* hostEventBus<HostEvent>({
+      acknowledgeHeld: false,
+      droppable: false,
+      hold: hold("event"),
+    });
 
-    const pull = Promise.withResolvers<true>();
     const stopped = Promise.withResolvers<true>();
     const hooks = new Map<string, Hook[]>();
     const commands = new Map<string, CommandDefinition>();
@@ -205,7 +208,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     const rpcs = new Map<string, { method: RpcMethod; schema: Rpc.Method }>();
     const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
     const skills = new Map<string, Skill.Info>();
-    let pending = 0;
 
     const emit = (event: HostEvent, wait: boolean) =>
       Effect.gen(function* publish() {
@@ -217,9 +219,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           String(field(event.data, "sessionID") ?? "location"),
           stamped
         );
-        pending += 1;
-        yield* transport.enqueue(stamped, () => {
-          pending -= 1;
+        yield* bus.send(stamped, () => {
           handed.resolve(true);
         });
 
@@ -412,21 +412,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             },
           }),
       },
-      event: {
-        subscribe: ({ types }: { types?: readonly string[] } = {}) =>
-          Stream.fromEffectRepeat(
-            Effect.gen(function* nextEvent() {
-              pull.resolve(true);
-              const next = yield* transport.beginPull();
-              yield* hold("event");
-              transport.acknowledgeOnNextPull(next.ack);
-
-              return next.event;
-            })
-          ).pipe(
-            Stream.filter((event) => !types || types.includes(event.type))
-          ),
-      },
+      event: { subscribe: bus.subscribe },
       location: { directory: roots.repo },
       model: { list: () => Effect.succeed({ data: [] }) },
       options: {},
@@ -764,8 +750,8 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       context,
       emit,
       hooks,
-      pending: () => pending !== 0,
-      pull,
+      pending: bus.pending,
+      pull: bus.pulled,
       rpcs,
       stopped,
       tools,
