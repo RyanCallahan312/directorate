@@ -588,12 +588,15 @@ test("history projection: a promoted input projects once, outcomes add idle mark
     ]
   );
 
-  const started = h.projectOutcome("started");
+  h.projectOutcome("started");
   assert.equal(testWorld().executing.has(lead), true);
 
+  const succeeded = h.projectOutcome("succeeded");
+  const marker = present(testWorld().inbox.history.get(lead)?.at(-1));
+
   assert.equal(
-    h.projectOutcome("succeeded"),
-    started,
+    marker.type === "idle" && DateTime.toEpochMillis(marker.time.created),
+    succeeded,
     "an outcome answers the time it was projected at"
   );
 
