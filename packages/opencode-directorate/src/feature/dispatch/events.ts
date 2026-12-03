@@ -23,7 +23,7 @@ import { sessionEvidence } from "./session-evidence.ts";
 import type { SessionEvidenceSchema } from "./session-evidence.ts";
 import { claimed, enqueued, finishedFrom, inboxSettled } from "./settlement.ts";
 
-export const SessionEventTypeSchema = Schema.Literals([
+const SessionEventTypeSchema = Schema.Literals([
   "session.created",
   "session.deleted",
   "session.inbox.enqueued",

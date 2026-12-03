@@ -12,8 +12,6 @@ export {
   bindingClaim,
   ChangeBulletin,
   ClaimHolder,
-  claimKey,
-  ClaimKeySchema,
   reviewClaim,
   SessionHints,
   shipClaim,
@@ -24,7 +22,7 @@ export {
 
 export type { ClaimKey } from "./claims.ts";
 
-export { command, runChildCommand } from "./command.ts";
+export { runChildCommand } from "./command.ts";
 
 export { GitCommands } from "./git-command.ts";
 
@@ -51,7 +49,6 @@ export {
   HostActivitySchema,
   hostIdleMessages,
   hostLocationKey,
-  HostLocationKeySchema,
   hostMessageCreatedAt,
   hostSessionIdleAt,
   isHostOutcomeFailed,
@@ -67,7 +64,7 @@ export {
   readHostSessionActivity,
 } from "./host-record.ts";
 
-export type { HostLocationKey, HostSessionActivity } from "./host-record.ts";
+export type { HostSessionActivity } from "./host-record.ts";
 
 export {
   asHook,

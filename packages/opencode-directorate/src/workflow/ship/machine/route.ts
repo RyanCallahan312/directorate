@@ -92,7 +92,7 @@ const settledInbox = (
   return settleWith(current, noticeSettled(localShip, kind, event));
 };
 
-export const terminal = (
+const terminal = (
   context: Context,
   trigger: TerminalTrigger,
   readAt: typeof EpochMillis.Type

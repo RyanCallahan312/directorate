@@ -65,8 +65,6 @@ export const DirectiveStatusSchema = Schema.Literals([
   "stale",
 ]);
 
-export type DirectiveStatus = typeof DirectiveStatusSchema.Type;
-
 export const isDirectiveComplete = Schema.is(
   DirectiveStatusSchema.pick(["complete"])
 );

@@ -8,7 +8,7 @@ import { Records, sealIdOf } from "./repository.ts";
 
 export { copyReview } from "./export-copy.ts";
 
-export { listExportReviews, PAGE_SIZE } from "./export-list.ts";
+export { PAGE_SIZE } from "./export-list.ts";
 
 const ExportManifest = Schema.fromJsonString(
   Schema.Struct({

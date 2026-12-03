@@ -107,7 +107,7 @@ const isNotReviewedKind = Schema.is(
 
 export const CarriedStatusSchema = Schema.Literals(["confirmed", "unverified"]);
 
-export type CarriedStatus = typeof CarriedStatusSchema.Type;
+type CarriedStatus = typeof CarriedStatusSchema.Type;
 
 const isVerifiedCarry = Schema.is(CarriedStatusSchema.pick(["confirmed"]));
 

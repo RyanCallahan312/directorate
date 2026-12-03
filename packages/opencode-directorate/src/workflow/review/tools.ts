@@ -10,8 +10,6 @@ import { ReviewDoorRefresh } from "./filing-channels.ts";
 import type { refreshSeal } from "./lifecycle.ts";
 import { InvalidRequest } from "./request.ts";
 
-export type { AutoReporter } from "./binding.ts";
-
 const RECHECK_DISALLOWED_OPTIONS = [
   "resume",
   "ship",

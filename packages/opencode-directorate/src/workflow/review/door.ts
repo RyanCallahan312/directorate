@@ -79,7 +79,7 @@ export const finished = <A>(
   >
 ) => ({ committed, out, outcome });
 
-export type Finished<A> = ReturnType<typeof finished<A>>;
+type Finished<A> = ReturnType<typeof finished<A>>;
 
 export const reviewJob =
   (store: Records["Service"]) =>

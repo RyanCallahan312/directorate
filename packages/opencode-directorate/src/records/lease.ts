@@ -30,8 +30,6 @@ export {
   LeaseUnplaced,
 } from "./lease/protocol.ts";
 
-export type { LeaseOutcome } from "./lease/protocol.ts";
-
 const coveredRoots = Effect.gen(function* coveredRoots() {
   const paths = yield* Path.Path;
   const stateRoot = paths.resolve(yield* StateRoot);

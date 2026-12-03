@@ -9,10 +9,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  controlFixtures,
   exportUsage,
   testOnlyExports,
   unusedExports,
 } from "./architecture-exports.ts";
+import type { ExportUsage } from "./architecture-exports.ts";
 import {
   boundaryExportObservations,
   checkBoundaries,
@@ -484,6 +486,43 @@ test("export usage follows re-exports, namespaces, dynamic imports and text cons
       "values.ts#testOnly",
     ]);
   });
+});
+
+/** The exports the host loads by name; nothing in the package imports them. */
+const HOST_ROOTS = ["index.ts#default", "tui.ts#default", "gui.ts#default"];
+
+let srcUsages: ExportUsage[] | undefined;
+
+/** Who imports each src/ export, computed once for the checks below. */
+const usagesOfSrc = () => {
+  srcUsages ??= withArchitectureProject(packageRoot, (project) =>
+    exportUsage(project, {
+      roots: HOST_ROOTS,
+      srcRoot,
+      testRoots: [path.join(packageRoot, "test")],
+      textConsumers: [
+        {
+          consumer: "tooling",
+          file: path.join(packageRoot, "..", "..", "oxlint.config.ts"),
+        },
+        ...controlFixtures(
+          path.join(packageRoot, "test", "controls", "fixtures")
+        ).map((file) => ({ consumer: "test" as const, file })),
+      ],
+    })
+  );
+
+  return srcUsages;
+};
+
+test("every src/ export is imported outside its module", () => {
+  const unused = unusedExports(usagesOfSrc());
+
+  assert.deepEqual(
+    unused,
+    [],
+    `exported but never imported:\n${unused.join("\n")}`
+  );
 });
 
 // ---------------------------------------------------------------------------

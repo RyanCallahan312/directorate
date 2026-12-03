@@ -103,7 +103,7 @@ export const PendingChangeSchema = Schema.Union([
   RepairingMarker,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-export type PendingChange = typeof PendingChangeSchema.Type;
+type PendingChange = typeof PendingChangeSchema.Type;
 
 const pendingChanges = Schema.Record(
   IntentKindSchema,
@@ -129,23 +129,23 @@ export class NoShipLink extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("NoShipLink", {}) {}
 
-export class RecheckLink extends Schema.TaggedClass<
+class RecheckLink extends Schema.TaggedClass<
   RecheckLink,
   { readonly brand: unique symbol }
 >()("RecheckLink", {}) {}
 
-export class KickoffLink extends Schema.TaggedClass<
+class KickoffLink extends Schema.TaggedClass<
   KickoffLink,
   { readonly brand: unique symbol }
 >()("KickoffLink", {}) {}
 
-export const IntentLinkSchema = Schema.Union([
+const IntentLinkSchema = Schema.Union([
   NoShipLink,
   RecheckLink,
   KickoffLink,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-export type IntentLink = typeof IntentLinkSchema.Type;
+type IntentLink = typeof IntentLinkSchema.Type;
 
 const intentLinks = Schema.Record(LinkSchema, IntentLinkSchema).make({
   none: NoShipLink.make({}),
@@ -153,7 +153,7 @@ const intentLinks = Schema.Record(LinkSchema, IntentLinkSchema).make({
   ship: KickoffLink.make({}),
 });
 
-export const intentLink = (intent: BindingIntent) => intentLinks[intent.link];
+const intentLink = (intent: BindingIntent) => intentLinks[intent.link];
 
 export const storedLink = (link: IntentLink) =>
   IntentLinkSchema.match(link, {
@@ -175,12 +175,12 @@ export class NoShipNotice extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("NoShipNotice", {}) {}
 
-export class RecheckNotice extends Schema.TaggedClass<
+class RecheckNotice extends Schema.TaggedClass<
   RecheckNotice,
   { readonly brand: unique symbol }
 >()("RecheckNotice", {}) {}
 
-export class KickoffNotice extends Schema.TaggedClass<
+class KickoffNotice extends Schema.TaggedClass<
   KickoffNotice,
   { readonly brand: unique symbol }
 >()("KickoffNotice", {

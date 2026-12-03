@@ -26,7 +26,7 @@ import {
   stalledOwner,
 } from "./probe.ts";
 
-export const WAKE_TIMEOUT = "20 seconds";
+const WAKE_TIMEOUT = "20 seconds";
 
 const readEligibleOwnerHistory = Effect.fnUntraced(
   function* readEligibleOwnerHistory(

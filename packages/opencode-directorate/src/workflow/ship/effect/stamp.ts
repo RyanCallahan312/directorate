@@ -14,9 +14,9 @@ import { shipStamp } from "../../review/review.ts";
 import type { ShipId, ShipIdSchema } from "../../review/ship-link.ts";
 import { causeMessage } from "../command.ts";
 
-export const STAMP_DEADLINE = Duration.seconds(30);
+const STAMP_DEADLINE = Duration.seconds(30);
 
-export class StampUnanswered extends Schema.TaggedError<
+class StampUnanswered extends Schema.TaggedError<
   StampUnanswered,
   { readonly brand: unique symbol }
 >()("StampUnanswered", { message: Schema.String }) {}

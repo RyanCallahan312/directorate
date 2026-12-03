@@ -22,7 +22,7 @@ export class ServerElsewhere extends Schema.TaggedError<
   }
 }
 
-export class LeaseUnavailable extends Schema.TaggedError<
+class LeaseUnavailable extends Schema.TaggedError<
   LeaseUnavailable,
   { readonly brand: unique symbol }
 >()("LeaseUnavailable", { message: Schema.String }) {}
@@ -92,7 +92,7 @@ export const isShipShare = Schema.is(ShareSchema.pick(["ship"]));
 export const ItemSchema = Schema.Struct({ item: Schema.Finite });
 export const LeaseTokenSchema = Schema.Struct({ lease: Schema.String });
 export const StandbyInputSchema = Schema.Struct({ standing: StandingSchema });
-export const WindowSchema = Schema.UndefinedOr(Schema.DateTimeUtc);
+const WindowSchema = Schema.UndefinedOr(Schema.DateTimeUtc);
 
 export const StationAddressSchema = Schema.Struct({
   activation: ActivationIdSchema,
@@ -120,7 +120,7 @@ export const RouteItemSchema = Schema.Struct({
   window: WindowSchema,
 });
 
-export const TapVerdictSchema = Schema.TaggedUnion({
+const TapVerdictSchema = Schema.TaggedUnion({
   ContinueTap: {},
   DrainLocation: {},
 });

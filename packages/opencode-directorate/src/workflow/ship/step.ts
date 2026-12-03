@@ -46,7 +46,7 @@ const ShipObservationSchema = Schema.Struct({
 
 type ShipObservation = typeof ShipObservationSchema.Type;
 
-export class Proceed extends Schema.TaggedClass<
+class Proceed extends Schema.TaggedClass<
   Proceed,
   { readonly brand: unique symbol }
 >()("Proceed", {
@@ -55,12 +55,12 @@ export class Proceed extends Schema.TaggedClass<
   text: Schema.String,
 }) {}
 
-export class Pause extends Schema.TaggedClass<
+class Pause extends Schema.TaggedClass<
   Pause,
   { readonly brand: unique symbol }
 >()("Pause", { reason: Schema.String, text: Schema.String }) {}
 
-export class Conclude extends Schema.TaggedClass<
+class Conclude extends Schema.TaggedClass<
   Conclude,
   { readonly brand: unique symbol }
 >()("Conclude", { reason: Schema.String, text: Schema.String }) {}

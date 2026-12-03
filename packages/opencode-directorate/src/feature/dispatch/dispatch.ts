@@ -4,7 +4,6 @@ export {
   onSessionEvent,
   reconcileTouchedReviews,
   sealsTouched,
-  SessionEventTypeSchema,
   subscribeStationEvents,
 } from "./events.ts";
 
