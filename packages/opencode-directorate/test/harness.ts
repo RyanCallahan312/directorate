@@ -52,6 +52,8 @@ import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import { hostEventBus } from "./blackbox/event-bus.ts";
+import { hostInbox } from "./blackbox/inbox.ts";
+import type { InboxItem } from "./blackbox/inbox.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
@@ -291,25 +293,20 @@ export const storage = new Map<string, Schema.Json>();
 /** Each storage key the plugin read, so a test can show what a sweep left alone. */
 export const storageReads: string[] = [];
 
-export type InboxItem = SessionInbox.User | SessionInbox.Synthetic;
+export type { InboxItem } from "./blackbox/inbox.ts";
 
-/** The host's queue outlives a plugin reload. */
-export const inbox: InboxItem[] = [];
+/** The host's queue and each session's projected history outlive a plugin reload. */
+const hostQueue = hostInbox();
+
+export const inbox = hostQueue.items;
 
 /** Whether the host already holds this ID, queued or promoted: the first admission of an ID wins. */
-export const admitted = (id: string | undefined) =>
-  inbox.some((item) => item.id === id);
+export const admitted = hostQueue.has;
 
 /** Each session's history as the host projects it: promoted inputs, and a marker for every turn that settled. */
-export const projected = new Map<string, (InboxItem | SessionMessage.Idle)[]>();
+export const projected = hostQueue.history;
 
-export const projectInput = (item: InboxItem) => {
-  const items = projected.get(item.sessionID) ?? [];
-
-  if (!items.some(({ id }) => id === item.id)) {
-    projected.set(item.sessionID, [...items, item]);
-  }
-};
+export const projectInput = hostQueue.project;
 
 /** What the host records of a session beyond its agent and parent. */
 export const sessionRecords = new Map<
@@ -424,6 +421,7 @@ afterEach(() => {
   storage.clear();
   storageReads.length = 0;
   inbox.length = 0;
+  hostQueue.queued.clear();
   projected.clear();
   sessionRecords.clear();
   executing.clear();
@@ -639,18 +637,15 @@ export const harness = async (
     | ((key: string, value: Schema.Json) => Promise<void>)
     | undefined;
 
-  const enqueue = (item: InboxItem) => {
-    const held = inbox.find(({ id }) => id === item.id);
+  const enqueue = (input: InboxItem) => {
+    const { fresh, item } = hostQueue.admit(input);
 
-    if (held) {
-      return held;
+    if (fresh) {
+      bus.post({
+        data: { inboxID: item.id, item, sessionID: item.sessionID },
+        type: "session.inbox.enqueued",
+      });
     }
-
-    inbox.push(item);
-    bus.post({
-      data: { inboxID: item.id, item, sessionID: item.sessionID },
-      type: "session.inbox.enqueued",
-    });
 
     return item;
   };
@@ -756,17 +751,7 @@ export const harness = async (
       context: ({ sessionID }: { sessionID: string }) =>
         Effect.sync(() => {
           const checkpoint = checkpoints.get(sessionID);
-
-          const messages = (projected.get(sessionID) ?? []).map((entry) =>
-            entry.type === "idle"
-              ? entry
-              : {
-                  ...entry.payload,
-                  id: entry.id,
-                  time: entry.time,
-                  type: entry.type,
-                }
-          );
+          const messages = hostQueue.messages(sessionID);
 
           return checkpoint ? [checkpoint, ...messages] : messages;
         }),
@@ -1248,15 +1233,15 @@ export const harness = async (
         outcome,
         time: { ...previous?.time, idle: ended },
       });
-      projected.set(sessionID, [
-        ...(projected.get(sessionID) ?? []),
+      hostQueue.append(
+        sessionID,
         SessionMessage.Idle.make({
           id: SessionMessage.ID.create(),
           outcome,
           time: { created: at },
           type: "idle",
-        }),
-      ]);
+        })
+      );
     }
 
     return DateTime.toEpochMillis(at);
@@ -1348,7 +1333,7 @@ export const harness = async (
       type: "synthetic",
     };
 
-    inbox.push(item);
+    hostQueue.put(item);
     await bus.emit({
       data: { inboxID: item.id, item, sessionID },
       type: "session.inbox.enqueued",
@@ -1463,7 +1448,7 @@ export const harness = async (
         type: "user",
       };
 
-      inbox.push(item);
+      hostQueue.put(item);
 
       if (told) {
         bus.post({

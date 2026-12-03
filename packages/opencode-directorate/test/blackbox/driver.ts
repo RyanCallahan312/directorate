@@ -192,7 +192,7 @@ export const driver = (
         now
       );
       record.outcome = outcome;
-      world.project(
+      world.inbox.append(
         sessionID,
         SessionMessage.Idle.make({
           id: world.hostId(),
@@ -235,7 +235,7 @@ export const driver = (
 
     const id =
       itemID === "$latest"
-        ? [...world.queued]
+        ? [...world.inbox.queued]
             .toReversed()
             .find((key) => world.inbox.get(key)?.sessionID === sessionID)
         : itemID;
@@ -253,8 +253,7 @@ export const driver = (
         type: "user" as const,
       };
 
-      world.inbox.set(item.id, item);
-      world.queued.add(item.id);
+      world.inbox.put(item);
       await emit(
         notificationKey,
         {
@@ -271,10 +270,10 @@ export const driver = (
 
     if (operation === "deliver") {
       const item = required(world.inbox.get(key), `inbox item ${key}`);
-      world.project(sessionID, item);
+      world.inbox.append(sessionID, item);
     }
 
-    world.queued.delete(key);
+    world.inbox.queued.delete(key);
     await emit(
       notificationKey,
       {
@@ -338,8 +337,8 @@ export const driver = (
       await checkpoint(Boolean(current), signal, current?.pending);
       trace.observe("barrier", "world", {
         files: snapshot(roots.world, trace.archives),
-        history: Object.fromEntries(world.history),
-        inbox: [...world.queued].map((id) => world.inbox.get(id)),
+        history: Object.fromEntries(world.inbox.history),
+        inbox: [...world.inbox.queued].map((id) => world.inbox.get(id)),
         name,
         sessions: Object.fromEntries(world.sessions),
         storage: Object.fromEntries(world.storage),
@@ -380,7 +379,7 @@ export const driver = (
         `session ${sessionID}`
       );
 
-      const messages = (world.history.get(sessionID) ?? []).flatMap((item) =>
+      const messages = world.inbox.list(sessionID).flatMap((item) =>
         item.type === "idle"
           ? []
           : [

@@ -2,12 +2,13 @@ import { Agent } from "@opencode/plugin/effect";
 import type { Plugin, Rpc, Skill, Tool } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Event } from "@opencode/schema/event";
-import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Data, DateTime, Effect, Predicate, Schema } from "effect";
 import type { Types } from "effect";
 
 import { hostEventBus } from "./event-bus.ts";
+import { hostInbox } from "./inbox.ts";
+import type { InboxItem } from "./inbox.ts";
 import { generatedMessage } from "./recording.ts";
 import type { Causal, FilingNotice, Recording, Roots } from "./recording.ts";
 
@@ -16,10 +17,6 @@ type Context = Plugin.Context;
 type Prompt = Parameters<Context["session"]["prompt"]>[0];
 
 type Synthetic = Parameters<Context["session"]["synthetic"]>[0];
-
-type Item = SessionInbox.User | SessionInbox.Synthetic;
-
-type Idle = SessionMessage.Idle;
 
 export interface HookPayload {
   readonly sessionID: string;
@@ -126,9 +123,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const storage = new Map<string, Schema.Json>();
   const sessions = new Map<string, RecordState>();
   const instructions = new Map<string, Map<string, string>>();
-  const inbox = new Map<string, Item>();
-  const queued = new Set<string>();
-  const history = new Map<string, (Item | Idle)[]>();
+  const inbox = hostInbox();
   const gates = new Map<string, Gate>();
   const promptCounts = new Map<string, number>();
   const faults = new Map<string, string>();
@@ -142,12 +137,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   // A second script must not be suppressed by the process-wide event ring.
   const eventId = () =>
     Event.ID.make(`evt_(${roots.home})/${(eventCounter += 1)}`);
-
-  const list = (sessionID: string) => history.get(sessionID) ?? [];
-
-  const project = (sessionID: string, item: Item | Idle) => {
-    history.set(sessionID, [...list(sessionID), item]);
-  };
 
   const hold = (point: string) =>
     Effect.suspend(() => {
@@ -328,7 +317,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
 
         const existing = inbox.get(id);
 
-        const item: Item =
+        const item: InboxItem =
           existing ??
           (type === "prompt"
             ? {
@@ -354,8 +343,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
               });
 
         if (!existing) {
-          inbox.set(id, item);
-          queued.add(id);
+          inbox.put(item);
           trace.observe("inbox.admit", lane, item, filingEvent("admitted"));
           yield* emit(
             {
@@ -461,16 +449,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
           hold(`sessionHistory:${sessionID}`).pipe(
             Effect.andThen(
               Effect.sync(() => {
-                const messages = list(sessionID).map((entry) =>
-                  entry.type === "idle"
-                    ? entry
-                    : {
-                        ...entry.payload,
-                        id: entry.id,
-                        time: entry.time,
-                        type: entry.type,
-                      }
-                );
+                const messages = inbox.messages(sessionID);
 
                 trace.observe("history.read", sessionID, messages);
 
@@ -765,12 +744,9 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
     eventId,
     faults,
     gates,
-    history,
     hostId,
     inbox,
     instructions,
-    project,
-    queued,
     sessions,
     storage,
     time,
