@@ -9,6 +9,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  exportUsage,
+  testOnlyExports,
+  unusedExports,
+} from "./architecture-exports.ts";
+import {
   boundaryExportObservations,
   checkBoundaries,
   checkLayout,
@@ -408,6 +413,76 @@ test("G8 resolves direct and transitive aliases before comparing boundary export
 
     // The ratchet, not this test, decides which existing source collisions are allowed.
     boundaryExportObservations(project, srcRoot, graph, RULES);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every export has a reason
+
+test("export usage follows re-exports, namespaces, dynamic imports and text consumers", () => {
+  const fixtureRoot = path.join(
+    packageRoot,
+    "test",
+    "architecture-fixtures",
+    "export-usage"
+  );
+
+  withArchitectureProject(packageRoot, (project) => {
+    const usages = exportUsage(project, {
+      roots: ["index.ts#default"],
+      srcRoot: path.join(fixtureRoot, "src"),
+      testRoots: [path.join(fixtureRoot, "test")],
+      textConsumers: [
+        {
+          consumer: "tooling",
+          file: path.join(fixtureRoot, "tooling.config.ts.txt"),
+        },
+      ],
+    });
+
+    assert.deepEqual(
+      usages.map(
+        ({ consumers, module, name }) =>
+          `${module}#${name}: ${consumers.join(", ") || "nobody"}`
+      ),
+      [
+        "copy.ts#copied: test",
+        "copy.ts#uncopied: nobody",
+        "index.ts#default: src",
+        "index.ts#notARoot: nobody",
+        "namespace.ts#accessed: test",
+        "namespace.ts#untouched: nobody",
+        "slice/inner.ts#chained: src",
+        "slice/inner.ts#dropped: nobody",
+        "slice/slice.ts#chained: src",
+        "slice/slice.ts#dropped: nobody",
+        "typed.ts#destructured: test",
+        "typed.ts#reached: test",
+        "typed.ts#unreached: nobody",
+        "values.ts#testOnly: test",
+        "values.ts#tooled: tooling",
+        "values.ts#unused: nobody",
+        "values.ts#used: src",
+      ]
+    );
+
+    assert.deepEqual(unusedExports(usages), [
+      "copy.ts#uncopied",
+      "index.ts#notARoot",
+      "namespace.ts#untouched",
+      "slice/inner.ts#dropped",
+      "slice/slice.ts#dropped",
+      "typed.ts#unreached",
+      "values.ts#unused",
+    ]);
+
+    assert.deepEqual(testOnlyExports(usages), [
+      "copy.ts#copied",
+      "namespace.ts#accessed",
+      "typed.ts#destructured",
+      "typed.ts#reached",
+      "values.ts#testOnly",
+    ]);
   });
 });
 
