@@ -34,15 +34,14 @@ import {
   nextRegions,
 } from "../src/seal/coverage.ts";
 import { checkEvidence, depsOf } from "../src/seal/evidence.ts";
+import { OUTPUT_MAX_BYTES, OUTPUT_MAX_LINES } from "../src/seal/page-budget.ts";
 import { Seal } from "../src/seal/record.ts";
+import { pageRegions } from "../src/seal/region-page.ts";
 import { readerOf, Region } from "../src/seal/region.ts";
 import {
   grepSealed,
   history,
   listFiles,
-  OUTPUT_MAX_BYTES,
-  OUTPUT_MAX_LINES,
-  pageRegions,
   readLines,
   renderRegions,
 } from "../src/seal/views.ts";

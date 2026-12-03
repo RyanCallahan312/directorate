@@ -27,7 +27,7 @@ export const shipOffice = [
         file: "src/workflow/ship/office/hooks.ts",
         find: 'import type { ShipWriters } from "./writers.ts";',
         replace:
-          'import { ShipEventUnheard } from "./host-events.ts";\nimport { isUnheard } from "./writers.ts";\nimport type { ShipWriters } from "./writers.ts";',
+          'import { isUnheard } from "./writers.ts";\nimport type { ShipWriters } from "./writers.ts";\n\nclass ShipEventUnheard extends Schema.TaggedError<ShipEventUnheard>()(\n  "ShipEventUnheard",\n  { session: Schema.String }\n) {}',
       },
       {
         file: "src/workflow/ship/office.ts",

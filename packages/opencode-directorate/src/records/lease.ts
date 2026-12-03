@@ -19,19 +19,6 @@ import type { HeldElsewhere } from "./lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "./lease/registry.ts";
 import { defaultStateRoot, StateRoot } from "./state-root.ts";
 
-export { LEASE_FILE } from "./lease/file.ts";
-
-export { holdingMachine } from "./lease/machine/machine.ts";
-
-export {
-  HeldElsewhere,
-  LeaseGranted,
-  LeaseOutcomeSchema,
-  LeaseUnplaced,
-} from "./lease/protocol.ts";
-
-export type { LeaseOutcome } from "./lease/protocol.ts";
-
 const coveredRoots = Effect.gen(function* coveredRoots() {
   const paths = yield* Path.Path;
   const stateRoot = paths.resolve(yield* StateRoot);

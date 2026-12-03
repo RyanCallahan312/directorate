@@ -60,7 +60,7 @@ export const LineAnswerSchema = Schema.Struct({
   served: Schema.Boolean,
 });
 
-export const CommittedSchema = Schema.Struct({
+const CommittedSchema = Schema.Struct({
   seal: Schema.toType(Seal),
   version: Schema.UndefinedOr(Schema.toType(StoreVersion)),
 });
@@ -165,7 +165,7 @@ const HeldReviewContextSchema = Schema.Struct({
   holding: ReviewHoldingSchema.cases.Held,
 });
 
-export const ReviewContextSchema = Schema.Struct({
+const ReviewContextSchema = Schema.Struct({
   accepted: Schema.UndefinedOr(RequestIdSchema),
   asking: Schema.Array(RequestIdSchema),
   at: EpochMillis,

@@ -19,17 +19,17 @@ import type { ShipState } from "./state.ts";
 
 const ADMISSION_CAP = Duration.seconds(20);
 
-export class AdmissionTimedOut extends Schema.TaggedError<
+class AdmissionTimedOut extends Schema.TaggedError<
   AdmissionTimedOut,
   { readonly brand: unique symbol }
 >()("AdmissionTimedOut", { message: Schema.String }) {}
 
-export class AdmissionAbandoned extends Schema.TaggedError<
+class AdmissionAbandoned extends Schema.TaggedError<
   AdmissionAbandoned,
   { readonly brand: unique symbol }
 >()("AdmissionAbandoned", { message: Schema.String }) {}
 
-export class PromptGone extends Schema.TaggedError<
+class PromptGone extends Schema.TaggedError<
   PromptGone,
   { readonly brand: unique symbol }
 >()("PromptGone", { message: Schema.String }) {}

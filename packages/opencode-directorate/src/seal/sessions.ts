@@ -6,7 +6,6 @@ import { budgetLine, Liaison } from "../feature/agents/agent.ts";
 import type { Actor } from "../feature/agents/agent.ts";
 import { Ledger } from "../feature/ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
-import { SessionIdSchema } from "../platform/host-id.ts";
 import type { CallId, SessionId } from "../platform/host-id.ts";
 import { Host, SessionHints, ToolCatalog } from "../platform/platform.ts";
 import type {
@@ -27,17 +26,11 @@ import type {
   Writer,
 } from "./door.ts";
 import { Seal } from "./record.ts";
-import { SealIdSchema } from "./seal-id.ts";
 import type { SealId } from "./seal-id.ts";
 import { sessionMarkers } from "./session-markers.ts";
 import { sessionRouting } from "./session-routing.ts";
 
 export { takesPart } from "./session-routing.ts";
-
-export const LaunchSchema = Schema.Struct({
-  parent: SessionIdSchema,
-  seal: SealIdSchema,
-});
 
 export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
 

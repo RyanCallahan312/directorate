@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 
 import plugin from "../src/index.ts";
 import { shipClaim } from "../src/platform/claims.ts";
-import { LEASE_FILE } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import {
   globalSettings,

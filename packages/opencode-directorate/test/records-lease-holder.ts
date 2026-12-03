@@ -5,7 +5,8 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Layer } from "effect";
 
 import { nodeProcessIdentity } from "../src/platform/process-identity.ts";
-import { LeaseOutcomeSchema, ServerLease } from "../src/records/lease.ts";
+import { ServerLease } from "../src/records/lease.ts";
+import { LeaseOutcomeSchema } from "../src/records/lease/protocol.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 
 const layer = ServerLease.layer.pipe(

@@ -19,9 +19,9 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
-import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";

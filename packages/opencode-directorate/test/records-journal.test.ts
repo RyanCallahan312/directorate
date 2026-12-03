@@ -23,9 +23,9 @@ import {
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { Ledger, LedgerJson } from "../src/feature/ledger/entry.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import {
   Records,
   ReportPublication,

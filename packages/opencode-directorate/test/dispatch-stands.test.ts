@@ -8,8 +8,8 @@ import { afterEach, test } from "node:test";
 import { DateTime } from "effect";
 
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
+import type { Reread } from "../src/feature/dispatch/protocol.ts";
 import { reconciled } from "../src/feature/dispatch/settlement.ts";
-import type { Reread } from "../src/feature/dispatch/settlement.ts";
 import {
   CallIdSchema,
   MessageIdSchema,

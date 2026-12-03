@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
-import { bindingMachine } from "../../src/workflow/review/binding.ts";
+import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
 import {
   BindingInputSchema,
   BindingRecoveredSchema,

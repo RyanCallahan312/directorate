@@ -120,7 +120,7 @@ export class Takeover extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Takeover", {}) {}
 
-export const WriterSchema = Schema.Union([
+const WriterSchema = Schema.Union([
   ToolCall,
   BackgroundWrite,
   RecoveryWake,
@@ -136,13 +136,13 @@ export const isRecoveryWake = WriterSchema.isAnyOf(["RecoveryWake"]);
 
 export type Quiet = BackgroundWrite | RecoveryWake;
 
-export const RevisedSchema = Schema.Struct({
+const RevisedSchema = Schema.Struct({
   ledger: Schema.optional(Ledger),
   report: Schema.optional(Schema.Undefined),
   seal: Schema.optional(Seal),
 });
 
-export const FiledSchema = Schema.Struct({
+const FiledSchema = Schema.Struct({
   ledger: Schema.optional(Schema.Undefined),
   report: Schema.String,
   seal: Seal,

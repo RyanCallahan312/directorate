@@ -6,7 +6,7 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import type { AnyActorRef } from "xstate";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { Host } from "../src/platform/host.ts";
 import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import type { Channel, RequestId } from "../src/platform/reply-channel.ts";

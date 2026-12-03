@@ -13,7 +13,7 @@ export const MessageID = SettledSchema.fields.id;
 
 export const SessionID = Schema.toType(SessionIdSchema);
 
-export const JobKindSchema = Schema.Literals([
+const JobKindSchema = Schema.Literals([
   "command",
   "event",
   "hook",

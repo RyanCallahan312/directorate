@@ -1,4 +1,4 @@
-import { stationMachine } from "../../src/platform/station.ts";
+import { stationMachine } from "../../src/platform/station/machine/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const station = {

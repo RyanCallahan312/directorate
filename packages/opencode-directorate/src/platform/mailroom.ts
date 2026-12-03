@@ -33,11 +33,7 @@ import type { FamilySpec } from "./mailroom/keyed-actor-family.ts";
 import { postedWorkIn } from "./mailroom/posted-work.ts";
 import { channelOf, RequestIdSchema } from "./reply-channel.ts";
 
-export {
-  CLOSE_DEADLINE,
-  FLUSH_DEADLINE,
-  TOOL_DEADLINE,
-} from "./mailroom/deadlines.ts";
+export { CLOSE_DEADLINE, TOOL_DEADLINE } from "./mailroom/deadlines.ts";
 
 export { inspection } from "./mailroom/inspect.ts";
 

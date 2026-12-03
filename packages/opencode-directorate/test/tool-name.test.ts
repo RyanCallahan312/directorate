@@ -16,11 +16,11 @@ import { Tool } from "@opencode/schema/tool";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { ledgerTools } from "../src/feature/ledger/ledger.ts";
 import { registerReport } from "../src/feature/report/report.ts";
 import { configureTool } from "../src/feature/settings/settings.ts";
-import { platformLayer } from "../src/index.ts";
 import {
   bindHostAdapter,
   Host,

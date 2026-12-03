@@ -10,7 +10,7 @@ export { LedgerJson } from "../../src/feature/ledger/entry.ts";
 
 export { SettingsStore } from "../../src/feature/settings/settings.ts";
 
-export { platformLayer } from "../../src/index.ts";
+export { platformLayer } from "../../src/composition.ts";
 
 export { SessionIdSchema } from "../../src/platform/host-id.ts";
 
@@ -20,12 +20,14 @@ export { Host } from "../../src/platform/platform.ts";
 
 export { exportReview } from "../../src/records/export.ts";
 
+export { ServerLease } from "../../src/records/lease.ts";
+
 export {
   HeldElsewhere,
-  LEASE_FILE,
   LeaseGranted as Granted,
-  ServerLease,
-} from "../../src/records/lease.ts";
+} from "../../src/records/lease/protocol.ts";
+
+export { LEASE_FILE } from "../../src/records/lease/file.ts";
 
 export {
   ActiveSeal,

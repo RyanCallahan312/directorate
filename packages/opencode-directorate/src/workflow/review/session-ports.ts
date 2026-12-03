@@ -73,7 +73,9 @@ export const reviewSessionMarkers = (
   Effect.gen(function* makeReviewSessionMarkers() {
     const clearer = yield* Ref.make(Option.none<ClearMarker>());
 
-    const close = Effect.fn("Sessions.close")(function* close(seal: Seal) {
+    const close = Effect.fn("SessionMarkers.close")(function* close(
+      seal: Seal
+    ) {
       yield* base.release(seal);
 
       const owner = seal.ownerSession;

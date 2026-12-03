@@ -154,7 +154,7 @@ export const ShipFieldsSchema = Schema.Struct({
   wokeAt: Schema.optionalKey(EpochMillis),
 });
 
-export type ShipFields = typeof ShipFieldsSchema.Type;
+type ShipFields = typeof ShipFieldsSchema.Type;
 
 const ShipStatus = Schema.Literals(["waiting", "active", "paused", "complete"]);
 

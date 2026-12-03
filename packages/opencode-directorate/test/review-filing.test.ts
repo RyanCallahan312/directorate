@@ -18,8 +18,8 @@ import * as Spawner from "effect/process/ChildProcessSpawner";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
-import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";
@@ -28,7 +28,7 @@ import { ReviewDoor, ReviewObservation } from "../src/seal/seal.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { ReviewCapture } from "../src/workflow/review/capture.ts";
 import { ReviewDoorRefresh } from "../src/workflow/review/filing-channels.ts";
-import { sealing } from "../src/workflow/review/lifecycle.ts";
+import { prepareFreshCapture } from "../src/workflow/review/lifecycle.ts";
 import { orTestEnd, repo, stateConfig } from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -118,7 +118,7 @@ const sealed = (dir: string) =>
   Effect.gen(function* seal() {
     const capture = yield* ReviewCapture;
 
-    const fresh = yield* sealing({
+    const fresh = yield* prepareFreshCapture({
       mode: "default",
       owner,
       repo: dir,

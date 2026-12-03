@@ -28,6 +28,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import {
   applySessionEvent,
   registerDispatch,
@@ -35,7 +36,6 @@ import {
 } from "../src/feature/dispatch/dispatch.ts";
 import { subscribeSessionEvents } from "../src/feature/dispatch/events.ts";
 import { registerReport } from "../src/feature/report/report.ts";
-import { platformLayer } from "../src/index.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host, hostLocationKey } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";

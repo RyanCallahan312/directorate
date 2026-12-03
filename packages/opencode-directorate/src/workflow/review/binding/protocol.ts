@@ -94,7 +94,7 @@ const DecodedRequestId = Schema.toType(RequestIdSchema);
 export const BindingInputSchema = Schema.Struct({ session: DecodedSession });
 export const RequestSchema = Schema.Struct({ requestId: DecodedRequestId });
 
-export const StartSchema = Schema.Struct({
+const StartSchema = Schema.Struct({
   actor: Schema.toType(Actor),
   request: Schema.toType(SealInputSchema),
 });
@@ -212,17 +212,17 @@ export const BindingContextSchema = Schema.Struct({
   work: BindingWorkSchema,
 });
 
-export const StartingContextSchema = Schema.Struct({
+const StartingContextSchema = Schema.Struct({
   ...BindingRootFields,
   work: BindingWorkSchema.cases.AwaitingCommit,
 });
 
-export const MarkingContextSchema = Schema.Struct({
+const MarkingContextSchema = Schema.Struct({
   ...BindingRootFields,
   work: BindingWorkSchema.cases.BeforeMarker,
 });
 
-export const PublishingContextSchema = Schema.Struct({
+const PublishingContextSchema = Schema.Struct({
   ...BindingRootFields,
   work: BindingWorkSchema.cases.AfterMarker,
 });
@@ -239,7 +239,7 @@ export const ClearedPrefixSchema = Schema.Int.check(
 export const MarkerWrittenSchema = Schema.Boolean;
 export const NoOutputSchema = Schema.Void;
 
-export type BindingContext = typeof BindingContextSchema.Type;
+type BindingContext = typeof BindingContextSchema.Type;
 
 export const markerTimeout = Duration.seconds(10);
 

@@ -19,7 +19,7 @@ export { WriterCarryover } from "./writer-carryover.ts";
 
 export const ClaimFamilySchema = Schema.Literals(["review", "ship", "binding"]);
 
-export type ClaimFamily = typeof ClaimFamilySchema.Type;
+type ClaimFamily = typeof ClaimFamilySchema.Type;
 
 export const ClaimKeySchema = Schema.String.check(
   Schema.isPattern(/^(?:review|ship|binding):.+$/u)
@@ -57,12 +57,12 @@ export class ClaimGranted extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Granted", {}) {}
 
-export class HeldBy extends Schema.TaggedClass<
+class HeldBy extends Schema.TaggedClass<
   HeldBy,
   { readonly brand: unique symbol }
 >()("HeldBy", { epoch: ActivationIdSchema, holder: Schema.String }) {}
 
-export class Fenced extends Schema.TaggedClass<
+class Fenced extends Schema.TaggedClass<
   Fenced,
   { readonly brand: unique symbol }
 >()("Fenced", { epoch: ActivationIdSchema }) {}
@@ -72,10 +72,6 @@ export const ClaimResultSchema = Schema.Union([
   HeldBy,
   Fenced,
 ]).pipe(Schema.toTaggedUnion("_tag"));
-
-export type ClaimResult = typeof ClaimResultSchema.Type;
-
-export const isClaimGranted = ClaimResultSchema.isAnyOf(["Granted"]);
 
 const handOver = async (thunk: YieldThunk | undefined, settled: () => void) => {
   try {

@@ -36,8 +36,8 @@ import { TestClock } from "effect/testing";
 import { getMicrosteps, types } from "xstate";
 import type { AnyStateMachine } from "xstate";
 
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   Host,

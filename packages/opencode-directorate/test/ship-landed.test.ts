@@ -13,7 +13,7 @@ import { TestClock } from "effect/testing";
 
 import { shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { LEASE_FILE } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import { OutstandingWrites } from "../src/workflow/ship/outstanding-writes.ts";
 import { isolatedEnv } from "./env.ts";
 import { leaseReleases } from "./globals.ts";

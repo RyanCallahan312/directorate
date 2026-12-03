@@ -24,7 +24,7 @@ const AssignmentSchema = Schema.TaggedUnion({
   Fresh: fields,
 });
 
-export type Assignment = typeof AssignmentSchema.Type;
+type Assignment = typeof AssignmentSchema.Type;
 
 const continues = AssignmentSchema.isAnyOf(["Continue"]);
 

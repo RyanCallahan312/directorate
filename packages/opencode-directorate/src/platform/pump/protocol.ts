@@ -178,7 +178,7 @@ export const IdleInputSchema = Schema.Struct({
 
 export const HolderSchema = Schema.Struct({ holder: Schema.String });
 
-export const FlushInput = Schema.Struct({ flush: Schema.Boolean });
+const FlushInput = Schema.Struct({ flush: Schema.Boolean });
 
 export const SettleSchema = Schema.Struct({
   ids: Schema.Array(RequestIdSchema),

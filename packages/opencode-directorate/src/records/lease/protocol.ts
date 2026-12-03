@@ -28,8 +28,6 @@ export const LeaseOutcomeSchema = Schema.Union([
   HeldElsewhere,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-export type LeaseOutcome = typeof LeaseOutcomeSchema.Type;
-
 export class LeaseUnplaced extends Schema.TaggedError<
   LeaseUnplaced,
   { readonly brand: unique symbol }

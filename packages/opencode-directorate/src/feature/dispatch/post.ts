@@ -93,7 +93,7 @@ type TapFailureRace = typeof TapFailureRaceSchema.Type;
 
 const TAP_WRITE_WAIT = Duration.seconds(10);
 
-export class TapWriteFailed extends Schema.TaggedError<
+class TapWriteFailed extends Schema.TaggedError<
   TapWriteFailed,
   { readonly brand: unique symbol }
 >()("TapWriteFailed", { message: Schema.String, seal: SealIdSchema }) {}

@@ -17,6 +17,7 @@ import {
   SchemaAST,
 } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
@@ -24,7 +25,6 @@ import {
   normalizeSettings,
   SettingsJson,
 } from "../src/feature/settings/file.ts";
-import { platformLayer } from "../src/index.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";

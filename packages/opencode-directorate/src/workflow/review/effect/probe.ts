@@ -16,7 +16,7 @@ import { SessionMarkers, SessionRouting } from "../../../seal/seal.ts";
 import { ProbeOutputSchema, SealInputSchema } from "../protocol.ts";
 import { ReviewLoadTime } from "./arming.ts";
 
-export const HOST_READ_TIMEOUT = "10 seconds";
+const HOST_READ_TIMEOUT = "10 seconds";
 
 export const boundRecoveryHostRead = Effect.timeoutOption(HOST_READ_TIMEOUT);
 

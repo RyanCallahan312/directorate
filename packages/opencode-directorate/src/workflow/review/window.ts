@@ -22,7 +22,7 @@ export const BudgetMinutesSchema = Schema.Finite.check(
 
 export const isBudgetMinutes = Schema.is(BudgetMinutesSchema);
 
-export const REVIEW_FILING_GRACE = Duration.minutes(2);
+const REVIEW_FILING_GRACE = Duration.minutes(2);
 
 const filingGraceMillis = Duration.toMillis(REVIEW_FILING_GRACE);
 

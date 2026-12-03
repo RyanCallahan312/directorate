@@ -26,7 +26,7 @@ import {
 import type { PlacementSchema } from "./protocol.ts";
 
 export const LEASE_FILE = "server.lease";
-export const leaseStaleAge = Duration.seconds(90);
+const leaseStaleAge = Duration.seconds(90);
 const placeAttempts = 3;
 
 const StoredLease = Schema.fromJsonString(

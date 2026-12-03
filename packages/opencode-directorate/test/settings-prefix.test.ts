@@ -20,11 +20,11 @@ import {
   Queue,
 } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
 import { Liaison } from "../src/feature/agents/agent.ts";
 import type { Settings } from "../src/feature/settings/file.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { settingsUnavailable } from "../src/feature/settings/store.ts";
-import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";

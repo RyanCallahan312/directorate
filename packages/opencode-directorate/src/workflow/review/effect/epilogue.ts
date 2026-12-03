@@ -13,39 +13,39 @@ import { ReportPublication } from "../../../records/records.ts";
 import type { Seal } from "../../../seal/record.ts";
 import { SealInputSchema, EpilogueOutputSchema } from "../protocol.ts";
 
-export const notifyRecoveredReview = Effect.fnUntraced(
-  function* notifyRecoveredReview(seal: Seal, md: string) {
-    const host = yield* Host;
+const notifyRecoveredReview = Effect.fnUntraced(function* notifyRecoveredReview(
+  seal: Seal,
+  md: string
+) {
+  const host = yield* Host;
 
-    if (!seal.ownerSession) {
-      return;
-    }
+  if (!seal.ownerSession) {
+    return;
+  }
 
-    const { parentID } = yield* host.session.get({
-      sessionID: seal.ownerSession,
+  const { parentID } = yield* host.session.get({
+    sessionID: seal.ownerSession,
+  });
+
+  if (!parentID) {
+    return;
+  }
+
+  const parent = yield* host.session.get({ sessionID: parentID });
+
+  if (
+    hostLocationKey(parent.location) === hostLocationKey(host.location) &&
+    !parent.time.archived &&
+    !parent.revert
+  ) {
+    yield* host.session.synthetic({
+      id: yield* stableNoticeId(seal, "recovered"),
+      resume: false,
+      sessionID: parentID,
+      text: `The Directorate finished the recovered review ${seal.id}:\n\n${md}`,
     });
-
-    if (!parentID) {
-      return;
-    }
-
-    const parent = yield* host.session.get({ sessionID: parentID });
-
-    if (
-      hostLocationKey(parent.location) === hostLocationKey(host.location) &&
-      !parent.time.archived &&
-      !parent.revert
-    ) {
-      yield* host.session.synthetic({
-        id: yield* stableNoticeId(seal, "recovered"),
-        resume: false,
-        sessionID: parentID,
-        text: `The Directorate finished the recovered review ${seal.id}:\n\n${md}`,
-      });
-    }
-  },
-  warnUnlessInterrupted("could not deliver the recovered Directive")
-);
+  }
+}, warnUnlessInterrupted("could not deliver the recovered Directive"));
 
 export const epilogueLogic = createEffectLogic({
   effect: ({ input }) =>

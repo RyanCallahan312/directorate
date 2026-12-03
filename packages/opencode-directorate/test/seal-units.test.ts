@@ -36,16 +36,14 @@ import {
   onOldSide,
   patchLine,
 } from "../src/seal/diff.ts";
-import { Current, endsPair } from "../src/seal/ends.ts";
+import { Current } from "../src/seal/ends.ts";
+import { OUTPUT_MAX_BYTES, OUTPUT_MAX_LINES } from "../src/seal/page-budget.ts";
 import { RawDiff } from "../src/seal/raw-diff.ts";
+import { pageRegions } from "../src/seal/region-page.ts";
 import { Anchor, Changes, readerOf, Region } from "../src/seal/region.ts";
 import { LineRef } from "../src/seal/repo-path.ts";
+import { endsPair } from "../src/seal/resolved-ends.ts";
 import { Target } from "../src/seal/target.ts";
-import {
-  OUTPUT_MAX_BYTES,
-  OUTPUT_MAX_LINES,
-  pageRegions,
-} from "../src/seal/views.ts";
 import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
