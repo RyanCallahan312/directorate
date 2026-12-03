@@ -17,6 +17,7 @@ import { Data, DateTime, Deferred, Effect } from "effect";
 import type { Schema, Types } from "effect";
 
 import {
+  idleAfter,
   instructionEntries,
   sessionContext,
   sessionGet,
@@ -253,7 +254,7 @@ export const hostWorld = () => {
     /** Sessions whose instruction-entry writes the host refuses, while a test leaves them here. */
     failingEntries: new Set<string>(),
     /** The host's queue, and each session's history as the host projects it. */
-    inbox: hostInbox(),
+    inbox: hostInbox({ dedupe: "held" }),
     movedSessions: new Map<string, string>(),
     /** Each child session's parent. */
     parents: new Map<string, string>(),
@@ -509,7 +510,8 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     rpc: registry.rpc,
     session: {
-      context: sessionContext(hold, world.inbox, (sessionID, messages) => {
+      context: sessionContext(hold, (sessionID) => {
+        const messages = world.inbox.messages(sessionID);
         const checkpoint = checkpoints.get(sessionID);
 
         return checkpoint ? [checkpoint, ...messages] : messages;
@@ -777,10 +779,12 @@ export const fakeHost = <Id extends string, RpcHandler>({
     } else {
       const last = previous?.time.idle;
 
-      const ended =
-        last && DateTime.toEpochMillis(last) >= DateTime.toEpochMillis(at)
-          ? DateTime.add(last, { milliseconds: 1 })
-          : at;
+      const ended = DateTime.makeUnsafe(
+        idleAfter(
+          last && DateTime.toEpochMillis(last),
+          DateTime.toEpochMillis(at)
+        )
+      );
 
       world.executing.delete(sessionID);
       world.sessionRecords.set(sessionID, {

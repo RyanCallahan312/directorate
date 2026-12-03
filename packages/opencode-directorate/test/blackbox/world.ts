@@ -1,7 +1,7 @@
 import type { Plugin, Tool } from "@opencode/plugin/effect";
 import { Event } from "@opencode/schema/event";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Data, DateTime, Effect, Predicate, Schema } from "effect";
+import { DateTime, Effect, Predicate, Schema } from "effect";
 
 import {
   instructionEntries,
@@ -12,6 +12,7 @@ import {
 } from "./doubles.ts";
 import type { Hold } from "./doubles.ts";
 import { hostEventBus } from "./event-bus.ts";
+import { hostFaults } from "./faults.ts";
 import { hostInbox } from "./inbox.ts";
 import type { InboxItem } from "./inbox.ts";
 import { generatedMessage } from "./recording.ts";
@@ -104,8 +105,6 @@ const isSubmissionIntent = (value: Schema.Json | undefined) => {
   );
 };
 
-class Refused extends Data.TaggedError("Refused")<{ message: string }> {}
-
 export const gate = (skip: number) => ({
   entered: Promise.withResolvers<true>(),
   release: Promise.withResolvers<true>(),
@@ -118,12 +117,10 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   const storage = new Map<string, Schema.Json>();
   const sessions = new Map<string, RecordState>();
   const instructions = new Map<string, Map<string, string>>();
-  const inbox = hostInbox();
+  const inbox = hostInbox({ dedupe: "held" });
   const gates = new Map<string, Gate>();
   const promptCounts = new Map<string, number>();
-  const faults = new Map<string, string>();
-  const crashed = new Set<string>();
-  const ack = new Set<string>();
+  const faults = hostFaults();
   let idCounter = 0;
   let eventCounter = 0;
   const time = () => ({ created: DateTime.makeUnsafe(now()) });
@@ -168,16 +165,6 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         return hold(`${operation.kind}:${operation.sessionID}`);
       }
     }
-  };
-
-  const takeFault = (session: string, name: string) => {
-    if (faults.get(session) !== name) {
-      return false;
-    }
-
-    faults.delete(session);
-
-    return true;
   };
 
   const change = (
@@ -250,49 +237,10 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       return { lane: `${ship ? "ship" : "session"}:${input.sessionID}` };
     };
 
-    const beforeEnqueue = (sessionID: string, lane: string, id: string) =>
-      Effect.suspend(() => {
-        if (takeFault(sessionID, "refuse")) {
-          const error = new Refused({
-            message: "scripted refusal before enqueue",
-          });
-
-          trace.observe("inbox.error", lane, { error, id });
-
-          return Effect.fail(error);
-        }
-
-        if (takeFault(sessionID, "lost")) {
-          const error = new Error("scripted admission lost before enqueue");
-
-          trace.observe("inbox.error", lane, { error, id });
-
-          return Effect.die(error);
-        }
-
-        return Effect.void;
-      });
-
-    const afterEnqueue = (sessionID: string, lane: string, id: string) =>
-      Effect.suspend(() => {
-        if (takeFault(sessionID, "uncertain")) {
-          const error = new Error("scripted admission lost after enqueue");
-
-          trace.observe("inbox.error", lane, { error, id });
-
-          return Effect.die(error);
-        }
-
-        if (takeFault(sessionID, "ack")) {
-          ack.add(sessionID);
-        }
-
-        if (takeFault(sessionID, "crash")) {
-          crashed.add(sessionID);
-        }
-
-        return Effect.void;
-      });
+    /** Records the error an admission's fault answers with. */
+    const inboxError = (lane: string, id: string) => (error: Error) => {
+      trace.observe("inbox.error", lane, { error, id });
+    };
 
     const admitted = (
       type: "prompt" | "synthetic",
@@ -320,7 +268,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         );
 
         if (ship) {
-          yield* beforeEnqueue(sessionID, lane, id);
+          yield* faults.beforeQueue(sessionID, inboxError(lane, id));
         }
 
         const existing = inbox.get(id);
@@ -365,7 +313,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
         yield* hold(`admission:${sessionID}`);
 
         if (ship) {
-          yield* afterEnqueue(sessionID, lane, id);
+          yield* faults.afterQueue(sessionID, inboxError(lane, id));
         }
 
         trace.observe("inbox.return", lane, {
@@ -399,7 +347,8 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
       },
       rpc: registry.rpc,
       session: {
-        context: sessionContext(holdAt, inbox, (sessionID, messages) => {
+        context: sessionContext(holdAt, (sessionID) => {
+          const messages = inbox.messages(sessionID);
           trace.observe("history.read", sessionID, messages);
 
           return messages;
@@ -482,13 +431,11 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
             trace.fresh("ship-message", id, `prompt:${session}:${count}`);
           }
 
-          if (
-            key.startsWith("ship:") &&
-            ((intent && takeFault(session, "intent")) ||
-              ack.delete(session) ||
-              crashed.has(session))
-          ) {
-            const error = new Error("scripted storage write failure");
+          const error = key.startsWith("ship:")
+            ? faults.shipWrite(session, intent)
+            : undefined;
+
+          if (error) {
             trace.observe("storage.error", key, { error, key, value });
 
             return error;
@@ -558,9 +505,7 @@ export const worldFor = (roots: Roots, trace: Recording, now: () => number) => {
   });
 
   return {
-    ack,
     activate,
-    crashed,
     eventId,
     faults,
     gates,

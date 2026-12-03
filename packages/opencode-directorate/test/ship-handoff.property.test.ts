@@ -34,11 +34,14 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import type { BusEvent } from "./blackbox/fake-host.ts";
+import type { InboxItem } from "./blackbox/inbox.ts";
 import type { Command, Turn } from "./blackbox/ship-turns.ts";
 import { expand, shipTurns } from "./blackbox/ship-turns.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { check } from "./property.ts";
 import {
+  arm as armFault,
   dispose,
   edit,
   ended,
@@ -52,11 +55,9 @@ import {
   virtual,
 } from "./ship-property-support.ts";
 import type {
-  BusEvent,
   Fault,
   Fixture,
   Host,
-  InboxItem,
   ModelMessages,
   Plugins,
 } from "./ship-property-support.ts";
@@ -190,13 +191,6 @@ const interpreter = (
     users: [],
   };
 
-  const history = () => {
-    const entries = host.history.get(lead) ?? [];
-    host.history.set(lead, entries);
-
-    return entries;
-  };
-
   const now = Clock.currentTimeMillis;
 
   /** The step being run, which any violation is reported at. */
@@ -221,7 +215,7 @@ const interpreter = (
   /** The host assembles a model request: only Ship's promoted markers may come back rewritten. */
   const render = () =>
     Effect.gen(function* rendering() {
-      const messages = modelMessages(history());
+      const messages = modelMessages(host.inbox.list(lead));
       const shown = messages.map(textOf);
       const plugin = yield* loader.live;
       yield* plugin.context(lead, messages);
@@ -260,7 +254,7 @@ const interpreter = (
    */
   const act = <A, E>(action: Effect.Effect<A, E>) =>
     Effect.gen(function* overlap() {
-      if (host.armed !== "hold") {
+      if (!host.held) {
         return yield* Effect.exit(action);
       }
 
@@ -317,7 +311,7 @@ const interpreter = (
   /** The host promotes its oldest queued input into the history, telling the plugin unless `told` is false. */
   const promote = (told: boolean) =>
     Effect.gen(function* promoting() {
-      const item = host.queued.shift();
+      const item = host.inbox.dequeue();
 
       if (!item) {
         return;
@@ -325,7 +319,7 @@ const interpreter = (
 
       model.busy = tick(host);
       model.promoted.set(item.id, model.busy);
-      history().push(item);
+      host.inbox.append(lead, item);
       started(host, lead, yield* now);
 
       if (told) {
@@ -347,7 +341,7 @@ const interpreter = (
 
     model.promoted.set(id, seq);
     model.users.push(seq);
-    history().push({
+    host.inbox.append(lead, {
       delivery: "queue",
       id,
       payload: { text: USER_TEXT },
@@ -362,7 +356,7 @@ const interpreter = (
     Effect.gen(function* announcing() {
       const seq = tick(host);
       model.promoted.set(item.id, seq);
-      history().push(item);
+      host.inbox.append(lead, item);
 
       yield* act(
         emit({
@@ -397,7 +391,8 @@ const interpreter = (
         type: "idle",
       });
 
-      history().push(
+      host.inbox.append(
+        lead,
         outcome === "failed"
           ? SessionMessage.Idle.make({ ...turn, error: FAILURE })
           : turn
@@ -426,7 +421,7 @@ const interpreter = (
 
     model.busy = tick(host);
     model.promoted.set(id, model.busy);
-    history().push({
+    host.inbox.append(lead, {
       delivery: "steer",
       id,
       payload: { text: "A plugin's note." },
@@ -472,14 +467,14 @@ const interpreter = (
 
   const arm = (fault: Fault, reloadOnHold = false) =>
     Effect.sync(() => {
-      host.armed = fault;
+      armFault(host, lead, fault);
       model.reloadOnHold = reloadOnHold;
     });
 
   /** Built per step, so each step gets fresh host IDs. */
   const steps = (): Record<Command, Effect.Effect<unknown, Violation>> => ({
     cancel: Effect.gen(function* cancel() {
-      const item = host.queued.shift();
+      const item = host.inbox.dequeue();
 
       if (item) {
         yield* act(
@@ -705,7 +700,7 @@ const interpreter = (
       const warned = host.warnings.length;
       const exit = yield* Effect.exit(steps()[command]);
 
-      if (host.crashed) {
+      if (host.faults.crashed(lead)) {
         yield* loader.load;
       }
 
@@ -719,14 +714,14 @@ const interpreter = (
 
       const stored = storedInboxOf(host.storage.get(`${SHIP_KEY}${lead}`));
 
-      const forgotten = host.queued.find(
-        ({ id }) => id !== stored && host.attempts.some((a) => a.id === id)
+      const forgotten = [...host.inbox.queued].find(
+        (id) => id !== stored && host.attempts.some((a) => a.id === id)
       );
 
       if (forgotten) {
         return yield* violation(
           "Ship keeps naming its input while the host still queues it",
-          `storage names ${forgotten.id}`,
+          `storage names ${forgotten}`,
           `storage names ${stored ?? "no input"}`
         );
       }

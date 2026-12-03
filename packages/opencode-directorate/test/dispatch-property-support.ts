@@ -1,4 +1,5 @@
-// A controlled OpenCode host for Dispatch's property suite: tool hooks, one ordered event bus served an event per pull,
+// A controlled OpenCode host for Dispatch's property suite, assembled from the shared fake host's pieces (`blackbox/`):
+// tool hooks, one ordered event bus served an event per pull, session and instruction doubles over the host's own
 // session records and histories, and a barrier that holds the recovery sweep between its host read and its write. The
 // records follow OpenCode's own projection: an execution's start stamps `busy` with the event's millisecond, its end
 // stamps `idle` strictly after the previous end, even within one millisecond, and every step leaves a message.
@@ -21,11 +22,10 @@ import {
   Layer,
   Option,
   Queue,
-  Ref,
-  Schema,
   Scope,
   Stream,
 } from "effect";
+import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/composition.ts";
@@ -49,6 +49,16 @@ import {
 } from "../src/workflow/review/binding/intent.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
+import {
+  idleAfter,
+  instructionEntries,
+  sessionContext,
+  sessionGet,
+  sessionWait,
+} from "./blackbox/doubles.ts";
+import type { Hold } from "./blackbox/doubles.ts";
+import { hostEventBus } from "./blackbox/event-bus.ts";
+import { hostRegistry } from "./blackbox/registry.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -116,7 +126,7 @@ export const finish = (
   outcome: Outcome,
   id: string
 ) => {
-  record.idle = Math.max(at, record.idle === undefined ? at : record.idle + 1);
+  record.idle = idleAfter(record.idle, at);
   record.outcome = outcome;
   record.executing = false;
   record.history.push({ at, id, kind: "turn", outcome });
@@ -142,10 +152,6 @@ type Payload = Readonly<Record<string, Schema.Json>>;
 
 type HookHandler = (event: Payload) => Effect.Effect<void>;
 
-const SessionNotFound = Schema.TaggedStruct("Session.NotFoundError", {
-  sessionID: Schema.String,
-});
-
 /** The host's clock, which is the test clock, in milliseconds. */
 export const now = DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
 
@@ -157,11 +163,23 @@ const snapshot = (record: SessionRecord): SessionRecord => ({
 const time = (at: number | undefined) =>
   at === undefined ? undefined : DateTime.makeUnsafe(at);
 
+/** A new event bus, for a new plugin instance. */
+const eventBus = hostEventBus<BusEvent>({
+  acknowledgeHeld: false,
+  droppable: false,
+  hold: Effect.void,
+});
+
 /** The host's state: it outlives plugin reloads, and only the test changes it. */
 export const makeHost = Effect.gen(function* makeHost() {
   const sessions = new Map<string, SessionRecord>();
   const entries = new Map<string, Map<string, string>>();
-  const hooks = new Map<string, HookHandler>();
+
+  /** The plugin's tool hooks: the host runs the last one registered under a name. */
+  const registry = hostRegistry<never, never, HookHandler>({
+    edits: "ignored",
+  });
+
   /** The recovery sweep's reads, while a sweep is being recorded. */
   const reads: RecoveryRead[] = [];
   /** Each recovery `wait` on a session that is executing, which only the timeout ends. */
@@ -182,10 +200,7 @@ export const makeHost = Effect.gen(function* makeHost() {
     recording: false,
   };
 
-  let bus = yield* Queue.unbounded<{
-    event: BusEvent;
-    handled: Deferred.Deferred<true>;
-  }>();
+  let bus = yield* eventBus;
 
   const record = (session: string) => {
     const found = sessions.get(session);
@@ -208,9 +223,9 @@ export const makeHost = Effect.gen(function* makeHost() {
     }
   };
 
-  /** Logs a sweep read of `session`; if the barrier waits for this one, holds it, returning what the host showed before. */
-  const read = <A>(kind: RecoveryRead["kind"], session: string, shown: A) =>
-    Effect.gen(function* sweepRead() {
+  /** Logs a sweep read of `session`; if the barrier waits for this one, holds it once the host has read. */
+  const sweepRead = (kind: RecoveryRead["kind"], session: string) =>
+    Effect.gen(function* sweepReading() {
       log(kind, session);
       const held = state.barrier;
 
@@ -227,9 +242,24 @@ export const makeHost = Effect.gen(function* makeHost() {
         yield* Deferred.succeed(barrier.reading, true);
         yield* Deferred.await(barrier.release);
       }
-
-      return shown;
     });
+
+  /** The barrier holds a session's record and history reads, after the host read them; nothing else is held. */
+  const hold: Hold = (operation) => {
+    switch (operation.kind) {
+      case "sessionGet": {
+        return sweepRead("get", operation.sessionID);
+      }
+
+      case "sessionHistory": {
+        return sweepRead("context", operation.sessionID);
+      }
+
+      default: {
+        return Effect.void;
+      }
+    }
+  };
 
   const info = (sessionID: string) => {
     const r = record(sessionID);
@@ -246,26 +276,9 @@ export const makeHost = Effect.gen(function* makeHost() {
 
   const ctx = {
     event: {
-      subscribe: () => {
-        const current = Ref.makeUnsafe(Option.none<Deferred.Deferred<true>>());
-        const queue = bus;
-
-        // The consumer asking for the next event means it finished the previous one.
-        return Stream.fromEffectRepeat(
-          Effect.gen(function* next() {
-            const previous = yield* Ref.get(current);
-
-            if (Option.isSome(previous)) {
-              yield* Deferred.succeed(previous.value, true);
-            }
-
-            const item = yield* Queue.take(queue);
-            yield* Ref.set(current, Option.some(item.handled));
-
-            return item.event;
-          })
-        );
-      },
+      // The consumer asking for the next event means it finished the previous one.
+      subscribe: (input?: { types?: readonly string[] }) =>
+        bus.subscribe(input),
     },
     location: Location.Info.make({
       directory: AbsolutePath.make("/test"),
@@ -276,86 +289,45 @@ export const makeHost = Effect.gen(function* makeHost() {
       },
     }),
     session: {
-      context: ({ sessionID }: { sessionID: string }) =>
-        Effect.suspend(() =>
-          read(
-            "context",
-            sessionID,
-            record(sessionID).history.map((entry) => {
-              const created = { created: DateTime.makeUnsafe(entry.at) };
+      context: sessionContext(
+        hold,
+        (sessionID) =>
+          record(sessionID).history.map((entry) => {
+            const created = { created: DateTime.makeUnsafe(entry.at) };
 
-              if (entry.kind === "input") {
-                return {
+            if (entry.kind === "input") {
+              return {
+                id: entry.id,
+                text: entry.text,
+                time: created,
+                type: "user",
+              };
+            }
+
+            return entry.kind === "step"
+              ? { id: entry.id, time: created, type: "assistant" }
+              : {
                   id: entry.id,
-                  text: entry.text,
+                  outcome: entry.outcome,
                   time: created,
-                  type: "user",
+                  type: "idle",
                 };
-              }
-
-              return entry.kind === "step"
-                ? { id: entry.id, time: created, type: "assistant" }
-                : {
-                    id: entry.id,
-                    outcome: entry.outcome,
-                    time: created,
-                    type: "idle",
-                  };
-            })
-          )
-        ),
-      get: ({ sessionID }: { sessionID: string }) =>
-        Effect.gen(function* get() {
-          if (!sessions.has(sessionID)) {
-            return yield* Effect.fail(SessionNotFound.make({ sessionID }));
-          }
-
-          return yield* read("get", sessionID, info(sessionID));
-        }),
-      instructions: {
-        entry: {
-          list: ({ sessionID }: { sessionID: string }) =>
-            Effect.sync(() =>
-              [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
-                key,
-                value,
-              }))
-            ),
-          put: ({
-            key,
-            sessionID,
-            value,
-          }: {
-            key: string;
-            sessionID: string;
-            value: string;
-          }) =>
-            Effect.sync(() => {
-              const map = entries.get(sessionID) ?? new Map<string, string>();
-              entries.set(sessionID, map);
-              map.set(key, value);
-            }),
-          remove: ({ key, sessionID }: { key: string; sessionID: string }) =>
-            Effect.sync(() => {
-              entries.get(sessionID)?.delete(key);
-            }),
-        },
-      },
+          }),
+        { holdAt: "afterRead" }
+      ),
+      get: sessionGet(
+        hold,
+        (sessionID) => (sessions.has(sessionID) ? info(sessionID) : undefined),
+        { holdAt: "afterRead" }
+      ),
+      instructions: { entry: instructionEntries(entries, hold) },
       interrupt: () => Effect.void,
       // Returns at once unless the session is executing; then only the caller's timeout ends it.
-      wait: ({ sessionID }: { sessionID: string }) =>
-        Effect.suspend(() =>
-          record(sessionID).executing
-            ? Queue.offer(waits, sessionID).pipe(Effect.andThen(Effect.never))
-            : Effect.void
-        ),
+      wait: sessionWait((sessionID) => record(sessionID).executing, {
+        waiting: (sessionID) => Queue.offer(waits, sessionID),
+      }).wait,
     },
-    tool: {
-      hook: (name: string, handler: HookHandler) =>
-        Effect.sync(() => {
-          hooks.set(name, handler);
-        }),
-    },
+    tool: { hook: registry.hook("tool") },
   };
 
   // SAFETY: dispatch, the Review ports, and the recovery sweep touch only the host domains above.
@@ -364,17 +336,12 @@ export const makeHost = Effect.gen(function* makeHost() {
   return {
     /** Resolves once the plugin's consumer has handled the event, stamped with the host's (test) clock. */
     emit: (type: string, data: Payload) =>
-      Effect.gen(function* emit() {
-        const handled = yield* Deferred.make<true>();
-        const created = yield* now;
-        yield* Queue.offer(bus, { event: { created, data, type }, handled });
-        yield* Deferred.await(handled);
-      }),
+      now.pipe(Effect.flatMap((created) => bus.emit({ created, data, type }))),
     entries,
     /** Runs a registered tool hook to completion. */
     hook: (name: string, event: Payload) =>
       Effect.suspend(() => {
-        const handler = hooks.get(name);
+        const handler = registry.hookHandlers(`tool.${name}`).at(-1);
 
         return handler ? handler(event) : Effect.die(`no ${name} hook`);
       }),
@@ -382,10 +349,7 @@ export const makeHost = Effect.gen(function* makeHost() {
     reads,
     /** A new event bus for a new plugin instance: the old consumer is gone with its scope. */
     rebus: Effect.gen(function* rebus() {
-      bus = yield* Queue.unbounded<{
-        event: BusEvent;
-        handled: Deferred.Deferred<true>;
-      }>();
+      bus = yield* eventBus;
     }),
     record,
     sessions,
