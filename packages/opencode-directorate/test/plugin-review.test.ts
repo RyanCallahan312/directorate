@@ -11,12 +11,12 @@ import { DateTime, Schema } from "effect";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import {
   harness,
-  parents,
   present,
   repo,
   runEach,
   sealOf,
   state,
+  testWorld,
 } from "./harness.ts";
 import type { ToolBeforeEvent } from "./harness.ts";
 import { add, following, onVirtualTime, sealJson } from "./plugin-support.ts";
@@ -338,7 +338,7 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
     };
 
     await present(hooks["tool.execute.before"])(event);
-    parents.set(S(child), S("lead"));
+    testWorld().parents.set(S(child), S("lead"));
     await bus.emit({
       data: {
         agent: "directorate_seat",

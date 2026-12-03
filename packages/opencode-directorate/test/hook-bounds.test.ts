@@ -36,8 +36,8 @@ import {
   present,
   repo,
   sealOf,
-  sessionAgents,
   state,
+  testWorld,
 } from "./harness.ts";
 import type { SessionHookEvent } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
@@ -525,7 +525,7 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
       // The Liaison's session, its request naming no agent: the host names the Liaison, the hint is gone, and the disk
       // never answers.
       const lead = h.S("lead");
-      sessionAgents.set(lead, "directorate_liaison");
+      testWorld().sessionAgents.set(lead, "directorate_liaison");
       named = Option.some(lead);
       const release = wedgeDisk();
       yield* Effect.promise(() => forgetHints(lead, seal));
@@ -583,7 +583,7 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
       Effect.ensuring(
         Effect.sync(() => {
           if (Option.isSome(named)) {
-            sessionAgents.delete(named.value);
+            testWorld().sessionAgents.delete(named.value);
           }
         })
       ),

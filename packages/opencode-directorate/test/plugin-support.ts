@@ -30,7 +30,7 @@ import {
   sealOf,
   settled,
   state,
-  storage,
+  testWorld,
   tuiPlugin,
 } from "./harness.ts";
 import type { TestRpcClient, ToolInput } from "./harness.ts";
@@ -44,7 +44,9 @@ export const sealJson = (id: string) =>
 export const shipKey = (sessionID: string) => `ship:${sessionID}`;
 
 export const shipState = (sessionID: string) =>
-  Schema.decodeUnknownSync(Schema.JsonObject)(storage.get(shipKey(sessionID)));
+  Schema.decodeUnknownSync(Schema.JsonObject)(
+    testWorld().storage.get(shipKey(sessionID))
+  );
 
 export const enqueueOrdinary = async (
   h: Awaited<ReturnType<typeof harness>>,
@@ -372,7 +374,10 @@ export const patchShip = (
   sessionID: string,
   patch: Record<string, Schema.Json>
 ) => {
-  storage.set(shipKey(sessionID), { ...shipState(sessionID), ...patch });
+  testWorld().storage.set(shipKey(sessionID), {
+    ...shipState(sessionID),
+    ...patch,
+  });
 };
 
 /** A ship whose turn settled with a background subagent still running: it waits for that subagent's notice. */

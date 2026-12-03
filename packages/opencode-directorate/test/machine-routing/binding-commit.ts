@@ -9,7 +9,7 @@ import type { SnapshotFrom } from "xstate";
 
 import { SealJson } from "../../src/seal/record.ts";
 import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
-import { entries, harness, repo, settled, state } from "../harness.ts";
+import { harness, repo, settled, state, testWorld } from "../harness.ts";
 import { runPromise } from "../logs.ts";
 
 type BindingSnapshot = SnapshotFrom<typeof bindingMachine>;
@@ -137,7 +137,10 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     const seal = Schema.decodeSync(SealJson)(readFileSync(written, "utf-8"));
     assert.equal(seal.ownerSession, session);
     assert.ok(
-      entries.get(session)?.get("directorate-seal")?.includes(seal.id),
+      testWorld()
+        .entries.get(session)
+        ?.get("directorate-seal")
+        ?.includes(seal.id),
       "Binding finishes the committed seal's marker"
     );
   } finally {

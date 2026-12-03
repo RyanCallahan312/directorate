@@ -77,7 +77,7 @@ import {
   ShipState,
   startShip,
 } from "../src/workflow/ship/state.ts";
-import { harness, present, repo, settled, storage } from "./harness.ts";
+import { harness, present, repo, settled, testWorld } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import {
@@ -104,7 +104,7 @@ afterEach(() => {
 
 const shipOf = (sessionID: string) =>
   Schema.decodeUnknownSync(ShipState)(
-    present(storage.get(`ship:${sessionID}`))
+    present(testWorld().storage.get(`ship:${sessionID}`))
   );
 
 const holderOf = (sessionID: string) =>
@@ -261,7 +261,11 @@ test("the session's deletion goes first: a job still reading gives way at once, 
       held.entered.then(() => h.deleteSession("lead")),
     ]);
 
-    assert.equal(storage.has(`ship:${lead}`), false, "the record is removed");
+    assert.equal(
+      testWorld().storage.has(`ship:${lead}`),
+      false,
+      "the record is removed"
+    );
   } finally {
     held.release();
   }
@@ -289,12 +293,20 @@ test("a deletion that arrives while a job's write is in flight lands once that w
 
   const deleting = h.deleteSession("lead");
   await delay(20);
-  assert.equal(storage.has(key), true, "the write in flight is not cut off");
+  assert.equal(
+    testWorld().storage.has(key),
+    true,
+    "the write in flight is not cut off"
+  );
 
   release.resolve(null);
   await Promise.all([pausing, deleting]);
 
-  assert.equal(storage.has(key), false, "the deletion followed the write");
+  assert.equal(
+    testWorld().storage.has(key),
+    false,
+    "the deletion followed the write"
+  );
 });
 
 const input: InputFrom<typeof shipMachine> = {

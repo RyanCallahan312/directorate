@@ -24,7 +24,7 @@ import {
 import type { Types } from "effect";
 
 import { isolatedEnv } from "./env.ts";
-import { runPromise } from "./logs.ts";
+import { runPromise } from "./memory-log.ts";
 
 const { default: plugin } = await import("../src/index.ts");
 

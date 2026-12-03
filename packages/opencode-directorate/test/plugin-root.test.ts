@@ -30,7 +30,7 @@ import {
   secondsToSettle,
   settled,
   state,
-  storage,
+  testWorld,
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";
@@ -239,7 +239,7 @@ const hold = (pending: Promise<true>) =>
 
 const shipStatus = (h: Harness, session: string) =>
   Schema.decodeUnknownSync(ShipState)(
-    present(storage.get(`ship:${h.S(session)}`))
+    present(testWorld().storage.get(`ship:${h.S(session)}`))
   ).status;
 
 const makeActiveShip = async (h: Harness, session: string) => {

@@ -15,16 +15,12 @@ import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { Recovery } from "../src/workflow/review/custody.ts";
 import {
   dirs,
-  entries,
-  executing,
   harness,
-  inbox,
-  movedSessions,
   present,
   repo,
   sealOf,
-  sessionRecords,
   state,
+  testWorld,
 } from "./harness.ts";
 import type { SessionHookEvent } from "./harness.ts";
 import { runPromise } from "./logs.ts";
@@ -196,7 +192,7 @@ test(
       await again.projectLatest("lead", false).delivery;
       again.projectOutcome("started");
       // The next restart cut off the recovered turn.
-      executing.delete(h.S("lead"));
+      testWorld().executing.delete(h.S("lead"));
 
       const restarted = await load(dir, "review-recovery");
       await sweep();
@@ -227,7 +223,7 @@ test(
 
       const restarted = await load(dir, "review-orphaned");
       // The turn began and never ended, and nothing is executing it: the server stopped under it.
-      executing.delete(h.S("lead"));
+      testWorld().executing.delete(h.S("lead"));
       await sweep();
       assert.deepEqual(
         restarted.synthetics.map((sent) => sent.sessionID),
@@ -362,7 +358,7 @@ test(
         type: "synthetic" as const,
       };
 
-      inbox.push(admittedWake);
+      testWorld().inbox.items.push(admittedWake);
       await unsent.promote(admittedWake);
       idled(unsent);
       const unacknowledged = await load(dir, "review-intent");
@@ -414,7 +410,7 @@ test(
 
       const reloaded = await load(dir, "review-children");
       reloaded.projectOutcome("succeeded", "finished");
-      executing.delete(h.S("orphaned"));
+      testWorld().executing.delete(h.S("orphaned"));
       reloaded.completeOnWait("finishes-on-wait");
       await sweep();
       assert.equal(status("finished"), "completed");
@@ -506,20 +502,21 @@ test(
       await open("reassigned");
       await open("ok");
 
-      const record = (name: string) => present(sessionRecords.get(h.S(name)));
+      const record = (name: string) =>
+        present(testWorld().sessionRecords.get(h.S(name)));
 
-      movedSessions.set(h.S("moved"), elsewhere);
-      sessionRecords.set(h.S("archived"), {
+      testWorld().movedSessions.set(h.S("moved"), elsewhere);
+      testWorld().sessionRecords.set(h.S("archived"), {
         ...record("archived"),
         time: { ...record("archived").time, archived: DateTime.nowUnsafe() },
       });
-      sessionRecords.set(h.S("reverted"), {
+      testWorld().sessionRecords.set(h.S("reverted"), {
         ...record("reverted"),
         revert: { messageID: SessionMessage.ID.create() },
       });
       // Its session now records another review.
-      entries
-        .get(h.S("reassigned"))
+      testWorld()
+        .entries.get(h.S("reassigned"))
         ?.set("directorate-seal", `Active seal ${present(seals.get("ok"))}.`);
 
       const reloaded = await load(dir, "review-bounds");
@@ -535,7 +532,7 @@ test(
 
       // The recovered review's caller has moved on: its Directive is not sent after it.
       const ok = present(seals.get("ok"));
-      movedSessions.set(h.S("caller"), elsewhere);
+      testWorld().movedSessions.set(h.S("caller"), elsewhere);
       await reloaded.call("directorate_diff", { seal: ok }, LIAISON, "ok");
       await reloaded.call("directorate_report", { seal: ok }, LIAISON, "ok");
       assert.equal(reloaded.synthetics.length, 1);
@@ -554,7 +551,7 @@ test(
       assert.equal(sealJson(seal).pid, process.pid);
       // The Liaison's turn started and never ended here: the restart left it stalled.
       h.projectOutcome("started");
-      executing.delete(h.S("lead"));
+      testWorld().executing.delete(h.S("lead"));
       // One server holds the state root: a seal naming another process, live or not, is a previous boot's.
       reviseSeal(seal, (s) => Seal.make({ ...s, pid: process.ppid }));
 

@@ -20,14 +20,14 @@ import { HOOK_DEADLINE } from "../src/platform/hook-deadline.ts";
 import { FLUSH_DEADLINE } from "../src/platform/mailroom/deadlines.ts";
 import { ShipState } from "../src/workflow/ship/state.ts";
 import { nothingLive } from "./globals.ts";
-import { harness, present, repo, settled, storage } from "./harness.ts";
+import { harness, present, repo, settled, testWorld } from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
 
 const shipOf = (sessionID: string) =>
   Schema.decodeUnknownSync(ShipState)(
-    present(storage.get(`ship:${sessionID}`))
+    present(testWorld().storage.get(`ship:${sessionID}`))
   );
 
 const DEADLINE_MS = 10_000;

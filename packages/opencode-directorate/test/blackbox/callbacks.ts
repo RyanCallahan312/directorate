@@ -5,6 +5,7 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 
 import { exportCall, exportCommit } from "./files.ts";
+import { inTurn, runCommand, validate } from "./invokers.ts";
 import type { Causal, Recording } from "./recording.ts";
 import type { Runtime } from "./runtime.ts";
 import { shipWitnesses } from "./ship-witnesses.ts";
@@ -34,32 +35,6 @@ const normalizeFailure = <E>(cause: Cause.Cause<E>) =>
 
     return { kind: "interrupted" };
   });
-
-const decode = async (
-  schema: Tool.ValueSchema,
-  data: Schema.Json | undefined
-) => {
-  const interpretation = Schema.isSchema(schema)
-    ? Schema.toStandardSchemaV1(schema)
-    : schema;
-
-  const standard = field(interpretation, "~standard");
-
-  if (
-    Predicate.hasProperty(standard, "validate") &&
-    Predicate.isFunction(standard.validate)
-  ) {
-    const output = await standard.validate(data);
-
-    if (output.issues) {
-      return { issues: [...output.issues] };
-    }
-
-    return { value: output.value };
-  }
-
-  throw new Error("Unsupported codec registered on blackbox host");
-};
 
 const persistedSeal = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -239,7 +214,7 @@ export const callbacks = (
     input: { name: string; sessionID: string; agent: string; args: Schema.Json }
   ) => {
     const tool = required(host.tools.get(input.name), `tool ${input.name}`);
-    const parsed = await decode(tool.input, input.args);
+    const parsed = await validate(tool.input, input.args);
     const seal = field(input.args, "seal") ?? field(input.args, "recheck");
 
     const subject = Predicate.isString(seal)
@@ -295,11 +270,7 @@ export const callbacks = (
       delivery?: SessionInbox.Delivery;
     }
   ) => {
-    const definition = required(
-      host.commands.get(input.name),
-      `command ${input.name}`
-    );
-
+    required(host.commands.get(input.name), `command ${input.name}`);
     ship.open(step, input);
 
     return invoke(
@@ -307,7 +278,7 @@ export const callbacks = (
       `ship:${input.sessionID}`,
       "command",
       input.name,
-      definition.execute({
+      runCommand(host.commands, input.name, {
         delivery: input.delivery ?? "queue",
         prompt: { text: input.text },
         sessionID: Session.ID.make(input.sessionID),
@@ -325,23 +296,16 @@ export const callbacks = (
     const subject = String(field(mutable, "sessionID") ?? name);
     const hooks = required(host.hooks.get(name), `hook ${name}`);
 
-    const runHooks = async (index: number): Promise<void> => {
-      const handler = hooks[index];
-
-      if (handler) {
-        await invoke(
-          step,
-          `session:${subject}`,
-          "hook",
-          name,
-          handler(mutable),
-          "hook.callback"
-        );
-        await runHooks(index + 1);
-      }
-    };
-
-    await runHooks(0);
+    await inTurn(hooks, (handler) =>
+      invoke(
+        step,
+        `session:${subject}`,
+        "hook",
+        name,
+        handler(mutable),
+        "hook.callback"
+      )
+    );
 
     trace.observe(
       "reply",
@@ -360,8 +324,8 @@ export const callbacks = (
     name: string,
     input: Schema.Json | undefined
   ) => {
-    const { method, schema } = required(host.rpcs.get(name), `RPC ${name}`);
-    const parsed = await decode(schema.input, input);
+    const { method, schema } = required(host.rpcMethod(name), `RPC ${name}`);
+    const parsed = await validate(schema.input, input);
 
     if (parsed.issues) {
       trace.observe(

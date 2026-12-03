@@ -9,17 +9,15 @@ import { TestClock } from "effect/testing";
 
 import { Seal } from "../src/seal/record.ts";
 import {
-  entries,
   harness,
-  parents,
   permissionEvent,
   present,
   repo,
   runEach,
   sealOf,
-  sessionAgents,
   settled,
   state,
+  testWorld,
 } from "./harness.ts";
 import type {
   PermissionHookEvent,
@@ -118,7 +116,7 @@ test("only the Liaison runs a review: other agents cannot dispatch its subagents
   );
 
   // A request that names no agent is the session's agent's, as the host resolves it; with neither, it is refused.
-  sessionAgents.set("ses_primary", "build");
+  testWorld().sessionAgents.set("ses_primary", "build");
 
   const resultResult8 = await decide(
     permissionEvent(undefined, "subagent", "directorate_compliance")
@@ -131,14 +129,14 @@ test("only the Liaison runs a review: other agents cannot dispatch its subagents
   );
 
   assert.equal(resultResult9[0], "deny");
-  sessionAgents.set("ses_primary", "directorate_liaison");
+  testWorld().sessionAgents.set("ses_primary", "directorate_liaison");
 
   const resultResult10 = await decide(
     permissionEvent(undefined, "subagent", "directorate_compliance")
   );
 
   assert.equal(resultResult10[0], "allow");
-  sessionAgents.delete("ses_primary");
+  testWorld().sessionAgents.delete("ses_primary");
 
   const resultResult11 = await decide(
     permissionEvent(undefined, "subagent", "directorate_compliance")
@@ -290,7 +288,7 @@ test("parallel launches with the same description link even when the second laun
   assert.notEqual(titleA, titleB);
 
   const create = async (child: string, title: string) => {
-    parents.set(S(child), S("lead"));
+    testWorld().parents.set(S(child), S("lead"));
     await bus.emit({
       data: {
         agent: "directorate_auditor",
@@ -378,7 +376,10 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     "directorate_liaison",
     "next"
   );
-  assert.equal(entries.get(first.S("lead"))?.has("directorate-seal"), false);
+  assert.equal(
+    testWorld().entries.get(first.S("lead"))?.has("directorate-seal"),
+    false
+  );
   assert.equal(present(sealJson(seal).children[0]).status, "running");
   await runPromise(Scope.close(first.scope, Exit.void));
 
