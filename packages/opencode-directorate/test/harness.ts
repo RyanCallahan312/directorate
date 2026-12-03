@@ -38,10 +38,9 @@ import {
   Effect,
   Exit,
   Layer,
-  Schema,
   Scope,
 } from "effect";
-import type { Duration, Types } from "effect";
+import type { Duration, Schema, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
@@ -60,6 +59,7 @@ import type { HeldOperation, Hold } from "./blackbox/doubles.ts";
 import { hostEventBus } from "./blackbox/event-bus.ts";
 import { hostInbox } from "./blackbox/inbox.ts";
 import type { InboxItem } from "./blackbox/inbox.ts";
+import { decodedCall, inTurn, runCommand } from "./blackbox/invokers.ts";
 import { hostRegistry } from "./blackbox/registry.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
@@ -529,20 +529,6 @@ export interface Hooks {
     | undefined;
 }
 
-/** Runs each of a hook's handlers in turn. */
-const runEvery = async (
-  run: (effect: Effect.Effect<void>) => Promise<void>,
-  event: SessionHookEvent,
-  handlers: readonly HookHandler[]
-): Promise<void> => {
-  const [handler, ...rest] = handlers;
-
-  if (handler) {
-    await run(handler(event));
-    await runEvery(run, event, rest);
-  }
-};
-
 export type RpcMethodInput =
   | { previous?: ToolInput; scope: string; settings: ToolInput }
   | undefined;
@@ -642,10 +628,8 @@ export const harness = async (
     return handlers.length === 0
       ? undefined
       : (event: SessionHookEvent) =>
-          runEvery(
-            run,
-            event,
-            "system" in event ? handlers : handlers.slice(-1)
+          inTurn("system" in event ? handlers : handlers.slice(-1), (handler) =>
+            run(handler(event))
           );
   };
 
@@ -975,16 +959,12 @@ export const harness = async (
     const tool = present(tools.get(name));
 
     return runTool(
-      Schema.decodeEffect(tool.input)(input).pipe(
-        Effect.flatMap((decoded) =>
-          tool.execute(decoded, {
-            agent,
-            id: "c",
-            messageID: "m",
-            sessionID: S(session),
-          })
-        )
-      )
+      decodedCall(tool, input, {
+        agent,
+        id: "c",
+        messageID: "m",
+        sessionID: S(session),
+      })
     );
   };
 
@@ -1407,7 +1387,7 @@ export const harness = async (
       files?: CommandInvocation["prompt"]["files"]
     ) =>
       run(
-        present(commands.get("directorate-ship")).execute({
+        runCommand(commands, "directorate-ship", {
           delivery,
           prompt: { files, text },
           sessionID: Session.ID.make(S(session)),
@@ -1415,7 +1395,7 @@ export const harness = async (
       ),
     /** `/directorate-ship` as an effect not yet run, so a test can interrupt its caller, as the host cancels a command. */
     shipCommand: (text: string, session = "lead") =>
-      present(commands.get("directorate-ship")).execute({
+      runCommand(commands, "directorate-ship", {
         delivery: "queue",
         prompt: { text },
         sessionID: Session.ID.make(S(session)),
