@@ -132,7 +132,7 @@ const sessionQueries = (
   records: RoutingRecords,
   lookup: ReturnType<typeof sessionLookup>
 ) => {
-  const active = Effect.fn("Sessions.active")(function* active(
+  const active = Effect.fn("SessionRouting.active")(function* active(
     sessionID: SessionId
   ) {
     return yield* lookup<never, Effect.Error<ReturnType<typeof records.list>>>(
@@ -152,7 +152,7 @@ const sessionQueries = (
     );
   });
 
-  const hinted = Effect.fn("Sessions.hinted")(function* hinted(
+  const hinted = Effect.fn("SessionRouting.hinted")(function* hinted(
     sessionID: SessionId
   ) {
     return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>

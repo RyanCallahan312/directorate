@@ -9,6 +9,7 @@ import {
   followUpPrompt,
   launchTitle,
 } from "../../../src/feature/dispatch/lifecycle.ts";
+import type { Reread } from "../../../src/feature/dispatch/protocol.ts";
 import {
   claimed,
   enqueued,
@@ -19,7 +20,6 @@ import {
   resumed,
   returned,
 } from "../../../src/feature/dispatch/settlement.ts";
-import type { Reread } from "../../../src/feature/dispatch/settlement.ts";
 import type { Seal } from "../../../src/seal/record.ts";
 import { bareSeal } from "../../fixtures.ts";
 import { at, call, message, session, validSeal } from "./fixtures.ts";

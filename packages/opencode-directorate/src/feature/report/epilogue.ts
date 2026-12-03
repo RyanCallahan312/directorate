@@ -18,12 +18,11 @@ export class LiaisonFiling extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Liaison", {}) {}
 
-export const FilingKindSchema = Schema.Union([
-  UnattendedFiling,
-  LiaisonFiling,
-]).pipe(Schema.toTaggedUnion("_tag"));
+const FilingKindSchema = Schema.Union([UnattendedFiling, LiaisonFiling]).pipe(
+  Schema.toTaggedUnion("_tag")
+);
 
-export type FilingKind = typeof FilingKindSchema.Type;
+type FilingKind = typeof FilingKindSchema.Type;
 
 interface EpilogueWires {
   readonly recovered: (
@@ -34,7 +33,7 @@ interface EpilogueWires {
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-export const NoticeSchema = Schema.Literals(["unattended", "recovered"]);
+const NoticeSchema = Schema.Literals(["unattended", "recovered"]);
 
 export const noticeId = Effect.fnUntraced(function* noticeId(
   seal: Seal,

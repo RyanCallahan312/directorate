@@ -21,6 +21,7 @@ The first two lead to one rule: **schemas live in primitive modules, which impor
 ```text
 src/
 ├── index.ts                     composition root: builds the Layers, runs each slice's registration in order, owns the tool list and command transforms, wires slices to each other, and starts the activation's Station
+├── composition.ts               the Node platform Layer recipe index.ts builds the activation on and library tests provide
 ├── tui.ts                       terminal host entry
 ├── gui.ts                       desktop host entry
 ├── rpc.ts                       package entry; re-exports feature/settings/rpc.ts by name
@@ -431,7 +432,7 @@ The rules behind the table:
 
 ```mermaid
 flowchart TB
-    root["index.ts<br/>composition root"]
+    root["index.ts · composition.ts<br/>composition root"]
     pkg["tui.ts · gui.ts · rpc.ts<br/>package entries"]
 
     subgraph workflow["workflow/"]
@@ -488,7 +489,7 @@ Rules:
 - **Features are siblings.** A feature never imports another feature's entry. Features share through primitives and the seal aggregate; only workflows compose features. `workflow/ship` is one band above `workflow/review` and imports its entry.
 - **Actors follow the bands.** An actor lives in the slice that owns its aggregate, and its effects reach other slices only through lower entries and ports. The Station sits in `platform/`, the lowest band, so its higher-slice operations come from `StationDuties`. `workflow/review` provides the ports declared by `seal/` for commands, routing, markers, observation, reconciliation, and launches.
 - **No value-import cycles.** `seal/record.ts` imports the field-group modules of its owners (`workflow/review/window.ts`, `feature/dispatch/lifecycle.ts`, …), so those modules take `Seal` by `import type` only. Type-only cycles are fine because they are erased. The modules that need `Seal` as a value (`records/repository.ts` for `SealJson`, `seal/door.ts` for the door's revision schemas, `feature/report/filing.ts`, `feature/report/render.ts`, `workflow/review/lifecycle.ts`, `workflow/ship/step.ts`) import it and are imported by nothing `seal/record.ts` needs. A class used before its module initializes breaks plugin load.
-- **Package entries stay at `src/`.** `index.ts`, `tui.ts`, `gui.ts`, and `rpc.ts` are the only root modules besides `exclusions.ts`. `index.ts` imports only slice entries and primitives. `tui.ts` and `gui.ts` import only primitives and `rpc.ts`. `rpc.ts` imports only primitives.
+- **Package entries stay at `src/`.** `index.ts`, `tui.ts`, `gui.ts`, and `rpc.ts` are the only root modules besides `composition.ts` and `exclusions.ts`. `index.ts` imports only slice entries, primitives, and `composition.ts`; `composition.ts` imports only slice entries and primitives, and no slice imports it. `tui.ts` and `gui.ts` import only primitives and `rpc.ts`. `rpc.ts` imports only primitives.
 
 ### Ports point up
 
@@ -506,7 +507,7 @@ When a lower slice needs something from a higher one, or a feature needs somethi
 
 ### Composition root
 
-`index.ts` builds Layers in the host's activation Scope, registers the host surface, then starts Station. `platformLayer` is the Node recipe shared with library tests. Each build has its own Mailroom, actors and Effects, but shares native process tables with other activations. Host callbacks run with the captured plugin services: those keys take precedence over the invocation's context, without isolating unrelated invocation values. Tap unregistration has separate host-first and Mailroom-first finalizers, not separate platform builds.
+`index.ts` builds Layers in the host's activation Scope, registers the host surface, then starts Station. `composition.ts`'s `platformLayer` is the Node recipe it builds on, shared with library tests; the package's `.` entry exports only the plugin. Each build has its own Mailroom, actors and Effects, but shares native process tables with other activations. Host callbacks run with the captured plugin services: those keys take precedence over the invocation's context, without isolating unrelated invocation values. Tap unregistration has separate host-first and Mailroom-first finalizers, not separate platform builds.
 
 Binding uses two registration results, `report.autoReport` and `ship.sealed`. It awaits the replacement filer, then offers a committed kickoff or recheck to Ship after the marker attempt. The offer does not transfer write authority or establish that the parent Ship owns the seal. Deadline filing is separate: `armedReviewLayer` arms Review at build time, and the Review clock files after the grace period without invoking Binding's replacement callback. The `Gate` comes from `Station.layer`, not the command or hook.
 

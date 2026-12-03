@@ -18,7 +18,7 @@ import {
   Stream,
 } from "effect";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { Host, reviewClaim, WriterStopped } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";

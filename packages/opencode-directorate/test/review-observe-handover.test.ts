@@ -24,9 +24,9 @@ import {
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { finished } from "../src/feature/dispatch/settlement.ts";
-import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import {
   ChangeBulletin,

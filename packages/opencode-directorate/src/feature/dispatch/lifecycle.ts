@@ -1,15 +1,11 @@
 export {
-  actorName,
   Dispatch,
   dispatchName,
-  dispatchQuestion,
   followUpPrompt,
   isCompleted,
-  isDispatchFailed,
   isDispatchRunning,
   isFailedStatus,
   isLaunching,
-  isOutstanding,
   isRunningStatus,
   isTerminal,
   launchTitle,
@@ -23,17 +19,6 @@ export {
 
 export type { TerminalStatus } from "./run.ts";
 
-export {
-  isCompletedSeat,
-  isPartialSeat,
-  missingSeats,
-  openSeat,
-  panelSeats,
-} from "./panel.ts";
+export { isCompletedSeat, openSeat, panelSeats } from "./panel.ts";
 
-export {
-  failedAuditorQuestions,
-  failedDispatches,
-  questionText,
-  unansweredQuestions,
-} from "./obligations.ts";
+export { unansweredQuestions } from "./obligations.ts";

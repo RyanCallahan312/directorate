@@ -32,8 +32,6 @@ import {
 import type { AutoReporter, Sealed } from "./binding/ports.ts";
 import type { SealInput } from "./binding/protocol.ts";
 
-export { bindingMachine } from "./binding/machine/machine.ts";
-
 export { SealInputSchema } from "./binding/protocol.ts";
 
 export type { AutoReporter, Sealed } from "./binding/ports.ts";

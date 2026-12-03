@@ -21,7 +21,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";

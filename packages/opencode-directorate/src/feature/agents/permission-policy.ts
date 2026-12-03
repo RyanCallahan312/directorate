@@ -11,7 +11,7 @@ export const AccessRequestSchema = Schema.TaggedUnion({
   OutsideTool: {},
 });
 
-export type AccessRequest = typeof AccessRequestSchema.Type;
+type AccessRequest = typeof AccessRequestSchema.Type;
 
 export const checksCallerRole = AccessRequestSchema.isAnyOf([
   "DirectorateChild",
@@ -24,7 +24,7 @@ export const readsCaller = AccessRequestSchema.isAnyOf([
   "OtherSubagent",
 ]);
 
-export const AccessDecisionSchema = Schema.TaggedUnion({
+const AccessDecisionSchema = Schema.TaggedUnion({
   CheckReview: {
     child: Schema.optionalKey(Schema.toType(Agent)),
   },

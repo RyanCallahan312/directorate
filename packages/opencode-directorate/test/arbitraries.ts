@@ -13,15 +13,15 @@ import { bindingClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import type { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
-import type { stationMachine } from "../src/platform/station.ts";
+import type { stationMachine } from "../src/platform/station/machine/machine.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { StoreVersion } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { SealInputSchema } from "../src/workflow/review/binding.ts";
-import type { bindingMachine } from "../src/workflow/review/binding.ts";
 import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
+import type { bindingMachine } from "../src/workflow/review/binding/machine/machine.ts";
 import type { reviewMachine } from "../src/workflow/review/machine/machine.ts";
 import {
   ForeignOutcomeSchema,

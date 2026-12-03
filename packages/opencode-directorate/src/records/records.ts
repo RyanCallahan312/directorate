@@ -6,12 +6,7 @@ export { gcAtBoot, RecordDiscovery } from "./discovery.ts";
 
 export { exportCommand, exportTools } from "./export-tools.ts";
 
-export {
-  LeaseGranted,
-  LeaseOutcomeSchema,
-  ServerLease,
-  stationLease,
-} from "./lease.ts";
+export { ServerLease, stationLease } from "./lease.ts";
 
 export { ReportPublication } from "./publication.ts";
 

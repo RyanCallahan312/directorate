@@ -31,11 +31,9 @@ import {
   stationDuties,
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
-import {
-  LeaseGranted,
-  LEASE_FILE,
-  ServerLease,
-} from "../../src/records/lease.ts";
+import { ServerLease } from "../../src/records/lease.ts";
+import { LEASE_FILE } from "../../src/records/lease/file.ts";
+import { LeaseGranted } from "../../src/records/lease/protocol.ts";
 import { Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";

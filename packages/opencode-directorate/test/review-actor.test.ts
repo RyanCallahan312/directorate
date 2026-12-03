@@ -44,10 +44,10 @@ import { TestClock } from "effect/testing";
 import { types } from "xstate";
 import type { AnyActorLogic, InputFrom, OutputFrom } from "xstate";
 
+import { platformLayer } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
-import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../src/platform/mailroom.ts";
 import { Host } from "../src/platform/platform.ts";

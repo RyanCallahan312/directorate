@@ -22,7 +22,7 @@ const desktopToastVariant = (
   variant: Parameters<Dialogs["toast"]>[0]["variant"]
 ) => (isWarning(variant) ? "default" : variant);
 
-export const guiDialogs = (ctx: Context): Dialogs => ({
+const guiDialogs = (ctx: Context): Dialogs => ({
   alert: (o) => fromHost(() => ctx.dialogs.alert(o)),
   confirm: (o) => fromHost(() => ctx.dialogs.confirm(o)),
   path: (p) => p,

@@ -24,10 +24,10 @@ import {
   Result,
 } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { SettingsChanged } from "../src/feature/settings/store.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);

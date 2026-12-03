@@ -9,6 +9,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  controlFixtures,
+  exportUsage,
+  testOnlyExports,
+  unusedExports,
+} from "./architecture-exports.ts";
+import type { ExportUsage } from "./architecture-exports.ts";
+import {
   boundaryExportObservations,
   checkBoundaries,
   checkLayout,
@@ -304,6 +311,36 @@ test("the checker rejects package-entry, placement, and export * mistakes", () =
   );
 });
 
+test("index.ts builds on composition.ts, which composes slice entries and nothing else reaches", () => {
+  assert.deepEqual(
+    check(
+      mod("index.ts", value("composition.ts"), value("records/records.ts")),
+      mod(
+        "composition.ts",
+        value("records/records.ts"),
+        value("platform/platform.ts"),
+        value("feature/settings/rpc.ts")
+      )
+    ),
+    []
+  );
+
+  assert.deepEqual(
+    check(
+      mod("index.ts"),
+      mod("composition.ts", value("index.ts"), value("seal/capture.ts")),
+      mod("tui.ts", value("composition.ts")),
+      mod("feature/ledger/ledger.ts", value("composition.ts"))
+    ),
+    [
+      "composition.ts -> index.ts: composition.ts may import only slice entries and primitive modules",
+      "composition.ts -> seal/capture.ts: composition.ts may import only slice entries and primitive modules",
+      "tui.ts -> composition.ts: tui.ts may import only primitive modules",
+      "feature/ledger/ledger.ts -> composition.ts: a slice module may not import a package entry",
+    ]
+  );
+});
+
 test("the scanner counts export type * and export type * as as export *", () => {
   for (const line of [
     'export type * from "./views.ts";',
@@ -409,6 +446,206 @@ test("G8 resolves direct and transitive aliases before comparing boundary export
     // The ratchet, not this test, decides which existing source collisions are allowed.
     boundaryExportObservations(project, srcRoot, graph, RULES);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Every export has a reason
+
+test("export usage follows re-exports, namespaces, dynamic imports and text consumers", () => {
+  const fixtureRoot = path.join(
+    packageRoot,
+    "test",
+    "architecture-fixtures",
+    "export-usage"
+  );
+
+  withArchitectureProject(packageRoot, (project) => {
+    const usages = exportUsage(project, {
+      roots: ["index.ts#default"],
+      srcRoot: path.join(fixtureRoot, "src"),
+      testRoots: [path.join(fixtureRoot, "test")],
+      textConsumers: [
+        {
+          consumer: "tooling",
+          file: path.join(fixtureRoot, "tooling.config.ts.txt"),
+        },
+      ],
+    });
+
+    assert.deepEqual(
+      usages.map(
+        ({ consumers, module, name }) =>
+          `${module}#${name}: ${consumers.join(", ") || "nobody"}`
+      ),
+      [
+        "copy.ts#copied: test",
+        "copy.ts#uncopied: nobody",
+        "index.ts#default: src",
+        "index.ts#notARoot: nobody",
+        "namespace.ts#accessed: test",
+        "namespace.ts#untouched: nobody",
+        "slice/inner.ts#chained: src",
+        "slice/inner.ts#dropped: nobody",
+        "slice/slice.ts#chained: src",
+        "slice/slice.ts#dropped: nobody",
+        "typed.ts#destructured: test",
+        "typed.ts#reached: test",
+        "typed.ts#unreached: nobody",
+        "values.ts#testOnly: test",
+        "values.ts#tooled: tooling",
+        "values.ts#unused: nobody",
+        "values.ts#used: src",
+      ]
+    );
+
+    assert.deepEqual(unusedExports(usages), [
+      "copy.ts#uncopied",
+      "index.ts#notARoot",
+      "namespace.ts#untouched",
+      "slice/inner.ts#dropped",
+      "slice/slice.ts#dropped",
+      "typed.ts#unreached",
+      "values.ts#unused",
+    ]);
+
+    assert.deepEqual(testOnlyExports(usages), [
+      "copy.ts#copied",
+      "namespace.ts#accessed",
+      "typed.ts#destructured",
+      "typed.ts#reached",
+      "values.ts#testOnly",
+    ]);
+  });
+});
+
+/** The exports the host loads by name; nothing in the package imports them. */
+const HOST_ROOTS = ["index.ts#default", "tui.ts#default", "gui.ts#default"];
+
+let srcUsages: ExportUsage[] | undefined;
+
+/** Who imports each src/ export, computed once for the checks below. */
+const usagesOfSrc = () => {
+  srcUsages ??= withArchitectureProject(packageRoot, (project) =>
+    exportUsage(project, {
+      roots: HOST_ROOTS,
+      srcRoot,
+      testRoots: [path.join(packageRoot, "test")],
+      textConsumers: [
+        {
+          consumer: "tooling",
+          file: path.join(packageRoot, "..", "..", "oxlint.config.ts"),
+        },
+        ...controlFixtures(
+          path.join(packageRoot, "test", "controls", "fixtures")
+        ).map((file) => ({ consumer: "test" as const, file })),
+      ],
+    })
+  );
+
+  return srcUsages;
+};
+
+test("every src/ export is imported outside its module", () => {
+  const unused = unusedExports(usagesOfSrc());
+
+  assert.deepEqual(
+    unused,
+    [],
+    `exported but never imported:\n${unused.join("\n")}`
+  );
+});
+
+/**
+ * Exports only tests import, by why a test needs each one rather than the public route. A facade re-export only tests
+ * use is not a seam: the test imports the declaring module instead.
+ */
+const TEST_SEAMS = {
+  "deadline, limit or name a test asserts or plants exactly": [
+    "platform/claims.ts#claimKey",
+    "platform/owed-events.ts#OWED_FOR",
+    "records/export-list.ts#PAGE_SIZE",
+    "records/lease/file.ts#LEASE_FILE",
+    "seal/page-budget.ts#OUTPUT_MAX_BYTES",
+    "seal/page-budget.ts#OUTPUT_MAX_LINES",
+  ],
+  "failure or result a test asserts by its class": [
+    "feature/agents/registration.ts#BundledFileInvalid",
+    "platform/claims.ts#ClaimGranted",
+    "seal/capture.ts#CaptureDrift",
+    "seal/door.ts#Lockdown",
+    "seal/door.ts#NotOwner",
+    "seal/door.ts#SealReported",
+    "workflow/review/binding/cancellation-latches.ts#StartCancelled",
+    "workflow/ship/storage.ts#StorageUnanswered",
+  ],
+  "machine selector, input or event the routing and protocol tests drive": [
+    "feature/dispatch/machine/selectors.ts#settlementRun",
+    "feature/dispatch/settlement.ts#finished",
+    "seal/door.ts#AdmissionDecisionSchema",
+    "workflow/review/observer/definition.ts#RemoteInputSchema",
+    "workflow/ship/handoff.ts#isUnproven",
+    "workflow/ship/logic.ts#RenderReplySchema",
+    "workflow/ship/machine/selectors.ts#acceptedRequest",
+    "workflow/ship/machine/selectors.ts#handover",
+    "workflow/ship/machine/selectors.ts#heldJobOf",
+    "workflow/ship/machine/selectors.ts#isBusy",
+    "workflow/ship/machine/selectors.ts#isSubmitting",
+  ],
+  "process slot the overlap test reads in both trees at one path": [
+    "platform/mailroom.ts#inspection",
+  ],
+  "pure policy or rendering a unit test drives directly": [
+    "feature/agents/agent.ts#agentOf",
+    "feature/agents/registration.ts#parseMarkdown",
+    "feature/dispatch/events.ts#isSessionEvent",
+    "feature/dispatch/events.ts#sealsTouched",
+    "feature/ledger/decide.ts#decide",
+    "feature/ledger/decide.ts#verdictError",
+    "feature/ledger/show.ts#entryRow",
+    "feature/ledger/show.ts#sealHeader",
+    "feature/report/gates.ts#Hold",
+    "feature/report/gates.ts#coverageGate",
+    "feature/report/gates.ts#dossierGate",
+    "feature/report/gates.ts#driftGate",
+    "feature/report/gates.ts#personnelGate",
+    "feature/report/gates.ts#pushesBack",
+    "feature/report/gates.ts#seatsGate",
+    "feature/report/render.ts#renderReport",
+    "records/archive.ts#zipRegularFileTree",
+    "seal/diff.ts#hunkHeader",
+    "seal/region-page.ts#pageRegions",
+    "seal/resolved-ends.ts#endsPair",
+    "workflow/ship/handoff.ts#sameShip",
+  ],
+  "schema the arbitraries, wire and contract tests generate from": [
+    "feature/dispatch/seat.ts#PanelSeat",
+    "feature/ledger/entry.ts#Carried",
+    "feature/ledger/entry.ts#EntryIdSchema",
+    "workflow/ship/state.ts#StepFromStored",
+    "workflow/ship/storage.ts#AttachIntent",
+    "workflow/ship/storage.ts#shipStorage",
+  ],
+  "service, layer or step a test composes a slice from": [
+    "feature/dispatch/events.ts#subscribeSessionEvents",
+    "feature/report/filing.ts#finalize",
+    "gui.ts#configureInGui",
+    "platform/command.ts#command",
+    "platform/mailroom.ts#MailroomTelemetry",
+    "workflow/review/bureau.ts#reviewLayer",
+  ],
+};
+
+test("only the reviewed test seams are exports that only tests import", () => {
+  const testOnly = testOnlyExports(usagesOfSrc());
+  const reviewed = Object.values(TEST_SEAMS).flat();
+
+  assert.deepEqual(
+    {
+      stale: reviewed.filter((seam) => !testOnly.includes(seam)),
+      unreviewed: testOnly.filter((seam) => !reviewed.includes(seam)),
+    },
+    { stale: [], unreviewed: [] }
+  );
 });
 
 // ---------------------------------------------------------------------------

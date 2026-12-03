@@ -19,7 +19,7 @@ const terminalToast = (
     toast.show(title === undefined ? options : { ...options, title });
   });
 
-export const tuiDialogs = (context: Plugin.Context): Dialogs => {
+const tuiDialogs = (context: Plugin.Context): Dialogs => {
   const { dialog, toast, format } = context.ui;
 
   return {

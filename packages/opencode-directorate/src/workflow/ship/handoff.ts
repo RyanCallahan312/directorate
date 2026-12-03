@@ -34,7 +34,7 @@ export const InboxKindSchema = Schema.Union([
   Schema.Struct({ child: SessionIdSchema }),
 ]);
 
-export type InboxKind = typeof InboxKindSchema.Type;
+type InboxKind = typeof InboxKindSchema.Type;
 
 export const relocated =
   "The session moved to another OpenCode location. Start a new ship there.";
@@ -58,13 +58,13 @@ export const SettledSchema = Schema.Struct({
 
 export type Settled = typeof SettledSchema.Type;
 
-export const RequestSchema = Schema.Struct({
+const RequestSchema = Schema.Struct({
   listed: Schema.Boolean,
   originFirst: Schema.Boolean,
   userTurn: Schema.Boolean,
 });
 
-export type Request = typeof RequestSchema.Type;
+type Request = typeof RequestSchema.Type;
 
 export const EntrySchema = Schema.Struct({
   id: MessageID,
@@ -113,8 +113,6 @@ export type Proof = typeof ProofSchema.Type;
 
 export const isUnproven = ProofSchema.isAnyOf(["Unproven"]);
 
-export const isUntraced = ProofSchema.isAnyOf(["Untraced"]);
-
 export const isTraced = ProofSchema.isAnyOf(["Traced"]);
 
 const LOCAL_CALLBACK_GRACE = Duration.seconds(10);
@@ -162,7 +160,7 @@ export const assessReconciliation = (
   return ship.admitting ? ConfirmAdmission.make({}) : ProveTurn.make({});
 };
 
-export const reached = (
+const reached = (
   at: typeof EpochMillis.Type,
   boundary: typeof EpochMillis.Type | undefined
 ) => boundary !== undefined && at >= boundary;
@@ -195,7 +193,7 @@ export const drove = (ship: ShipState, at: typeof EpochMillis.Type) =>
   reached(at, ship.inbox?.deliveredAt) ||
   (!ship.inbox && reached(at, ship.wokeAt));
 
-export const AdmitSchema = Schema.Struct({
+const AdmitSchema = Schema.Struct({
   attachments: Schema.Boolean,
   checkpoint: Schema.optional(MessageID),
   id: MessageID,
@@ -279,10 +277,10 @@ export const withRendered = (
     ? planRendered(next)
     : next;
 
-export const unlinked = (seal: SealId, why: string) =>
+const unlinked = (seal: SealId, why: string) =>
   `Review ${seal} was sealed for this ship but did not join it: ${why} Use /directorate-ship resume to go on.`;
 
-export const unstamped =
+const unstamped =
   "The Directorate stopped before the review recorded the ship.";
 
 export const relinked = (

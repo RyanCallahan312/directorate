@@ -19,7 +19,7 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { configureInGui } from "../src/gui.ts";
-import { LEASE_FILE } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import tuiPlugin from "../src/tui.ts";
 import { isolatedEnv } from "./env.ts";
 import {

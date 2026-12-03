@@ -67,7 +67,7 @@ export const ContextSchema = Schema.Struct({
 
 export type Context = typeof ContextSchema.Type;
 
-export const JobInputSchema = Schema.Struct({
+const JobInputSchema = Schema.Struct({
   job: JobSchema,
   sessionID: SessionID,
 });
@@ -84,7 +84,7 @@ const LoadedShipSchema = Schema.Struct({
 
 export type LoadedShip = typeof LoadedShipSchema.Type;
 
-export const LoadOutputSchema = Schema.Option(LoadedShipSchema);
+const LoadOutputSchema = Schema.Option(LoadedShipSchema);
 
 export const HandoverSchema = Schema.Struct({
   inbox: Schema.Array(JobSchema),
@@ -93,7 +93,7 @@ export const HandoverSchema = Schema.Struct({
 
 export type Handover = typeof HandoverSchema.Type;
 
-export const CommittedSchema = Schema.Struct({
+const CommittedSchema = Schema.Struct({
   owned: Schema.Boolean,
   ship: Ship,
   version: WriteNumberSchema,

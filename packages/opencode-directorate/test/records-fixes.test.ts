@@ -19,13 +19,13 @@ import {
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { copyReview } from "../src/records/export.ts";
+import { copyReview } from "../src/records/export-copy.ts";
 import {
   ActiveSeal,
   CaptureArtifacts,

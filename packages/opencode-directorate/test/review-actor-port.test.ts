@@ -26,8 +26,8 @@ import {
   Schema,
 } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
-import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, SessionHints } from "../src/platform/platform.ts";
 import { ActiveSeal, Records } from "../src/records/records.ts";

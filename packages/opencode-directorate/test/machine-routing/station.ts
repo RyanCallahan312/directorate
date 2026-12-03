@@ -12,19 +12,16 @@ import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
 import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
-import {
-  Leased,
-  Refused,
-  STANDBY_RECHECK,
-  stationMachine,
-  TAP_BACKOFF,
-} from "../../src/platform/station.ts";
+import { Leased, Refused } from "../../src/platform/station.ts";
+import { stationMachine } from "../../src/platform/station/machine/machine.ts";
 import {
   continueTap,
   drainLocation,
   MarkSubscriptionSchema,
   RouteItemSchema,
+  STANDBY_RECHECK,
   StationAddressSchema,
+  TAP_BACKOFF,
 } from "../../src/platform/station/protocol.ts";
 import { machineSchemaRoots, stationSubscription } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";

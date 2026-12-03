@@ -21,7 +21,7 @@ import {
   Note,
   Verdict,
 } from "../../../src/feature/ledger/entry.ts";
-import type { VerdictKind } from "../../../src/feature/ledger/entry.ts";
+import type { VerdictKindSchema } from "../../../src/feature/ledger/entry.ts";
 import {
   assess,
   driftCleared,
@@ -58,7 +58,7 @@ const entry = (id: number) =>
   });
 
 const verdict = (
-  kind: VerdictKind,
+  kind: typeof VerdictKindSchema.Type,
   extra: Pick<Partial<Verdict>, "of" | "severity"> = {}
 ) =>
   Verdict.make({

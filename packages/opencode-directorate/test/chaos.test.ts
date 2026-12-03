@@ -23,11 +23,9 @@ import { TestClock } from "effect/testing";
 import { reviewClaim } from "../src/platform/claims.ts";
 import { nodeLayer } from "../src/platform/platform.ts";
 import { ProcessIdentity } from "../src/platform/process-identity.ts";
-import {
-  HeldElsewhere,
-  LEASE_FILE,
-  ServerLease,
-} from "../src/records/lease.ts";
+import { ServerLease } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
+import { HeldElsewhere } from "../src/records/lease/protocol.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { isolatedEnv } from "./env.ts";

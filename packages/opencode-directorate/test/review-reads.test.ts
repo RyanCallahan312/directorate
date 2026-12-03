@@ -6,8 +6,8 @@ import { test } from "node:test";
 import type { Plugin } from "@opencode/plugin/effect";
 import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
-import { platformLayer } from "../src/index.ts";
 import { reviewClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/platform.ts";

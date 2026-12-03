@@ -26,12 +26,12 @@ import {
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
+import { applySessionEvent } from "../src/feature/dispatch/dispatch.ts";
+import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
 import {
-  applySessionEvent,
   isSessionEvent,
   sealsTouched,
-} from "../src/feature/dispatch/dispatch.ts";
-import type { SessionEvent } from "../src/feature/dispatch/dispatch.ts";
+} from "../src/feature/dispatch/events.ts";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { reviewClaim, shipClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";

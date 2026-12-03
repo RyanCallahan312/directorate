@@ -1,0 +1,3 @@
+import { tooled } from "./src/values.ts";
+
+export default [tooled];

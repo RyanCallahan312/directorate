@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { ActivationIdSchema } from "../src/platform/activation-id.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";

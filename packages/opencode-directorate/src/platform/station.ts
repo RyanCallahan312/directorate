@@ -34,23 +34,14 @@ import { ActivationAdmission } from "./tool.ts";
 
 export { stationDuties, StationDuties, TappedAt } from "./station/duties.ts";
 
-export { stationMachine } from "./station/machine/machine.ts";
-
 export {
   isShipShare,
-  LeaseUnavailable,
   Leased,
   Refused,
   ServerElsewhere,
-  SHARE_DEADLINE,
-  ShareSchema,
-  STANDBY_RECHECK,
-  StationNotReady,
-  TAP_BACKOFF,
-  Unavailable,
 } from "./station/protocol.ts";
 
-export type { HostEvent, Share } from "./station/protocol.ts";
+export type { HostEvent } from "./station/protocol.ts";
 
 type Started = Deferred.Deferred<EffectActor<typeof stationMachine>>;
 

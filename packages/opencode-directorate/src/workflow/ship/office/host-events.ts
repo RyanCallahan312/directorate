@@ -16,7 +16,7 @@ import type { ShipStore } from "../storage.ts";
 import { isUnheard } from "./writers.ts";
 import type { ShipEvent, ShipWriters } from "./writers.ts";
 
-export class ShipEventUnheard extends Schema.TaggedError<
+class ShipEventUnheard extends Schema.TaggedError<
   ShipEventUnheard,
   { readonly brand: unique symbol }
 >()("ShipEventUnheard", { session: SessionIdSchema }) {

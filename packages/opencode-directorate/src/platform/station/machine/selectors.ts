@@ -14,7 +14,7 @@ type StationActor = EffectActor<typeof stationMachine>;
 
 export type StationSnapshot = ReturnType<StationActor["getSnapshot"]>;
 
-export const stationRunning = Schema.is(
+const stationRunning = Schema.is(
   Schema.Struct({ status: Schema.Literal("active") })
 );
 
@@ -40,7 +40,7 @@ export const toolDispositionKnown = (snapshot: StationSnapshot) =>
 export const hookDispositionKnown = (snapshot: StationSnapshot) =>
   hooksServing(snapshot) || serviceUnavailable(snapshot);
 
-export const stationClosing = new MailroomClosed({ key: "the Directorate" });
+const stationClosing = new MailroomClosed({ key: "the Directorate" });
 
 export const untilStationDecides = (
   actor: StationActor,

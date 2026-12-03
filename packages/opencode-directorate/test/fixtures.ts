@@ -12,21 +12,26 @@ import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { openReview } from "../src/seal/seal.ts";
 import { Target } from "../src/seal/target.ts";
-import { rechecking, sealing } from "../src/workflow/review/lifecycle.ts";
+import {
+  prepareFreshCapture,
+  prepareRecheckCapture,
+} from "../src/workflow/review/lifecycle.ts";
 
 /**
  * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that
  * exercise capture itself need no actor.
  */
-export const createSeal = (...args: Parameters<typeof sealing>) =>
-  sealing(...args).pipe(
+export const createSeal = (...args: Parameters<typeof prepareFreshCapture>) =>
+  prepareFreshCapture(...args).pipe(
     Effect.flatMap(({ attempt, id }) => openReview(id, attempt)),
     Effect.map(({ out }) => out)
   );
 
 /** A re-check sealed and committed outside any Review actor: what the Liaison is told about it, with its seal. */
-export const recheckSeal = (...args: Parameters<typeof rechecking>) =>
-  rechecking(...args).pipe(
+export const recheckSeal = (
+  ...args: Parameters<typeof prepareRecheckCapture>
+) =>
+  prepareRecheckCapture(...args).pipe(
     Effect.flatMap(({ attempt, id }) => openReview(id, attempt)),
     Effect.map(({ out }) => out)
   );
