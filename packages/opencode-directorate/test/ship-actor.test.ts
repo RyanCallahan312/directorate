@@ -23,15 +23,12 @@ import { noProvenance } from "../src/workflow/ship/evidence.ts";
 import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
 import {
   harness,
-  inbox,
   present,
-  projectInput,
   reload,
   repo,
   sealOf,
   settled,
-  storage,
-  storageReads,
+  testWorld,
   twoLocations,
 } from "./harness.ts";
 import type { Harness, SyntheticPrompt, SubmittedPrompt } from "./harness.ts";
@@ -60,7 +57,7 @@ const FIXED_SOURCE = "export const a = 3\n";
 /** The ship stored for `sessionID`, as Ship reads it. */
 const shipOf = (sessionID: string) =>
   Schema.decodeUnknownSync(ShipState)(
-    present(storage.get(`ship:${sessionID}`))
+    present(testWorld().storage.get(`ship:${sessionID}`))
   );
 
 /** The stored record's raw fields, as the host keeps them. */
@@ -71,7 +68,9 @@ const RawShip = Schema.Struct({
 });
 
 const rawOf = (sessionID: string) =>
-  Schema.decodeUnknownSync(RawShip)(present(storage.get(`ship:${sessionID}`)));
+  Schema.decodeUnknownSync(RawShip)(
+    present(testWorld().storage.get(`ship:${sessionID}`))
+  );
 
 /** Who holds the ship's claim in the process-wide table, if anyone. */
 const holderOf = (sessionID: string) =>
@@ -175,8 +174,11 @@ test("a render the host requests from inside an automatic admission is answered 
 
   // As a host that promotes the marker and assembles the next request before `synthetic` returns.
   h.duringAdmission(async (input: SubmittedPrompt | SyntheticPrompt) => {
-    const item = present(inbox.find(({ id }) => id === input.id));
-    projectInput(item);
+    const item = present(
+      testWorld().inbox.items.find(({ id }) => id === input.id)
+    );
+
+    testWorld().inbox.project(item);
     const { admitting } = rawOf(lead);
     const messages = await h.modelContext(lead);
 
@@ -382,7 +384,9 @@ test("an overlapping reload hands a running ship to the new activation, which dr
   }, "the new activation holds the ship");
 
   const kickoff = present(successor.prompts.at(-1) ?? h.prompts.at(-1)).id;
-  await successor.promote(present(inbox.find(({ id }) => id === kickoff)));
+  await successor.promote(
+    present(testWorld().inbox.items.find(({ id }) => id === kickoff))
+  );
 
   const after = present(await holderOf(lead));
 
@@ -521,7 +525,9 @@ test("a render whose write is held while the session is deleted never brings the
   // The continuation is sent and its marker promoted; the model request that renders it has not been assembled yet.
   await h.finish();
   const marker = present(h.synthetics[0]).id;
-  projectInput(present(inbox.find(({ id }) => id === marker)));
+  testWorld().inbox.project(
+    present(testWorld().inbox.items.find(({ id }) => id === marker))
+  );
   assert.equal(shipOf(lead).plan?.rendered, false);
 
   const entered = Deferred.makeUnsafe<true>();
@@ -551,7 +557,11 @@ test("a render whose write is held while the session is deleted never brings the
   await runPromise(Deferred.succeed(release, true));
   await Promise.all([rendering, deleting]);
 
-  assert.equal(storage.has(key), false, "the deleted ship stays deleted");
+  assert.equal(
+    testWorld().storage.has(key),
+    false,
+    "the deleted ship stays deleted"
+  );
 });
 
 test(
@@ -593,7 +603,7 @@ test(
       await delay(50);
 
       // Each job of the ship reads its stored record once, first.
-      const before = storageReads.filter(
+      const before = testWorld().storageReads.filter(
         (key) => key === `ship:${lead}`
       ).length;
 
@@ -601,7 +611,8 @@ test(
       await settle();
 
       assert.equal(
-        storageReads.filter((key) => key === `ship:${lead}`).length - before,
+        testWorld().storageReads.filter((key) => key === `ship:${lead}`)
+          .length - before,
         1,
         "exactly one reconciliation followed the watch job, for the gap"
       );
@@ -649,7 +660,10 @@ test("a render that stops the ship is not lost to a write the ship's job made fr
   await reportedShip(h);
   await h.finish();
 
-  const marker = present(inbox.find(({ id }) => id === h.synthetics[0]?.id));
+  const marker = present(
+    testWorld().inbox.items.find(({ id }) => id === h.synthetics[0]?.id)
+  );
+
   const entered = Deferred.makeUnsafe<true>();
   const release = Deferred.makeUnsafe<true>();
 
@@ -703,10 +717,10 @@ test("after a handover, the activation that gave the ship up renders through a f
   await first.finish();
 
   const marker = present(
-    inbox.find(({ id }) => id === first.synthetics[0]?.id)
+    testWorld().inbox.items.find(({ id }) => id === first.synthetics[0]?.id)
   );
 
-  projectInput(marker);
+  testWorld().inbox.project(marker);
 
   const original = present(await holderOf(lead));
 

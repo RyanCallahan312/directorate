@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { harness, inbox, reload, repo, sealOf } from "./harness.ts";
+import { harness, reload, repo, sealOf, testWorld } from "./harness.ts";
 
 test("a reload that runs a filing's epilogue again tells the owner once: the notice has one host message id", async () => {
   const h = await harness(repo(), "closing-once");
@@ -32,7 +32,7 @@ test("a reload that runs a filing's epilogue again tells the owner once: the not
   assert.match(shown.content, /Directive/u);
   assert.equal(reloaded.notices.filter(about).length, 0, "not told again");
   assert.equal(
-    inbox.filter(
+    testWorld().inbox.items.filter(
       (item) => item.type === "synthetic" && about(item.payload.text)
     ).length,
     1,

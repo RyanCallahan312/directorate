@@ -19,30 +19,20 @@ import {
   Stream,
 } from "effect";
 
+import { hostWorld } from "./blackbox/fake-host.ts";
 import {
-  admitted,
   blockedWaits,
-  entries,
   eventBus,
-  executing,
-  failingEntries,
   harness,
-  inbox,
-  movedSessions,
-  parents,
   present,
-  projected,
   reload,
   repo,
   sealOf,
-  sessionAgents,
-  sessionRecords,
   settled,
-  storage,
-  storageReads,
+  testWorld,
   twoLocations,
 } from "./harness.ts";
-import type { Harness, HostContext } from "./harness.ts";
+import type { Harness, HostContext, HostWorld } from "./harness.ts";
 import { runPromise, runPromiseExit } from "./logs.ts";
 
 const seal = async (h: Harness) => {
@@ -288,11 +278,15 @@ test("the host holds a session read, an instruction read, a storage read and a s
 
   const write = runPromise(ctx.storage.set("k", { v: 1 }));
   assert.equal(await pending(write), true, "the storage write waits");
-  assert.equal(storage.has("k"), false, "nothing is written while it waits");
+  assert.equal(
+    testWorld().storage.has("k"),
+    false,
+    "nothing is written while it waits"
+  );
   storageWrite.resolve(null);
   await write;
   assert.deepEqual(seen, [["k", { v: 1 }]]);
-  assert.deepEqual(storage.get("k"), { v: 1 });
+  assert.deepEqual(testWorld().storage.get("k"), { v: 1 });
   h.beforeSet();
 
   const sessionRead = gate();
@@ -370,16 +364,20 @@ test("host storage keeps copies, records each read, scans a prefix in insertion 
 
   await runPromise(ctx.storage.set("p:b", value));
   value.nested.n = 2;
-  assert.deepEqual(storage.get("p:b"), { nested: { n: 1 } }, "written a copy");
+  assert.deepEqual(
+    testWorld().storage.get("p:b"),
+    { nested: { n: 1 } },
+    "written a copy"
+  );
 
   const read = await runPromise(ctx.storage.get("p:b"));
   assert.deepEqual(read, { nested: { n: 1 } });
-  assert.notEqual(read, storage.get("p:b"), "read a copy");
+  assert.notEqual(read, testWorld().storage.get("p:b"), "read a copy");
 
   await runPromise(ctx.storage.set("p:a", 1));
   await runPromise(ctx.storage.set("q:a", 2));
   await runPromise(ctx.storage.get("missing"));
-  assert.deepEqual(storageReads, ["p:b", "missing"]);
+  assert.deepEqual(testWorld().storageReads, ["p:b", "missing"]);
 
   assert.deepEqual(
     await runPromise(ctx.storage.scan({ limit: 1, prefix: "p:" })),
@@ -393,7 +391,7 @@ test("host storage keeps copies, records each read, scans a prefix in insertion 
   );
 
   await runPromise(ctx.storage.remove("p:b"));
-  assert.deepEqual([...storage.keys()], ["p:a", "q:a"]);
+  assert.deepEqual([...testWorld().storage.keys()], ["p:a", "q:a"]);
 });
 
 test("the session double: what the host records of a session, a move, a deletion the activation alone remembers", async () => {
@@ -416,8 +414,11 @@ test("the session double: what the host records of a session, a move, a deletion
   );
 
   await h.createSession("child", "directorate_reviewer", "lead", "a title");
-  assert.equal(sessionAgents.get(h.S("child")), "directorate_reviewer");
-  assert.equal(parents.get(h.S("child")), h.S("lead"));
+  assert.equal(
+    testWorld().sessionAgents.get(h.S("child")),
+    "directorate_reviewer"
+  );
+  assert.equal(testWorld().parents.get(h.S("child")), h.S("lead"));
 
   assert.deepEqual(events.at(-1), {
     data: {
@@ -429,9 +430,9 @@ test("the session double: what the host records of a session, a move, a deletion
     type: "session.created",
   });
 
-  movedSessions.set(h.S("child"), "/elsewhere");
+  testWorld().movedSessions.set(h.S("child"), "/elsewhere");
 
-  sessionRecords.set(h.S("child"), {
+  testWorld().sessionRecords.set(h.S("child"), {
     outcome: "failed",
     time: { busy: undefined },
   });
@@ -468,9 +469,9 @@ test("instruction entries: put, list and remove per session; the host refuses a 
     { key: "b", value: "2" },
   ]);
 
-  assert.deepEqual([...present(entries.get(lead))], [["b", "2"]]);
+  assert.deepEqual([...present(testWorld().entries.get(lead))], [["b", "2"]]);
 
-  failingEntries.add(lead);
+  testWorld().failingEntries.add(lead);
 
   try {
     const refused = await runPromiseExit(
@@ -479,7 +480,7 @@ test("instruction entries: put, list and remove per session; the host refuses a 
 
     assert.equal(failedWith(refused), "Denied");
   } finally {
-    failingEntries.delete(lead);
+    testWorld().failingEntries.delete(lead);
   }
 });
 
@@ -490,7 +491,9 @@ test("admission: the first admission of an ID wins, the host queues and announce
   const order: string[] = [];
 
   h.duringAdmission((input) => {
-    order.push(`admitting ${input.text}; queued ${admitted(input.id)}`);
+    order.push(
+      `admitting ${input.text}; queued ${testWorld().inbox.has(input.id)}`
+    );
 
     return Promise.resolve();
   });
@@ -515,7 +518,7 @@ test("admission: the first admission of an ID wins, the host queues and announce
   assert.equal(h.prompts.length, 2, "both calls are recorded");
 
   assert.deepEqual(
-    inbox.map((item) => item.id),
+    testWorld().inbox.items.map((item) => item.id),
     [id]
   );
 
@@ -539,7 +542,7 @@ test("admission: the first admission of an ID wins, the host queues and announce
   );
 
   assert.deepEqual(h.notices, ["told"], "a repeated notice is not told twice");
-  assert.equal(present(inbox.at(-1)).delivery, "steer");
+  assert.equal(present(testWorld().inbox.items.at(-1)).delivery, "steer");
   assert.equal(await runPromise(Deferred.await(h.notified)), "told");
 
   h.duringAdmission();
@@ -553,7 +556,7 @@ test("admission: the first admission of an ID wins, the host queues and announce
   await runPromise(ctx.session.prompt({ sessionID: lead, text: "four" }));
 
   assert.deepEqual(
-    inbox.map((item) => item.payload.text),
+    testWorld().inbox.items.map((item) => item.payload.text),
     ["one", "told", "four"],
     "a rejected prompt queues nothing, and only the next is rejected"
   );
@@ -565,7 +568,7 @@ test("history projection: a promoted input projects once, outcomes add idle mark
   const history = () => runPromise(ctx.session.context({ sessionID: lead }));
 
   await h.projectOrdinary("hello");
-  const item = present(inbox.at(-1));
+  const item = present(testWorld().inbox.items.at(-1));
   await h.promote(item);
   await h.promote(item, false);
   const promoted = await history();
@@ -586,7 +589,7 @@ test("history projection: a promoted input projects once, outcomes add idle mark
   );
 
   const started = h.projectOutcome("started");
-  assert.equal(executing.has(lead), true);
+  assert.equal(testWorld().executing.has(lead), true);
 
   assert.equal(
     h.projectOutcome("succeeded"),
@@ -595,11 +598,13 @@ test("history projection: a promoted input projects once, outcomes add idle mark
   );
 
   const ended = () =>
-    DateTime.toEpochMillis(present(sessionRecords.get(lead)?.time.idle));
+    DateTime.toEpochMillis(
+      present(testWorld().sessionRecords.get(lead)?.time.idle)
+    );
 
   const first = ended();
   h.projectOutcome("failed");
-  assert.equal(executing.has(lead), false);
+  assert.equal(testWorld().executing.has(lead), false);
   assert.ok(ended() > first, "an end lands past the previous end");
   const settledHistory = await history();
 
@@ -608,7 +613,7 @@ test("history projection: a promoted input projects once, outcomes add idle mark
     ["user", "idle", "idle"]
   );
 
-  assert.equal(present(projected.get(lead)).length, 3);
+  assert.equal(present(testWorld().inbox.history.get(lead)).length, 3);
 
   h.compactHistory(lead, "so far");
   const compacted = await history();
@@ -641,26 +646,76 @@ test("session.wait returns at once unless the session executes; then it blocks u
   // A wait that completes the execution, as OpenCode's does once the session goes idle.
   h.completeOnWait("lead");
   await runPromise(ctx.session.wait({ sessionID: lead }));
-  assert.equal(executing.has(lead), false);
-  assert.equal(present(sessionRecords.get(lead)).outcome, "succeeded");
+  assert.equal(testWorld().executing.has(lead), false);
+  assert.equal(
+    present(testWorld().sessionRecords.get(lead)).outcome,
+    "succeeded"
+  );
 });
 
-test("a test leaves host state behind: storage, reads, the inbox, history, session records, executions", async () => {
+/** The world the previous test left its host state in. */
+const leftWorld: HostWorld[] = [];
+
+test("a test leaves host state behind: storage, reads, entries, sessions, the inbox, history, records, executions", async () => {
   const { ctx, h } = await bare();
+  const lead = h.S("lead");
 
   await runPromise(ctx.storage.set("left", 1));
   await runPromise(ctx.storage.get("left"));
+
+  await runPromise(
+    ctx.session.instructions.entry.put({
+      key: "k",
+      sessionID: lead,
+      value: "v",
+    })
+  );
+
+  await h.createSession("child", "build", "lead");
+  await h.move("/elsewhere");
+  testWorld().failingEntries.add(lead);
   await h.projectOrdinary("left");
   h.projectOutcome("started");
+  leftWorld.push(h.world);
 });
 
-test("…and the next test starts without it", () => {
-  assert.equal(storage.size, 0);
-  assert.equal(storageReads.length, 0);
-  assert.equal(inbox.length, 0);
-  assert.equal(projected.size, 0);
-  assert.equal(sessionRecords.size, 0);
-  assert.equal(executing.size, 0);
+test("…and the next test starts from a world of its own, with none of it", () => {
+  const world = testWorld();
+
+  assert.notEqual(world, leftWorld[0]);
+  assert.equal(world.storage.size, 0);
+  assert.equal(world.storageReads.length, 0);
+  assert.equal(world.entries.size, 0);
+  assert.equal(world.failingEntries.size, 0);
+  assert.equal(world.sessionAgents.size, 0);
+  assert.equal(world.parents.size, 0);
+  assert.equal(world.movedSessions.size, 0);
+  assert.equal(world.inbox.items.length, 0);
+  assert.equal(world.inbox.history.size, 0);
+  assert.equal(world.sessionRecords.size, 0);
+  assert.equal(world.executing.size, 0);
+});
+
+test("an activation given a world of its own shares nothing with the test's", async () => {
+  const own = hostWorld();
+  const { h } = await bare();
+
+  const isolated = await harness(
+    repo(),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    own
+  );
+
+  await isolated.createSession("lead", "build");
+  assert.equal(isolated.world, own);
+  assert.equal(own.sessionAgents.get(isolated.S("lead")), "build");
+  assert.equal(h.world, testWorld());
+  assert.equal(testWorld().sessionAgents.size, 0);
 });
 
 test("a reload keeps the host's state, with and without overlap; two Locations share the host store", async () => {
@@ -684,19 +739,27 @@ test("a reload keeps the host's state, with and without overlap; two Locations s
   const check = (next: Harness, name: string) => {
     assert.equal(next.S("lead"), lead, `${name}: the same session ids`);
     assert.notEqual(next.scope, h.scope, `${name}: a new scope`);
-    assert.deepEqual(storage.get("kept"), 1, `${name}: storage`);
-    assert.deepEqual([...present(entries.get(lead))], [["k", "v"]]);
-    assert.equal(sessionAgents.get(lead), "build");
-    assert.equal(inbox.length, 1);
-    assert.equal(present(projected.get(lead)).length, 1);
+    assert.deepEqual(testWorld().storage.get("kept"), 1, `${name}: storage`);
+    assert.deepEqual([...present(testWorld().entries.get(lead))], [["k", "v"]]);
+    assert.equal(testWorld().sessionAgents.get(lead), "build");
+    assert.equal(testWorld().inbox.items.length, 1);
+    assert.equal(present(testWorld().inbox.history.get(lead)).length, 1);
   };
 
   const reloaded = await reload(h);
   check(reloaded, "reload");
-  check(await reload(reloaded, true), "overlapping reload");
+  const overlapped = await reload(reloaded, true);
+  check(overlapped, "overlapping reload");
+  assert.equal(reloaded.world, h.world, "a reload hands its world on");
+  assert.equal(overlapped.world, h.world);
 
   const { first, second } = await twoLocations(repo(), repo());
+  assert.equal(first.world, second.world, "two Locations share one world");
   assert.notEqual(first.S("lead"), second.S("lead"));
   assert.notEqual(first.built.dir, second.built.dir);
-  assert.deepEqual(storage.get("kept"), 1, "both Locations see one store");
+  assert.deepEqual(
+    testWorld().storage.get("kept"),
+    1,
+    "both Locations see one store"
+  );
 });

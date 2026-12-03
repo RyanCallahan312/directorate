@@ -42,13 +42,12 @@ import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
 import { interruptedReview } from "../src/workflow/review/interrupted.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import {
-  entries,
-  failingEntries,
   harness,
   reload,
   repo,
   settled,
   state,
+  testWorld,
   twoLocations,
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
@@ -141,7 +140,7 @@ const whileTrue = async (check: () => boolean, tries = 400): Promise<void> => {
 };
 
 const marker = (session: string) =>
-  entries.get(session)?.get("directorate-seal") ?? "";
+  testWorld().entries.get(session)?.get("directorate-seal") ?? "";
 
 test("a replacement stopped before its new review committed is cleaned away, never captured again, and the session's review stays", async () => {
   const h = await harness(repo());
@@ -479,7 +478,7 @@ test("a marker the host refuses keeps a repair intent; the session's next Bindin
   const h = await harness(repo());
   const lead = h.S("lead");
 
-  failingEntries.add(lead);
+  testWorld().failingEntries.add(lead);
 
   try {
     // The review commits and its caller hears so; only the marker is left undone.
@@ -489,7 +488,7 @@ test("a marker the host refuses keeps a repair intent; the session's next Bindin
     assert.ok(existsSync(intentFile(lead)), "the repair intent stays");
     assert.equal(stored(a).reportedAt, undefined);
 
-    failingEntries.delete(lead);
+    testWorld().failingEntries.delete(lead);
 
     // The next activation's boot repairs the Location's intents: the marker is set, and the intent goes.
     await reload(h);
@@ -498,7 +497,7 @@ test("a marker the host refuses keeps a repair intent; the session's next Bindin
     assert.match(marker(lead), new RegExp(a, "u"));
     assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
   } finally {
-    failingEntries.delete(lead);
+    testWorld().failingEntries.delete(lead);
   }
 });
 

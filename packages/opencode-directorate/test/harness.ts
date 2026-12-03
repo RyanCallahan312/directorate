@@ -1,8 +1,10 @@
-// The fake OpenCode host the plugin tests run against, and the activations they build over it. Host state that
-// outlives a plugin reload (instruction entries, plugin storage, the inbox, session records) and the state directory are
-// module-level, so every activation in a test file shares one StateRoot and one host KV: two Location activations, or
-// an activation and the one a reload builds, see the same records. Importing this module registers the hooks that close
-// each test's activations, clear that host state, and verify its logs.
+// The `node:test` adapter for the fake OpenCode host in `blackbox/fake-host.ts`: the temporary state root and
+// repositories, the activations each test builds and closes at its end, the holds it releases then, and the log and
+// process-table checks after every test. Each test gets its own host world (storage, instruction entries, the inbox,
+// session records) shared by every activation it builds unless it passes one: two Location activations, or an
+// activation and the one a reload builds, see the same records; the next test starts from an empty one. Every
+// activation in a test file shares one StateRoot. Importing this module registers the hooks that close each test's
+// activations, release its holds, and verify its logs.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -21,26 +23,16 @@ import {
 } from "node:timers/promises";
 
 import type { Agent, Skill } from "@opencode/plugin/effect";
-import type {
-  SessionContext,
-  SessionIdle as IdleEvent,
-} from "@opencode/plugin/effect/session";
-import { Session } from "@opencode/schema/session";
-import type { SessionInbox } from "@opencode/schema/session-inbox";
-import { SessionMessage } from "@opencode/schema/session-message";
 import {
   Cause,
   Clock,
   ConfigProvider,
-  Data,
-  DateTime,
-  Deferred,
   Effect,
   Exit,
   Layer,
   Scope,
 } from "effect";
-import type { Duration, Schema, Types } from "effect";
+import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { SessionIdSchema } from "../src/platform/host-id.ts";
@@ -49,28 +41,40 @@ import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import {
-  instructionEntries,
-  sessionContext,
-  sessionGet,
-  sessionWait,
-  storageDouble,
-} from "./blackbox/doubles.ts";
-import type { HeldOperation, Hold } from "./blackbox/doubles.ts";
-import { hostEventBus } from "./blackbox/event-bus.ts";
-import { hostInbox } from "./blackbox/inbox.ts";
-import type { InboxItem } from "./blackbox/inbox.ts";
-import { decodedCall, inTurn, runCommand } from "./blackbox/invokers.ts";
-import { hostRegistry } from "./blackbox/registry.ts";
+  fakeHost,
+  heldEventBus,
+  hostWorld,
+  present,
+} from "./blackbox/fake-host.ts";
+import type {
+  HostWorld,
+  PermissionHookEvent,
+  ToolInput,
+} from "./blackbox/fake-host.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 
-export const present = <T>(value: T | null | undefined): T => {
-  assert.ok(value !== undefined && value !== null, "expected a value");
+export { SessionNotFound } from "./blackbox/doubles.ts";
 
-  return value;
-};
+export type { InboxItem } from "./blackbox/inbox.ts";
+
+export { Denied, present } from "./blackbox/fake-host.ts";
+
+export type {
+  BusEvent,
+  Hooks,
+  HostWorld,
+  JsonPrimitive,
+  PermissionHookEvent,
+  RegisteredTool,
+  SessionHookEvent,
+  ToolAfterEvent,
+  ToolBeforeEvent,
+  ToolContext,
+  ToolInput,
+} from "./blackbox/fake-host.ts";
 
 export const runEach = <T>(
   items: readonly T[],
@@ -217,118 +221,27 @@ export const repo = repoTemplate(repoDir, (dir) => {
   writeFileSync(path.join(dir, "src/b.ts"), "export const b = 2\n");
 });
 
-export interface BusEvent {
-  created?: number;
-  data: object;
-  type: string;
-}
+/** The fake host's event bus, holding an event until the test lets go or ends. */
+export const eventBus = (now: () => number) =>
+  heldEventBus({ now, release: orTestEnd, run: runPromise });
 
-/**
- * The shared event bus, as the harness drives it: events stamped with the host's clock, the next one held at a test's
- * request until it lets go or ends, and a held event acknowledged by the following pull even if its own was interrupted.
- */
-export const eventBus = (now: () => number) => {
-  let gate:
-    | { entered: Deferred.Deferred<true>; release: Deferred.Deferred<true> }
-    | undefined;
+/** The running test's host world: every activation it builds shares it, unless given another. */
+let world = hostWorld();
 
-  const bus = Effect.runSync(
-    hostEventBus<BusEvent & { created: number }>({
-      acknowledgeHeld: true,
-      droppable: true,
-      hold: Effect.suspend(() => {
-        if (!gate) {
-          return Effect.void;
-        }
+/** The worlds the running test's activations use, so a quiescence check sees every blocked wait. */
+const worlds = new Set<HostWorld>();
 
-        const { entered, release } = gate;
-        gate = undefined;
-
-        return Deferred.succeed(entered, true).pipe(
-          Effect.andThen(orTestEnd(Deferred.await(release)))
-        );
-      }),
-    })
-  );
-
-  return {
-    /** The host drops the plugin's subscription; events emitted from now on wait for the next one. */
-    drop: bus.drop,
-    /** Resolves once the plugin has handled the event. */
-    emit: (event: BusEvent) =>
-      runPromise(bus.emit({ created: now(), ...event })),
-    holdNext: () => {
-      const entered = Deferred.makeUnsafe<true>();
-      const release = Deferred.makeUnsafe<true>();
-      gate = { entered, release };
-
-      return {
-        entered: runPromise(Deferred.await(entered)),
-        release: () => Effect.runSync(Deferred.succeed(release, true)),
-      };
-    },
-    post: (event: BusEvent) => {
-      bus.post({ created: now(), ...event });
-    },
-    subscribe: bus.subscribe,
-  };
-};
+/** The running test's host world. */
+export const testWorld = () => world;
 
 let uid = 0;
 
-/** A permission rule's denial, as the host reports it. */
-export class Denied extends Data.TaggedError("Denied")<{ message: string }> {}
-
-export { SessionNotFound } from "./blackbox/doubles.ts";
-
-/** Host state that outlives a plugin reload: instruction entries per session, and each child session's parent. */
-export const entries = new Map<string, Map<string, string>>();
-export const parents = new Map<string, string>();
-
-/** Sessions whose instruction-entry writes the host refuses, while a test leaves them here. */
-export const failingEntries = new Set<string>();
-
-/** Each session's agent, which the host records when the session is created. */
-export const sessionAgents = new Map<string, string>();
-export const movedSessions = new Map<string, string>();
-
-/** OpenCode persists plugin storage across reloads and shares it across locations. */
-export const storage = new Map<string, Schema.Json>();
-
-/** Each storage key the plugin read, so a test can show what a sweep left alone. */
-export const storageReads: string[] = [];
-
-export type { InboxItem } from "./blackbox/inbox.ts";
-
-/** The host's queue and each session's projected history outlive a plugin reload. */
-const hostQueue = hostInbox();
-
-export const inbox = hostQueue.items;
-
-/** Whether the host already holds this ID, queued or promoted: the first admission of an ID wins. */
-export const admitted = hostQueue.has;
-
-/** Each session's history as the host projects it: promoted inputs, and a marker for every turn that settled. */
-export const projected = hostQueue.history;
-
-export const projectInput = hostQueue.project;
-
-/** What the host records of a session beyond its agent and parent. */
-export const sessionRecords = new Map<
-  string,
-  Partial<Pick<Session.Info, "outcome" | "revert">> & {
-    time: Partial<Session.Info["time"]>;
-  }
->();
-
-/** Sessions the host is executing right now, whatever their recorded times say. */
-export const executing = new Set<string>();
-
-/** `session.wait` calls block on an executing session, until the caller's timeout interrupts them. */
-const waits = sessionWait((sessionID) => executing.has(sessionID));
-
 /** How many `session.wait` calls are blocked on an executing session now. */
-export const blockedWaits = waits.blocked;
+export const blockedWaits = () =>
+  [...new Set([world, ...worlds])].reduce(
+    (blocked, each) => blocked + each.waits.blocked(),
+    0
+  );
 
 /** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
 export const quiet = inspectionQuiet;
@@ -422,112 +335,11 @@ export const secondsToSettle = async (
   return secondsToSettle(promise, adjust, most, moved + 1);
 };
 
+// The next test starts from a host world of its own.
 afterEach(() => {
-  storage.clear();
-  storageReads.length = 0;
-  inbox.length = 0;
-  hostQueue.queued.clear();
-  projected.clear();
-  sessionRecords.clear();
-  executing.clear();
+  world = hostWorld();
+  worlds.clear();
 });
-
-export type JsonPrimitive = string | number | boolean | null | undefined;
-
-export interface ToolInput {
-  [key: string]:
-    | JsonPrimitive
-    | ToolInput
-    | readonly (JsonPrimitive | ToolInput)[];
-}
-
-export interface ToolContext {
-  agent: string;
-  id: string;
-  messageID: string;
-  sessionID: string;
-}
-
-export interface RegisteredTool {
-  execute: (
-    input: ToolInput,
-    context: ToolContext
-  ) => Effect.Effect<{ content: string }, Error>;
-  input: Schema.Codec<ToolInput, ToolInput>;
-  name: string;
-}
-
-export interface SessionHookEvent {
-  agent?: string;
-  messages?: SessionContext["messages"];
-  sessionID: string;
-  system: { text: string }[];
-  tools: Record<string, Record<string, never>>;
-}
-
-export interface PermissionHookEvent {
-  action: string;
-  agent?: string | undefined;
-  effect?: string;
-  message?: string;
-  resources: string[] | null;
-  sessionID: string;
-}
-
-export interface ToolBeforeEvent {
-  agent: string;
-  id: string;
-  input: {
-    agent?: string;
-    description?: string | undefined;
-    model?: string;
-    prompt?: string;
-    sessionID?: string;
-  } | null;
-  messageID?: string;
-  sessionID: string;
-  tool: string;
-}
-
-export interface ToolAfterEvent {
-  error?: { message: string };
-  id: string;
-  /** Absent when the tool failed (status "error"). */
-  result?: {
-    content?: string;
-    metadata:
-      | { metadata: { sessionID: string; status: string } }
-      | { sessionID: string; status: string };
-  };
-  sessionID: string;
-  status: string;
-  tool: string;
-}
-
-/** The hooks the plugin registered, as a test calls them: absent until the plugin registers one. */
-export interface Hooks {
-  readonly "permission.evaluate":
-    | ((event: PermissionHookEvent) => Promise<void>)
-    | undefined;
-  readonly "session.compaction":
-    | ((event: SessionHookEvent) => Promise<void>)
-    | undefined;
-  readonly "session.context":
-    | ((event: SessionHookEvent) => Promise<void>)
-    | undefined;
-  readonly "session.experimental.idle":
-    | ((event: IdleEvent) => Promise<void>)
-    | undefined;
-  readonly "session.generate":
-    | ((event: SessionHookEvent) => Promise<void>)
-    | undefined;
-  readonly "tool.execute.after":
-    | ((event: ToolAfterEvent) => Promise<void>)
-    | undefined;
-  readonly "tool.execute.before":
-    | ((event: ToolBeforeEvent) => Promise<void>)
-    | undefined;
-}
 
 export type RpcMethodInput =
   | { previous?: ToolInput; scope: string; settings: ToolInput }
@@ -550,16 +362,6 @@ export type RpcHandler = (
 ) => Effect.Effect<RpcMethodOutput, RpcError>;
 
 export type RpcHandlerMap = Record<string, RpcHandler>;
-
-type HookEvent =
-  | PermissionHookEvent
-  | SessionHookEvent
-  | IdleEvent
-  | ToolBeforeEvent
-  | ToolAfterEvent;
-
-/** A hook handler the plugin registered, as the harness calls it. */
-type HookHandler = (event: HookEvent) => Effect.Effect<void>;
 
 export interface TestRpcClient {
   rpc: (
@@ -590,7 +392,10 @@ export const permissionEvent = (
   sessionID: "ses_primary",
 });
 
-/** One plugin instance. Session ids are unique per harness (real ones are), unless `ids` shares them across a reload. */
+/**
+ * One plugin activation over the fake host. Session ids are unique per harness (real ones are), unless `ids` shares them
+ * across a reload. Its host world is the test's, unless `world` names another.
+ */
 export const harness = async (
   dir: string,
   ids?: string,
@@ -601,473 +406,44 @@ export const harness = async (
   commandsLayer:
     | Layer.Layer<ChildProcessSpawner>
     | Layer.Layer<never> = Layer.empty,
-  activate = plugin.effect
+  activate = plugin.effect,
+  host: HostWorld = world
 ) => {
   const tag = ids ?? `h${(uid += 1)}`;
   const S = (name: string) => SessionIdSchema.make(`ses_${name}-${tag}`);
-
-  const registry = hostRegistry<RegisteredTool, RpcHandler, HookHandler>({
-    edits: "ignored",
-  });
-
-  const { agents, commands, rpcs, skills, tools } = registry;
-
-  /** The last handler registered for `key`: the one the host calls. */
-  const lastHandler = <Event extends HookEvent>(key: string) => {
-    const handler = registry.hookHandlers(key).at(-1);
-
-    return handler && ((event: Event) => run(handler(event)));
-  };
-
-  /**
-   * Every handler registered for a session prompt hook, in order, for an event with a system prompt; otherwise the last.
-   */
-  const chained = (key: string) => {
-    const handlers = registry.hookHandlers(key);
-
-    return handlers.length === 0
-      ? undefined
-      : (event: SessionHookEvent) =>
-          inTurn("system" in event ? handlers : handlers.slice(-1), (handler) =>
-            run(handler(event))
-          );
-  };
-
-  const hooks: Hooks = {
-    get "permission.evaluate"() {
-      return lastHandler<PermissionHookEvent>("permission.evaluate");
-    },
-    get "session.compaction"() {
-      return chained("session.compaction");
-    },
-    get "session.context"() {
-      return chained("session.context");
-    },
-    get "session.experimental.idle"() {
-      return lastHandler<IdleEvent>("session.experimental.idle");
-    },
-    get "session.generate"() {
-      return chained("session.generate");
-    },
-    get "tool.execute.after"() {
-      return lastHandler<ToolAfterEvent>("tool.execute.after");
-    },
-    get "tool.execute.before"() {
-      return lastHandler<ToolBeforeEvent>("tool.execute.before");
-    },
-  };
-
-  const asserted: string[] = [];
-  const requests: { action: string; resources: string[] }[] = [];
-  const interrupted: string[] = [];
-  const notices: string[] = [];
-  const notified = Deferred.makeUnsafe<string>();
-
-  if (existing) {
-    agents.set(existing.agent.id, structuredClone(existing.agent));
-    skills.set(existing.skill.id, structuredClone(existing.skill));
-  }
-
-  const prompts: SubmittedPrompt[] = [];
-  const synthetics: SyntheticPrompt[] = [];
-  const checkpoints = new Map<string, SessionMessage.CompactionCompleted>();
-  const deleted = new Set<string>();
   // The host stamps events and messages with its clock, which a test may have made virtual.
   const clock = await run(Clock.Clock);
-  const now = () => clock.currentTimeMillisUnsafe();
-  const bus = eventBus(now);
 
-  const inboxEntry = (
-    sessionID: Session.ID,
-    id = SessionMessage.ID.create()
-  ) => ({
-    id,
-    sessionID,
-    time: { created: DateTime.makeUnsafe(now()) },
+  worlds.add(host);
+
+  const fake = fakeHost<ReturnType<typeof S>, RpcHandler>({
+    deny,
+    directory: dir,
+    existing,
+    now: () => clock.currentTimeMillisUnsafe(),
+    release: releasable,
+    releaseEffect: orTestEnd,
+    run,
+    session: S,
+    world: host,
   });
 
-  let promptFailure: Error | undefined;
-  const finishOnWait = new Map<string, () => void>();
-
-  /** Runs inside each admission, once the host queued the input and before `prompt` or `synthetic` returns. */
-  let duringAdmission:
-    | ((input: SubmittedPrompt | SyntheticPrompt) => Promise<void>)
-    | undefined;
-
-  const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
-    Effect.promise(() =>
-      releasable(duringAdmission?.(input) ?? Promise.resolve())
-    );
-
-  /** Runs before each read of a session's record, and holds the read until it resolves. */
-  let beforeGet: ((sessionID: string) => Promise<void>) | undefined;
-
-  /** Runs before each read of a session's instruction entries, and holds the read until it resolves. */
-  let beforeEntries: ((sessionID: string) => Promise<void>) | undefined;
-
-  /** Runs before each plugin-storage read, and holds the read until it resolves. */
-  let beforeStorageGet: ((key: string) => Promise<void>) | undefined;
-
-  /** Runs before each plugin-storage write, and holds the write until it resolves. */
-  let beforeSet:
-    | ((key: string, value: Schema.Json) => Promise<void>)
-    | undefined;
-
-  /** What the test holds `operation` on, if it asked to: neither a history read nor a storage removal is ever held. */
-  const heldOn = (operation: HeldOperation) => {
-    switch (operation.kind) {
-      case "sessionGet": {
-        return beforeGet?.(operation.sessionID);
-      }
-
-      case "instructionRead": {
-        return beforeEntries?.(operation.sessionID);
-      }
-
-      case "storageRead": {
-        return beforeStorageGet?.(operation.key);
-      }
-
-      case "storageWrite": {
-        return beforeSet?.(operation.key, operation.value);
-      }
-
-      default: {
-        return null;
-      }
-    }
-  };
-
-  /** Holds an operation until the test's hook resolves, or the test ends. */
-  const hold: Hold = (operation) =>
-    Effect.suspend(() => {
-      const held = heldOn(operation);
-
-      return held ? Effect.promise(() => releasable(held)) : Effect.void;
-    });
-
-  const enqueue = (input: InboxItem) => {
-    const { fresh, item } = hostQueue.admit(input);
-
-    if (fresh) {
-      bus.post({
-        data: { inboxID: item.id, item, sessionID: item.sessionID },
-        type: "session.inbox.enqueued",
-      });
-    }
-
-    return item;
-  };
-
-  const ctx = {
-    agent: registry.agent,
-    app: { version: "2.4.2" },
-    command: registry.command,
-    event: { subscribe: bus.subscribe },
-    location: { directory: dir },
-    model: {
-      list: () =>
-        Effect.succeed({
-          data: [
-            {
-              enabled: true,
-              id: "alpha",
-              name: "Alpha",
-              providerID: "prov",
-              variants: [{ id: "high" }, { id: "xhigh" }],
-            },
-            {
-              enabled: true,
-              id: "beta",
-              name: "Beta",
-              providerID: "prov",
-              variants: [],
-            },
-            {
-              enabled: false,
-              id: "off",
-              name: "Off",
-              providerID: "prov",
-              variants: [],
-            },
-          ],
-        }),
-    },
-    permission: {
-      assert: (request: {
-        action: string;
-        agent: string;
-        resources: string[];
-      }) => {
-        asserted.push(`${request.agent}:${request.action}`);
-        requests.push({
-          action: request.action,
-          resources: request.resources,
-        });
-
-        return deny(request)
-          ? Effect.fail(
-              new Denied({
-                message: `${request.action} denied by a permission rule`,
-              })
-            )
-          : Effect.void;
-      },
-      hook: registry.hook("permission"),
-    },
-    rpc: registry.rpc,
-    session: {
-      context: sessionContext(hold, hostQueue, (sessionID, messages) => {
-        const checkpoint = checkpoints.get(sessionID);
-
-        return checkpoint ? [checkpoint, ...messages] : messages;
-      }),
-      get: sessionGet(hold, (sessionID) =>
-        deleted.has(sessionID)
-          ? undefined
-          : {
-              agent: sessionAgents.get(sessionID),
-              id: sessionID,
-              location: {
-                directory: movedSessions.get(sessionID) ?? dir,
-              },
-              parentID: parents.get(sessionID),
-              time: {},
-              ...sessionRecords.get(sessionID),
-            }
-      ),
-      hook: registry.hook("session"),
-      instructions: {
-        entry: instructionEntries(entries, hold, {
-          refuse: (sessionID, key) =>
-            failingEntries.has(sessionID)
-              ? new Denied({
-                  message: `the host refused ${key} for ${sessionID}`,
-                })
-              : undefined,
-        }),
-      },
-      interrupt: ({ sessionID }: { sessionID: string }) =>
-        Effect.sync(() => {
-          interrupted.push(sessionID);
-        }),
-      prompt: (input: SubmittedPrompt) =>
-        Effect.suspend(() => {
-          const error = promptFailure;
-          promptFailure = undefined;
-
-          return error
-            ? Effect.fail(error)
-            : Effect.sync(() => {
-                const {
-                  delivery = "queue",
-                  files,
-                  id,
-                  metadata,
-                  sessionID,
-                  text,
-                } = input;
-
-                const item: SessionInbox.User = {
-                  ...inboxEntry(sessionID, id),
-                  delivery,
-                  payload: {
-                    files: files?.map((file) =>
-                      "uri" in file
-                        ? {
-                            data: "",
-                            mime: "text/plain",
-                            source: { type: "uri", uri: file.uri },
-                          }
-                        : file
-                    ),
-                    metadata,
-                    text,
-                  },
-                  type: "user",
-                };
-
-                prompts.push(input);
-
-                return enqueue(item);
-              }).pipe(Effect.tap(() => admitting(input)));
-        }),
-      synthetic: (input: SyntheticPrompt) =>
-        Effect.sync(() => {
-          const {
-            text,
-            description,
-            delivery = "steer",
-            id,
-            metadata,
-            sessionID,
-          } = input;
-
-          const item: SessionInbox.Synthetic = {
-            ...inboxEntry(sessionID, id),
-            delivery,
-            payload: { description, metadata, text },
-            type: "synthetic",
-          };
-
-          if (!admitted(id)) {
-            synthetics.push(input);
-            notices.push(text);
-          }
-
-          return enqueue(item);
-        }).pipe(
-          Effect.tap(() => admitting(input)),
-          Effect.tap(() => Deferred.succeed(notified, input.text))
-        ),
-      wait: (input: { sessionID: string }) =>
-        Effect.suspend(() => {
-          finishOnWait.get(input.sessionID)?.();
-          finishOnWait.delete(input.sessionID);
-
-          return waits.wait(input);
-        }),
-    },
-    skill: registry.skill,
-    storage: storageDouble(storage, hold, {
-      read: (key) => {
-        storageReads.push(key);
-      },
-      scan: "insertion",
-    }),
-    tool: { hook: registry.hook("tool"), transform: registry.tool.transform },
-  };
-
+  const { rpcs } = fake;
   const scope = Scope.makeUnsafe();
   scopes.push(scope);
-  // SAFETY: test harness provides every HostContext domain that the plugin touches.
-  const hostContext = Object.assign(Object.create(null) as HostContext, ctx);
+
+  // SAFETY: the fake host provides every HostContext domain that the plugin touches.
+  const hostContext = Object.assign(
+    Object.create(null) as HostContext,
+    fake.context
+  );
+
   await run(
     activate(hostContext).pipe(
       Effect.provideService(Scope.Scope, scope),
       Effect.provide(Layer.merge(stateConfig, commandsLayer))
     )
   );
-
-  const call = (
-    name: string,
-    input: ToolInput,
-    agent = "directorate_liaison",
-    session = "lead",
-    runTool = run
-  ) => {
-    const tool = present(tools.get(name));
-
-    return runTool(
-      decodedCall(tool, input, {
-        agent,
-        id: "c",
-        messageID: "m",
-        sessionID: S(session),
-      })
-    );
-  };
-
-  const createSession = async (
-    session: string,
-    agent: string,
-    parent?: string,
-    title?: string
-  ) => {
-    const sessionID = S(session);
-    const parentID = parent === undefined ? undefined : S(parent);
-
-    sessionAgents.set(sessionID, agent);
-
-    if (parentID !== undefined) {
-      parents.set(sessionID, parentID);
-    }
-
-    await bus.emit({
-      data: { agent, parentID, sessionID, title },
-      type: "session.created",
-    });
-  };
-
-  /** As the subagent tool does: the before-hook, then the child session's creation (titled by the description); returns the after-hook. */
-  const launch = async (
-    callId: string,
-    agent: string,
-    prompt: string,
-    child: string,
-    st: "running" | "completed" | "failed",
-    description?: string
-  ) => {
-    const event: ToolBeforeEvent = {
-      agent: "directorate_liaison",
-      id: callId,
-      input: { agent, description, prompt },
-      sessionID: S("lead"),
-      tool: "subagent",
-    };
-
-    await present(hooks["tool.execute.before"])(event);
-    await createSession(child, agent, "lead", event.input?.description);
-
-    return () =>
-      present(hooks["tool.execute.after"])({
-        id: callId,
-        result: {
-          content: `<subagent sessionID="${S(child)}" state="${st}">`,
-          metadata: { metadata: { sessionID: S(child), status: st } },
-        },
-        sessionID: S("lead"),
-        status: "completed",
-        tool: "subagent",
-      });
-  };
-
-  const followUp = async (
-    id: string,
-    agent: string,
-    child: string,
-    prompt: string
-  ) => {
-    const sessionID = S(child);
-
-    const event: ToolBeforeEvent = {
-      agent: "directorate_liaison",
-      id,
-      input: { agent, description: "again", prompt, sessionID },
-      sessionID: S("lead"),
-      tool: "subagent",
-    };
-
-    await present(hooks["tool.execute.before"])(event);
-    const data = { inboxID: SessionMessage.ID.create(), sessionID };
-
-    return {
-      deliver: () => bus.emit({ data, type: "session.inbox.delivered" }),
-      enqueue: () =>
-        bus.emit({
-          data: {
-            ...data,
-            item: { payload: { text: event.input?.prompt }, type: "user" },
-          },
-          type: "session.inbox.enqueued",
-        }),
-      projectDelivery: () =>
-        projectInput({
-          ...inboxEntry(Session.ID.make(sessionID), data.inboxID),
-          delivery: "queue",
-          payload: { text: present(event.input?.prompt) },
-          type: "user",
-        }),
-      returned: () =>
-        present(hooks["tool.execute.after"])({
-          id,
-          result: { metadata: { sessionID, status: "running" } },
-          sessionID: S("lead"),
-          status: "completed",
-          tool: "subagent",
-        }),
-    };
-  };
 
   /** As the TUI's promise client: input decoded by the method's schema, JSON back, a failure thrown as { type, message }. */
   const client: TestRpcClient = {
@@ -1106,303 +482,15 @@ export const harness = async (
       ),
   };
 
-  const idle = (session = "lead", background: IdleEvent["background"] = []) =>
-    present(hooks["session.experimental.idle"])({
-      background,
-      sessionID: Session.ID.make(S(session)),
-    });
-
-  /**
-   * What the host records when an execution starts or settles, without telling the plugin. As OpenCode projects it, a
-   * start takes this millisecond, and an end lands past the previous end, even within one millisecond.
-   */
-  const projectOutcome = (
-    outcome: "started" | "succeeded" | "interrupted" | "failed",
-    session = "lead"
-  ) => {
-    const sessionID = S(session);
-    const at = DateTime.makeUnsafe(now());
-    const previous = sessionRecords.get(sessionID);
-
-    if (outcome === "started") {
-      executing.add(sessionID);
-      sessionRecords.set(sessionID, {
-        ...previous,
-        time: { ...previous?.time, busy: at },
-      });
-    } else {
-      const last = previous?.time.idle;
-
-      const ended =
-        last && DateTime.toEpochMillis(last) >= DateTime.toEpochMillis(at)
-          ? DateTime.add(last, { milliseconds: 1 })
-          : at;
-
-      executing.delete(sessionID);
-      sessionRecords.set(sessionID, {
-        ...previous,
-        outcome,
-        time: { ...previous?.time, idle: ended },
-      });
-      hostQueue.append(
-        sessionID,
-        SessionMessage.Idle.make({
-          id: SessionMessage.ID.create(),
-          outcome,
-          time: { created: at },
-          type: "idle",
-        })
-      );
-    }
-
-    return DateTime.toEpochMillis(at);
-  };
-
-  const execution = (outcome: "started" | "succeeded", session = "lead") =>
-    bus.emit({
-      created: projectOutcome(outcome, session),
-      data: { sessionID: S(session) },
-      type: `session.execution.${outcome}`,
-    });
-
-  const modelContext = async (
-    sessionID: string,
-    hook: "context" | "compaction" = "context"
-  ) => {
-    const history = await run(ctx.session.context({ sessionID }));
-
-    const messages: SessionContext["messages"] = history.flatMap((item) => {
-      if (item.type === "idle") {
-        return [];
-      }
-
-      const text =
-        item.type === "compaction"
-          ? `<conversation-checkpoint>\n<summary>${item.summary}</summary>\n</conversation-checkpoint>`
-          : item.text;
-
-      if (!text) {
-        return [];
-      }
-
-      return [
-        item.metadata === undefined
-          ? { content: [{ text, type: "text" }], id: item.id, role: "user" }
-          : {
-              content: [{ text, type: "text" }],
-              id: item.id,
-              metadata: item.metadata,
-              role: "user",
-            },
-      ];
-    });
-
-    await present(hooks[`session.${hook}`])({
-      agent: "build",
-      messages,
-      sessionID,
-      system: [],
-      tools: {},
-    });
-
-    return messages;
-  };
-
-  /** Promotes an input into the session's history; unless `told` is false, the plugin hears of the delivery. */
-  const promote = (item: InboxItem, told = true) => {
-    projectInput(item);
-
-    return told
-      ? bus.emit({
-          data: { inboxID: item.id, sessionID: item.sessionID },
-          type: "session.inbox.delivered",
-        })
-      : Promise.resolve();
-  };
-
-  const projectLatest = (session = "lead", told = true) => {
-    const sessionID = S(session);
-
-    const item = present(
-      inbox.findLast((entry) => entry.sessionID === sessionID)
-    );
-
-    return { delivery: promote(item, told), id: item.id };
-  };
-
-  /** A background subagent's completion notice, queued for its parent. */
-  const notice = async (child: string, session = "lead") => {
-    const sessionID = Session.ID.make(S(session));
-
-    const item: SessionInbox.Synthetic = {
-      ...inboxEntry(sessionID),
-      delivery: "queue",
-      payload: {
-        metadata: { childID: S(child), source: "subagent" },
-        text: `${child} finished.`,
-      },
-      type: "synthetic",
-    };
-
-    hostQueue.put(item);
-    await bus.emit({
-      data: { inboxID: item.id, item, sessionID },
-      type: "session.inbox.enqueued",
-    });
-
-    return item;
-  };
-
   return {
-    S,
-    agents,
-    asserted,
-    /** Holds each read of a session's instruction entries until `fn` resolves; none restores immediate reads. */
-    beforeEntries: (fn?: (sessionID: string) => Promise<void>) => {
-      beforeEntries = fn;
-    },
-    /** Holds each read of a session's record until `fn` resolves; none restores immediate reads. */
-    beforeGet: (fn?: (sessionID: string) => Promise<void>) => {
-      beforeGet = fn;
-    },
-    /** Holds each plugin-storage write until `fn` resolves; none restores immediate writes. */
-    beforeSet: (fn?: (key: string, value: Schema.Json) => Promise<void>) => {
-      beforeSet = fn;
-    },
-    /** Holds each plugin-storage read until `fn` resolves; none restores immediate reads. */
-    beforeStorageGet: (fn?: (key: string) => Promise<void>) => {
-      beforeStorageGet = fn;
-    },
+    ...fake,
     /** What this activation was built from, so `reload` can build its successor the same way. */
     built: { commandsLayer, deny, dir, existing, ids: tag, run },
-    bus,
-    call,
     client,
-    commands,
-    compactHistory: (sessionID: string, summary: string) => {
-      projected.delete(sessionID);
-
-      checkpoints.set(
-        sessionID,
-        SessionMessage.CompactionCompleted.make({
-          id: SessionMessage.ID.create(),
-          reason: "auto",
-          status: "completed",
-          summary,
-          time: { created: DateTime.nowUnsafe() },
-          type: "compaction",
-        })
-      );
-    },
-    completeOnWait: (session: string) => {
-      finishOnWait.set(S(session), () => projectOutcome("succeeded", session));
-    },
-    createSession,
-    deleteSession: (session: string) => {
-      const sessionID = S(session);
-      deleted.add(sessionID);
-
-      return bus.emit({ data: { sessionID }, type: "session.deleted" });
-    },
-    deliver: async (session = "lead") => {
-      const sessionID = S(session);
-      const { delivery, id } = projectLatest(session);
-      await delivery;
-
-      const messages = await modelContext(sessionID);
-
-      return messages
-        .find((message) => message.id === id)
-        ?.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("\n");
-    },
-    /** Runs `fn` inside each later admission, as a host that assembles a request before `prompt` returns would. */
-    duringAdmission: (
-      fn?: (input: SubmittedPrompt | SyntheticPrompt) => Promise<void>
-    ) => {
-      duringAdmission = fn;
-    },
-    execution,
-    finish: async (
-      session = "lead",
-      background: IdleEvent["background"] = []
-    ) => {
-      await idle(session, background);
-      await execution("succeeded", session);
-    },
-    followUp,
-    hooks,
-    idle,
-    interrupted,
-    launch,
-    modelContext,
-    move: (directory: string) => {
-      const sessionID = S("lead");
-      movedSessions.set(sessionID, directory);
-
-      return bus.emit({
-        data: { location: { directory }, sessionID },
-        type: "session.moved",
-      });
-    },
-    notice,
-    notices,
-    notified,
-    projectLatest,
-    projectOrdinary: (text: string, told = true) => {
-      const sessionID = Session.ID.make(S("lead"));
-
-      const item: SessionInbox.User = {
-        ...inboxEntry(sessionID),
-        delivery: "steer",
-        payload: { text },
-        type: "user",
-      };
-
-      hostQueue.put(item);
-
-      if (told) {
-        bus.post({
-          data: { inboxID: item.id, item, sessionID },
-          type: "session.inbox.enqueued",
-        });
-      }
-
-      return promote(item, told);
-    },
-    projectOutcome,
-    promote,
-    prompts,
-    rejectNextPrompt: (error: Error) => {
-      promptFailure = error;
-    },
-    requests,
-    rpcs,
     scope,
     sealOf,
-    ship: (
-      text: string,
-      session = "lead",
-      delivery: CommandInvocation["delivery"] = "queue",
-      files?: CommandInvocation["prompt"]["files"]
-    ) =>
-      run(
-        runCommand(commands, "directorate-ship", {
-          delivery,
-          prompt: { files, text },
-          sessionID: Session.ID.make(S(session)),
-        })
-      ),
-    /** `/directorate-ship` as an effect not yet run, so a test can interrupt its caller, as the host cancels a command. */
-    shipCommand: (text: string, session = "lead") =>
-      runCommand(commands, "directorate-ship", {
-        delivery: "queue",
-        prompt: { text },
-        sessionID: Session.ID.make(S(session)),
-      }),
-    skills,
-    synthetics,
-    tools,
+    /** The host world this activation shares with any reload of it. */
+    world: host,
   };
 };
 
@@ -1410,7 +498,7 @@ export const harness = async (
 export type Harness = Awaited<ReturnType<typeof harness>>;
 
 /**
- * Reloads activation `h` as OpenCode does: a new activation over the same directory, session ids, host state, and state
+ * Reloads activation `h` as OpenCode does: a new activation over the same directory, session ids, host world, and state
  * root takes its place, and the old one's scope closes. By default the old one closes first. With `overlap`, the new one
  * is built while the old one still runs, and the old scope closes after: two module activations alive at once, as an
  * overlapping location reload leaves them.
@@ -1419,7 +507,17 @@ export const reload = async (h: Harness, overlap = false) => {
   const { commandsLayer, deny, dir, existing, ids, run } = h.built;
   const retire = () => run(Scope.close(h.scope, Exit.void));
 
-  const rebuild = () => harness(dir, ids, run, deny, existing, commandsLayer);
+  const rebuild = () =>
+    harness(
+      dir,
+      ids,
+      run,
+      deny,
+      existing,
+      commandsLayer,
+      plugin.effect,
+      h.world
+    );
 
   if (!overlap) {
     await retire();
@@ -1435,8 +533,8 @@ export const reload = async (h: Harness, overlap = false) => {
 
 /**
  * Two Location activations in one process, as OpenCode runs one per worktree: each has its own directory, event stream,
- * tools, and hooks, and both share the state root and the host's storage, instruction entries, inbox, and session
- * records. Their session ids differ, as real ones do.
+ * tools, and hooks, and both share the state root and the host world: storage, instruction entries, the inbox, and
+ * session records. Their session ids differ, as real ones do.
  */
 export const twoLocations = async (first: string, second: string) => ({
   first: await harness(first),

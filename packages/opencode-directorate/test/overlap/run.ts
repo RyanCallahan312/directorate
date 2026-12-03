@@ -64,7 +64,7 @@ const {
   secondsToSettle,
   settled,
   state,
-  storage,
+  testWorld,
 } = await import("../harness.ts");
 
 const { expectWarnings, runPromise } = await import("../logs.ts");
@@ -399,7 +399,7 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             if (key === storageKey) {
               adoptedFrom.push({
                 epoch: slotMap("claims@1", "epochs").get(ship),
-                record: storage.get(key),
+                record: testWorld().storage.get(key),
               });
             }
 
@@ -467,7 +467,7 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
             "the incumbent made exactly one pending write"
           );
           assert.equal(
-            storage.has(storageKey),
+            testWorld().storage.has(storageKey),
             false,
             "successor stopped the landed Ship"
           );

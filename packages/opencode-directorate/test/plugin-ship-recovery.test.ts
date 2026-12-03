@@ -6,16 +6,7 @@ import { test } from "node:test";
 
 import { Deferred, Exit, Scope } from "effect";
 
-import {
-  harness,
-  movedSessions,
-  present,
-  repo,
-  sealOf,
-  state,
-  storage,
-  storageReads,
-} from "./harness.ts";
+import { harness, present, repo, sealOf, state, testWorld } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import {
   FIXED_SOURCE,
@@ -41,7 +32,7 @@ test(
       h.projectOutcome("started", "reviewer");
       h.projectOutcome("succeeded", "reviewer");
       await h.ship("stop");
-      assert.equal(storage.has(shipKey(h.S("lead"))), false);
+      assert.equal(testWorld().storage.has(shipKey(h.S("lead"))), false);
 
       await h.createSession("solo", LIAISON, "lead");
 
@@ -189,11 +180,11 @@ test(
       const reloaded = await load(dir, "ship-reload-paused");
       reloaded.projectOutcome("succeeded");
       reloaded.projectOutcome("succeeded", "moved");
-      movedSessions.set(moved, `${dir}-elsewhere`);
-      storageReads.length = 0;
+      testWorld().movedSessions.set(moved, `${dir}-elsewhere`);
+      testWorld().storageReads.length = 0;
       await sweep();
       assert.match(String(shipState(lead).reason), /Paused by the user/u);
-      assert.ok(!storageReads.includes(shipKey(lead)));
+      assert.ok(!testWorld().storageReads.includes(shipKey(lead)));
       assert.equal(shipState(moved).status, "paused");
       assert.match(String(shipState(moved).reason), /moved to another/u);
       assert.equal(reloaded.synthetics.length, 0);
@@ -367,7 +358,7 @@ test("/directorate-ship can forget only the exact pending ID after a missed canc
   const restarted = await harness(dir, "ship-forget");
   await assert.rejects(restarted.ship("stop"), /does not cancel input/u);
   await restarted.ship(`forget ${id}`);
-  assert.equal(storage.has(shipKey(lead)), false);
+  assert.equal(testWorld().storage.has(shipKey(lead)), false);
   assert.deepEqual(restarted.interrupted, []);
   await restarted.ship("");
   assert.equal(shipState(lead).status, "waiting");
@@ -394,7 +385,7 @@ test("/directorate-ship can replace or stop a terminal ship after the session mo
   await moved.ship("pause");
   await moved.move(origin);
   await original.ship("stop");
-  assert.equal(storage.has(shipKey(lead)), false);
+  assert.equal(testWorld().storage.has(shipKey(lead)), false);
 });
 
 test("/directorate-ship serializes duplicate starts and requires explicit attachment retry", async () => {

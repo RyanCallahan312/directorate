@@ -15,7 +15,7 @@ import {
   present,
   repo,
   sealOf,
-  storage,
+  testWorld,
 } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import {
@@ -41,7 +41,7 @@ test("/directorate-ship starts with defaults, forwards scoped requests and attac
   await assert.rejects(h.ship("", "reviewer"), /agent|role|liaison/u);
   assert.equal(h.prompts.length, 0);
   assert.equal(h.synthetics.length, 0);
-  assert.equal(storage.size, 0);
+  assert.equal(testWorld().storage.size, 0);
 
   await h.ship(" \n\t");
   const [bare] = h.prompts;
@@ -126,7 +126,7 @@ test("/directorate-ship ignores old and unrelated reviews and waits only for its
     await cleanReview("grandchild");
     await cleanReview("other-reviewer");
     await h.finish("other-lead");
-    assert.equal(storage.has(shipKey(h.S("other-lead"))), false);
+    assert.equal(testWorld().storage.has(shipKey(h.S("other-lead"))), false);
     assert.equal(h.synthetics.length, 0);
 
     await h.createSession("reviewer", liaison, "lead");
@@ -394,13 +394,13 @@ test("/directorate-ship controls and execution events affect only the owning ses
   assert.match(String(shipState(lead).reason), /provider failed/u);
   assert.equal(h.synthetics.length, 0);
   await h.ship("stop");
-  assert.equal(storage.has(shipKey(lead)), false);
+  assert.equal(testWorld().storage.has(shipKey(lead)), false);
   await h.idle();
   assert.equal(h.synthetics.length, 0);
 
   assert.equal(shipState(h.S("other")).status, "waiting");
   await h.deleteSession("other");
-  assert.equal(storage.has(shipKey(h.S("other"))), false);
+  assert.equal(testWorld().storage.has(shipKey(h.S("other"))), false);
 });
 
 test("/directorate-ship reports host errors before promotion without attributing them to Ship", async () => {

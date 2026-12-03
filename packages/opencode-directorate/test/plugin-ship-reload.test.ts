@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Exit, Scope } from "effect";
 
-import { harness, inbox, repo, storage } from "./harness.ts";
+import { harness, repo, testWorld } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 import {
   FIXED_SOURCE,
@@ -75,7 +75,7 @@ test("/directorate-ship ignores successor idle after failure and requires cancel
     type: "session.inbox.cancelled",
   });
   await reloaded.ship("stop");
-  assert.equal(storage.has(shipKey(lead)), false);
+  assert.equal(testWorld().storage.has(shipKey(lead)), false);
   await reloaded.finish();
   assert.equal(reloaded.prompts.length, 0);
   assert.equal(reloaded.synthetics.length, 0);
@@ -178,8 +178,8 @@ test(
       const id = h.synthetics[0]?.id;
       // The host enqueued the item but Ship did not save the acknowledgment. The user cancelled it while Ship was away.
       patchShip(lead, { admitting: true });
-      inbox.splice(
-        inbox.findIndex((item) => item.id === id),
+      testWorld().inbox.items.splice(
+        testWorld().inbox.items.findIndex((item) => item.id === id),
         1
       );
       const reloaded = await load(dir, "ship-intent");
@@ -209,8 +209,8 @@ test(
       await shipWithQueuedFix(h);
       const id = h.synthetics[0]?.id;
       patchShip(lead, { admitting: true });
-      inbox.splice(
-        inbox.findIndex((item) => item.id === id),
+      testWorld().inbox.items.splice(
+        testWorld().inbox.items.findIndex((item) => item.id === id),
         1
       );
 

@@ -71,10 +71,10 @@ import {
   present,
   repo,
   sealOf,
-  settleOnClock,
-  settled,
   secondsToSettle,
-  storage,
+  settled,
+  settleOnClock,
+  testWorld,
 } from "./harness.ts";
 import type { Harness } from "./harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";
@@ -85,7 +85,7 @@ afterEach(verifyLogs);
 
 const shipOf = (sessionID: string) =>
   Schema.decodeUnknownSync(ShipState)(
-    present(storage.get(`ship:${sessionID}`))
+    present(testWorld().storage.get(`ship:${sessionID}`))
   );
 
 /** Runs `effect` on the process-wide Claims table, as another activation would. */
