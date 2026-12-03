@@ -1,12 +1,41 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+import * as nodeModule from "node:module";
+import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 
 const imported = Schema.decodeUnknownSync(
   Schema.Struct({ __inventory: Schema.Unknown })
 );
+
+interface BunRuntimePlugin {
+  readonly plugin: (spec: {
+    readonly name: string;
+    readonly setup: (build: {
+      readonly onResolve: (
+        opts: { readonly filter: RegExp },
+        cb: (args: { readonly path: string }) => {
+          readonly namespace: string;
+          readonly path: string;
+        }
+      ) => void;
+      readonly onLoad: (
+        opts: { readonly filter: RegExp },
+        cb: () => { readonly contents: string; readonly loader: "ts" }
+      ) => void;
+    }) => void;
+  }) => void;
+}
+
+const bunRuntime = (): BunRuntimePlugin | undefined => {
+  // SAFETY: optional runtime feature property present only under Bun.
+  const host = globalThis as { readonly Bun?: BunRuntimePlugin };
+
+  return host.Bun;
+};
+
+let inspectSeq = 0;
 
 /**
  * Inspect a named, private declaration without adding a production export.
@@ -18,11 +47,40 @@ export const inspectPrivate = async <T>(
   isDeclaration: (value: unknown) => value is T
 ): Promise<T> => {
   const original = readFileSync(module, "utf-8");
-  const target = new URL(module);
+  const bun = bunRuntime();
 
+  if (bun !== undefined) {
+    inspectSeq += 1;
+    const tag = `__inspect_${name}_${inspectSeq}.ts`;
+    const virtualPath = `${fileURLToPath(module)}.${tag}`;
+    const filter = new RegExp(`${tag.replaceAll(".", "\\.")}$`, "u");
+
+    bun.plugin({
+      name: `inspect-private-${inspectSeq}`,
+      setup(build) {
+        build.onResolve({ filter }, (args) => ({
+          namespace: "file",
+          path: args.path,
+        }));
+        build.onLoad({ filter }, () => ({
+          contents: `${original}\nexport { ${name} as __inventory };`,
+          loader: "ts",
+        }));
+      },
+    });
+
+    const inspected: unknown = await import(virtualPath);
+    const declaration = imported(inspected).__inventory;
+
+    assert.ok(isDeclaration(declaration), `${virtualPath}`);
+
+    return declaration;
+  }
+
+  const target = new URL(module);
   target.searchParams.set("arbitrary-inventory", name);
 
-  const hook = registerHooks({
+  const hook = nodeModule.registerHooks({
     load(url, context, next) {
       return url === target.href
         ? {

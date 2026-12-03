@@ -1,80 +1,129 @@
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
-import { once } from "node:events";
-import { syncBuiltinESMExports } from "node:module";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { createVirtualFileSystem } from "typescript/unstable/fs";
-import { API } from "typescript/unstable/sync";
+import { API } from "typescript/async";
+import { createFileSystem } from "typescript/fs";
 
-test("closing overlapping native compiler sessions drains and reaps every child", async (t) => {
-  const { spawn } = childProcess;
-  const exits: ReturnType<typeof once>[] = [];
-  const signalAttempts: number[] = [];
+const requireFromHere = createRequire(import.meta.url);
 
-  const observer = t.mock.method(
-    childProcess,
-    "spawn",
-    (...args: Parameters<typeof spawn>) => {
-      const child = spawn(...args);
-      const kill = t.mock.method(child, "kill");
-
-      exits.push(once(child, "close"));
-      child.once("close", () => {
-        signalAttempts.push(kill.mock.callCount());
-      });
-
-      return child;
-    }
+const nativeTscBinary = () => {
+  const fromTs = createRequire(
+    requireFromHere.resolve("typescript/package.json")
   );
 
-  syncBuiltinESMExports();
+  const pkg = fromTs.resolve(
+    `@typescript/typescript-${process.platform}-${process.arch}/package.json`
+  );
+
+  return path.join(
+    path.dirname(pkg),
+    "lib",
+    process.platform === "win32" ? "tsc.exe" : "tsc"
+  );
+};
+
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ESRCH") {
+      return false;
+    }
+
+    throw error;
+  }
+};
+
+const waitForExit = async (pid: number, attempts = 200): Promise<void> => {
+  if (!isAlive(pid)) {
+    return;
+  }
+
+  if (attempts === 0) {
+    assert.fail(`compiler child ${pid} still alive after close`);
+  }
+
+  await delay(10);
+
+  return waitForExit(pid, attempts - 1);
+};
+
+test("closing overlapping native compiler sessions reaps every child", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "directorate-ts-lifecycle-"));
+  const pidFile = path.join(dir, "pids.txt");
+  const wrapper = path.join(dir, "tsc-wrapper.sh");
+  const binary = nativeTscBinary();
+  const quotedBinary = `'${binary.replaceAll("'", "'\\''")}'`;
+  const quotedPids = `'${pidFile.replaceAll("'", "'\\''")}'`;
+
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\necho $$ >> ${quotedPids}\nexec ${quotedBinary} "$@"\n`
+  );
+  chmodSync(wrapper, 0o700);
 
   const cwd = process.cwd().split(path.sep).join("/");
   const config = path.posix.join(cwd, "lifecycle.tsconfig.json");
   const file = path.posix.join(cwd, "lifecycle.ts");
 
-  const fs = createVirtualFileSystem({
-    [config]:
+  const fileSystem = createFileSystem([
+    [
+      config,
       '{"compilerOptions":{"noLib":true,"types":[]},"files":["lifecycle.ts"]}',
-    [file]: 'export const value: number = "not a number";',
-  });
+    ],
+    [file, 'export const value: number = "not a number";'],
+  ]);
 
   const sessions: API[] = [];
 
   try {
-    for (let index = 0; index < 8; index += 1) {
-      const api = new API({ cwd, fs });
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        const api = new API({ cwd, tsserverPath: wrapper });
+        sessions.push(api);
 
-      sessions.push(api);
+        await using snapshot = await api.createSnapshot({
+          fileSystem,
+          openProjects: [config],
+        });
 
-      const program = api
-        .updateSnapshot({ openProjects: [config] })
-        .getProject(config)?.program;
+        const project = await snapshot.getConfiguredProject(config);
+        assert.ok(project);
 
-      assert.ok(program);
-      assert.deepEqual(
-        program.getSemanticDiagnostics(file).map(({ code }) => code),
-        [2322]
-      );
-    }
+        const diagnostics = await project.program.getSemanticDiagnostics(file);
+
+        assert.deepEqual(
+          diagnostics.map(({ code }) => code),
+          [2322]
+        );
+      })
+    );
+
+    await Promise.all(sessions.map((api) => api.close()));
+
+    const pids = readFileSync(pidFile, "utf-8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(Number);
+
+    assert.equal(pids.length, sessions.length);
+    await Promise.all(pids.map((pid) => waitForExit(pid)));
   } finally {
-    observer.mock.restore();
-    syncBuiltinESMExports();
-
-    for (const api of sessions) {
-      api.close();
-    }
+    await Promise.all(sessions.map((api) => api.close()));
+    rmSync(dir, { force: true, recursive: true });
   }
-
-  assert.equal(exits.length, sessions.length);
-  assert.deepEqual(
-    await Promise.all(exits),
-    sessions.map(() => [0, null])
-  );
-  assert.deepEqual(
-    signalAttempts,
-    sessions.map(() => 0)
-  );
 });

@@ -17,7 +17,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "a handover asked while the holder is still hydrating waits for it: one live actor, and the holder's own command is answered or fails cleanly",
       },
@@ -37,7 +37,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "a hydration whose claim another holder took meanwhile registers no actor: its command fails cleanly, and the key stays with that holder",
       },
@@ -58,12 +58,12 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after",
       },
       {
-        file: "test/chaos.test.ts",
+        file: "test/plugin-core/chaos.test.ts",
         title:
           "past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after",
       },
@@ -83,7 +83,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "an actor that stopped before admitting a command is rehydrated once; one that stops after admitting it fails the ask",
       },
@@ -103,7 +103,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "an answered command whose actor stays busy after it returns to its caller at its deadline, not after the actor is idle",
       },
@@ -124,7 +124,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after a handover the old activation reaches no one",
       },
@@ -144,7 +144,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "a Pump announces its stop on the key's bulletin once the claim is released, for every family",
       },
@@ -164,7 +164,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "closing waits for every posted command to be heard before the root goes: an owner still recording what a refused post carried finishes recording it",
       },
@@ -184,7 +184,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/mailroom.test.ts",
+        file: "test/inmemory-runtime/mailroom.ts",
         title:
           "an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to finish what it queued: one still flushing is stopped at 10 seconds, not before; one that finishes sooner is stopped at once",
       },
@@ -203,7 +203,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/ship-landed.test.ts",
+        file: "test/ship-lifecycle/ship-landed.test.ts",
         title:
           "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
       },
@@ -222,7 +222,7 @@ export const mailroom = [
     ],
     guards: [
       {
-        file: "test/tap-shares.test.ts",
+        file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
       },

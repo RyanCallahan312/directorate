@@ -57,9 +57,11 @@ export const startBatch = ({
       try {
         process.kill(-pid, "SIGKILL");
       } catch (error) {
-        if (
-          !(error instanceof Error && "code" in error && error.code === "ESRCH")
-        ) {
+        if (!(
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ESRCH"
+        )) {
           problem = new Error(`Could not stop oracle child ${pid}`, {
             cause: error,
           });

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as turn } from "node:timers/promises";
 
 import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Session } from "@opencode/schema/session";
@@ -472,7 +472,7 @@ const quiet = inspectionQuiet;
 const quiesced: Effect.Effect<void> = Effect.gen(function* quiesced() {
   for (;;) {
     const before = quiet();
-    yield* Effect.promise(() => delay(1));
+    yield* Effect.promise(() => turn());
 
     if (before && quiet()) {
       return;

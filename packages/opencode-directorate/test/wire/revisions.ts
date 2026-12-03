@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -10,6 +11,7 @@ import {
   rmSync,
 } from "node:fs";
 import nodePath from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import type { Request, Responses } from "./protocol.ts";
@@ -39,32 +41,46 @@ const adapterFiles = [
   "protocol.ts",
 ];
 
-export type Worker = <R extends Request>(request: R) => Responses[R["op"]];
+export type Worker = <R extends Request>(
+  request: R
+) => Promise<Responses[R["op"]]>;
 
-const workerAt =
-  (root: string, entry: string): Worker =>
-  (request) => {
-    const child = spawnSync(process.execPath, [entry], {
-      cwd: root,
-      encoding: "utf-8",
-      input: JSON.stringify(request),
-      maxBuffer: 32 * 1024 * 1024,
-      timeout: 20_000,
-    });
+const withSpawnedWorker = async <T>(
+  root: string,
+  entry: string,
+  use: (worker: Worker) => Promise<T>
+): Promise<T> => {
+  const child = spawn(process.execPath, [entry], {
+    cwd: root,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
 
-    assert.ifError(child.error);
-    assert.equal(
-      child.status,
-      0,
-      `${request.op} worker in ${root}: ${child.stderr}`
-    );
-    assert.equal(
-      child.stderr,
-      "",
-      `${request.op} worker must not print diagnostics`
-    );
+  let stderr = "";
+  child.stderr.setEncoding("utf-8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
 
-    const reply = JSON.parse(child.stdout);
+  const exited = once(child, "close").then(([code, signal]) => ({
+    code,
+    signal,
+  }));
+
+  const lines = createInterface({ crlfDelay: Infinity, input: child.stdout });
+  const iterator = lines[Symbol.asyncIterator]();
+
+  const worker: Worker = async (request) => {
+    child.stdin.write(`${JSON.stringify(request)}\n`);
+    const next = await iterator.next();
+
+    if (next.done) {
+      const exit = await exited;
+      assert.fail(
+        `${request.op} worker in ${root} closed early (code=${exit.code}, signal=${exit.signal}): ${stderr}`
+      );
+    }
+
+    const reply = JSON.parse(next.value);
     assert.ok(
       reply.pid > 0 && reply.pid !== process.pid,
       "adapter must run in a separate process"
@@ -73,6 +89,30 @@ const workerAt =
     return reply.result;
   };
 
+  let succeeded = false;
+
+  try {
+    const out = await use(worker);
+    succeeded = true;
+
+    return out;
+  } finally {
+    lines.close();
+    child.stdin.end();
+
+    if (!succeeded) {
+      child.kill("SIGTERM");
+    }
+
+    const exit = await exited;
+
+    if (succeeded) {
+      assert.equal(exit.code, 0, `worker in ${root}: ${stderr}`);
+      assert.equal(stderr, "", `worker in ${root} must not print diagnostics`);
+    }
+  }
+};
+
 const withWorker = async <T>(
   root: string,
   bindings: URL,
@@ -80,8 +120,10 @@ const withWorker = async <T>(
   use: (worker: Worker) => Promise<T>
 ) => {
   if (root === packageRoot && bindings === candidateBindings) {
-    return use(
-      workerAt(root, fileURLToPath(new URL("worker.ts", import.meta.url)))
+    return withSpawnedWorker(
+      root,
+      fileURLToPath(new URL("worker.ts", import.meta.url)),
+      use
     );
   }
 
@@ -111,7 +153,7 @@ const withWorker = async <T>(
 
     copyFileSync(bindings, join(adapter, "bindings.ts"));
 
-    return await use(workerAt(root, join(adapter, "worker.ts")));
+    return await withSpawnedWorker(root, join(adapter, "worker.ts"), use);
   } finally {
     rmSync(adapter, { force: true, recursive: true });
 

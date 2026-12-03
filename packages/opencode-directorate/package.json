@@ -30,10 +30,10 @@
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
     "smoke:bun": "node ../../tools/ci-bun-test.ts ./test/smoke-bun.ts",
-    "test": "node --test --test-timeout=60000 test/*.test.ts",
+    "test": "node test/run.ts",
     "test:changed": "node test/changed.ts --run",
     "test:file": "node --test --test-timeout=60000",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsc --noEmit",
     "verify": "bun run --cwd ../.. ci"
   },
   "dependencies": {
@@ -43,16 +43,16 @@
     "xstate": "6.0.0-beta.5"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.2",
-    "@types/node": "24.19.2",
-    "effect": "4.1.0",
+    "@opencode/plugin": "catalog:",
+    "@types/node": "24.19.4",
+    "effect": "catalog:",
     "solid-js": "1.9.20",
-    "typescript": "7.0.2",
-    "vite": "7.3.8",
+    "typescript": "catalog:",
+    "vite": "8.4.1",
     "vite-plugin-solid": "2.11.17"
   },
   "peerDependencies": {
-    "@opencode/plugin": "2.4.2",
-    "effect": "4.1.0"
+    "@opencode/plugin": "catalog:",
+    "effect": "catalog:"
   }
 }

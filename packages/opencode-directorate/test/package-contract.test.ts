@@ -52,7 +52,7 @@ const loadAlone = async (modulePath: string) => {
 
   try {
     const { stderr, stdout } = await run(
-      process.execPath,
+      "node",
       [
         "--input-type=module",
         "--eval",
@@ -103,7 +103,7 @@ const PUBLISHED_ENTRIES = {
   "./tui": ["default"],
 };
 
-test("each published source entry exports exactly its recorded names", () => {
+test("each published source entry exports exactly its recorded names", async () => {
   const { exports } = Schema.decodeSync(PackageExports)(
     readFileSync(path.join(packageRoot, "package.json"), "utf-8")
   );
@@ -112,20 +112,29 @@ test("each published source entry exports exactly its recorded names", () => {
     file.startsWith("./src/")
   );
 
-  const actual = withTypeScriptProject(packageRoot, ({ checker, program }) =>
-    Object.fromEntries(
-      sourceEntries.map(([entry, file]) => {
-        const source = program.getSourceFile(path.join(packageRoot, file));
-        const symbol = source && checker.getSymbolAtLocation(source);
+  const actual = await withTypeScriptProject(
+    packageRoot,
+    async ({ checker, program }) => {
+      const pairs = await Promise.all(
+        sourceEntries.map(async ([entry, file]) => {
+          const source = await program.getSourceFile(
+            path.join(packageRoot, file)
+          );
 
-        return [
-          entry,
-          (symbol ? checker.getExportsOfModule(symbol) : [])
-            .map(({ name }) => name)
-            .toSorted(),
-        ];
-      })
-    )
+          const symbol = source
+            ? await checker.getSymbolAtLocation(source)
+            : undefined;
+
+          const exported = symbol
+            ? await checker.getExportsOfModule(symbol)
+            : [];
+
+          return [entry, exported.map(({ name }) => name).toSorted()] as const;
+        })
+      );
+
+      return Object.fromEntries(pairs);
+    }
   );
 
   assert.deepEqual(actual, PUBLISHED_ENTRIES);

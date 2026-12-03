@@ -2,12 +2,6 @@ import { Option, Schema } from "effect";
 
 import type { Filing, FreshId, RawEvent, TraceValue } from "./trace.ts";
 
-declare global {
-  interface JSON {
-    readonly rawJSON: (text: string) => { readonly rawJSON: string };
-  }
-}
-
 export interface Roots {
   readonly home: string;
   readonly repo: string;

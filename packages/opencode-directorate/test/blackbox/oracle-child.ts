@@ -6,12 +6,6 @@ import { decodeRunRequest } from "./script.ts";
 import type { Script } from "./script.ts";
 import type { RawTrace, TraceValue } from "./trace.ts";
 
-declare global {
-  interface JSON {
-    readonly rawJSON: (text: string) => { readonly rawJSON: string };
-  }
-}
-
 export type ChildRow =
   | { readonly op: "hello"; readonly pid: number; readonly version: 1 }
   | {

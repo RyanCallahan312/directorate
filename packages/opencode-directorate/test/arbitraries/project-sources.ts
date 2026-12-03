@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { Node, SourceFile } from "typescript/unstable/ast";
-import type { Project } from "typescript/unstable/sync";
+import type { Node, SourceFile } from "typescript/ast";
+import type { Project } from "typescript/async";
 
 const walk = function* walk(node: Node): Generator<Node> {
   yield node;
@@ -32,16 +32,24 @@ interface SemanticFile {
   readonly nodes: readonly Node[];
 }
 
-export const semanticFiles = (project: Project, root: string): SemanticFile[] =>
-  project.program.getSourceFileNames().flatMap((name) => {
+export const semanticFiles = async (
+  project: Project,
+  root: string
+): Promise<SemanticFile[]> => {
+  const allNames = await project.program.getSourceFileNames();
+
+  const names = allNames.filter((name) => {
     const file = path.relative(root, name);
 
-    if (file.startsWith("../") || !/\.(?:[cm]?ts|tsx)$/u.test(file)) {
-      return [];
-    }
-
-    const source = project.program.getSourceFile(name);
-    assert.ok(source, `No TypeScript source for ${name}`);
-
-    return [{ nodes: [...walk(source)], source }];
+    return !file.startsWith("../") && /\.(?:[cm]?ts|tsx)$/u.test(file);
   });
+
+  return Promise.all(
+    names.map(async (name) => {
+      const source = await project.program.getSourceFile(name);
+      assert.ok(source, `No TypeScript source for ${name}`);
+
+      return { nodes: [...walk(source)], source };
+    })
+  );
+};

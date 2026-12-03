@@ -547,13 +547,11 @@ const spawnChecked = (
         try {
           process.kill(-child.pid, "SIGKILL");
         } catch (error) {
-          if (
-            !(
-              error instanceof Error &&
-              "code" in error &&
-              error.code === "ESRCH"
-            )
-          ) {
+          if (!(
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "ESRCH"
+          )) {
             problem = String(error);
           }
         }
@@ -863,7 +861,7 @@ const runCompileControl = Effect.fnUntraced(function* compileControlRun(
     return result("NOT CAUGHT", `negative twin compiled; expected ${expected}`);
   }
 
-  return negative.code === 1 &&
+  return negative.code === 2 &&
     exactDiagnostic(negative.file, guard, negative.stdout)
     ? result("caught", expected)
     : result(

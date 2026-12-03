@@ -1,26 +1,30 @@
 import path from "node:path";
 
-import { API } from "typescript/unstable/sync";
-import type { APIOptions, Project } from "typescript/unstable/sync";
+import { API } from "typescript/async";
+import type { CreateSnapshotParams, Project } from "typescript/async";
 
-export const withTypeScriptProject = <T>(
+export const withTypeScriptProject = async <T>(
   packageRoot: string,
-  check: (project: Project) => T,
-  fs?: APIOptions["fs"]
-): T => {
+  check: (project: Project) => Promise<T> | T,
+  fileSystem?: CreateSnapshotParams["fileSystem"]
+): Promise<T> => {
   const config = path.join(packageRoot, "tsconfig.json");
-  const api = new API(fs ? { cwd: packageRoot, fs } : { cwd: packageRoot });
+  const api = new API({ cwd: packageRoot });
 
   try {
-    using snapshot = api.updateSnapshot({ openProjects: [config] });
-    const project = snapshot.getProject(config);
+    await using snapshot = await api.createSnapshot({
+      fileSystem,
+      openProjects: [config],
+    });
+
+    const project = await snapshot.getConfiguredProject(config);
 
     if (project === undefined) {
       throw new Error(`TypeScript project not found: ${config}`);
     }
 
-    return check(project);
+    return await check(project);
   } finally {
-    api.close();
+    await api.close();
   }
 };

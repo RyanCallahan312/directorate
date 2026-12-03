@@ -5,16 +5,16 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { CallExpression, Node } from "typescript/unstable/ast";
+import type { CallExpression, Node } from "typescript/ast";
 import {
   isCallExpression,
   isFunctionDeclaration,
   isIdentifier,
   isMethodSignatureDeclaration,
   isVariableDeclaration,
-} from "typescript/unstable/ast/is";
-import { API, SignatureKind } from "typescript/unstable/sync";
-import type { Signature } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { API, SignatureKind } from "typescript/async";
+import type { Signature } from "typescript/async";
 
 import { machines } from "./machines/fixtures.ts";
 
@@ -33,14 +33,14 @@ const typeScriptFiles = (root: string) =>
 const XSTATE_FACTORY =
   /\/node_modules\/xstate\/dist\/declarations\/src\/(?:createMachine|setup)\.d\.ts$/iu;
 
-const isXStateFactory = (signature: Signature | undefined) => {
+const isXStateFactory = async (signature: Signature | undefined) => {
   const declaration = signature?.declaration;
 
   if (!declaration || !XSTATE_FACTORY.test(declaration.path)) {
     return false;
   }
 
-  const origin = declaration.resolve();
+  const origin = await declaration.resolve();
   assert.ok(origin, `TypeScript could not read ${declaration.path}`);
 
   return (
@@ -52,12 +52,12 @@ const isXStateFactory = (signature: Signature | undefined) => {
 };
 
 /** Visit construction calls, regardless of where their setup or individual state configs are defined. */
-const definedMachines = (fixture?: string) => {
+const definedMachines = async (fixture?: string) => {
   const api = new API({ cwd: sourceRoot });
   const names: string[] = [];
 
   try {
-    using snapshot = api.updateSnapshot(
+    await using snapshot = await api.createSnapshot(
       fixture === undefined
         ? { openProjects: [projectConfig] }
         : { openFiles: [fixture] }
@@ -65,8 +65,8 @@ const definedMachines = (fixture?: string) => {
 
     const project =
       fixture === undefined
-        ? snapshot.getProject(projectConfig)
-        : snapshot.getDefaultProjectForFile(fixture);
+        ? await snapshot.getConfiguredProject(projectConfig)
+        : await snapshot.getDefaultProjectForFile(fixture);
 
     assert.ok(
       project,
@@ -77,11 +77,13 @@ const definedMachines = (fixture?: string) => {
 
     // Source diagnostics already run in the package typecheck.
     if (fixture !== undefined) {
+      const [syntactic, semantic] = await Promise.all([
+        program.getSyntacticDiagnostics(fixture),
+        program.getSemanticDiagnostics(fixture),
+      ]);
+
       assert.deepEqual(
-        [
-          ...program.getSyntacticDiagnostics(fixture),
-          ...program.getSemanticDiagnostics(fixture),
-        ],
+        [...syntactic, ...semantic],
         [],
         `TypeScript could not check ${fixture}`
       );
@@ -97,34 +99,68 @@ const definedMachines = (fixture?: string) => {
       node.forEachChild(visit);
     };
 
-    for (const file of fixture === undefined
-      ? typeScriptFiles(sourceRoot)
-      : [fixture]) {
-      const parsed = program.getSourceFile(file);
-      assert.ok(parsed, `TypeScript did not parse ${file}`);
+    const targets =
+      fixture === undefined ? typeScriptFiles(sourceRoot) : [fixture];
+
+    const parsedFiles = await Promise.all(
+      targets.map(async (file) => {
+        const parsed = await program.getSourceFile(file);
+        assert.ok(parsed, `TypeScript did not parse ${file}`);
+
+        return parsed;
+      })
+    );
+
+    for (const parsed of parsedFiles) {
       visit(parsed);
     }
 
     // Batch callee types and examine each distinct type's overloads once. Only
     // a possible factory needs a second round trip to resolve the actual call.
-    const types = checker.getTypeAtLocation(
+    const types = await checker.getTypeAtLocation(
       calls.map(({ expression }) => expression)
     );
 
-    const candidates = new Map<number, boolean>();
+    const distinctTypes = new Map<number, (typeof types)[number]>();
 
-    for (const [index, call] of calls.entries()) {
-      const type = types[index];
-      let candidate = type === undefined ? true : candidates.get(type.id);
-
-      if (type !== undefined && candidate === undefined) {
-        candidate = checker
-          .getSignaturesOfType(type, SignatureKind.Call)
-          .some(isXStateFactory);
-        candidates.set(type.id, candidate);
+    for (const type of types) {
+      if (type !== undefined && !distinctTypes.has(type.id)) {
+        distinctTypes.set(type.id, type);
       }
+    }
 
-      if (candidate && isXStateFactory(checker.getResolvedSignature(call))) {
+    const candidateEntries = await Promise.all(
+      [...distinctTypes.entries()].map(async ([id, type]) => {
+        const sigs = await checker.getSignaturesOfType(
+          type,
+          SignatureKind.Call
+        );
+
+        const matches = await Promise.all(sigs.map(isXStateFactory));
+
+        return [id, matches.some(Boolean)] as const;
+      })
+    );
+
+    const candidates = new Map<number, boolean>(candidateEntries);
+
+    const possibleCalls = calls.filter((_, index) => {
+      const type = types[index];
+
+      return type === undefined || candidates.get(type.id) === true;
+    });
+
+    const resolved = await Promise.all(
+      possibleCalls.map(async (call) => ({
+        call,
+        matched: await isXStateFactory(
+          await checker.getResolvedSignature(call)
+        ),
+      }))
+    );
+
+    for (const { call, matched } of resolved) {
+      if (matched) {
         const binding = call.parent;
         assert.ok(
           binding &&
@@ -136,7 +172,7 @@ const definedMachines = (fixture?: string) => {
       }
     }
   } finally {
-    api.close();
+    await api.close();
   }
 
   return names.toSorted();
@@ -146,23 +182,26 @@ const discoveryFixtures = fileURLToPath(
   new URL("machines/fixtures", import.meta.url)
 );
 
-test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", () => {
+test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", async () => {
   const aliases = path.join(discoveryFixtures, "machine-aliases.mts");
   assert.ok(typeScriptFiles(discoveryFixtures).includes(aliases));
-  assert.deepEqual(definedMachines(aliases), ["aliasProbe", "setupAliasProbe"]);
+  assert.deepEqual(await definedMachines(aliases), [
+    "aliasProbe",
+    "setupAliasProbe",
+  ]);
 });
 
-test("discovery rejects an unnamed machine returned by a factory", () => {
+test("discovery rejects an unnamed machine returned by a factory", async () => {
   const factory = path.join(discoveryFixtures, "machine-factory.cts");
   assert.ok(typeScriptFiles(discoveryFixtures).includes(factory));
-  assert.throws(() => definedMachines(factory), {
+  await assert.rejects(() => definedMachines(factory), {
     message: /Unlisted createMachine call without a named binding/u,
   });
 });
 
-test("every machine the plugin defines is in the event matrix except pure settlement", () => {
+test("every machine the plugin defines is in the event matrix except pure settlement", async () => {
   assert.deepEqual(
-    definedMachines(),
+    await definedMachines(),
     [...machines.map(({ exported }) => exported), "settlement"].toSorted()
   );
 });

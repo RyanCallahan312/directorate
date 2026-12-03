@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { Effect } from "effect";
 import type { Context, Layer } from "effect";
@@ -74,31 +77,98 @@ type ReferenceCopy = Omit<CandidateCopy, "claims"> & {
 
 export type Copy = CandidateCopy | ReferenceCopy;
 
-export const loadCopies = async <A>(
-  candidate: URL,
-  reference: URL,
-  referenceFirst: boolean,
-  betweenImports: (first: URL) => Promise<A>
+interface BunResolveRuntime {
+  readonly Transpiler: new (opts: { readonly loader: "ts" }) => {
+    readonly scanImports: (
+      code: string
+    ) => readonly { readonly kind: string; readonly path: string }[];
+  };
+  readonly resolveSync: (specifier: string, parent: string) => string;
+}
+
+const bunRuntime = (): BunResolveRuntime | undefined => {
+  // SAFETY: optional runtime feature property present only under Bun.
+  const host = globalThis as { readonly Bun?: BunResolveRuntime };
+
+  return host.Bun;
+};
+
+const scanBunDependencies = (
+  bun: BunResolveRuntime,
+  entry: URL,
+  rootUrl: string,
+  dependencies: Map<string, string>
 ) => {
-  const [first, second] = referenceFirst
-    ? [reference, candidate]
-    : [candidate, reference];
+  const transpiler = new bun.Transpiler({ loader: "ts" });
+  const visited = new Set<string>();
+  const queue = [fileURLToPath(entry)];
 
-  const firstRoot = new URL(".", first).href;
-  const secondRoot = new URL(".", second).href;
-  const firstDependencies = new Map<string, string>();
-  const secondDependencies = new Map<string, string>();
+  while (queue.length > 0) {
+    const file = queue.pop();
 
-  // Capture actual ESM resolutions, not the declared package versions or the paths a CJS resolver would choose.
-  const hook = registerHooks({
+    if (file === undefined || visited.has(file)) {
+      continue;
+    }
+
+    visited.add(file);
+
+    for (const imp of transpiler.scanImports(readFileSync(file, "utf-8"))) {
+      if (imp.kind === "import-statement" || imp.kind === "dynamic-import") {
+        const specifier = imp.path;
+
+        if (specifier.startsWith(".")) {
+          const resolved = bun.resolveSync(specifier, path.dirname(file));
+
+          if (pathToFileURL(resolved).href.startsWith(rootUrl)) {
+            queue.push(resolved);
+          }
+        } else if (!specifier.includes(":") && !specifier.startsWith("/")) {
+          const targetUrl = pathToFileURL(
+            bun.resolveSync(specifier, path.dirname(file))
+          ).href;
+
+          const previous = dependencies.get(specifier);
+          assert.ok(
+            previous === undefined || previous === targetUrl,
+            `${specifier} resolved to two runtimes in one copy`
+          );
+          dependencies.set(specifier, targetUrl);
+        }
+      }
+    }
+  }
+};
+
+const watchDependencies = (
+  first: URL,
+  second: URL,
+  firstRoot: string,
+  secondRoot: string,
+  firstDependencies: Map<string, string>,
+  secondDependencies: Map<string, string>
+) => {
+  const bun = bunRuntime();
+
+  if (bun !== undefined) {
+    scanBunDependencies(bun, first, firstRoot, firstDependencies);
+    scanBunDependencies(bun, second, secondRoot, secondDependencies);
+
+    return {
+      deregister: () => {
+        // Static scan already recorded every reachable runtime dependency.
+      },
+    };
+  }
+
+  return nodeModule.registerHooks({
     resolve(specifier, context, resolve) {
       const resolved = resolve(specifier, context);
-      const parent = context.parentURL ?? "";
+      const parentUrl = context.parentURL ?? "";
       let dependencies: Map<string, string> | undefined;
 
-      if (parent.startsWith(firstRoot)) {
+      if (parentUrl.startsWith(firstRoot)) {
         dependencies = firstDependencies;
-      } else if (parent.startsWith(secondRoot)) {
+      } else if (parentUrl.startsWith(secondRoot)) {
         dependencies = secondDependencies;
       }
 
@@ -119,6 +189,32 @@ export const loadCopies = async <A>(
       return resolved;
     },
   });
+};
+
+export const loadCopies = async <A>(
+  candidate: URL,
+  reference: URL,
+  referenceFirst: boolean,
+  betweenImports: (first: URL) => Promise<A>
+) => {
+  const [first, second] = referenceFirst
+    ? [reference, candidate]
+    : [candidate, reference];
+
+  const firstRoot = new URL(".", first).href;
+  const secondRoot = new URL(".", second).href;
+  const firstDependencies = new Map<string, string>();
+  const secondDependencies = new Map<string, string>();
+
+  // Capture actual ESM resolutions, not the declared package versions or the paths a CJS resolver would choose.
+  const hook = watchDependencies(
+    first,
+    second,
+    firstRoot,
+    secondRoot,
+    firstDependencies,
+    secondDependencies
+  );
 
   try {
     const a = await (referenceFirst

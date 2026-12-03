@@ -107,7 +107,7 @@ const reload = (
 
       assert.match(
         stdout,
-        /(?:ℹ|#) pass 1\b/u,
+        /(?:ℹ|#) pass 1\b|\b1 pass\b/u,
         "the worker completed its check"
       );
 
@@ -129,7 +129,7 @@ test(
   async ({ signal }) => {
     assert.match(
       await reload("candidate first", signal),
-      /live cross-copy reload/u
+      /live cross-copy reload|\b1 pass\b/u
     );
   }
 );
@@ -138,9 +138,11 @@ const ready = async (file: string, signal: AbortSignal): Promise<string> => {
   try {
     return await readFile(file, "utf-8");
   } catch (error) {
-    if (
-      !(error instanceof Error && "code" in error && error.code === "ENOENT")
-    ) {
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT"
+    )) {
       throw error;
     }
 

@@ -12,7 +12,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "Ship write numbers count prompt intent and render writes, not attach intent or no-op render",
       },
@@ -82,7 +82,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "Ship deletion cannot remove a record while the render holds its write permit",
       },
@@ -103,7 +103,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose review never answers does not hold the actor's close; the restored ship asks the review again, and the seal joins the chain",
       },
@@ -124,7 +124,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose review stamped but did not answer within its deadline is decided from the review's record: the seal joins the chain",
       },
@@ -145,7 +145,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/tap-shares.test.ts",
+        file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
       },
@@ -166,7 +166,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "a stamp that lands after its attach gave up is ordered before the repair's own ask: the seal joins the chain, and the ship is never left beside a review that names it",
       },
@@ -186,7 +186,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-landed.test.ts",
+        file: "test/ship-lifecycle/ship-landed.test.ts",
         title:
           "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
       },
@@ -206,7 +206,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "the ship loop's context and idle hooks return within 10 seconds when plugin storage never answers",
       },
@@ -227,7 +227,7 @@ export const shipOffice = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an automatic admission OpenCode never answers fails typed at its 20-second cap, AdmissionTimedOut, never a defect: the ship reads it as uncertain",
       },

@@ -11,7 +11,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/review-actor.test.ts",
+        file: "test/review-services/review-actor.test.ts",
         title:
           "a deadline filing that fails once is filed again on the review's next watch tick",
       },
@@ -31,7 +31,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/review-rehydrate.test.ts",
+        file: "test/review-services/review-rehydrate.test.ts",
         title:
           "a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still",
       },
@@ -52,7 +52,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/ship-bounds.test.ts",
+        file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose seal names another ship pauses the restored ship with why, and leaves the seal as it is",
       },
@@ -73,7 +73,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/review-filing.test.ts",
+        file: "test/plugin-lifecycle/review-filing.test.ts",
         title:
           "directorate_refresh runs in the review's `refreshing` state and re-pins the moved target once",
       },
@@ -94,7 +94,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/review-filing.test.ts",
+        file: "test/plugin-lifecycle/review-filing.test.ts",
         title:
           "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
       },
@@ -115,7 +115,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/review-filing.test.ts",
+        file: "test/plugin-lifecycle/review-filing.test.ts",
         title:
           "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
       },
@@ -135,7 +135,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
-        file: "test/machines-matrix.test.ts",
+        file: "test/machine-checks/machines-matrix.test.ts",
         title:
           "every event the Review machine can be sent is handled in every configuration it can be in, or cannot arrive there",
       },

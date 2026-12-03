@@ -11,7 +11,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/dispatch-stands.test.ts",
+        file: "test/pure-platform/dispatch-stands.ts",
         title:
           "a recovery read whose history moved on within the same millisecond leaves the run running, though the times match",
       },
@@ -32,7 +32,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/dispatch-hook-deadline.test.ts",
+        file: "test/dispatch-services/dispatch-hook-deadline.test.ts",
         title:
           "a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded",
       },
@@ -52,7 +52,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/tap-shares.test.ts",
+        file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one",
       },
@@ -72,7 +72,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name",
       },
@@ -92,7 +92,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/tap-shares.test.ts",
+        file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation",
       },
@@ -111,7 +111,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch",
       },
@@ -131,12 +131,12 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
       },
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate dispatch for a locked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
       },
@@ -157,7 +157,7 @@ export const dispatchAgents = [
     ],
     guards: [
       {
-        file: "test/hook-bounds.test.ts",
+        file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out",
       },

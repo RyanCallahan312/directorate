@@ -41,19 +41,13 @@ const index = (results: readonly WireResult[]) => {
   };
 };
 
-const wireDirection = (
-  writer: Worker,
-  reader: Worker,
-  root: string,
+const checkWireDirection = (
+  written: readonly WireResult[],
+  sampled: readonly WireCase[],
+  handoff: readonly WireCase[],
+  readWritten: readonly WireResult[],
   direction: string
 ) => {
-  const { sampled, written } = writer({
-    cases: wireCases,
-    directory: directory(root, `${direction}-write`),
-    op: "wire",
-    sample: true,
-  });
-
   const writerResult = index(written);
 
   assert.equal(
@@ -70,21 +64,7 @@ const wireDirection = (
     );
   }
 
-  const handoff = [...wireCases, ...sampled].flatMap(
-    ({ format, id }): WireCase[] => {
-      const { text } = writerResult(id);
-
-      return text === undefined ? [] : [{ format, id, text }];
-    }
-  );
-
-  const readerResult = index(
-    reader({
-      cases: handoff,
-      directory: directory(root, `${direction}-read`),
-      op: "wire",
-    }).written
-  );
+  const readerResult = index(readWritten);
 
   for (const input of handoff) {
     const output = readerResult(input.id);
@@ -131,7 +111,76 @@ const wireDirection = (
   }
 };
 
-const journalDirection = (
+const wireHandoff = (
+  written: readonly WireResult[],
+  sampled: readonly WireCase[]
+) => {
+  const writerResult = index(written);
+
+  return [...wireCases, ...sampled].flatMap(({ format, id }): WireCase[] => {
+    const { text } = writerResult(id);
+
+    return text === undefined ? [] : [{ format, id, text }];
+  });
+};
+
+const wireBothDirections = async (
+  old: Worker,
+  current: Worker,
+  root: string
+) => {
+  const [oldWritten, currentWritten] = await Promise.all([
+    old({
+      cases: wireCases,
+      directory: directory(root, "previous-to-candidate-write"),
+      op: "wire",
+      sample: true,
+    }),
+    current({
+      cases: wireCases,
+      directory: directory(root, "candidate-to-previous-write"),
+      op: "wire",
+      sample: true,
+    }),
+  ]);
+
+  const oldHandoff = wireHandoff(oldWritten.written, oldWritten.sampled);
+
+  const currentHandoff = wireHandoff(
+    currentWritten.written,
+    currentWritten.sampled
+  );
+
+  const [currentRead, oldRead] = await Promise.all([
+    current({
+      cases: oldHandoff,
+      directory: directory(root, "previous-to-candidate-read"),
+      op: "wire",
+    }),
+    old({
+      cases: currentHandoff,
+      directory: directory(root, "candidate-to-previous-read"),
+      op: "wire",
+    }),
+  ]);
+
+  checkWireDirection(
+    oldWritten.written,
+    oldWritten.sampled,
+    oldHandoff,
+    currentRead.written,
+    "previous-to-candidate"
+  );
+  checkWireDirection(
+    currentWritten.written,
+    currentWritten.sampled,
+    currentHandoff,
+    oldRead.written,
+    "candidate-to-previous"
+  );
+};
+
+const journalDirection = async (
   writer: Worker,
   reader: Worker,
   root: string,
@@ -152,8 +201,8 @@ const journalDirection = (
     stop,
   }));
 
-  const writes = writer({ op: "pair-write", pairs });
-  const reads = reader({ op: "pair-read", pairs });
+  const writes = await writer({ op: "pair-write", pairs });
+  const reads = await reader({ op: "pair-read", pairs });
 
   for (const [i, stop] of pairStops.entries()) {
     const label = `${direction}: ${stop}`;
@@ -232,13 +281,13 @@ const journalDirection = (
   }
 };
 
-const leaseDirection = (
+const leaseDirection = async (
   writer: Worker,
   reader: Worker,
   root: string,
   direction: string
 ) => {
-  const output = writer({
+  const output = await writer({
     op: "lease-write",
     root: join(root, `${direction}-lease-writer`),
     tokens: epochs,
@@ -274,7 +323,7 @@ const leaseDirection = (
     ...invalidEpochs.map((token) => foreign(token, "invalid")),
   ];
 
-  const accepted = reader({
+  const accepted = await reader({
     op: "lease-read",
     root: join(root, `${direction}-lease-reader`),
     texts,
@@ -383,22 +432,24 @@ export const registerWireSuite = (admission?: Admission) =>
       const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
       t.after(() => rmSync(root, { force: true, recursive: true }));
       await withWireRevisions(t.signal, admission, async (old, current) => {
-        await t.test("codecs preserve wire bytes in both directions", () => {
-          wireDirection(old, current, root, "previous-to-candidate");
-          wireDirection(current, old, root, "candidate-to-previous");
-        });
+        await t.test(
+          "codecs preserve wire bytes in both directions",
+          async () => {
+            await wireBothDirections(old, current, root);
+          }
+        );
         await t.test(
           "finite lease epochs keep a live holder in both directions",
-          () => {
-            leaseDirection(old, current, root, "previous-to-candidate");
-            leaseDirection(current, old, root, "candidate-to-previous");
+          async () => {
+            await leaseDirection(old, current, root, "previous-to-candidate");
+            await leaseDirection(current, old, root, "candidate-to-previous");
           }
         );
         await t.test(
           "each journal fault is recovered by the other installer",
-          () => {
-            journalDirection(old, current, root, "previous-to-candidate");
-            journalDirection(current, old, root, "candidate-to-previous");
+          async () => {
+            await journalDirection(old, current, root, "previous-to-candidate");
+            await journalDirection(current, old, root, "candidate-to-previous");
           }
         );
         await t.test(
@@ -407,19 +458,20 @@ export const registerWireSuite = (admission?: Admission) =>
             const seal = fixture("seal.json");
             const ledger = fixture("ledger.json");
 
-            const first = old({
-              ledger,
-              op: "archive",
-              root: join(root, "old-export"),
-              seal,
-            });
-
-            const second = current({
-              ledger,
-              op: "archive",
-              root: join(root, "new-export"),
-              seal,
-            });
+            const [first, second] = await Promise.all([
+              old({
+                ledger,
+                op: "archive",
+                root: join(root, "old-export"),
+                seal,
+              }),
+              current({
+                ledger,
+                op: "archive",
+                root: join(root, "new-export"),
+                seal,
+              }),
+            ]);
 
             assert.match(first.message, /Some review data was unavailable/u);
             assert.match(second.message, /Some review data was unavailable/u);

@@ -370,13 +370,11 @@ test("strict CI keeps exact evidence and never exceeds one live child with --job
             try {
               process.kill(-guardGroup, "SIGKILL");
             } catch (error) {
-              if (
-                !(
-                  error instanceof Error &&
-                  "code" in error &&
-                  error.code === "ESRCH"
-                )
-              ) {
+              if (!(
+                error instanceof Error &&
+                "code" in error &&
+                error.code === "ESRCH"
+              )) {
                 throw error;
               }
             }

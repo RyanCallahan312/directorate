@@ -21,7 +21,14 @@ import {
   slotMap,
 } from "./slots.ts";
 
-const [candidate, reference, order] = process.argv.slice(2);
+const rawArgs: readonly string[] =
+  process.env.DIRECTORATE_OVERLAP_ARGS === undefined
+    ? process.argv.slice(2)
+    : Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))(
+        process.env.DIRECTORATE_OVERLAP_ARGS
+      );
+
+const [candidate, reference, order] = rawArgs;
 
 assert.ok(candidate && reference, "worker requires two plugin entry URLs");
 

@@ -90,19 +90,13 @@ test("the harness acknowledges an interrupted held event on the following pull",
   const interrupted = Effect.runPromiseExit(head, { signal: stop.signal });
   const following = new AbortController();
   const raw = { created: Number.NaN, data: { signed: -0 }, type: "arbitrary" };
-  let acknowledged = false;
-
-  const emit = bus.emit(raw).then(() => {
-    acknowledged = true;
-  });
+  const emit = bus.emit(raw);
 
   try {
     await first.entered;
-    // Sample the emitter after its queued Promise continuations, with the gate still held.
-    await turn();
     assert.equal(
-      acknowledged,
-      false,
+      await pending(emit),
+      true,
       "the held pull did not acknowledge itself"
     );
     stop.abort();
@@ -118,10 +112,9 @@ test("the harness acknowledges an interrupted held event on the following pull",
 
       bus.post(raw);
       await second.entered;
-      await turn();
       assert.equal(
-        acknowledged,
-        true,
+        await pending(emit),
+        false,
         "the following pull acknowledged the interrupted held event"
       );
       second.release();

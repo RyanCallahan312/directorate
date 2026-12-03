@@ -266,10 +266,7 @@ export const sameShip = (a: ShipState | undefined, b: ShipState | undefined) =>
     ? a === b
     : JSON.stringify(toStored(a)) === JSON.stringify(toStored(b));
 
-export const withRendered = (
-  next: ShipState,
-  current: ShipState | undefined
-) =>
+export const withRendered = (next: ShipState, current: ShipState | undefined) =>
   next.plan &&
   !next.plan.rendered &&
   current?.plan?.id === next.plan.id &&

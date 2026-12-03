@@ -2,7 +2,7 @@
 
 Use the [`effect-ts` skill](.agents/skills/effect-ts/SKILL.md) when writing or reviewing Effect code. Prefer the installed Effect source and documentation over upstream examples when APIs differ.
 
-Run `bun install --frozen-lockfile` to install dependencies and patch TypeScript for Effect diagnostics.
+Run `bun install --frozen-lockfile` to install dependencies. Use `bun run typecheck` for TypeScript and Effect diagnostics.
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 

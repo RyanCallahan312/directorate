@@ -16,11 +16,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach } from "node:test";
-import {
-  setTimeout as delay,
-  setImmediate as turn,
-} from "node:timers/promises";
+import { afterEach } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 
 import type { Agent, Skill } from "@opencode/plugin/effect";
 import {
@@ -36,10 +33,9 @@ import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { SettingsView, WriteResult } from "../src/feature/settings/rpc.ts";
+import pluginDefault from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
-import { nodeLayer } from "../src/platform/platform.ts";
-import { ServerLease } from "../src/records/lease.ts";
-import { StateRoot } from "../src/records/state-root.ts";
+import type { DirectorateRpc as DirectorateRpcDef } from "../src/rpc.ts";
 import {
   fakeHost,
   heldEventBus,
@@ -55,6 +51,8 @@ import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
+
+export { DirectorateRpc } from "../src/rpc.ts";
 
 export { SessionNotFound } from "./blackbox/doubles.ts";
 
@@ -92,31 +90,21 @@ export const state = mkdtempSync(path.join(tmpdir(), "directorate-state-"));
 export const home = path.join(state, "home");
 export const globalSettings = path.join(home, ".opencode", "directorate.json");
 
+const env = isolatedEnv(state, globalSettings);
+
 export const stateConfig = ConfigProvider.layer(
-  ConfigProvider.fromEnvRecord(isolatedEnv(state, globalSettings))
+  ConfigProvider.fromEnvRecord(env)
 );
 
 // Every root the plugin resolves from that environment lies in the temporary directory.
-for (const root of await runPromise(
-  Effect.gen(function* resolvedRoots() {
-    return [yield* StateRoot, ...(yield* ServerLease).roots];
-  }).pipe(
-    Effect.provide(
-      ServerLease.layer.pipe(
-        Layer.provideMerge(StateRoot.layer),
-        Layer.provide(nodeLayer),
-        Layer.provide(stateConfig)
-      )
-    )
-  )
-)) {
+for (const root of [state, env.HOME, env.XDG_STATE_HOME, env.XDG_CONFIG_HOME]) {
   assert.ok(
     path.resolve(root).startsWith(path.resolve(tmpdir())),
     `${root} is outside the temporary directory`
   );
 }
 
-export const { default: plugin } = await import("../src/index.ts");
+export const plugin = pluginDefault;
 
 export type HostContext = Parameters<typeof plugin.effect>[0];
 
@@ -133,9 +121,6 @@ export type SyntheticPrompt = Parameters<
 >[0];
 
 export type CommandInvocation = Parameters<CommandDefinition["execute"]>[0];
-
-export const { default: tuiPlugin } = await import("../src/tui.ts");
-export const { DirectorateRpc } = await import("../src/rpc.ts");
 
 export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
@@ -188,7 +173,8 @@ afterEach(() => {
 // After the plugins close, so their last logs count toward the test that ran them.
 afterEach(verifyLogs);
 
-after(() => {
+// Remove temporary roots when the process exits, so multiple files sharing one runner process keep their template and state root.
+process.on("exit", () => {
   for (const d of dirs) {
     rmSync(d, { force: true, recursive: true });
   }
@@ -257,7 +243,7 @@ export const settled = async (
   signal?.throwIfAborted();
 
   if (quiet()) {
-    await delay(1);
+    await turn();
     signal?.throwIfAborted();
 
     if (quiet()) {
@@ -269,7 +255,7 @@ export const settled = async (
     await adjust("250 millis");
   }
 
-  await delay(1);
+  await turn();
 
   return settled(adjust, signal);
 };
@@ -365,7 +351,7 @@ export type RpcHandlerMap = Record<string, RpcHandler>;
 
 export interface TestRpcClient {
   rpc: (
-    def: typeof DirectorateRpc
+    def: typeof DirectorateRpcDef
   ) => Record<string, (input: RpcMethodInput) => Promise<RpcMethodOutput>>;
 }
 

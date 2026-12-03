@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Project } from "typescript/unstable/sync";
+import type { Project } from "typescript/async";
+import { createFileSystemLayer } from "typescript/fs";
 
 import { withTypeScriptProject } from "../typescript-project.ts";
 
-const { dirname, join, relative } = path;
+const { join, relative } = path;
 
 const packageRoot = join(import.meta.dirname, "../..");
 const sourceRoot = join(packageRoot, "src");
@@ -30,7 +31,7 @@ export const substitute = (
 
 export const withFixtures = <A>(
   overrides: Readonly<Record<string, string>>,
-  run: (project: Project) => A
+  run: (project: Project) => Promise<A> | A
 ) => {
   const configPath = join(packageRoot, "tsconfig.json");
 
@@ -42,57 +43,36 @@ export const withFixtures = <A>(
     existsSync(file) ? [] : [relative(packageRoot, file)]
   );
 
-  const input = new Map(
-    fixtures.map(([file, text]) => [file.toLowerCase(), text])
-  );
-
-  const directories = new Set<string>();
-
-  for (const [file] of fixtures) {
-    let dir = dirname(file);
-
-    while (dir.startsWith(sourceRoot)) {
-      directories.add(dir.toLowerCase());
-      dir = dirname(dir);
-    }
-  }
-
   if (newFiles.length > 0) {
     const config = readFileSync(configPath, "utf-8");
-    input.set(
-      configPath.toLowerCase(),
-      config.replace("{", `{"files":${JSON.stringify(newFiles)},`)
-    );
+    fixtures.push([
+      configPath,
+      config.replace("{", `{"files":${JSON.stringify(newFiles)},`),
+    ]);
   }
 
   return withTypeScriptProject(
     packageRoot,
-    (project) => {
-      for (const [file, text] of fixtures) {
-        assert.equal(
-          project.program.getSourceFile(file)?.text,
-          text,
-          `Fixture not loaded: ${file}`
-        );
-        assert.deepEqual(
-          project.program.getSyntacticDiagnostics(file),
-          [],
-          file
-        );
-        assert.deepEqual(
-          project.program.getSemanticDiagnostics(file),
-          [],
-          file
-        );
-      }
+    async (project) => {
+      await Promise.all(
+        Object.entries(overrides).map(async ([file, text]) => {
+          const sourcePath = join(sourceRoot, file);
+          const sf = await project.program.getSourceFile(sourcePath);
+
+          assert.equal(sf?.text, text, `Fixture not loaded: ${file}`);
+
+          const [syntactic, semantic] = await Promise.all([
+            project.program.getSyntacticDiagnostics(sourcePath),
+            project.program.getSemanticDiagnostics(sourcePath),
+          ]);
+
+          assert.deepEqual(syntactic, [], file);
+          assert.deepEqual(semantic, [], file);
+        })
+      );
 
       return run(project);
     },
-    {
-      directoryExists: (name) =>
-        directories.has(name.toLowerCase()) ? true : undefined,
-      fileExists: (name) => (input.has(name.toLowerCase()) ? true : undefined),
-      readFile: (name) => input.get(name.toLowerCase()),
-    }
+    createFileSystemLayer(fixtures)
   );
 };

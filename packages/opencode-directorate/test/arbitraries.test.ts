@@ -153,9 +153,7 @@ const codecRoundTrip = <T, I>(
   };
 };
 
-test("stored codec inventory classifies every JSON text boundary", () => {
-  assertJsonCodecInventory();
-
+test("stored codec inventory classifies every JSON text boundary", async () => {
   const lease = "records/lease/file.ts";
   const ship = "workflow/ship/storage.ts";
 
@@ -167,39 +165,42 @@ test("stored codec inventory classifies every JSON text boundary", () => {
 
   const renamedShip = source(ship).replaceAll(/\bstorageKey\b/gu, "renamedKey");
 
-  const found = withFixtures(
-    {
-      "records/boundary-probe.cts": `const codec = async () => {
+  const [, found] = await Promise.all([
+    assertJsonCodecInventory(),
+    withFixtures(
+      {
+        "records/boundary-probe.cts": `const codec = async () => {
   const { fromJsonString, String } = await import("effect/Schema");
   const legacy = fromJsonString(String);
   return legacy;
 };
 void codec;
 `,
-      "records/boundary-probe.mts": `import { fromJsonString as fromText, String } from "effect/Schema";
+        "records/boundary-probe.mts": `import { fromJsonString as fromText, String } from "effect/Schema";
 export const added = fromText(String);
 `,
-      "records/boundary-probe.tsx": `import type { Plugin } from "@opencode/plugin/effect";
+        "records/boundary-probe.tsx": `import type { Plugin } from "@opencode/plugin/effect";
 export const store = ({ storage }: Plugin.Context) => {
   const { set: put } = storage;
   return put("inventory-extra", null);
 };
 `,
-      [lease]: `import { fromJsonString as fromText } from "effect/Schema";
+        [lease]: `import { fromJsonString as fromText } from "effect/Schema";
 ${leaseProbe}
 // const ignored = Schema.fromJsonString(Schema.String);
 export const exampleText = "host.storage.set('example', null)";
 export const domain = (input: { fromJsonString: () => number; storage: { set: () => number } }) =>
   [input.fromJsonString(), input.storage.set()];
 `,
-      [ship]: substitute(
-        renamedShip,
-        "=> `ship-attach:",
-        "=> `ship-checkpoint:"
-      ),
-    },
-    codecBoundaries
-  );
+        [ship]: substitute(
+          renamedShip,
+          "=> `ship-attach:",
+          "=> `ship-checkpoint:"
+        ),
+      },
+      codecBoundaries
+    ),
+  ]);
 
   const additions = [
     "json:records/boundary-probe.cts#legacy",

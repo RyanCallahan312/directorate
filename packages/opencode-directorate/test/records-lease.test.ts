@@ -353,9 +353,11 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
       );
 
       const firstBeatArmed = Effect.gen(function* first() {
+        const now = yield* Clock.currentTimeMillis;
+
         assert.equal(
           Option.getOrUndefined(yield* armed),
-          HEARTBEAT_MS,
+          now + HEARTBEAT_MS,
           "the first heartbeat is armed"
         );
       });
@@ -899,14 +901,16 @@ test("a holder learns at its next heartbeat that its lease was taken or removed"
     await withTestClock(
       Effect.gen(function* lost() {
         const primary = yield* server(state, 1001);
-        const a = yield* acquireIn(primary);
+        const beats = yield* heartbeatsIn(state, primary);
+        const a = yield* beats.acquire;
 
         assert.ok(isGranted(a.outcome));
 
         const grant = a.outcome;
         const waiting = yield* Effect.forkChild(primary.lost(grant));
 
-        yield* TestClock.adjust(HEARTBEAT_MS);
+        yield* beats.firstBeatArmed;
+        yield* beats.nextBeat;
         assert.equal(waiting.pollUnsafe(), undefined, "still held");
 
         alive.add(3006);
@@ -921,17 +925,18 @@ test("a holder learns at its next heartbeat that its lease was taken or removed"
 
         rmSync(join(state, LEASE_FILE));
 
-        const again = yield* acquireIn(primary);
+        const again = yield* beats.acquire;
 
         assert.ok(isGranted(again.outcome));
 
         const gone = yield* Effect.forkChild(primary.lost(again.outcome));
 
+        yield* beats.firstBeatArmed;
         rmSync(join(state, LEASE_FILE));
         yield* TestClock.adjust(HEARTBEAT_MS);
         yield* Fiber.join(gone);
         yield* again.release;
-      })
+      }).pipe(Effect.scoped)
     );
   } finally {
     cleanup();

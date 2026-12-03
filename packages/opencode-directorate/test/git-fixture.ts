@@ -30,24 +30,30 @@ export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
   }
 
   // Let Git replace existing values if a nondefault init template might preseed them.
-  if (/name|email|autocrlf|include|\\/iu.test(readFileSync(config, "utf-8"))) {
+  if (
+    /name|email|autocrlf|gpgsign|include|\\/iu.test(
+      readFileSync(config, "utf-8")
+    )
+  ) {
     if (objectFormat === undefined) {
       git("config", "core.autocrlf", "false");
     }
 
+    git("config", "commit.gpgsign", "false");
+    git("config", "tag.gpgsign", "false");
     git("config", "user.email", "t@e.com");
     git("config", "user.name", "t");
 
     return;
   }
 
-  // Keep init's filesystem and object-format defaults; the SHA-256 fixture only sets identity.
+  // Keep init's filesystem and object-format defaults; the SHA-256 fixture only sets identity and disables signing.
   const lineEndings =
     objectFormat === undefined ? "[core]\n\tautocrlf = false\n" : "";
 
   appendFileSync(
     config,
-    `\n${lineEndings}[user]\n\tname = t\n\temail = t@e.com\n`
+    `\n${lineEndings}[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n[user]\n\tname = t\n\temail = t@e.com\n`
   );
 };
 

@@ -31,13 +31,11 @@ const matchingEnd = (
 
     if (line === part) {
       complete ||= longEnough(part);
-    } else if (
-      !(
-        quote.length > 1 &&
-        ((k === 0 && line.endsWith(part)) ||
-          (k === quote.length - 1 && line.startsWith(part)))
-      )
-    ) {
+    } else if (!(
+      quote.length > 1 &&
+      ((k === 0 && line.endsWith(part)) ||
+        (k === quote.length - 1 && line.startsWith(part)))
+    )) {
       return;
     }
   }

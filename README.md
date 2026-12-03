@@ -22,17 +22,17 @@ After `bun run build`, launch `opencode` from the workspace root. The project co
 
 Add workspace packages under `packages/`. TypeScript packages can extend `tsconfig.base.json`.
 
-Install patches TypeScript for Effect diagnostics. The root Oxlint config enables the Effect-specific rules, and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed API and conventions. Declare `effect` in each workspace package that uses it; the root dev dependency supports the skill's checks.
+Use `bun run typecheck` for Effect diagnostics. The root Oxlint config enables the Effect-specific rules, and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed API and conventions. Shared dependency versions live in the root `package.json` under `catalog`. Use `"catalog:"` in each manifest that needs one, then run `bun install` after changing a catalog version.
 
 ## Publish to npm
 
 For changes that should appear in the next release, run `bun run changeset` and commit the Markdown file it creates. When preparing a release, run `bun run changeset version` from the workspace root to bump the package version and update the changelog. Match the plugin's workspace version in `bun.lock` to its new version in `package.json` and review the changes before packing.
 
-The plugin's `prepack` script builds the Desktop bundle automatically.
+Bun replaces catalog references with exact versions when it packs the plugin. The plugin's `prepack` script builds the Desktop bundle automatically.
 
 ```sh
 bun install --frozen-lockfile
-npm pack --workspace @rc312/opencode-directorate
+bun pm --cwd packages/opencode-directorate pack --destination "$PWD"
 ```
 
 Install the resulting `.tgz` in a scratch environment and verify it loads in OpenCode. With an npm account authorized to publish the package, publish that same artifact:

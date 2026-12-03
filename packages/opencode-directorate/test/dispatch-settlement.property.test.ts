@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
   Data,
   DateTime,
@@ -72,6 +71,7 @@ import type {
 } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { memoryFileSystemLayer } from "./memory-fs.ts";
 import { check } from "./property.ts";
 
 let pendingProperty: Promise<void> | undefined;
@@ -1129,7 +1129,7 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
     return { reads, rows: world.rows, world };
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
+    Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
   );
 
 // ---------- the specification ----------

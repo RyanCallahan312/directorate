@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { globSync } from "node:fs";
 import path from "node:path";
 
-import type { CallExpression, Expression, Node } from "typescript/unstable/ast";
+import type { CallExpression, Expression, Node } from "typescript/ast";
 import {
   isArrowFunction,
   isBlock,
@@ -17,9 +17,9 @@ import {
   isStringLiteralLikeNode,
   isTemplateExpression,
   isVariableDeclaration,
-} from "typescript/unstable/ast/is";
-import { SignatureKind } from "typescript/unstable/sync";
-import type { Project, Signature } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { SignatureKind } from "typescript/async";
+import type { Project, Signature } from "typescript/async";
 
 import { withTypeScriptProject } from "../typescript-project.ts";
 import { locationOf, semanticFiles } from "./project-sources.ts";
@@ -32,7 +32,10 @@ const EFFECT_SCHEMA = /\/node_modules\/effect\/dist\/schema\.d\.ts$/iu;
 const HOST_STORAGE =
   /\/node_modules\/@opencode\/plugin\/dist\/effect\/storage\.d\.ts$/iu;
 
-const boundaryKind = (project: Project, signature: Signature | undefined) => {
+const boundaryKind = async (
+  project: Project,
+  signature: Signature | undefined
+) => {
   const entry = signature?.declaration;
 
   if (entry === undefined) {
@@ -40,7 +43,7 @@ const boundaryKind = (project: Project, signature: Signature | undefined) => {
   }
 
   if (EFFECT_SCHEMA.test(entry.path)) {
-    const node = entry.resolve(project);
+    const node = await entry.resolve(project);
 
     if (
       node &&
@@ -52,7 +55,8 @@ const boundaryKind = (project: Project, signature: Signature | undefined) => {
   }
 
   if (HOST_STORAGE.test(entry.path)) {
-    const member = entry.resolve(project)?.parent;
+    const resolved = await entry.resolve(project);
+    const member = resolved?.parent;
     const owner = member?.parent;
 
     if (
@@ -83,39 +87,42 @@ const bindingOf = (node: Node): string | undefined => {
   return bindingOf(parent);
 };
 
-const storageKey = ({ checker }: Project, key: Expression) => {
+const storageKey = async ({ checker }: Project, key: Expression) => {
   if (isStringLiteralLikeNode(key)) {
     return key.text;
   }
 
   if (isTemplateExpression(key)) {
-    return (
-      key.head.text +
-      key.templateSpans
-        .map(({ expression, literal }) => {
-          const part = checker.getTypeAtLocation(expression);
+    const spans = await Promise.all(
+      key.templateSpans.map(async ({ expression, literal }) => {
+        const part = await checker.getTypeAtLocation(expression);
 
-          return `${part?.isStringLiteralType() ? part.value : "*"}${literal.text}`;
-        })
-        .join("")
+        return `${part?.isStringLiteralType() ? part.value : "*"}${literal.text}`;
+      })
     );
+
+    return key.head.text + spans.join("");
   }
 
-  const literal = checker.getTypeAtLocation(key);
+  const literal = await checker.getTypeAtLocation(key);
 
   return literal?.isStringLiteralType() ? literal.value : undefined;
 };
 
 /** Ship's keys are literals/templates, inline or returned by a single-expression key helper. */
-const storageFamily = (project: Project, call: CallExpression) => {
+const storageFamily = async (project: Project, call: CallExpression) => {
   const [key] = call.arguments;
 
   if (key === undefined) {
     return;
   }
 
-  const factory = isCallExpression(key)
-    ? project.checker.getResolvedSignature(key)?.declaration?.resolve(project)
+  const resolvedSig = isCallExpression(key)
+    ? await project.checker.getResolvedSignature(key)
+    : undefined;
+
+  const factory = resolvedSig?.declaration
+    ? await resolvedSig.declaration.resolve(project)
     : undefined;
 
   return storageKey(
@@ -152,9 +159,9 @@ const possibleCallee = (expression: Expression): boolean =>
   (isParenthesizedExpression(expression) &&
     possibleCallee(expression.expression));
 
-export const codecBoundaries = (project: Project) => {
+export const codecBoundaries = async (project: Project) => {
   const { checker } = project;
-  const files = semanticFiles(project, src);
+  const files = await semanticFiles(project, src);
 
   const parsed = new Set(
     files.map(({ source }) => path.relative(src, source.fileName))
@@ -177,32 +184,44 @@ export const codecBoundaries = (project: Project) => {
   );
 
   // Batch callee types, then ask for each distinct type's overloads at most once.
-  const types = checker.getTypeAtLocation(
+  const types = await checker.getTypeAtLocation(
     calls.map(({ expression }) => expression)
   );
 
-  const candidates = new Map<number, boolean>();
+  const distinctTypes = new Map<number, (typeof types)[number]>();
 
-  return calls
-    .flatMap((call, index) => {
-      const type = types[index];
+  for (const type of types) {
+    if (type !== undefined && !distinctTypes.has(type.id)) {
+      distinctTypes.set(type.id, type);
+    }
+  }
 
-      if (type === undefined) {
-        return [];
-      }
+  const candidateEntries = await Promise.all(
+    [...distinctTypes.entries()].map(async ([id, type]) => {
+      const sigs = await checker.getSignaturesOfType(type, SignatureKind.Call);
 
-      let candidate = candidates.get(type.id);
+      const kinds = await Promise.all(
+        sigs.map((signature) => boundaryKind(project, signature))
+      );
 
-      if (candidate === undefined) {
-        candidate = checker
-          .getSignaturesOfType(type, SignatureKind.Call)
-          .some((signature) => boundaryKind(project, signature) !== undefined);
-        candidates.set(type.id, candidate);
-      }
+      return [id, kinds.some((kind) => kind !== undefined)] as const;
+    })
+  );
 
-      const kind = candidate
-        ? boundaryKind(project, checker.getResolvedSignature(call))
-        : undefined;
+  const candidates = new Map<number, boolean>(candidateEntries);
+
+  const matchedCalls = calls.filter((_, index) => {
+    const type = types[index];
+
+    return type !== undefined && candidates.get(type.id) === true;
+  });
+
+  const boundaries = await Promise.all(
+    matchedCalls.map(async (call) => {
+      const kind = await boundaryKind(
+        project,
+        await checker.getResolvedSignature(call)
+      );
 
       if (kind === undefined) {
         return [];
@@ -211,7 +230,7 @@ export const codecBoundaries = (project: Project) => {
       const { column, file, line } = locationOf(src, call);
 
       const identity =
-        kind === "json" ? bindingOf(call) : storageFamily(project, call);
+        kind === "json" ? bindingOf(call) : await storageFamily(project, call);
 
       assert.ok(
         identity,
@@ -220,7 +239,9 @@ export const codecBoundaries = (project: Project) => {
 
       return [`${kind}:${file}#${identity}`];
     })
-    .toSorted();
+  );
+
+  return boundaries.flat().toSorted();
 };
 
 export const assertRegisteredCodecs = (boundaries: readonly string[]) => {
@@ -232,6 +253,6 @@ export const assertRegisteredCodecs = (boundaries: readonly string[]) => {
 };
 
 export const assertJsonCodecInventory = () =>
-  withTypeScriptProject(packageRoot, (project) =>
-    assertRegisteredCodecs(codecBoundaries(project))
+  withTypeScriptProject(packageRoot, async (project) =>
+    assertRegisteredCodecs(await codecBoundaries(project))
   );

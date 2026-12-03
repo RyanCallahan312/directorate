@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 import { readWrite } from "./codecs.ts";
 import { exportArchive } from "./export.ts";
@@ -34,8 +34,16 @@ const run = (request: Request) => {
   }
 };
 
-const request: Request = JSON.parse(readFileSync(0, "utf-8"));
+const lines = createInterface({ crlfDelay: Infinity, input: process.stdin });
 
-process.stdout.write(
-  JSON.stringify({ pid: process.pid, result: await run(request) })
-);
+for await (const line of lines) {
+  if (line.length === 0) {
+    continue;
+  }
+
+  const request: Request = JSON.parse(line);
+
+  process.stdout.write(
+    `${JSON.stringify({ pid: process.pid, result: await run(request) })}\n`
+  );
+}

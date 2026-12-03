@@ -3,10 +3,10 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Node } from "typescript/unstable/ast";
-import * as ast from "typescript/unstable/ast/is";
-import { API } from "typescript/unstable/sync";
-import type { Project } from "typescript/unstable/sync";
+import type { Node } from "typescript/ast";
+import * as ast from "typescript/ast/is";
+import { API } from "typescript/sync";
+import type { Project } from "typescript/sync";
 
 const setupDeclaration =
   /\/node_modules\/xstate\/dist\/declarations\/src\/setup\.d\.ts$/u;
@@ -154,11 +154,14 @@ export const standaloneStateConfigSites = (filename: string, text: string) => {
     const api = new API({ cwd: path.dirname(config) });
 
     try {
-      using snapshot = api.updateSnapshot({ openProjects: [config] });
-      const project = snapshot.getProject(config);
+      using snapshot = api.createSnapshot({ openProjects: [config] });
+      const project = snapshot.getConfiguredProject(config);
 
       sites = project
-        ? stateConfigSites(project, oneShotCli ? project.rootFiles : [filename])
+        ? stateConfigSites(
+            project,
+            oneShotCli ? project.parsedCommandLine.fileNames : [filename]
+          )
         : {};
 
       if (oneShotCli) {

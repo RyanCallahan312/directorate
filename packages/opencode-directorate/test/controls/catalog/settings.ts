@@ -12,7 +12,7 @@ export const settings = [
     ],
     guards: [
       {
-        file: "test/settings-standby.test.ts",
+        file: "test/plugin-lifecycle/settings-standby.test.ts",
         title:
           "a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched",
       },
@@ -37,7 +37,7 @@ export const settings = [
     ],
     guards: [
       {
-        file: "test/settings-store.test.ts",
+        file: "test/records-store/settings-store.test.ts",
         title:
           "two activations saving one settings file from the same read take turns: one saves, the other is refused",
       },

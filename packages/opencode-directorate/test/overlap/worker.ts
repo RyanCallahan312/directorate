@@ -177,14 +177,25 @@ export const runWorker = async (
       }
     }
 
-    if (signal.aborted || failure || code !== 0 || stderr !== "") {
+    const cleanBunSummary =
+      "Bun" in globalThis &&
+      /^\n(?:[^\n]+run\.ts:\n\(pass\) live cross-copy reload \[[^\]]+\]\n\n)? 1 pass\n 0 fail\nRan 1 test across 1 file\. \[[^\]]+\]\n$/u.test(
+        stderr
+      );
+
+    if (
+      signal.aborted ||
+      failure ||
+      code !== 0 ||
+      (stderr !== "" && !cleanBunSummary)
+    ) {
       throw new Error(
         `overlap worker ${signal.aborted ? "aborted" : "failed"} (${termination ?? code})${failure ? `: ${failure.message}` : ""}\nstdout:\n${stdout}\nstderr:\n${stderr}`,
         { cause: failure ?? (signal.aborted ? signal.reason : undefined) }
       );
     }
 
-    return stdout;
+    return cleanBunSummary ? `${stdout}${stderr}` : stdout;
   } finally {
     signal.removeEventListener("abort", abort);
   }

@@ -23,6 +23,7 @@ import { TestClock } from "effect/testing";
 
 import type { Seal } from "../src/seal/record.ts";
 import { SealJson } from "../src/seal/record.ts";
+import tuiPlugin from "../src/tui.ts";
 import { commandFixture } from "./fixtures.ts";
 import {
   harness,
@@ -31,7 +32,6 @@ import {
   settled,
   state,
   testWorld,
-  tuiPlugin,
 } from "./harness.ts";
 import type { TestRpcClient, ToolInput } from "./harness.ts";
 import { runPromise } from "./logs.ts";

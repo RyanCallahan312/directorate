@@ -61,7 +61,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/machine-routing.test.ts",
+        file: "test/machine-checks/machine-routing.test.ts",
         title:
           "Ship adopts only strictly newer write completions even when they arrive in reverse order",
       },
@@ -95,7 +95,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-inbox.test.ts",
+        file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
       },
@@ -115,7 +115,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-inbox.test.ts",
+        file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
       },
@@ -135,7 +135,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-inbox.test.ts",
+        file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route",
       },
@@ -155,7 +155,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/plugin-ship-reload.test.ts",
+        file: "test/plugin-ship/reload.test.ts",
         title:
           "/directorate-ship does not requeue a possibly cancelled fix after a crash",
       },
@@ -193,7 +193,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-actor.test.ts",
+        file: "test/plugin-core/ship-actor.test.ts",
         title:
           "a render the host requests from inside an automatic admission is answered while the submission is still in flight",
       },
@@ -219,7 +219,7 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-actor.test.ts",
+        file: "test/plugin-core/ship-actor.test.ts",
         title:
           "a gap in the host's event stream while a watch job is in flight is reconciled once, as soon as that job ends",
       },
@@ -239,37 +239,37 @@ export const shipMachine = [
     ],
     guards: [
       {
-        file: "test/ship-handover.test.ts",
+        file: "test/ship-lifecycle/ship-handover.test.ts",
         title:
           "a reload while a ship's job still reads and another event waits in its inbox hands both to the next activation's ship, which records them",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with ENQUEUED (a subagent's notice queued) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with IDLE (background subagents seen) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with MOVED (the session moved elsewhere) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with SETTLED (its queued input cancelled) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with TERMINAL (its turn failed) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
-        file: "test/ship-yield.test.ts",
+        file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with DELETED (the session deleted) still queued hands it to its successor, which ends as if it had been applied",
       },

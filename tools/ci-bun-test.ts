@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Bun 1.3.14 can exit 0 with skipped tests. Use the machine-readable suite totals.
+// Bun can exit 0 with skipped tests. Use the machine-readable suite totals.
 const passingBunTotals = (junit: string) => {
   const totals = /^<testsuites\b[^\r\n]*>/mu.exec(junit)?.[0] ?? "";
   const tests = /\stests="(?<count>[1-9]\d*)"/u.exec(totals)?.groups?.count;
@@ -27,7 +27,7 @@ const passingBunTotals = (junit: string) => {
 export const allBunTestsPassed = (junit: string) =>
   passingBunTotals(junit) !== undefined;
 
-// shortcut: pinned to Bun 1.3.14's JUnit console format; recheck on Bun upgrades.
+// shortcut: pinned to Bun's JUnit console format; recheck on Bun upgrades.
 export const cleanBunOutput = (
   stdout: string,
   stderr: string,
@@ -69,7 +69,13 @@ if (import.meta.main) {
       ],
       {
         encoding: "utf-8",
-        env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" },
+        env: {
+          ...process.env,
+          AGENT: "0",
+          FORCE_COLOR: undefined,
+          NO_COLOR: "1",
+          NODE_TEST_CONTEXT: undefined,
+        },
         maxBuffer,
         stdio: ["inherit", "pipe", "pipe"],
       }

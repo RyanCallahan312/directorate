@@ -4,10 +4,10 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { after, afterEach } from "node:test";
+import { afterEach } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { ConfigProvider, DateTime, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../src/composition.ts";
 import type { Platform } from "../src/composition.ts";
@@ -25,7 +25,6 @@ import {
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { Seal } from "../src/seal/record.ts";
 import { Anchor, readerOf, Region } from "../src/seal/region.ts";
-import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { ReviewDoor, SessionMarkers } from "../src/seal/sessions.ts";
@@ -120,7 +119,7 @@ export const stateRoot = (env: Record<string, string>) =>
 
 export const dirs: string[] = [state];
 
-after(() => {
+process.on("exit", () => {
   for (const d of dirs) {
     rmSync(d, { force: true, recursive: true });
   }
@@ -149,9 +148,11 @@ const repoDir = (): string => {
   return dir;
 };
 
-const initRepo = (dir: string, files: Record<string, string | Buffer>) => {
+const emptyRepo = repoTemplate(repoDir, (dir) => {
   initFixtureRepo(dir);
+});
 
+const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
   for (const [p, c] of Object.entries(files)) {
     write(dir, p, c);
   }
@@ -160,15 +161,18 @@ const initRepo = (dir: string, files: Record<string, string | Buffer>) => {
   g(dir, "commit", "-qm", "init");
 };
 
-const defaultRepo = repoTemplate(repoDir, (dir) => initRepo(dir, defaultFiles));
+const defaultRepo = repoTemplate(repoDir, (dir) => {
+  initFixtureRepo(dir);
+  commitFiles(dir, defaultFiles);
+});
 
 export const repo = (files?: Record<string, string | Buffer>): string => {
   if (files === undefined) {
     return defaultRepo();
   }
 
-  const dir = repoDir();
-  initRepo(dir, files);
+  const dir = emptyRepo();
+  commitFiles(dir, files);
 
   return dir;
 };
@@ -245,20 +249,6 @@ export const entry = (id: string, o: Partial<Entry> = {}) =>
     trigger: "b=0",
     verdicts: [],
     ...o,
-  });
-
-export const decodePath = Schema.decodeOption(RepoPath);
-
-export const decodeScope = Schema.decodeOption(RepoScope);
-
-export const duplicateOf = (of: string) =>
-  Verdict.make({
-    at: T0,
-    by: refuter,
-    evidence: ["a:1"],
-    of: EntryIdSchema.make(of),
-    rationale: "",
-    verdict: "duplicate",
   });
 
 /** The live Review bureau over a host no write here reaches: the door's commands run on each review's actor. */

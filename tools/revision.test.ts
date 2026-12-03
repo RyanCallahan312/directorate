@@ -54,7 +54,10 @@ test("Bun cache resolution honors overrides and installed revisions reject inval
     await rm(root, { force: true, recursive: true });
   });
 
-  assert.throws(() => resolveBunCache(root), /bun pm cache failed/u);
+  assert.throws(
+    () => resolveBunCache(path.join(root, "missing")),
+    /bun pm cache failed/u
+  );
   await writeFile(path.join(root, "package.json"), "{}");
   process.env.BUN_INSTALL_CACHE_DIR = "cache with spaces";
   assert.equal(resolveBunCache(root), path.join(root, "cache with spaces"));
