@@ -11,7 +11,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
 import type { Context } from "effect";
 import { TestClock } from "effect/testing";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, RequestIdSchema } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";

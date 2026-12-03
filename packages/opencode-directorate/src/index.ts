@@ -1,6 +1,8 @@
 import { Plugin } from "@opencode/plugin/effect";
 import { Effect, Layer } from "effect";
 
+import { platformLayer } from "./composition.ts";
+import type { Platform } from "./composition.ts";
 import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
 import {
   applySessionEvent,
@@ -12,33 +14,21 @@ import {
 } from "./feature/dispatch/dispatch.ts";
 import { ledgerTools } from "./feature/ledger/ledger.ts";
 import { registerReport } from "./feature/report/report.ts";
-import {
-  configureRpc,
-  configureTool,
-  SettingsStore,
-} from "./feature/settings/settings.ts";
+import { configureRpc, configureTool } from "./feature/settings/settings.ts";
 import {
   bindHostAdapter,
-  gitLayer,
   Host,
   isShipShare,
-  Mailroom,
-  nodeLayer,
   Station,
   StationDuties,
   stationDuties,
-  ToolCatalog,
-  Worktree,
-  writerCapabilities,
 } from "./platform/platform.ts";
 import {
   exportCommand,
   exportTools,
   gcAtBoot,
   RecordDiscovery,
-  Records,
   ServerLease,
-  StateRoot,
   stationLease,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
@@ -141,19 +131,6 @@ const register = Effect.fn("Directorate.register")(function* register() {
     )
   );
 });
-
-export const platformLayer = Layer.mergeAll(
-  Records.layer,
-  Worktree.layer,
-  SettingsStore.layer,
-  ToolCatalog.layer,
-  Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities))
-).pipe(
-  Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
-  Layer.provideMerge(nodeLayer)
-);
-
-export type Platform = Layer.Success<typeof platformLayer>;
 
 type Services =
   | Platform

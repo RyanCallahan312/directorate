@@ -9,11 +9,11 @@ import { after, afterEach } from "node:test";
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer, Schema } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
 import { Entry, EntryIdSchema, Verdict } from "../src/feature/ledger/entry.ts";
 import { SettingsStore } from "../src/feature/settings/settings.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/host.ts";

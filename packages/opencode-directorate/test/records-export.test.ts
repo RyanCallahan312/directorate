@@ -24,7 +24,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import { platformLayer } from "../src/index.ts";
+import { platformLayer } from "../src/composition.ts";
 import { Host } from "../src/platform/platform.ts";
 import { ExportFailed, zipRegularFileTree } from "../src/records/archive.ts";
 import { exportReview } from "../src/records/export.ts";

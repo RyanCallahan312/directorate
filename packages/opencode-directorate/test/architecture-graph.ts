@@ -41,6 +41,7 @@ export const PRIMITIVE_EXTRA_SPECIFIERS: ReadonlyMap<
 /** The only files directly in src/. */
 export const ROOT_MODULES: readonly string[] = [
   "index.ts",
+  "composition.ts",
   "tui.ts",
   "gui.ts",
   "rpc.ts",
@@ -239,12 +240,20 @@ const PRIMITIVE_ONLY =
 const isEffect = (specifier: string) =>
   specifier === "effect" || specifier.startsWith("effect/");
 
-/** Why a package entry may not import a non-primitive module, if it may not. */
+/** The root modules that compose slices, each with the root modules it builds on besides slice entries. */
+const COMPOSERS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["index.ts", ["composition.ts"]],
+  ["composition.ts", []],
+]);
+
+/** Why a root module may not import a non-primitive module, if it may not. */
 const rootViolations = (importer: string, imported: string, to: Placement) => {
-  if (importer === "index.ts") {
-    return to.kind === "entry"
+  const composes = COMPOSERS.get(importer);
+
+  if (composes !== undefined) {
+    return to.kind === "entry" || composes.includes(imported)
       ? []
-      : ["index.ts may import only slice entries and primitive modules"];
+      : [`${importer} may import only slice entries and primitive modules`];
   }
 
   // tui.ts and gui.ts ask the settings RPC; rpc.ts itself is held to primitives.

@@ -11,8 +11,8 @@ import { after, afterEach, test } from "node:test";
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
-import { platformLayer } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";

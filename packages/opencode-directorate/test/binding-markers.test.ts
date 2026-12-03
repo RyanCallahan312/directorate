@@ -33,8 +33,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
-import { platformLayer } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import {

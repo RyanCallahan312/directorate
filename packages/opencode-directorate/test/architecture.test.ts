@@ -311,6 +311,36 @@ test("the checker rejects package-entry, placement, and export * mistakes", () =
   );
 });
 
+test("index.ts builds on composition.ts, which composes slice entries and nothing else reaches", () => {
+  assert.deepEqual(
+    check(
+      mod("index.ts", value("composition.ts"), value("records/records.ts")),
+      mod(
+        "composition.ts",
+        value("records/records.ts"),
+        value("platform/platform.ts"),
+        value("feature/settings/rpc.ts")
+      )
+    ),
+    []
+  );
+
+  assert.deepEqual(
+    check(
+      mod("index.ts"),
+      mod("composition.ts", value("index.ts"), value("seal/capture.ts")),
+      mod("tui.ts", value("composition.ts")),
+      mod("feature/ledger/ledger.ts", value("composition.ts"))
+    ),
+    [
+      "composition.ts -> index.ts: composition.ts may import only slice entries and primitive modules",
+      "composition.ts -> seal/capture.ts: composition.ts may import only slice entries and primitive modules",
+      "tui.ts -> composition.ts: tui.ts may import only primitive modules",
+      "feature/ledger/ledger.ts -> composition.ts: a slice module may not import a package entry",
+    ]
+  );
+});
+
 test("the scanner counts export type * and export type * as as export *", () => {
   for (const line of [
     'export type * from "./views.ts";',
@@ -599,8 +629,6 @@ const TEST_SEAMS = {
     "feature/dispatch/events.ts#subscribeSessionEvents",
     "feature/report/filing.ts#finalize",
     "gui.ts#configureInGui",
-    "index.ts#Platform",
-    "index.ts#platformLayer",
     "platform/command.ts#command",
     "platform/mailroom.ts#MailroomTelemetry",
     "workflow/review/bureau.ts#reviewLayer",

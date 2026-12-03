@@ -26,11 +26,11 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { waitTool } from "../src/feature/dispatch/dispatch.ts";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { finished, returned } from "../src/feature/dispatch/settlement.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../src/platform/platform.ts";
 import { Records, ReportPublication } from "../src/records/records.ts";

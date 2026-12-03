@@ -7,9 +7,9 @@ import { after, afterEach, test } from "node:test";
 
 import { ConfigProvider, Effect, Layer, Ref, Result, Schema } from "effect";
 
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
 import { Actor } from "../src/feature/agents/agent.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { CaptureDrift, retryCaptureOnDrift } from "../src/seal/capture.ts";
 import {

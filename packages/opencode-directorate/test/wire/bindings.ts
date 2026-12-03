@@ -10,7 +10,7 @@ export { LedgerJson } from "../../src/feature/ledger/entry.ts";
 
 export { SettingsStore } from "../../src/feature/settings/settings.ts";
 
-export { platformLayer } from "../../src/index.ts";
+export { platformLayer } from "../../src/composition.ts";
 
 export { SessionIdSchema } from "../../src/platform/host-id.ts";
 
