@@ -71,7 +71,9 @@ nodes and transitions green and uncovered ones red as tests report runs.
 | `references/parity-ledger.md` | Ledger format and templates for replacing end-to-end tests |
 | `scripts/parity-check.mjs`    | Checks the ledger against inventories and execution evidence      |
 | `scripts/coverage-viewer.mjs` | Local server that shows live coverage on the model         |
+| `scripts/coverage-branches.mjs` | Matches each reported step to the function-transition branch it took |
 | `scripts/parity-check.test.mjs` | Regression tests for the parity checker |
+| `scripts/coverage-branches.test.mjs` | Regression tests for branch matching |
 | `evals/`                      | Evaluation prompts                                         |
 
 ## Related skills

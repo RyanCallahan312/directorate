@@ -187,7 +187,13 @@ Code: `/mcp`, authenticate `stately`; Codex: `codex mcp login stately`).
 state nodes and transitions green when a run covers them and red when a run
 reports them uncovered. Stately draws each branch of a function transition as
 its own edge, and coverage ids do not say which branch ran, so the viewer
-matches each reported step to the branch whose target it reached.
+matches each reported step to the branch it fits: a targeted branch whose
+target is active after the step, or a targetless one that left every state as
+it was. A step that fits more than one branch, such as a targetless edit and a
+re-entry of the same state, colors them amber (ambiguous), never green; give
+the branches distinct targets to tell them apart. A path must start with an
+`xstate.init` step for its first event to count, because until then the viewer
+cannot tell whether the step's source was active.
 
 ```sh
 node <skill-dir>/scripts/coverage-viewer.mjs --machine <model file>

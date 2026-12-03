@@ -10,8 +10,12 @@
 //   { "coverage": testCoverageToJSON(coverage), "label": "<test id>",
 //     "paths": [[{ "event": "<type>", "value": <state value after it> }, ...], ...] }
 //
-// `paths` picks the branch of a function transition that each step took.
-// Without it, a transition with several drawn branches stays uncovered.
+// `paths` picks the branch of a function transition that each step took
+// (see coverage-branches.mjs). Without it, a transition with several drawn
+// branches stays uncovered. A step that fits more than one branch marks them
+// ambiguous rather than covered. Start a path with its initial state,
+// { "event": "xstate.init", "value": <initial state value> }, so its first
+// step can be matched too.
 //
 // --sdk is the @statelyai/sdk dist directory (default: resolved from the cwd).
 // --viz is the editor base URL (default: https://editor.stately.ai, which needs
@@ -21,6 +25,9 @@ import { createServer } from 'node:http';
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve, extname, dirname, sep } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const branchesModule = fileURLToPath(new URL('./coverage-branches.mjs', import.meta.url));
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -71,11 +78,14 @@ const page = `<!doctype html>
 <iframe id="viz"></iframe>
 <script type="module">
   import { createStatelyEmbed } from '/sdk/embed.mjs';
+  import { attributeBranches } from '/branches.mjs';
   const machine = await (await fetch('/machine')).text();
   let graph;
   const pending = [];
   const covered = new Set();
   const known = new Set();
+  // Edge ids a step fitted alongside another branch of the same transition.
+  const ambiguous = new Set();
   // Edge id -> source of a transition the runs report as "unknown".
   const unknown = new Map();
   const embed = createStatelyEmbed({
@@ -106,21 +116,22 @@ const page = `<!doctype html>
   }
 
   // A transition id names source, event and the transition's index, not the
-  // branch a function transition took. Stately draws each branch as an edge,
-  // so a branch counts as covered only when a step reached its target. A
-  // targetless branch counts when no drawn target was reached.
+  // branch a function transition took. Stately draws each branch as an edge;
+  // attributeBranches matches each reported step to the one branch it fits.
   function apply(run) {
     if (!graph) return pending.push(run);
     const dims = run.coverage?.dimensions ?? {};
     for (const id of all(dims.stateNodes)) known.add(id);
     for (const id of dims.stateNodes?.coveredIds ?? []) covered.add(id);
-    const branched = new Set();
+    const branched = new Map();
     for (const id of all(dims.transitions)) {
       const [kind, source, event] = parse(id);
       if (kind !== 'transition') continue;
       const edges = edgesOf(source, event);
       edges.forEach((e) => known.add(e.id));
-      if (edges.length > 1) branched.add(source + '\\n' + event);
+      if (edges.length > 1) branched.set(source + '\\n' + event, edges.map((e) => ({
+        id: e.id, targetId: e.data?.transitionType === 'targetless' ? undefined : e.targetId
+      })));
       else if (dims.transitions.coveredIds.includes(id)) edges.forEach((e) => covered.add(e.id));
     }
     // @xstate/test finds reachable states from static targets, and a function
@@ -130,21 +141,11 @@ const page = `<!doctype html>
       const [kind, source, event] = parse(id);
       if (kind === 'transition') edgesOf(source, event).forEach((e) => unknown.set(e.id, source));
     }
-    for (const steps of run.paths ?? []) {
-      let before;
-      for (const { event, value } of steps) {
-        const after = activeIds(value);
-        for (const key of branched) {
-          const [source, type] = key.split('\\n');
-          if (type !== event || (before && !before.includes(source))) continue;
-          const edges = edgesOf(source, type);
-          const hit = edges.find((e) => e.data?.transitionType !== 'targetless' && after.includes(e.targetId))
-            ?? edges.find((e) => e.data?.transitionType === 'targetless');
-          if (hit) covered.add(hit.id);
-        }
-        before = after;
-      }
-    }
+    const paths = (run.paths ?? []).map((steps) =>
+      steps.map(({ event, value }) => ({ event, active: activeIds(value) })));
+    const branches = attributeBranches(paths, branched);
+    branches.covered.forEach((id) => covered.add(id));
+    branches.ambiguous.forEach((id) => ambiguous.add(id));
     document.getElementById('last').textContent = 'last: ' + run.label;
     render();
   }
@@ -156,9 +157,11 @@ const page = `<!doctype html>
     const count = (inEdges) => [...covered].filter((id) => edges.has(id) === inEdges).length + '/' + [...known].filter((id) => edges.has(id) === inEdges).length;
     document.getElementById('s').textContent = count(false);
     document.getElementById('t').textContent = count(true);
-    const uncovered = [...known].filter((id) => !covered.has(id));
+    const unsure = [...ambiguous].filter((id) => !covered.has(id));
+    const uncovered = [...known].filter((id) => !covered.has(id) && !ambiguous.has(id));
     const highlights = [];
     if (covered.size) highlights.push({ kind: 'entities', ids: [...covered], color: '#22c55e', label: 'Covered' });
+    if (unsure.length) highlights.push({ kind: 'entities', ids: unsure, color: '#f59e0b', label: 'Ambiguous branch' });
     if (uncovered.length) highlights.push({ kind: 'entities', ids: uncovered, color: '#ef4444', label: 'Not covered' });
     const result = await embed.setSession({ highlights, showLegend: true });
     if (result.diagnostics?.length) console.warn('session diagnostics', result.diagnostics);
@@ -166,7 +169,7 @@ const page = `<!doctype html>
 
   new EventSource('/events').onmessage = (e) => {
     const msg = JSON.parse(e.data);
-    if (msg.reset) { covered.clear(); known.clear(); unknown.clear(); pending.length = 0; document.getElementById('last').textContent = ''; render(); }
+    if (msg.reset) { covered.clear(); known.clear(); unknown.clear(); ambiguous.clear(); pending.length = 0; document.getElementById('last').textContent = ''; render(); }
     else apply(msg);
   };
   document.getElementById('reset').onclick = () => fetch('/reset', { method: 'POST' });
@@ -180,6 +183,10 @@ createServer((req, res) => {
   const url = new URL(req.url, `http://${host}`);
   if (url.pathname === '/') return res.end(page);
   if (url.pathname === '/machine') return res.end(readFileSync(machinePath, 'utf8'));
+  if (url.pathname === '/branches.mjs') {
+    res.setHeader('Content-Type', 'text/javascript');
+    return res.end(readFileSync(branchesModule));
+  }
   if (url.pathname.startsWith('/sdk/')) {
     const file = join(sdkDir, url.pathname.slice(5));
     try {
