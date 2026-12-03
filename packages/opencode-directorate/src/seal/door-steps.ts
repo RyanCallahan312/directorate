@@ -20,7 +20,7 @@ type DoorRecords = Pick<Records["Service"], "commit" | "load" | "loadLedger">;
 type Attend = (sessionID: SessionId, seal: Seal) => Effect.Effect<Seal>;
 
 const doorLoads = (store: Pick<DoorRecords, "load">, attend: Attend) => {
-  const sealFor = Effect.fn("Sessions.sealFor")(function* sealFor(
+  const sealFor = Effect.fn("ReviewDoor.sealFor")(function* sealFor(
     sessionID: SessionId,
     sealId: SealId
   ) {
