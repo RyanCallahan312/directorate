@@ -300,6 +300,7 @@ const ci = all(
         "packages/opencode-directorate/test/blackbox/*.test.ts",
         "packages/opencode-directorate/test/ci/*.test.ts",
         "packages/opencode-directorate/test/controls/*.test.ts",
+        ".agents/skills/model-based-testing/scripts/*.test.mjs",
       ])
     ),
     bun("Effect skill", "check:effect-skill", root, false),

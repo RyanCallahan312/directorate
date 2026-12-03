@@ -3,42 +3,15 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decodeUtf8 } from "./utf8.ts";
 
-const NotFoundSchema = Schema.Literal("NotFound");
-
-const isNotFound = Schema.is(NotFoundSchema);
-
 const OutputStreamSchema = Schema.Literals(["stdout", "stderr"]);
 
 const isStdout = Schema.is(OutputStreamSchema.pick(["stdout"]));
-
-class CommandError extends Schema.TaggedError<
-  CommandError,
-  { readonly brand: unique symbol }
->()("DirectorateCommandError", {
-  code: Schema.optionalKey(Schema.Union([Schema.Int, NotFoundSchema])),
-  message: Schema.String,
-  overflow: Schema.optionalKey(OutputStreamSchema),
-  stdout: Schema.optionalKey(Schema.Uint8Array),
-}) {
-  get notInstalled() {
-    return isNotFound(this.code);
-  }
-
-  get stdoutExceeded() {
-    return isStdout(this.overflow);
-  }
-}
 
 const ChildIOOptionsSchema = Schema.Struct({
   cwd: Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   maxOutputBytes: Schema.optionalKey(Schema.Finite),
 });
-
-const CommandOptionsSchema = ChildIOOptionsSchema.mapFields((fields) => ({
-  ...fields,
-  timeout: Schema.Finite,
-}));
 
 const ChildCommandOptionsSchema = ChildIOOptionsSchema.mapFields((fields) => ({
   ...fields,
@@ -217,25 +190,3 @@ export const runChildCommand = Effect.fn("Directorate.command")(
     );
   }
 );
-
-const asLegacyCommandError = ChildFailureSchema.match({
-  ChildDeadlineExpired: ({ message }) => new CommandError({ message }),
-  ChildExecutableNotFound: ({ message }) =>
-    new CommandError({ code: NotFoundSchema.make("NotFound"), message }),
-  ChildExitFailure: ({ code, message, stdout }) =>
-    new CommandError({ code, message, stdout }),
-  ChildOutputOverflow: ({ message, overflow }) =>
-    new CommandError({ message, overflow }),
-  ChildPlatformFailure: ({ message }) => new CommandError({ message }),
-});
-
-export const command = Effect.fn("Directorate.command")(function* command(
-  name: string,
-  args: readonly string[],
-  options: typeof CommandOptionsSchema.Type
-) {
-  return yield* childExecution(name, args, options).pipe(
-    withChildDeadlineFailure(options.timeout, options.timeout / 1000),
-    Effect.mapError(asLegacyCommandError)
-  );
-});

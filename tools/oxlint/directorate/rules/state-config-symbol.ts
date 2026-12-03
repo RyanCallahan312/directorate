@@ -3,7 +3,6 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Settings } from "@oxlint/plugins";
 import type { Node } from "typescript/unstable/ast";
 import * as ast from "typescript/unstable/ast/is";
 import { API } from "typescript/unstable/sync";
@@ -15,25 +14,15 @@ const setupDeclaration =
 const sourceHash = (text: string) =>
   createHash("sha256").update(text, "utf16le").digest("hex");
 
-const isInteger = (site: Settings[string]): site is number =>
-  Number.isSafeInteger(site);
+interface StateConfigSites {
+  readonly hash: string;
+  readonly sites: readonly number[];
+}
 
-export const matchingStateConfigSites = (
-  entry: Settings[string] | undefined,
+const matchingStateConfigSites = (
+  entry: StateConfigSites | undefined,
   text: string
-) => {
-  if (
-    entry instanceof Object &&
-    "hash" in entry &&
-    "sites" in entry &&
-    entry.hash === sourceHash(text) &&
-    Array.isArray(entry.sites) &&
-    entry.sites.every(isInteger) &&
-    entry.sites.every((site) => site >= 0 && site < text.length)
-  ) {
-    return entry.sites;
-  }
-};
+) => (entry?.hash === sourceHash(text) ? entry.sites : undefined);
 
 const member = (node: Node) => {
   if (ast.isPropertyAccessExpression(node)) {
@@ -48,7 +37,10 @@ const member = (node: Node) => {
   }
 };
 
-export const stateConfigSites = (project: Project, files: readonly string[]) =>
+const stateConfigSites = (
+  project: Project,
+  files: readonly string[]
+): Record<string, StateConfigSites> =>
   Object.fromEntries(
     files.flatMap((file) => {
       if (

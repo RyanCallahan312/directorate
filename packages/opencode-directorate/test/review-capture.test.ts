@@ -3,11 +3,19 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { command } from "../src/platform/command.ts";
+import { runChildCommand } from "../src/platform/command.ts";
 import { gitLayer } from "../src/platform/git.ts";
 import { checkQuote, readable, sealedFile } from "../src/seal/content.ts";
 import { assemble, buildRegions } from "../src/seal/diff.ts";
@@ -100,10 +108,10 @@ test("the state root comes from Effect Config: explicit directory, XDG state, or
 
 test("the command adapter keeps argv and binary output intact, and caps each output stream", async () => {
   const argv = "a b; literal";
-  const options = { maxOutputBytes: 32, timeout: 5000 };
+  const options = { maxOutputBytes: 32, timeout: Duration.seconds(5) };
 
   const out = await run(
-    command(
+    runChildCommand(
       process.execPath,
       [
         "-e",
@@ -122,7 +130,7 @@ test("the command adapter keeps argv and binary output intact, and caps each out
   const exceedsCap = (stream: "stdout" | "stderr") =>
     assert.rejects(
       run(
-        command(
+        runChildCommand(
           process.execPath,
           ["-e", `process.${stream}.write(Buffer.alloc(33))`],
           options
@@ -154,10 +162,10 @@ test(
               ),
         };
 
-        const fiber = yield* command(
+        const fiber = yield* runChildCommand(
           process.execPath,
           ["-e", "setInterval(() => {}, 1000)"],
-          { timeout: 10_000 }
+          { timeout: Duration.seconds(10) }
         ).pipe(
           Effect.provideService(ChildProcessSpawner, withPid),
           Effect.forkChild

@@ -30,7 +30,7 @@ Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node 
 
 Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation.
 
-For semantic-refactor acceptance or replay only, run `bun run ci:deep` from the repository root for 2,000 whole-plugin scripts against `sem-base`. Use `bun run ci:deep --seed <N>` to repeat a corpus. This oracle needs Git history and the `sem-base` tag; regular CI, stress passes, and mutation sandboxes do not run it.
+For semantic-refactor acceptance or replay only, run `bun run ci:deep` from the repository root. It first checks that `test/stored/**` and the caught controls still match `sem-base` (`tools/acceptance/`), then runs 2,000 whole-plugin scripts against it. Use `bun run ci:deep --seed <N>` to repeat a corpus. This oracle needs Git history and the `sem-base` tag; regular CI, stress passes, and mutation sandboxes do not run it.
 
 The package suite includes the [property checks](PROPERTIES.md), stored-contract checks in both directions, and reload overlap in both activation orders. The compatibility tests use the previous release tag (`v0.2.0`). Stored bytes pass between processes with separate frozen installs. Reload exercises both source revisions in one process with the same installed dependencies. These checks answer different questions; run both when changing stored records or process tables.
 

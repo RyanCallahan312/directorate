@@ -9,6 +9,7 @@ import { afterEach, test } from "node:test";
 import {
   Cause,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -25,7 +26,10 @@ import {
 } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
-import { command } from "../src/platform/command.ts";
+import {
+  isChildExitFailure,
+  runChildCommand,
+} from "../src/platform/command.ts";
 import {
   GitCommands,
   GitHistory,
@@ -172,9 +176,9 @@ test("child stdout and stderr drain together with independent caps", () =>
         Stream.fromEffect
       );
 
-      const fiber = yield* command("fixture", [], {
+      const fiber = yield* runChildCommand("fixture", [], {
         maxOutputBytes: 4,
-        timeout: 250,
+        timeout: Duration.millis(250),
       }).pipe(
         Effect.provideService(ChildProcessSpawner, {
           ...native,
@@ -203,10 +207,10 @@ test("child stdout and stderr drain together with independent caps", () =>
   ));
 
 test("command accepts the exact cap and retains raw stdout and trimmed stderr on nonzero exit", async () => {
-  const opts = { maxOutputBytes: 4, timeout: 5000 };
+  const opts = { maxOutputBytes: 4, timeout: Duration.seconds(5) };
 
   const node = (code: string) =>
-    command(process.execPath, ["-e", code], opts).pipe(
+    runChildCommand(process.execPath, ["-e", code], opts).pipe(
       Effect.provide(nodeLayer)
     );
 
@@ -221,6 +225,7 @@ test("command accepts the exact cap and retains raw stdout and trimmed stderr on
     )
   );
 
+  assert.ok(isChildExitFailure(failure));
   assert.equal(failure.code, 7);
   assert.equal(failure.message, "x");
   assert.deepEqual(failure.stdout, bytes);
@@ -238,10 +243,10 @@ const interruptedCommand = (deadline: boolean) =>
       const native = yield* ChildProcessSpawner;
       const started = yield* Deferred.make<number>();
 
-      const fiber = yield* command(
+      const fiber = yield* runChildCommand(
         process.execPath,
         ["-e", "setInterval(() => {}, 1000)"],
-        { timeout: 1250 }
+        { timeout: Duration.millis(1250) }
       ).pipe(
         Effect.provideService(ChildProcessSpawner, {
           ...native,
@@ -273,9 +278,8 @@ test("command deadline returns the exact typed timeout after cleanup; interrupti
   const failed = Cause.findErrorOption(await interruptedCommand(true));
 
   assert.ok(Option.isSome(failed));
+  assert.equal(failed.value._tag, "ChildDeadlineExpired");
   assert.equal(failed.value.message, "timed out after 1.25s");
-  assert.equal(failed.value.code, undefined);
-  assert.equal(failed.value.stdout, undefined);
   const interrupted = await interruptedCommand(false);
 
   assert.ok(Cause.hasInterruptsOnly(interrupted));

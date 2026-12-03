@@ -8,6 +8,8 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import { Schema } from "effect";
+
 import {
   controlFixtures,
   exportUsage,
@@ -443,8 +445,10 @@ test("G8 resolves direct and transitive aliases before comparing boundary export
       ])
     );
 
-    // The ratchet, not this test, decides which existing source collisions are allowed.
-    boundaryExportObservations(project, srcRoot, graph, RULES);
+    assert.deepEqual(
+      boundaryExportObservations(project, srcRoot, graph, RULES),
+      []
+    );
   });
 });
 
@@ -629,7 +633,6 @@ const TEST_SEAMS = {
     "feature/dispatch/events.ts#subscribeSessionEvents",
     "feature/report/filing.ts#finalize",
     "gui.ts#configureInGui",
-    "platform/command.ts#command",
     "platform/mailroom.ts#MailroomTelemetry",
     "workflow/review/bureau.ts#reviewLayer",
   ],
@@ -775,6 +778,46 @@ test("the isolated import retains stderr when the child fails", async () => {
   assert.equal(failures.length, 1);
   assert.ok(failures[0]?.startsWith(`${missing} failed to load on its own:\n`));
   assert.match(failures.join("\n"), /Error \[ERR_MODULE_NOT_FOUND\]/u);
+});
+
+// What each published entry exports, types included. A change here is a change to the package's public surface:
+// update this list and say so in the changeset.
+const PackageExports = Schema.fromJsonString(
+  Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })
+);
+
+const PUBLISHED_ENTRIES = {
+  ".": ["default"],
+  "./rpc": ["DirectorateRpc"],
+  "./tui": ["default"],
+};
+
+test("each published source entry exports exactly its recorded names", () => {
+  const { exports } = Schema.decodeSync(PackageExports)(
+    readFileSync(path.join(packageRoot, "package.json"), "utf-8")
+  );
+
+  const sourceEntries = Object.entries(exports).filter(([, file]) =>
+    file.startsWith("./src/")
+  );
+
+  const actual = withArchitectureProject(packageRoot, ({ checker, program }) =>
+    Object.fromEntries(
+      sourceEntries.map(([entry, file]) => {
+        const source = program.getSourceFile(path.join(packageRoot, file));
+        const symbol = source && checker.getSymbolAtLocation(source);
+
+        return [
+          entry,
+          (symbol ? checker.getExportsOfModule(symbol) : [])
+            .map(({ name }) => name)
+            .toSorted(),
+        ];
+      })
+    )
+  );
+
+  assert.deepEqual(actual, PUBLISHED_ENTRIES);
 });
 
 test("every slice has its entry", () => {

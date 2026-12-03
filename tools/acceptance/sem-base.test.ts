@@ -1,11 +1,13 @@
+// Semantic-refactor acceptance: what must still equal the sem-base tag. `bun run ci:deep` runs it before the oracle;
+// regular CI does not, because a later change may update the stored fixtures together with the code.
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
-import { controls } from "../packages/opencode-directorate/test/controls/catalog.ts";
-import { gitText, resolveSemBase } from "./pinned.ts";
+import { controls } from "../../packages/opencode-directorate/test/controls/catalog.ts";
+import { gitText, resolveSemBase } from "../pinned.ts";
 
-const root = path.resolve(import.meta.dirname, "..");
+const root = path.resolve(import.meta.dirname, "../..");
 const packageDir = "packages/opencode-directorate";
 const git = (...args: string[]) => gitText(root, args);
 

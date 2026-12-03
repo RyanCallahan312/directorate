@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { withArchitectureProject } from "./architecture-graph.ts";
 import {
   importedFrom,
+  packageRoot,
   source,
   sourceRoot,
   withFixtures,
@@ -20,6 +22,17 @@ const office = "platform/snapshot-office.ts";
 const leaseSelectors = "records/lease/machine/selectors.ts";
 const holding = "records/lease/machine/machine.ts";
 const foreign = "workflow/review/snapshot-predicate.ts";
+
+test("G3 rejects snapshot inspection outside the machine that owns it", () => {
+  const rows = withArchitectureProject(packageRoot, (project) =>
+    snapshotReads(project, sourceRoot, semanticFiles(project, sourceRoot))
+  );
+
+  assert.deepEqual(
+    rows.filter(({ allowed }) => !allowed),
+    []
+  );
+});
 
 test("G3 follows machine creation and detects snapshot inspection through resolved types", () => {
   const pilotSelectors = `import type { Pilot } from "${importedFrom(selectors, review)}";

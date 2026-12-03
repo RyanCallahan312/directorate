@@ -930,7 +930,7 @@ const exportSite = (
   }
 };
 
-/** One G8 observation per distinct colliding symbol; `file` is package-relative for the ownership ratchet. */
+/** One G8 observation per distinct colliding symbol; `file` is package-relative. */
 export const boundaryExportObservations = (
   project: Project,
   srcRoot: string,

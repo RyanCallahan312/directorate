@@ -1,3 +1,4 @@
+import { architecture } from "./catalog/architecture.ts";
 import { dispatchAgents } from "./catalog/dispatch-agents.ts";
 import { host } from "./catalog/host.ts";
 import { mailroom } from "./catalog/mailroom.ts";
@@ -12,6 +13,7 @@ import { shipOffice } from "./catalog/ship-office.ts";
 import { station } from "./catalog/station.ts";
 
 export const controls = [
+  ...architecture,
   ...dispatchAgents,
   ...host,
   ...mailroom,
