@@ -20,12 +20,14 @@ export { Host } from "../../src/platform/platform.ts";
 
 export { exportReview } from "../../src/records/export.ts";
 
+export { ServerLease } from "../../src/records/lease.ts";
+
 export {
   HeldElsewhere,
-  LEASE_FILE,
   LeaseGranted as Granted,
-  ServerLease,
-} from "../../src/records/lease.ts";
+} from "../../src/records/lease/protocol.ts";
+
+export { LEASE_FILE } from "../../src/records/lease/file.ts";
 
 export {
   ActiveSeal,

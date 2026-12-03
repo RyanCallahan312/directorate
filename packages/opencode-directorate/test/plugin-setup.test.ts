@@ -20,7 +20,7 @@ import { Yaml } from "effect/encoding";
 import { Dispatch } from "../src/feature/dispatch/lifecycle.ts";
 import { LensSchema } from "../src/feature/ledger/entry.ts";
 import { CallIdSchema } from "../src/platform/host-id.ts";
-import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../src/records/export.ts";
+import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../src/records/export-list.ts";
 import { Seal, SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {

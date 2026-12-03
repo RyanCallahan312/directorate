@@ -49,14 +49,15 @@ import {
   nodeProcessIdentity,
   ProcessIdentity,
 } from "../src/platform/process-identity.ts";
+import { ServerLease } from "../src/records/lease.ts";
+import type * as LeaseCopy from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import {
   HeldElsewhere,
-  LEASE_FILE,
   LeaseGranted,
   LeaseUnplaced,
-  ServerLease,
-} from "../src/records/lease.ts";
-import type * as LeaseCopy from "../src/records/lease.ts";
+} from "../src/records/lease/protocol.ts";
+import type * as ProtocolCopy from "../src/records/lease/protocol.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -65,7 +66,9 @@ afterEach(verifyLogs);
 const HEARTBEAT_MS = 15_000;
 const STALE_MS = 90_000;
 
-type LeaseModule = typeof LeaseCopy;
+/** The copy's lease service, and the grant class its outcomes are instances of. */
+type LeaseModule = Pick<typeof LeaseCopy, "ServerLease"> &
+  Pick<typeof ProtocolCopy, "LeaseGranted">;
 
 const { join } = nodePath;
 
@@ -82,13 +85,20 @@ const loadCopy = async (t: TestContext): Promise<LeaseModule> => {
     recursive: true,
   });
 
-  const replica: LeaseModule = await import(
+  const replica: typeof LeaseCopy = await import(
     pathToFileURL(join(copy, "src/records/lease.ts")).href
+  );
+
+  const protocol: typeof ProtocolCopy = await import(
+    pathToFileURL(join(copy, "src/records/lease/protocol.ts")).href
   );
 
   assert.notEqual(replica.ServerLease, ServerLease);
 
-  return replica;
+  return {
+    LeaseGranted: protocol.LeaseGranted,
+    ServerLease: replica.ServerLease,
+  };
 };
 
 const isGranted = Schema.is(LeaseGranted);

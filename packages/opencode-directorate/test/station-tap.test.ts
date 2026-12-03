@@ -40,19 +40,19 @@ import {
   isShipShare,
   Leased,
   Refused,
-  SHARE_DEADLINE,
   Station,
   StationDuties,
   stationDuties,
-  stationMachine,
-  TAP_BACKOFF,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";
+import { stationMachine } from "../src/platform/station/machine/machine.ts";
 import {
   LeaseTokenSchema,
   MarkSubscriptionSchema,
   RouteItemSchema,
+  SHARE_DEADLINE,
   StationAddressSchema,
+  TAP_BACKOFF,
 } from "../src/platform/station/protocol.ts";
 import { ActivationAdmission } from "../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "./logs.ts";

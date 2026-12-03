@@ -47,11 +47,11 @@ import {
 import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import type { SettingsView, WriteResult } from "../src/feature/settings/rpc.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { nodeLayer } from "../src/platform/platform.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import { StateRoot } from "../src/records/state-root.ts";
-import type { SettingsView, WriteResult } from "../src/rpc.ts";
 import { eventTransport } from "./blackbox/event-transport.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";

@@ -10,7 +10,7 @@ import { afterEach, test } from "node:test";
 
 import { Exit, Scope } from "effect";
 
-import { LEASE_FILE } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import { isolatedEnv } from "./env.ts";
 import {
   globalSettings,

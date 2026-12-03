@@ -19,8 +19,6 @@ import type { EndEvidence, Reread } from "./protocol.ts";
 
 export { sighted } from "./decision.ts";
 
-export type { Reread } from "./protocol.ts";
-
 const EndMarkerSchema = Schema.Literals(["idle", "execution", "record"]);
 
 type EndMarker = typeof EndMarkerSchema.Type;

@@ -6,10 +6,6 @@ import { copyReview } from "./export-copy.ts";
 import { collectSessionExports } from "./export-sessions.ts";
 import { Records, sealIdOf } from "./repository.ts";
 
-export { copyReview } from "./export-copy.ts";
-
-export { PAGE_SIZE } from "./export-list.ts";
-
 const ExportManifest = Schema.fromJsonString(
   Schema.Struct({
     artifacts: Schema.Array(Schema.String),

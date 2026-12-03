@@ -19,11 +19,6 @@ export {
 
 export type { TerminalStatus } from "./run.ts";
 
-export {
-  isCompletedSeat,
-  missingSeats,
-  openSeat,
-  panelSeats,
-} from "./panel.ts";
+export { isCompletedSeat, openSeat, panelSeats } from "./panel.ts";
 
-export { failedDispatches, unansweredQuestions } from "./obligations.ts";
+export { unansweredQuestions } from "./obligations.ts";

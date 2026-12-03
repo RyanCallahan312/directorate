@@ -23,12 +23,9 @@ import {
 import { TestClock } from "effect/testing";
 
 import { ProcessIdentity } from "../src/platform/process-identity.ts";
-import {
-  LeaseGranted,
-  HeldElsewhere,
-  LEASE_FILE,
-  ServerLease,
-} from "../src/records/lease.ts";
+import { ServerLease } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
+import { LeaseGranted, HeldElsewhere } from "../src/records/lease/protocol.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 import { check } from "./property.ts";

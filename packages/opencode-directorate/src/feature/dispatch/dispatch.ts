@@ -1,9 +1,7 @@
 export {
   applySessionEvent,
-  isSessionEvent,
   onSessionEvent,
   reconcileTouchedReviews,
-  sealsTouched,
   subscribeStationEvents,
 } from "./events.ts";
 

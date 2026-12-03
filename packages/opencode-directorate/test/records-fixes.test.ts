@@ -25,7 +25,7 @@ import { SettingsStore } from "../src/feature/settings/settings.ts";
 import { platformLayer } from "../src/index.ts";
 import type { Platform } from "../src/index.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { copyReview } from "../src/records/export.ts";
+import { copyReview } from "../src/records/export-copy.ts";
 import {
   ActiveSeal,
   CaptureArtifacts,

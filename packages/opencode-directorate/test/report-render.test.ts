@@ -12,7 +12,7 @@ import {
   Note,
   Verdict,
 } from "../src/feature/ledger/entry.ts";
-import type { VerdictKind } from "../src/feature/ledger/entry.ts";
+import type { VerdictKindSchema } from "../src/feature/ledger/entry.ts";
 import { Directive } from "../src/feature/report/directive.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Anchor } from "../src/seal/region.ts";
@@ -76,7 +76,7 @@ test("Outside Containment includes limits and unanswered notes but not assumptio
 
 const decided = (
   id: string,
-  verdict: VerdictKind,
+  verdict: typeof VerdictKindSchema.Type,
   o: { carried?: Carried; evidence?: string[]; severity?: "important" } = {}
 ) =>
   Entry.make({

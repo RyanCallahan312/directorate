@@ -11,11 +11,11 @@ import type { Actor } from "../src/feature/agents/agent.ts";
 import { agentOf, budgetLine } from "../src/feature/agents/agent.ts";
 import {
   Dispatch,
-  failedDispatches,
   followUpPrompt,
   mayBeFollowUp,
 } from "../src/feature/dispatch/lifecycle.ts";
 import type { TerminalStatus } from "../src/feature/dispatch/lifecycle.ts";
+import { failedDispatches } from "../src/feature/dispatch/obligations.ts";
 import { decide, verdictError } from "../src/feature/ledger/decide.ts";
 import {
   Carried,

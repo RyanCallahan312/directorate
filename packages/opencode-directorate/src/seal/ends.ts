@@ -4,6 +4,6 @@ export {
   FreshnessUnchecked,
 } from "./freshness.ts";
 
-export { endsFingerprint, endsPair } from "./resolved-ends.ts";
+export { endsFingerprint } from "./resolved-ends.ts";
 
 export { resolveEnds } from "./target-resolution.ts";

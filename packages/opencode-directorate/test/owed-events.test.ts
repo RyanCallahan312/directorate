@@ -29,12 +29,12 @@ import { Mailroom } from "../src/platform/mailroom.ts";
 import { oweEvent, OWED_FOR, takeOwed } from "../src/platform/owed-events.ts";
 import {
   Leased,
-  SHARE_DEADLINE,
   Station,
   StationDuties,
   stationDuties,
 } from "../src/platform/station.ts";
 import type { HostEvent } from "../src/platform/station.ts";
+import { SHARE_DEADLINE } from "../src/platform/station/protocol.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { reload, repo, sealOf, settled, twoLocations } from "./harness.ts";
 import { expectWarnings, runPromise } from "./logs.ts";

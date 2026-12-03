@@ -34,16 +34,11 @@ import { ActivationAdmission } from "./tool.ts";
 
 export { stationDuties, StationDuties, TappedAt } from "./station/duties.ts";
 
-export { stationMachine } from "./station/machine/machine.ts";
-
 export {
   isShipShare,
   Leased,
   Refused,
   ServerElsewhere,
-  SHARE_DEADLINE,
-  STANDBY_RECHECK,
-  TAP_BACKOFF,
 } from "./station/protocol.ts";
 
 export type { HostEvent } from "./station/protocol.ts";

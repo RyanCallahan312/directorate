@@ -15,15 +15,13 @@ import { bindingClaim } from "../src/platform/claims.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
-import { stationMachine } from "../src/platform/station.ts";
+import { stationMachine } from "../src/platform/station/machine/machine.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { BeatOutputSchema } from "../src/records/lease/protocol.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
-import {
-  bindingMachine,
-  SealInputSchema,
-} from "../src/workflow/review/binding.ts";
+import { SealInputSchema } from "../src/workflow/review/binding.ts";
+import { bindingMachine } from "../src/workflow/review/binding/machine/machine.ts";
 import { reviewMachine } from "../src/workflow/review/machine/machine.ts";
 import {
   EpilogueOutputSchema,

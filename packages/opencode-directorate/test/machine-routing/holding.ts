@@ -28,14 +28,14 @@ import { TestClock } from "effect/testing";
 import type { EventObject, EventRejection, SnapshotFrom } from "xstate";
 
 import { nodeProcessIdentity } from "../../src/platform/process-identity.ts";
+import { ServerLease } from "../../src/records/lease.ts";
+import { LEASE_FILE } from "../../src/records/lease/file.ts";
+import { holdingMachine } from "../../src/records/lease/machine/machine.ts";
 import {
   LeaseGranted,
   HeldElsewhere,
-  holdingMachine,
-  LEASE_FILE,
   LeaseUnplaced,
-  ServerLease,
-} from "../../src/records/lease.ts";
+} from "../../src/records/lease/protocol.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage } from "../machine-routing.ts";

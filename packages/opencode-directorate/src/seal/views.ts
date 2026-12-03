@@ -22,9 +22,7 @@ export { readLines } from "./file-page.ts";
 
 export { history, HistoryKindSchema, InvalidRead } from "./history.ts";
 
-export { OUTPUT_MAX_BYTES, OUTPUT_MAX_LINES } from "./page-budget.ts";
-
-export { pageRegions, renderRegions } from "./region-page.ts";
+export { renderRegions } from "./region-page.ts";
 
 const GrepSearchSchema = Schema.Struct({
   fixed: Schema.optional(Schema.Boolean),

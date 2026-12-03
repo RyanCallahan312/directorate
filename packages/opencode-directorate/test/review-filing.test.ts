@@ -28,7 +28,7 @@ import { ReviewDoor, ReviewObservation } from "../src/seal/seal.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { ReviewCapture } from "../src/workflow/review/capture.ts";
 import { ReviewDoorRefresh } from "../src/workflow/review/filing-channels.ts";
-import { sealing } from "../src/workflow/review/lifecycle.ts";
+import { prepareFreshCapture } from "../src/workflow/review/lifecycle.ts";
 import { orTestEnd, repo, stateConfig } from "./harness.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -118,7 +118,7 @@ const sealed = (dir: string) =>
   Effect.gen(function* seal() {
     const capture = yield* ReviewCapture;
 
-    const fresh = yield* sealing({
+    const fresh = yield* prepareFreshCapture({
       mode: "default",
       owner,
       repo: dir,

@@ -12,7 +12,6 @@ import {
   asEntryId,
   EntryIdSchema,
   entryIdsIn,
-  isEntryId,
   nthEntryId,
 } from "../src/feature/ledger/entry.ts";
 import type { EntryId } from "../src/feature/ledger/entry.ts";
@@ -79,7 +78,7 @@ test("an entry id is F and its 1-based filing number", () => {
   assert.ok(Option.isSome(asEntryId("F203")));
 
   for (const other of ["F0", "F01", "f1", "F", "E1", " F1", "F1a", SEAL]) {
-    assert.ok(!isEntryId(other), other);
+    assert.ok(Option.isNone(asEntryId(other)), other);
   }
 
   assert.throws(() => nthEntryId(0));

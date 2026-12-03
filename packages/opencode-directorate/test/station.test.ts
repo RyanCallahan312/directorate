@@ -19,7 +19,7 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { reviewClaim } from "../src/platform/claims.ts";
-import { LEASE_FILE } from "../src/records/lease.ts";
+import { LEASE_FILE } from "../src/records/lease/file.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { isolatedEnv } from "./env.ts";
 import {

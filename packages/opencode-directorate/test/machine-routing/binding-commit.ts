@@ -8,7 +8,7 @@ import { Deferred, Effect, FileSystem, Schema } from "effect";
 import type { SnapshotFrom } from "xstate";
 
 import { SealJson } from "../../src/seal/record.ts";
-import { bindingMachine } from "../../src/workflow/review/binding.ts";
+import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
 import { entries, harness, repo, settled, state } from "../harness.ts";
 import { runPromise } from "../logs.ts";
 

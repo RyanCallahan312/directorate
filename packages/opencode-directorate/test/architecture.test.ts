@@ -525,6 +525,101 @@ test("every src/ export is imported outside its module", () => {
   );
 });
 
+/**
+ * Exports only tests import, by why a test needs each one rather than the public route. A facade re-export only tests
+ * use is not a seam: the test imports the declaring module instead.
+ */
+const TEST_SEAMS = {
+  "deadline, limit or name a test asserts or plants exactly": [
+    "platform/claims.ts#claimKey",
+    "platform/owed-events.ts#OWED_FOR",
+    "records/export-list.ts#PAGE_SIZE",
+    "records/lease/file.ts#LEASE_FILE",
+    "seal/page-budget.ts#OUTPUT_MAX_BYTES",
+    "seal/page-budget.ts#OUTPUT_MAX_LINES",
+  ],
+  "failure or result a test asserts by its class": [
+    "feature/agents/registration.ts#BundledFileInvalid",
+    "platform/claims.ts#ClaimGranted",
+    "seal/capture.ts#CaptureDrift",
+    "seal/door.ts#Lockdown",
+    "seal/door.ts#NotOwner",
+    "seal/door.ts#SealReported",
+    "workflow/review/binding/cancellation-latches.ts#StartCancelled",
+    "workflow/ship/storage.ts#StorageUnanswered",
+  ],
+  "machine selector, input or event the routing and protocol tests drive": [
+    "feature/dispatch/machine/selectors.ts#settlementRun",
+    "feature/dispatch/settlement.ts#finished",
+    "seal/door.ts#AdmissionDecisionSchema",
+    "workflow/review/observer/definition.ts#RemoteInputSchema",
+    "workflow/ship/handoff.ts#isUnproven",
+    "workflow/ship/logic.ts#RenderReplySchema",
+    "workflow/ship/machine/selectors.ts#acceptedRequest",
+    "workflow/ship/machine/selectors.ts#handover",
+    "workflow/ship/machine/selectors.ts#heldJobOf",
+    "workflow/ship/machine/selectors.ts#isBusy",
+    "workflow/ship/machine/selectors.ts#isSubmitting",
+  ],
+  "process slot the overlap test reads in both trees at one path": [
+    "platform/mailroom.ts#inspection",
+  ],
+  "pure policy or rendering a unit test drives directly": [
+    "feature/agents/agent.ts#agentOf",
+    "feature/agents/registration.ts#parseMarkdown",
+    "feature/dispatch/events.ts#isSessionEvent",
+    "feature/dispatch/events.ts#sealsTouched",
+    "feature/ledger/decide.ts#decide",
+    "feature/ledger/decide.ts#verdictError",
+    "feature/ledger/show.ts#entryRow",
+    "feature/ledger/show.ts#sealHeader",
+    "feature/report/gates.ts#Hold",
+    "feature/report/gates.ts#coverageGate",
+    "feature/report/gates.ts#dossierGate",
+    "feature/report/gates.ts#driftGate",
+    "feature/report/gates.ts#personnelGate",
+    "feature/report/gates.ts#pushesBack",
+    "feature/report/gates.ts#seatsGate",
+    "feature/report/render.ts#renderReport",
+    "records/archive.ts#zipRegularFileTree",
+    "seal/diff.ts#hunkHeader",
+    "seal/region-page.ts#pageRegions",
+    "seal/resolved-ends.ts#endsPair",
+    "workflow/ship/handoff.ts#sameShip",
+  ],
+  "schema the arbitraries, wire and contract tests generate from": [
+    "feature/dispatch/seat.ts#PanelSeat",
+    "feature/ledger/entry.ts#Carried",
+    "feature/ledger/entry.ts#EntryIdSchema",
+    "workflow/ship/state.ts#StepFromStored",
+    "workflow/ship/storage.ts#AttachIntent",
+    "workflow/ship/storage.ts#shipStorage",
+  ],
+  "service, layer or step a test composes a slice from": [
+    "feature/dispatch/events.ts#subscribeSessionEvents",
+    "feature/report/filing.ts#finalize",
+    "gui.ts#configureInGui",
+    "index.ts#Platform",
+    "index.ts#platformLayer",
+    "platform/command.ts#command",
+    "platform/mailroom.ts#MailroomTelemetry",
+    "workflow/review/bureau.ts#reviewLayer",
+  ],
+};
+
+test("only the reviewed test seams are exports that only tests import", () => {
+  const testOnly = testOnlyExports(usagesOfSrc());
+  const reviewed = Object.values(TEST_SEAMS).flat();
+
+  assert.deepEqual(
+    {
+      stale: reviewed.filter((seam) => !testOnly.includes(seam)),
+      unreviewed: testOnly.filter((seam) => !reviewed.includes(seam)),
+    },
+    { stale: [], unreviewed: [] }
+  );
+});
+
 // ---------------------------------------------------------------------------
 // The GUI bundle and the other package entries
 

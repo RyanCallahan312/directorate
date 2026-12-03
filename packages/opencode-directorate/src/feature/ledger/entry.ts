@@ -15,7 +15,7 @@ export const EntryIdSchema = Schema.String.check(
 
 export type EntryId = typeof EntryIdSchema.Type;
 
-export const isEntryId = Schema.is(EntryIdSchema);
+const isEntryId = Schema.is(EntryIdSchema);
 
 export const asEntryId = Schema.decodeUnknownOption(EntryIdSchema);
 
@@ -59,8 +59,6 @@ export const VerdictKindSchema = Schema.Literals([
   "duplicate",
   "resolved",
 ]);
-
-export type VerdictKind = typeof VerdictKindSchema.Type;
 
 export const isConfirming = Schema.is(VerdictKindSchema.pick(["confirmed"]));
 
