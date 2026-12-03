@@ -18,7 +18,7 @@ Tests on the `TestClock` must not wait on the wall clock: step virtual time (`se
 
 Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml` and the [atlas tools](../src/statecharts/README.md). The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), every mutation and its pristine baseline, and rebuilding and comparing the atlas. A missing tool or stale atlas fails CI. CI leaves the published atlas and the committed controls report alone.
 
-Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation. The local CI timing target is under 60 seconds on the 18-core M5 Pro with toolchains installed and a warm dependency cache. Measure the whole command, not an individual stage or a Turbo cache hit.
+Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation.
 
 For semantic-refactor acceptance or replay only, run `bun run ci:deep` from the repository root for 2,000 whole-plugin scripts against `sem-base`. Use `bun run ci:deep --seed <N>` to repeat a corpus. This oracle needs Git history and the `sem-base` tag; regular CI, stress passes, and mutation sandboxes do not run it.
 

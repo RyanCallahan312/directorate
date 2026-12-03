@@ -10,6 +10,7 @@ export default defineConfig({
     ...core.ignorePatterns,
     "tools/oxlint/anti-slop/**",
     ".agents/**",
+    ".claude/**",
   ],
   jsPlugins: [
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
