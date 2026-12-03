@@ -9,6 +9,7 @@ These decisions record why Directorate uses these conventions. The pilot evidenc
 5. [Approved internal vocabulary](approved-vocabulary.md)
 6. [Observable differences](observable.md)
 7. [Cold-read exam results](cold-read-results.md)
+8. [Acceptance](acceptance.md)
 
 ## Evidence pin
 
