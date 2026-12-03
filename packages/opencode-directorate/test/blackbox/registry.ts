@@ -24,6 +24,8 @@ export interface RegistryOptions {
   readonly edits: "applied" | "ignored";
   /** Observes the plugin naming the default agent. */
   readonly defaultAgent?: (id: string) => void;
+  /** Observes each hook the plugin registers, as `<domain>.<name>`, in the order it registers them. */
+  readonly hooked?: (key: string) => void;
   /** Observes an event the plugin's RPC server emits. */
   readonly rpcEvent?: (id: string, args: unknown[]) => void;
 }
@@ -39,6 +41,7 @@ export const hostRegistry = <
 >({
   defaultAgent,
   edits,
+  hooked,
   rpcEvent,
 }: RegistryOptions) => {
   const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
@@ -92,6 +95,7 @@ export const hostRegistry = <
       Effect.sync(() => {
         const key = `${domain}.${name}`;
         hooks.set(key, [...(hooks.get(key) ?? []), handler]);
+        hooked?.(key);
 
         return registered;
       }),
