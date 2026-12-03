@@ -8,6 +8,7 @@ import { Scope } from "effect";
 import type { Schema } from "effect";
 
 import { callbacks, required } from "./callbacks.ts";
+import type { HostFault } from "./faults.ts";
 import { snapshot, startTime } from "./files.ts";
 import type { Recording, Roots } from "./recording.ts";
 import { checkpoint } from "./runtime.ts";
@@ -84,8 +85,7 @@ export const driver = (
     }
 
     scope = Scope.makeUnsafe();
-    world.crashed.clear();
-    world.ack.clear();
+    world.faults.restart();
     current = await worldActivation();
     await runtime.activate(plugin, current.context, scope, signal);
     await wait(current.pull.promise, signal);
@@ -354,12 +354,12 @@ export const driver = (
         signal
       ),
     execution,
-    fault: (kind: string, sessionID: string) => {
-      if (world.faults.has(sessionID)) {
+    fault: (kind: HostFault, sessionID: string) => {
+      if (world.faults.armed.has(sessionID)) {
         throw new Error(`Already armed a fault for ${sessionID}`);
       }
 
-      world.faults.set(sessionID, kind);
+      world.faults.armed.set(sessionID, kind);
     },
     hold: (point: string, skip: number) => {
       if (world.gates.has(point)) {
