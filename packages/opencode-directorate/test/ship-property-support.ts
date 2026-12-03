@@ -48,9 +48,9 @@ import type { Types } from "effect";
 import { TestClock } from "effect/testing";
 
 import directorate from "../src/index.ts";
-import { inspection } from "../src/platform/mailroom.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
+import { inspectionQuiet } from "./globals.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
 
@@ -684,8 +684,7 @@ const instance = Effect.fnUntraced(function* instance(
 export type Instance = Effect.Success<ReturnType<typeof instance>>;
 
 /** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
-const quiet = () =>
-  [...inspection().settled.values()].every((probe) => probe());
+const quiet = inspectionQuiet;
 
 /** Waits until every activation is quiet, twice in a row a macrotask apart (an effect just woken runs in between). */
 const quiesced: Effect.Effect<void> = Effect.gen(function* quiesced() {

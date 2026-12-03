@@ -1,42 +1,16 @@
-// Tests run their effects through these runners, which log into memory instead of the console. A warning or error fails
-// the test (through `afterEach(verifyLogs)`) unless the test declared it with `expectWarnings`.
+// The checks after each test: a warning or error the test's effects logged (through the runners in `memory-log.ts`) fails
+// the test, through `afterEach(verifyLogs)`, unless the test declared it with `expectWarnings`; so does a dead letter, or
+// a live entry it left in the plugin's process-wide tables, which this reads only through their global symbols.
 import assert from "node:assert/strict";
-import { inspect } from "node:util";
 
-import { Cause, Effect, Logger, LogLevel, Predicate } from "effect";
+import { LogLevel } from "effect";
 
 import { inspectionDeadLetters, verifyGlobals } from "./globals.ts";
+import { takeLogged } from "./memory-log.ts";
 
-const logged: { level: LogLevel.LogLevel; text: string }[] = [];
+export { runPromise, runPromiseExit } from "./memory-log.ts";
+
 let expected: RegExp[] = [];
-
-const memory = Logger.make(({ cause, logLevel, message }) => {
-  const parts: unknown[] = Array.isArray(message) ? message : [message];
-
-  logged.push({
-    level: logLevel,
-    text: [
-      ...parts.map((part) =>
-        Predicate.isString(part) ? part : inspect(part, { depth: 8 })
-      ),
-      ...(cause.reasons.length > 0 ? [Cause.pretty(cause)] : []),
-    ].join(" "),
-  });
-});
-
-const quiet = Logger.layer([memory]);
-
-/** `Effect.runPromise`, logging into memory. */
-export const runPromise = <A, E>(
-  effect: Effect.Effect<A, E>,
-  options?: Effect.RunOptions
-) => Effect.runPromise(effect.pipe(Effect.provide(quiet)), options);
-
-/** `Effect.runPromiseExit`, logging into memory. */
-export const runPromiseExit = <A, E>(
-  effect: Effect.Effect<A, E>,
-  options?: Effect.RunOptions
-) => Effect.runPromiseExit(effect.pipe(Effect.provide(quiet)), options);
 
 /** The warnings this test causes on purpose: each pattern must match a logged warning or error. */
 export const expectWarnings = (...patterns: RegExp[]) => {
@@ -56,8 +30,7 @@ export const verifyLogs = () => {
   const dropped = deadLetters - seen;
   seen = deadLetters;
 
-  const warnings = logged
-    .splice(0)
+  const warnings = takeLogged()
     .filter(({ level }) => LogLevel.isGreaterThanOrEqualTo(level, "Warn"))
     .map(({ text }) => text);
 
