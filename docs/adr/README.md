@@ -8,6 +8,7 @@ These decisions record why Directorate uses these conventions. The pilot evidenc
 4. [Boundary naming and the deep gate](naming-and-gates.md)
 5. [Approved internal vocabulary](approved-vocabulary.md)
 6. [Observable differences](observable.md)
+7. [Cold-read exam results](cold-read-results.md)
 
 ## Evidence pin
 
@@ -17,4 +18,4 @@ See the [pilot witness and replay notes](https://github.com/RyanCallahan312/dire
 
 ## Historical evidence
 
-The retired audits, admissions, and oracle sensitivity report are available in Git at `da1eacf69be7f70badfbeb05e6c3621982aa50f2`. The cold-read exam's [frozen questions, keys, and baseline scores](https://github.com/RyanCallahan312/directorate/tree/d0f609893fbcdcc2f8e4bc697af5cda5f2e31d85/refactor/exam) are available separately. The [property matrix](../../packages/opencode-directorate/test/PROPERTIES.md) points to the preservation evidence.
+The retired audits, admissions, and oracle sensitivity report are available in Git at `da1eacf69be7f70badfbeb05e6c3621982aa50f2`. The cold-read exam's [frozen questions, keys, and baseline scores](https://github.com/RyanCallahan312/directorate/tree/d0f609893fbcdcc2f8e4bc697af5cda5f2e31d85/refactor/exam) are available separately; the [final results](cold-read-results.md) grade the candidate against them. The [property matrix](../../packages/opencode-directorate/test/PROPERTIES.md) points to the preservation evidence.
