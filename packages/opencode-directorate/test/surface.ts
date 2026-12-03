@@ -10,6 +10,8 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import type { Rpc, Skill } from "@opencode/plugin/effect";
+import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { ConfigProvider, Effect, Exit, Schema, Scope, Stream } from "effect";
 
 import { hostRegistry } from "./blackbox/registry.ts";
@@ -71,7 +73,26 @@ export const captureSurface = async () => {
   const hooks: string[] = [];
   const subscriptions: Schema.Json[] = [];
 
+  const commands: CommandDefinition[] = [];
+  const rpcs: { definition: Rpc.Definition; handlers: object }[] = [];
+  const skills: Skill.Info[] = [];
+  const tools: RegisteredTool[] = [];
+
   const registry = hostRegistry<RegisteredTool, unknown, unknown>({
+    added: {
+      command: (definition) => {
+        commands.push(definition);
+      },
+      rpc: (definition, handlers) => {
+        rpcs.push({ definition, handlers });
+      },
+      skill: (skill) => {
+        skills.push(skill);
+      },
+      tool: (tool) => {
+        tools.push(tool);
+      },
+    },
     edits: "ignored",
     hooked: (key) => {
       hooks.push(key);
@@ -140,7 +161,7 @@ export const captureSurface = async () => {
     return { ...fields, system: digest(decodeString(system)) };
   });
 
-  const skills = [...registry.skills.values()].map((skill) => {
+  const skillEntries = skills.map((skill) => {
     const { content, ...fields } = decodeSkill(skill);
 
     return {
@@ -150,25 +171,30 @@ export const captureSurface = async () => {
     };
   });
 
-  const commands = [...registry.commands.values()].map(
-    ({ description, name }) =>
-      description === undefined ? { name } : { description, name }
+  const commandEntries = commands.map(({ description, name }) =>
+    description === undefined ? { name } : { description, name }
   );
 
-  const rpcs = [...registry.rpcs.values()].map(({ definition, handlers }) => ({
+  const rpcEntries = rpcs.map(({ definition, handlers }) => ({
     handlers: Object.keys(handlers),
     id: definition.id,
     methods: Object.keys(definition.methods),
   }));
 
-  const tools = [...registry.tools.values()].map(
-    ({ description, input, name, options }) => ({
-      description,
-      input: decodeJson(Schema.toJsonSchemaDocument(input)),
-      name,
-      options: options ?? null,
-    })
-  );
+  const toolEntries = tools.map(({ description, input, name, options }) => ({
+    description,
+    input: decodeJson(Schema.toJsonSchemaDocument(input)),
+    name,
+    options: options ?? null,
+  }));
 
-  return { agents, commands, hooks, rpcs, skills, subscriptions, tools };
+  return {
+    agents,
+    commands: commandEntries,
+    hooks,
+    rpcs: rpcEntries,
+    skills: skillEntries,
+    subscriptions,
+    tools: toolEntries,
+  };
 };

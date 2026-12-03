@@ -16,7 +16,7 @@ const transform =
       return registered;
     });
 
-export interface RegistryOptions {
+export interface RegistryOptions<RegisteredTool, RpcHandler> {
   /**
    * Whether the plugin's removals and edits of agents, skills and tools take effect (the black-box world) or are ignored
    * (the harness).
@@ -28,6 +28,19 @@ export interface RegistryOptions {
   readonly hooked?: (key: string) => void;
   /** Observes an event the plugin's RPC server emits. */
   readonly rpcEvent?: (id: string, args: unknown[]) => void;
+  /**
+   * Observes each registration the plugin hands the host, in order, before the registry files it by name: a second
+   * registration under one name replaces the first in the registry, but is still observed.
+   */
+  readonly added?: {
+    readonly command?: (definition: CommandDefinition) => void;
+    readonly rpc?: (
+      definition: Rpc.Definition,
+      handlers: Record<string, RpcHandler>
+    ) => void;
+    readonly skill?: (skill: Skill.Info) => void;
+    readonly tool?: (tool: RegisteredTool) => void;
+  };
 }
 
 /**
@@ -39,11 +52,12 @@ export const hostRegistry = <
   RpcHandler,
   HookHandler,
 >({
+  added,
   defaultAgent,
   edits,
   hooked,
   rpcEvent,
-}: RegistryOptions) => {
+}: RegistryOptions<RegisteredTool, RpcHandler>) => {
   const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
   const skills = new Map<string, Skill.Info>();
   const commands = new Map<string, CommandDefinition>();
@@ -85,6 +99,7 @@ export const hostRegistry = <
     command: {
       transform: transform({
         add: (definition: CommandDefinition) => {
+          added?.command?.(definition);
           commands.set(definition.name, definition);
         },
       }),
@@ -108,6 +123,7 @@ export const hostRegistry = <
         handlers: Record<string, RpcHandler>
       ) =>
         Effect.sync(() => {
+          added?.rpc?.(definition, handlers);
           rpcs.set(definition.id, { definition, handlers });
 
           return {
@@ -137,6 +153,7 @@ export const hostRegistry = <
     skill: {
       transform: transform({
         add: (skill: Skill.Info) => {
+          added?.skill?.(skill);
           skills.set(skill.id, skill);
         },
         get: (id: string) => skills.get(id),
@@ -159,6 +176,7 @@ export const hostRegistry = <
     tool: {
       transform: transform({
         add: (tool: RegisteredTool) => {
+          added?.tool?.(tool);
           tools.set(tool.name, tool);
         },
         get: (id: string) => {
