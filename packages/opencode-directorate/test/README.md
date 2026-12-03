@@ -12,7 +12,17 @@ The two overlap worker-reap fixtures also have 120 seconds for revision staging,
 
 The TypeScript 7.0.2 dependency patch lets `API.close()` shut down on EOF instead of racing it with SIGTERM. Its five-second watchdog starts after the transport hands off EOF and watches process exit, not stdio drain. On a TypeScript upgrade, run `bun run test:file 'test/native-compiler*.test.ts'` to check whether the patch is still needed. Keep the patch registered in the root manifest as well as the lockfile: Bun 1.3.14 does not apply a lockfile-only patch on a clean frozen install.
 
-Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The harness's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
+Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The fake host's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
+
+## The fake OpenCode host
+
+Tests run the plugin against one fake OpenCode host, defined once in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the tool, hook, and command invokers (`invokers.ts`), and the admission and ship-write faults (`faults.ts`). Where two hosts need different behaviour, the difference is an option on the shared piece, so change the piece rather than copying it. `test/blackbox/` imports nothing from `src/`, because the oracle copies it into the `sem-base` tree.
+
+- `blackbox/fake-host.ts` assembles the host the example tests use. `harness.ts` is its `node:test` adapter: it owns the temporary state root and repositories, closes each test's activations and releases its holds when the test ends, and checks logs and process tables after every test. Each test gets its own host world, `testWorld()`, holding storage, instruction entries, the inbox, and session records. Every activation the test builds shares that world, including a second Location and the activation a reload builds, unless the test passes another. The next test starts from an empty world.
+- `blackbox/world.ts` assembles the black-box oracle's traced, scripted world.
+- `ship-property-support.ts` and `dispatch-property-support.ts` assemble the hosts for the Ship handoff and Dispatch settlement properties. `surface.ts` records the plugin's registrations through the shared registry.
+
+A change to a shared piece reaches every host. Run `node --test 'test/blackbox/*.test.ts'`, `bun run test:changed`, and the properties whose host uses the piece.
 
 ## Before a merge: run local CI once
 
