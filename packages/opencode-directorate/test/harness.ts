@@ -712,7 +712,7 @@ export const harness = async (
           })
         ),
     },
-    app: { version: "2.4.3" },
+    app: { version: "2.4.4" },
     command: {
       transform: (register: (editor: CommandEditor) => void) =>
         Effect.sync(() => {
