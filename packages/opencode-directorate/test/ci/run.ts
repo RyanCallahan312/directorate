@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
-import { devNull } from "node:os";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
@@ -41,6 +42,223 @@ export const scheduleJobs = <Job, Result>(
   concurrency: number,
   run: (job: Job) => Effect.Effect<Result>
 ) => Effect.forEach(jobs, run, { concurrency });
+
+export interface AllowedSkip {
+  readonly files: readonly string[];
+  readonly name: string;
+}
+
+interface BunJobOptions {
+  readonly cwd?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly allowedSkips?: readonly AllowedSkip[];
+}
+
+// Bun's JUnit report combines skips, todos and name-filtered cases. Its quiet
+// console summary distinguishes them; require both reports to agree.
+const bunBanner =
+  /^bun test v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)? \([\da-fA-F]+\)\n/u;
+
+const bunSummary =
+  /^\n (?<passed>[1-9]\d*) pass\n(?: (?<skipped>[1-9]\d*) skip\n)?(?: (?<filtered>[1-9]\d*) filtered out\n)? 0 fail\n(?: (?<assertions>[1-9]\d*) expect\(\) calls\n)?Ran (?<ran>\d+) tests? across [1-9]\d* files?\. \[\d+(?:\.\d+)?m?s\]\n/u;
+
+const missingPasses =
+  "Bun suite failed, skipped tests, or did not report any passing tests.";
+
+const expectedBunSkips = (
+  junit: string,
+  skipped: number,
+  allowedSkips: readonly AllowedSkip[],
+  cwd: string
+) => {
+  if ([...junit.matchAll(/<skipped \/>/gu)].length !== skipped) {
+    return false;
+  }
+
+  // Bun attributes imported tests to their entry file and can report cwd-relative paths.
+  const skippedCases = junit.matchAll(
+    /<testcase name="(?<name>[^"]*)" [^>\r\n]*\bfile="(?<file>[^"]*)"[^>\r\n]*>\n\s*<skipped \/>/gu
+  );
+
+  const resolveFile = (file: string) =>
+    path.resolve(cwd, file.replaceAll("\\", "/"));
+
+  const matched = new Set<number>();
+
+  for (const { groups } of skippedCases) {
+    if (groups?.file === undefined) {
+      return false;
+    }
+
+    const reportedFile = resolveFile(groups.file);
+
+    const index = allowedSkips.findIndex(
+      (allowed) =>
+        groups.name === allowed.name &&
+        allowed.files.some((file) => resolveFile(file) === reportedFile)
+    );
+
+    if (index === -1 || matched.has(index)) {
+      return false;
+    }
+
+    matched.add(index);
+  }
+
+  return matched.size === skipped;
+};
+
+const bunJunitTotals = (junit: string) => {
+  const header = /^<testsuites\b[^\r\n]*>/mu.exec(junit)?.[0] ?? "";
+  const attributes = header.matchAll(/\s(?<key>[a-z]+)="(?<value>[^"]*)"/gu);
+
+  const totals = new Map(
+    attributes.map(({ groups }) => [groups?.key, groups?.value])
+  );
+
+  const tests = Number(totals.get("tests"));
+
+  if (
+    tests > 0 &&
+    totals.get("failures") === "0" &&
+    (totals.get("errors") ?? "0") === "0"
+  ) {
+    return {
+      assertions: totals.get("assertions"),
+      skipped: Number(totals.get("skipped")),
+      tests,
+    };
+  }
+};
+
+export const validateBunTest = (
+  stdout: string,
+  stderr: string,
+  junit: string,
+  nameFiltered: boolean,
+  allowedSkips: readonly AllowedSkip[] = [],
+  cwd = process.cwd()
+) => {
+  const totals = bunJunitTotals(junit);
+
+  if (totals === undefined) {
+    return { failure: missingPasses, passed: 0 };
+  }
+
+  const output = bunSummary.exec(stderr);
+
+  if (bunBanner.exec(stdout)?.[0] !== stdout || output?.[0] !== stderr) {
+    return { failure: "Bun emitted unexpected stdout or stderr.", passed: 0 };
+  }
+
+  const {
+    passed: passes,
+    skipped: skips = "0",
+    filtered: matches = "0",
+    assertions = "0",
+    ran: runs,
+  } = output.groups ?? {};
+
+  const passed = Number(passes);
+  const skipped = Number(skips);
+  const filtered = Number(matches);
+  const ran = Number(runs);
+
+  // JUnit can't distinguish a name-filtered case from a platform skip.
+  const skipsAllowed =
+    filtered === 0
+      ? expectedBunSkips(junit, skipped, allowedSkips, cwd)
+      : skipped === 0 && nameFiltered;
+
+  if (
+    !skipsAllowed ||
+    ran !== passed + skipped ||
+    totals.tests !== ran + filtered ||
+    totals.skipped !== skipped + filtered ||
+    totals.assertions !== assertions
+  ) {
+    return { failure: missingPasses, passed: 0 };
+  }
+
+  return { failure: undefined, passed };
+};
+
+export const runBunTests = async (
+  args: readonly string[],
+  { cwd = process.cwd(), env = process.env, allowedSkips }: BunJobOptions = {}
+) => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "directorate-bun-test-"));
+  const report = path.join(scratch, "junit.xml");
+  const maxBuffer = 256 * 1024;
+
+  try {
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        "test",
+        "--only-failures",
+        "--reporter=junit",
+        `--reporter-outfile=${report}`,
+        ...args,
+      ],
+      {
+        cwd,
+        env: {
+          ...env,
+          AGENT: "0",
+          FORCE_COLOR: undefined,
+          NO_COLOR: "1",
+          NODE_TEST_CONTEXT: undefined,
+        },
+        stderr: "pipe",
+        stdin: "ignore",
+        stdout: "pipe",
+      }
+    );
+
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+
+    const result = { code, stderr, stdout };
+
+    if (result.code !== 0) {
+      return { ...result, failure: `bun test exit ${result.code}`, passed: 0 };
+    }
+
+    const size = statSync(report, { throwIfNoEntry: false })?.size ?? 0;
+
+    if (size > maxBuffer) {
+      return {
+        ...result,
+        failure: `Bun JUnit report exceeded ${maxBuffer} bytes.`,
+        passed: 0,
+      };
+    }
+
+    const junit = size > 0 ? readFileSync(report, "utf-8") : "";
+
+    const nameFiltered = args.some((arg) =>
+      /^(?:-t|--test-name-pattern)(?:=|$)/u.test(arg)
+    );
+
+    return {
+      ...result,
+      ...validateBunTest(
+        result.stdout,
+        result.stderr,
+        junit,
+        nameFiltered,
+        allowedSkips,
+        cwd
+      ),
+    };
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+};
 
 class StageError extends Schema.TaggedError<
   StageError,
@@ -242,7 +460,7 @@ const ci = all(
               "product",
             ]),
             packageTests(
-              "Compatibility — stored formats, overlap, and package contract",
+              "Compatibility — stored formats, overlap, package contract, and host conformance",
               config,
               ["--suite", "compatibility"]
             ),
@@ -251,6 +469,10 @@ const ci = all(
               config,
               ["--suite", "harness"]
             ),
+            packageTests("Engineering policy — package tests", config, [
+              "--suite",
+              "policy",
+            ]),
             stage("Harness — mutation controls", {
               args: ["test/controls/run.ts", "--ci", "--jobs", "12"],
               command: "bun",
@@ -263,10 +485,15 @@ const ci = all(
         )
       )
     ),
-    bun("Engineering policy — lint and format", "lint"),
+    all(
+      [
+        bun("Engineering policy — lint and format", "lint"),
+        bun("Harness — tools and policy-rule tests", "test:tools"),
+      ],
+      1
+    ),
     bun("Engineering policy — patched typecheck", "typecheck", pkg),
     bun("Engineering policy — tools typecheck", "check:tools"),
-    bun("Harness — tools, blackbox, and policy-rule tests", "test:tools"),
     bun("Engineering policy — Effect skill", "check:effect-skill", root, false),
   ],
   6

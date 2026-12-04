@@ -401,7 +401,7 @@ export const permissionEvent = (
 
 /**
  * One plugin activation over the fake host. Session ids are unique per harness (real ones are), unless `ids` shares them
- * across a reload. Its host world is the test's, unless `world` names another.
+ * across a reload. Its host world is the test's, unless `world` names another. Pass `"native"` for the plugin's own spawner.
  */
 export const harness = async (
   dir: string,
@@ -412,7 +412,8 @@ export const harness = async (
   existing?: { agent: Types.DeepMutable<Agent.Info>; skill: Skill.Info },
   commandsLayer:
     | Layer.Layer<ChildProcessSpawner>
-    | Layer.Layer<never> = cachedGitSpawnerLayer,
+    | Layer.Layer<never>
+    | "native" = cachedGitSpawnerLayer,
   activate = plugin.effect,
   host: HostWorld = world
 ) => {
@@ -448,7 +449,12 @@ export const harness = async (
   await run(
     activate(hostContext).pipe(
       Effect.provideService(Scope.Scope, scope),
-      Effect.provide(Layer.merge(stateConfig, commandsLayer))
+      Effect.provide(
+        Layer.merge(
+          stateConfig,
+          commandsLayer === "native" ? Layer.empty : commandsLayer
+        )
+      )
     )
   );
 

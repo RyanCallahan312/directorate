@@ -4,11 +4,21 @@ import {
   cpSync,
   existsSync,
   lstatSync,
+  mkdtempSync,
   readFileSync,
+  renameSync,
+  rmSync,
 } from "node:fs";
 import path from "node:path";
 
 import { trackTemplateCopy } from "./cached-git-spawner.ts";
+
+/** Match a copied index's stat records to the worktree before sparse checkout. */
+export const refreshFixtureIndex = (dir: string) => {
+  execFileSync("git", ["-C", dir, "update-index", "-q", "--refresh"], {
+    stdio: "pipe",
+  });
+};
 
 /** Only for fresh, private fixture directories, never bare repos or linked worktrees. */
 export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
@@ -59,18 +69,56 @@ export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
   );
 };
 
-/** Each test worker seeds once; callers get independent copies of the worktree and .git. */
+const sharedTemplate = (
+  cacheDir: string,
+  key: string,
+  setup: (dir: string) => void
+) => {
+  const hash = new Bun.CryptoHasher("sha256").update(key).digest("hex");
+  const template = path.join(cacheDir, hash);
+
+  if (existsSync(template)) {
+    return template;
+  }
+
+  const seed = mkdtempSync(`${template}-`);
+
+  try {
+    setup(seed);
+
+    try {
+      renameSync(seed, template);
+    } catch (error) {
+      if (!existsSync(template)) {
+        throw error;
+      }
+    }
+  } finally {
+    rmSync(seed, { force: true, recursive: true });
+  }
+
+  return template;
+};
+
+/** Callers always receive independent copies of the worktree and .git. */
 export const repoTemplate = (
   newDir: () => string,
-  setup: (dir: string) => void
+  setup: (dir: string) => void,
+  key = setup.toString()
 ) => {
   let template: string | undefined;
 
   return (): string => {
     if (template === undefined) {
-      const seed = newDir();
-      setup(seed);
-      template = seed;
+      const cacheDir = process.env.DIRECTORATE_TEMPLATE_CACHE_DIR;
+
+      if (cacheDir === undefined) {
+        const seed = newDir();
+        setup(seed);
+        template = seed;
+      } else {
+        template = sharedTemplate(cacheDir, key, setup);
+      }
     }
 
     const dir = newDir();

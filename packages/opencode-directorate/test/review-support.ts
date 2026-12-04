@@ -35,7 +35,11 @@ import {
   fakeCommandLayer,
 } from "./cached-git-spawner.ts";
 import { createSeal } from "./fixtures.ts";
-import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import {
+  initFixtureRepo,
+  refreshFixtureIndex,
+  repoTemplate,
+} from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -142,8 +146,21 @@ process.on("exit", () => {
   }
 });
 
-export const g = (dir: string, ...a: string[]) =>
-  execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString();
+export const g = (dir: string, ...a: string[]) => {
+  if (a[0] === "sparse-checkout") {
+    refreshFixtureIndex(dir);
+  }
+
+  return execFileSync("git", ["-C", dir, ...a], {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: process.env.GIT_AUTHOR_DATE ?? "2026-01-01T00:00:00Z",
+      GIT_COMMITTER_DATE:
+        process.env.GIT_COMMITTER_DATE ?? "2026-01-01T00:00:00Z",
+    },
+    stdio: "pipe",
+  }).toString();
+};
 
 export const MATH =
   "export function div(a: number, b: number) {\n  return a / b\n}\n";
@@ -159,15 +176,11 @@ export const write = (dir: string, p: string, c: string | Buffer) => {
 };
 
 const repoDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
+  const dir = fs.realpathSync(mkdtempSync(join(tmpdir(), "directorate-repo-")));
   dirs.push(dir);
 
   return dir;
 };
-
-const emptyRepo = repoTemplate(repoDir, (dir) => {
-  initFixtureRepo(dir);
-});
 
 const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
   for (const [p, c] of Object.entries(files)) {
@@ -175,23 +188,50 @@ const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
   }
 
   g(dir, "add", ".");
-  g(dir, "commit", "-qm", "init");
+  execFileSync("git", ["-C", dir, "commit", "-qm", "init"], {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+      GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+    },
+    stdio: "pipe",
+  });
 };
 
-const defaultRepo = repoTemplate(repoDir, (dir) => {
-  initFixtureRepo(dir);
-  commitFiles(dir, defaultFiles);
-});
+const templates = new Map<string, () => string>();
 
-export const repo = (files?: Record<string, string | Buffer>): string => {
-  if (files === undefined) {
-    return defaultRepo();
+export const repo = (
+  files: Record<string, string | Buffer> = defaultFiles
+): string => {
+  const contents = Object.entries(files).toSorted(([a], [b]) =>
+    a < b ? -1 : Number(a !== b)
+  );
+
+  const hash = new Bun.CryptoHasher("sha256");
+
+  for (const [name, value] of contents) {
+    const bytes = Buffer.from(value);
+    hash.update(JSON.stringify([name, bytes.length]));
+    hash.update(bytes);
   }
 
-  const dir = emptyRepo();
-  commitFiles(dir, files);
+  const key = `review-repo:${hash.digest("hex")}`;
 
-  return dir;
+  let template = templates.get(key);
+
+  if (template === undefined) {
+    template = repoTemplate(
+      repoDir,
+      (dir) => {
+        initFixtureRepo(dir);
+        commitFiles(dir, files);
+      },
+      key
+    );
+    templates.set(key, template);
+  }
+
+  return template();
 };
 
 export const directoryLink = (target: string, link: string) =>

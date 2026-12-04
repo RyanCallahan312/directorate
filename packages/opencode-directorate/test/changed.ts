@@ -94,6 +94,25 @@ const isFile = (file: string) =>
 const textOf = (file: string) =>
   readFileSync(path.join(packageRoot, file), "utf-8");
 
+// The graph describes a single checkout snapshot. Classify changed paths on
+// the live filesystem separately, so a removed input still forces a full run.
+const memoizeByFile = <A>(read: (file: string) => A) => {
+  const cache = new Map<string, A>();
+
+  return (file: string) => {
+    const cached = cache.get(file);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const value = read(file);
+    cache.set(file, value);
+
+    return value;
+  };
+};
+
 const resolveImport = (file: string, specifier: string) => {
   if (specifier === "@rc312/opencode-directorate") {
     return "src/index.ts";
@@ -111,7 +130,7 @@ const resolveImport = (file: string, specifier: string) => {
   ].find(isFile);
 };
 
-const importsOf = (file: string) => {
+const importsOf = memoizeByFile((file): readonly string[] => {
   if (
     !/\.(?:[cm]?ts|tsx|[cm]?js|jsx)(?:\.txt)?$/u.test(file) ||
     !isFile(file)
@@ -146,7 +165,7 @@ const importsOf = (file: string) => {
   }
 
   return targets;
-};
+});
 
 const traverse = (
   file: string,
@@ -166,12 +185,16 @@ const traverse = (
 };
 
 /** Every file reached through imports and literal file URLs, including the starting file. */
-export const reachedFrom = (file: string) => traverse(file, importsOf);
+export const reachedFrom = memoizeByFile((file): ReadonlySet<string> =>
+  traverse(file, importsOf)
+);
 
 const packageContract = "test/package-contract.test.ts";
 const overlap = "test/reload-overlap.test.ts";
 const contracts = "test/contracts.test.ts";
 const pluginSettings = "test/plugin-settings.test.ts";
+const guiEntry = "src/gui.ts";
+const guiTests = [packageContract, pluginSettings];
 
 // Runtime consumers whose paths cannot be inferred from their imports or literal file URLs.
 const runtimeConsumers = {
@@ -180,20 +203,20 @@ const runtimeConsumers = {
     "test/plugin-review/children.test.ts",
     packageContract,
   ],
-  "dist/": [packageContract, pluginSettings],
+  "dist/": guiTests,
   "skills/": ["src/feature/agents/registration.ts", packageContract],
   "test/machines/fixtures/": ["test/machines-inventory.test.ts"],
   "test/overlap/": [overlap],
   "test/package-fixtures/": [packageContract],
   "test/stored/": [contracts],
   "test/wire/": [contracts],
-  "vite.config.ts": [packageContract, pluginSettings],
+  "vite.config.ts": guiTests,
 };
 
 const runtimeImports = new Map<string, readonly string[]>([
   [contracts, ["test/wire/worker.ts"]],
-  [packageContract, ["src/index.ts", "src/gui.ts", "src/rpc.ts", "src/tui.ts"]],
-  [pluginSettings, ["src/gui.ts"]],
+  [packageContract, ["src/index.ts", guiEntry, "src/rpc.ts", "src/tui.ts"]],
+  [pluginSettings, [guiEntry]],
 ]);
 
 const consumersOf = (file: string) =>
@@ -208,35 +231,20 @@ interface TestEntry {
   readonly reach: ReadonlySet<string>;
 }
 
-const makeTestEntry = () => {
-  const cache = new Map<string, readonly string[]>();
+const dependencies = memoizeByFile((file) => [
+  ...importsOf(file),
+  ...(runtimeImports.get(file) ?? []),
+]);
 
-  const dependencies = (file: string) => {
-    const cached = cache.get(file);
-
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const inputs = [...importsOf(file), ...(runtimeImports.get(file) ?? [])];
-    cache.set(file, inputs);
-
-    return inputs;
-  };
-
-  return (file: string): TestEntry => ({
-    file,
-    reach: traverse(file, dependencies),
-  });
-};
+const testEntry = memoizeByFile((file): TestEntry => ({
+  file,
+  reach: traverse(file, dependencies),
+}));
 
 /** Only split import-only wrappers whose children register tests and import any wrapper setup themselves. */
-const wrapperChildren = (
-  entry: TestEntry,
-  testEntry: ReturnType<typeof makeTestEntry>
-) => {
+const wrapperChildren = memoizeByFile((file): readonly TestEntry[] => {
   const imports: string[] = [];
-  let rest = textOf(entry.file);
+  let rest = textOf(file);
 
   while (rest.trim() !== "") {
     const match = SIDE_EFFECT_IMPORT.exec(rest);
@@ -245,7 +253,7 @@ const wrapperChildren = (
       return [];
     }
 
-    const imported = resolveImport(entry.file, match.groups?.specifier ?? "");
+    const imported = resolveImport(file, match.groups?.specifier ?? "");
 
     if (imported === undefined) {
       return [];
@@ -257,15 +265,15 @@ const wrapperChildren = (
 
   const children = imports
     .values()
-    .filter((file) => file !== HARNESS)
+    .filter((imported) => imported !== HARNESS)
     .map(testEntry)
     .toArray();
 
   if (
     children.some(
-      ({ file, reach }) =>
-        !file.startsWith(`${entry.file.slice(0, -".test.ts".length)}/`) ||
-        !BUN_TEST_IMPORT.test(textOf(file)) ||
+      ({ file: child, reach }) =>
+        !child.startsWith(`${file.slice(0, -".test.ts".length)}/`) ||
+        !BUN_TEST_IMPORT.test(textOf(child)) ||
         (imports.includes(HARNESS) && !reach.has(HARNESS))
     )
   ) {
@@ -273,9 +281,15 @@ const wrapperChildren = (
   }
 
   return children;
-};
+});
 
-const entries = (testEntry: ReturnType<typeof makeTestEntry>) => {
+let cachedRoots: readonly TestEntry[] | undefined;
+
+const entries = () => {
+  if (cachedRoots !== undefined) {
+    return cachedRoots;
+  }
+
   const tests = readdirSync(path.join(packageRoot, "test"), {
     encoding: "utf-8",
     recursive: true,
@@ -293,7 +307,7 @@ const entries = (testEntry: ReturnType<typeof makeTestEntry>) => {
     .toArray();
 
   // The tools runner also owns standalone nested tests such as the CI and controls harnesses.
-  return [
+  cachedRoots = [
     ...topLevel,
     ...tests
       .values()
@@ -304,6 +318,8 @@ const entries = (testEntry: ReturnType<typeof makeTestEntry>) => {
       )
       .map(testEntry),
   ];
+
+  return cachedRoots;
 };
 
 const broadChange = (file: string) => {
@@ -326,7 +342,7 @@ const broadChange = (file: string) => {
 
 /** Controls cannot narrow a non-imported runtime input to individual mutation guards. */
 export const controlsFallback = (changed: ReadonlySet<string>) => {
-  const roots = entries(makeTestEntry());
+  const roots = entries();
 
   for (const file of changed) {
     const reason = broadChange(file);
@@ -350,8 +366,7 @@ export const controlsFallback = (changed: ReadonlySet<string>) => {
 };
 
 export const selectTests = (changed: ReadonlySet<string>) => {
-  const testEntry = makeTestEntry();
-  const roots = entries(testEntry);
+  const roots = entries();
   const hits = new Set<string>();
 
   const full = (reason: string) => ({
@@ -391,7 +406,7 @@ export const selectTests = (changed: ReadonlySet<string>) => {
       return [];
     }
 
-    const children = wrapperChildren(root, testEntry);
+    const children = wrapperChildren(root.file);
     const selected = children.filter(reached);
 
     // Keep the normal shard when there is no benefit to splitting it.
@@ -405,13 +420,21 @@ export const selectTests = (changed: ReadonlySet<string>) => {
   return { reason: undefined, tests: [...new Set(tests)].toSorted() };
 };
 
+export const needsGuiBuild = (
+  changed: ReadonlySet<string>,
+  tests: readonly string[]
+) =>
+  tests.some((test) => guiTests.includes(test)) ||
+  [...reachedFrom(guiEntry)].some((file) => changed.has(file));
+
 export const selectChanged = (ref: string) => selectTests(changedFiles(ref));
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const ref = args.find((arg) => !arg.startsWith("--")) ?? defaultRef();
 
-  const { reason, tests } = selectChanged(ref);
+  const changed = changedFiles(ref);
+  const { reason, tests } = selectTests(changed);
 
   process.stderr.write(
     `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; full suite (${reason})`}\n`
@@ -420,12 +443,14 @@ if (import.meta.main) {
   if (!args.includes("--run")) {
     process.stdout.write(tests.map((test) => `${test}\n`).join(""));
   } else if (tests.length > 0) {
-    const { status } = spawnSync(
-      process.execPath,
-      ["test/run.ts", "--selected", ...tests],
-      { cwd: packageRoot, stdio: "inherit" }
-    );
+    const run = (...childArgs: string[]) =>
+      spawnSync(process.execPath, childArgs, {
+        cwd: packageRoot,
+        stdio: "inherit",
+      }).status ?? 1;
 
-    process.exitCode = status ?? 1;
+    const build = needsGuiBuild(changed, tests) ? run("run", "build") : 0;
+    process.exitCode =
+      build === 0 ? run("test/run.ts", "--selected", ...tests) : build;
   }
 }

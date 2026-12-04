@@ -1,16 +1,18 @@
-// Runs the entire package test suite on `bun test` (sharding pure, TypeScript-project, and harness files into
+// Runs the fast package tests by default (sharding pure, TypeScript-project, and harness files into
 // balanced processes), with isolated Git config and resolved macOS Git binary.
-import { readdirSync } from "node:fs";
-import { availableParallelism, devNull } from "node:os";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { availableParallelism, devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { Effect } from "effect";
 
 import { testPath } from "./ci/git-path.ts";
-import { platform, scheduleJobs } from "./ci/run.ts";
+import type { AllowedSkip } from "./ci/run.ts";
+import { platform, runBunTests, scheduleJobs } from "./ci/run.ts";
 
 interface ShardSpec {
+  readonly ciOnly?: boolean;
   readonly concurrent?: boolean;
   readonly countInTotal?: boolean;
   readonly env?: Record<string, string>;
@@ -21,9 +23,37 @@ interface ShardSpec {
 
 const HARNESS_PRELOAD = "./test/bun-harness-preload.mjs";
 
-/** Balanced Bun shards: shared TS snapshots, preloaded harness groups, and non-harness groups. */
+const harnessShard = (...files: string[]): ShardSpec => ({
+  env: { DIRECTORATE_BUN_PRELOAD: "1" },
+  files,
+  preload: HARNESS_PRELOAD,
+});
+
+// This wrapper mixes product behavior with checks of implementation policy.
+const machineChecks = "test/machine-checks.test.ts";
+
+const machineProductTests = [
+  "test/machine-checks/machine-protocol.test.ts",
+  "test/machine-checks/machine-routing.test.ts",
+];
+
+const machineCheckLeaves = [
+  ...machineProductTests,
+  "test/machine-checks/machines-matrix.test.ts",
+  "test/machine-checks/semantic-policy.test.ts",
+];
+
+const splitSuites = new Set([
+  "test/plugin-review.test.ts",
+  "test/plugin-core.test.ts",
+  "test/review-refresh-suite.test.ts",
+  "test/review-capture-suite.test.ts",
+  "test/plugin-ship.test.ts",
+]);
+
 const bunShardGroups: readonly ShardSpec[] = [
   {
+    ciOnly: true,
     concurrent: true,
     env: {
       DIRECTORATE_ARBITRARIES_MODE: "ts",
@@ -33,11 +63,24 @@ const bunShardGroups: readonly ShardSpec[] = [
   },
   {
     env: { DIRECTORATE_ARBITRARIES_MODE: "js" },
-    files: ["test/arbitraries.test.ts"],
+    files: [
+      "test/arbitraries.test.ts",
+      "test/pure-platform.test.ts",
+      "test/pure-seal.test.ts",
+      "test/pure-review.test.ts",
+      "test/pure-ship.test.ts",
+      "test/xstate-effect.test.ts",
+      "test/records-store.test.ts",
+      "test/records-lease.test.ts",
+      "test/inmemory-runtime.test.ts",
+      "test/review-services.test.ts",
+      "test/plugin-core/chaos.test.ts",
+      "test/dispatch-services.test.ts",
+    ],
   },
   {
     env: { DIRECTORATE_DISPATCH_SHARD: "0/3" },
-    files: ["test/dispatch-settlement.property.test.ts"],
+    files: ["test/dispatch-settlement.property.test.ts", machineChecks],
   },
   {
     countInTotal: false,
@@ -52,125 +95,143 @@ const bunShardGroups: readonly ShardSpec[] = [
     namePattern: "^generated traces:",
   },
   {
-    files: ["test/plugin-review.test.ts"],
+    env: { DIRECTORATE_SHIP_SHARD: "0/2" },
+    files: ["test/ship-handoff.property.test.ts"],
   },
   {
-    files: ["test/plugin-core.test.ts"],
-  },
-  {
-    files: ["test/review-refresh-suite.test.ts"],
-  },
-  {
-    files: ["test/review-capture-suite.test.ts"],
-  },
-  {
-    files: ["test/plugin-ship.test.ts"],
+    countInTotal: false,
+    env: { DIRECTORATE_SHIP_SHARD: "1/2" },
+    files: ["test/ship-handoff.property.test.ts"],
+    namePattern: "^every input Ship sends",
   },
   {
     files: [
-      "test/ship-handoff.property.test.ts",
-      "test/ship-lifecycle.test.ts",
-    ],
-  },
-  {
-    files: ["test/contracts.test.ts"],
-  },
-  {
-    files: [
-      "test/machine-checks.test.ts",
-      "test/inmemory-runtime.test.ts",
-      "test/review-services.test.ts",
+      "test/review-refresh-suite/review-targets.test.ts",
+      "test/review-refresh-suite/review-refresh.test.ts",
     ],
   },
   {
     files: [
-      "test/pure-seal.test.ts",
-      "test/pure-review.test.ts",
-      "test/pure-ship.test.ts",
-      "test/xstate-effect.test.ts",
-      "test/records-store.test.ts",
-      "test/records-lease.test.ts",
+      "test/review-capture-suite/review-render.test.ts",
+      "test/review-capture-suite/review-capture.test.ts",
       "test/git-tools.test.ts",
+    ],
+  },
+  // Harness files share the host world and warning checks. Run serially, with
+  // the preload registering cleanup for every file in each multi-file shard.
+  harnessShard(
+    "test/plugin-review/recovery.test.ts",
+    "test/plugin-review/session.test.ts",
+    "test/plugin-settings.test.ts",
+    "test/smoke-bun.test.ts"
+  ),
+  harnessShard(
+    "test/plugin-review/core.test.ts",
+    "test/plugin-review/children.test.ts",
+    "test/plugin-core/binding.test.ts",
+    "test/plugin-core/hook-bounds.test.ts",
+    "test/plugin-ship/core.test.ts",
+    "test/plugin-ship/recovery.test.ts",
+    "test/plugin-ship/reload.test.ts"
+  ),
+  harnessShard(
+    "test/plugin-core/plugin-setup.test.ts",
+    "test/plugin-core/ship-actor.test.ts",
+    "test/review-capture-suite/review-recheck.test.ts"
+  ),
+  { ciOnly: true, files: ["test/reload-overlap.test.ts"] },
+  { ciOnly: true, files: ["test/contracts.test.ts"] },
+  // These suites register teardown in file-local order.
+  { files: ["test/ship-lifecycle.test.ts"] },
+  { files: ["test/plugin-lifecycle.test.ts"] },
+  {
+    files: [
+      "test/harness.test.ts",
+      "test/native-compiler-lifecycle.test.ts",
+      "test/changed.test.ts",
+      "test/host-tool-context.test.ts",
       "test/surface.test.ts",
       "test/package-contract.test.ts",
-      "test/native-compiler-lifecycle.test.ts",
     ],
-  },
-  {
-    files: ["test/plugin-lifecycle.test.ts"],
-  },
-  {
-    files: ["test/dispatch-services.test.ts"],
-  },
-  {
-    env: { DIRECTORATE_BUN_PRELOAD: "1" },
-    files: [
-      "test/plugin-settings.test.ts",
-      "test/harness.test.ts",
-      "test/smoke-bun.test.ts",
-    ],
-    preload: HARNESS_PRELOAD,
   },
 ];
-
-/** Stateless subprocess-heavy solo files safe for Bun's in-file `--concurrent` execution. */
-const concurrentSoloFiles = new Set(["test/reload-overlap.test.ts"]);
 
 /** Heaviest jobs scheduled first (LPT) so long poles overlap cleanly. */
 const priorityOrder = new Map(
   [
+    "test/plugin-review/core.test.ts",
     "test/arbitraries.test.ts",
-    "test/plugin-review.test.ts",
-    "test/plugin-core.test.ts",
-    "test/contracts.test.ts",
-    "test/ship-handoff.property.test.ts",
-    "test/review-refresh-suite.test.ts",
-    "test/review-capture-suite.test.ts",
-    "test/plugin-ship.test.ts",
-    "test/pure-seal.test.ts",
+    "test/review-refresh-suite/review-targets.test.ts",
+    "test/review-capture-suite/review-render.test.ts",
+    "test/plugin-review/recovery.test.ts",
+    "test/review-refresh-suite/review-refresh.test.ts",
+    "test/plugin-review/session.test.ts",
+    "test/plugin-core/plugin-setup.test.ts",
+    "test/plugin-core/binding.test.ts",
     "test/dispatch-settlement.property.test.ts",
+    "test/ship-handoff.property.test.ts",
+    "test/review-capture-suite/review-capture.test.ts",
+    "test/plugin-ship/core.test.ts",
+    "test/harness.test.ts",
+    "test/pure-seal.test.ts",
+    machineChecks,
     "test/plugin-lifecycle.test.ts",
-    "test/dispatch-services.test.ts",
-    "test/plugin-settings.test.ts",
     "test/reload-overlap.test.ts",
-    "test/pure-platform.test.ts",
+    "test/ship-lifecycle.test.ts",
+    "test/contracts.test.ts",
+    "test/plugin-ship/reload.test.ts",
   ].map((file, index) => [file, index])
 );
 
-const planJobs = (allFiles: readonly string[]): readonly ShardSpec[] => {
-  const filesByRoot = Map.groupBy(allFiles, (file) => {
-    const [, group, leaf] = file.split("/");
+const expandSuite = (file: string) => {
+  if (!splitSuites.has(file)) {
+    return [file];
+  }
 
-    return file.startsWith("test/") && leaf !== undefined
-      ? `test/${group}.test.ts`
-      : file;
-  });
+  const directory = file.replace(/\.test\.ts$/u, "");
 
+  return readdirSync(path.join(pkg, directory))
+    .filter((name) => name.endsWith(".test.ts"))
+    .toSorted()
+    .map((name) => `${directory}/${name}`);
+};
+
+const planJobs = (
+  allFiles: readonly string[],
+  isolated: boolean,
+  includeCiOnly: boolean
+): readonly ShardSpec[] => {
+  const expanded = new Set(allFiles.flatMap(expandSuite));
   const grouped = new Set<string>();
   const jobs: ShardSpec[] = [];
 
   for (const shard of bunShardGroups) {
-    const present = shard.files.flatMap((file) => {
-      const selected = filesByRoot.get(file) ?? [];
+    const present = shard.files.filter((file) => expanded.has(file));
 
-      for (const entry of selected) {
-        grouped.add(entry);
-      }
+    for (const file of present) {
+      grouped.add(file);
+    }
 
-      return selected.includes(file) ? [file] : selected;
-    });
+    if (!includeCiOnly && shard.ciOnly) {
+      continue;
+    }
 
-    if (present.length > 0) {
+    if (isolated) {
+      jobs.push(
+        ...present.map((file) =>
+          shard.preload === undefined
+            ? { ...shard, files: [file] }
+            : { files: [file] }
+        )
+      );
+    } else if (present.length > 0) {
       jobs.push({ ...shard, files: present });
     }
   }
 
-  for (const file of allFiles) {
+  for (const file of expanded) {
     if (!grouped.has(file)) {
-      jobs.push({
-        concurrent: concurrentSoloFiles.has(file),
-        files: [file],
-      });
+      jobs.push({ files: [file] });
     }
   }
 
@@ -181,22 +242,13 @@ const planJobs = (allFiles: readonly string[]): readonly ShardSpec[] => {
   );
 };
 
-interface JobResult {
-  readonly code: number;
-  readonly label: string;
-  readonly stderr: string;
-  readonly stdout: string;
-}
-
-const runJob = async (
+const runJob = (
   job: ShardSpec,
   cwd: string,
   baseEnv: Record<string, string | undefined>
-): Promise<JobResult> => {
-  const proc = Bun.spawn(
+) =>
+  runBunTests(
     [
-      process.execPath,
-      "test",
       "--timeout",
       "60000",
       ...(job.preload === undefined ? [] : ["--preload", job.preload]),
@@ -205,37 +257,54 @@ const runJob = async (
       ...job.files.map((file) => (path.isAbsolute(file) ? file : `./${file}`)),
     ],
     {
+      allowedSkips,
       cwd,
       env: job.env === undefined ? baseEnv : { ...baseEnv, ...job.env },
-      stderr: "pipe",
-      stdin: "ignore",
-      stdout: "pipe",
     }
   );
 
-  const [code, stdout, stderr] = await Promise.all([
-    proc.exited,
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
-
-  return { code, label: job.files.join(", "), stderr, stdout };
-};
-
 const pkg = path.resolve(import.meta.dirname, "..");
 
-const suiteFor = (file: string) => {
+const allowedSkips: AllowedSkip[] = [];
+
+if (process.platform === "win32" || process.getuid?.() === 0) {
+  allowedSkips.push({
+    files: ["test/git-tools.test.ts", "test/git-tools/seal-fixes.test.ts"],
+    name: "an installed dependency that cannot be read fails as unreadable, not as missing or rejected",
+  });
+}
+
+if (process.platform === "win32") {
+  allowedSkips.push({
+    files: ["test/records-lease.test.ts"],
+    name: "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
+  });
+}
+
+const suiteNames = ["product", "compatibility", "harness", "policy"] as const;
+
+const suiteFor = (file: string): (typeof suiteNames)[number] => {
   switch (file) {
     case "test/contracts.test.ts":
+    case "test/host-tool-context.test.ts":
     case "test/reload-overlap.test.ts":
     case "test/package-contract.test.ts":
     case "test/surface.test.ts": {
       return "compatibility";
     }
 
+    case "test/changed.test.ts":
     case "test/harness.test.ts":
     case "test/native-compiler-lifecycle.test.ts": {
       return "harness";
+    }
+
+    case "test/arbitraries.test.ts":
+    case "test/machine-checks/machines-matrix.test.ts":
+    case "test/machine-checks/semantic-policy.test.ts":
+    case "test/machines-inventory.test.ts":
+    case "test/xstate-effect.test.ts": {
+      return "policy";
     }
 
     default: {
@@ -305,47 +374,34 @@ const replay = (
   return args.join(" ");
 };
 
-const gitPath = await Effect.runPromise(
-  testPath.pipe(Effect.scoped, Effect.provide(platform))
-);
+const runUnsharded = async (
+  args: string[],
+  env: Record<string, string | undefined>
+) => {
+  const result = await runBunTests(["--timeout", "60000", ...args], {
+    allowedSkips,
+    cwd: pkg,
+    env,
+  });
 
-const env = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: devNull,
-  GIT_CONFIG_NOSYSTEM: "1",
-  PATH: gitPath,
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+
+  if (result.failure !== undefined) {
+    console.error(result.failure);
+    process.exitCode = 1;
+  }
 };
 
-const args = process.argv.slice(2);
-const [mode, suiteArg] = args;
-
-if (
-  mode !== undefined &&
-  mode !== "--stress-seed" &&
-  mode !== "--suite" &&
-  mode !== "--selected"
-) {
-  const proc = Bun.spawn(
-    [process.execPath, "test", "--timeout", "60000", ...args],
-    {
-      cwd: pkg,
-      env,
-      stderr: "inherit",
-      stdin: "ignore",
-      stdout: "inherit",
-    }
-  );
-
-  process.exitCode = await proc.exited;
-} else {
+export const planRun = (args: string[]) => {
+  const [mode, suiteArg] = args;
   const suite = mode === "--suite" ? suiteArg : undefined;
 
   if (
     mode === "--suite" &&
-    (args.length !== 2 ||
-      (suite !== "product" && suite !== "compatibility" && suite !== "harness"))
+    (args.length !== 2 || !suiteNames.some((name) => name === suite))
   ) {
-    throw new Error("--suite requires product, compatibility, or harness");
+    throw new Error(`--suite requires one of: ${suiteNames.join(", ")}`);
   }
 
   const stress = mode === "--stress-seed" ? stressOptions(args) : undefined;
@@ -353,14 +409,29 @@ if (
 
   const allFiles = (
     selected !== undefined && (mode === "--selected" || selected.length > 0)
-      ? [...new Set(selected.map((file) => path.normalize(file)))]
+      ? [
+          ...new Set(
+            selected.map((file) =>
+              path.normalize(file).replaceAll(path.sep, "/")
+            )
+          ),
+        ]
       : readdirSync(path.join(pkg, "test"))
           .filter((name) => name.endsWith(".test.ts"))
           .map((name) => `test/${name}`)
+          .flatMap((file) =>
+            suite !== undefined && file === machineChecks
+              ? machineCheckLeaves
+              : [file]
+          )
           .filter((file) => suite === undefined || suiteFor(file) === suite)
   ).toSorted();
 
-  const jobs = planJobs(allFiles)
+  const jobs = planJobs(
+    allFiles,
+    selected !== undefined && selected.length > 0,
+    mode !== undefined
+  )
     .map((job, index) => ({ index, job }))
     .filter(
       ({ index }) => stress?.shard === undefined || index === stress.shard
@@ -370,9 +441,17 @@ if (
     throw new Error(`No test jobs selected (shard ${stress?.shard ?? "all"})`);
   }
 
+  return { jobs, stress };
+};
+
+const runShards = async (
+  args: string[],
+  env: Record<string, string | undefined>
+) => {
+  const { jobs, stress } = planRun(args);
+
   const concurrency =
-    stress?.concurrency ??
-    Math.max(4, Math.min(12, availableParallelism() - 2));
+    stress?.concurrency ?? Math.min(availableParallelism(), 8);
 
   const jobEnv =
     stress === undefined
@@ -396,20 +475,30 @@ if (
     )
   );
 
+  reportResults(results, stress);
+};
+
+const reportResults = (
+  results: readonly {
+    index: number;
+    job: ShardSpec;
+    result: Awaited<ReturnType<typeof runJob>>;
+  }[],
+  stress: ReturnType<typeof stressOptions> | undefined
+) => {
   let failedCount = 0;
   let passed = 0;
 
   for (const { index, job, result: r } of results) {
-    const match = /\b(?<n>\d+) pass\b/u.exec(`${r.stdout}\n${r.stderr}`);
-    const count = Number(match?.groups?.n ?? 0);
-
     if (job.countInTotal !== false || stress?.shard !== undefined) {
-      passed += count;
+      passed += r.passed;
     }
 
-    if (r.code !== 0) {
+    if (r.failure !== undefined) {
       failedCount += 1;
-      console.error(`\n✖ ${r.label} (shard ${index}, bun test exit ${r.code})`);
+      console.error(
+        `\n✖ ${job.files.join(", ")} (shard ${index}): ${r.failure}`
+      );
 
       if (stress !== undefined) {
         console.error(
@@ -429,7 +518,7 @@ if (
 
   if (failedCount > 0) {
     console.error(
-      `✖ ${failedCount} of ${jobs.length} Bun test jobs failed (${passed} tests passed)`
+      `✖ ${failedCount} of ${results.length} Bun test jobs failed (${passed} tests passed)`
     );
 
     if (stress !== undefined && stress.shard === undefined) {
@@ -441,7 +530,47 @@ if (
     process.exitCode = 1;
   } else {
     console.log(
-      `✔ ${passed} tests passed via bun test across ${new Set(jobs.flatMap(({ job }) => job.files)).size} files (${jobs.length} jobs)`
+      `✔ ${passed} tests passed via bun test across ${new Set(results.flatMap(({ job }) => job.files)).size} files (${results.length} jobs)`
     );
+  }
+};
+
+if (import.meta.main) {
+  const gitPath = await Effect.runPromise(
+    testPath.pipe(Effect.scoped, Effect.provide(platform))
+  );
+
+  const runCache = mkdtempSync(path.join(tmpdir(), "directorate-run-cache-"));
+
+  try {
+    const gitCache = path.join(runCache, "git-cache");
+    const templateCache = path.join(runCache, "tpl-cache");
+    const xdgConfig = path.join(runCache, "xdg-config");
+
+    mkdirSync(gitCache);
+    mkdirSync(templateCache);
+    mkdirSync(xdgConfig);
+
+    const env = {
+      ...process.env,
+      DIRECTORATE_GIT_CACHE_DIR: gitCache,
+      DIRECTORATE_TEMPLATE_CACHE_DIR: templateCache,
+      GIT_ATTR_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+      PATH: gitPath,
+      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? xdgConfig,
+    };
+
+    const args = process.argv.slice(2);
+    const [mode] = args;
+
+    const sharded =
+      mode === undefined ||
+      ["--all", "--stress-seed", "--suite", "--selected"].includes(mode);
+
+    await (sharded ? runShards(args, env) : runUnsharded(args, env));
+  } finally {
+    rmSync(runCache, { force: true, recursive: true });
   }
 }

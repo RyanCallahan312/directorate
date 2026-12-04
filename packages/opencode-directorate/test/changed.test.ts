@@ -15,6 +15,8 @@ import {
   changedFiles,
   controlsFallback,
   defaultRef,
+  needsGuiBuild,
+  packageRoot,
   reachedFrom,
   selectTests,
 } from "./changed.ts";
@@ -123,6 +125,28 @@ test("a changed GUI bundle selects its consumers even if removed", () => {
   assert.ok(controlReason(file));
 });
 
+test("changed tests rebuild the GUI for its consumers and source inputs", () => {
+  for (const file of [
+    "test/package-contract.test.ts",
+    "test/plugin-settings.test.ts",
+    "src/gui.ts",
+    "src/feature/settings/configure-client.ts",
+    "vite.config.ts",
+    "package.json",
+  ]) {
+    assert.ok(needsGuiBuild(new Set([file]), pick(file).tests), file);
+  }
+
+  assert.ok(
+    needsGuiBuild(new Set(["src/feature/settings/configure-client.ts"]), [
+      "test/surface.test.ts",
+    ])
+  );
+  assert.ok(!needsGuiBuild(new Set(), []));
+  const leaf = "test/pure-seal/repo-path.ts";
+  assert.ok(!needsGuiBuild(new Set([leaf]), pick(leaf).tests));
+});
+
 test("missing, unknown, manifest, and root lockfile inputs explain the full fallback", () => {
   for (const [file, expected] of [
     ["test/stored/deleted-fixture.json", "deleted or missing input"],
@@ -199,4 +223,12 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
       "staged.ts",
     ])
   );
+
+  // The dependency graph can be reused, but reporting a removed input must
+  // still consult the filesystem on each call.
+  const newFile = path.join(pkg, "new\nfile.ts");
+  const relative = path.relative(packageRoot, newFile);
+  assert.equal(pick(relative).reason, `shared input: ${relative}`);
+  rmSync(newFile);
+  assert.equal(pick(relative).reason, `deleted or missing input: ${relative}`);
 });

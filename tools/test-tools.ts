@@ -1,12 +1,16 @@
-// Runs tools, CI/controls harness, skill, and oxlint-rule tests in parallel: everything runs on `bun test`
+// Runs tools, CI/controls harness, skill, and oxlint-rule tests: everything runs on `bun test`
 // except `tools/oxlint/directorate/**/*.test.ts` (oxlint's `RuleTester` explicitly throws on non-Node runtimes).
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull } from "node:os";
 import path from "node:path";
 
 import { Effect } from "effect";
 
 import { testPath } from "../packages/opencode-directorate/test/ci/git-path.ts";
-import { platform } from "../packages/opencode-directorate/test/ci/run.ts";
+import {
+  platform,
+  runBunTests,
+} from "../packages/opencode-directorate/test/ci/run.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -16,26 +20,15 @@ interface Job {
   readonly label: string;
 }
 
-const jobs: readonly Job[] = [
+const jobs = [
   {
-    args: ["test", "--timeout", "60000", "tools/revision.test.ts"],
+    args: ["--timeout", "60000", "tools/revision.test.ts"],
     command: process.execPath,
     label: "tools/revision.test.ts",
   },
   {
     args: [
-      "test",
-      "--timeout",
-      "60000",
-      "tools/ci-reporters.test.ts",
-      "packages/opencode-directorate/test/ci/run.test.ts",
-    ],
-    command: process.execPath,
-    label: "tools & CI unit suites",
-  },
-  {
-    args: [
-      "test",
+      "--max-concurrency=2",
       "--timeout",
       "60000",
       "packages/opencode-directorate/test/controls/harness.test.ts",
@@ -45,7 +38,21 @@ const jobs: readonly Job[] = [
   },
   {
     args: [
-      "test",
+      "--max-concurrency=3",
+      "--timeout",
+      "60000",
+      "packages/opencode-directorate/test/ci/run.test.ts",
+    ],
+    command: process.execPath,
+    label: "CI runner",
+  },
+  {
+    args: ["--timeout", "60000", "tools/ci-reporters.test.ts"],
+    command: process.execPath,
+    label: "CI reporters",
+  },
+  {
+    args: [
       "--cwd",
       ".agents/skills/model-based-testing/scripts",
       "--timeout",
@@ -59,27 +66,77 @@ const jobs: readonly Job[] = [
   {
     args: [
       "--test",
+      "--test-isolation=none",
+      "--test-reporter=tap",
       "--test-timeout=60000",
       "tools/oxlint/directorate/**/*.test.ts",
     ],
     command: "node",
     label: "oxlint rules",
   },
-];
+] as const satisfies readonly Job[];
 
-const gitPath = await Effect.runPromise(
-  testPath.pipe(Effect.scoped, Effect.provide(platform))
-);
+const nodeTapBanner = "TAP version 13\n";
 
-const env = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: devNull,
-  GIT_CONFIG_NOSYSTEM: "1",
-  PATH: gitPath,
+const nodeTapSummary =
+  /1\.\.(?<tests>[1-9]\d*)\n# tests \k<tests>\n# suites 0\n# pass \k<tests>\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms \d+(?:\.\d+)?\n$/u;
+
+export const validateNodeTest = (
+  code: number,
+  stdout: string,
+  stderr: string
+) => {
+  if (code !== 0) {
+    return `exit ${code}`;
+  }
+
+  if (stderr !== "") {
+    return "Node emitted unexpected stderr.";
+  }
+
+  const summary = nodeTapSummary.exec(stdout);
+
+  if (summary === null || !stdout.endsWith(summary[0])) {
+    return "Node suite did not report a clean, non-empty pass.";
+  }
+
+  // RuleTester runs inside each file; Node reports one flat TAP result per file.
+  const body = stdout.slice(nodeTapBanner.length, summary.index);
+
+  const results = [
+    ...body.matchAll(
+      /# Subtest: (?<name>[^\r\n]+)\nok (?<index>[1-9]\d*) - \k<name>\n {2}---\n {2}duration_ms: \d+(?:\.\d+)?\n {2}type: 'test'\n {2}\.\.\.\n/gu
+    ),
+  ];
+
+  if (
+    !stdout.startsWith(nodeTapBanner) ||
+    results.length !== Number(summary.groups?.tests) ||
+    results.map(([result]) => result).join("") !== body ||
+    !results.every(({ groups }, index) => Number(groups?.index) === index + 1)
+  ) {
+    return "Node emitted unexpected TAP output.";
+  }
 };
 
-const results = await Promise.all(
-  jobs.map(async (job) => {
+const runJobs = async (gitPath: string, scratch: string) => {
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: "1",
+    PATH: gitPath,
+    TEMP: scratch,
+    TMP: scratch,
+    TMPDIR: scratch,
+  };
+
+  const runJob = async (job: Job) => {
+    if (job.command === process.execPath) {
+      const result = await runBunTests(job.args, { cwd: root, env });
+
+      return { ...result, label: job.label };
+    }
+
     const proc = Bun.spawn([job.command, ...job.args], {
       cwd: root,
       env,
@@ -94,29 +151,66 @@ const results = await Promise.all(
       new Response(proc.stderr).text(),
     ]);
 
-    return { code, label: job.label, stderr, stdout };
-  })
-);
+    return {
+      failure: validateNodeTest(code, stdout, stderr),
+      label: job.label,
+      stderr,
+      stdout,
+    };
+  };
 
-let failed = 0;
+  const results = await Promise.allSettled(jobs.map(runJob));
 
-for (const r of results) {
-  if (r.code !== 0) {
-    failed += 1;
-    console.error(`\n✖ ${r.label} (exit ${r.code})`);
+  let failed = 0;
 
-    if (r.stdout !== "") {
-      console.error(r.stdout.trimEnd());
+  for (const result of results) {
+    if (result.status === "rejected") {
+      failed += 1;
+      console.error(result.reason);
+      continue;
     }
 
-    if (r.stderr !== "") {
-      console.error(r.stderr.trimEnd());
+    const r = result.value;
+
+    if (r.failure !== undefined) {
+      failed += 1;
+      console.error(`\n✖ ${r.label}: ${r.failure}`);
+
+      if (r.stdout !== "") {
+        console.error(r.stdout.trimEnd());
+      }
+
+      if (r.stderr !== "") {
+        console.error(r.stderr.trimEnd());
+      }
     }
   }
-}
 
-if (failed > 0) {
-  process.exitCode = 1;
-} else {
-  console.log(`✔ tools test suites passed (${jobs.length} jobs)`);
+  if (failed > 0) {
+    process.exitCode = 1;
+  } else {
+    console.log(`✔ tools test suites passed (${jobs.length} jobs)`);
+  }
+};
+
+if (import.meta.main) {
+  // On macOS, launching Bun from fixtures under the per-user system temp
+  // directory contends in the kernel. Give each run a private workspace here.
+  const cache = path.join(root, ".cache");
+  mkdirSync(cache, { recursive: true });
+  const scratch = mkdtempSync(path.join(cache, "test-tools-"));
+
+  try {
+    await Effect.runPromise(
+      testPath.pipe(
+        Effect.flatMap((gitPath) =>
+          Effect.promise(() => runJobs(gitPath, scratch))
+        ),
+        Effect.scoped,
+        Effect.provide(platform)
+      )
+    );
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
 }

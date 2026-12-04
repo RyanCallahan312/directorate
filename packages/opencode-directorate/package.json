@@ -30,6 +30,7 @@
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
     "test": "bun test/run.ts",
+    "test:all": "bun test/run.ts --all",
     "test:changed": "bun test/changed.ts --run",
     "test:file": "bun test --timeout 60000",
     "typecheck": "effect-tsgo tsc --noEmit",

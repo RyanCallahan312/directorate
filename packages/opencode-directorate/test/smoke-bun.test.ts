@@ -30,7 +30,15 @@ const leases = [
 ];
 
 test("the plugin's actors run under Bun: one activation leases, serves a review and a ship, and gives the lease up", async () => {
-  const h = await harness(repo(), "bun-smoke");
+  const h = await harness(
+    repo(),
+    "bun-smoke",
+    undefined,
+    undefined,
+    undefined,
+    "native"
+  );
+
   await settled();
 
   assert.ok(
