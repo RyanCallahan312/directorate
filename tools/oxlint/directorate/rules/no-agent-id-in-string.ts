@@ -1,16 +1,17 @@
-import { fileURLToPath } from "node:url";
+import { readdirSync } from "node:fs";
 
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
-import {
-  AgentIds,
-  agentIdSource,
-} from "../../../../packages/opencode-directorate/src/feature/agents/agent-ids.ts";
+const agents = new URL(
+  "../../../../packages/opencode-directorate/agents/",
+  import.meta.url
+);
 
-const ids = Object.values(AgentIds);
-const owner = fileURLToPath(agentIdSource).replaceAll("\\", "/");
+const ids = readdirSync(agents)
+  .filter((file) => /^directorate_.*\.md$/u.test(file))
+  .map((file) => file.slice(0, -".md".length));
 
 /** Ban spelling an agent id inside a string or template: every other module interpolates the Agent's `id`. */
 export const noAgentIdInStringRule = defineRule({
@@ -22,10 +23,7 @@ export const noAgentIdInStringRule = defineRule({
 
       const id = ids.find((candidate) => text.includes(candidate));
 
-      if (
-        id !== undefined &&
-        context.filename.replaceAll("\\", "/") !== owner
-      ) {
+      if (id !== undefined) {
         context.report({
           data: { id },
           messageId: "agentIdInString",

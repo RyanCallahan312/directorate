@@ -1,11 +1,5 @@
-import { fileURLToPath } from "node:url";
-
 import { RuleTester } from "oxlint/plugins-dev";
 
-import {
-  AgentIds,
-  agentIdSource,
-} from "../../../../packages/opencode-directorate/src/feature/agents/agent-ids.ts";
 import { noAgentIdInStringRule } from "./no-agent-id-in-string.ts";
 
 const tester = new RuleTester({
@@ -13,17 +7,23 @@ const tester = new RuleTester({
 });
 
 const error = { messageId: "agentIdInString" };
-const owner = fileURLToPath(agentIdSource);
+
+const ids = [
+  "directorate_liaison",
+  "directorate_auditor",
+  "directorate_seat",
+  "directorate_compliance",
+];
 
 tester.run("directorate/no-agent-id-in-string", noAgentIdInStringRule, {
   invalid: [
-    ...Object.values(AgentIds).map((id) => ({
+    ...ids.map((id) => ({
       code: `const text = "Use ${id} for this review.";`,
       errors: [error],
       name: `registry id ${id} in a string`,
     })),
     {
-      code: `const text = \`launch a new ${AgentIds.seat} for \${model}\`;`,
+      code: `const text = \`launch a new directorate_seat for \${model}\`;`,
       errors: [error],
       name: "id in a template",
     },
@@ -36,16 +36,15 @@ tester.run("directorate/no-agent-id-in-string", noAgentIdInStringRule, {
     {
       code: 'const id = "directorate_liaison";',
       errors: [error],
-      filename: "other/src/feature/agents/agent-ids.ts",
-      name: "another module with the owner's name is not exempt",
+      filename: "src/feature/agents/agent-ids.ts",
+      name: "the role registry needs no exception",
     },
   ],
   valid: [
     `const text = \`Only \${Liaison.id} runs a review.\`;`,
     'const tool = "directorate_seal";',
     {
-      code: `export const AgentIds = { liaison: "${AgentIds.liaison}" } as const;`,
-      filename: owner,
+      code: `const id = (role: string) => \`directorate_\${role}\`;`,
     },
   ],
 });

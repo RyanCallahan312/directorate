@@ -1,8 +1,9 @@
-export const AgentIds = {
-  liaison: "directorate_liaison",
-  auditor: "directorate_auditor",
-  seat: "directorate_seat",
-  compliance: "directorate_compliance",
-} as const;
+const id = <const Role extends string>(role: Role) =>
+  `directorate_${role}` as const;
 
-export const agentIdSource = import.meta.url;
+export const AgentIds = {
+  liaison: id("liaison"),
+  auditor: id("auditor"),
+  seat: id("seat"),
+  compliance: id("compliance"),
+} as const;
