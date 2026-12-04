@@ -922,134 +922,151 @@ const assertGitParity = async (
   return actual;
 };
 
-test.concurrent("cached no-index diffs replay native bytes at new paths and invalidate on edits", async () => {
-  const first = cleanGitCopy();
-  const second = cleanGitCopy();
-  const old = path.join(gitDir(), "a");
-  const changed = path.join(gitDir(), "b");
-  const nextOld = path.join(gitDir(), "longer-a");
-  const nextChanged = path.join(gitDir(), "longer-b");
-  const before = `old ${old}\n`;
-  const after = `new ${changed}\n`;
+const cacheTest = (name: string, run: () => Promise<void>) =>
+  test.serial(name, async () => {
+    const nativeGit = process.env.DIRECTORATE_NATIVE_GIT;
+    delete process.env.DIRECTORATE_NATIVE_GIT;
 
-  writeFileSync(old, before);
-  writeFileSync(nextOld, before);
-  writeFileSync(changed, after);
-  writeFileSync(nextChanged, after);
+    try {
+      await run();
+    } finally {
+      if (nativeGit !== undefined) {
+        process.env.DIRECTORATE_NATIVE_GIT = nativeGit;
+      }
+    }
+  });
 
-  let spawns = 0;
+cacheTest(
+  "cached no-index diffs replay native bytes at new paths and invalidate on edits",
+  async () => {
+    const first = cleanGitCopy();
+    const second = cleanGitCopy();
+    const old = path.join(gitDir(), "a");
+    const changed = path.join(gitDir(), "b");
+    const nextOld = path.join(gitDir(), "longer-a");
+    const nextChanged = path.join(gitDir(), "longer-b");
+    const before = `old ${old}\n`;
+    const after = `new ${changed}\n`;
 
-  const counting = Layer.effect(
-    ChildProcessSpawner.ChildProcessSpawner,
-    Effect.gen(function* countNativeDiffs() {
-      const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+    writeFileSync(old, before);
+    writeFileSync(nextOld, before);
+    writeFileSync(changed, after);
+    writeFileSync(nextChanged, after);
 
-      return ChildProcessSpawner.make((command) =>
-        Effect.suspend(() => {
-          spawns += 1;
+    let spawns = 0;
 
-          return native.spawn(command);
-        })
-      );
-    })
-  ).pipe(Layer.provide(nativeGitSpawner));
+    const counting = Layer.effect(
+      ChildProcessSpawner.ChildProcessSpawner,
+      Effect.gen(function* countNativeDiffs() {
+        const native = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const cached = trackedGitSpawnerLayer.pipe(Layer.provide(counting));
-  const home = gitDir();
-  const config = path.join(home, "git");
-  mkdirSync(config);
-  writeFileSync(path.join(config, "ignore"), "b\nlonger-b\n");
+        return ChildProcessSpawner.make((command) =>
+          Effect.suspend(() => {
+            spawns += 1;
 
-  const parity = (
-    dir: string,
-    flags: readonly string[],
-    a: string,
-    b: string,
-    expected?: GitResult
-  ) => {
-    const args = [
-      "diff",
-      "--no-color",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--no-index",
-      ...flags,
-      "--",
-      a,
-      b,
+            return native.spawn(command);
+          })
+        );
+      })
+    ).pipe(Layer.provide(nativeGitSpawner));
+
+    const cached = trackedGitSpawnerLayer.pipe(Layer.provide(counting));
+    const home = gitDir();
+    const config = path.join(home, "git");
+    mkdirSync(config);
+    writeFileSync(path.join(config, "ignore"), "b\nlonger-b\n");
+
+    const parity = (
+      dir: string,
+      flags: readonly string[],
+      a: string,
+      b: string,
+      expected?: GitResult
+    ) => {
+      const args = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-index",
+        ...flags,
+        "--",
+        a,
+        b,
+      ];
+
+      const command = gitCommand(dir, args, {
+        ...gitEnv(home),
+        DIRECTORATE_DISPATCH_SHARD: dir === first ? "0/2" : "1/2",
+      });
+
+      return assertGitParity(dir, args, command, cached, expected);
+    };
+
+    const formats = [
+      [],
+      ["--raw", "-z", "-p"],
+      ["--name-status"],
+      ["--name-only", "-z"],
     ];
 
-    const command = gitCommand(dir, args, {
-      ...gitEnv(home),
-      DIRECTORATE_DISPATCH_SHARD: dir === first ? "0/2" : "1/2",
-    });
+    const relocate = [old, changed, nextOld, nextChanged].every((operand) =>
+      /^\/[\w./-]+$/u.test(operand)
+    );
 
-    return assertGitParity(dir, args, command, cached, expected);
-  };
+    const expectedSpawns = formats.length * (relocate ? 2 : 4);
 
-  const formats = [
-    [],
-    ["--raw", "-z", "-p"],
-    ["--name-status"],
-    ["--name-only", "-z"],
-  ];
+    await Promise.all(
+      formats.flatMap((flags) => [
+        parity(first, flags, "/dev/null", changed),
+        parity(second, flags, "/dev/null", nextChanged),
+        parity(first, flags, old, changed),
+        parity(second, flags, nextOld, nextChanged),
+      ])
+    );
+    assert.equal(
+      spawns,
+      expectedSpawns,
+      "both pairs cache at their supported path granularity"
+    );
 
-  const relocate = [old, changed, nextOld, nextChanged].every((operand) =>
-    /^\/[\w./-]+$/u.test(operand)
-  );
+    const { atime, mtime } = statSync(nextChanged);
 
-  const expectedSpawns = formats.length * (relocate ? 2 : 4);
+    writeFileSync(nextChanged, after.replace("new ", "NEW "));
+    utimesSync(nextChanged, atime, mtime);
+    const edited = await parity(second, [], nextOld, nextChanged);
+    assert.equal(
+      spawns,
+      expectedSpawns + 1,
+      "an equal-length edit changes the cache key"
+    );
+    await parity(second, [], nextOld, nextChanged, edited);
+    assert.equal(spawns, expectedSpawns + 1, "the edited result is cached too");
 
-  await Promise.all(
-    formats.flatMap((flags) => [
-      parity(first, flags, "/dev/null", changed),
-      parity(second, flags, "/dev/null", nextChanged),
-      parity(first, flags, old, changed),
-      parity(second, flags, nextOld, nextChanged),
-    ])
-  );
-  assert.equal(
-    spawns,
-    expectedSpawns,
-    "both pairs cache at their supported path granularity"
-  );
+    const beforeStats = spawns;
 
-  const { atime, mtime } = statSync(nextChanged);
+    await parity(first, ["--stat"], old, changed);
+    const stats = await parity(second, ["--stat"], nextOld, changed);
+    await parity(second, ["--stat"], nextOld, changed, stats);
+    assert.equal(
+      spawns,
+      beforeStats + 2,
+      "width-sensitive stats cache exact operands"
+    );
 
-  writeFileSync(nextChanged, after.replace("new ", "NEW "));
-  utimesSync(nextChanged, atime, mtime);
-  const edited = await parity(second, [], nextOld, nextChanged);
-  assert.equal(
-    spawns,
-    expectedSpawns + 1,
-    "an equal-length edit changes the cache key"
-  );
-  await parity(second, [], nextOld, nextChanged, edited);
-  assert.equal(spawns, expectedSpawns + 1, "the edited result is cached too");
+    const binary = path.join(path.dirname(nextChanged), "longer-b.bin");
+    writeFileSync(binary, after);
+    writeFileSync(path.join(config, "attributes"), "*.bin -diff\n");
 
-  const beforeStats = spawns;
-
-  await parity(first, ["--stat"], old, changed);
-  const stats = await parity(second, ["--stat"], nextOld, changed);
-  await parity(second, ["--stat"], nextOld, changed, stats);
-  assert.equal(
-    spawns,
-    beforeStats + 2,
-    "width-sensitive stats cache exact operands"
-  );
-
-  const binary = path.join(path.dirname(nextChanged), "longer-b.bin");
-  writeFileSync(binary, after);
-  writeFileSync(path.join(config, "attributes"), "*.bin -diff\n");
-
-  await parity(first, [], "/dev/null", changed);
-  await parity(second, [], "/dev/null", binary);
-  assert.equal(
-    spawns,
-    beforeStats + 4,
-    "path-dependent attributes cache exact operands"
-  );
-});
+    await parity(first, [], "/dev/null", changed);
+    await parity(second, [], "/dev/null", binary);
+    assert.equal(
+      spawns,
+      beforeStats + 4,
+      "path-dependent attributes cache exact operands"
+    );
+  }
+);
 
 const statusRead = ["status", "--porcelain=v1", "-z"];
 
@@ -1228,115 +1245,118 @@ test.concurrent("cached Git matches native Git on a clean copy, including path-d
   }
 });
 
-test.concurrent("byte-identical copies share Git reads and replay their own paths until they diverge", async () => {
-  const first = cleanGitCopy();
-  const second = cleanGitCopy();
-  const home = gitDir();
-  const config = path.join(home, "git");
-  mkdirSync(config);
-  writeFileSync(path.join(config, "ignore"), "cache-marker\n");
-  const marker = Bun.randomUUIDv7();
+cacheTest(
+  "byte-identical copies share Git reads and replay their own paths until they diverge",
+  async () => {
+    const first = cleanGitCopy();
+    const second = cleanGitCopy();
+    const home = gitDir();
+    const config = path.join(home, "git");
+    mkdirSync(config);
+    writeFileSync(path.join(config, "ignore"), "cache-marker\n");
+    const marker = Bun.randomUUIDv7();
 
-  const queries = [
-    ["rev-parse", "--show-toplevel"],
-    ["rev-parse", "--absolute-git-dir"],
-    ["rev-parse", "--verify", "HEAD"],
-    ["status", "--porcelain=v1", "-z"],
-    ["symbolic-ref", "-q", "--short", "HEAD"],
-    ["hash-object", "--", "a.txt"],
-  ];
+    const queries = [
+      ["rev-parse", "--show-toplevel"],
+      ["rev-parse", "--absolute-git-dir"],
+      ["rev-parse", "--verify", "HEAD"],
+      ["status", "--porcelain=v1", "-z"],
+      ["symbolic-ref", "-q", "--short", "HEAD"],
+      ["hash-object", "--", "a.txt"],
+    ];
 
-  for (const dir of [first, second]) {
-    writeFileSync(path.join(dir, "cache-marker"), marker);
-  }
+    for (const dir of [first, second]) {
+      writeFileSync(path.join(dir, "cache-marker"), marker);
+    }
 
-  let spawns = 0;
+    let spawns = 0;
 
-  const counting = Layer.effect(
-    ChildProcessSpawner.ChildProcessSpawner,
-    Effect.gen(function* countNativeReads() {
-      const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const counting = Layer.effect(
+      ChildProcessSpawner.ChildProcessSpawner,
+      Effect.gen(function* countNativeReads() {
+        const native = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      return ChildProcessSpawner.make((command) =>
-        Effect.suspend(() => {
-          spawns += 1;
+        return ChildProcessSpawner.make((command) =>
+          Effect.suspend(() => {
+            spawns += 1;
 
-          return native.spawn(command);
+            return native.spawn(command);
+          })
+        );
+      })
+    ).pipe(Layer.provide(nativeGitSpawner));
+
+    const cached = trackedGitSpawnerLayer.pipe(Layer.provide(counting));
+
+    const check = (
+      dir: string,
+      shard = "0/2",
+      expected: readonly (GitResult | undefined)[] = []
+    ) =>
+      Promise.all(
+        queries.map(async (args, index) => {
+          const actual = await assertGitParity(
+            dir,
+            args,
+            gitCommand(dir, args, {
+              ...gitEnv(home),
+              DIRECTORATE_DISPATCH_SHARD: shard,
+            }),
+            cached,
+            expected[index]
+          );
+
+          assert.equal(actual.exitCode, 0);
+
+          return actual;
         })
       );
-    })
-  ).pipe(Layer.provide(nativeGitSpawner));
 
-  const cached = trackedGitSpawnerLayer.pipe(Layer.provide(counting));
+    assert.notEqual(first, second);
+    const original = await check(first);
+    assert.equal(spawns, queries.length);
 
-  const check = (
-    dir: string,
-    shard = "0/2",
-    expected: readonly (GitResult | undefined)[] = []
-  ) =>
-    Promise.all(
-      queries.map(async (args, index) => {
-        const actual = await assertGitParity(
-          dir,
-          args,
-          gitCommand(dir, args, {
-            ...gitEnv(home),
-            DIRECTORATE_DISPATCH_SHARD: shard,
-          }),
-          cached,
-          expected[index]
-        );
+    // Only the first two results contain paths to the copy.
+    const other = await check(second, "1/2", [
+      undefined,
+      undefined,
+      ...original.slice(2),
+    ]);
 
-        assert.equal(actual.exitCode, 0);
-
-        return actual;
-      })
+    assert.equal(
+      spawns,
+      queries.length,
+      "the second copy uses the first copy's cached results"
     );
+    assert.notDeepEqual(other[0], original[0]);
+    assert.notDeepEqual(other[1], original[1]);
+    assert.deepEqual(other.slice(2), original.slice(2));
 
-  assert.notEqual(first, second);
-  const original = await check(first);
-  assert.equal(spawns, queries.length);
+    writeFileSync(path.join(second, "a.txt"), "version 2\n");
 
-  // Only the first two results contain paths to the copy.
-  const other = await check(second, "1/2", [
-    undefined,
-    undefined,
-    ...original.slice(2),
-  ]);
+    // Only status and the worktree hash can change after this edit.
+    const changed = await check(second, "1/2", [
+      ...other.slice(0, 3),
+      undefined,
+      other[4],
+    ]);
 
-  assert.equal(
-    spawns,
-    queries.length,
-    "the second copy uses the first copy's cached results"
-  );
-  assert.notDeepEqual(other[0], original[0]);
-  assert.notDeepEqual(other[1], original[1]);
-  assert.deepEqual(other.slice(2), original.slice(2));
+    assert.notDeepEqual(changed[3], original[3]);
+    assert.deepEqual(await check(first, "0/2", original), original);
+    assert.equal(spawns, 2 * queries.length);
 
-  writeFileSync(path.join(second, "a.txt"), "version 2\n");
+    writeFileSync(path.join(config, "ignore"), "");
 
-  // Only status and the worktree hash can change after this edit.
-  const changed = await check(second, "1/2", [
-    ...other.slice(0, 3),
-    undefined,
-    other[4],
-  ]);
+    const unignored = await check(first, "0/2", [
+      ...original.slice(0, 3),
+      undefined,
+      ...original.slice(4),
+    ]);
 
-  assert.notDeepEqual(changed[3], original[3]);
-  assert.deepEqual(await check(first, "0/2", original), original);
-  assert.equal(spawns, 2 * queries.length);
-
-  writeFileSync(path.join(config, "ignore"), "");
-
-  const unignored = await check(first, "0/2", [
-    ...original.slice(0, 3),
-    undefined,
-    ...original.slice(4),
-  ]);
-
-  assert.notDeepEqual(unignored[3], original[3]);
-  assert.equal(spawns, 3 * queries.length);
-});
+    assert.notDeepEqual(unignored[3], original[3]);
+    assert.equal(spawns, 3 * queries.length);
+  }
+);
 
 test.concurrent("a same-size global attributes rewrite invalidates a warmed worktree hash", async () => {
   const dir = cleanGitCopy();
@@ -1573,85 +1593,96 @@ test.concurrent("cached Git matches native Git for non-repos, failures, symlinks
 });
 
 for (const failure of ["interruption", "spawn failure"]) {
-  test.concurrent(`a cache fill's ${failure} does not poison concurrent readers or future hits`, () =>
-    runPromise(
-      Effect.gen(function* concurrentCacheReaders() {
-        const native = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const entered = yield* Deferred.make<undefined>();
-        const release = yield* Deferred.make<undefined>();
+  cacheTest(
+    `a cache fill's ${failure} does not poison concurrent readers or future hits`,
+    () =>
+      runPromise(
+        Effect.gen(function* concurrentCacheReaders() {
+          const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const entered = yield* Deferred.make<undefined>();
+          const release = yield* Deferred.make<undefined>();
 
-        const dir = cleanGitCopy();
-        writeFileSync(path.join(dir, "cache-marker"), Bun.randomUUIDv7());
+          const dir = cleanGitCopy();
+          writeFileSync(path.join(dir, "cache-marker"), Bun.randomUUIDv7());
 
-        const command = gitCommand(dir, [
-          "rev-parse",
-          "--verify",
-          "-q",
-          "HEAD",
-        ]);
+          const command = gitCommand(dir, [
+            "rev-parse",
+            "--verify",
+            "-q",
+            "HEAD",
+          ]);
 
-        let spawns = 0;
+          let spawns = 0;
 
-        const controlled = ChildProcessSpawner.make((requested) =>
-          Effect.gen(function* holdFirstSpawn() {
-            spawns += 1;
+          const controlled = ChildProcessSpawner.make((requested) =>
+            Effect.gen(function* holdFirstSpawn() {
+              spawns += 1;
 
-            if (spawns === 1) {
-              yield* Deferred.succeed(entered, undefined);
-              yield* Deferred.await(release);
+              if (spawns === 1) {
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(release);
 
-              return yield* native.spawn(
-                ChildProcess.make(path.join(state, "missing-git"))
-              );
-            }
+                return yield* native.spawn(
+                  ChildProcess.make(path.join(state, "missing-git"))
+                );
+              }
 
-            return yield* native.spawn(requested);
-          })
-        );
+              return yield* native.spawn(requested);
+            })
+          );
 
-        const layer = trackedGitSpawnerLayer.pipe(
-          Layer.provide(
-            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, controlled)
-          )
-        );
+          const layer = trackedGitSpawnerLayer.pipe(
+            Layer.provide(
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, controlled)
+            )
+          );
 
-        const read = readProcess(command);
-        const cached = read.pipe(Effect.provide(layer));
+          const read = readProcess(command);
+          const cached = read.pipe(Effect.provide(layer));
 
-        const first = yield* cached.pipe(
-          Effect.forkChild({ startImmediately: true })
-        );
+          const first = yield* cached.pipe(
+            Effect.forkChild({ startImmediately: true })
+          );
 
-        yield* Deferred.await(entered);
+          yield* Deferred.await(entered);
 
-        const second = yield* cached.pipe(
-          Effect.forkChild({ startImmediately: true })
-        );
+          const second = yield* cached.pipe(
+            Effect.forkChild({ startImmediately: true })
+          );
 
-        assert.equal(spawns, 1, "the second caller joined the in-flight fill");
+          assert.equal(
+            spawns,
+            1,
+            "the second caller joined the in-flight fill"
+          );
 
-        yield* failure === "interruption"
-          ? Fiber.interrupt(first)
-          : Deferred.succeed(release, undefined);
+          yield* failure === "interruption"
+            ? Fiber.interrupt(first)
+            : Deferred.succeed(release, undefined);
 
-        const failed = yield* Fiber.await(first);
-        assert.ok(Exit.isFailure(failed));
-        assert.equal(
-          Cause.hasInterruptsOnly(failed.cause),
-          failure === "interruption"
-        );
+          const failed = yield* Fiber.await(first);
+          assert.ok(Exit.isFailure(failed));
+          assert.equal(
+            Cause.hasInterruptsOnly(failed.cause),
+            failure === "interruption"
+          );
 
-        if (failure === "spawn failure") {
-          assert.ok(Option.isSome(Cause.findErrorOption(failed.cause)));
-        }
+          if (failure === "spawn failure") {
+            assert.ok(Option.isSome(Cause.findErrorOption(failed.cause)));
+          }
 
-        const expected = yield* read;
-        assert.equal(expected.exitCode, 0);
-        assert.deepEqual(yield* Fiber.join(second), expected);
-        assert.equal(spawns, 2);
-        assert.deepEqual(yield* cached, expected);
-        assert.deepEqual(yield* cached, expected);
-        assert.equal(spawns, 3, "a fresh fill succeeds and the next call hits");
-      }).pipe(Effect.provide(nativeGitSpawner))
-    ));
+          const expected = yield* read;
+          assert.equal(expected.exitCode, 0);
+          assert.deepEqual(yield* Fiber.join(second), expected);
+          assert.equal(spawns, 2);
+          assert.deepEqual(yield* cached, expected);
+          assert.deepEqual(yield* cached, expected);
+          assert.equal(
+            spawns,
+            3,
+            "a fresh fill succeeds and the next call hits"
+          );
+        }).pipe(Effect.provide(nativeGitSpawner))
+      )
+  );
 }

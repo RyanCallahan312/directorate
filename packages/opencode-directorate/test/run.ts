@@ -1,6 +1,12 @@
 // Runs the fast package tests by default (sharding pure, TypeScript-project, and harness files into
 // balanced processes), with isolated Git config and resolved macOS Git binary.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { availableParallelism, devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -44,6 +50,63 @@ const machineCheckLeaves = [
   "test/machine-checks/machines-matrix.test.ts",
   "test/machine-checks/semantic-policy.test.ts",
 ];
+
+const machineSuiteLeaves = (directory: string) => {
+  const wrapper = path.join(directory, machineChecks);
+  let source = readFileSync(wrapper, "utf-8").trimStart();
+  const imports: string[] = [];
+  const drift = `${machineChecks} must contain only side-effect imports matching machineCheckLeaves`;
+
+  while (source !== "") {
+    const comment = /^(?:\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)/u.exec(
+      source
+    );
+
+    const statement =
+      comment ??
+      /^import\s*(?<quote>["'])(?<specifier>\.\/[^"'\\?#\r\n]+)\k<quote>\s*;/u.exec(
+        source
+      );
+
+    if (statement === null) {
+      throw new Error(
+        `${drift}: unexpected code near ${source.split("\n", 1)[0]}`
+      );
+    }
+
+    const specifier = statement.groups?.specifier;
+
+    if (specifier !== undefined) {
+      try {
+        imports.push(
+          path
+            .relative(
+              directory,
+              Bun.resolveSync(specifier, path.dirname(wrapper))
+            )
+            .replaceAll(path.sep, "/")
+        );
+      } catch (error) {
+        throw new Error(`${drift}: cannot resolve ${specifier}`, {
+          cause: error,
+        });
+      }
+    }
+
+    source = source.slice(statement[0].length).trimStart();
+  }
+
+  if (
+    imports.length !== machineCheckLeaves.length ||
+    !machineCheckLeaves.every((leaf) => imports.includes(leaf))
+  ) {
+    throw new Error(
+      `${drift}: found [${imports.join(", ")}], expected [${machineCheckLeaves.join(", ")}]`
+    );
+  }
+
+  return machineCheckLeaves;
+};
 
 const splitSuites = new Set([
   "test/plugin-review.test.ts",
@@ -441,7 +504,7 @@ export const planRun = (args: string[]) => {
           .map((name) => `test/${name}`)
           .flatMap((file) =>
             suite !== undefined && file === machineChecks
-              ? machineCheckLeaves
+              ? machineSuiteLeaves(pkg)
               : [file]
           )
           .filter((file) => suite === undefined || suiteFor(file) === suite)

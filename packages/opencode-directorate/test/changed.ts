@@ -4,8 +4,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { privateDeclarationsIn } from "./arbitraries/private.ts";
-
 export const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** The per-test timeout every `bun test` run of this package uses. */
@@ -72,22 +70,7 @@ export const changedFiles = (ref: string, cwd = packageRoot) => {
   return new Set(names.map((name) => path.relative(prefix, name)));
 };
 
-const SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bimport\.meta\.resolve\s*\(\s*)["'](?<specifier>\.{1,2}\/[^"']+|@rc312\/opencode-directorate)["']/gu;
-
-// A query on a computed import loads a new copy of the same source file.
-const QUERIED_IMPORT =
-  /\bimport\s*\(\s*`(?<specifier>\.{1,2}\/[^`$?#]+)[?#][^`]*`/gu;
-
-const FILE_URL =
-  /\bnew URL\(\s*["'](?<specifier>[^"']+)["']\s*,\s*import\.meta\.url\s*,?\s*\)/gu;
-
 const SOURCE_FILE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/u;
-
-const SIDE_EFFECT_IMPORT = /^\s*import ["'](?<specifier>\.\/[^"']+)["'];/u;
-
-const BUN_TEST_IMPORT =
-  /\bimport\s*\{[^}]*\b(?:test|it|describe)\b[^}]*\}\s*from\s*["']bun:test["']/u;
 
 const HARNESS = "test/harness.ts";
 
@@ -134,42 +117,394 @@ const resolveImport = (file: string, specifier: string) => {
   ].find(isFile);
 };
 
-const importsOf = memoizeByFile((file): readonly string[] => {
-  if (
-    !/\.(?:[cm]?ts|tsx|[cm]?js|jsx)(?:\.txt)?$/u.test(file) ||
-    !isFile(file)
-  ) {
-    return [];
-  }
+interface Token {
+  readonly kind: "code" | "string" | "template" | "template-prefix" | "opaque";
+  readonly text: string;
+  readonly lineBreakBefore: boolean;
+}
 
-  const text = textOf(file);
+const SOURCE_TOKEN =
+  /(?<trivia>\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?(?:\*\/|$))|(?<quoted>"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n])*')|[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*|[\s\S]/uy;
 
-  const imports = [
-    ...text.matchAll(SPECIFIER),
-    ...text.matchAll(QUERIED_IMPORT),
-  ];
+const TEMPLATE_TEXT = /(?:\\(?:\r\n|[\s\S])|[^\\`$]|\$(?!\{))*/uy;
 
-  const targets = imports.flatMap(({ groups }) => {
-    const target = resolveImport(file, groups?.specifier ?? "");
+const REGEXP_LITERAL =
+  /\/(?:\\[^\r\n]|\[(?:\\[^\r\n]|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[$\p{ID_Continue}]*/uy;
 
-    return target === undefined ? [] : [target];
+const REGEXP_PRECEDERS = new Set([
+  "(",
+  "[",
+  "{",
+  ",",
+  ";",
+  ":",
+  "=",
+  "!",
+  "?",
+  "&",
+  "|",
+  "~",
+  "case",
+  "return",
+  "throw",
+  "typeof",
+  "void",
+  "yield",
+]);
+
+const tokenize = (source: string) => {
+  // Keep interpolation expressions separate so their tokens never join the
+  // surrounding template text or the tokens at the template's call site.
+  const expressions: Token[][] = [];
+  let offset = source.startsWith("#!") ? source.indexOf("\n") : 0;
+
+  const code = (interpolation = false) => {
+    const tokens: Token[] = [];
+    let braces = 0;
+    let lineBreakBefore = false;
+
+    while (offset >= 0 && offset < source.length) {
+      SOURCE_TOKEN.lastIndex = offset;
+      const match = SOURCE_TOKEN.exec(source);
+
+      if (match === null) {
+        break;
+      }
+
+      const [text] = match;
+      offset = SOURCE_TOKEN.lastIndex;
+
+      if (match.groups?.trivia !== undefined) {
+        lineBreakBefore ||= /[\r\n\u2028\u2029]/u.test(text);
+        continue;
+      }
+
+      if (interpolation && text === "}" && braces === 0) {
+        break;
+      }
+
+      if (text === "`") {
+        const template = readTemplate();
+        tokens.push({ ...template, lineBreakBefore });
+      } else if (match.groups?.quoted) {
+        tokens.push({
+          kind: "string",
+          text: text.slice(1, -1),
+          lineBreakBefore,
+        });
+      } else {
+        const previous = tokens.at(-1);
+
+        const canStartRegexp =
+          previous === undefined ||
+          (previous.kind === "code" && REGEXP_PRECEDERS.has(previous.text));
+
+        REGEXP_LITERAL.lastIndex = offset - 1;
+
+        if (text === "/" && canStartRegexp && REGEXP_LITERAL.test(source)) {
+          offset = REGEXP_LITERAL.lastIndex;
+          tokens.push({ kind: "opaque", text: "", lineBreakBefore });
+        } else {
+          braces += Number(text === "{") - Number(text === "}");
+          tokens.push({ kind: "code", text, lineBreakBefore });
+        }
+      }
+
+      lineBreakBefore = false;
+    }
+
+    return tokens;
+  };
+
+  const readTemplate = (): Pick<Token, "kind" | "text"> => {
+    let prefix: string | undefined;
+
+    while (offset < source.length) {
+      TEMPLATE_TEXT.lastIndex = offset;
+      const [text = ""] = TEMPLATE_TEXT.exec(source) ?? [];
+      offset = TEMPLATE_TEXT.lastIndex;
+
+      if (source.startsWith("${", offset)) {
+        prefix ??= text;
+        offset += 2;
+        expressions.push(code(true));
+      } else {
+        offset += 1;
+
+        return prefix === undefined
+          ? { kind: "template", text }
+          : { kind: "template-prefix", text: prefix };
+      }
+    }
+
+    return { kind: "opaque", text: "" };
+  };
+
+  const tokens = code();
+
+  return { tokens, expressions };
+};
+
+const ESCAPED_CHARACTERS = new Map([
+  ["0", "\0"],
+  ["b", "\b"],
+  ["f", "\f"],
+  ["n", "\n"],
+  ["r", "\r"],
+  ["t", "\t"],
+  ["v", "\v"],
+  ["\n", ""],
+  ["\r", ""],
+  ["\r\n", ""],
+  ["\u2028", ""],
+  ["\u2029", ""],
+]);
+
+const literalText = (token: Token) =>
+  token.text.replaceAll(
+    /\\(?:u\{(?<point>[\da-fA-F]+)\}|u(?<unicode>[\da-fA-F]{4})|x(?<byte>[\da-fA-F]{2})|(?<character>\r\n|[\s\S]))/gu,
+    (
+      _,
+      point: string | undefined,
+      unicode: string | undefined,
+      byte: string | undefined,
+      character: string | undefined
+    ) => {
+      if (character !== undefined) {
+        return ESCAPED_CHARACTERS.get(character) ?? character;
+      }
+
+      const value = Number.parseInt(point ?? unicode ?? byte ?? "", 16);
+
+      return value <= 0x10_ff_ff ? String.fromCodePoint(value) : "\uFFFD";
+    }
+  );
+
+const codeAt = (tokens: readonly Token[], index: number, ...words: string[]) =>
+  words.every((word, offset) => {
+    const token = tokens[index + offset];
+
+    return token?.kind === "code" && token.text === word;
   });
 
-  for (const { groups } of text.matchAll(FILE_URL)) {
-    const specifier = groups?.specifier ?? "";
+const literalAt = (
+  tokens: readonly Token[],
+  index: number,
+  templates = false
+) => {
+  const token = tokens[index];
 
-    if (!path.isAbsolute(specifier) && !specifier.includes(":")) {
+  return token?.kind === "string" || (templates && token?.kind === "template")
+    ? literalText(token)
+    : undefined;
+};
+
+const callArgumentEndsAt = (tokens: readonly Token[], index: number) =>
+  codeAt(tokens, index, ")") || codeAt(tokens, index, ",");
+
+const dynamicImport = (tokens: readonly Token[], index: number) => {
+  const token = tokens[index];
+
+  if (!callArgumentEndsAt(tokens, index + 1)) {
+    return;
+  }
+
+  if (token?.kind === "template-prefix") {
+    const prefix = literalText(token);
+
+    // Only interpolation in the query or fragment leaves a known file path.
+    return /[?#]/u.test(prefix) ? prefix : undefined;
+  }
+
+  return literalAt(tokens, index, true);
+};
+
+const declaration = (
+  tokens: readonly Token[],
+  start: number,
+  importing: boolean
+) => {
+  let index = start + 1;
+
+  const typeOnly =
+    codeAt(tokens, index, "type") &&
+    !codeAt(tokens, index + 1, "from") &&
+    !codeAt(tokens, index + 1, ",");
+
+  index += Number(typeOnly);
+
+  if (importing && !codeAt(tokens, index, "{") && !codeAt(tokens, index, "*")) {
+    // Default binding, optionally followed by named or namespace bindings.
+    index += codeAt(tokens, index + 1, ",") ? 2 : 1;
+  }
+
+  let registersTests = false;
+
+  if (codeAt(tokens, index, "{")) {
+    const closing = tokens.findIndex(
+      (token, position) =>
+        position > index && token.kind === "code" && token.text === "}"
+    );
+
+    if (closing === -1) {
+      return;
+    }
+
+    registersTests =
+      !typeOnly &&
+      tokens
+        .slice(index + 1, closing)
+        .some(
+          (token, offset) =>
+            (offset === 0 || codeAt(tokens, index + offset, ",")) &&
+            ["test", "it", "describe"].includes(
+              token.kind === "string" ? literalText(token) : token.text
+            )
+        );
+    index = closing + 1;
+  } else if (codeAt(tokens, index, "*")) {
+    index += codeAt(tokens, index + 1, "as") ? 3 : 1;
+  }
+
+  if (codeAt(tokens, index, "from")) {
+    return { specifier: literalAt(tokens, index + 1), registersTests };
+  }
+};
+
+const sideEffectImports = (file: string, tokens: readonly Token[]) => {
+  const imports: string[] = [];
+
+  for (let index = 0; index < tokens.length;) {
+    const specifier = literalAt(tokens, index + 1);
+
+    if (!codeAt(tokens, index, "import") || !specifier?.startsWith("./")) {
+      return [];
+    }
+
+    const target = resolveImport(file, specifier);
+    index += 2;
+
+    if (target === undefined) {
+      return [];
+    }
+
+    if (codeAt(tokens, index, ";")) {
+      index += 1;
+    } else if (tokens[index]?.lineBreakBefore === false) {
+      return [];
+    }
+
+    imports.push(target);
+  }
+
+  return imports;
+};
+
+const importAt = (tokens: readonly Token[], index: number) => {
+  if (codeAt(tokens, index + 1, "(")) {
+    return {
+      specifier: dynamicImport(tokens, index + 2),
+      registersTests: false,
+    };
+  }
+
+  if (codeAt(tokens, index + 1, ".", "meta", ".", "resolve", "(")) {
+    const specifier = callArgumentEndsAt(tokens, index + 7)
+      ? literalAt(tokens, index + 6, true)
+      : undefined;
+
+    return { specifier, registersTests: false };
+  }
+
+  const sideEffect = literalAt(tokens, index + 1);
+
+  return sideEffect === undefined
+    ? declaration(tokens, index, true)
+    : { specifier: sideEffect, registersTests: false };
+};
+
+const fileUrlAt = (tokens: readonly Token[], index: number) => {
+  if (
+    codeAt(tokens, index + 1, "URL", "(") &&
+    codeAt(tokens, index + 4, ",", "import", ".", "meta", ".", "url") &&
+    (codeAt(tokens, index + 10, ")") || codeAt(tokens, index + 10, ",", ")"))
+  ) {
+    return literalAt(tokens, index + 3, true);
+  }
+};
+
+const sourceOf = memoizeByFile((file) => {
+  const filename = file.endsWith(".txt") ? file.slice(0, -4) : file;
+
+  if (!SOURCE_FILE.test(filename) || !isFile(file)) {
+    return { targets: [], wrapperImports: [], registersTests: false };
+  }
+
+  const { tokens, expressions } = tokenize(textOf(file));
+  const targets = new Set<string>();
+  let registersTests = false;
+
+  const addImport = (specifier: string | undefined) => {
+    if (
+      specifier !== undefined &&
+      (/^\.\.?\//u.test(specifier) ||
+        specifier === "@rc312/opencode-directorate")
+    ) {
+      const [pathname = specifier] = specifier.split(/[?#]/u, 1);
+      const target = resolveImport(file, pathname);
+
+      if (target !== undefined) {
+        targets.add(target);
+      }
+    }
+  };
+
+  const addFileUrl = (specifier: string | undefined) => {
+    if (
+      specifier !== undefined &&
+      !path.isAbsolute(specifier) &&
+      !specifier.includes(":")
+    ) {
       const target = path.join(path.dirname(file), specifier);
 
       // A shared helper loads the GUI bundle only for its GUI callers.
       if (!target.startsWith("dist/") && isFile(target)) {
-        targets.push(target);
+        targets.add(target);
+      }
+    }
+  };
+
+  for (const stream of [tokens, ...expressions]) {
+    for (const [index, token] of stream.entries()) {
+      if (
+        token.kind !== "code" ||
+        (codeAt(stream, index - 1, ".") &&
+          !codeAt(stream, index - 3, ".", ".", "."))
+      ) {
+        continue;
+      }
+
+      if (token.text === "import") {
+        const binding = importAt(stream, index);
+        addImport(binding?.specifier);
+        registersTests ||=
+          binding?.specifier === "bun:test" && binding.registersTests;
+      } else if (token.text === "export") {
+        addImport(declaration(stream, index, false)?.specifier);
+      } else if (token.text === "new") {
+        addFileUrl(fileUrlAt(stream, index));
       }
     }
   }
 
-  return targets;
+  return {
+    targets: [...targets],
+    wrapperImports: sideEffectImports(file, tokens),
+    registersTests,
+  };
 });
+
+const importsOf = (file: string) => sourceOf(file).targets;
 
 const traverse = (
   file: string,
@@ -234,18 +569,11 @@ const runtimeImports = new Map<string, readonly string[]>([
 const consumersOf = (file: string) =>
   file === "test/stored/surface.json"
     ? ["test/surface.test.ts"]
-    : [
-        ...Object.entries(runtimeConsumers).flatMap(([input, consumers]) =>
-          (input.endsWith("/") ? file.startsWith(input) : file === input)
-            ? consumers
-            : []
-        ),
-        ...(file.startsWith("src/") &&
-        SOURCE_FILE.test(file) &&
-        privateDeclarationsIn(textOf(file)).length > 0
-          ? ["test/arbitraries.test.ts"]
-          : []),
-      ];
+    : Object.entries(runtimeConsumers).flatMap(([input, consumers]) =>
+        (input.endsWith("/") ? file.startsWith(input) : file === input)
+          ? consumers
+          : []
+      );
 
 interface TestEntry {
   readonly file: string;
@@ -264,29 +592,7 @@ const testEntry = memoizeByFile((file): TestEntry => ({
 
 /** Only split import-only wrappers whose children register tests and import any wrapper setup themselves. */
 const wrapperChildren = memoizeByFile((file): readonly TestEntry[] => {
-  if (!isFile(file)) {
-    return [];
-  }
-
-  const imports: string[] = [];
-  let rest = textOf(file);
-
-  while (rest.trim() !== "") {
-    const match = SIDE_EFFECT_IMPORT.exec(rest);
-
-    if (match === null) {
-      return [];
-    }
-
-    const imported = resolveImport(file, match.groups?.specifier ?? "");
-
-    if (imported === undefined) {
-      return [];
-    }
-
-    imports.push(imported);
-    rest = rest.slice(match[0].length);
-  }
+  const { wrapperImports: imports } = sourceOf(file);
 
   const children = imports
     .values()
@@ -298,7 +604,7 @@ const wrapperChildren = memoizeByFile((file): readonly TestEntry[] => {
     children.some(
       ({ file: child, reach }) =>
         !child.startsWith(`${file.slice(0, -".test.ts".length)}/`) ||
-        !BUN_TEST_IMPORT.test(textOf(child)) ||
+        !sourceOf(child).registersTests ||
         (imports.includes(HARNESS) && !reach.has(HARNESS))
     )
   ) {

@@ -17,50 +17,41 @@ const root = path.resolve(import.meta.dirname, "..");
 interface Job {
   readonly args: readonly string[];
   readonly command: string;
+  readonly cwd?: string;
+  readonly files: readonly string[];
   readonly label: string;
 }
 
-const jobs = [
+const jobs: readonly Job[] = [
   {
-    args: ["--timeout", "60000", "tools/revision.test.ts"],
+    args: ["--timeout", "60000"],
     command: process.execPath,
+    files: ["tools/revision.test.ts"],
     label: "tools/revision.test.ts",
   },
   {
-    args: [
-      "--max-concurrency=2",
-      "--timeout",
-      "60000",
-      "packages/opencode-directorate/test/controls/harness.test.ts",
-    ],
+    args: ["--max-concurrency=2", "--timeout", "60000"],
     command: process.execPath,
+    files: ["packages/opencode-directorate/test/controls/harness.test.ts"],
     label: "controls/harness.test.ts",
   },
   {
-    args: [
-      "--max-concurrency=3",
-      "--timeout",
-      "60000",
-      "packages/opencode-directorate/test/ci/run.test.ts",
-    ],
+    args: ["--max-concurrency=3", "--timeout", "60000"],
     command: process.execPath,
+    files: ["packages/opencode-directorate/test/ci/run.test.ts"],
     label: "CI runner",
   },
   {
-    args: ["--timeout", "60000", "tools/ci-reporters.test.ts"],
+    args: ["--timeout", "60000"],
     command: process.execPath,
+    files: ["tools/ci-reporters.test.ts"],
     label: "CI reporters",
   },
   {
-    args: [
-      "--cwd",
-      ".agents/skills/model-based-testing/scripts",
-      "--timeout",
-      "60000",
-      "coverage-branches.test.mjs",
-      "parity-check.test.mjs",
-    ],
+    args: ["--timeout", "60000"],
     command: process.execPath,
+    cwd: ".agents/skills/model-based-testing/scripts",
+    files: ["coverage-branches.test.mjs", "parity-check.test.mjs"],
     label: "skill scripts",
   },
   {
@@ -69,12 +60,36 @@ const jobs = [
       "--test-isolation=none",
       "--test-reporter=tap",
       "--test-timeout=60000",
-      "tools/oxlint/directorate/**/*.test.ts",
     ],
     command: "node",
+    files: ["tools/oxlint/directorate/**/*.test.ts"],
     label: "oxlint rules",
   },
-] as const satisfies readonly Job[];
+];
+
+export const validateToolTestCoverage = (directory: string) => {
+  const covered = new Set(
+    jobs.flatMap((job) =>
+      job.files.map((file) => path.resolve(directory, job.cwd ?? ".", file))
+    )
+  );
+
+  const missing = [
+    "tools/*.test.ts",
+    ".agents/skills/model-based-testing/scripts/*.test.*",
+  ]
+    .flatMap((pattern) => [
+      ...new Bun.Glob(pattern).scanSync({ cwd: directory, dot: true }),
+    ])
+    .filter((file) => !covered.has(path.resolve(directory, file)))
+    .toSorted();
+
+  if (missing.length > 0) {
+    throw new Error(
+      `tools/test-tools.ts has no jobs for: ${missing.join(", ")}`
+    );
+  }
+};
 
 const nodeTapBanner = "TAP version 13\n";
 
@@ -131,13 +146,16 @@ const runJobs = async (gitPath: string, scratch: string) => {
   };
 
   const runJob = async (job: Job) => {
+    const cwdArgs = job.cwd === undefined ? [] : ["--cwd", job.cwd];
+    const args = [...cwdArgs, ...job.args, ...job.files];
+
     if (job.command === process.execPath) {
-      const result = await runBunTests(job.args, { cwd: root, env });
+      const result = await runBunTests(args, { cwd: root, env });
 
       return { ...result, label: job.label };
     }
 
-    const proc = Bun.spawn([job.command, ...job.args], {
+    const proc = Bun.spawn([job.command, ...args], {
       cwd: root,
       env,
       stderr: "pipe",
@@ -194,6 +212,8 @@ const runJobs = async (gitPath: string, scratch: string) => {
 };
 
 if (import.meta.main) {
+  validateToolTestCoverage(root);
+
   // On macOS, launching Bun from fixtures under the per-user system temp
   // directory contends in the kernel. Give each run a private workspace here.
   const cache = path.join(root, ".cache");

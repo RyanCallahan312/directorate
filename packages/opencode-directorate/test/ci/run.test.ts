@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -181,6 +182,86 @@ if (isolate === undefined) {
       assert.deepEqual(filesFor(["--selected", "test/arbitraries.test.ts"]), [
         "test/arbitraries.test.ts",
       ]);
+    });
+
+    const machineWrapper = "test/machine-checks.test.ts";
+
+    const machineProduct = [
+      "test/machine-checks/machine-protocol.test.ts",
+      "test/machine-checks/machine-routing.test.ts",
+    ];
+
+    const machinePolicy = [
+      "test/machine-checks/machines-matrix.test.ts",
+      "test/machine-checks/semantic-policy.test.ts",
+    ];
+
+    test("Full CI replaces the machine wrapper with exactly its imported leaves", () => {
+      for (const [suite, expected] of [
+        ["product", machineProduct],
+        ["policy", machinePolicy],
+        ["compatibility", []],
+        ["harness", []],
+      ] as const) {
+        const files = filesFor(["--suite", suite]);
+        assert.ok(!files.includes(machineWrapper));
+        assert.deepEqual(
+          files
+            .filter((file) => file.startsWith("test/machine-checks/"))
+            .toSorted(),
+          expected
+        );
+      }
+    });
+
+    test("Full CI rejects extra imports and inline code in the machine wrapper", async () => {
+      const root = mkdtempSync(
+        path.join(tmpdir(), "directorate-machine-wrapper-")
+      );
+
+      try {
+        installRunner(root);
+        mkdirSync(path.join(root, "test/machine-checks"));
+        const source = readFileSync(path.join(pkg, machineWrapper), "utf-8");
+        const extra = "test/machine-checks/extra.test.ts";
+
+        for (const file of [...machineProduct, ...machinePolicy, extra]) {
+          writeFileSync(
+            path.join(root, file),
+            'import { test } from "bun:test";\ntest("fixture", () => {});\n'
+          );
+        }
+
+        const launch = () =>
+          run(["test/run.ts", "--suite", "product"], { cwd: root });
+
+        writeFileSync(path.join(root, machineWrapper), source);
+        const clean = await launch();
+        assert.equal(clean.status, 0, clean.stderr);
+        assert.match(clean.stdout, /\b2 tests passed\b/u);
+
+        const expectDrift = async (changed: string, diagnostic: RegExp) => {
+          writeFileSync(path.join(root, machineWrapper), changed);
+          const result = await launch();
+          assert.equal(result.status, 1, result.stdout + result.stderr);
+          assert.match(
+            result.stderr,
+            /machine-checks\.test\.ts must contain only side-effect imports matching machineCheckLeaves/u
+          );
+          assert.match(result.stderr, diagnostic);
+        };
+
+        await expectDrift(
+          `${source}\nimport "./machine-checks/extra.test.ts";\n`,
+          /extra\.test\.ts/u
+        );
+        await expectDrift(
+          `${source}\ntest("inline test", () => {});\n`,
+          /unexpected code near test/u
+        );
+      } finally {
+        rmSync(root, { force: true, recursive: true });
+      }
     });
 
     test("a selected leaf runs in its wrapper's slot in the shared shard", () => {

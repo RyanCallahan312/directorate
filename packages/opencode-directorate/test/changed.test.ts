@@ -19,6 +19,7 @@ import {
   packageRoot,
   reachedFrom,
   selectTests,
+  splitTestWrapper,
 } from "./changed.ts";
 
 const pick = (...files: string[]) => selectTests(new Set(files));
@@ -47,6 +48,111 @@ test("a selected plugin leaf imports the harness its wrapper loads", () => {
     tests: [leaf],
   });
   assert.ok(reachedFrom(leaf).has("test/harness.ts"));
+});
+
+test("TypeScript written into CI fixtures does not reach the product tests", () => {
+  const ci = "test/ci/run.test.ts";
+  const reach = reachedFrom(ci);
+
+  assert.ok(!reach.has("test/harness.ts"));
+  assert.ok(!reach.has("src/index.ts"));
+
+  const { reason, tests } = pick("src/platform/change-bulletin.ts");
+  assert.equal(reason, undefined);
+  assert.ok(!tests.includes(ci));
+});
+
+test("dependency scanning follows TypeScript imports and file URLs, excluding inert text", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-reach-"));
+
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+
+  const relative = (file: string) =>
+    path.relative(packageRoot, path.join(root, file));
+
+  const dependencies = [
+    "value.ts",
+    "type.ts",
+    "side-effect.ts",
+    "re-export.ts",
+    "export-all.ts",
+    "dynamic.ts",
+    "template.ts",
+    "query.ts",
+    "fragment.ts",
+    "interpolation.ts",
+    "resolved.ts",
+    "payload.json",
+    "payload-template.json",
+  ];
+
+  for (const file of [...dependencies, "inert.ts"]) {
+    writeFileSync(path.join(root, file), "");
+  }
+
+  writeFileSync(
+    path.join(root, "entry.ts"),
+    [
+      String.raw`import { value } /* comment */ from "./valu\u0065.ts";`,
+      'import type { Type } from "./type.ts";',
+      'import "./side-effect.ts";',
+      'export type { ReExport } from "./re-export.ts";',
+      'export * as all from "./export-all.ts";',
+      'void import("./dynamic.ts");',
+      "void import(`./template.ts`);",
+      `void import(\`./query.ts?copy=\${copy}\`);`,
+      `void import(\`./fragment.ts#\${copy}\`);`,
+      `void \`ignored \${{ nested: \`\${import("./interpolation.ts")}\` }}\`;`,
+      'void import.meta.resolve("./resolved.ts");',
+      'void new URL("payload.json", import.meta.url);',
+      "void new URL(`payload-template.json`, import.meta.url,);",
+      '// import "./inert.ts";',
+      '/* export * from "./inert.ts"; */',
+      `void 'import("./inert.ts")';`,
+      'void `new URL("./inert.ts", import.meta.url)`;',
+      'void import("./inert.ts" + suffix);',
+      'void object.import("./inert.ts");',
+    ].join("\n")
+  );
+
+  assert.deepEqual(
+    reachedFrom(relative("entry.ts")),
+    new Set(["entry.ts", ...dependencies].map(relative))
+  );
+});
+
+test("only wrappers whose children import runtime test functions can split", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-wrapper-"));
+
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+
+  const cases = [
+    {
+      name: "runtime",
+      source: 'import { type Options, test as check } from "bun:test";',
+    },
+    { name: "type-statement", source: 'import type { test } from "bun:test";' },
+    { name: "type-binding", source: 'import { type test } from "bun:test";' },
+    { name: "alias", source: 'import { expect as test } from "bun:test";' },
+  ];
+
+  for (const { name, source } of cases) {
+    const wrapper = `${name}.test.ts`;
+    const leaf = path.join(name, "leaf.test.ts");
+
+    mkdirSync(path.join(root, name));
+    writeFileSync(path.join(root, leaf), source);
+    writeFileSync(
+      path.join(root, wrapper),
+      `/* wrapper */ import "./${leaf}"\n`
+    );
+    assert.deepEqual(
+      splitTestWrapper(path.relative(packageRoot, path.join(root, wrapper))),
+      name === "runtime"
+        ? [path.relative(packageRoot, path.join(root, leaf))]
+        : []
+    );
+  }
 });
 
 test("direct and transitive runtime consumers are selected, and controls fall back", () => {

@@ -1,12 +1,12 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { validateBunTest } from "../packages/opencode-directorate/test/ci/run.ts";
-import { validateNodeTest } from "./test-tools.ts";
+import { validateNodeTest, validateToolTestCoverage } from "./test-tools.ts";
 
 const banner = "bun test v1.4.0-canary.1+build (abcdef12)\n";
 
@@ -28,6 +28,33 @@ const run = async (command: string[], cwd: string, env = process.env) => {
 
   return { status, stdout, stderr };
 };
+
+test.concurrent("tool test coverage rejects unassigned siblings in both directories", () => {
+  const directory = mkdtempSync(
+    path.join(tmpdir(), "directorate-tool-coverage-")
+  );
+
+  const scripts = ".agents/skills/model-based-testing/scripts";
+
+  try {
+    mkdirSync(path.join(directory, "tools"));
+    mkdirSync(path.join(directory, scripts), { recursive: true });
+    writeFileSync(path.join(directory, "tools/revision.test.ts"), "");
+    writeFileSync(
+      path.join(directory, scripts, "coverage-branches.test.mjs"),
+      ""
+    );
+    validateToolTestCoverage(directory);
+
+    writeFileSync(path.join(directory, "tools/new.test.ts"), "");
+    writeFileSync(path.join(directory, scripts, "new.test.mjs"), "");
+    assert.throws(() => validateToolTestCoverage(directory), {
+      message: `tools/test-tools.ts has no jobs for: ${scripts}/new.test.mjs, tools/new.test.ts`,
+    });
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
 
 test.concurrent("Bun output accepts version and timer variations but no extra bytes", () => {
   const junit =
