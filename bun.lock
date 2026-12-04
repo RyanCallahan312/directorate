@@ -20,7 +20,7 @@
     },
     "packages/opencode-directorate": {
       "name": "@rc312/opencode-directorate",
-      "version": "0.2.0",
+      "version": "0.2.2",
       "dependencies": {
         "@effect/platform-node": "catalog:",
         "@opencode/schema": "catalog:",
