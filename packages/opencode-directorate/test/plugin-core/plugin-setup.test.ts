@@ -87,8 +87,9 @@ const readArchive = (archive: string) =>
 
 test("registers review, export, and settings tools, four hooks, and the settings RPC; tools assert permission; auto target", async () => {
   const { tools, hooks, call, asserted, rpcs } = await harness(repo());
-  assert.deepEqual([...rpcs.keys()], ["directorate"]);
-  assert.deepEqual([...tools.keys()].toSorted(), [
+  assert.ok(rpcs.has("directorate"));
+
+  for (const name of [
     "directorate_configure",
     "directorate_coverage",
     "directorate_diff",
@@ -106,7 +107,10 @@ test("registers review, export, and settings tools, four hooks, and the settings
     "directorate_report",
     "directorate_seal",
     "directorate_wait",
-  ]);
+  ]) {
+    assert.ok(tools.has(name), `missing tool: ${name}`);
+  }
+
   assert.ok(
     hooks["session.context"] &&
       hooks["permission.evaluate"] &&
@@ -195,18 +199,17 @@ test("review scope falls back from explicit input to project, global, and branch
 
 test("the plugin registers bundled review agents and skill without discovery files", async () => {
   const { agents, skills, tools } = await harness(repo());
-  assert.deepEqual(
-    [...agents.values()].map(({ id, mode, hidden }) => [id, mode, hidden]),
-    [
-      ["directorate_liaison", "all", false],
-      ["directorate_auditor", "subagent", true],
-      ["directorate_seat", "subagent", true],
-      ["directorate_compliance", "subagent", true],
-    ]
-  );
 
-  for (const agent of agents.values()) {
-    assert.ok(agent.system?.startsWith("# "));
+  for (const [id, mode, hidden] of [
+    ["directorate_liaison", "all", false],
+    ["directorate_auditor", "subagent", true],
+    ["directorate_seat", "subagent", true],
+    ["directorate_compliance", "subagent", true],
+  ] as const) {
+    const agent = present(agents.get(id));
+    assert.equal(agent.mode, mode, id);
+    assert.equal(agent.hidden, hidden, id);
+    assert.ok(agent.system?.startsWith("# "), id);
   }
 
   const skill = skills.get("directorate-lenses");

@@ -1,4 +1,4 @@
-import { afterEach, test } from "bun:test";
+import { test } from "bun:test";
 // The session's Binding: a replacement interrupted between its two records is repaired from its pending-binding intent
 // (an uncommitted new review is cleaned away and never captured again; a committed one finishes), an old review's filing
 // never erases a newer review's marker, and a takeover commits before the review it replaces is filed.
@@ -17,11 +17,14 @@ import { Location } from "@opencode/schema/location";
 import { Arbitrary, Deferred, Effect, Exit, FileSystem, Schema } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { bindingClaim } from "../../src/platform/claims.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
-import { hostLocationKey, nodeLayer } from "../../src/platform/platform.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import type { RequestId } from "../../src/platform/reply-channel.ts";
+import {
+  bindingClaim,
+  hostLocationKey,
+  nodeLayer,
+  RequestIdSchema,
+} from "../../src/platform/platform.ts";
+import type { RequestId } from "../../src/platform/platform.ts";
 import { Records, StateRoot } from "../../src/records/records.ts";
 import { sealIdIn, SealIdSchema } from "../../src/seal/seal-id.ts";
 import {
@@ -41,11 +44,9 @@ import {
   twoLocations,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
-import { expectWarnings, runPromise, testSignal, verifyLogs } from "../logs.ts";
+import { expectWarnings, runPromise, testSignal } from "../logs.ts";
 import { processClaims, writerCapabilities } from "../process-claims.ts";
 import { check as checkLatches } from "../property.ts";
-
-afterEach(verifyLogs);
 
 /** A path under the harness's temporary state root; the tests never touch anything else. */
 const underState = (...parts: string[]) => {

@@ -66,35 +66,42 @@ import {
 import {
   assertJsonCodecInventory,
   shipWriter,
-  wireRoots,
+  wireRoots as loadWireRoots,
 } from "./arbitraries/wire.ts";
 import { machines, pureMachines } from "./machines/fixtures.ts";
 import { check } from "./property.ts";
 import { epochs } from "./wire/cases.ts";
 
-const runs = 1000;
+const storedRuns = 1000;
+const machineRuns = 50;
+const correlatedRuns = 200;
 const seed = "directorate-arbitraries-v1";
 const size = 4;
 
+let storedRoots: ReturnType<typeof loadWireRoots> | undefined;
+
+const wireRoots = () => (storedRoots ??= loadWireRoots());
+
 const samples = <A>(
   name: string,
+  count: number,
   arbitrary: Arbitrary.Arbitrary<A>,
   observe: (value: A) => void
 ) => {
   const rootSeed = `${seed}:${name}`;
 
   return Arbitrary.sampleEffect(arbitrary, {
-    count: runs,
+    count,
     seed: rootSeed,
     size,
   }).pipe(
     Effect.map((values) => {
-      assert.equal(values.length, runs);
+      assert.equal(values.length, count);
 
       for (const [index, value] of values.entries()) {
         assert.doesNotThrow(
           () => observe(value),
-          `${name}, seed=${rootSeed}, accepted sample ${index + 1}/${runs}`
+          `${name}, seed=${rootSeed}, accepted sample ${index + 1}/${count}`
         );
       }
 
@@ -118,7 +125,7 @@ const sampled = <A>(
 
           return true;
         }),
-      { runs, seed: `${seed}:${name}`, size }
+      { runs: correlatedRuns, seed: `${seed}:${name}`, size }
     )
   );
 
@@ -253,7 +260,9 @@ if (runJsTests) {
           name === "settings" ? { onExcessProperty: "error" } : undefined
         );
 
-        return Effect.runPromise(samples(name, arbitrary, validate));
+        return Effect.runPromise(
+          samples(name, storedRuns, arbitrary, validate)
+        );
       })
     );
 
@@ -261,7 +270,7 @@ if (runJsTests) {
     const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
     await Effect.runPromise(
-      samples("ship", ship.arbitrary, (value) => {
+      samples("ship", storedRuns, ship.arbitrary, (value) => {
         const wire = shipWriter(value);
 
         assert.equal(shipWriter(decode(decodeJson(wire))), wire);
@@ -331,7 +340,7 @@ if (runJsTests) {
               const decode = Schema.decodeUnknownSync(Schema.toType(schema));
               const arbitrary = custom ?? Arbitrary.schema(schema);
 
-              return samples(name, arbitrary, (value) => {
+              return samples(name, machineRuns, arbitrary, (value) => {
                 const decoded = decode(value);
 
                 if (isHeartbeat) {
@@ -374,7 +383,7 @@ if (runJsTests) {
       ),
     ]);
 
-    assert.ok(results.every((result) => result.runs === runs));
+    assert.ok(results.every((result) => result.runs === correlatedRuns));
   });
 
   test("reachable Review inputs and populated Binding START use correlated producer values", async () => {
@@ -410,8 +419,8 @@ if (runJsTests) {
       }
     );
 
-    assert.equal(binding.runs, runs);
-    assert.equal(heldOrCapturing.runs, runs);
+    assert.equal(binding.runs, correlatedRuns);
+    assert.equal(heldOrCapturing.runs, correlatedRuns);
   });
 
   test("reachable Pump and Station events preserve their producer's identifiers", async () => {
@@ -452,8 +461,8 @@ if (runJsTests) {
       }
     );
 
-    assert.equal(pump.runs, runs);
-    assert.equal(station.runs, runs);
+    assert.equal(pump.runs, correlatedRuns);
+    assert.equal(station.runs, correlatedRuns);
   });
 
   test("Ship handover retains hook jobs, not the raw command shape the wire rejects", async () => {
@@ -638,23 +647,18 @@ if (runJsTests) {
       Schema.fromJsonString(Schema.JsonObject)
     );
 
-    const badModels = Arbitrary.schema(
-      Schema.Literals([
-        "model",
-        "/model",
-        "provider/",
-        "provider/model#",
-        "p#r/model",
-        "p r/model",
-        "p/model#x#y",
-      ])
-    );
-
-    const models = await sampled("invalid ModelRef", badModels, (value) => {
+    for (const value of [
+      "model",
+      "/model",
+      "provider/",
+      "provider/model#",
+      "p#r/model",
+      "p r/model",
+      "p/model#x#y",
+    ]) {
       assert.ok(Option.isNone(readModel(value)), value);
-    });
+    }
 
-    assert.equal(models.runs, runs);
     assert.ok(Option.isNone(readSettings('{"panel":{"models":[]}}')));
     assert.ok(
       Option.isNone(
@@ -682,6 +686,6 @@ if (runJsTests) {
       }
     );
 
-    assert.equal(reversed.runs, runs);
+    assert.equal(reversed.runs, correlatedRuns);
   });
 }

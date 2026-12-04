@@ -1,52 +1,79 @@
+import { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import path from "node:path";
 
 import { API } from "typescript/async";
 import type { CreateSnapshotParams, Project, Snapshot } from "typescript/async";
 
-interface SharedEntry {
-  readonly api: API;
+interface ProjectSnapshot {
   readonly project: Project;
   readonly snapshot: Snapshot;
 }
 
-interface SharedProject {
-  readonly pending: Promise<SharedEntry>;
-  users: number;
+interface SharedCompiler {
+  readonly api: API;
+  baseline?: Promise<ProjectSnapshot>;
 }
 
-const sharedProjects = new Map<string, SharedProject>();
+const sharedCompilers = new Map<string, SharedCompiler>();
 
-const closeProject = async ({ api, snapshot }: SharedEntry) => {
-  try {
-    await snapshot.dispose();
-  } finally {
-    await api.close();
+const compilerChild = (api: API) => {
+  // The pinned TypeScript API keeps its spawned child on the internal client.
+  if (
+    "client" in api &&
+    api.client instanceof Object &&
+    "process" in api.client &&
+    api.client.process instanceof ChildProcess
+  ) {
+    return api.client.process;
   }
 };
 
+export const disposeSharedProjects = async () => {
+  const compilers = [...sharedCompilers.values()];
+  sharedCompilers.clear();
+  await Promise.all(
+    compilers.map(async ({ api }) => {
+      // The native API closes stdin but does not wait for its child to exit.
+      // Bun's test runner can exit immediately after the last hook.
+      const child = compilerChild(api);
+
+      const exited =
+        child?.pid !== undefined &&
+        child.exitCode === null &&
+        child.signalCode === null
+          ? once(child, "exit")
+          : undefined;
+
+      try {
+        await api.close();
+      } finally {
+        await exited;
+      }
+    })
+  );
+};
+
 const openProject = async (
-  packageRoot: string,
+  api: API,
+  config: string,
   fileSystem?: CreateSnapshotParams["fileSystem"]
-): Promise<SharedEntry> => {
-  const config = path.join(packageRoot, "tsconfig.json");
-  const api = new API({ cwd: packageRoot });
+): Promise<ProjectSnapshot> => {
+  const snapshot = await api.createSnapshot({
+    fileSystem,
+    openProjects: [config],
+  });
 
   try {
-    const snapshot = await api.createSnapshot({
-      fileSystem,
-      openProjects: [config],
-    });
-
     const project = await snapshot.getConfiguredProject(config);
 
     if (project === undefined) {
-      await snapshot.dispose();
       throw new Error(`TypeScript project not found: ${config}`);
     }
 
-    return { api, project, snapshot };
+    return { project, snapshot };
   } catch (error) {
-    await api.close();
+    await snapshot.dispose();
     throw error;
   }
 };
@@ -56,43 +83,38 @@ export const withTypeScriptProject = async <T>(
   check: (project: Project) => Promise<T> | T,
   fileSystem?: CreateSnapshotParams["fileSystem"]
 ): Promise<T> => {
-  if (
-    fileSystem === undefined &&
-    process.env.DIRECTORATE_SHARED_TS_PROJECT === "1"
-  ) {
-    const key = path.resolve(packageRoot);
-    let shared = sharedProjects.get(key);
+  const root = path.resolve(packageRoot);
+  const config = path.join(root, "tsconfig.json");
 
-    if (shared === undefined) {
-      shared = { pending: openProject(packageRoot), users: 0 };
-      sharedProjects.set(key, shared);
-    }
-
-    shared.users += 1;
+  const useSnapshot = async (api: API) => {
+    const { project, snapshot } = await openProject(api, config, fileSystem);
 
     try {
-      const entry = await shared.pending;
-
-      return await check(entry.project);
+      return await check(project);
     } finally {
-      shared.users -= 1;
-
-      if (shared.users === 0) {
-        sharedProjects.delete(key);
-        const entry = await shared.pending.catch(() => null);
-
-        if (entry !== null) {
-          await closeProject(entry);
-        }
-      }
+      await snapshot.dispose();
     }
+  };
+
+  if (process.env.DIRECTORATE_SHARED_TS_PROJECT !== "1") {
+    await using api = new API({ cwd: root });
+
+    return await useSnapshot(api);
   }
 
-  const entry = await openProject(packageRoot, fileSystem);
+  let shared = sharedCompilers.get(root);
 
-  try {
-    return await check(entry.project);
-  } finally {
-    await closeProject(entry);
+  if (shared === undefined) {
+    shared = { api: new API({ cwd: root }) };
+    sharedCompilers.set(root, shared);
   }
+
+  if (fileSystem === undefined) {
+    shared.baseline ??= openProject(shared.api, config);
+    const { project } = await shared.baseline;
+
+    return await check(project);
+  }
+
+  return useSnapshot(shared.api);
 };

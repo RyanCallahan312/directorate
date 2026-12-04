@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { afterAll, test } from "bun:test";
 // Every live XState machine must be registered in the event-matrix inventory.
 import assert from "node:assert/strict";
 import { globSync } from "node:fs";
@@ -17,7 +17,15 @@ import { SignatureKind } from "typescript/async";
 import type { Project, Signature } from "typescript/async";
 
 import { machines, pureMachines } from "./machines/fixtures.ts";
-import { withTypeScriptProject } from "./typescript-project.ts";
+import {
+  disposeSharedProjects,
+  withTypeScriptProject,
+} from "./typescript-project.ts";
+
+if (process.env.DIRECTORATE_SHARED_TS_PROJECT === "1") {
+  // This file finishes the shared compiler shard, after the codec inventory.
+  afterAll(disposeSharedProjects);
+}
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
@@ -100,10 +108,19 @@ const factorySymbols = async ({ checker, program }: Project) => {
   };
 };
 
+const factoryProbes = new WeakMap<Project, ReturnType<typeof factorySymbols>>();
+
 const collectMachines = async (project: Project, fixture?: string) => {
   const names: string[] = [];
   const { checker, program } = project;
-  const factories = await factorySymbols(project);
+  let probes = factoryProbes.get(project);
+
+  if (probes === undefined) {
+    probes = factorySymbols(project);
+    factoryProbes.set(project, probes);
+  }
+
+  const factories = await probes;
 
   const isXStateFactory = async (signature: Signature | undefined) => {
     const declaration = signature?.declaration;
