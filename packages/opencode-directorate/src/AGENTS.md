@@ -231,7 +231,7 @@ See the root [`AGENTS.md`](../../../AGENTS.md#fast-iteration-and-testing) for th
 
 - **Start narrow:** run `bun run oxfmt <files>`, `bun run oxlint <files>`, and `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]` while editing, then `bun run --cwd packages/opencode-directorate test:changed` to exercise affected tests. Add `--all` for any checks the selector reports as deferred.
 - **Test at the fastest level that proves the guarantee:** test pure policies and transitions directly (`test/pure-*`), service/actor protocols on in-memory runtimes (`test/inmemory-runtime`, `test/*-services`, `test/ship-lifecycle`), and host-facing behavior through the plugin boundary (`test/plugin-*`). Drive timers with `TestClock`; never add real wall-clock sleeps.
-- **Run targeted CI-only checks when your edit touches them** (omitted from `bun run test` / `bun run check` for speed):
+- **Run targeted deferred checks when your edit touches them** (omitted from `bun run test` / `bun run check` for speed):
   - Stored schemas, wire codecs, or reload-shared `globalThis` tables → `test:file ./test/wire-compatibility.test.ts` and `test:file ./test/reload-overlap.test.ts` (in separate invocations; keep historical wire inputs intact and add new fixtures under `test/stored/`).
   - Live machines, machine schemas, or JSON/storage boundaries → `bun test/run.ts --suite policy` from `packages/opencode-directorate`.
   - Host tools, hooks, commands, agents, skills, or RPCs → `test:file ./test/surface.test.ts` (regenerate with `bun test/surface.ts` and review the diff when intentional).
@@ -241,7 +241,7 @@ See the root [`AGENTS.md`](../../../AGENTS.md#fast-iteration-and-testing) for th
 
 A change under `src/` is done when:
 
-1. `bun run check` passes (and `bun run ci` before merge or whenever CI-only policy/compatibility surfaces changed).
+1. `bun run check` passes (and `bun run ci` before merge or whenever deferred policy/compatibility surfaces changed).
 2. `bun run typecheck` output contains no Effect language-service suggestions (`effect(schemaNumber)`, `effect(schemaClassMissingBrand)`); they fail its exit code (`ignoreEffectSuggestionsInTscExitCode: false`), but read the output too.
 3. Any persisted-schema change includes round-trip and legacy-fixture tests.
 4. Every command prints no diagnostic at all: no errors, warnings, hints, notices, or informational lines from lint, formatting, type checking (Effect language-service suggestions included, at any severity), the build, or tests. Tests print only the runner's results. Run effects through `test/logs.ts`'s runners and register `afterEach(verifyLogs)`, so an undeclared warning fails the test; a test that triggers a logged failure on purpose declares it with `expectWarnings`. Fix a diagnostic's cause. Never silence it with a disable comment, an ignore entry, or a relaxed config, and never leave it as "informational".

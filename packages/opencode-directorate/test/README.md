@@ -30,7 +30,7 @@ The [host conformance witness](host-tool-context/README.md) compares the test do
 
 ## Before a merge: run local CI once
 
-Run `bun run ci` at the repository root, or `bun run verify` here. The pull request workflow uses the same full gate. CI includes the frozen install, GUI build, lint and format checks, patched typecheck, lint-rule and Effect-skill checks, the complete package suite, and every active mutation and its pristine baseline. The product stage uses native Git and the harness stage tests cache parity. For the complete package suite alone, use `bun run --cwd packages/opencode-directorate test:all` from the root, or `bun test/run.ts --all` here.
+Run `bun run ci` at the repository root, or `bun run verify` here. The local gate includes the frozen install, GUI build, lint and format checks, patched typecheck, lint-rule and Effect-skill checks, the complete package suite, and every active mutation and its pristine baseline. The product stage uses native Git and the harness stage tests cache parity. For the complete package suite alone, use `bun run --cwd packages/opencode-directorate test:all` from the root, or `bun test/run.ts --all` here.
 
 Use `bun run controls` for a current report and per-tier counts. A runtime control's `failure` is a distinguishing, non-blank substring of the expected assertion or domain violation; update it with the guard message when that message changes. `--applies` checks the pin is present; `--changed` checks that the mutation actually produces it. `--ci` requires both tiers and rejects selection flags.
 
