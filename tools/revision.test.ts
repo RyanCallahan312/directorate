@@ -1,4 +1,4 @@
-import { onTestFinished, test } from "bun:test";
+import { afterAll, onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -36,42 +36,54 @@ const git = (cwd: string, ...args: string[]) =>
 
 const worktrees = (cwd: string) => git(cwd, "worktree", "list", "--porcelain");
 
-test("Bun cache resolution honors overrides and installed revisions reject invalid paths", async () => {
-  const root = await mkdtemp(
-    path.join(await realpath(tmpdir()), "directorate-bun-cache-")
-  );
+const fixtureRoots: string[] = [];
 
-  const original = process.env.BUN_INSTALL_CACHE_DIR;
-
-  onTestFinished(async () => {
-    if (original === undefined) {
-      delete process.env.BUN_INSTALL_CACHE_DIR;
-    } else {
-      process.env.BUN_INSTALL_CACHE_DIR = original;
-    }
-
-    await rm(root, { force: true, recursive: true });
-  });
-
-  assert.throws(
-    () => resolveBunCache(path.join(root, "missing")),
-    /bun pm cache failed/u
-  );
-  await writeFile(path.join(root, "package.json"), "{}");
-  process.env.BUN_INSTALL_CACHE_DIR = "cache with spaces";
-  assert.equal(resolveBunCache(root), path.join(root, "cache with spaces"));
-
-  await assert.rejects(
-    withRevision({ ...release, mode: "installed" }, () => {
-      throw new Error("delivered a revision with an invalid Bun cache");
-    }),
-    /Invalid Bun cache directory/u
+afterAll(async () => {
+  await Promise.all(
+    fixtureRoots.map((root) => rm(root, { force: true, recursive: true }))
   );
 });
 
-test("installed revision is detached, frozen, independently resolved, and removed", async () => {
+// This test changes the process-wide Bun cache override.
+test.serial(
+  "Bun cache resolution honors overrides and installed revisions reject invalid paths",
+  async () => {
+    const root = await mkdtemp(
+      path.join(await realpath(tmpdir()), "directorate-bun-cache-")
+    );
+
+    const original = process.env.BUN_INSTALL_CACHE_DIR;
+
+    onTestFinished(async () => {
+      if (original === undefined) {
+        delete process.env.BUN_INSTALL_CACHE_DIR;
+      } else {
+        process.env.BUN_INSTALL_CACHE_DIR = original;
+      }
+
+      await rm(root, { force: true, recursive: true });
+    });
+
+    assert.throws(
+      () => resolveBunCache(path.join(root, "missing")),
+      /bun pm cache failed/u
+    );
+    await writeFile(path.join(root, "package.json"), "{}");
+    process.env.BUN_INSTALL_CACHE_DIR = "cache with spaces";
+    assert.equal(resolveBunCache(root), path.join(root, "cache with spaces"));
+
+    await assert.rejects(
+      withRevision({ ...release, mode: "installed" }, () => {
+        throw new Error("delivered a revision with an invalid Bun cache");
+      }),
+      /Invalid Bun cache directory/u
+    );
+  }
+);
+
+test.concurrent("installed revision is detached, frozen, independently resolved, and removed", async () => {
   const entry = await withRevision(
-    { ...release, mode: "installed" },
+    { ...release, mode: "installed", packageOnly: true },
     async (historical) => {
       assert.equal(
         historical.commit,
@@ -103,15 +115,13 @@ test("installed revision is detached, frozen, independently resolved, and remove
     }
   );
 
+  const checkout = path.resolve(fileURLToPath(entry), "../../../..");
   assert.equal(existsSync(entry), false);
-  assert.ok(
-    !worktrees(repoRoot).includes(
-      path.resolve(fileURLToPath(entry), "../../../..")
-    )
-  );
+  assert.equal(existsSync(path.dirname(checkout)), false);
+  assert.ok(!worktrees(repoRoot).includes(checkout));
 });
 
-test("overlap loads distinct public source with the same installed package identities", async () => {
+test.concurrent("overlap loads distinct public source with the same installed package identities", async () => {
   const entry = await withRevision(overlap, async (historical) => {
     assert.equal(
       historical.commit,
@@ -156,12 +166,12 @@ test("overlap loads distinct public source with the same installed package ident
   assert.equal(existsSync(entry), false);
 });
 
-test("callback failure and abort both remove the materialized revision", async () => {
+test.concurrent("callback failure and abort both remove the materialized revision", async () => {
   const root = await mkdtemp(
     path.join(await realpath(tmpdir()), "directorate-revision-abort-")
   );
 
-  onTestFinished(() => rm(root, { force: true, recursive: true }));
+  fixtureRoots.push(root);
   git(root, "init", "--template=");
   await writeFile(
     path.join(root, "package.json"),
@@ -223,11 +233,11 @@ test("callback failure and abort both remove the materialized revision", async (
   );
 });
 
-test("a failed frozen install does not call the consumer or leave a worktree", async () => {
+test.concurrent("a failed frozen install does not call the consumer or leave a worktree", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "directorate-revision-test-"));
 
-  onTestFinished(() => rm(root, { force: true, recursive: true }));
-  git(root, "init");
+  fixtureRoots.push(root);
+  git(root, "init", "--template=");
   await writeFile(path.join(root, "package.json"), "not valid JSON");
   git(root, "add", "package.json");
   git(
@@ -236,6 +246,8 @@ test("a failed frozen install does not call the consumer or leave a worktree", a
     "user.name=Revision Test",
     "-c",
     "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
     "commit",
     "-m",
     "Broken manifest"

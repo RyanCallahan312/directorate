@@ -216,9 +216,14 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
 
   const target = join(cacheRoot, commit);
   const ready = join(target, ".ready");
+  const effectManifest = join(target, "node_modules", "effect", "package.json");
 
-  if (existsSync(ready)) {
+  if (existsSync(ready) && existsSync(effectManifest)) {
     return join(target, packageSubpath);
+  }
+
+  if (existsSync(target)) {
+    rmSync(target, { force: true, recursive: true });
   }
 
   const staging = mkdtempSync(join(cacheRoot, `.staging-${commit}-`));

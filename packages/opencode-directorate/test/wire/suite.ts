@@ -1,4 +1,4 @@
-import { onTestFinished, test } from "bun:test";
+import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
@@ -13,9 +13,16 @@ import nodePath from "node:path";
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
-import { testSignal } from "../logs.ts";
+import { releasePin } from "../release-pin.ts";
 import { archiveEntries, sameArchive, streamedEntries } from "./archive.ts";
-import { epochs, fixture, invalidEpochs, wireCases } from "./cases.ts";
+import {
+  epochs,
+  expectedOutput,
+  fixture,
+  invalidEpochs,
+  wireCases,
+} from "./cases.ts";
+import type { WireDirection } from "./cases.ts";
 import { pairStops } from "./protocol.ts";
 import type { PairChange, WireCase, WireResult } from "./protocol.ts";
 import { withWireRevisions } from "./revisions.ts";
@@ -47,13 +54,19 @@ const index = (results: readonly WireResult[]) => {
   };
 };
 
-const checkWireDirection = (
-  written: readonly WireResult[],
-  sampled: readonly WireCase[],
-  handoff: readonly WireCase[],
-  readWritten: readonly WireResult[],
-  direction: string
+const wireDirection = async (
+  writer: Worker,
+  reader: Worker,
+  root: string,
+  direction: WireDirection
 ) => {
+  const { written, sampled } = await writer({
+    cases: wireCases,
+    directory: directory(root, `${direction}-write`),
+    op: "wire",
+    sample: true,
+  });
+
   const writerResult = index(written);
 
   assert.equal(
@@ -70,34 +83,21 @@ const checkWireDirection = (
     );
   }
 
-  const readerResult = index(readWritten);
+  const readerExpected = new Map<string, string>();
+  const handoff: WireCase[] = [];
 
-  for (const input of handoff) {
-    const output = readerResult(input.id);
-    assert.equal(
-      output.rejected,
-      undefined,
-      `${direction}: reader rejected ${input.id}`
-    );
-    assert.deepEqual(
-      json(output.text),
-      json(input.text),
-      `${direction}: reader changed writer's JSON value for ${input.id}`
-    );
-    assert.deepEqual(
-      output.decodedNegativeZeros,
-      [],
-      `${input.id}: physical JSON must not contain -0`
-    );
-    assert.deepEqual(
-      output.negativeZeros,
-      [],
-      `${input.id}: writer must not recreate -0 from 0`
-    );
-  }
+  for (const row of wireCases) {
+    const { format, id } = row;
+    const override = row.directions?.[direction];
+    const { expected, rejected, signedZero = [] } = override?.writer ?? row;
 
-  for (const { expected, id, rejected, signedZero = [] } of wireCases) {
+    const writerExpected =
+      override?.writer === undefined && expected !== undefined
+        ? expectedOutput(direction, format, "writer", expected)
+        : expected;
+
     const result = writerResult(id);
+
     assert.equal(
       result.rejected,
       rejected,
@@ -105,7 +105,7 @@ const checkWireDirection = (
     );
     assert.deepEqual(
       json(result.text),
-      json(expected),
+      json(writerExpected),
       `${direction}: writer JSON value for ${id}`
     );
     assert.deepEqual(
@@ -118,83 +118,64 @@ const checkWireDirection = (
       signedZero,
       `${direction}: ${id} raw writer lost sign of zero`
     );
+
+    if (result.text !== undefined) {
+      handoff.push({ format, id, text: result.text });
+      readerExpected.set(
+        id,
+        override?.reader ??
+          expectedOutput(direction, format, "reader", result.text)
+      );
+    }
   }
-};
 
-const wireHandoff = (
-  written: readonly WireResult[],
-  sampled: readonly WireCase[]
-) => {
-  const writerResult = index(written);
-
-  return [...wireCases, ...sampled].flatMap(({ format, id }): WireCase[] => {
+  for (const { format, id } of sampled) {
     const { text } = writerResult(id);
 
-    return text === undefined ? [] : [{ format, id, text }];
+    if (text !== undefined) {
+      handoff.push({ format, id, text });
+      readerExpected.set(id, expectedOutput(direction, format, "reader", text));
+    }
+  }
+
+  const read = await reader({
+    cases: handoff,
+    directory: directory(root, `${direction}-read`),
+    op: "wire",
   });
-};
 
-const wireBothDirections = async (
-  old: Worker,
-  current: Worker,
-  root: string
-) => {
-  const [oldWritten, currentWritten] = await Promise.all([
-    old({
-      cases: wireCases,
-      directory: directory(root, "previous-to-candidate-write"),
-      op: "wire",
-      sample: true,
-    }),
-    current({
-      cases: wireCases,
-      directory: directory(root, "candidate-to-previous-write"),
-      op: "wire",
-      sample: true,
-    }),
-  ]);
+  const readerResult = index(read.written);
 
-  const oldHandoff = wireHandoff(oldWritten.written, oldWritten.sampled);
-
-  const currentHandoff = wireHandoff(
-    currentWritten.written,
-    currentWritten.sampled
-  );
-
-  const [currentRead, oldRead] = await Promise.all([
-    current({
-      cases: oldHandoff,
-      directory: directory(root, "previous-to-candidate-read"),
-      op: "wire",
-    }),
-    old({
-      cases: currentHandoff,
-      directory: directory(root, "candidate-to-previous-read"),
-      op: "wire",
-    }),
-  ]);
-
-  checkWireDirection(
-    oldWritten.written,
-    oldWritten.sampled,
-    oldHandoff,
-    currentRead.written,
-    "previous-to-candidate"
-  );
-  checkWireDirection(
-    currentWritten.written,
-    currentWritten.sampled,
-    currentHandoff,
-    oldRead.written,
-    "candidate-to-previous"
-  );
+  for (const { id } of handoff) {
+    const output = readerResult(id);
+    assert.equal(
+      output.rejected,
+      undefined,
+      `${direction}: reader rejected ${id}`
+    );
+    assert.deepEqual(
+      json(output.text),
+      json(readerExpected.get(id)),
+      `${direction}: reader JSON value for ${id}`
+    );
+    assert.deepEqual(
+      output.decodedNegativeZeros,
+      [],
+      `${id}: physical JSON must not contain -0`
+    );
+    assert.deepEqual(
+      output.negativeZeros,
+      [],
+      `${id}: writer must not recreate -0 from 0`
+    );
+  }
 };
 
 const journalDirection = async (
   writer: Worker,
   reader: Worker,
   root: string,
-  direction: string
+  direction: WireDirection
 ) => {
   const seal = fixture("seal.json");
   const ledger = fixture("ledger.json");
@@ -260,27 +241,46 @@ const journalDirection = async (
       `${label}: pending journal`
     );
 
-    const committed = beforeCommit
-      ? { ledger: json(oldLedger), seal: json(oldSeal) }
-      : { ledger: json(ledger), seal: json(seal) };
+    const committedLedger = expectedOutput(
+      direction,
+      "ledger",
+      "writer",
+      beforeCommit ? oldLedger : ledger
+    );
+
+    const committedSeal = expectedOutput(
+      direction,
+      "seal",
+      "writer",
+      beforeCommit ? oldSeal : seal
+    );
+
+    const opened = {
+      ledger: json(
+        expectedOutput(direction, "ledger", "reader", committedLedger)
+      ),
+      seal: json(expectedOutput(direction, "seal", "reader", committedSeal)),
+    };
 
     assert.deepEqual(
       { ledger: json(read.ledger), seal: json(read.seal) },
-      committed,
+      opened,
       `${label}: opposite reader must see the authoritative pair`
     );
+
+    // The follow-up save rewrites the seal and leaves the committed ledger on disk.
     assert.deepEqual(
       {
         journal: read.settled.journal,
         ledger: json(read.settled.ledger),
         seal: json(read.settled.seal),
       },
-      { journal: null, ...committed },
+      { journal: null, ledger: json(committedLedger), seal: opened.seal },
       `${label}: following save restores the pair and retires the journal`
     );
     assert.deepEqual(
       { ledger: json(again.ledger), seal: json(again.seal) },
-      committed,
+      opened,
       `${label}: second reopen must still see the same pair`
     );
   }
@@ -457,10 +457,21 @@ const compareExports = async (old: Worker, current: Worker, root: string) => {
   const seal = fixture("seal.json");
   const ledger = fixture("ledger.json");
 
-  const [first, second] = await Promise.all([
+  const [released, candidate] = await Promise.allSettled([
     old({ ledger, op: "archive", root: join(root, "old-export"), seal }),
     current({ ledger, op: "archive", root: join(root, "new-export"), seal }),
   ]);
+
+  if (released.status === "rejected") {
+    throw released.reason;
+  }
+
+  if (candidate.status === "rejected") {
+    throw candidate.reason;
+  }
+
+  const first = released.value;
+  const second = candidate.value;
 
   assert.match(first.message, /Some review data was unavailable/u);
   assert.match(second.message, /Some review data was unavailable/u);
@@ -491,28 +502,116 @@ const compareExports = async (old: Worker, current: Worker, root: string) => {
   );
 };
 
-// v0.2.2 acceptance: upgrade recovers an interrupted released write and reopens the same pair.
-// Downgrade lets the released reader consume a candidate write. Both remain supported;
-// this dependency-only bump needs no disk migration or backup. See reload-overlap.test.ts for live handoff.
-export const registerWireSuite = () =>
-  test(
-    "release wire: upgrade, downgrade, and export compatibility",
-    { timeout: 120_000 },
-    async () => {
-      const signal = testSignal();
-      const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
+const verifyDirection = async (
+  writer: Worker,
+  reader: Worker,
+  root: string,
+  direction: WireDirection
+) => {
+  await wireDirection(writer, reader, root, direction);
+  await leaseDirection(writer, reader, root, direction);
+  await journalDirection(writer, reader, root, direction);
+};
 
-      try {
-        await withWireRevisions(signal, async (old, current) => {
-          await wireBothDirections(old, current, root);
-          await leaseDirection(old, current, root, "previous-to-candidate");
-          await leaseDirection(current, old, root, "candidate-to-previous");
-          await journalDirection(old, current, root, "upgrade");
-          await journalDirection(current, old, root, "downgrade");
-          await compareExports(old, current, root);
-        });
-      } finally {
-        rmSync(root, { force: true, recursive: true });
-      }
+export const registerWireSuite = () => {
+  const {
+    upgrade,
+    downgrade,
+    export: compatibleExport,
+  } = releasePin.compatibility;
+
+  if (!upgrade && !downgrade && !compatibleExport) {
+    return;
+  }
+
+  const timeout = 120_000;
+
+  describe("release wire:", () => {
+    const workers = Promise.withResolvers<readonly [Worker, Worker]>();
+    const release = Promise.withResolvers<null>();
+    const controller = new AbortController();
+    let lifetime: Promise<void> | undefined;
+
+    beforeAll(
+      async () => {
+        lifetime = withWireRevisions(
+          controller.signal,
+          async (old, current) => {
+            workers.resolve([old, current]);
+            await release.promise;
+            controller.signal.throwIfAborted();
+          }
+        );
+        await Promise.race([workers.promise, lifetime]);
+      },
+      { timeout }
+    );
+
+    afterAll(
+      async () => {
+        release.resolve(null);
+        await lifetime;
+      },
+      { timeout }
+    );
+
+    const withWireRoot = async (
+      use: (old: Worker, current: Worker, root: string) => Promise<void>
+    ) => {
+      controller.signal.throwIfAborted();
+      const [old, current] = await workers.promise;
+      const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
+      let finished = false;
+
+      const running = (async () => {
+        try {
+          await use(old, current, root);
+        } finally {
+          finished = true;
+          rmSync(root, { force: true, recursive: true });
+        }
+      })();
+
+      onTestFinished(
+        async () => {
+          if (!finished) {
+            controller.abort(new Error("wire compatibility test timed out"));
+            await Promise.allSettled([running]);
+          }
+        },
+        { timeout }
+      );
+
+      await running;
+    };
+
+    // Requests to each worker share one response stream, even under `bun test --concurrent`.
+    if (upgrade) {
+      test.serial(
+        "upgrade compatibility (released writer → candidate reader)",
+        { timeout },
+        () =>
+          withWireRoot((old, current, root) =>
+            verifyDirection(old, current, root, "upgrade")
+          )
+      );
     }
-  );
+
+    if (downgrade) {
+      test.serial(
+        "downgrade compatibility (candidate writer → released reader)",
+        { timeout },
+        () =>
+          withWireRoot((old, current, root) =>
+            verifyDirection(current, old, root, "downgrade")
+          )
+      );
+    }
+
+    if (compatibleExport) {
+      test.serial("export compatibility", { timeout }, () =>
+        withWireRoot(compareExports)
+      );
+    }
+  });
+};

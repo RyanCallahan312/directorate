@@ -5,7 +5,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-import { ConfigProvider, Effect, FileSystem, Layer, Schema } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Schema,
+  SchemaAST,
+} from "effect";
 
 import { platformLayer } from "../src/composition.ts";
 // ---------- Stored codecs under test ----------
@@ -73,17 +81,20 @@ const contracts = [
     current: ["seal.json"],
     name: "seal.json",
     roundTrip: sealRoundTrip,
+    stored: SealJson.to.ast,
   },
   {
     current: ["ledger.json"],
     name: "ledger.json",
     roundTrip: ledgerRoundTrip,
+    stored: LedgerJson.to.ast,
   },
   {
     current: ["directorate.json"],
     name: "directorate.json",
     normalized: ["directorate.sparse.json", "directorate.empty-sections.json"],
     roundTrip: settingsRoundTrip,
+    stored: SettingsJson.to.ast,
   },
   {
     current: [
@@ -94,17 +105,19 @@ const contracts = [
     ],
     name: "ship state",
     roundTrip: shipRoundTrip,
+    stored: ShipJson.to.ast,
   },
   {
-    // The first sets every field (a marker repair, with its Location); the legacy one predates both.
     current: ["binding-intent.json", "binding-intent.legacy.json"],
     name: "binding intent",
     roundTrip: intentRoundTrip,
+    stored: IntentJson.to.ast,
   },
   {
     current: ["ship-attach.json"],
     name: "ship attach intent",
     roundTrip: attachRoundTrip,
+    stored: AttachJson.to.ast,
   },
 ];
 
@@ -112,6 +125,122 @@ const expectedFor = (normalized: string) =>
   normalized.replace(/\.json$/u, ".expected.json");
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+const isJsonObject = Schema.is(Schema.JsonObject);
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
+
+/** Walk the encoded schema with the corpus, narrowing the examples at each node. */
+const missingPaths = (
+  encoded: SchemaAST.AST,
+  corpus: readonly Schema.Json[]
+) => {
+  const missing: string[] = [];
+
+  const check = (
+    ast: SchemaAST.AST,
+    path: string,
+    examples: readonly (Schema.Json | undefined)[]
+  ) => {
+    const present = examples.filter((value) => value !== undefined);
+
+    if (present.length === 0) {
+      missing.push(path);
+    } else {
+      walk(ast, path, present);
+    }
+  };
+
+  const walk = (
+    ast: SchemaAST.AST,
+    path: string,
+    examples: readonly Schema.Json[]
+  ) => {
+    if (SchemaAST.isObjects(ast)) {
+      const objects = examples.filter(isJsonObject);
+
+      for (const { name, type } of ast.propertySignatures) {
+        const key = String(name);
+        check(
+          type,
+          `${path}.${key}`,
+          objects.map((value) =>
+            Object.hasOwn(value, key) ? value[key] : undefined
+          )
+        );
+      }
+
+      for (const { parameter, type } of ast.indexSignatures) {
+        const matches = Schema.is(Schema.make(parameter));
+        check(
+          type,
+          `${path}.*`,
+          objects.flatMap((value) =>
+            Object.entries(value).flatMap(([key, child]) =>
+              matches(key) ? [child] : []
+            )
+          )
+        );
+      }
+    } else if (SchemaAST.isArrays(ast)) {
+      const arrays = examples.filter(isJsonArray);
+
+      for (const [index, element] of ast.elements.entries()) {
+        check(
+          element,
+          `${path}[${index}]`,
+          arrays.map((value) => value[index])
+        );
+      }
+
+      const [rest, ...tail] = ast.rest;
+
+      if (rest) {
+        check(
+          rest,
+          `${path}[]`,
+          arrays.flatMap((value) =>
+            value.slice(ast.elements.length, value.length - tail.length)
+          )
+        );
+      }
+
+      for (const [index, element] of tail.entries()) {
+        const fromEnd = tail.length - index;
+        check(
+          element,
+          `${path}[-${fromEnd}]`,
+          arrays.map((value) => value.at(-fromEnd))
+        );
+      }
+    } else if (SchemaAST.isUnion(ast)) {
+      const members = ast.types.filter((type) => !SchemaAST.isUndefined(type));
+
+      // Literal alternatives have the same shape; undefined does not reach JSON.
+      if (members.every(SchemaAST.isLiteral)) {
+        return;
+      }
+
+      for (const [index, member] of members.entries()) {
+        const decode = Schema.decodeUnknownOption(
+          Schema.make<Schema.Codec<unknown>>(member),
+          { onExcessProperty: "error" }
+        );
+
+        const at = members.length > 1 ? `${path || "$"} member ${index}` : path;
+
+        check(
+          member,
+          at,
+          examples.filter((value) => Option.isSome(decode(value)))
+        );
+      }
+    }
+  };
+
+  walk(encoded, "", corpus);
+
+  return missing;
+};
 
 for (const contract of contracts) {
   test(`${contract.name}: stored fixtures round-trip without changing their JSON values`, () => {
@@ -134,6 +263,23 @@ for (const contract of contracts) {
       assert.deepEqual(parseJson(contract.roundTrip(golden)), expected);
     });
   }
+
+  test(`${contract.name}: the corpus covers every encoded field path and shape-changing union member`, () => {
+    const names = [
+      ...contract.current,
+      ...(contract.normalized ?? []).flatMap((name) => [
+        name,
+        expectedFor(name),
+      ]),
+    ];
+
+    const corpus = names.map((name) => parseJson(read(name)));
+
+    assert.deepEqual(
+      missingPaths(SchemaAST.toEncoded(contract.stored), corpus),
+      []
+    );
+  });
 }
 
 test("ship state: supported step forms round-trip and invalid steps are rejected", () => {

@@ -40,10 +40,49 @@ export const epochs = [
 
 export const invalidEpochs = ["null", '"1"', "true", "1e309", "-1e309"];
 
-export interface ExpectedCase extends WireCase {
+export type WireDirection = "upgrade" | "downgrade";
+
+type CanonicalOutput = "writer" | "reader";
+
+/** Format-wide changes also apply to generated handoffs and journal recovery. */
+const canonicalOutput: Record<
+  WireDirection,
+  Partial<
+    Record<
+      WireFormat,
+      Partial<Record<CanonicalOutput, (text: string) => string>>
+    >
+  >
+> = {
+  downgrade: {},
+  upgrade: {},
+};
+
+export const expectedOutput = (
+  direction: WireDirection,
+  format: WireFormat,
+  stage: CanonicalOutput,
+  text: string
+) => canonicalOutput[direction][format]?.[stage]?.(text) ?? text;
+
+interface WriterExpectation {
   readonly expected?: string;
   readonly signedZero?: readonly string[];
   readonly rejected?: true;
+}
+
+export interface ExpectedCase extends WireCase, WriterExpectation {
+  /** Only declare an override when a direction differs from the shared wire contract. */
+  readonly directions?: Partial<
+    Record<
+      WireDirection,
+      {
+        /** Expected JSON after the receiving reader rewrites the writer's stored value. */
+        readonly reader?: string;
+        readonly writer?: WriterExpectation;
+      }
+    >
+  >;
 }
 
 const stored = (

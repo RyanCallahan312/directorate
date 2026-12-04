@@ -22,7 +22,7 @@ const validateBunCache = (cache: string) => {
 };
 
 export const resolveBunCache = (cwd: string) => {
-  const result = spawnSync("bun", ["pm", "cache"], {
+  const result = spawnSync(process.execPath, ["pm", "cache"], {
     cwd,
     encoding: "utf-8",
   });
@@ -41,7 +41,7 @@ type Options = {
   readonly ref: string;
   readonly signal?: AbortSignal;
 } & (
-  | { readonly mode: "installed" }
+  | { readonly mode: "installed"; readonly packageOnly?: boolean }
   | { readonly mode: "overlap"; readonly candidatePackageRoot: string }
 );
 
@@ -49,6 +49,28 @@ interface Revision {
   readonly commit: string;
   readonly packageRoot: string;
   readonly entry: URL;
+}
+
+const diagnostic = /^\s*(?:error|warn(?:ing)?|hint|notice)\b/iu;
+
+const offlineCacheMiss =
+  /^error: --offline: (?:(?:git repository for )?"[^"\r\n]+" is not in the cache|no cached manifest for "[^"\r\n]+")$/u;
+
+class CommandFailureError extends Error {
+  readonly diagnostics: readonly string[];
+
+  constructor(
+    command: string,
+    status: string | number,
+    output: string,
+    errors: string
+  ) {
+    super(`${command} (${status}):\n${errors}${output}`);
+    this.name = "CommandFailureError";
+    this.diagnostics = `${errors}\n${output}`
+      .split(/\r?\n/u)
+      .filter((line) => diagnostic.test(line));
+  }
 }
 
 const command = async (
@@ -75,7 +97,11 @@ const command = async (
     options.signal = signal;
   }
 
-  const child = Bun.spawn([executable, ...args], options);
+  // The checkout's isolated HOME need not contain a Bun version-manager setup.
+  const child = Bun.spawn(
+    [executable === "bun" ? process.execPath : executable, ...args],
+    options
+  );
 
   const [code, output, errors] = await Promise.all([
     child.exited,
@@ -90,16 +116,54 @@ const command = async (
   if (
     code === 0 &&
     (executable !== "bun" ||
-      !/^\s*(?:error|warn(?:ing)?|hint|notice)\b/imu.test(
-        `${errors}\n${output}`
-      ))
+      !`${errors}\n${output}`
+        .split(/\r?\n/u)
+        .some((line) => diagnostic.test(line)))
   ) {
     return output;
   }
 
-  throw new Error(
-    `${executable} ${args.join(" ")} (${child.signalCode ?? code}):\n${errors}${output}`
+  throw new CommandFailureError(
+    `${executable} ${args.join(" ")}`,
+    child.signalCode ?? code,
+    output,
+    errors
   );
+};
+
+const install = async (
+  checkout: string,
+  env: NodeJS.ProcessEnv,
+  packageOnly: boolean,
+  signal?: AbortSignal
+) => {
+  const args = ["install", "--frozen-lockfile", "--no-progress"];
+
+  if (packageOnly) {
+    // Keep the historical workspace's own dependencies and scripts. The
+    // monorepo root's development tools aren't needed to load the package.
+    const manifest = path.join(checkout, packagePath, "package.json");
+
+    if (!statSync(manifest, { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Missing historical workspace manifest: ${manifest}`);
+    }
+
+    args.push("--filter", `./${packagePath}`);
+  }
+
+  try {
+    await command(checkout, "bun", [...args, "--offline"], signal, env);
+  } catch (error) {
+    if (
+      !(error instanceof CommandFailureError) ||
+      error.diagnostics.length === 0 ||
+      !error.diagnostics.every((line) => offlineCacheMiss.test(line))
+    ) {
+      throw error;
+    }
+
+    await command(checkout, "bun", args, signal, env);
+  }
 };
 
 const git = (root: string, args: readonly string[], signal?: AbortSignal) =>
@@ -188,12 +252,18 @@ export const withRevision = async <T>(
         ["worktree", "add", "--detach", checkout, commit],
         signal
       );
-      await command(checkout, "bun", ["install", "--frozen-lockfile"], signal, {
-        BUN_INSTALL_CACHE_DIR: cache,
-        HOME: home,
-        PATH: process.env.PATH,
-        TMPDIR: scratch,
-      });
+      await install(
+        checkout,
+        {
+          BUN_INSTALL_CACHE_DIR: cache,
+          HOME: home,
+          NO_COLOR: "1",
+          PATH: process.env.PATH,
+          TMPDIR: scratch,
+        },
+        options.packageOnly === true,
+        signal
+      );
       const packageRoot = path.join(checkout, packagePath);
 
       return await deliver(
