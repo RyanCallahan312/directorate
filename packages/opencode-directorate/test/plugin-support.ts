@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { runInThisContext } from "node:vm";
 
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
@@ -14,14 +13,8 @@ import { TestClock } from "effect/testing";
 import type { Seal } from "../src/seal/record.ts";
 import { SealJson } from "../src/seal/record.ts";
 import tuiPlugin from "../src/tui.ts";
-import {
-  harness,
-  present,
-  sealOf,
-  settled,
-  state,
-  testWorld,
-} from "./harness.ts";
+import { loadDesktopBundle } from "./gui-bundle.ts";
+import { harness, sealOf, settled, state, testWorld } from "./harness.ts";
 import type { TestRpcClient, ToolInput } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 
@@ -431,14 +424,6 @@ interface DesktopContext {
   toast: { show: (t: ToastMessage) => void };
 }
 
-interface DesktopModule {
-  exports: {
-    default?: {
-      setup: (context: DesktopContext) => void;
-    };
-  };
-}
-
 /**
  * The TUI part against a scripted user: each select, prompt, and confirm takes the next step, which answers from the
  * dialog's options. /directorate-configure is run as the TUI runs it, through the command the plugin's keymap layer registers.
@@ -510,54 +495,20 @@ export const tui = (
   };
 };
 
-/**
- * The GUI part as OpenCode Desktop loads it: the built dist/gui-experimental.cjs (npm test builds it first), evaluated
- * as CommonJS text with the modules the app provides. Each dialog takes the next step, as in tui().
- */
+/** The public GUI bundle, evaluated with the modules OpenCode Desktop provides. */
 export const desktop = async (
   client: TestRpcClient,
   session: { location?: { directory: string } } | undefined,
   steps: DialogStep[],
   signal = new AbortController().signal
 ) => {
-  const guiModule = await import("@opencode/plugin/gui");
-  const rpcModule = await import("@opencode/plugin/rpc");
-  const effectModule = await import("effect");
+  const bundle = import.meta
+    .resolve("@rc312/opencode-directorate/gui-experimental");
 
-  const module: DesktopModule = { exports: {} };
-
-  const require = (id: string) => {
-    if (id === "@opencode/plugin/gui") {
-      return guiModule;
-    }
-
-    if (id === "@opencode/plugin/rpc") {
-      return rpcModule;
-    }
-
-    if (id === "effect") {
-      return effectModule;
-    }
-
-    return assert.fail(
-      `the GUI bundle requires ${id}, which the app does not provide`
-    );
-  };
-
-  const bundleSource = readFileSync(
-    new URL("../dist/gui-experimental.cjs", import.meta.url),
-    "utf-8"
+  const plugin = await loadDesktopBundle<DesktopContext>(
+    await Bun.file(new URL(bundle)).text()
   );
 
-  const evaluateBundle: (
-    exports: DesktopModule["exports"],
-    requireFn: typeof require,
-    mod: DesktopModule
-  ) => void = runInThisContext(
-    `(function(exports, require, module) {\n${bundleSource}\n})`
-  );
-
-  evaluateBundle(module.exports, require, module);
   const seen: SeenDialog[] = [];
   const toasts: ToastMessage[] = [];
   const alerts: AlertMessage[] = [];
@@ -595,7 +546,7 @@ export const desktop = async (
     },
   };
 
-  present(module.exports.default).setup(ctx);
+  plugin.setup(ctx);
   const [command] = commands;
   assert.ok(command);
 

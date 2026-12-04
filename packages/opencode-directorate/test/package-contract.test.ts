@@ -1,42 +1,101 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { Effect, FileSystem, Schema } from "effect";
+
+import { loadDesktopBundle } from "./gui-bundle.ts";
+
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
-const builtGui = path.join(packageRoot, "dist", "gui-experimental.cjs");
 const run = promisify(execFile);
 
-test.skipIf(!existsSync(builtGui))(
-  "the built GUI bundle requires only effect and @opencode/plugin/{gui,rpc}",
-  () => {
-    const allowed = ["effect", "@opencode/plugin/gui", "@opencode/plugin/rpc"];
-
-    const required = [
-      ...new Set(
-        [
-          ...readFileSync(builtGui, "utf-8").matchAll(
-            /\brequire\(\s*["'](?<specifier>[^"']+)["']\s*\)/gu
-          ),
-        ].map(({ groups }) => groups?.specifier ?? "")
-      ),
-    ].toSorted();
-
-    assert.deepEqual(
-      required.filter(
-        (specifier) =>
-          !allowed.some(
-            (pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`)
-          )
-      ),
-      [],
-      `dist/gui-experimental.cjs requires: ${required.join(", ")}`
-    );
-  }
+const readExports = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      exports: Schema.Struct({ "./gui-experimental": Schema.String }),
+    })
+  )
 );
+
+test("the packed GUI export loads with the modules OpenCode Desktop provides", () =>
+  Effect.runPromise(
+    Effect.gen(function* packedGui() {
+      const fs = yield* FileSystem.FileSystem;
+
+      const directory = yield* fs.makeTempDirectoryScoped({
+        prefix: "directorate-pack-",
+      });
+
+      const packed = Bun.spawnSync(
+        [
+          process.execPath,
+          "pm",
+          "pack",
+          "--ignore-scripts",
+          "--quiet",
+          "--destination",
+          directory,
+        ],
+        { cwd: packageRoot, timeout: 30_000 }
+      );
+
+      assert.equal(packed.exitCode, 0, packed.stderr.toString());
+      assert.equal(packed.stderr.toString(), "");
+
+      const archive = yield* fs.readFile(
+        path.resolve(directory, packed.stdout.toString().trim())
+      );
+
+      const files = yield* Effect.promise(() =>
+        new Bun.Archive(archive).files()
+      );
+
+      const manifest = files.get("package/package.json");
+
+      assert.ok(manifest, "the tarball contains the package manifest");
+
+      const { exports } = readExports(
+        yield* Effect.promise(() => manifest.text())
+      );
+
+      const entry = exports["./gui-experimental"];
+
+      assert.ok(
+        entry.startsWith("./") && entry.endsWith(".cjs"),
+        "the packed manifest exports the GUI as CommonJS"
+      );
+
+      const bundle = files.get(`package/${entry.slice(2)}`);
+      assert.ok(bundle, `the tarball contains the GUI export target ${entry}`);
+
+      const commands: string[] = [];
+
+      const plugin = yield* Effect.promise(async () =>
+        loadDesktopBundle<{
+          add: (
+            registry: { readonly id?: string },
+            command: () => { slash?: { name: string } }
+          ) => void;
+        }>(await bundle.text())
+      );
+
+      plugin.setup({
+        add: (_, command) => {
+          const { slash } = command();
+
+          if (slash) {
+            commands.push(slash.name);
+          }
+        },
+      });
+
+      assert.ok(commands.includes("directorate-configure"));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+  ));
 
 const loadAlone = async (modulePath: string) => {
   const url = pathToFileURL(path.join(packageRoot, modulePath)).href;
