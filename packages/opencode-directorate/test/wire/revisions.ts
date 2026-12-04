@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -19,7 +18,12 @@ import { fileURLToPath } from "node:url";
 import { releasePin } from "../release-pin.ts";
 import { historicalWireInputs } from "./cases.ts";
 import type { Request, Responses } from "./protocol.ts";
-import { resolveBunCache } from "./revision.ts";
+import {
+  extractRevision,
+  installRevision,
+  resolveBunCache,
+  resolveRevision,
+} from "./revision.ts";
 
 const { join } = nodePath;
 
@@ -155,61 +159,12 @@ const checkHistoricalInputs = (previous: string) => {
 
 const packageSubpath = "packages/opencode-directorate";
 
-const runCommand = async (
-  cwd: string,
-  executable: string,
-  args: readonly string[],
-  signal?: AbortSignal,
-  env?: NodeJS.ProcessEnv
-) => {
-  signal?.throwIfAborted();
-
-  const options: Bun.SpawnOptions.OptionsObject<"ignore", "pipe", "pipe"> = {
-    cwd,
-    stderr: "pipe",
-    stdin: "ignore",
-    stdout: "pipe",
-  };
-
-  if (env !== undefined) {
-    options.env = { ...env };
-  }
-
-  if (signal !== undefined) {
-    options.signal = signal;
-  }
-
-  const child = Bun.spawn([executable, ...args], options);
-
-  const [code, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-
-  if (signal?.aborted) {
-    throw signal.reason;
-  }
-
-  if (code === 0) {
-    return stdout;
-  }
-
-  throw new Error(
-    `${executable} ${args.join(" ")} (${child.signalCode ?? code}):\n${stderr}${stdout}`
-  );
-};
-
 /**
  * Materializes an immutable historical commit once into `$TMPDIR/directorate-wire-cache/<commit>` with its own frozen
  * `bun install --frozen-lockfile`, avoiding repeated worktree + install overhead across test runs.
  */
 const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
-  const commit = execFileSync(
-    "git",
-    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
-    { cwd: repoRoot, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
-  ).trim();
+  const commit = await resolveRevision(repoRoot, ref, signal);
 
   const cacheRoot = join(tmpdir(), "directorate-wire-cache");
   mkdirSync(cacheRoot, { recursive: true });
@@ -235,28 +190,22 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
   mkdirSync(home);
 
   try {
-    await runCommand(
-      repoRoot,
-      "git",
-      ["archive", "--format=tar", `--output=${archive}`, commit],
-      signal
-    );
-    await runCommand(repoRoot, "tar", ["-xf", archive, "-C", checkout], signal);
+    await extractRevision(repoRoot, commit, archive, checkout, signal);
 
     const cache =
       process.env.BUN_INSTALL_CACHE_DIR ?? resolveBunCache(repoRoot);
 
-    await runCommand(
+    await installRevision(
       checkout,
-      "bun",
-      ["install", "--frozen-lockfile"],
-      signal,
       {
         BUN_INSTALL_CACHE_DIR: cache,
         HOME: home,
+        NO_COLOR: "1",
         PATH: process.env.PATH,
         TMPDIR: staging,
-      }
+      },
+      false,
+      signal
     );
 
     writeFileSync(join(checkout, ".ready"), `${commit}\n`);

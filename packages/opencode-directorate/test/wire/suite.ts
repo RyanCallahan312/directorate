@@ -69,11 +69,21 @@ const wireDirection = async (
 
   const writerResult = index(written);
 
-  assert.equal(
-    sampled.length,
-    7 * 32,
-    `${direction}: generated all registered stored codec cases`
-  );
+  const samplesByFormat = Map.groupBy(sampled, ({ format }) => format);
+
+  // The fixed cases independently register formats, including any the worker omitted.
+  const formats = new Set([
+    ...wireCases.map(({ format }) => format),
+    ...samplesByFormat.keys(),
+  ]);
+
+  for (const format of formats) {
+    assert.equal(
+      samplesByFormat.get(format)?.length ?? 0,
+      32,
+      `${direction}: generated sample count for ${format}`
+    );
+  }
 
   for (const { id } of sampled) {
     assert.equal(

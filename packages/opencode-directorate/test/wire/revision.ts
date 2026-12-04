@@ -131,7 +131,7 @@ const command = async (
   );
 };
 
-const install = async (
+export const installRevision = async (
   checkout: string,
   env: NodeJS.ProcessEnv,
   packageOnly: boolean,
@@ -169,6 +169,35 @@ const install = async (
 const git = (root: string, args: readonly string[], signal?: AbortSignal) =>
   command(root, "git", args, signal);
 
+export const resolveRevision = async (
+  repoRoot: string,
+  ref: string,
+  signal?: AbortSignal
+) => {
+  const resolved = await git(
+    repoRoot,
+    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+    signal
+  );
+
+  return resolved.trim();
+};
+
+export const extractRevision = async (
+  repoRoot: string,
+  tree: string,
+  archive: string,
+  destination: string,
+  signal?: AbortSignal
+) => {
+  await git(
+    repoRoot,
+    ["archive", "--format=tar", `--output=${archive}`, tree],
+    signal
+  );
+  await command(repoRoot, "tar", ["-xf", archive, "-C", destination], signal);
+};
+
 const revision = (
   commit: string,
   packageRoot: string,
@@ -186,13 +215,7 @@ export const withRevision = async <T>(
 ): Promise<T> => {
   const { repoRoot, ref, signal } = options;
 
-  const resolved = await git(
-    repoRoot,
-    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
-    signal
-  );
-
-  const commit = resolved.trim();
+  const commit = await resolveRevision(repoRoot, ref, signal);
 
   const deliver = async (materialized: Revision) => {
     signal?.throwIfAborted();
@@ -215,18 +238,13 @@ export const withRevision = async <T>(
       );
 
       try {
-        const archive = path.join(scratch, "src.tar");
-        await git(
+        await extractRevision(
           repoRoot,
-          [
-            "archive",
-            "--format=tar",
-            `--output=${archive}`,
-            `${commit}:${packagePath}/src`,
-          ],
+          `${commit}:${packagePath}/src`,
+          path.join(scratch, "src.tar"),
+          source,
           signal
         );
-        await command(repoRoot, "tar", ["-xf", archive, "-C", source], signal);
 
         return await deliver(revision(commit, packageRoot, source));
       } finally {
@@ -252,7 +270,7 @@ export const withRevision = async <T>(
         ["worktree", "add", "--detach", checkout, commit],
         signal
       );
-      await install(
+      await installRevision(
         checkout,
         {
           BUN_INSTALL_CACHE_DIR: cache,
