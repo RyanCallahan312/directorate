@@ -186,8 +186,8 @@ export const instructionEntries = (
 export type Storage = Map<string, Schema.Json>;
 
 /**
- * `storage`, over the host's plugin storage. Values go in and come out as copies. A scan lists the prefix's keys in the
- * order they were first written, all at once (`insertion`, as the harness does), or sorted and paged (`sorted`).
+ * `storage`, over the host's plugin storage. Values go in and come out as copies. Scans list a prefix's keys in sorted
+ * pages, defaulting to 100 entries per page as OpenCode does.
  */
 export const storageDouble = (
   storage: Storage,
@@ -196,11 +196,10 @@ export const storageDouble = (
     read,
     refuse,
     removed,
-    scan,
     scanned,
     written,
   }: {
-    readonly scan: "insertion" | "sorted";
+    readonly scan: "sorted";
     /** Observes each read. */
     readonly read?: (key: string, value: Schema.Json | undefined) => void;
     /** A defect the host dies with instead of writing, decided once the write is let go. */
@@ -228,7 +227,7 @@ export const storageDouble = (
   const page = ({
     prefix,
     after,
-    limit,
+    limit = 100,
   }: {
     prefix: string;
     after?: string;
@@ -276,15 +275,7 @@ export const storageDouble = (
         )
       ),
     scan: (input: { prefix: string; after?: string; limit?: number }) =>
-      Effect.sync(() =>
-        scan === "sorted"
-          ? page(input)
-          : {
-              entries: [...storage].flatMap(([key, value]) =>
-                key.startsWith(input.prefix) ? [{ key, value }] : []
-              ),
-            }
-      ),
+      Effect.sync(() => page(input)),
     set: (key: string, value: Schema.Json) =>
       hold({ key, kind: "storageWrite", value }).pipe(
         Effect.andThen(

@@ -1,21 +1,142 @@
 {
   "host": {
-    "commit": "5b84793faccfc258d866080ae3d9bdc3586c6ae9",
     "package": "@opencode/core",
     "version": "2.4.4"
   },
   "observed": {
-    "agent": "build",
-    "hasCallID": true,
-    "hasMessageID": true,
-    "progress": {
-      "callable": true,
-      "returnsEffect": true
+    "activation": {
+      "activated": true,
+      "commandsWithoutSlash": true,
+      "contextHook": true,
+      "hasCommands": true,
+      "hasTools": true,
+      "permissionHook": true
     },
-    "sessionID": "ses_witness",
+    "defaultPagination": [
+      {
+        "size": 100,
+        "hasNext": true,
+        "first": "pagination:000",
+        "last": "pagination:099"
+      },
+      {
+        "size": 1,
+        "hasNext": false,
+        "first": "pagination:100",
+        "last": "pagination:100"
+      }
+    ],
+    "enqueued": {
+      "deliveries": ["steer", "steer", "queue"],
+      "events": [
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_first",
+          "text": "first"
+        },
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_second",
+          "text": "second"
+        }
+      ],
+      "history": {
+        "pending": [],
+        "promoted": [
+          {
+            "id": "msg_second",
+            "text": "second",
+            "type": "synthetic"
+          }
+        ]
+      },
+      "retained": "first"
+    },
+    "hooks": {
+      "permission": {
+        "message": "/first/second",
+        "sameEvent": true
+      },
+      "seen": [
+        "first:context:",
+        "second:context:first",
+        "first:permission:",
+        "second:permission:/first"
+      ],
+      "session": {
+        "sameEvent": true,
+        "system": [
+          {
+            "text": "first"
+          },
+          {
+            "text": "second"
+          }
+        ]
+      },
+      "disposed": true
+    },
+    "instructions": {
+      "after": [],
+      "before": [
+        {
+          "key": "directorate.witness",
+          "value": "replacement"
+        }
+      ],
+      "other": [
+        {
+          "key": "directorate.witness",
+          "value": "separate session"
+        }
+      ]
+    },
+    "registration": {
+      "command": "context-witness",
+      "tool": "context_witness"
+    },
+    "storage": {
+      "first": {
+        "entries": [
+          {
+            "key": "ship:a",
+            "value": {
+              "value": "first"
+            }
+          }
+        ],
+        "next": "ship:a"
+      },
+      "removed": null,
+      "second": {
+        "entries": [
+          {
+            "key": "ship:z",
+            "value": {
+              "value": "persisted"
+            }
+          }
+        ],
+        "next": null
+      },
+      "value": {
+        "value": "persisted"
+      }
+    },
     "tool": {
-      "call": true,
-      "present": true
+      "agent": "build",
+      "hasCallID": true,
+      "hasMessageID": true,
+      "progress": {
+        "callable": true,
+        "returnsEffect": true
+      },
+      "sessionID": "ses_witness",
+      "tool": {
+        "call": true,
+        "present": true
+      },
+      "text": "registered"
     }
   }
 }

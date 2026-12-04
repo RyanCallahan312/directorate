@@ -201,7 +201,7 @@ export interface ToolAfterEvent {
 /** The hooks the plugin registered, as a test calls them: absent until the plugin registers one. */
 export interface Hooks {
   readonly "permission.evaluate":
-    | ((event: PermissionHookEvent) => Promise<void>)
+    | ((event: PermissionHookEvent) => Promise<PermissionHookEvent>)
     | undefined;
   readonly "session.compaction":
     | ((event: SessionHookEvent) => Promise<void>)
@@ -267,6 +267,7 @@ export const hostWorld = () => {
     sessionRecords: new Map<string, SessionRecord>(),
     /** OpenCode persists plugin storage across reloads and shares it across Locations. */
     storage: new Map<string, Schema.Json>(),
+    storageByPlugin: new Map<string, Map<string, Schema.Json>>(),
     storageReads,
     /** `session.wait` calls block on an executing session, until the caller's timeout interrupts them. */
     waits: sessionWait((sessionID) => executing.has(sessionID)),
@@ -277,6 +278,8 @@ export type HostWorld = ReturnType<typeof hostWorld>;
 
 export interface FakeHostOptions<Id extends string> {
   readonly world: HostWorld;
+  /** Other plugin IDs share the world but see their own storage namespace. */
+  readonly pluginID?: string;
   readonly directory: string;
   /** The session ID a test calls `name`. */
   readonly session: (name: string) => Id;
@@ -300,6 +303,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
   directory,
   existing,
   now,
+  pluginID = "directorate",
   release,
   releaseEffect,
   run,
@@ -312,11 +316,53 @@ export const fakeHost = <Id extends string, RpcHandler>({
 
   const { agents, commands, rpcs, skills, tools } = registry;
 
-  /** The last handler registered for `key`: the one the host calls. */
+  const storage =
+    pluginID === "directorate"
+      ? world.storage
+      : (world.storageByPlugin.get(pluginID) ?? new Map<string, Schema.Json>());
+
+  if (pluginID !== "directorate") {
+    world.storageByPlugin.set(pluginID, storage);
+  }
+
+  const registerHook =
+    (domain: string) => (name: string, handler: HookHandler) => {
+      const callback: HookHandler = (event) => handler(event);
+
+      return registry
+        .hook(domain)(name, callback)
+        .pipe(
+          Effect.as({
+            dispose: Effect.sync(() => {
+              const key = `${domain}.${name}`;
+              const handlers = registry.hookHandlers(key);
+
+              registry.hooks.set(
+                key,
+                handlers.filter((entry) => entry !== callback)
+              );
+            }),
+          })
+        );
+    };
+
   const lastHandler = <Event extends HookEvent>(key: string) => {
     const handler = registry.hookHandlers(key).at(-1);
 
     return handler && ((event: Event) => run(handler(event)));
+  };
+
+  /** Hooks mutate the same event, in registration order. */
+  const trigger = <Event extends HookEvent>(key: string) => {
+    const handlers = registry.hookHandlers(key);
+
+    return handlers.length === 0
+      ? undefined
+      : async (event: Event) => {
+          await inTurn(handlers, (handler) => run(handler(event)));
+
+          return event;
+        };
   };
 
   /**
@@ -333,15 +379,25 @@ export const fakeHost = <Id extends string, RpcHandler>({
           );
   };
 
+  const triggerContext = (event: SessionHookEvent) =>
+    present(trigger<SessionHookEvent>("session.context"))(event);
+
   const hooks: Hooks = {
     get "permission.evaluate"() {
-      return lastHandler<PermissionHookEvent>("permission.evaluate");
+      return trigger<PermissionHookEvent>("permission.evaluate");
     },
     get "session.compaction"() {
       return chained("session.compaction");
     },
     get "session.context"() {
-      return chained("session.context");
+      const handler = trigger<SessionHookEvent>("session.context");
+
+      return (
+        handler &&
+        (async (event: SessionHookEvent) => {
+          await handler(event);
+        })
+      );
     },
     get "session.experimental.idle"() {
       return lastHandler<IdleEvent>("session.experimental.idle");
@@ -510,7 +566,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
             )
           : Effect.void;
       },
-      hook: registry.hook("permission"),
+      hook: registerHook("permission"),
     },
     rpc: registry.rpc,
     session: {
@@ -534,7 +590,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
               ...world.sessionRecords.get(sessionID),
             }
       ),
-      hook: registry.hook("session"),
+      hook: registerHook("session"),
       instructions: {
         entry: instructionEntries(world.entries, hold, {
           refuse: (sessionID, key) =>
@@ -627,13 +683,13 @@ export const fakeHost = <Id extends string, RpcHandler>({
         }),
     },
     skill: registry.skill,
-    storage: storageDouble(world.storage, hold, {
+    storage: storageDouble(storage, hold, {
       read: (key) => {
         world.storageReads.push(key);
       },
-      scan: "insertion",
+      scan: "sorted",
     }),
-    tool: { hook: registry.hook("tool"), transform: registry.tool.transform },
+    tool: { hook: registerHook("tool"), transform: registry.tool.transform },
   };
 
   const call = (
@@ -1053,6 +1109,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
     skills,
     synthetics,
     tools,
+    triggerContext,
   };
 };
 

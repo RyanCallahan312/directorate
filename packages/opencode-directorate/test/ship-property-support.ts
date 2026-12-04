@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate as turn } from "node:timers/promises";
 
@@ -37,7 +37,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import directorate from "../src/index.ts";
@@ -141,10 +141,11 @@ const InboxIdSchema = Schema.Struct({
   inbox: Schema.optional(Schema.Struct({ id: Schema.String })),
 });
 
+const decodeInboxId = Schema.decodeUnknownOption(InboxIdSchema);
+
 /** The input a stored ship record names, read as the host stores it. */
 export const storedInboxOf = (value: Schema.Json | undefined) =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(InboxIdSchema)(value))?.inbox
-    ?.id;
+  Option.getOrUndefined(decodeInboxId(value))?.inbox?.id;
 
 /** An execution of `sessionID` starts at `at`: `busy` takes that millisecond. */
 export const started = (host: Host, sessionID: string, at: number) => {
@@ -201,7 +202,44 @@ const editSource = (n: number) =>
 
 const repoVersions = new Map<string, number>();
 
-const repoSpawners = new Map<string, Layer.Layer<ChildProcessSpawner>>();
+const repoSpawners = new Map<
+  string,
+  Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>
+>();
+
+const fixtureSpawner = (repo: string, state: string) => {
+  const env = {
+    GIT_ATTR_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: "1",
+    HOME: path.join(state, "home"),
+    PATH: process.env.PATH,
+    XDG_CONFIG_HOME: path.join(state, "home", ".config"),
+  };
+
+  return Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.gen(function* makeFixtureSpawner() {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      return ChildProcessSpawner.make((command) =>
+        spawner.spawn(
+          ChildProcess.isStandardCommand(command) && command.command === "git"
+            ? ChildProcess.make(command.command, command.args, {
+                ...command.options,
+                env: { ...env, ...command.options.env },
+                extendEnv: false,
+              })
+            : command
+        )
+      );
+    })
+  ).pipe(
+    Layer.provide(
+      versionedGitSpawnerLayer(repo, () => String(repoVersions.get(repo) ?? 0))
+    )
+  );
+};
 
 const makeHost = (repo: string): Host => {
   const host: Host = {
@@ -235,12 +273,18 @@ const stamp = (event: BusEvent) =>
 /** This host holds nothing but the admissions `hold` arms. */
 const immediate: Hold = () => Effect.void;
 
+const configFor = (state: string) =>
+  ConfigProvider.fromEnvRecord(
+    isolatedEnv(state, path.join(state, "settings.json"))
+  );
+
 /** One plugin instance on `host`. It runs on the caller's clock and logger, so its background fibers do too. */
 const instance = Effect.fnUntraced(function* instance(
   host: Host,
-  state: string,
+  config: ConfigProvider.ConfigProvider,
   waits: Queue.Queue<string>,
-  drive: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
+  drive: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
+  setup: typeof directorate.effect = directorate.effect
 ) {
   /** Serves one event per pull, so the plugin asking for the next event means it finished the previous one. */
   const bus = yield* hostEventBus<BusEvent & { created: number }>({
@@ -402,7 +446,7 @@ const instance = Effect.fnUntraced(function* instance(
             )
           : undefined;
       },
-      scan: "insertion",
+      scan: "sorted",
     }),
     tool: { hook: registry.hook("tool"), transform: registry.tool.transform },
   };
@@ -410,20 +454,14 @@ const instance = Effect.fnUntraced(function* instance(
   // SAFETY: the controlled host provides every HostContext domain the plugin touches.
   const hostContext = Object.assign(Object.create(null) as HostContext, ctx);
 
-  const config = ConfigProvider.layer(
-    ConfigProvider.fromEnvRecord(
-      isolatedEnv(state, path.join(state, "settings.json"))
-    )
-  );
-
   const spawner = repoSpawners.get(host.repo) ?? Layer.empty;
 
-  yield* directorate
-    .effect(hostContext)
-    .pipe(
-      Effect.provideService(Scope.Scope, scope),
-      Effect.provide(Layer.merge(config, spawner))
-    );
+  yield* setup(hostContext).pipe(
+    Effect.provideService(Scope.Scope, scope),
+    Effect.provideService(ConfigProvider.ConfigProvider, config),
+    Effect.provide(spawner),
+    Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause)))
+  );
 
   const command = (sessionID: string, text: string) =>
     Effect.suspend(() =>
@@ -478,6 +516,28 @@ const instance = Effect.fnUntraced(function* instance(
 
 export type Instance = Effect.Success<ReturnType<typeof instance>>;
 
+/** Exercises the property host's normal setup and registered tool dispatch with a witness plugin. */
+export const withShipHost = <A, E>(
+  directory: string,
+  setup: typeof directorate.effect,
+  use: (host: Instance) => Effect.Effect<A, E>
+): Effect.Effect<A, E> =>
+  Queue.unbounded<string>().pipe(
+    Effect.flatMap((waits) =>
+      Effect.acquireUseRelease(
+        instance(
+          makeHost(directory),
+          configFor(directory),
+          waits,
+          (effect) => effect,
+          setup
+        ),
+        use,
+        (host) => host.close
+      )
+    )
+  );
+
 /** Whether every open activation in the process is quiet: nothing asked or told in flight, no actor or Station busy. */
 const quiet = inspectionQuiet;
 
@@ -503,6 +563,7 @@ export const plugins = Effect.fnUntraced(function* plugins(
   state: string
 ) {
   let current: Instance | undefined;
+  const config = configFor(state);
   /** Each `wait` on a session that is executing, which only the caller's timeout ends. */
   const waits = yield* Queue.unbounded<string>();
 
@@ -559,7 +620,7 @@ export const plugins = Effect.fnUntraced(function* plugins(
         }
 
         host.faults.restart();
-        current = yield* instance(host, state, waits, drive);
+        current = yield* instance(host, config, waits, drive);
       })
     ),
     sweep: untilSettled(TestClock.adjust("30 seconds")),
@@ -629,10 +690,7 @@ const directories = () => {
   git(repo, "commit", "-qm", "init");
   writeFileSync(path.join(repo, "src/a.ts"), editSource(0));
   repoVersions.set(repo, 0);
-  repoSpawners.set(
-    repo,
-    versionedGitSpawnerLayer(repo, () => String(repoVersions.get(repo) ?? 0))
-  );
+  repoSpawners.set(repo, fixtureSpawner(repo, state));
 
   return { repo, root, state };
 };

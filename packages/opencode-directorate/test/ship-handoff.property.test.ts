@@ -157,10 +157,13 @@ const INFORMS: ReadonlySet<Command> = new Set([
 ]);
 
 const StoredStatusSchema = Schema.Struct({ status: Schema.String });
+const decodeStatus = Schema.decodeUnknownSync(StoredStatusSchema);
 
 /** The saved ship's status. */
 const statusOf = (record: Schema.Json | undefined) =>
-  Schema.decodeUnknownSync(StoredStatusSchema)(record).status;
+  decodeStatus(record).status;
+
+const nextMillisecond = TestClock.adjust("1 millis");
 
 /** Whether the saved ship still drives: waiting for its input, or active. */
 const isRunning = (record: Schema.Json | undefined) =>
@@ -471,8 +474,8 @@ const interpreter = (
       model.reloadOnHold = reloadOnHold;
     });
 
-  /** Built per step, so each step gets fresh host IDs. */
-  const steps = (): Record<Command, Effect.Effect<unknown, Violation>> => ({
+  /** Effects are reusable; commands that introduce host messages allocate their IDs when they run. */
+  const steps: Record<Command, Effect.Effect<unknown, Violation>> = {
     cancel: Effect.gen(function* cancel() {
       const item = host.inbox.dequeue();
 
@@ -499,20 +502,24 @@ const interpreter = (
           : Effect.void
       )
     ),
-    "deliver-foreign": foreign({
-      delivery: "queue",
-      id: SessionMessage.ID.create(),
-      payload: { text: "A plugin's note." },
-      sessionID: Session.ID.make(lead),
-      time: { created: DateTime.makeUnsafe(0) },
-      type: "synthetic",
-    }),
-    "deliver-missed": promote(false),
-    "deliver-unknown": act(
-      emit({
-        data: { inboxID: SessionMessage.ID.create(), sessionID: lead },
-        type: "session.inbox.delivered",
+    "deliver-foreign": Effect.suspend(() =>
+      foreign({
+        delivery: "queue",
+        id: SessionMessage.ID.create(),
+        payload: { text: "A plugin's note." },
+        sessionID: Session.ID.make(lead),
+        time: { created: DateTime.makeUnsafe(0) },
+        type: "synthetic",
       })
+    ),
+    "deliver-missed": promote(false),
+    "deliver-unknown": Effect.suspend(() =>
+      act(
+        emit({
+          data: { inboxID: SessionMessage.ID.create(), sessionID: lead },
+          type: "session.inbox.delivered",
+        })
+      )
     ),
     edit: Effect.sync(() => {
       model.edits += 1;
@@ -543,14 +550,16 @@ const interpreter = (
     ),
     "succeed-missed": settle("succeeded", false),
     sweep: act(loader.sweep),
-    "user-prompt": foreign({
-      delivery: "queue",
-      id: SessionMessage.ID.create(),
-      payload: { text: USER_TEXT },
-      sessionID: Session.ID.make(lead),
-      time: { created: DateTime.makeUnsafe(0) },
-      type: "user",
-    }).pipe(
+    "user-prompt": Effect.suspend(() =>
+      foreign({
+        delivery: "queue",
+        id: SessionMessage.ID.create(),
+        payload: { text: USER_TEXT },
+        sessionID: Session.ID.make(lead),
+        time: { created: DateTime.makeUnsafe(0) },
+        type: "user",
+      })
+    ).pipe(
       Effect.tap((seq) =>
         Effect.sync(() => {
           model.users.push(seq);
@@ -558,7 +567,7 @@ const interpreter = (
       )
     ),
     "user-prompt-missed": userUnheard,
-  });
+  };
 
   /** Every input sent since the last audit, against the host's record. */
   const audit = Effect.gen(function* auditing() {
@@ -695,10 +704,10 @@ const interpreter = (
   return Effect.gen(function* interpret() {
     for (const [index, command] of commands.entries()) {
       step = index;
-      yield* TestClock.adjust("1 millis");
+      yield* nextMillisecond;
       host.fired = false;
       const warned = host.warnings.length;
-      const exit = yield* Effect.exit(steps()[command]);
+      const exit = yield* Effect.exit(steps[command]);
 
       if (host.faults.crashed(lead)) {
         yield* loader.load;
@@ -788,23 +797,62 @@ const keepsHandoffRules = (turns: readonly Turn[]) =>
 
 /**
  * CI runs a fixed seed. `SHIP_HANDOFF_REPLAY='<token>'` reruns exactly the failure a token reports;
- * `SHIP_HANDOFF_SEED` and `SHIP_HANDOFF_RUNS` explore further.
+ * `SHIP_HANDOFF_SEED` and `SHIP_HANDOFF_RUNS` explore further; `DIRECTORATE_SHIP_SHARD=part/total` splits the budget.
  */
-const { SHIP_HANDOFF_REPLAY, SHIP_HANDOFF_RUNS, SHIP_HANDOFF_SEED } =
-  process.env;
+const {
+  DIRECTORATE_SHIP_SHARD,
+  SHIP_HANDOFF_REPLAY,
+  SHIP_HANDOFF_RUNS,
+  SHIP_HANDOFF_SEED,
+} = process.env;
 
-const options = SHIP_HANDOFF_REPLAY
-  ? { replay: SHIP_HANDOFF_REPLAY }
-  : {
-      runs: Number(SHIP_HANDOFF_RUNS ?? 40),
-      seed: SHIP_HANDOFF_SEED ?? 20_261_127,
-    };
+const shipOptions = () => {
+  if (SHIP_HANDOFF_REPLAY) {
+    return { replay: SHIP_HANDOFF_REPLAY };
+  }
+
+  const runs = Number(SHIP_HANDOFF_RUNS ?? 40);
+  const seed = SHIP_HANDOFF_SEED ?? 20_261_127;
+
+  if (DIRECTORATE_SHIP_SHARD === undefined) {
+    return { runs, seed };
+  }
+
+  const match = /^(?<part>\d+)\/(?<total>\d+)$/u.exec(DIRECTORATE_SHIP_SHARD);
+  const part = Number(match?.groups?.part);
+  const total = Number(match?.groups?.total);
+
+  if (
+    !Number.isSafeInteger(part) ||
+    !Number.isSafeInteger(total) ||
+    part >= total
+  ) {
+    throw new Error(
+      `invalid DIRECTORATE_SHIP_SHARD: ${DIRECTORATE_SHIP_SHARD}`
+    );
+  }
+
+  return {
+    runs: Math.floor(runs / total) + Number(part < runs % total),
+    seed: total === 1 ? seed : JSON.stringify([seed, part, total]),
+  };
+};
 
 test(
   "every input Ship sends follows durable intent and a delivered, successful turn",
   { timeout: 120_000 },
-  () =>
-    runPromise(check(shipTurns, keepsHandoffRules, options).pipe(Effect.asVoid))
+  () => {
+    const options = shipOptions();
+
+    // Leave all evaluations, including shrinks and replays, to the runner.
+    if (DIRECTORATE_SHIP_SHARD !== undefined && options.runs === 0) {
+      return;
+    }
+
+    return runPromise(
+      check(shipTurns, keepsHandoffRules, options).pipe(Effect.asVoid)
+    );
+  }
 );
 
 /** What a run left, from the host's side: inputs Ship sent, by kind, and the saved ship's status and named input. */

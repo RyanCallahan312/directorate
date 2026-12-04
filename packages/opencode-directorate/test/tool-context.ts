@@ -1,7 +1,9 @@
 import type { Tool } from "@opencode/schema/tool";
 import { Effect } from "effect";
 
-export const openCodeVersion = "2.4.4";
+import { releasePin } from "./release-pin.ts";
+
+export const openCodeVersion = releasePin.opencode;
 
 /** Directorate tools never call another tool. Make an unsupported call fail visibly. */
 export const stubToolContext = {
