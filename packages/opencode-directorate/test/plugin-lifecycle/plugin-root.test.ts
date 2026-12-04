@@ -17,8 +17,6 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import plugin from "../../src/index.ts";
-import { shipClaim } from "../../src/platform/claims.ts";
-import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import { ShipState } from "../../src/workflow/ship/state.ts";
 import {
   globalSettings,
@@ -34,7 +32,7 @@ import {
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { expectWarnings, runPromise, testSignal } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { leaseFileAt, shipHolder, yieldShipWriter } from "../process-claims.ts";
 
 type Observe = (step: string) => void;
 
@@ -250,19 +248,11 @@ const makeActiveShip = async (h: Harness, session: string) => {
 };
 
 const retireWriter = async (h: Harness, session: string) => {
-  const claim = shipClaim(h.S(session));
+  const sessionID = h.S(session);
 
-  await runPromise(
-    useProcessClaims((claims) => claims.yield(claim)).pipe(
-      Effect.provide(writerCapabilities)
-    )
-  );
+  await yieldShipWriter(sessionID);
   assert.equal(
-    await runPromise(
-      useProcessClaims((claims) => claims.holderOf(claim)).pipe(
-        Effect.provide(writerCapabilities)
-      )
-    ),
+    await shipHolder(sessionID),
     undefined,
     "the event will take the real cold Ship storage path"
   );
@@ -312,7 +302,7 @@ test(
           "the later boot duties have not bypassed the held Review read"
         );
         assert.ok(
-          existsSync(path.join(state, LEASE_FILE)),
+          existsSync(leaseFileAt(state)),
           "the activation holds the real root lease"
         );
       } finally {

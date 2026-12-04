@@ -20,14 +20,10 @@ import {
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { reviewClaim } from "../../src/platform/claims.ts";
 import { nodeLayer } from "../../src/platform/platform.ts";
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import { ServerLease } from "../../src/records/lease.ts";
-import { LEASE_FILE } from "../../src/records/lease/file.ts";
-import { HeldElsewhere } from "../../src/records/lease/protocol.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
-import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { isolatedEnv } from "../env.ts";
 import {
   globalSettings,
@@ -42,7 +38,14 @@ import {
   stateConfig,
 } from "../harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import {
+  isLeaseHeldElsewhere,
+  leaseFileAt,
+  reviewClaimKey,
+  reviewHolder,
+  useProcessClaims,
+  writerCapabilities,
+} from "../process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -171,7 +174,7 @@ const otherServerTakes = () =>
     ).pipe(Effect.provide(otherServer))
   );
 
-const leaseFile = path.join(state, LEASE_FILE);
+const leaseFile = leaseFileAt(state);
 
 test("closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile", async () => {
   const fs = holdingCommits();
@@ -213,7 +216,7 @@ test("closing the last activation mid commit keeps the server lease until the co
 
   const taken = await otherServerTakes();
 
-  assert.ok(taken instanceof HeldElsewhere, "another server is refused");
+  assert.ok(isLeaseHeldElsewhere(taken), "another server is refused");
   assert.equal(taken.pid, process.pid);
 
   await fs.release();
@@ -226,14 +229,6 @@ test("closing the last activation mid commit keeps the server lease until the co
     "given up once the writer stopped"
   );
 });
-
-/** Who holds `seal`'s review writer now, if anyone. */
-const reviewHolder = (seal: string) =>
-  runPromise(
-    useProcessClaims((claims) =>
-      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(writerCapabilities))
-  );
 
 test("past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after", () => {
   expectWarnings(/closing the mailroom took longer than 30 seconds/u);
@@ -384,7 +379,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           ),
           state,
         ]) {
-          rmSync(path.join(root, LEASE_FILE), { force: true });
+          rmSync(leaseFileAt(root), { force: true });
         }
 
         await adjust("15 seconds");
@@ -403,7 +398,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           "the writer keeps its review until its commit lands"
         );
 
-        const key = reviewClaim(SealIdSchema.make(seal));
+        const key = reviewClaimKey(seal);
         const released = Promise.withResolvers<true>();
 
         const unsubscribe = await runPromise(

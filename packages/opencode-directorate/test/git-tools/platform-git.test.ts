@@ -37,7 +37,7 @@ import {
   gitLayer,
   nodeLayer,
 } from "../../src/platform/platform.ts";
-import { commandFixture } from "../fixtures.ts";
+import { commandFixture } from "../capture-fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);

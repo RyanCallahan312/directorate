@@ -21,7 +21,7 @@ import {
   readLines,
   renderRegions,
 } from "../../src/seal/views.ts";
-import { createSeal } from "../fixtures.ts";
+import { createSeal } from "../capture-fixtures.ts";
 import {
   MATH,
   at,

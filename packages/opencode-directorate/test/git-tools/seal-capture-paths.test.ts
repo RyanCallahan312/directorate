@@ -6,7 +6,8 @@ import { Effect } from "effect";
 
 import { Worktree } from "../../src/platform/worktree.ts";
 import { refreshSeal } from "../../src/workflow/review/lifecycle.ts";
-import { createSeal, emptyLedger } from "../fixtures.ts";
+import { createSeal } from "../capture-fixtures.ts";
+import { emptyLedger } from "../fixtures.ts";
 import {
   diffFile,
   g,

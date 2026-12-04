@@ -34,7 +34,7 @@ import {
   cachedGitSpawnerLayer,
   fakeCommandLayer,
 } from "./cached-git-spawner.ts";
-import { createSeal } from "./fixtures.ts";
+import { createSeal } from "./capture-fixtures.ts";
 import {
   initFixtureRepo,
   refreshFixtureIndex,

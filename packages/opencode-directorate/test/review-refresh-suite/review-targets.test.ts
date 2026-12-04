@@ -39,7 +39,8 @@ import { history, renderRegions } from "../../src/seal/views.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { shipStamp } from "../../src/workflow/review/review.ts";
 import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
-import { bareSeal, createSeal, emptyLedger } from "../fixtures.ts";
+import { createSeal } from "../capture-fixtures.ts";
+import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
 import { runPromise } from "../logs.ts";
 import {

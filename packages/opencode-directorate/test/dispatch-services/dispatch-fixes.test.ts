@@ -38,8 +38,9 @@ import {
   SessionRouting,
 } from "../../src/seal/seal.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
+import { createSeal } from "../capture-fixtures.ts";
 import { dispatchConsumer } from "../dispatch-property-support.ts";
-import { bareSeal, createSeal, emptyLedger } from "../fixtures.ts";
+import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 

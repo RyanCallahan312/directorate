@@ -1,40 +1,11 @@
-import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import * as NodePath from "@effect/platform-node/NodePath";
-import { DateTime, Effect, Layer } from "effect";
-import { ChildProcess } from "effect/process";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { DateTime } from "effect";
 
 import { Ledger } from "../src/feature/ledger/entry.ts";
 import { Gates } from "../src/feature/report/directive.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { openReview } from "../src/seal/seal.ts";
 import { Target } from "../src/seal/target.ts";
-import {
-  prepareFreshCapture,
-  prepareRecheckCapture,
-} from "../src/workflow/review/lifecycle.ts";
-
-/**
- * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that
- * exercise capture itself need no actor.
- */
-export const createSeal = (...args: Parameters<typeof prepareFreshCapture>) =>
-  prepareFreshCapture(...args).pipe(
-    Effect.flatMap(({ attempt, id }) => openReview(id, attempt)),
-    Effect.map(({ out }) => out)
-  );
-
-/** A re-check sealed and committed outside any Review actor: what the Liaison is told about it, with its seal. */
-export const recheckSeal = (
-  ...args: Parameters<typeof prepareRecheckCapture>
-) =>
-  prepareRecheckCapture(...args).pipe(
-    Effect.flatMap(({ attempt, id }) => openReview(id, attempt)),
-    Effect.map(({ out }) => out)
-  );
 
 /** A ledger with no entries and no notes. */
 export const emptyLedger = Ledger.make({ entries: [], notes: [] });
@@ -68,30 +39,3 @@ export const bareSeal = (overrides: Partial<Parameters<typeof Seal.make>[0]>) =>
     target: Target.make({ kind: "auto" }),
     ...overrides,
   });
-
-/** Replace one external CLI with a Node script, keeping native process spawning and argv. */
-export const commandFixture = (name: string, script: string) =>
-  Layer.effect(
-    ChildProcessSpawner,
-    ChildProcessSpawner.pipe(
-      Effect.map((native) => ({
-        ...native,
-        spawn: (request: ChildProcess.Command) =>
-          native.spawn(
-            ChildProcess.isStandardCommand(request) && request.command === name
-              ? ChildProcess.make(
-                  process.execPath,
-                  ["-e", script, "--", ...request.args],
-                  request.options
-                )
-              : request
-          ),
-      }))
-    )
-  ).pipe(
-    Layer.provide(
-      NodeChildProcessSpawner.layer.pipe(
-        Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
-      )
-    )
-  );

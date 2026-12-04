@@ -19,7 +19,6 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { configureInGui } from "../../src/gui.ts";
-import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import tuiPlugin from "../../src/tui.ts";
 import { isolatedEnv } from "../env.ts";
 import {
@@ -33,6 +32,7 @@ import {
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { leaseFileAt } from "../process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -51,7 +51,7 @@ const holder = process.ppid;
 /** Places the holder's lease in every covered root, freshly heartbeaten. */
 const plantForeign = (at: number) => {
   for (const root of leaseRoots) {
-    const file = path.join(root, LEASE_FILE);
+    const file = leaseFileAt(root);
 
     mkdirSync(root, { recursive: true });
     writeFileSync(
@@ -69,7 +69,7 @@ const plantForeign = (at: number) => {
 
 afterEach(() => {
   for (const root of leaseRoots) {
-    rmSync(path.join(root, LEASE_FILE), { force: true });
+    rmSync(leaseFileAt(root), { force: true });
   }
 });
 

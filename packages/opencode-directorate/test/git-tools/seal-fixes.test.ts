@@ -24,7 +24,7 @@ import { checkEvidence } from "../../src/seal/evidence.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
 import { Anchor } from "../../src/seal/region.ts";
 import { history, listFiles, readLines } from "../../src/seal/views.ts";
-import { createSeal } from "../fixtures.ts";
+import { createSeal } from "../capture-fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 

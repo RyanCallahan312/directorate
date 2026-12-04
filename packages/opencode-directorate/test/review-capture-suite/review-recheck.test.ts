@@ -30,7 +30,8 @@ import {
   bindingIntents,
 } from "../../src/workflow/review/binding/intent.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { bareSeal, emptyLedger, recheckSeal } from "../fixtures.ts";
+import { recheckSeal } from "../capture-fixtures.ts";
+import { bareSeal, emptyLedger } from "../fixtures.ts";
 import {
   MATH,
   T0,

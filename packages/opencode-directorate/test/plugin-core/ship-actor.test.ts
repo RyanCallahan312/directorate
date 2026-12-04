@@ -16,7 +16,6 @@ import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { shipClaim } from "../../src/platform/claims.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { inspection } from "../../src/platform/mailroom.ts";
 import { noProvenance } from "../../src/workflow/ship/evidence.ts";
@@ -33,7 +32,7 @@ import {
 } from "../harness.ts";
 import type { Harness, SyntheticPrompt, SubmittedPrompt } from "../harness.ts";
 import { expectWarnings, runPromise } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { shipHolder } from "../process-claims.ts";
 
 const LIAISON = "directorate_liaison";
 
@@ -70,14 +69,6 @@ const RawShip = Schema.Struct({
 const rawOf = (sessionID: string) =>
   Schema.decodeUnknownSync(RawShip)(
     present(testWorld().storage.get(`ship:${sessionID}`))
-  );
-
-/** Who holds the ship's claim in the process-wide table, if anyone. */
-const holderOf = (sessionID: string) =>
-  runPromise(
-    useProcessClaims((claims) =>
-      claims.holderOf(shipClaim(SessionIdSchema.make(sessionID)))
-    ).pipe(Effect.provide(writerCapabilities))
   );
 
 /** Waits, in real time, until `check` holds; the actors finish their work in the background. */
@@ -335,7 +326,7 @@ test("a ship is handed between two activations on demand, one writer at a time",
   await first.ship("");
   await first.deliver();
 
-  const original = present(await holderOf(lead));
+  const original = present(await shipHolder(lead));
 
   // The other activation sends this ship a command (status only reads, so it is a resume the ship refuses): the first
   // hands it over, and the second reads it from storage.
@@ -350,7 +341,7 @@ test("a ship is handed between two activations on demand, one writer at a time",
     /already active/u
   );
 
-  const taken = present(await holderOf(lead));
+  const taken = present(await shipHolder(lead));
   assert.notEqual(
     taken.epoch,
     original.epoch,
@@ -360,7 +351,7 @@ test("a ship is handed between two activations on demand, one writer at a time",
   // The ship's own activation takes it back to act on it, and its write lands once.
   await first.ship("pause");
 
-  const back = present(await holderOf(lead));
+  const back = present(await shipHolder(lead));
   assert.equal(back.epoch, original.epoch);
   assert.equal(shipOf(lead).status, "paused");
   assert.match(shipOf(lead).reason, /Paused by the user/u);
@@ -373,12 +364,12 @@ test("an overlapping reload hands a running ship to the new activation, which dr
   await h.createSession("lead", "build");
   await h.ship("");
 
-  const before = present(await holderOf(lead));
+  const before = present(await shipHolder(lead));
   const successor = await reload(h, true);
 
   // The new activation adopts this location's running ships: the old one hands this one over.
   await eventually(async () => {
-    const holder = await holderOf(lead);
+    const holder = await shipHolder(lead);
 
     return holder !== undefined && holder.epoch !== before.epoch;
   }, "the new activation holds the ship");
@@ -388,7 +379,7 @@ test("an overlapping reload hands a running ship to the new activation, which dr
     present(testWorld().inbox.items.find(({ id }) => id === kickoff))
   );
 
-  const after = present(await holderOf(lead));
+  const after = present(await shipHolder(lead));
 
   assert.notEqual(after.epoch, before.epoch);
   assert.equal(shipOf(lead).status, "active");
@@ -722,7 +713,7 @@ test("after a handover, the activation that gave the ship up renders through a f
 
   testWorld().inbox.project(marker);
 
-  const original = present(await holderOf(lead));
+  const original = present(await shipHolder(lead));
 
   // The other activation sends the ship a command it refuses: the first stops its actor and hands the claim over.
   await assert.rejects(
@@ -735,7 +726,7 @@ test("after a handover, the activation that gave the ship up renders through a f
     ),
     /queued ship input/u
   );
-  assert.notEqual(present(await holderOf(lead)).epoch, original.epoch);
+  assert.notEqual(present(await shipHolder(lead)).epoch, original.epoch);
 
   // A model request in the ship's own activation renders the plan: it reached a live actor there, not the stopped one.
   const messages = await first.modelContext(lead);
@@ -744,7 +735,7 @@ test("after a handover, the activation that gave the ship up renders through a f
     textIn(messages, marker.id) ?? "",
     /Fix all confirmed findings/u
   );
-  assert.equal(present(await holderOf(lead)).epoch, original.epoch);
+  assert.equal(present(await shipHolder(lead)).epoch, original.epoch);
   assert.equal(shipOf(lead).plan?.rendered, true);
 });
 
