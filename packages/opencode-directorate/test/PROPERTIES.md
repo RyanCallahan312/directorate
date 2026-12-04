@@ -26,7 +26,7 @@ Before changing a pin or expected output, state the affected input and the indep
 | Export | The fixtures compare exported ZIP entries and manifest JSON values across revisions. |
 | Hot overlap | Both activation orders share the supported host runtime and hand off ownership without two simultaneous writers. |
 
-Exercise each supported case before switching [`release-pin.ts`](release-pin.ts) and its layout adapter. Upgrade, downgrade, export, and hot overlap have independent support flags. Keep historical wire inputs intact; add new examples for new formats. If a future release drops one direction, identify the supported migration, backup/restore, or restart path and demonstrate it before updating the golden. Adding a tool changes the reviewable surface, not the old release's wire inputs.
+Exercise each supported case before switching [`release-pin.ts`](release-pin.ts) and its layout adapter. Upgrade, downgrade, export, and hot overlap have independent decisions. Keep historical wire inputs intact; add new examples for new formats. To drop one direction, replace `true` with a titled test (`title` and `verify`) for the supported migration, backup/restore, or restart path. CI runs that test in the same compatibility suite. Adding a tool changes the reviewable surface, not the old release's wire inputs.
 
 ### Recording an admission
 

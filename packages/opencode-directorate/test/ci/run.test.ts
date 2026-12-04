@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect } from "effect";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { Effect, FileSystem } from "effect";
 
 import { planRun } from "../run.ts";
 import { testPath } from "./git-path.ts";
@@ -85,13 +86,7 @@ const order = async (concurrency: number) => {
 };
 
 const filesFor = (args: string[]) =>
-  planRun(args).jobs.flatMap(({ job }) =>
-    job.files.map((file) =>
-      file === "test/arbitraries.test.ts"
-        ? `${file} (${job.env?.DIRECTORATE_ARBITRARIES_MODE})`
-        : file
-    )
-  );
+  planRun(args).jobs.flatMap(({ job }) => job.files);
 
 if (isolate === undefined) {
   // Reuse the same CLI code in temporary packages without reloading its
@@ -106,16 +101,17 @@ if (isolate === undefined) {
 
   describe("package test selection", () => {
     const crossRelease = [
-      "test/contracts.test.ts",
+      "test/wire-compatibility.test.ts",
       "test/reload-overlap.test.ts",
     ];
 
     const compiler = [
-      "test/arbitraries.test.ts (ts)",
+      "test/arbitraries-inventory.test.ts",
       "test/machines-inventory.test.ts",
     ];
 
     const fastCompatibility = [
+      "test/contracts.test.ts",
       "test/host-tool-context.test.ts",
       "test/package-contract.test.ts",
       "test/surface.test.ts",
@@ -140,7 +136,7 @@ if (isolate === undefined) {
         ...fastCompatibility,
         ...filesFor(["--suite", "harness"]),
         ...filesFor(["--suite", "product"]),
-        "test/arbitraries.test.ts (js)",
+        "test/arbitraries.test.ts",
         "test/xstate-effect.test.ts",
         "test/machine-checks/machines-matrix.test.ts",
         "test/machine-checks/semantic-policy.test.ts",
@@ -167,7 +163,7 @@ if (isolate === undefined) {
         new Set(filesFor(["--suite", "policy"])),
         new Set([
           ...compiler,
-          "test/arbitraries.test.ts (js)",
+          "test/arbitraries.test.ts",
           "test/machine-checks/machines-matrix.test.ts",
           "test/machine-checks/semantic-policy.test.ts",
           "test/xstate-effect.test.ts",
@@ -183,10 +179,74 @@ if (isolate === undefined) {
       }
 
       assert.deepEqual(filesFor(["--selected", "test/arbitraries.test.ts"]), [
-        "test/arbitraries.test.ts (ts)",
-        "test/arbitraries.test.ts (js)",
+        "test/arbitraries.test.ts",
       ]);
     });
+
+    test("a selected leaf runs in its wrapper's slot in the shared shard", () => {
+      const files = [
+        "test/pure-platform/claims.ts",
+        "test/records-store.test.ts",
+      ];
+
+      assert.deepEqual(filesFor(["--selected", ...files.toReversed()]), files);
+    });
+
+    test("wrapper tests and imported bare leaves run in each package lane", () =>
+      Effect.runPromise(
+        Effect.gen(function* wrapperCoverage() {
+          const fs = yield* FileSystem.FileSystem;
+
+          const root = yield* fs.makeTempDirectoryScoped({
+            prefix: "directorate-wrapper-",
+          });
+
+          const wrapper = "test/plugin-core.test.ts";
+
+          installRunner(root);
+          yield* fs.makeDirectory(path.join(root, "test/plugin-core"));
+
+          const passing = `import { test } from "bun:test";\ntest("fixture", () => {});\n`;
+          yield* fs.writeFileString(
+            path.join(root, "test/plugin-core/plain.test.ts"),
+            passing
+          );
+          yield* fs.writeFileString(
+            path.join(root, "test/plugin-core/other.ts"),
+            passing
+          );
+          yield* fs.writeFileString(
+            path.join(root, wrapper),
+            'import "./plugin-core/plain.test.ts";\nimport "./plugin-core/other.ts";\n'
+          );
+
+          const selected = ["--selected", wrapper];
+
+          const launch = (args: string[]) =>
+            run(["test/run.ts", ...args], { cwd: root });
+
+          const split = yield* Effect.promise(() => launch(selected));
+          assert.equal(split.status, 0, split.stderr);
+          assert.match(split.stdout, /\b2 tests passed\b/u);
+
+          yield* fs.writeFileString(
+            path.join(root, wrapper),
+            'import "./plugin-core/plain.test.ts";\nimport "./plugin-core/other.ts";\n' +
+              'import { test } from "bun:test";\ntest("wrapper fixture", () => { throw Error("wrapper ran"); });\n'
+          );
+
+          for (const args of [
+            [],
+            ["--all"],
+            ["--suite", "product"],
+            selected,
+          ]) {
+            const result = yield* Effect.promise(() => launch(args));
+            assert.equal(result.status, 1, result.stdout + result.stderr);
+            assert.match(result.stderr, /wrapper ran/u);
+          }
+        }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+      ));
   });
 
   describe("validateBunTest", () => {

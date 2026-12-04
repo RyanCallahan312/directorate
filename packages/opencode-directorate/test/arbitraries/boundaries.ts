@@ -266,27 +266,25 @@ const storageFamily = async (project: Project, call: CallExpression) => {
 
 // Public/private wire codec roles, both Ship storage key families, and the two external input readers.
 const classified = [
-  "json:feature/ledger/entry.ts#LedgerJson",
-  "json:feature/settings/file.ts#SettingsJson",
-  "json:platform/github.ts#decodePr",
-  "json:records/export.ts#ExportManifest",
-  "json:records/export-sessions.ts#transcriptId",
-  "json:records/lease/file.ts#StoredLease",
-  "json:records/journal.ts#PendingCommit",
-  "json:seal/record.ts#SealJson",
-  "json:workflow/review/binding/intent.ts#IntentJson",
-  "json:workflow/ship/office/writers.ts#WriterHandoverText",
-  "storage:workflow/ship/storage.ts#ship-attach:*",
-  "storage:workflow/ship/storage.ts#ship:*",
+  "json:LedgerJson",
+  "json:SettingsJson",
+  "json:decodePr",
+  "json:ExportManifest",
+  "json:transcriptId",
+  "json:StoredLease",
+  "json:PendingCommit",
+  "json:SealJson",
+  "json:IntentJson",
+  "json:WriterHandoverText",
+  "storage:ship-attach:*",
+  "storage:ship:*",
 ] as const;
 
-// The registered APIs are named calls; identifiers may conceal an import or local alias.
+// Resolve aliases by type, including a function held under a different property name.
 const possibleCallee = (expression: Expression): boolean =>
   isIdentifier(expression) ||
   isElementAccessExpression(expression) ||
-  (isPropertyAccessExpression(expression) &&
-    (expression.name.text === "fromJsonString" ||
-      expression.name.text === "set")) ||
+  isPropertyAccessExpression(expression) ||
   (isParenthesizedExpression(expression) &&
     possibleCallee(expression.expression));
 
@@ -541,7 +539,7 @@ export const codecBoundaries = async (
         `Unclassified ${kind} boundary at ${file}:${line}:${column}; give it an explicit identity`
       );
 
-      return [`${kind}:${file}#${identity}`];
+      return [`${kind}:${identity}`];
     })
   );
 

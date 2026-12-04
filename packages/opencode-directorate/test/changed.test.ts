@@ -27,7 +27,11 @@ const controlReason = (file: string) => controlsFallback(new Set([file]));
 test("an edit to a bare test leaf selects that leaf instead of its wrapper", () => {
   const leaf = "test/pure-seal/repo-path.ts";
 
-  assert.deepEqual(pick(leaf), { reason: undefined, tests: [leaf] });
+  assert.deepEqual(pick(leaf), {
+    deferred: [],
+    reason: undefined,
+    tests: [leaf],
+  });
   assert.equal(controlReason(leaf), undefined);
   assert.deepEqual(pick(leaf, "test/pure-seal.test.ts").tests, [
     "test/pure-seal.test.ts",
@@ -37,7 +41,11 @@ test("an edit to a bare test leaf selects that leaf instead of its wrapper", () 
 test("a selected plugin leaf imports the harness its wrapper loads", () => {
   const leaf = "test/plugin-core/hook-bounds.test.ts";
 
-  assert.deepEqual(pick(leaf), { reason: undefined, tests: [leaf] });
+  assert.deepEqual(pick(leaf), {
+    deferred: [],
+    reason: undefined,
+    tests: [leaf],
+  });
   assert.ok(reachedFrom(leaf).has("test/harness.ts"));
 });
 
@@ -46,16 +54,11 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
     [
       "agents/directorate_seat.md",
       "test/package-contract.test.ts",
-      "test/reload-overlap.test.ts",
       "test/records-store/agents-access.test.ts",
       "test/plugin-review/children.test.ts",
       "test/surface.test.ts",
     ],
-    [
-      "skills/directorate-lenses/SKILL.md",
-      "test/package-contract.test.ts",
-      "test/reload-overlap.test.ts",
-    ],
+    ["skills/directorate-lenses/SKILL.md", "test/package-contract.test.ts"],
     [
       "test/stored/ledger.json",
       "test/contracts.test.ts",
@@ -75,7 +78,7 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
       "test/machines/fixtures/machine-aliases.mts",
       "test/machines-inventory.test.ts",
     ],
-    ["test/wire/worker.ts", "test/contracts.test.ts"],
+    ["test/wire/worker.ts", "test/wire-compatibility.test.ts"],
     ["test/overlap/run.ts", "test/reload-overlap.test.ts"],
     [
       "vite.config.ts",
@@ -108,6 +111,18 @@ test("computed imports and build inputs reach their callers", () => {
   assert.equal(gui.reason, undefined);
   assert.ok(gui.tests.includes("test/package-contract.test.ts"));
   assert.ok(gui.tests.includes("test/plugin-settings.test.ts"));
+  assert.ok(gui.deferred.includes("machine inventory"));
+  assert.ok(gui.deferred.includes("codec inventory"));
+  assert.ok(
+    selectTests(new Set(["src/gui.ts"]), true).tests.includes(
+      "test/machines-inventory.test.ts"
+    )
+  );
+  assert.ok(
+    selectTests(new Set(["src/gui.ts"]), true).tests.includes(
+      "test/arbitraries-inventory.test.ts"
+    )
+  );
 });
 
 test("a changed GUI bundle selects its consumers even if removed", () => {
@@ -150,11 +165,19 @@ test("changed tests rebuild the GUI for its consumers and source inputs", () => 
 test("missing, unknown, manifest, and root lockfile inputs explain the full fallback", () => {
   for (const [file, expected] of [
     ["test/stored/deleted-fixture.json", "deleted or missing input"],
-    ["ARCHITECTURE.md", "unknown input"],
+    ["CHANGELOG.md", undefined],
     ["package.json", "shared input"],
     ["../../bun.lock", "shared input"],
   ] as const) {
     const { reason, tests } = pick(file);
+
+    if (expected === undefined) {
+      assert.equal(reason, undefined);
+      assert.equal(controlReason(file), undefined);
+      assert.deepEqual(tests, []);
+      continue;
+    }
+
     assert.equal(reason, `${expected}: ${file}`);
     assert.equal(controlReason(file), reason);
     assert.ok(tests.includes("test/pure-seal.test.ts"));
@@ -192,7 +215,8 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
   git("add", ".");
   git("commit", "--quiet", "-m", "Integration");
   const base = git("rev-parse", "HEAD");
-  git("update-ref", "refs/remotes/origin/sem/integration", base);
+  git("update-ref", "refs/remotes/origin/main", base);
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 
   writeFileSync(path.join(pkg, "commit.ts"), "");
   git("add", ".");
@@ -223,6 +247,11 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
       "staged.ts",
     ])
   );
+
+  git("remote", "add", "origin", root);
+  git("update-ref", "refs/remotes/origin/topic", "HEAD");
+  git("branch", "--set-upstream-to=origin/topic");
+  assert.equal(defaultRef(pkg), git("rev-parse", "HEAD"));
 
   // The dependency graph can be reused, but reporting a removed input must
   // still consult the filesystem on each call.

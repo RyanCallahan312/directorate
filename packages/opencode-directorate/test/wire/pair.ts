@@ -8,6 +8,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  LogLevel,
   Logger,
   Result,
   Schema,
@@ -68,7 +69,8 @@ export const reopenPair = (change: PairChange) =>
   );
 
 export const writePair = (change: PairChange) => {
-  const warnings: string[] = [];
+  const injected = `wire stop ${change.stop}`;
+  const unexpected: string[] = [];
   let hit = 0;
 
   return Effect.runPromise(
@@ -93,7 +95,7 @@ export const writePair = (change: PairChange) => {
 
         return Effect.fail(
           badArgument({
-            description: `wire stop ${change.stop}`,
+            description: injected,
             method,
             module: "FileSystem",
           })
@@ -134,11 +136,16 @@ export const writePair = (change: PairChange) => {
         yield* publication.publish(seal, report);
       }
 
+      assert.deepEqual(
+        unexpected,
+        [],
+        "unrelated diagnostics during wire write"
+      );
+
       return {
         ...bytesAt(source),
         hit,
         rejected: Result.isFailure(result),
-        warnings,
       };
     }).pipe(
       Effect.provide(
@@ -146,12 +153,14 @@ export const writePair = (change: PairChange) => {
           atState(change.root),
           Logger.layer([
             Logger.make(({ cause, logLevel, message }) => {
-              if (
-                logLevel === "Warn" ||
-                logLevel === "Error" ||
-                logLevel === "Fatal"
-              ) {
-                warnings.push(`${String(message)} ${Cause.pretty(cause)}`);
+              if (!LogLevel.isGreaterThanOrEqualTo(logLevel, "Warn")) {
+                return;
+              }
+
+              const detail = `${String(message)} ${Cause.pretty(cause)}`;
+
+              if (hit === 0 || !detail.includes(injected)) {
+                unexpected.push(detail);
               }
             }),
           ])

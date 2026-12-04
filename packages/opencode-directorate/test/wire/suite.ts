@@ -13,7 +13,7 @@ import nodePath from "node:path";
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
-import { releasePin } from "../release-pin.ts";
+import { keepsCompatibility } from "../release-pin.ts";
 import { archiveEntries, sameArchive, streamedEntries } from "./archive.ts";
 import {
   epochs,
@@ -220,21 +220,6 @@ const journalDirection = async (
       beforeCommit,
       `${label}: only failed journal replacement rejects the commit`
     );
-    assert.equal(
-      write.warnings.length,
-      unapplied ? 1 : 0,
-      `${label}: apply warning count`
-    );
-
-    if (unapplied) {
-      const [warning] = write.warnings;
-      assert.ok(
-        warning?.includes("finishing the pair commit") &&
-          warning.includes(`wire stop ${stop}`),
-        `${label}: apply warning`
-      );
-    }
-
     assert.equal(
       write.journal !== null,
       unapplied,
@@ -514,11 +499,9 @@ const verifyDirection = async (
 };
 
 export const registerWireSuite = () => {
-  const {
-    upgrade,
-    downgrade,
-    export: compatibleExport,
-  } = releasePin.compatibility;
+  const upgrade = keepsCompatibility("upgrade", test);
+  const downgrade = keepsCompatibility("downgrade", test);
+  const compatibleExport = keepsCompatibility("export", test);
 
   if (!upgrade && !downgrade && !compatibleExport) {
     return;

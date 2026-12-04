@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 
 import { Effect } from "effect";
 
+import { splitTestWrapper } from "./changed.ts";
 import { testPath } from "./ci/git-path.ts";
 import type { AllowedSkip } from "./ci/run.ts";
 import { platform, runBunTests, scheduleJobs } from "./ci/run.ts";
@@ -17,6 +18,7 @@ interface ShardSpec {
   readonly countInTotal?: boolean;
   readonly env?: Record<string, string>;
   readonly files: readonly string[];
+  readonly includeSelectedLeaves?: true;
   readonly namePattern?: string;
   readonly preload?: string;
 }
@@ -56,13 +58,14 @@ const bunShardGroups: readonly ShardSpec[] = [
     ciOnly: true,
     concurrent: true,
     env: {
-      DIRECTORATE_ARBITRARIES_MODE: "ts",
       DIRECTORATE_SHARED_TS_PROJECT: "1",
     },
-    files: ["test/arbitraries.test.ts", "test/machines-inventory.test.ts"],
+    files: [
+      "test/arbitraries-inventory.test.ts",
+      "test/machines-inventory.test.ts",
+    ],
   },
   {
-    env: { DIRECTORATE_ARBITRARIES_MODE: "js" },
     files: [
       "test/arbitraries.test.ts",
       "test/pure-platform.test.ts",
@@ -77,6 +80,7 @@ const bunShardGroups: readonly ShardSpec[] = [
       "test/plugin-core/chaos.test.ts",
       "test/dispatch-services.test.ts",
     ],
+    includeSelectedLeaves: true,
   },
   {
     env: { DIRECTORATE_DISPATCH_SHARD: "0/3" },
@@ -116,6 +120,7 @@ const bunShardGroups: readonly ShardSpec[] = [
       "test/review-capture-suite/review-capture.test.ts",
       "test/git-tools.test.ts",
     ],
+    includeSelectedLeaves: true,
   },
   // Harness files share the host world and warning checks. Run serially, with
   // the preload registering cleanup for every file in each multi-file shard.
@@ -140,7 +145,7 @@ const bunShardGroups: readonly ShardSpec[] = [
     "test/review-capture-suite/review-recheck.test.ts"
   ),
   { ciOnly: true, files: ["test/reload-overlap.test.ts"] },
-  { ciOnly: true, files: ["test/contracts.test.ts"] },
+  { ciOnly: true, files: ["test/wire-compatibility.test.ts"] },
   // These suites register teardown in file-local order.
   { files: ["test/ship-lifecycle.test.ts"] },
   { files: ["test/plugin-lifecycle.test.ts"] },
@@ -150,6 +155,7 @@ const bunShardGroups: readonly ShardSpec[] = [
       "test/native-compiler-lifecycle.test.ts",
       "test/changed.test.ts",
       "test/host-tool-context.test.ts",
+      "test/contracts.test.ts",
       "test/surface.test.ts",
       "test/package-contract.test.ts",
     ],
@@ -188,12 +194,9 @@ const expandSuite = (file: string) => {
     return [file];
   }
 
-  const directory = file.replace(/\.test\.ts$/u, "");
+  const children = splitTestWrapper(file);
 
-  return readdirSync(path.join(pkg, directory))
-    .filter((name) => name.endsWith(".test.ts"))
-    .toSorted()
-    .map((name) => `${directory}/${name}`);
+  return children.length === 0 ? [file] : children;
 };
 
 const planJobs = (
@@ -206,7 +209,21 @@ const planJobs = (
   const jobs: ShardSpec[] = [];
 
   for (const shard of bunShardGroups) {
-    const present = shard.files.filter((file) => expanded.has(file));
+    const present = shard.files.flatMap((file) => {
+      if (expanded.has(file)) {
+        return [file];
+      }
+
+      if (!isolated && shard.includeSelectedLeaves) {
+        const directory = file.slice(0, -".test.ts".length);
+
+        // The wrapper's slot preserves ordering relative to other suites, some
+        // of which install process-wide state for the first time.
+        return allFiles.filter((entry) => entry.startsWith(`${directory}/`));
+      }
+
+      return [];
+    });
 
     for (const file of present) {
       grouped.add(file);
@@ -286,6 +303,7 @@ const suiteNames = ["product", "compatibility", "harness", "policy"] as const;
 const suiteFor = (file: string): (typeof suiteNames)[number] => {
   switch (file) {
     case "test/contracts.test.ts":
+    case "test/wire-compatibility.test.ts":
     case "test/host-tool-context.test.ts":
     case "test/reload-overlap.test.ts":
     case "test/package-contract.test.ts":
@@ -300,6 +318,7 @@ const suiteFor = (file: string): (typeof suiteNames)[number] => {
     }
 
     case "test/arbitraries.test.ts":
+    case "test/arbitraries-inventory.test.ts":
     case "test/machine-checks/machines-matrix.test.ts":
     case "test/machine-checks/semantic-policy.test.ts":
     case "test/machines-inventory.test.ts":
@@ -405,10 +424,11 @@ export const planRun = (args: string[]) => {
   }
 
   const stress = mode === "--stress-seed" ? stressOptions(args) : undefined;
-  const selected = mode === "--selected" ? args.slice(1) : stress?.files;
+  const selecting = mode === "--selected";
+  const selected = selecting ? args.slice(1) : stress?.files;
 
   const allFiles = (
-    selected !== undefined && (mode === "--selected" || selected.length > 0)
+    selected !== undefined && (selecting || selected.length > 0)
       ? [
           ...new Set(
             selected.map((file) =>
@@ -429,7 +449,7 @@ export const planRun = (args: string[]) => {
 
   const jobs = planJobs(
     allFiles,
-    selected !== undefined && selected.length > 0,
+    stress !== undefined && selected !== undefined && selected.length > 0,
     mode !== undefined
   )
     .map((job, index) => ({ index, job }))

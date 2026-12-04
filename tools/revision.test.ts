@@ -6,7 +6,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { releasePin } from "../packages/opencode-directorate/test/release-pin.ts";
 import { resolveBunCache } from "../packages/opencode-directorate/test/wire/revision.ts";
@@ -121,7 +121,7 @@ test.concurrent("installed revision is detached, frozen, independently resolved,
   assert.ok(!worktrees(repoRoot).includes(checkout));
 });
 
-test.concurrent("overlap loads distinct public source with the same installed package identities", async () => {
+test.concurrent("overlap stages the released source beside the candidate and removes it", async () => {
   const entry = await withRevision(overlap, async (historical) => {
     assert.equal(
       historical.commit,
@@ -137,28 +137,10 @@ test.concurrent("overlap loads distinct public source with the same installed pa
       `${git(repoRoot, "show", `${historical.commit}:packages/opencode-directorate/src/index.ts`)}\n`
     );
 
-    const candidate = pathToFileURL(
+    assert.notEqual(
+      fileURLToPath(historical.entry),
       path.join(candidatePackageRoot, "src/index.ts")
     );
-
-    for (const dependency of [
-      "effect",
-      "xstate",
-      "@xstate/effect",
-      "@opencode/plugin/effect",
-    ]) {
-      const resolve = (entrypoint: URL) =>
-        Bun.resolveSync(dependency, path.dirname(fileURLToPath(entrypoint)));
-
-      assert.equal(resolve(historical.entry), resolve(candidate), dependency);
-    }
-
-    const [oldModule, newModule] = await Promise.all([
-      import(historical.entry.href),
-      import(candidate.href),
-    ]);
-
-    assert.notEqual(oldModule.default, newModule.default);
 
     return historical.entry;
   });

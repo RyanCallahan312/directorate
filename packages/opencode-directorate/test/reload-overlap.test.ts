@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { verifyLogs } from "./logs.ts";
 import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
-import { releasePin } from "./release-pin.ts";
+import { keepsCompatibility, releasePin } from "./release-pin.ts";
 import { withRevision } from "./wire/revision.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -97,7 +97,7 @@ const reload = async (
   );
 };
 
-if (releasePin.compatibility.hotOverlap) {
+if (keepsCompatibility("hotOverlap", test)) {
   const timeout = 30_000;
   const source = Promise.withResolvers<URL>();
   const release = Promise.withResolvers<null>();
@@ -193,7 +193,7 @@ test.concurrent(
         {
           candidatePackageRoot,
           mode: "overlap",
-          ref: releasePin.ref,
+          ref: "HEAD",
           repoRoot,
           signal,
         },

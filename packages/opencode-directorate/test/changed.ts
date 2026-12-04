@@ -4,6 +4,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { privateDeclarationsIn } from "./arbitraries/private.ts";
+
 export const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** The per-test timeout every `bun test` run of this package uses. */
@@ -12,11 +14,11 @@ export const TEST_TIMEOUT_MS = 60_000;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf-8" });
 
-/** Compare with the integration branch, not with the release used by compatibility tests. */
+/** Compare with the configured upstream, or the remote default branch for unpublished work. */
 export const defaultRef = (cwd = packageRoot) => {
   for (const target of [
-    "refs/remotes/origin/sem/integration",
-    "refs/heads/sem/integration",
+    "@{upstream}",
+    "refs/remotes/origin/HEAD",
     "refs/remotes/origin/main",
     "refs/heads/main",
   ]) {
@@ -34,7 +36,9 @@ export const defaultRef = (cwd = packageRoot) => {
     }
   }
 
-  throw new Error("No integration merge base found; pass a Git ref explicitly");
+  throw new Error(
+    "No upstream or default branch merge base found; pass a Git ref explicitly"
+  );
 };
 
 /** Package-relative paths (including ../ paths), covering commits, the index, worktree and untracked files. */
@@ -192,9 +196,17 @@ export const reachedFrom = memoizeByFile((file): ReadonlySet<string> =>
 const packageContract = "test/package-contract.test.ts";
 const overlap = "test/reload-overlap.test.ts";
 const contracts = "test/contracts.test.ts";
+const wire = "test/wire-compatibility.test.ts";
+const inventory = "test/machines-inventory.test.ts";
+const codecInventory = "test/arbitraries-inventory.test.ts";
 const pluginSettings = "test/plugin-settings.test.ts";
 const guiEntry = "src/gui.ts";
-const guiTests = [packageContract, pluginSettings];
+
+const guiTests = [
+  packageContract,
+  pluginSettings,
+  "test/plugin-lifecycle/settings-standby.test.ts",
+];
 
 // Runtime consumers whose paths cannot be inferred from their imports or literal file URLs.
 const runtimeConsumers = {
@@ -205,26 +217,35 @@ const runtimeConsumers = {
   ],
   "dist/": guiTests,
   "skills/": ["src/feature/agents/registration.ts", packageContract],
-  "test/machines/fixtures/": ["test/machines-inventory.test.ts"],
+  "test/machines/fixtures/": [inventory],
   "test/overlap/": [overlap],
   "test/package-fixtures/": [packageContract],
-  "test/stored/": [contracts],
-  "test/wire/": [contracts],
+  "test/stored/": [contracts, wire],
+  "test/wire/": [wire],
   "vite.config.ts": guiTests,
 };
 
 const runtimeImports = new Map<string, readonly string[]>([
-  [contracts, ["test/wire/worker.ts"]],
+  [wire, ["test/wire/worker.ts"]],
   [packageContract, ["src/index.ts", guiEntry, "src/rpc.ts", "src/tui.ts"]],
   [pluginSettings, [guiEntry]],
 ]);
 
 const consumersOf = (file: string) =>
-  Object.entries(runtimeConsumers).flatMap(([input, consumers]) =>
-    (input.endsWith("/") ? file.startsWith(input) : file === input)
-      ? consumers
-      : []
-  );
+  file === "test/stored/surface.json"
+    ? ["test/surface.test.ts"]
+    : [
+        ...Object.entries(runtimeConsumers).flatMap(([input, consumers]) =>
+          (input.endsWith("/") ? file.startsWith(input) : file === input)
+            ? consumers
+            : []
+        ),
+        ...(file.startsWith("src/") &&
+        SOURCE_FILE.test(file) &&
+        privateDeclarationsIn(textOf(file)).length > 0
+          ? ["test/arbitraries.test.ts"]
+          : []),
+      ];
 
 interface TestEntry {
   readonly file: string;
@@ -243,6 +264,10 @@ const testEntry = memoizeByFile((file): TestEntry => ({
 
 /** Only split import-only wrappers whose children register tests and import any wrapper setup themselves. */
 const wrapperChildren = memoizeByFile((file): readonly TestEntry[] => {
+  if (!isFile(file)) {
+    return [];
+  }
+
   const imports: string[] = [];
   let rest = textOf(file);
 
@@ -282,6 +307,9 @@ const wrapperChildren = memoizeByFile((file): readonly TestEntry[] => {
 
   return children;
 });
+
+export const splitTestWrapper = (file: string) =>
+  wrapperChildren(file).map((child) => child.file);
 
 let cachedRoots: readonly TestEntry[] | undefined;
 
@@ -340,11 +368,22 @@ const broadChange = (file: string) => {
   }
 };
 
+// Markdown beside the code is documentation; the agents and skills directories
+// and test fixtures used as payloads still have runtime consumers.
+const docsOnly = (file: string) =>
+  /^(?:\.\.\/\.\.\/)?[^/]+\.md$/iu.test(file) ||
+  file === "src/AGENTS.md" ||
+  /^test\/(?:README|PROPERTIES)\.md$/u.test(file);
+
 /** Controls cannot narrow a non-imported runtime input to individual mutation guards. */
 export const controlsFallback = (changed: ReadonlySet<string>) => {
   const roots = entries();
 
   for (const file of changed) {
+    if (docsOnly(file)) {
+      continue;
+    }
+
     const reason = broadChange(file);
 
     if (reason !== undefined) {
@@ -365,16 +404,22 @@ export const controlsFallback = (changed: ReadonlySet<string>) => {
   }
 };
 
-export const selectTests = (changed: ReadonlySet<string>) => {
+export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   const roots = entries();
   const hits = new Set<string>();
+  const deferred = new Set<string>();
 
   const full = (reason: string) => ({
+    deferred: [...deferred],
     reason,
     tests: roots.map(({ file }) => file),
   });
 
   for (const file of changed) {
+    if (docsOnly(file)) {
+      continue;
+    }
+
     const reason = broadChange(file);
 
     if (reason !== undefined) {
@@ -401,8 +446,58 @@ export const selectTests = (changed: ReadonlySet<string>) => {
   const reached = ({ reach }: TestEntry) =>
     [...hits].some((file) => reach.has(file));
 
+  // A source edit could add the very boundary these inventories scan for.
+  // Their whole-program checks belong to the complete lane, regardless of
+  // whether the changed file was in the previous static import graph.
+  const sourceChanged = [...hits].some((file) => file.startsWith("src/"));
+
+  const policyHit = [...hits].some(
+    (file) =>
+      file.startsWith("test/arbitraries/") ||
+      file === codecInventory ||
+      file === inventory ||
+      file === "test/typescript-project.ts" ||
+      file.startsWith("test/machines/")
+  );
+
+  const releaseHit = [...hits].some(
+    (file) =>
+      file === "test/release-pin.ts" ||
+      file.startsWith("test/overlap/") ||
+      file.startsWith("test/wire/") ||
+      file === overlap ||
+      file === wire ||
+      (file.startsWith("test/stored/") && file !== "test/stored/surface.json")
+  );
+
   const tests = roots.flatMap((root) => {
-    if (!reached(root)) {
+    const sourcePolicy =
+      sourceChanged &&
+      (root.file === inventory || root.file === codecInventory);
+
+    if (!sourcePolicy && !reached(root)) {
+      return [];
+    }
+
+    if (
+      !complete &&
+      !releaseHit &&
+      (root.file === wire || root.file === overlap)
+    ) {
+      deferred.add(root.file === wire ? "cross-release wire" : "hot overlap");
+
+      return [];
+    }
+
+    if (
+      !complete &&
+      !policyHit &&
+      (root.file === inventory || root.file === codecInventory)
+    ) {
+      deferred.add(
+        root.file === inventory ? "machine inventory" : "codec inventory"
+      );
+
       return [];
     }
 
@@ -417,7 +512,11 @@ export const selectTests = (changed: ReadonlySet<string>) => {
       : selected.map(({ file }) => file);
   });
 
-  return { reason: undefined, tests: [...new Set(tests)].toSorted() };
+  return {
+    deferred: [...deferred].toSorted(),
+    reason: undefined,
+    tests: [...new Set(tests)].toSorted(),
+  };
 };
 
 export const needsGuiBuild = (
@@ -434,11 +533,19 @@ if (import.meta.main) {
   const ref = args.find((arg) => !arg.startsWith("--")) ?? defaultRef();
 
   const changed = changedFiles(ref);
-  const { reason, tests } = selectTests(changed);
+
+  const { deferred, reason, tests } = selectTests(
+    changed,
+    args.includes("--all")
+  );
 
   process.stderr.write(
     `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; full suite (${reason})`}\n`
   );
+
+  if (deferred.length > 0) {
+    process.stderr.write(`Deferred to --all: ${deferred.join(", ")}\n`);
+  }
 
   if (!args.includes("--run")) {
     process.stdout.write(tests.map((test) => `${test}\n`).join(""));

@@ -197,3 +197,24 @@ export const captureSurface = async () => {
     tools: toolEntries,
   };
 };
+
+if (import.meta.main) {
+  const target = fileURLToPath(new URL("stored/surface.json", import.meta.url));
+
+  const formatted = Bun.spawnSync(
+    [process.execPath, "run", "oxfmt", "--stdin-filepath", target],
+    {
+      cwd: packageRoot,
+      stderr: "inherit",
+      stdin: Buffer.from(
+        `${JSON.stringify(await captureSurface(), null, 2)}\n`
+      ),
+    }
+  );
+
+  if (!formatted.success) {
+    throw new Error("Could not format the surface golden");
+  }
+
+  await Bun.write(target, formatted.stdout);
+}

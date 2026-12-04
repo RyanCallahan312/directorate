@@ -1,38 +1,58 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
 import { Arbitrary, Schema } from "effect";
 
 import { normalizeSettings } from "../../src/feature/settings/file.ts";
 import { toStored } from "../../src/workflow/ship/state.ts";
 import { shipHandover, storedArbitraries } from "../arbitraries.ts";
-import { inspectPrivate } from "./private.ts";
-
-export { assertJsonCodecInventory } from "./boundaries.ts";
+import {
+  inspectPrivate,
+  privateCodecNames,
+  privateDeclarationsIn,
+} from "./private.ts";
 
 const src = new URL("../../src/", import.meta.url);
 
-const privateRoots = {
-  bindingIntent: ["workflow/review/binding/intent.ts", "IntentJson"],
-  exportManifest: ["records/export.ts", "ExportManifest"],
-  handover: ["workflow/ship/office/writers.ts", "WriterHandoverText"],
-  journal: ["records/journal.ts", "PendingCommit"],
-  lease: ["records/lease/file.ts", "StoredLease"],
-} as const;
+const findPrivateRoots = async () => {
+  const roots = new Map<string, URL>();
 
-const privateCodec = async (key: keyof typeof privateRoots) => {
-  const [file, declaration] = privateRoots[key];
+  const files = new Bun.Glob("**/*.{ts,mts,cts,tsx}").scan({
+    cwd: fileURLToPath(src),
+  });
 
-  const value = await inspectPrivate(
-    new URL(file, src),
-    declaration,
-    Schema.isSchema
-  );
+  for await (const file of files) {
+    const module = new URL(file, src);
+    const declarations = privateDeclarationsIn(await Bun.file(module).text());
 
-  // These stored codecs are synchronous and service-free. A new dependency fails at the real encode/decode.
-  return Schema.make<Schema.Codec<unknown, unknown>>(value.ast);
+    for (const declaration of declarations) {
+      assert.ok(
+        !roots.has(declaration),
+        `Multiple declarations of ${declaration}`
+      );
+      roots.set(declaration, module);
+    }
+  }
+
+  return roots;
 };
 
 export const wireRoots = async () => {
   const { attachIntent, bindingIntent, ledger, seal, settings, ship } =
     storedArbitraries;
+
+  const privateRoots = await findPrivateRoots();
+
+  const privateCodec = async (key: keyof typeof privateCodecNames) => {
+    const declaration = privateCodecNames[key];
+    const module = privateRoots.get(declaration);
+    assert.ok(module, `Missing declaration of ${declaration}`);
+
+    const value = await inspectPrivate(module, declaration, Schema.isSchema);
+
+    // The stored codecs are synchronous and service-free.
+    return Schema.make<Schema.Codec<unknown, unknown>>(value.ast);
+  };
 
   const handover = await privateCodec("handover");
   const lease = await privateCodec("lease");

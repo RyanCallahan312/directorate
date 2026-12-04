@@ -9,6 +9,24 @@ const imported = Schema.decodeUnknownSync(
   Schema.Struct({ __inventory: Schema.Unknown })
 );
 
+export const privateCodecNames = {
+  bindingIntent: "IntentJson",
+  exportManifest: "ExportManifest",
+  handover: "WriterHandoverText",
+  journal: "PendingCommit",
+  lease: "StoredLease",
+} as const;
+
+const privateDeclarations = Object.values(privateCodecNames).map((name) => ({
+  name,
+  pattern: new RegExp(`^(?:export\\s+)?const\\s+${name}\\b`, "mu"),
+}));
+
+export const privateDeclarationsIn = (source: string) =>
+  privateDeclarations.flatMap(({ name, pattern }) =>
+    pattern.test(source) ? [name] : []
+  );
+
 interface BunRuntimePlugin {
   readonly plugin: (spec: {
     readonly name: string;

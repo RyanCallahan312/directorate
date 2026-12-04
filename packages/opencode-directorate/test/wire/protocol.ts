@@ -62,7 +62,6 @@ export interface Responses {
   readonly "pair-write": readonly (PairFiles & {
     readonly hit: number;
     readonly rejected: boolean;
-    readonly warnings: readonly string[];
   })[];
   readonly wire: {
     readonly sampled: readonly WireCase[];
