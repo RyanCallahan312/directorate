@@ -14,7 +14,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Location } from "@opencode/schema/location";
-import { Arbitrary, Deferred, Effect, Exit, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Schema } from "effect";
 import { badArgument } from "effect/PlatformError";
 
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -22,16 +22,9 @@ import {
   bindingClaim,
   hostLocationKey,
   nodeLayer,
-  RequestIdSchema,
 } from "../../src/platform/platform.ts";
-import type { RequestId } from "../../src/platform/platform.ts";
 import { Records, StateRoot } from "../../src/records/records.ts";
 import { sealIdIn, SealIdSchema } from "../../src/seal/seal-id.ts";
-import {
-  activationLatches,
-  StartCancelled,
-} from "../../src/workflow/review/binding/cancellation-latches.ts";
-import type { BindingCancellationLatches } from "../../src/workflow/review/binding/cancellation-latches.ts";
 import { BindingIntent } from "../../src/workflow/review/binding/intent.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import {
@@ -46,7 +39,6 @@ import {
 import type { Harness } from "../harness.ts";
 import { expectWarnings, runPromise, testSignal } from "../logs.ts";
 import { processClaims, writerCapabilities } from "../process-claims.ts";
-import { check as checkLatches } from "../property.ts";
 
 /** A path under the harness's temporary state root; the tests never touch anything else. */
 const underState = (...parts: string[]) => {
@@ -520,113 +512,4 @@ test("boot repairs only its own Location's pending-binding intents: another Loca
 
   assert.ok(stored(a).reportedAt, "A filed the prior review");
   assert.equal(existsSync(intentFile(lead)), false, "the intent is gone");
-});
-
-const previousLatches = () => {
-  const latches = new Map<RequestId, Deferred.Deferred<true>>();
-
-  const latch = (requestId: RequestId) => {
-    const found = latches.get(requestId);
-
-    if (found) {
-      return found;
-    }
-
-    const made = Deferred.makeUnsafe<true>();
-    latches.set(requestId, made);
-
-    return made;
-  };
-
-  return {
-    checkCancelled: (requestId: RequestId | undefined) =>
-      requestId === undefined
-        ? Effect.void
-        : Deferred.isDone(latch(requestId)).pipe(
-            Effect.flatMap((cancelled) =>
-              cancelled
-                ? Effect.fail(
-                    new StartCancelled({
-                      message:
-                        "The review was not started: its caller cancelled it before it committed.",
-                    })
-                  )
-                : Effect.void
-            )
-          ),
-    latch,
-    release: (requestId: RequestId) =>
-      Effect.sync(() => {
-        latches.delete(requestId);
-      }),
-    trip: (requestId: RequestId) =>
-      Deferred.succeed(latch(requestId), true).pipe(Effect.asVoid),
-  };
-};
-
-const idA = RequestIdSchema.make("binding-a");
-const idB = RequestIdSchema.make("binding-b");
-
-const latchOperations = Arbitrary.schema(
-  Schema.Array(
-    Schema.Struct({
-      first: Schema.Boolean,
-      kind: Schema.Literals(["borrow", "check", "missing", "release", "trip"]),
-    })
-  ).check(Schema.isMaxLength(8))
-);
-
-const latchSchedule = Effect.fnUntraced(function* latchSchedule(
-  latches: BindingCancellationLatches["Service"],
-  operations: readonly {
-    readonly first: boolean;
-    readonly kind: "borrow" | "check" | "missing" | "release" | "trip";
-  }[]
-) {
-  const borrowed = new Map<RequestId, Deferred.Deferred<true>>();
-  const observed: (boolean | undefined)[] = [];
-
-  for (const { first, kind } of operations) {
-    const id = first ? idA : idB;
-
-    if (kind === "borrow") {
-      const current = latches.latch(id);
-      observed.push(
-        current === borrowed.get(id),
-        yield* Deferred.isDone(current)
-      );
-      borrowed.set(id, current);
-    } else if (kind === "check" || kind === "missing") {
-      const exit = yield* Effect.exit(
-        latches.checkCancelled(kind === "check" ? id : undefined)
-      );
-
-      observed.push(Exit.isSuccess(exit));
-    } else if (kind === "release") {
-      yield* latches.release(id);
-    } else {
-      yield* latches.trip(id);
-    }
-  }
-
-  return observed;
-});
-
-test("activation latch extraction preserves borrow, trip, check and release on 10,000 fixed-seed schedules", async () => {
-  await Effect.runPromise(
-    checkLatches(
-      latchOperations,
-      (schedule) =>
-        Effect.gen(function* compareLatchTables() {
-          const right = yield* activationLatches;
-          const previous = yield* latchSchedule(previousLatches(), schedule);
-          const current = yield* latchSchedule(right, schedule);
-
-          assert.deepEqual(current, previous);
-
-          return true;
-        }),
-      { runs: 10_000, seed: 958_651 }
-    )
-  );
 });

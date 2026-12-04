@@ -523,11 +523,9 @@ test("version distinguishes a missing file, unreported mtime and other stat fail
     Effect.gen(function* versions() {
       const store = yield* Records;
       const missing = yield* store.version(ID);
-      assert.equal(missing.seal, null);
-      assert.equal(missing.ledger, null);
-      assert.equal(missing.commit, null);
 
       yield* store.create(ID, store.save(g0));
+      const reported = yield* store.version(ID);
       const real = yield* FileSystem.FileSystem;
 
       const unreported = yield* recordsWith(
@@ -545,10 +543,16 @@ test("version distinguishes a missing file, unreported mtime and other stat fail
       );
 
       const observed = yield* unreported.version(ID);
-      assert.ok(observed.seal);
-      assert.equal(observed.seal.mtime, null);
-      assert.equal(observed.ledger, null);
-      assert.equal(observed.commit, null);
+
+      assert.ok(
+        !sameVersion(observed, missing),
+        "a file without mtime is still distinct from an absent file"
+      );
+      assert.ok(
+        !sameVersion(observed, reported),
+        "losing mtime invalidates the previously observed version"
+      );
+      assert.ok(sameVersion(observed, yield* unreported.version(ID)));
 
       const blocked = yield* recordsWith(
         FileSystem.FileSystem.of({

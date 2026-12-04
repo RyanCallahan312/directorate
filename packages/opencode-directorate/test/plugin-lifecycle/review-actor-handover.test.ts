@@ -6,21 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { Effect } from "effect";
-
-import { reviewClaim } from "../../src/platform/claims.ts";
-import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { harness, reload, repo, state } from "../harness.ts";
-import { runPromise } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
-
-/** Who holds the review's claim in this process now. */
-const holderOf = (seal: string) =>
-  runPromise(
-    useProcessClaims((claims) =>
-      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(writerCapabilities))
-  );
+import { reviewHolder as holderOf } from "../process-claims.ts";
 
 const readReceipts = (seal: string) => {
   const file = path.join(state, seal, "seal.json");

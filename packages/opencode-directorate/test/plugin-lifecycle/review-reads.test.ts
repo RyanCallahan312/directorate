@@ -5,21 +5,9 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { Effect } from "effect";
-
-import { reviewClaim } from "../../src/platform/claims.ts";
-import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { harness, present, repo, sealOf } from "../harness.ts";
-import { runPromise } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { reviewHolder as holderOf } from "../process-claims.ts";
 import { beginReview } from "./review-commands.ts";
-
-const holderOf = (seal: string) =>
-  runPromise(
-    useProcessClaims((claims) =>
-      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(writerCapabilities))
-  );
 
 test("a read from another Location serves the stored seal and leaves the review with the activation that holds it", async () => {
   // One Liaison session, seen by two Locations (its review is the first one's).

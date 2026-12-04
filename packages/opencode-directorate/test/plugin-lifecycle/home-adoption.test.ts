@@ -9,11 +9,9 @@ import { Effect, Exit, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { reviewClaim } from "../../src/platform/claims.ts";
-import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { harness, reload, repo, sealOf, settled } from "../harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
-import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { reviewHolder as holderOf } from "../process-claims.ts";
 
 afterEach(verifyLogs);
 
@@ -36,14 +34,6 @@ const onTestClock = (
         body(run, (duration) => run(TestClock.adjust(duration)))
       );
     }).pipe(Effect.provide(TestClock.layer()))
-  );
-
-/** Who holds the review's claim in this process now. */
-const holderOf = (seal: string) =>
-  runPromise(
-    useProcessClaims((claims) =>
-      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
-    ).pipe(Effect.provide(writerCapabilities))
   );
 
 test(

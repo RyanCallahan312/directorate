@@ -4,11 +4,15 @@ import type { ActivationId } from "../src/platform/activation-id.ts";
 import {
   ChangeBulletin,
   ClaimHolder,
+  reviewClaim,
   SessionHints,
   WriterCarryover,
   WriterClaims,
+  writerCapabilities,
 } from "../src/platform/claims.ts";
 import type { ClaimKey, YieldThunk } from "../src/platform/claims.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
+import { runPromise } from "./memory-log.ts";
 
 export { writerCapabilities } from "../src/platform/claims.ts";
 
@@ -41,3 +45,11 @@ export type ProcessClaims = Effect.Success<typeof processClaims>;
 export const useProcessClaims = <A, E, R>(
   use: (claims: ProcessClaims) => Effect.Effect<A, E, R>
 ) => processClaims.pipe(Effect.flatMap(use));
+
+/** Observe ownership across whole-plugin activations. */
+export const reviewHolder = (seal: string) =>
+  runPromise(
+    useProcessClaims((claims) =>
+      claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
+    ).pipe(Effect.provide(writerCapabilities))
+  );

@@ -6,3 +6,4 @@ import "./pure-review/review-request.ts";
 import "./pure-review/gates.ts";
 import "./pure-review/gates-epilogue.ts";
 import "./pure-review/render-settings-fixes.ts";
+import "./pure-review/binding-latches.ts";
