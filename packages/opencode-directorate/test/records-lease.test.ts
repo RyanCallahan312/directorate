@@ -34,6 +34,7 @@ import {
   Option,
   Predicate,
   Queue,
+  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -41,7 +42,10 @@ import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
 import { ServerElsewhere } from "../src/platform/platform.ts";
-import { ProcessIdentity } from "../src/platform/process-identity.ts";
+import {
+  nodeProcessIdentity,
+  ProcessIdentity,
+} from "../src/platform/process-identity.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import type * as LeaseCopy from "../src/records/lease.ts";
 import { LEASE_FILE } from "../src/records/lease/file.ts";
@@ -1009,6 +1013,117 @@ test("a custom state root also takes the default root's lease, and a refusal kee
     cleanup();
   }
 });
+
+test.skipIf(process.platform === "win32")(
+  "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
+  async () => {
+    const { cleanup, dir, state } = fresh();
+
+    const env = {
+      DIRECTORATE_STATE_DIR: state,
+      XDG_STATE_HOME: join(dir, "xdg"),
+    };
+
+    try {
+      const ready = Promise.withResolvers<unknown>();
+
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          fileURLToPath(new URL("records-lease-holder.ts", import.meta.url)),
+        ],
+        {
+          env: { ...process.env, ...env },
+          ipc: ready.resolve,
+          killSignal: "SIGKILL",
+          stderr: "pipe",
+          stdout: "pipe",
+          timeout: 15_000,
+        }
+      );
+
+      const output = Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+
+      try {
+        assert.equal(
+          await Promise.race([
+            ready.promise,
+            child.exited.then(async (code) => {
+              const [stdout, stderr] = await output;
+
+              throw new Error(
+                `holder exited before acquiring (${code}): ${stdout}${stderr}`
+              );
+            }),
+          ]),
+          "granted"
+        );
+
+        const refuse = () =>
+          runPromise(
+            Effect.gen(function* contender() {
+              const lease = yield* leaseFor(env, nodeProcessIdentity);
+              const { outcome } = yield* acquireScopedIn(lease);
+
+              assert.ok(isHeldElsewhere(outcome));
+              assert.equal(outcome.pid, child.pid);
+            }).pipe(Effect.scoped)
+          );
+
+        await refuse();
+        child.kill("SIGSTOP");
+
+        // A successful kill(2) sends the signal; ps confirms the process has stopped.
+        await runPromise(
+          Effect.sync(() => {
+            const status = Bun.spawnSync(
+              ["/bin/ps", "-o", "stat=", "-p", String(child.pid)],
+              { timeout: 1000 }
+            );
+
+            assert.ok(status.success, status.stderr.toString());
+
+            return status.stdout.toString().trimStart().startsWith("T");
+          }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced("5 millis"),
+              until: Boolean,
+            }),
+            Effect.timeout("5 seconds")
+          )
+        );
+
+        await refuse();
+        child.kill("SIGKILL");
+        await child.exited;
+        assert.equal(child.signalCode, "SIGKILL");
+
+        await runPromise(
+          Effect.gen(function* takeOver() {
+            const lease = yield* leaseFor(env, nodeProcessIdentity);
+            const { outcome } = yield* acquireScopedIn(lease);
+
+            assert.ok(isGranted(outcome));
+            assert.equal(holderPid(state), process.pid);
+          }).pipe(Effect.scoped)
+        );
+        assert.deepEqual(await output, ["", ""]);
+      } finally {
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+        }
+
+        await child.exited;
+      }
+    } finally {
+      cleanup();
+    }
+  },
+  20_000
+);
 
 test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
   const { cleanup, state } = fresh();

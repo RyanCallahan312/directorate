@@ -94,6 +94,21 @@ const SESSION = { A: "ses_a", B: "ses_b" } as const;
 const ITEM = { followUp: "msg_followup", foreign: "msg_foreign" } as const;
 const STARTED = Date.parse("2026-01-01T00:00:00.000Z");
 
+const openEmptyReview = openReview(
+  SEAL,
+  Effect.succeed({
+    ledger: Ledger.make({ entries: [], notes: [] }),
+    out: undefined,
+    seal: bareSeal({
+      budgetMinutes: 60,
+      createdAt: DateTime.makeUnsafe(STARTED),
+      deadline: DateTime.makeUnsafe(STARTED + 60 * 60_000),
+      id: SEAL,
+      ownerSession: LEAD,
+    }),
+  })
+);
+
 type CallName = typeof CallNameSchema.Type;
 
 type SessionName = typeof SessionNameSchema.Type;
@@ -476,53 +491,59 @@ const expectRecovery = (
 
 const rowsOf = (plugin: PluginInstance) =>
   plugin.load(SEAL).pipe(
-    Effect.map(
-      (seal) =>
-        new Map(
-          seal.children.flatMap((c) => {
-            const call = CALL_NAMES.find((name) => name === c.call);
+    Effect.map((seal) => {
+      const rows = new Map<CallName, Row>();
 
-            return call
-              ? [
-                  [
-                    call,
-                    {
-                      delivered: c.followUp?.delivered === true,
-                      inbox: c.followUp?.inbox,
-                      session: c.session,
-                      status: c.status,
-                    },
-                  ] as const,
-                ]
-              : [];
-          })
-        )
-    )
+      for (const child of seal.children) {
+        const call = CALL_NAMES.find((name) => name === child.call);
+
+        if (call !== undefined) {
+          rows.set(call, {
+            delivered: child.followUp?.delivered === true,
+            inbox: child.followUp?.inbox,
+            session: child.session,
+            status: child.status,
+          });
+        }
+      }
+
+      return rows;
+    })
   );
 
-const same = (a: Row | undefined, b: Row | undefined) => show(a) === show(b);
+const same = (a: Row | undefined, b: Row | undefined) =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.status === b.status &&
+    a.session === b.session &&
+    a.inbox === b.inbox &&
+    a.delivered === b.delivered);
 
 /** Reads the saved runs at an acknowledgment and keeps that checked snapshot as the next step's baseline. */
 const judge = (world: World, step: string, expectation: Expectation) =>
   Effect.gen(function* judged() {
     const { model, rows: pre } = world;
-    const post = yield* rowsOf(world.plugin);
+    const post = yield* world.readRows;
 
     for (const call of CALL_NAMES) {
-      const allowed = expectation[call] ?? [pre.get(call)];
+      const before = pre.get(call);
+      const allowed = expectation[call];
       const actual = post.get(call);
 
-      if (!allowed.some((row) => same(row, actual))) {
+      if (!(
+        allowed?.some((row) => same(row, actual)) ?? same(before, actual)
+      )) {
         return yield* new Violation({
           actual: show(actual),
           call,
-          expected: allowed.map(show),
+          expected: (allowed ?? [before]).map(show),
           step,
           trace: [...model.trace],
         });
       }
 
-      if (!isOutstanding(pre.get(call)) && isOutstanding(actual)) {
+      if (!isOutstanding(before) && isOutstanding(actual)) {
         model.activeSince.set(call, model.moment);
       }
     }
@@ -534,6 +555,7 @@ interface World {
   readonly host: FakeHost;
   readonly model: Model;
   plugin: PluginInstance;
+  readRows: ReturnType<typeof rowsOf>;
   rows: Rows;
   readonly stateDir: string;
 }
@@ -731,6 +753,8 @@ const applyResume = (world: World, { session }: typeof ResumeStep.Type) =>
     return true;
   });
 
+const tick = TestClock.adjust("1 millis").pipe(Effect.as(true));
+
 /** Applies a live step to the host and the plugin; false if it does not apply in this state (then nothing happens). */
 const applyLive = (world: World, cmd: HostStep) =>
   HostStepSchema.match(cmd, {
@@ -738,11 +762,11 @@ const applyLive = (world: World, cmd: HostStep) =>
     InboxMove: (move) => applyInbox(world, move),
     Resume: (resume) => applyResume(world, resume),
     Returned: (returned) => applyReturned(world, returned),
-    Tick: () => TestClock.adjust("1 millis").pipe(Effect.as(true)),
+    Tick: () => tick,
   });
 
 /** What the plugin heard about the follow-up's own prompt, now that the step was applied and checked. */
-const noteHeard = (world: World, cmd: HostStep, pre: Rows, heard: Model) =>
+const noteHeard = (model: Model, cmd: HostStep, pre: Rows) =>
   Match.value(cmd).pipe(
     Match.tag("InboxMove", ({ action, item, told }) => {
       if (!told || item !== "followUp") {
@@ -750,16 +774,16 @@ const noteHeard = (world: World, cmd: HostStep, pre: Rows, heard: Model) =>
       }
 
       if (action === "Enqueue" && pre.has("c2")) {
-        world.model.enqueuedKnown = true;
+        model.enqueuedKnown = true;
       }
 
       if (
         action === "Deliver" &&
-        heard.enqueuedKnown &&
-        !heard.deliveredKnown &&
+        model.enqueuedKnown &&
+        !model.deliveredKnown &&
         isOutstanding(pre.get("c2"))
       ) {
-        world.model.deliveredKnown = true;
+        model.deliveredKnown = true;
       }
     }),
     Match.orElse(() => {})
@@ -770,7 +794,6 @@ const liveStep = (world: World, cmd: HostStep, label: string) =>
   Effect.gen(function* step() {
     const { model, rows: pre } = world;
     const expectation = expectLive(cmd, pre, model, yield* now);
-    const heard = { ...model };
 
     if (!(yield* applyLive(world, cmd))) {
       model.trace.push(`${label} ${describe(cmd)} (does not apply: skipped)`);
@@ -781,7 +804,7 @@ const liveStep = (world: World, cmd: HostStep, label: string) =>
     model.trace.push(`${label} ${describe(cmd)}`);
 
     yield* judge(world, label, expectation);
-    noteHeard(world, cmd, pre, heard);
+    noteHeard(model, cmd, pre);
   });
 
 /** Deliver or Cancel of an item never queued queues it first, as its own checked step. */
@@ -881,11 +904,12 @@ const recoverStep = (
     const fiber = yield* world.plugin.recover(SEAL);
 
     // Held at its first read of the session, or finished without reading it.
-    const held = yield* Effect.raceFirst(
-      Deferred.await(reading),
-      Effect.as(finishRecovery(host, fiber), false)
+    const finished = yield* Effect.raceFirst(
+      Deferred.await(reading).pipe(Effect.as(Option.none())),
+      finishRecovery(host, fiber).pipe(Effect.asSome)
     );
 
+    const held = Option.isNone(finished);
     host.state.barrier = Option.none();
     let judged: readonly SessionName[] = [];
 
@@ -910,7 +934,7 @@ const recoverStep = (
     host.state.holding = false;
     yield* Deferred.succeed(release, true);
 
-    const exit = yield* finishRecovery(host, fiber);
+    const exit = held ? yield* finishRecovery(host, fiber) : finished.value;
     host.state.recording = false;
     assert.ok(
       Exit.isSuccess(exit),
@@ -999,6 +1023,7 @@ const reloadStep = (world: World, label: string) =>
   Effect.gen(function* reload() {
     yield* world.plugin.close;
     world.plugin = yield* loadPlugin(world.host, world.stateDir);
+    world.readRows = rowsOf(world.plugin);
     world.model.trace.push(`${label} Reload`);
     yield* judge(world, label, {});
   });
@@ -1036,6 +1061,9 @@ const SETUP = [
   CreatedStep.make({ session: "B" }),
 ];
 
+const launchFollowUp = LaunchStep.make({ call: "c2" });
+const traceLayer = Layer.merge(TestClock.layer(), memoryFileSystemLayer);
+
 /** A fresh host whose child sessions A and B are the Liaison's, and a review it owns with no runs yet. */
 const freshWorld = Effect.gen(function* freshWorld() {
   yield* TestClock.setTime(STARTED);
@@ -1054,22 +1082,12 @@ const freshWorld = Effect.gen(function* freshWorld() {
 
   const plugin = yield* loadPlugin(host, stateDir);
 
-  yield* openReview(
-    SEAL,
-    Effect.succeed({
-      ledger: Ledger.make({ entries: [], notes: [] }),
-      out: undefined,
-      seal: bareSeal({
-        budgetMinutes: 60,
-        createdAt: DateTime.makeUnsafe(STARTED),
-        deadline: DateTime.makeUnsafe(STARTED + 60 * 60_000),
-        id: SEAL,
-        ownerSession: LEAD,
-      }),
-    })
-  ).pipe(plugin.provide);
+  yield* openEmptyReview.pipe(plugin.provide);
 
   yield* plugin.record(LEAD, SEAL);
+
+  // Reuse the read effect, which still loads the saved seal at every judgment.
+  const readRows = rowsOf(plugin);
 
   const world: World = {
     host,
@@ -1086,7 +1104,8 @@ const freshWorld = Effect.gen(function* freshWorld() {
       trace: [],
     },
     plugin,
-    rows: yield* rowsOf(plugin),
+    readRows,
+    rows: yield* readRows,
     stateDir,
   };
 
@@ -1105,7 +1124,7 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
     const steps: readonly TraceStep[] = [
       ...SETUP,
       ...scenario.before,
-      LaunchStep.make({ call: "c2" }),
+      launchFollowUp,
       ...scenario.after,
     ];
 
@@ -1127,10 +1146,7 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
     yield* world.plugin.close;
 
     return { reads, rows: world.rows, world };
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
-  );
+  }).pipe(Effect.scoped, Effect.provide(traceLayer));
 
 // ---------- the specification ----------
 
@@ -1173,25 +1189,28 @@ test(
   { timeout: 120_000 },
   () => {
     const signal = testSignal();
-    let index = 0;
+
+    const runs =
+      dispatchShard === undefined
+        ? RUNS
+        : Math.floor(RUNS / dispatchShard.total) +
+          Number(dispatchShard.part < RUNS % dispatchShard.total);
+
+    if (runs === 0) {
+      return;
+    }
+
+    // Partition the run budget, leaving every evaluation (including shrinks) to the runner.
+    const seed =
+      dispatchShard === undefined || dispatchShard.total === 1
+        ? SEED
+        : JSON.stringify([SEED, dispatchShard.part, dispatchShard.total]);
 
     pendingProperty = runPromise(
       check(
         scenarios,
-        (scenario) => {
-          const current = index;
-          index += 1;
-
-          if (
-            dispatchShard !== undefined &&
-            current % dispatchShard.total !== dispatchShard.part
-          ) {
-            return true;
-          }
-
-          return runScenario(scenario).pipe(Effect.as(true));
-        },
-        { runs: RUNS, seed: SEED, size: MAX_AFTER }
+        (scenario) => runScenario(scenario).pipe(Effect.as(true)),
+        { runs, seed, size: MAX_AFTER }
       ).pipe(Effect.asVoid),
       { signal }
     );

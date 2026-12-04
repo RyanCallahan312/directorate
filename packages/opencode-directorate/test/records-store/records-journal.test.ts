@@ -17,9 +17,10 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   Schema,
 } from "effect";
-import { badArgument } from "effect/PlatformError";
+import { badArgument, systemError } from "effect/PlatformError";
 
 import { Ledger, LedgerJson } from "../../src/feature/ledger/entry.ts";
 import { ReportPublication } from "../../src/records/publication.ts";
@@ -112,6 +113,9 @@ const ledgerFile = (review: string) =>
   Schema.decodeSync(LedgerJson)(
     readFileSync(join(review, "ledger.json"), "utf-8")
   );
+
+const sealFile = (review: string) =>
+  Schema.decodeSync(SealJson)(readFileSync(join(review, "seal.json"), "utf-8"));
 
 test("a first commit that wrote its journal survives a failing create, and reads take the pair from the journal", async () => {
   const { review, run } = fresh();
@@ -274,7 +278,7 @@ for (const stop of STOPS) {
     await run(Records.use((st) => st.save(g2)));
 
     assert.equal(existsSync(join(review, "commit.json")), false);
-    assert.match(readFileSync(join(review, "seal.json"), "utf-8"), /"gen": 2/u);
+    assert.equal(sealFile(review).gen, 2);
     assert.deepEqual(ledgerFile(review), fixtureLedger);
   });
 }
@@ -483,7 +487,7 @@ test("commit writes what a revision changed by the door's rule and returns the v
     readFileSync(join(review, "report.md"), "utf-8"),
     "# Directive\n"
   );
-  assert.match(readFileSync(join(review, "seal.json"), "utf-8"), /"gen": 2/u);
+  assert.equal(sealFile(review).gen, 2);
   assert.deepEqual(ledgerFile(review), emptyLedger);
 
   if (process.platform !== "win32") {
@@ -495,6 +499,73 @@ test("commit writes what a revision changed by the door's rule and returns the v
       );
     }
   }
+});
+
+test("version distinguishes a missing file, unreported mtime and other stat failures", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+
+  const StatDenied = Schema.TaggedStruct("PermissionDenied", {
+    method: Schema.String,
+    module: Schema.String,
+    pathOrDescriptor: Schema.String,
+  });
+
+  const denied = systemError(
+    StatDenied.make({
+      method: "stat",
+      module: "FileSystem",
+      pathOrDescriptor: sealPath,
+    })
+  );
+
+  await run(
+    Effect.gen(function* versions() {
+      const store = yield* Records;
+      const missing = yield* store.version(ID);
+      assert.equal(missing.seal, null);
+      assert.equal(missing.ledger, null);
+      assert.equal(missing.commit, null);
+
+      yield* store.create(ID, store.save(g0));
+      const real = yield* FileSystem.FileSystem;
+
+      const unreported = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            real
+              .stat(path)
+              .pipe(
+                Effect.map((info) =>
+                  path === sealPath ? { ...info, mtime: Option.none() } : info
+                )
+              ),
+        })
+      );
+
+      const observed = yield* unreported.version(ID);
+      assert.ok(observed.seal);
+      assert.equal(observed.seal.mtime, null);
+      assert.equal(observed.ledger, null);
+      assert.equal(observed.commit, null);
+
+      const blocked = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          stat: (path) =>
+            path === sealPath ? Effect.fail(denied) : real.stat(path),
+        })
+      );
+
+      assert.equal(yield* Effect.flip(blocked.version(ID)), denied);
+      assert.equal(
+        yield* Effect.flip(blocked.commit(ID, { out: undefined })),
+        denied,
+        "even a no-write commit must sample the store version"
+      );
+    })
+  );
 });
 
 test("the version detects a seal change that keeps the file's size", async () => {

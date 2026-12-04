@@ -6,6 +6,7 @@ import { test } from "bun:test";
 // the review the session's hint names answers from its live actor here. No hook scans the store: a dispatched session
 // whose Liaison was taken over is found by its session hint, which boot adoption rebuilds after a restart.
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -13,6 +14,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Session } from "@opencode/schema/session";
 import {
   Clock,
+  Context,
   DateTime,
   Duration,
   Effect,
@@ -101,8 +103,13 @@ const entries = () => {
   };
 };
 
-/** The reads that met the disk's wedge. */
-const diskEntries = entries();
+const DiskEntry = Context.Reference<() => void>("test/hook-bounds/DiskEntry", {
+  defaultValue: () => () => {},
+});
+
+// Bridge the host's Promise hook to its Effect runner. An unrelated actor's
+// disk reads must not start this hook's deadline.
+const diskEntryForHook = new AsyncLocalStorage<() => void>();
 
 /** A local-disk read: held while the disk is wedged. */
 const onDisk = <A, E>(read: Effect.Effect<A, E>) =>
@@ -110,7 +117,8 @@ const onDisk = <A, E>(read: Effect.Effect<A, E>) =>
     Option.match(disk, {
       onNone: () => read,
       onSome: (held) =>
-        Effect.sync(diskEntries.entered).pipe(
+        DiskEntry.pipe(
+          Effect.flatMap((entered) => Effect.sync(entered)),
           Effect.andThen(Effect.promise(() => held)),
           Effect.andThen(read)
         ),
@@ -154,13 +162,20 @@ const watchedRunner = Effect.gen(function* watchedRunner() {
     },
   });
 
-  return <A, E>(effect: Effect.Effect<A, E>) =>
-    Effect.runPromiseWith(context)(
+  return <A, E>(effect: Effect.Effect<A, E>) => {
+    const onDiskEntry = diskEntryForHook.getStore();
+
+    return Effect.runPromiseWith(context)(
       effect.pipe(
         Effect.provideService(Tracer.Tracer, watched),
-        Effect.provideService(FileSystem.FileSystem, fs)
+        Effect.provideService(FileSystem.FileSystem, fs),
+        (body) =>
+          onDiskEntry === undefined
+            ? body
+            : Effect.provideService(body, DiskEntry, onDiskEntry)
       )
     );
+  };
 });
 
 /** How many times the store was scanned while `run` ran. */
@@ -190,35 +205,51 @@ const wedge = () => {
 const SETTLE_MS = 5000;
 
 /**
- * Runs `hook` on the test clock and returns the test-clock milliseconds it took. Once it is blocked on what never
- * answers (`blocked`: the next read that meets a wedge), the clock moves to its 10-second deadline, and not past it: a
- * hook that has not returned then never does here, and the virtual time is none. One that does not block returns at 0.
+ * Advances only when the hook under test meets the expected wedge. For hooks
+ * expected to answer immediately, leave virtual time at zero throughout.
  */
-const virtualMillis = (hook: () => Promise<void>, blocked: Promise<true>) =>
+const virtualMillis = (
+  hook: () => Promise<object> | Promise<void>,
+  blocked?: Promise<true> | "disk"
+) =>
   Effect.gen(function* timed() {
+    const diskRead = Promise.withResolvers<true>();
     const started = yield* Clock.currentTimeMillis;
-    const running = yield* Effect.forkChild(Effect.promise(hook));
+
+    const invoke =
+      blocked === "disk"
+        ? () => diskEntryForHook.run(() => diskRead.resolve(true), hook)
+        : hook;
+
+    const running = yield* Effect.promise(async () => {
+      await invoke();
+    }).pipe(Effect.forkChild);
+
+    const returned = Fiber.join(running).pipe(Effect.as("returned" as const));
 
     // Each race starts its own watchdog: after a blocked read, the hook gets a fresh
     // wall-clock bound to finish once virtual time has reached the deadline.
     const realBound = wallSleep(SETTLE_MS).pipe(Effect.as("bound" as const));
 
-    const first = yield* Effect.raceFirst(
-      Effect.raceFirst(
-        Fiber.await(running).pipe(Effect.as("returned" as const)),
-        Effect.promise(() => blocked).pipe(Effect.as("blocked" as const))
-      ),
-      realBound
-    );
+    if (blocked !== undefined) {
+      const first = yield* Effect.raceAllFirst([
+        returned,
+        Effect.promise(() =>
+          blocked === "disk" ? diskRead.promise : blocked
+        ).pipe(Effect.as("blocked" as const)),
+        realBound,
+      ]);
 
-    if (first === "blocked") {
-      yield* TestClock.adjust(HOOK_DEADLINE);
+      if (first === "blocked") {
+        yield* TestClock.adjust(HOOK_DEADLINE);
+      } else {
+        return first === "returned"
+          ? Option.some((yield* Clock.currentTimeMillis) - started)
+          : Option.none<number>();
+      }
     }
 
-    const done = yield* Effect.raceFirst(
-      Fiber.await(running).pipe(Effect.as("returned" as const)),
-      realBound
-    );
+    const done = yield* Effect.raceFirst(returned, realBound);
 
     return done === "returned"
       ? Option.some((yield* Clock.currentTimeMillis) - started)
@@ -228,8 +259,8 @@ const virtualMillis = (hook: () => Promise<void>, blocked: Promise<true>) =>
 /** Runs a hook on the test clock (`virtualMillis`), asserting it returned by HOOK_DEADLINE without scanning the store. */
 const returnsInTime = (
   what: string,
-  hook: () => Promise<void>,
-  blocked: Promise<true>
+  hook: () => Promise<object> | Promise<void>,
+  blocked?: Promise<true> | "disk"
 ) =>
   Effect.gen(function* timed() {
     const before = scans.length;
@@ -371,10 +402,8 @@ for (const locked of [false, true]) {
 
         const live = auditorLaunch(lead);
 
-        const took = yield* returnsInTime(
-          "permission.evaluate",
-          () => hook(live),
-          diskEntries.next()
+        const took = yield* returnsInTime("permission.evaluate", () =>
+          hook(live)
         );
 
         assert.equal(took, 0, "decided at once: nothing waited");
@@ -397,7 +426,7 @@ for (const locked of [false, true]) {
         yield* returnsInTime(
           "permission.evaluate",
           () => hook(unconfirmed),
-          diskEntries.next()
+          "disk"
         );
         assert.equal(
           unconfirmed.effect,
@@ -449,10 +478,8 @@ for (const locked of [false, true]) {
             directorate_report: {},
           });
 
-          const took = yield* returnsInTime(
-            `session.${kind}`,
-            () => hook(request),
-            diskEntries.next()
+          const took = yield* returnsInTime(`session.${kind}`, () =>
+            hook(request)
           );
 
           assert.equal(took, 0, `${kind}: built at once`);
@@ -483,11 +510,7 @@ for (const locked of [false, true]) {
             directorate_report: {},
           });
 
-          yield* returnsInTime(
-            `session.${kind}`,
-            () => hook(request),
-            diskEntries.next()
-          );
+          yield* returnsInTime(`session.${kind}`, () => hook(request), "disk");
 
           assert.deepEqual(
             Object.keys(request.tools),
@@ -542,7 +565,7 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
       yield* returnsInTime(
         "permission.evaluate",
         () => hook(directorate),
-        diskEntries.next()
+        "disk"
       );
       assert.equal(
         directorate.effect,
@@ -657,7 +680,7 @@ test("the Liaison's settings line read from a disk that never answers returns wi
       yield* returnsInTime(
         "session.context",
         () => present(h.hooks["session.context"])(request),
-        diskEntries.next()
+        "disk"
       );
       assert.equal(
         request.system.some((part) =>
@@ -797,7 +820,7 @@ test("the subagent hooks return within 10 seconds when the disk never answers: a
             sessionID: h.S("a"),
             tool: "read",
           }),
-        diskEntries.next()
+        "disk"
       );
 
       release();

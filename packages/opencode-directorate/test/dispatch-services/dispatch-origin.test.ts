@@ -3,12 +3,13 @@ import { afterEach, test } from "bun:test";
 // it (plan §2.3, R6). The hook returns at its 10-second deadline while another activation keeps the writer; the
 // activation owns the queued result, which settles the launch once the review is free.
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
+  Clock,
   DateTime,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   FileSystem,
@@ -19,6 +20,7 @@ import { TestClock } from "effect/testing";
 
 import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
 import { Ledger } from "../../src/feature/ledger/entry.ts";
+import { HOOK_DEADLINE } from "../../src/platform/hook-deadline.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { reviewClaim } from "../../src/platform/platform.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -30,6 +32,7 @@ import {
   ReviewDoor,
 } from "../../src/seal/seal.ts";
 import {
+  dispatchConsumer,
   loadPlugin,
   makeHost,
   newSession,
@@ -49,23 +52,6 @@ const LEAD = SessionIdSchema.make("ses_origin-lead");
 const CHILD = SessionIdSchema.make("ses_origin-child");
 const CALL = CallIdSchema.make("call-origin");
 const SEAL = SealIdSchema.make("directorate-20261012100000-0a1b2c");
-
-/** Lets every fiber the last step woke run as far as it can, without moving any clock. */
-const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
-
-/** Waits, in real time, until `check` holds. */
-const eventually = (check: Effect.Effect<boolean>) =>
-  Effect.gen(function* poll() {
-    for (let tries = 0; tries < 400; tries += 1) {
-      if (yield* check) {
-        return true;
-      }
-
-      yield* Effect.promise(() => delay(5));
-    }
-
-    return false;
-  });
 
 /** The spans of a scan of the store: each reads every seal it holds. */
 const STORE_SCANS = new Set([
@@ -131,6 +117,63 @@ const returnedWhileHeld = (evicted: boolean) =>
       ).pipe(Effect.provide(writerCapabilities));
     }
 
+    const waitingForWrite = yield* Deferred.make<true>();
+    const writeHandled = yield* Deferred.make<true>();
+    const deadlineArmed = yield* Deferred.make<true>();
+    const clock = yield* Clock.Clock;
+
+    const watchedClock: Clock.Clock = {
+      ...clock,
+      sleep: (duration) =>
+        Effect.gen(function* watchDeadline() {
+          if (
+            Duration.toMillis(duration) === Duration.toMillis(HOOK_DEADLINE) &&
+            (yield* Deferred.isDone(waitingForWrite))
+          ) {
+            // Register the sleep before waking the test that advances the clock.
+            const timer = yield* Effect.forkChild(clock.sleep(duration), {
+              startImmediately: true,
+            });
+
+            yield* Deferred.succeed(deadlineArmed, true);
+
+            return yield* Fiber.join(timer);
+          }
+
+          return yield* clock.sleep(duration);
+        }),
+    };
+
+    const returning = yield* loadPlugin(
+      host,
+      stateDir,
+      Effect.gen(function* watchPostedWrite() {
+        const door = yield* ReviewDoor;
+
+        yield* dispatchConsumer.pipe(
+          Effect.provideService(Clock.Clock, watchedClock),
+          Effect.provideService(ReviewDoor, {
+            ...door,
+            post: (seal, writer, transition, then) =>
+              door
+                .post(seal, writer, transition, (exit) =>
+                  then(exit).pipe(
+                    Effect.andThen(Deferred.succeed(writeHandled, true)),
+                    Effect.asVoid
+                  )
+                )
+                .pipe(
+                  Effect.map(({ afterHandled }) => ({
+                    afterHandled: Deferred.succeed(waitingForWrite, true).pipe(
+                      Effect.andThen(afterHandled)
+                    ),
+                  }))
+                ),
+          })
+        );
+      })
+    );
+
     const entered = yield* Deferred.make<true>();
     const release = yield* Deferred.make<true>();
 
@@ -164,8 +207,6 @@ const returnedWhileHeld = (evicted: boolean) =>
 
     assert.ok(held, "B holds the review");
 
-    const returning = yield* loadPlugin(host, stateDir);
-
     const after = yield* host
       .hook("execute.after", {
         agent: "directorate_liaison",
@@ -184,9 +225,13 @@ const returnedWhileHeld = (evicted: boolean) =>
     // The hook's deadline is on the test clock, fixed as it starts (the clock moves only when the test moves it): it
     // still waits at 9 seconds (the busy review cannot answer), and has returned once the clock reaches 10. The real
     // time it may take to finish then is a bound for failing only.
-    yield* flush;
+    const armed = yield* Effect.raceFirst(
+      Deferred.await(deadlineArmed),
+      wallSleep(3000).pipe(Effect.as(false))
+    );
+
+    assert.ok(armed, "the after-hook is waiting for its posted write");
     yield* TestClock.adjust("9 seconds");
-    yield* flush;
     assert.equal(
       after.pollUnsafe(),
       undefined,
@@ -215,20 +260,24 @@ const returnedWhileHeld = (evicted: boolean) =>
     yield* Deferred.succeed(release, true);
     yield* Fiber.join(long);
 
+    const handled = yield* Effect.raceFirst(
+      Deferred.await(writeHandled),
+      wallSleep(3000).pipe(Effect.as(false))
+    );
+
     assert.ok(
-      yield* eventually(
-        returning.load(SEAL).pipe(
-          Effect.map((seal) =>
-            seal.children.some(
-              (run) => run.call === CALL && run.status === "completed"
-            )
-          ),
-          Effect.orElseSucceed(() => false)
-        )
+      handled,
+      "the posted result was handled once the review was free"
+    );
+
+    const saved = yield* returning.load(SEAL);
+    assert.ok(
+      saved.children.some(
+        (run) => run.call === CALL && run.status === "completed"
       ),
       "the result settled the launch"
     );
-    assert.equal((yield* returning.load(SEAL)).description, "held by B");
+    assert.equal(saved.description, "held by B");
 
     yield* returning.close;
     yield* holder.close;

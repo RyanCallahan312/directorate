@@ -13,9 +13,11 @@ import {
 import type { Plugin } from "@opencode/plugin/effect";
 import {
   Cause,
+  Clock,
   ConfigProvider,
   Context,
   DateTime,
+  Duration,
   Effect,
   Fiber,
   Layer,
@@ -206,10 +208,34 @@ test("a writer lost after following gets the full grace before local adoption", 
     Effect.gen(function* lossGrace() {
       const id = SealIdSchema.make("directorate-20260505090000-000293");
       const { claim, claims, key, start } = yield* observationCase(id);
+      const clock = yield* Clock.Clock;
+      const grace = yield* Queue.unbounded<number>();
+
+      // The remote phase timer is minutes away. Observe the shorter delay
+      // entering the test clock so the 999 ms check cannot run before grace arms.
+      const observedClock = {
+        ...clock,
+        sleep: (duration: Duration.Duration) => {
+          const millis = Duration.toMillis(duration);
+          const sleep = clock.sleep(duration);
+
+          return millis < 60_000
+            ? Queue.offer(grace, millis).pipe(Effect.andThen(sleep))
+            : sleep;
+        },
+      };
+
+      const nextGrace = withinObservation(
+        Queue.take(grace),
+        "observer did not arm grace after losing the writer"
+      );
 
       yield* claim("departing");
 
-      const seen = yield* start;
+      const seen = yield* start.pipe(
+        Effect.provideService(Clock.Clock, observedClock)
+      );
+
       assert.equal(
         (yield* withinObservation(
           Queue.take(seen),
@@ -221,9 +247,10 @@ test("a writer lost after following gets the full grace before local adoption", 
 
       assert.equal(yield* claims.release(key, "departing"), true);
       yield* claims.announce(key);
+      assert.equal(yield* nextGrace, 1000);
       yield* TestClock.adjust("999 millis");
 
-      const early = yield* beforeAdvance(Queue.take(seen));
+      const early = yield* Queue.poll(seen);
 
       assert.ok(Option.isNone(early), "adopted before grace expired");
       assert.equal(
@@ -245,6 +272,7 @@ test("a writer lost after following gets the full grace before local adoption", 
 
       assert.equal(yield* claims.release(key, "arriving"), true);
       yield* claims.announce(key);
+      assert.equal(yield* nextGrace, 1000);
       yield* TestClock.adjust("1 second");
       assert.equal(
         (yield* withinObservation(

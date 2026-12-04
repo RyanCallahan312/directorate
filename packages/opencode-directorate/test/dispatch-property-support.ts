@@ -13,7 +13,9 @@ import { ProjectID } from "@opencode/schema/project-id";
 import { AbsolutePath } from "@opencode/schema/schema";
 import {
   Cause,
+  Clock,
   ConfigProvider,
+  Context,
   DateTime,
   Deferred,
   Effect,
@@ -147,7 +149,7 @@ type Payload = Readonly<Record<string, Schema.Json>>;
 type HookHandler = (event: Payload) => Effect.Effect<void>;
 
 /** The host's clock, which is the test clock, in milliseconds. */
-export const now = DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
+export const now = Clock.currentTimeMillis;
 
 const snapshot = (record: SessionRecord): SessionRecord => ({
   ...record,
@@ -380,10 +382,14 @@ export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
   );
 });
 
+// Reuse the layer graph, but build its stateful services in each new plugin scope.
+const dispatchReviewLayer = reviewLayer.pipe(Layer.provideMerge(platformLayer));
+
 /** One plugin instance over `host` and the state directory: its services, and the scope a reload closes. */
 export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   fake: FakeHost,
-  stateDir: string
+  stateDir: string,
+  consumer: typeof dispatchConsumer = dispatchConsumer
 ) {
   const scope = yield* Scope.make();
   const outer = yield* Effect.serviceOption(Scope.Scope);
@@ -396,20 +402,17 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
 
   yield* fake.rebus;
 
-  const services = yield* Layer.buildWithScope(
-    reviewLayer.pipe(
-      Layer.provideMerge(Layer.succeed(Host, fake.host)),
-      Layer.provideMerge(platformLayer),
-      Layer.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: stateDir })
-        )
-      )
+  const services = yield* Layer.buildWithScope(dispatchReviewLayer, scope).pipe(
+    Effect.provideService(Host, fake.host),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: stateDir })
     ),
-    scope
+    Effect.map(Context.add(Host, fake.host))
   );
 
-  yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
+  const records = Context.get(services, Records);
+  yield* consumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
     /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
@@ -430,19 +433,13 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */
     close: Scope.close(scope, Exit.void),
     /** The saved seal, as storage holds it now. */
-    load: (seal: SealId) =>
-      Effect.flatMap(Effect.service(Records), (store) => store.load(seal)).pipe(
-        Effect.provide(services)
-      ),
+    load: (seal: SealId) => records.load(seal).pipe(Effect.provide(services)),
     /** Runs `effect` with this instance's services. */
     provide: Effect.provide(services),
     /** Seeds the session marker and hint for the pre-committed seal without running a Binding actor. */
     record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const stored = yield* Effect.flatMap(Effect.service(Records), (store) =>
-          store.load(seal)
-        );
-
+        const stored = yield* records.load(seal);
         const markers = yield* SessionMarkers;
         const hints = yield* SessionHints;
 
@@ -452,11 +449,13 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
       }).pipe(Effect.provide(services)),
     /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>
-      Effect.flatMap(Effect.service(Records), (store) => store.load(seal)).pipe(
-        Effect.flatMap(settleChildren),
-        Effect.provide(services),
-        Effect.forkChild
-      ),
+      records
+        .load(seal)
+        .pipe(
+          Effect.flatMap(settleChildren),
+          Effect.provide(services),
+          Effect.forkChild
+        ),
   };
 });
 
