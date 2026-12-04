@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import type { TestContext } from "node:test";
 
 import { Cause, Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 import type { Duration } from "effect";
@@ -12,7 +11,7 @@ import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
 import type { Channel, RequestId } from "../src/platform/reply-channel.ts";
 import { Records } from "../src/records/records.ts";
 import { stateConfig } from "./harness.ts";
-import { runPromise } from "./logs.ts";
+import { runPromise, testSignal } from "./logs.ts";
 
 export const hold = Effect.gen(function* hold() {
   const entered = yield* Deferred.make<true>();
@@ -241,10 +240,7 @@ export const expectInterrupt = (exit: Exit.Exit<unknown, unknown>) => {
   );
 };
 
-export const runProtocol = <A, E>(
-  test: TestContext,
-  body: Effect.Effect<A, E, Scope.Scope>
-) =>
+export const runProtocol = <A, E>(body: Effect.Effect<A, E, Scope.Scope>) =>
   runPromise(body.pipe(Effect.scoped, Effect.provide(TestClock.layer())), {
-    signal: test.signal,
+    signal: testSignal(),
   });

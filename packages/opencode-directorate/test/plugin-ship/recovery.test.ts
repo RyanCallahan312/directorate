@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 // /directorate-ship recovery: what the next activation's ship does with the notices, turns, and seals it finds.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Deferred, Exit, Scope } from "effect";
 

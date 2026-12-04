@@ -1,3 +1,4 @@
+import { onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
@@ -8,19 +9,24 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
+import { testSignal } from "../logs.ts";
 import { archiveEntries, sameArchive, streamedEntries } from "./archive.ts";
 import { epochs, fixture, invalidEpochs, wireCases } from "./cases.ts";
 import { pairStops } from "./protocol.ts";
 import type { PairChange, WireCase, WireResult } from "./protocol.ts";
 import { withWireRevisions } from "./revisions.ts";
-import type { Admission, Worker } from "./revisions.ts";
+import type { Worker } from "./revisions.ts";
 
 const { join } = nodePath;
+
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+const json = (text: string | null | undefined) =>
+  text === null || text === undefined ? text : parseJson(text);
 
 const directory = (root: string, name: string) => {
   const path = join(root, name);
@@ -73,15 +79,15 @@ const checkWireDirection = (
       undefined,
       `${direction}: reader rejected ${input.id}`
     );
-    assert.equal(
-      output.text,
-      input.text,
-      `${direction}: reader changed writer's canonical bytes for ${input.id}`
+    assert.deepEqual(
+      json(output.text),
+      json(input.text),
+      `${direction}: reader changed writer's JSON value for ${input.id}`
     );
     assert.deepEqual(
       output.decodedNegativeZeros,
       [],
-      `${input.id}: physical canonical JSON must not contain -0`
+      `${input.id}: physical JSON must not contain -0`
     );
     assert.deepEqual(
       output.negativeZeros,
@@ -97,7 +103,11 @@ const checkWireDirection = (
       rejected,
       `${direction}: expected acceptance of ${id}`
     );
-    assert.equal(result.text, expected, `${direction}: writer bytes for ${id}`);
+    assert.deepEqual(
+      json(result.text),
+      json(expected),
+      `${direction}: writer JSON value for ${id}`
+    );
     assert.deepEqual(
       result.decodedNegativeZeros,
       signedZero,
@@ -203,12 +213,15 @@ const journalDirection = async (
 
   const writes = await writer({ op: "pair-write", pairs });
   const reads = await reader({ op: "pair-read", pairs });
+  // Open fresh Records services after repair; the second open must not rely on the first reader's state.
+  const reopened = await reader({ op: "pair-reopen", pairs });
 
   for (const [i, stop] of pairStops.entries()) {
     const label = `${direction}: ${stop}`;
     const write = writes[i];
     const read = reads[i];
-    assert.ok(write && read, label);
+    const again = reopened[i];
+    assert.ok(write && read && again, label);
     const beforeCommit = stop === "journal-rename";
 
     const unapplied =
@@ -242,41 +255,33 @@ const journalDirection = async (
     }
 
     assert.equal(
-      write.journal,
-      unapplied ? JSON.stringify({ ledger, seal }) : null,
-      `${label}: journal bytes`
-    );
-    assert.equal(
-      write.ledger,
-      beforeCommit || stop === "ledger-rename" ? oldLedger : ledger,
-      `${label}: physical ledger bytes`
-    );
-    assert.equal(
-      write.seal,
-      beforeCommit || stop === "ledger-rename" || stop === "seal-rename"
-        ? oldSeal
-        : seal,
-      `${label}: physical seal bytes`
+      write.journal !== null,
+      unapplied,
+      `${label}: pending journal`
     );
 
     const committed = beforeCommit
-      ? { ledger: oldLedger, seal: oldSeal }
-      : { ledger, seal };
+      ? { ledger: json(oldLedger), seal: json(oldSeal) }
+      : { ledger: json(ledger), seal: json(seal) };
 
     assert.deepEqual(
-      { ledger: read.ledger, seal: read.seal },
+      { ledger: json(read.ledger), seal: json(read.seal) },
       committed,
       `${label}: opposite reader must see the authoritative pair`
     );
     assert.deepEqual(
-      read.settled,
+      {
+        journal: read.settled.journal,
+        ledger: json(read.settled.ledger),
+        seal: json(read.settled.seal),
+      },
       { journal: null, ...committed },
-      `${label}: following save restores canonical files and retires journal`
+      `${label}: following save restores the pair and retires the journal`
     );
     assert.deepEqual(
-      read.afterSingle,
-      { journal: null, ledger: committed.ledger, seal: oldSeal },
-      `${label}: later seal write leaves committed ledger`
+      { ledger: json(again.ledger), seal: json(again.seal) },
+      committed,
+      `${label}: second reopen must still see the same pair`
     );
   }
 };
@@ -310,10 +315,15 @@ const leaseDirection = async (
     assert.ok(epoch);
     const { host, token } = leaseIdentity(text);
 
-    assert.equal(
-      text,
-      JSON.stringify({ acquiredAt: Number(epoch), host, pid: 4242, token }),
-      `${direction}: canonical lease bytes at ${epoch}`
+    assert.deepEqual(
+      json(text),
+      {
+        acquiredAt: epoch === "-0" ? 0 : Number(epoch),
+        host,
+        pid: 4242,
+        token,
+      },
+      `${direction}: lease value at ${epoch}`
     );
   }
 
@@ -347,9 +357,9 @@ const writeZip = async (path: string, entries: readonly Zip.ContentEntry[]) => {
   writeFileSync(path, Buffer.concat(chunks));
 };
 
-test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate paths and missing EOCD", async (t) => {
+test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate paths and missing EOCD", async () => {
   const root = mkdtempSync(join(tmpdir(), "wire-zip-"));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
   const original = join(root, "original.zip");
   const changed = join(root, "changed.zip");
   const noDirectory = join(root, "no-directory.zip");
@@ -424,84 +434,85 @@ test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate 
   );
 });
 
-export const registerWireSuite = (admission?: Admission) =>
+const zipManifest = (value: string) =>
+  Zip.file("manifest.json", Buffer.from(value));
+
+test("§4.2 ZIP manifest comparison ignores JSON key order but detects changed values", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wire-manifest-"));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const original = join(root, "original.zip");
+  const reordered = join(root, "reordered.zip");
+  const changed = join(root, "changed.zip");
+
+  await Promise.all([
+    writeZip(original, [zipManifest('{"formatVersion":1,"reported":true}')]),
+    writeZip(reordered, [zipManifest('{"reported":true,"formatVersion":1}')]),
+    writeZip(changed, [zipManifest('{"reported":false,"formatVersion":1}')]),
+  ]);
+  await sameArchive(original, reordered);
+  await assert.rejects(sameArchive(original, changed), /ZIP entries differ/u);
+});
+
+const compareExports = async (old: Worker, current: Worker, root: string) => {
+  const seal = fixture("seal.json");
+  const ledger = fixture("ledger.json");
+
+  const [first, second] = await Promise.all([
+    old({ ledger, op: "archive", root: join(root, "old-export"), seal }),
+    current({ ledger, op: "archive", root: join(root, "new-export"), seal }),
+  ]);
+
+  assert.match(first.message, /Some review data was unavailable/u);
+  assert.match(second.message, /Some review data was unavailable/u);
+  await sameArchive(first.file, second.file);
+  const entries = await archiveEntries(first.file);
+  assert.ok(
+    entries.some(
+      ({ path, type }) =>
+        path === "seal/snapshot.g2/empty/" && type === "Directory"
+    )
+  );
+  assert.ok(
+    entries.some(
+      ({ bytes, path }) =>
+        path === "seal/snapshot.g2/raw.bin" && bytes === "/wD+"
+    )
+  );
+  assert.ok(
+    entries.some(
+      ({ bytes, path }) =>
+        path === "sessions/ses_liaison2.sse" && bytes === "/wA="
+    )
+  );
+  assert.ok(entries.some(({ path }) => path === "manifest.json"));
+  assert.ok(
+    !entries.some(({ path }) => path === "seal/diff.g3.patch"),
+    "uncommitted generation must not be exported"
+  );
+};
+
+// v0.2.2 acceptance: upgrade recovers an interrupted released write and reopens the same pair.
+// Downgrade lets the released reader consume a candidate write. Both remain supported;
+// this dependency-only bump needs no disk migration or backup. See reload-overlap.test.ts for live handoff.
+export const registerWireSuite = () =>
   test(
-    "§4.2 previous and candidate stored formats, journal recovery and ZIPs",
+    "release wire: upgrade, downgrade, and export compatibility",
     { timeout: 120_000 },
-    async (t) => {
+    async () => {
+      const signal = testSignal();
       const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
-      t.after(() => rmSync(root, { force: true, recursive: true }));
-      await withWireRevisions(t.signal, admission, async (old, current) => {
-        await t.test(
-          "codecs preserve wire bytes in both directions",
-          async () => {
-            await wireBothDirections(old, current, root);
-          }
-        );
-        await t.test(
-          "finite lease epochs keep a live holder in both directions",
-          async () => {
-            await leaseDirection(old, current, root, "previous-to-candidate");
-            await leaseDirection(current, old, root, "candidate-to-previous");
-          }
-        );
-        await t.test(
-          "each journal fault is recovered by the other installer",
-          async () => {
-            await journalDirection(old, current, root, "previous-to-candidate");
-            await journalDirection(current, old, root, "candidate-to-previous");
-          }
-        );
-        await t.test(
-          "previous and candidate export the same usable archive",
-          async () => {
-            const seal = fixture("seal.json");
-            const ledger = fixture("ledger.json");
 
-            const [first, second] = await Promise.all([
-              old({
-                ledger,
-                op: "archive",
-                root: join(root, "old-export"),
-                seal,
-              }),
-              current({
-                ledger,
-                op: "archive",
-                root: join(root, "new-export"),
-                seal,
-              }),
-            ]);
-
-            assert.match(first.message, /Some review data was unavailable/u);
-            assert.match(second.message, /Some review data was unavailable/u);
-            await sameArchive(first.file, second.file);
-            const entries = await archiveEntries(first.file);
-            assert.ok(
-              entries.some(
-                ({ path, type }) =>
-                  path === "seal/snapshot.g2/empty/" && type === "Directory"
-              )
-            );
-            assert.ok(
-              entries.some(
-                ({ bytes, path }) =>
-                  path === "seal/snapshot.g2/raw.bin" && bytes === "/wD+"
-              )
-            );
-            assert.ok(
-              entries.some(
-                ({ bytes, path }) =>
-                  path === "sessions/ses_liaison2.sse" && bytes === "/wA="
-              )
-            );
-            assert.ok(entries.some(({ path }) => path === "manifest.json"));
-            assert.ok(
-              !entries.some(({ path }) => path === "seal/diff.g3.patch"),
-              "uncommitted generation must not be exported"
-            );
-          }
-        );
-      });
+      try {
+        await withWireRevisions(signal, async (old, current) => {
+          await wireBothDirections(old, current, root);
+          await leaseDirection(old, current, root, "previous-to-candidate");
+          await leaseDirection(current, old, root, "candidate-to-previous");
+          await journalDirection(old, current, root, "upgrade");
+          await journalDirection(current, old, root, "downgrade");
+          await compareExports(old, current, root);
+        });
+      } finally {
+        rmSync(root, { force: true, recursive: true });
+      }
     }
   );

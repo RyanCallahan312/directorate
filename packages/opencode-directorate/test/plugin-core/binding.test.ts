@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // The session's Binding: a replacement interrupted between its two records is repaired from its pending-binding intent
 // (an uncommitted new review is cleaned away and never captured again; a committed one finishes), an old review's filing
 // never erases a newer review's marker, and a takeover commits before the review it replaces is filed.
@@ -10,7 +11,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Location } from "@opencode/schema/location";
@@ -41,7 +41,7 @@ import {
   twoLocations,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
-import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { expectWarnings, runPromise, testSignal, verifyLogs } from "../logs.ts";
 import { processClaims, writerCapabilities } from "../process-claims.ts";
 import { check as checkLatches } from "../property.ts";
 
@@ -180,7 +180,8 @@ test("a replacement stopped after its new review committed finishes: the prior r
 test(
   "Binding finishes a replacement whose proposal exists only in the pair journal",
   { timeout: 10_000 },
-  async ({ signal }) => {
+  async () => {
+    const signal = testSignal();
     const directory = repo();
     const h = await harness(directory);
     const lead = h.S("lead");

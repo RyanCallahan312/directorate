@@ -1,8 +1,8 @@
+import { onTestFinished, spyOn, test } from "bun:test";
 // /directorate-ship: starting, fixing, re-checking, and yielding to the user within one plugin activation.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
@@ -17,7 +17,7 @@ import {
   sealOf,
   testWorld,
 } from "../harness.ts";
-import { runPromise } from "../logs.ts";
+import { runPromise, testSignal } from "../logs.ts";
 import {
   enqueueOrdinary,
   fileShipFinding,
@@ -466,7 +466,7 @@ test("/directorate-ship yields to ordinary user prompts delivered in the same bu
   assert.match(h.prompts.at(-1)?.text ?? "", /Fix all confirmed findings/u);
 });
 
-test("/directorate-ship does not dispatch a fix if user input is projected during fingerprinting", async (t) => {
+test("/directorate-ship does not dispatch a fix if user input is projected during fingerprinting", async () => {
   const h = await harness(repo());
   const lead = h.S("lead");
   await h.createSession("lead", "build");
@@ -491,11 +491,12 @@ test("/directorate-ship does not dispatch a fix if user input is projected durin
       })
     );
 
-  t.mock.method(Worktree, "use", gated);
+  const spy = spyOn(Worktree, "use").mockImplementation(gated);
+  onTestFinished(() => spy.mockRestore());
 
   const success = h.execution("succeeded");
   await Promise.race([
-    runPromise(Deferred.await(entered), { signal: t.signal }),
+    runPromise(Deferred.await(entered), { signal: testSignal() }),
     success.then(() => assert.fail("Execution finished before fingerprinting")),
   ]);
 

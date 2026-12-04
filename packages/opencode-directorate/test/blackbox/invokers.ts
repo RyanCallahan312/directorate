@@ -1,38 +1,8 @@
-import type { Tool } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect, Predicate, Schema } from "effect";
 
-import { field } from "./world.ts";
-
-/**
- * Validates `data` through a registered schema's Standard Schema interface, as OpenCode validates a tool's or an RPC
- * method's input: its issues, or the value the handler is given.
- */
-export const validate = async (
-  schema: Tool.ValueSchema,
-  data: Schema.Json | undefined
-) => {
-  const interpretation = Schema.isSchema(schema)
-    ? Schema.toStandardSchemaV1(schema)
-    : schema;
-
-  const standard = field(interpretation, "~standard");
-
-  if (
-    Predicate.hasProperty(standard, "validate") &&
-    Predicate.isFunction(standard.validate)
-  ) {
-    const output = await standard.validate(data);
-
-    if (output.issues) {
-      return { issues: [...output.issues] };
-    }
-
-    return { value: output.value };
-  }
-
-  throw new Error("Unsupported codec registered on blackbox host");
-};
+export const field = <A>(data: A, key: string) =>
+  Predicate.hasProperty(data, key) ? data[key] : undefined;
 
 /**
  * Calls a tool with its input decoded by the tool's own Effect Schema: a decoding failure fails the call, as the

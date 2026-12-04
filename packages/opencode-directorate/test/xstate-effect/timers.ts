@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 // Tripwires for the timing assumptions the live Review and Ship machines rest on (plan §7, Phase 0 spikes 1 and 2):
 // `after` delays computed from context and re-armed on re-entry under Effect's `TestClock`, `always` re-evaluated after an
 // invocation's `onDone`, and a parallel region's timer leaving a sibling's invocation alone.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // The settings RPC on a server that does not hold the lease: like every tool and command, /directorate-configure's
 // read and write are refused there, naming the server that holds it, and the shared settings file is left untouched.
 import assert from "node:assert/strict";
@@ -10,7 +11,6 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 
 import type { Context as GuiContext } from "@opencode/plugin/gui";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";

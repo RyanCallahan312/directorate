@@ -1,3 +1,4 @@
+import { afterAll, afterEach, beforeAll, test } from "bun:test";
 // Ship's prompt handoff, specified from the host's side. Each run loads the real plugin on a controlled host, seeded
 // with a paused ship whose reported review has a confirmed finding, and drives it with generated turns: the user's
 // resume, edits to the reviewed tree, deliveries, model requests, turn outcomes, duplicate and missed callbacks, foreign
@@ -17,7 +18,6 @@
 //   settled while the session is idle: missed callbacks are made up from the host's record;
 // - the plugin warns, or a command dies, only when the host failed.
 import assert from "node:assert/strict";
-import { after, afterEach, before, test } from "node:test";
 
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
@@ -766,11 +766,11 @@ const run = (fixture: Fixture, commands: readonly Command[]) => {
 
 let fixture: Fixture | undefined;
 
-before(async () => {
+beforeAll(async () => {
   fixture = await runPromise(prepare());
 });
 
-after(() => {
+afterAll(() => {
   if (fixture) {
     dispose(fixture);
   }

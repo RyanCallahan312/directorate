@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { $ } from "bun";
-import * as ts from "typescript/unstable/ast";
+import * as ts from "typescript/ast";
 
 const findNodeModules = (starts: ReadonlyArray<string>, requiredPath: string) => {
   for (const start of starts) {
@@ -37,26 +37,16 @@ const findNodeModules = (starts: ReadonlyArray<string>, requiredPath: string) =>
 
 const defaultSkillRoot = resolve(import.meta.dir, "..");
 const skillRoot = resolve(Bun.env.EFFECT_SKILL_ROOT ?? defaultSkillRoot);
-const compilerRel =
-  process.platform === "win32" ? ".bin/tsc.exe" : ".bin/tsc";
 const effectModules = findNodeModules(
   [defaultSkillRoot, process.cwd()],
   "effect/package.json"
 );
 const workspaceRoot = dirname(effectModules);
-const compiler = join(
-  findNodeModules([workspaceRoot, process.cwd()], compilerRel),
-  compilerRel
-);
 const fence = /^\s*(`{3,}|~{3,})(ts|tsx|typescript|mts)(?:\s+.*)?$/i;
 const suppression = /@ts-(?:ignore|nocheck|expect-error)|@effect-diagnostics/;
 
 const containsSuppressionComment = (code: string) => {
-  const scanner = ts.createScanner(
-    false,
-    ts.LanguageVariant.JSX,
-    code
-  );
+  const scanner = ts.createScanner(false, ts.LanguageVariant.JSX, code);
   for (
     let token = scanner.scan();
     token !== ts.SyntaxKind.EndOfFile;
@@ -145,7 +135,11 @@ if (examples.length === 0) {
   throw new Error("typecheck-examples: no TypeScript examples found");
 }
 
-const expectedEffectVersion = Bun.env.EFFECT_EXPECTED_VERSION ?? "4.1.2";
+const workspacePackage = await Bun.file(
+  join(workspaceRoot, "package.json")
+).json();
+const expectedEffectVersion =
+  Bun.env.EFFECT_EXPECTED_VERSION ?? workspacePackage.catalog?.effect ?? "4.1.2";
 const installedEffectPackage = await Bun.file(
   join(effectModules, "effect/package.json")
 ).json();
@@ -223,7 +217,7 @@ try {
     join(directory, "diagnostics-sentinel.ts"),
     'import { Effect } from "effect"\nEffect.succeed(1)\n'
   );
-  const sentinel = await $`${compiler} --project ${sentinelConfig}`
+  const sentinel = await $`bun run effect-tsgo tsc --project ${sentinelConfig}`
     .cwd(workspaceRoot)
     .nothrow()
     .quiet();
@@ -243,7 +237,7 @@ try {
       const source = `example-${index}${example.extension}`;
       const config = join(directory, `tsconfig-${index}.json`);
       writeTsconfig(config, [source]);
-      return await $`${compiler} --project ${config}`
+      return await $`bun run effect-tsgo tsc --project ${config}`
         .cwd(workspaceRoot)
         .nothrow();
     })

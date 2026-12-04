@@ -12,6 +12,12 @@ import { shipMachine } from "./catalog/ship-machine.ts";
 import { shipOffice } from "./catalog/ship-office.ts";
 import { station } from "./catalog/station.ts";
 
+// Retired controls and the promises that remain:
+// D2b: supported activations cannot take a hydrating writer's claim; D2 tests that handover.
+// I5: arming is wiring, not a promise; D7 and L2 exercise unattended filing and recovery.
+// KRENDER: exact counter increments are private; KADOPT protects ordering, D10 protects render/delete.
+// N4/N4b/N4c: refresh, report, and unattended filing need their effects, not named machine leaves.
+// The behavioral review suites plus D7/L2 witness those effects without selecting state names.
 export const controls = [
   packageContract,
   ...dispatchAgents,

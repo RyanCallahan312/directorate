@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // The live Review actor through its bureau: the budget clock files an overdue review once; a recovery-wake write runs to
 // its end when the actor's scope closes under it and the next activation reads what it wrote; a cancelled write commits
 // nothing and the next command runs; a new review is captured in its actor (a failed or cancelled capture leaves
@@ -15,7 +16,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
@@ -125,7 +125,7 @@ afterEach(verifyLogs);
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-review-actor-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 /** The host as far as the bureau reaches it here: session records, instruction entries, interrupts, and notices. */
 const makeHost = (interrupted: string[] = [], directory = "/review-actor") =>

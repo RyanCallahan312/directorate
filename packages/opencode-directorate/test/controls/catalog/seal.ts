@@ -25,8 +25,8 @@ export const seal = [
     edits: [
       {
         file: "src/seal/session-routing.ts",
-        find: / {8}yield\* read\(`the marker of \$\{sessionID\}`, recordedMarker\(sessionID\)\)\n/u,
-        replace: "        yield* recordedMarker(sessionID)\n",
+        find: `yield* read(\`the marker of \${sessionID}\`, recordedMarker(sessionID))`,
+        replace: "yield* recordedMarker(sessionID)",
       },
     ],
     guards: [
@@ -50,9 +50,14 @@ export const seal = [
     edits: [
       {
         file: "src/seal/session-routing.ts",
-        find: "    return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>\n      wait.pipe(beforeHookDeadline(waited))\n    );",
-        replace:
-          "    return yield* lookup<HookDeadlinePassed, unknown>(\n      sessionID,\n      (waited, wait) => wait.pipe(beforeHookDeadline(waited)),\n      records\n        .list()\n        .pipe(\n          Effect.map((seals) =>\n            seals.find(\n              (s) =>\n                !s.reportedAt &&\n                s.children.some((ch) => ch.session === sessionID)\n            )\n          )\n        )\n    );",
+        find: `return yield* lookup<HookDeadlinePassed, never>(sessionID, (waited, wait) =>
+          wait.pipe(beforeHookDeadline(waited))
+        );`,
+        replace: `return yield* lookup<HookDeadlinePassed, HookDeadlinePassed>(
+          sessionID,
+          (waited, wait) => wait.pipe(beforeHookDeadline(waited)),
+          records.list().pipe(beforeHookDeadline("the seal store"), Effect.as(undefined))
+        );`,
       },
     ],
     guards: [
@@ -64,15 +69,15 @@ export const seal = [
     ],
     id: "H3",
     mutation:
-      "a hook's lookup of a dispatched session's review falls back to scanning the store when no hint names it",
-    rule: "no hook scans the store: a dispatched session a takeover left behind is found by its session hint (plan R6, lockless O(1) reads)",
+      "a hook adds a deadline-bounded store scan to its fallback for a dispatched session without a usable hint",
+    rule: "a hook never scans the store, even without a usable session hint",
   }),
   control({
     edits: [
       {
         file: "src/seal/session-routing.ts",
-        find: / {6}\? read\(`the seal \$\{id\}`, records\.find\(id\)\)\.pipe\(/u,
-        replace: "      ? records.find(id).pipe(",
+        find: `? read(\`the seal \${id}\`, records.find(id)).pipe(`,
+        replace: "? records.find(id).pipe(",
       },
     ],
     guards: [

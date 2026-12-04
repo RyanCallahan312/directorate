@@ -1,10 +1,10 @@
+import { test } from "bun:test";
 // Every event a live machine can be sent is handled in every configuration the machine can be in, or the pair is one an
 // explicit, reasoned rule below says cannot arrive. The configurations are enumerated from each machine's own state tree
 // (every leaf of every region, crossed across parallel regions), and an event is handled when any state of the
 // configuration, or an ancestor of one, has a transition for it (an empty one ignores it on purpose). A state added
 // without a root event's handler fails here, instead of dropping the event silently.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { setupEffect } from "@xstate/effect";
 import { Schema } from "effect";

@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Context, Effect, FileSystem, Layer, Stream } from "effect";
 import { ChildProcess } from "effect/process";

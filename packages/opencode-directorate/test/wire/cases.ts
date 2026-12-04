@@ -2,6 +2,22 @@ import { readFileSync } from "node:fs";
 
 import type { WireCase, WireFormat } from "./protocol.ts";
 
+// Only these shipped values are historical inputs. Normalization goldens and unrelated fixtures can evolve.
+export const historicalWireInputs = [
+  "seal.json",
+  "ledger.json",
+  "directorate.json",
+  "directorate.sparse.json",
+  "directorate.empty-sections.json",
+  "ship.json",
+  "ship.waiting.json",
+  "ship.paused.json",
+  "ship.complete.json",
+  "ship-attach.json",
+  "binding-intent.json",
+  "binding-intent.legacy.json",
+] as const;
+
 export const fixture = (name: string) =>
   readFileSync(new URL(`../stored/${name}`, import.meta.url), "utf-8");
 
@@ -30,28 +46,16 @@ export interface ExpectedCase extends WireCase {
   readonly rejected?: true;
 }
 
-const shipBytes = (text: string) => {
-  const { step, ...fields } = JSON.parse(text);
-
-  return JSON.stringify({ ...fields, step });
-};
-
-const canonical = (
+const stored = (
   format: WireFormat,
-  name: string,
-  golden = name
-): ExpectedCase => {
-  const bytes = fixture(golden);
-  let expected = bytes;
-
-  if (format === "ship") {
-    expected = shipBytes(bytes);
-  } else if (format === "attach") {
-    expected = JSON.stringify(JSON.parse(bytes));
-  }
-
-  return { expected, format, id: name, text: fixture(name) };
-};
+  name: (typeof historicalWireInputs)[number],
+  golden: string = name
+): ExpectedCase => ({
+  expected: fixture(golden),
+  format,
+  id: name,
+  text: fixture(name),
+});
 
 const ship = JSON.parse(fixture("ship.json"));
 const { awaiting: _awaiting, wokeAt: _wokeAt, ...shipWithoutEpochs } = ship;
@@ -92,8 +96,8 @@ const numeric = (
   ...epochs.map((token) => {
     const text = build(token);
 
-    const expected =
-      format === "ship" ? shipBytes(text) : JSON.stringify(JSON.parse(text));
+    // JSON serialization does not persist the sign of zero; raw observations still check it.
+    const expected = JSON.stringify(JSON.parse(text));
 
     const row = { expected, format, id: `${format} ${token}`, text };
 
@@ -108,15 +112,15 @@ const numeric = (
 ];
 
 export const wireCases: readonly ExpectedCase[] = [
-  canonical("seal", "seal.json"),
-  canonical("ledger", "ledger.json"),
-  canonical("settings", "directorate.json"),
-  canonical(
+  stored("seal", "seal.json"),
+  stored("ledger", "ledger.json"),
+  stored("settings", "directorate.json"),
+  stored(
     "settings",
     "directorate.sparse.json",
     "directorate.sparse.expected.json"
   ),
-  canonical(
+  stored(
     "settings",
     "directorate.empty-sections.json",
     "directorate.empty-sections.expected.json"
@@ -132,25 +136,25 @@ export const wireCases: readonly ExpectedCase[] = [
     rejected: true,
     text: '{"panel":{"enabeld":true}}',
   },
-  canonical("ship", "ship.json"),
-  canonical("ship", "ship.waiting.json"),
-  canonical("ship", "ship.paused.json"),
-  canonical("ship", "ship.complete.json"),
+  stored("ship", "ship.json"),
+  stored("ship", "ship.waiting.json"),
+  stored("ship", "ship.paused.json"),
+  stored("ship", "ship.complete.json"),
   {
-    expected: shipBytes(shipRecheckEmpty),
+    expected: shipRecheckEmpty,
     format: "ship",
     id: "ship recheck empty fingerprint",
     text: shipRecheckEmpty,
   },
   {
-    expected: shipBytes(shipRecheckMultiline),
+    expected: shipRecheckMultiline,
     format: "ship",
     id: "ship recheck newline and colon in fingerprint",
     text: shipRecheckMultiline,
   },
-  canonical("attach", "ship-attach.json"),
-  canonical("binding", "binding-intent.json"),
-  canonical("binding", "binding-intent.legacy.json"),
+  stored("attach", "ship-attach.json"),
+  stored("binding", "binding-intent.json"),
+  stored("binding", "binding-intent.legacy.json"),
   {
     expected: fixture("binding-intent.json"),
     format: "binding",
@@ -161,7 +165,7 @@ export const wireCases: readonly ExpectedCase[] = [
     }),
   },
   {
-    expected: JSON.stringify(JSON.parse(fixture("ship-attach.json"))),
+    expected: fixture("ship-attach.json"),
     format: "attach",
     id: "unknown input attach field is dropped",
     text: JSON.stringify({
@@ -179,9 +183,7 @@ export const wireCases: readonly ExpectedCase[] = [
     }),
   },
   {
-    expected: shipBytes(
-      JSON.stringify({ ...shipWithoutEpochs, inbox: undelivered })
-    ),
+    expected: JSON.stringify({ ...shipWithoutEpochs, inbox: undelivered }),
     format: "ship",
     id: "optional epochs absent",
     text: JSON.stringify({ ...shipWithoutEpochs, inbox: undelivered }),

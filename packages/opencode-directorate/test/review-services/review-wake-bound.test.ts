@@ -1,10 +1,10 @@
+import { afterAll, afterEach, test } from "bun:test";
 // A recovery wake runs uninterruptibly, so every host call in it is bounded: a host that never answers a read during
 // the wake cannot keep the review's writer alive past its activation's close.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -42,7 +42,7 @@ afterEach(verifyLogs);
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-wake-bound-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 const LEAD = SessionIdSchema.make("ses_wake-lead");
 const T0 = DateTime.makeUnsafe("2026-06-06T09:00:00.000Z");

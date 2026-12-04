@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // Dispatch settlement as a behavioral specification: generated host traces drive the real subagent hooks, session-event
 // consumer, plugin reloads, and the recovery sweep, and every saved run is checked against a model that knows only which
 // evidence belongs to which call. Two calls share child session A (a fresh launch, then a follow-up); a third runs alone
 // in session B.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   Data,
@@ -70,7 +70,7 @@ import type {
   SessionRecord,
 } from "./dispatch-property-support.ts";
 import { bareSeal } from "./fixtures.ts";
-import { runPromise, verifyLogs } from "./logs.ts";
+import { runPromise, testSignal, verifyLogs } from "./logs.ts";
 import { memoryFileSystemLayer } from "./memory-fs.ts";
 import { check } from "./property.ts";
 
@@ -118,7 +118,7 @@ const FRESH = { A: "c1", B: "c3" } as const satisfies Record<
   CallName
 >;
 
-/** A saved run as the oracle compares it. */
+/** A saved run as the settlement model compares it. */
 interface Row {
   readonly delivered: boolean;
   readonly inbox: string | undefined;
@@ -197,7 +197,7 @@ type Expectation = Partial<Record<CallName, readonly (Row | undefined)[]>>;
 
 const describe = (step: TraceStep | HostStep) => JSON.stringify(step);
 
-// ---------- the oracle: live steps ----------
+// ---------- the model: live steps ----------
 
 /** Failure wins; an outcome already recorded is never undone by a background "running". */
 const returnedStatus = (
@@ -350,7 +350,7 @@ const expectLive = (cmd: HostStep, pre: Rows, model: Model, at: number) =>
     Tick: (): Expectation => ({}),
   });
 
-// ---------- the oracle: the recovery sweep ----------
+// ---------- the model: the recovery sweep ----------
 
 /** The host record shows a settled session: it ended, and is not executing. */
 const isSettledRecord = (record: SessionRecord) =>
@@ -1134,17 +1134,63 @@ const runScenario = (scenario: Scenario, recover?: typeof RecoverStep.Type) =>
 
 // ---------- the specification ----------
 
-const SEED = 20_261_127;
+const SEED = process.env.DIRECTORATE_DISPATCH_SEED ?? 20_261_127;
 const RUNS = 600;
+
+const parseShard = () => {
+  const raw = process.env.DIRECTORATE_DISPATCH_SHARD;
+
+  if (raw === undefined) {
+    return;
+  }
+
+  const match = /^(?<part>\d+)\/(?<total>\d+)$/u.exec(raw);
+
+  if (match?.groups === undefined) {
+    throw new Error(`invalid DIRECTORATE_DISPATCH_SHARD: ${raw}`);
+  }
+
+  const part = Number(match.groups.part);
+  const total = Number(match.groups.total);
+
+  if (
+    !Number.isSafeInteger(part) ||
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    part < 0 ||
+    part >= total
+  ) {
+    throw new Error(`invalid DIRECTORATE_DISPATCH_SHARD: ${raw}`);
+  }
+
+  return { part, total };
+};
+
+const dispatchShard = parseShard();
 
 test(
   "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence",
   { timeout: 120_000 },
-  ({ signal }) => {
+  () => {
+    const signal = testSignal();
+    let index = 0;
+
     pendingProperty = runPromise(
       check(
         scenarios,
-        (scenario) => runScenario(scenario).pipe(Effect.as(true)),
+        (scenario) => {
+          const current = index;
+          index += 1;
+
+          if (
+            dispatchShard !== undefined &&
+            current % dispatchShard.total !== dispatchShard.part
+          ) {
+            return true;
+          }
+
+          return runScenario(scenario).pipe(Effect.as(true));
+        },
         { runs: RUNS, seed: SEED, size: MAX_AFTER }
       ).pipe(Effect.asVoid),
       { signal }

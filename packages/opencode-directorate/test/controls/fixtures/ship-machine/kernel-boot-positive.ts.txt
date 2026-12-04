@@ -4,4 +4,9 @@ import { BootIdSchema, RunSchema } from "../../../../src/workflow/ship/run.ts";
 
 const epoch = ActivationIdSchema.make("local activation");
 export const holder = ClaimHolder.make({ epoch, holder: "local writer" });
-export const run = RunSchema.make({ boot: BootIdSchema.make("legacy boot"), location: "/ship", pid: 1 });
+export const boot = BootIdSchema.make("legacy boot");
+export const run = RunSchema.make({
+  boot,
+  location: "/ship",
+  pid: 1,
+});

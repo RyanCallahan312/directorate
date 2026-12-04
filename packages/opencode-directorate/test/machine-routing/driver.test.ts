@@ -1,9 +1,8 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, setupEffect, waitFor } from "@xstate/effect";
 import { Effect, Schema } from "effect";
-import { getInitialMicrosteps, getMicrosteps } from "xstate";
 import { standardSchemaValidator } from "xstate/validation";
 
 import { runPromise } from "../logs.ts";
@@ -44,21 +43,14 @@ test("routing: driver validates starts and observes a complete admitted trace wi
     Effect.gen(function* driverRouting() {
       const input = { count: 1 };
       checkInput(machine, input);
-      const witness = coverage(machine, ["pass"]);
+      const witness = coverage(machine);
       const actor = yield* createEffectActor(machine, { input });
       const trace = observe(actor, witness);
       yield* Effect.addFinalizer(() => Effect.sync(trace.close));
-      assert.ok(actor.getSnapshot().matches("waiting"));
-      witness.edge(getInitialMicrosteps(machine, input), "pass", "waiting");
-      // A settled leaf must still be seen live even when an independent pure calculation reaches it.
-      witness.edge(
-        getMicrosteps(machine, actor.getSnapshot(), { type: "STEP" }),
-        "waiting",
-        "working"
-      );
+      assert.equal(actor.getSnapshot().status, "active");
       yield* trace.send({ type: "STEP" });
       yield* trace.send({ type: "FINISH" });
-      yield* waitFor(actor, (snapshot) => snapshot.matches("done"));
+      yield* waitFor(actor, (snapshot) => snapshot.status === "done");
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)

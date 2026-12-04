@@ -1,4 +1,4 @@
-// Installed as bindings.ts only in the v0.2.0 (or sem-base) source tree.
+// Installed as bindings.ts only beside the source from release-pin.ts. Drop this adapter when that layout expires.
 import { Arbitrary, Schema, Struct } from "effect";
 import { LedgerJson } from "../../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../../src/feature/settings/file.ts";

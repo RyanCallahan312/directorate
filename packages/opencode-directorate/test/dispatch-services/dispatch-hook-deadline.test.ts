@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // The host's subagent hooks wait at most HOOK_DEADLINE (10 seconds) for a review busy with a long command, and what they
 // carry is not lost: the launch registered late is recorded as the child runs, and the child is linked to it.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

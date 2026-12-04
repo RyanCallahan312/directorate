@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // Capturing a review: settings and state roots, the command adapter, and what local, paths, and diff seals hold.
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { test } from "node:test";
 
 import { Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect";
 import { ChildProcess } from "effect/process";
@@ -140,16 +140,18 @@ test(
     await run(
       Effect.gen(function* simulateExit() {
         const spawner = yield* ChildProcessSpawner;
-        const started = yield* Deferred.make<number>();
 
-        const withPid = {
+        const started =
+          yield* Deferred.make<
+            Effect.Success<ReturnType<typeof spawner.spawn>>
+          >();
+
+        const withHandle = {
           ...spawner,
           spawn: (...args: Parameters<typeof spawner.spawn>) =>
             spawner
               .spawn(...args)
-              .pipe(
-                Effect.tap((child) => Deferred.succeed(started, child.pid))
-              ),
+              .pipe(Effect.tap((child) => Deferred.succeed(started, child))),
         };
 
         const fiber = yield* runChildCommand(
@@ -157,13 +159,13 @@ test(
           ["-e", "setInterval(() => {}, 1000)"],
           { timeout: Duration.seconds(10) }
         ).pipe(
-          Effect.provideService(ChildProcessSpawner, withPid),
+          Effect.provideService(ChildProcessSpawner, withHandle),
           Effect.forkChild
         );
 
-        const pid = yield* Deferred.await(started);
+        const handle = yield* Deferred.await(started);
         yield* Fiber.interrupt(fiber);
-        assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+        assert.equal(yield* handle.isRunning, false);
       })
     );
   }

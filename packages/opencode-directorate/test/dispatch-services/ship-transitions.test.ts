@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterEach, test } from "node:test";
 
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import { DateTime, Deferred, Effect, Equal, Option, Schema } from "effect";

@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -9,7 +10,6 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { API } from "typescript/async";
@@ -34,17 +34,12 @@ const nativeTscBinary = () => {
 };
 
 const isAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
+  const result = Bun.spawnSync(["/bin/ps", "-o", "pid=", "-p", String(pid)], {
+    stderr: "ignore",
+    stdout: "pipe",
+  });
 
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ESRCH") {
-      return false;
-    }
-
-    throw error;
-  }
+  return result.exitCode === 0 && result.stdout.toString().trim() !== "";
 };
 
 const waitForExit = async (pid: number, attempts = 200): Promise<void> => {

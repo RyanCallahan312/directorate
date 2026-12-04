@@ -1,10 +1,10 @@
+import { afterEach, test } from "bun:test";
 // Closing an activation, or losing its lease, in the middle of a pair commit (seal.json and ledger.json through commit.json): the close waits
 // for the commit, which is never torn; what was committed is on disk for the next activation, settled. The server lease
 // is given up only after that commit, and past the close's 30-second cap the old writer keeps its review until it lands.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -115,7 +115,7 @@ test("closing an activation mid pair commit waits for it: the commit lands whole
   assert.equal(
     await Promise.race([
       closing.then(() => "closed"),
-      delay(50, "waiting", { ref: false }),
+      delay(15, "waiting", { ref: false }),
     ]),
     "waiting",
     "the close waits for the commit in flight"
@@ -204,7 +204,7 @@ test("closing the last activation mid commit keeps the server lease until the co
   assert.equal(
     await Promise.race([
       closing.then(() => "closed"),
-      delay(50, "waiting", { ref: false }),
+      delay(15, "waiting", { ref: false }),
     ]),
     "waiting",
     "the close waits for the commit in flight"
@@ -306,7 +306,7 @@ test("past the close's 30-second cap a replacement activation cannot become the 
         assert.equal(
           await Promise.race([
             diffing.then(() => "ran"),
-            delay(50, "waiting", { ref: false }),
+            delay(15, "waiting", { ref: false }),
           ]),
           "waiting",
           "no second writer while the old commit is in flight"
@@ -388,9 +388,9 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
         }
 
         await adjust("15 seconds");
-        await delay(200);
+        await delay(25);
         await adjust("30 seconds");
-        await delay(20);
+        await delay(5);
 
         // The Station waited at most 30 seconds for the writers: it stands by, though one still commits.
         await assert.rejects(

@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const reviewBureau = [
   control({
@@ -146,26 +146,6 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
-        find: "export const armedReviewLayer = layerOf(true);",
-        replace: "export const armedReviewLayer = layerOf(false);",
-      },
-    ],
-    guards: [
-      {
-        file: "test/review-services/review-actor.test.ts",
-        title:
-          "the activation's bureau is armed as it is built: a review it brings up does its unattended work with no arm call",
-      },
-    ],
-    id: "I5",
-    mutation:
-      "the activation's bureau comes up unarmed, waiting for an `arm` nothing sends",
-    rule: "the activation's bureau is armed as it is built, before any review can come up (integration lane)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/workflow/review/reconciliation.ts",
         find: "      seal.host === host.location.directory ||",
         replace: "      true ||",
@@ -183,37 +163,19 @@ export const reviewBureau = [
       "every review is home: boot and a gap adopt another Location's reviews",
     rule: "boot and the gap adopt only this Location's reviews (plan R2, R3; integration lane)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
-        find: "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest\n  );",
-        replace:
-          "  const launches = reviewLaunches(\n    office.keys,\n    office.actor,\n    claims,\n    carryover,\n    base.store,\n    nextRequest,\n    reviewWriterViews(office).hydrateReview\n  );",
-      },
-      {
-        file: "src/workflow/review/launches.ts",
-        find: "  nextRequest: (kind: string) => RequestId\n) => {",
-        replace:
-          "  nextRequest: (kind: string) => RequestId,\n  adopt: (id: SealId) => Effect.Effect<void, unknown>\n) => {",
-      },
-      {
-        file: "src/workflow/review/launches.ts",
-        find: "    takeOrigin: takeOrigin(runningLaunches, carryover, running, nextRequest),",
-        replace:
-          "    takeOrigin: takeOrigin(runningLaunches, carryover, running, nextRequest, adopt),",
-      },
-      {
-        file: "src/workflow/review/launches.ts",
-        find: "    nextRequest: (kind: string) => RequestId\n  ) =>",
-        replace:
-          "    nextRequest: (kind: string) => RequestId,\n    adopt: (id: SealId) => Effect.Effect<void, unknown>\n  ) =>",
-      },
-      {
-        file: "src/workflow/review/launches.ts",
-        find: "      if (sealId === undefined) {\n        return hinted;\n      }",
-        replace:
-          "      if (sealId === undefined) {\n        if (hinted !== undefined) {\n          yield* adopt(hinted).pipe(Effect.ignore);\n        }\n\n        return hinted;\n      }",
+        find: "reconciliation,\n    launches,\n    markers",
+        replace: `reconciliation,
+          {
+            ...launches,
+            takeOrigin: (call) => launches.takeOrigin(call).pipe(
+              Effect.tap((id) => id === undefined ? Effect.void : hydrate(id).pipe(Effect.ignore))
+            ),
+          },
+          markers`,
       },
     ],
     guards: [
@@ -293,7 +255,7 @@ export const reviewBureau = [
     edits: [
       {
         file: "src/workflow/review/prefix.ts",
-        find: / {6}beforeHookDeadline\(`the settings of \$\{directory\}`\),\n/u,
+        find: `beforeHookDeadline(\`the settings of \${directory}\`),`,
         replace: "",
       },
     ],

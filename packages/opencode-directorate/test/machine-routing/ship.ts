@@ -1,20 +1,19 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, waitFor } from "@xstate/effect";
-import { Deferred, Effect, Schema } from "effect";
+import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { getInitialMicrosteps, getMicrosteps } from "xstate";
-import type { AnyMachineSnapshot, AnyStateMachine, EventObject } from "xstate";
 
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
 import {
-  HeldWorkSchema,
-  WATCH_INTERVAL,
-} from "../../src/workflow/ship/protocol.ts";
+  committedShip,
+  heldJobOf,
+  isBusy,
+} from "../../src/workflow/ship/machine/selectors.ts";
 import { BootIdSchema } from "../../src/workflow/ship/run.ts";
 import {
   admitting,
@@ -25,7 +24,12 @@ import {
   ShipState,
 } from "../../src/workflow/ship/state.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 import {
   active,
   foreign,
@@ -57,26 +61,10 @@ const settles = (id: typeof marker, name: string) => ({
   type: "SETTLED" as const,
 });
 
-const rest = (snapshot: AnyMachineSnapshot) =>
-  snapshot.matches("live.progress.resting");
-
-// Runtime completion events come from the actor, not the fixture's input alphabet.
-const replay = (
-  machine: AnyStateMachine,
-  snapshot: AnyMachineSnapshot,
-  event: EventObject
-) => getMicrosteps(machine, snapshot, event);
-
-test("routing: Ship follows host, command, render and recovery producers through each leaf", () =>
+test("routing: Ship answers host, command, render and recovery producers", () =>
   runPromise(
     Effect.gen(function* shipRouting() {
-      const witness = coverage(shipMachine, [
-        "live.progress.restore",
-        "live.progress.abandoning",
-        "live.progress.aborting",
-        "live.progress.answering",
-        "live.progress.refusing",
-      ]);
+      const witness = coverage(shipMachine);
 
       const begin = Effect.fnUntraced(function* begin(
         scenario: Parameters<typeof setupShip>[0] = {}
@@ -93,50 +81,28 @@ test("routing: Ship follows host, command, render and recovery producers through
           actor.stop();
         });
 
-        return { ...fixture, actor, input, stop, trace };
+        return { ...fixture, actor, stop, trace };
       });
 
-      const waitAt = (
-        actor: Effect.Success<ReturnType<typeof begin>>["actor"],
-        path: string
-      ) =>
-        waitFor(actor, (snapshot) =>
-          snapshot.nodes.some((node) => node.path.join(".") === path)
-        );
-
       const resting = [
-        [undefined, "absent"],
-        [completed(freshShip, "Done."), "complete"],
-        [active, "driving.active.executing"],
-        [
-          awaited(freshShip, { [shipChild]: EpochMillis.make(1000) }),
-          "driving.active.parkedForChildren",
-        ],
-        [
-          ShipState.make({ ...freshShip, wokeAt: EpochMillis.make(1000) }),
-          "driving.active.wokenByNotice",
-        ],
-        [waiting, "driving.waiting"],
-        [paused(freshShip, "Paused."), "paused.clear"],
-        [paused(waiting, "Paused with pending input."), "paused.pending"],
-      ] as const;
+        undefined,
+        completed(freshShip, "Done."),
+        active,
+        awaited(freshShip, { [shipChild]: EpochMillis.make(1000) }),
+        ShipState.make({ ...freshShip, wokeAt: EpochMillis.make(1000) }),
+        waiting,
+        paused(freshShip, "Paused."),
+        paused(waiting, "Paused with pending input."),
+      ];
 
-      for (const [ship, leaf] of resting) {
+      for (const ship of resting) {
         const sample = yield* begin(ship === undefined ? {} : { ship });
-        const target = `live.progress.resting.${leaf}`;
-        assert.ok(
-          sample.actor
-            .getSnapshot()
-            .nodes.some((node) => node.path.join(".") === target)
+        assert.equal(committedShip(sample.actor.getSnapshot()), ship);
+        assert.equal(
+          (yield* sample.trace.send({ type: "YIELD" })).status,
+          "done"
         );
-        witness.edge(
-          getInitialMicrosteps(sample.machine, sample.input),
-          "live.progress.restore",
-          target
-        );
-        assert.ok(
-          (yield* sample.trace.send({ type: "YIELD" })).matches("yielded")
-        );
+        assert.deepEqual(sample.writes, []);
         yield* sample.stop;
       }
 
@@ -148,18 +114,15 @@ test("routing: Ship follows host, command, render and recovery producers through
       };
 
       const loading = yield* abandoned.trace.send(move);
-      assert.ok(
-        loading.matches({ live: { progress: { preemptible: "loading" } } })
-      );
+      assert.equal(heldJobOf(loading)?.requestId, move.requestId);
 
       const deletion = {
         requestId: request("session-delete"),
         type: "DELETED" as const,
       };
 
-      const dropping = yield* abandoned.trace.send(deletion);
-      assert.ok(dropping.matches("live.progress.dropping"));
-      yield* waitFor(abandoned.actor, (snapshot) => snapshot.matches("gone"));
+      yield* abandoned.trace.send(deletion);
+      yield* waitFor(abandoned.actor, (snapshot) => snapshot.status === "done");
       assert.deepEqual(
         abandoned.replies,
         new Map([
@@ -167,70 +130,31 @@ test("routing: Ship follows host, command, render and recovery producers through
           [deletion.requestId, "deleted"],
         ])
       );
-      const deletionSteps = getMicrosteps(abandoned.machine, loading, deletion);
-      witness.edge(
-        deletionSteps,
-        "live.progress.preemptible",
-        "live.progress.abandoning"
-      );
-      witness.edge(
-        deletionSteps,
-        "live.progress.abandoning",
-        "live.progress.restore"
-      );
       yield* abandoned.stop;
 
-      // Capture actual load result/error events for eventless answer/abort/refusal states.
       const finishes = [
         [
           { ship: paused(freshShip, "Already paused.") },
           { requestId: request("paused-ship-move"), type: "MOVED" as const },
-          "answering",
           "done",
         ],
         [
           { load: "defect" as const, ship: active },
           { requestId: request("defective-move"), type: "MOVED" as const },
-          "aborting",
           "defect",
         ],
         [
           {},
           command("pause", "pause-without-ship"),
-          "refusing",
           "No active Directorate ship to pause.",
         ],
       ] as const;
 
-      for (const [scenario, event, transient, reply] of finishes) {
+      for (const [scenario, event, reply] of finishes) {
         const sample = yield* begin(scenario);
-        const pending = yield* sample.trace.send(event);
-        assert.ok(
-          pending.matches({ live: { progress: { preemptible: "loading" } } })
-        );
-        yield* waitFor(sample.actor, rest);
+        yield* sample.trace.send(event);
+        yield* waitUntilQuiet(sample.actor);
         assert.equal(sample.replies.get(event.requestId), reply);
-
-        const completion = sample.trace
-          .transitions()
-          .find(
-            (step) =>
-              step.eventType === "xstate.done.actor" ||
-              step.eventType === "xstate.error.actor"
-          );
-
-        assert.ok(completion);
-        const steps = replay(sample.machine, pending, completion.event);
-        witness.edge(
-          steps,
-          "live.progress.preemptible.loading",
-          `live.progress.${transient}`
-        );
-        witness.edge(
-          steps,
-          `live.progress.${transient}`,
-          "live.progress.restore"
-        );
         yield* sample.stop;
       }
 
@@ -238,17 +162,16 @@ test("routing: Ship follows host, command, render and recovery producers through
       const start = yield* begin();
       const kickoff = command("--scope local", "kickoff");
       yield* start.trace.send(kickoff);
-      yield* waitFor(start.actor, (snapshot) =>
-        snapshot.matches("live.progress.resting.driving.waiting")
-      );
+      yield* waitUntilQuiet(start.actor);
       assert.equal(start.replies.get(kickoff.requestId), "submitted");
       assert.equal(start.writes[0]?.inbox?.id, marker);
+      assert.equal(committedShip(start.actor.getSnapshot())?.inbox?.id, marker);
       yield* start.stop;
 
       const inquiry = yield* begin({ ship: waiting });
       const pause = command("pause", "pause-while-queued");
       yield* inquiry.trace.send(pause);
-      yield* waitFor(inquiry.actor, rest);
+      yield* waitUntilQuiet(inquiry.actor);
       assert.match(
         inquiry.replies.get(pause.requestId) ?? "",
         /cancel.*queued/iu
@@ -268,41 +191,35 @@ test("routing: Ship follows host, command, render and recovery producers through
       };
 
       yield* attached.trace.send(seal);
-      yield* waitFor(attached.actor, rest);
+      yield* waitUntilQuiet(attached.actor);
       assert.equal(attached.replies.get(seal.requestId), "linked");
       assert.deepEqual(attached.writes[0]?.chain, [sealId]);
       yield* attached.stop;
 
-      const repair = yield* begin({ attaching: true, ship: active });
+      const repairing = yield* Deferred.make<undefined>();
 
-      const repairing = yield* waitAt(
-        repair.actor,
-        "live.progress.preemptible.repairing"
-      );
+      const repair = yield* begin({
+        attaching: true,
+        onRepair: Deferred.succeed(repairing, undefined).pipe(Effect.asVoid),
+        ship: active,
+      });
+
+      yield* Deferred.await(repairing);
 
       const removeDuringRepair = {
         requestId: request("delete-during-repair"),
         type: "DELETED" as const,
       };
 
-      assert.ok(
-        (yield* repair.trace.send(removeDuringRepair)).matches(
-          "live.progress.dropping"
-        )
-      );
-      yield* waitFor(repair.actor, (snapshot) => snapshot.matches("gone"));
+      yield* repair.trace.send(removeDuringRepair);
+      yield* waitFor(repair.actor, (snapshot) => snapshot.status === "done");
       assert.equal(repair.replies.get(removeDuringRepair.requestId), "deleted");
-      witness.edge(
-        getMicrosteps(repair.machine, repairing, removeDuringRepair),
-        "live.progress.preemptible",
-        "live.progress.abandoning"
-      );
       yield* repair.stop;
 
       const checkpoint = yield* begin({ ship: withPlan });
       const delivered = settles(marker, "checkpoint");
       yield* checkpoint.trace.send(delivered);
-      yield* waitFor(checkpoint.actor, rest);
+      yield* waitUntilQuiet(checkpoint.actor);
       assert.equal(checkpoint.writes[0]?.inbox?.deliveredAt, delivered.at);
       assert.equal(checkpoint.replies.get(delivered.requestId), "committed");
       yield* checkpoint.stop;
@@ -310,7 +227,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       const classification = yield* begin({ ship: active });
       const foreignInput = settles(foreign, "unknown-promotion");
       yield* classification.trace.send(foreignInput);
-      yield* waitFor(classification.actor, rest);
+      yield* waitUntilQuiet(classification.actor);
       assert.equal(classification.writes[0]?.status, "paused");
       assert.equal(
         classification.replies.get(foreignInput.requestId),
@@ -328,7 +245,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       };
 
       yield* attribution.trace.send(terminal);
-      yield* waitFor(attribution.actor, rest);
+      yield* waitUntilQuiet(attribution.actor);
       assert.equal(attribution.writes[0]?.status, "paused");
       assert.equal(attribution.replies.get(terminal.requestId), "committed");
       yield* attribution.stop;
@@ -339,10 +256,8 @@ test("routing: Ship follows host, command, render and recovery producers through
 
       const recovery = yield* begin({ ship: prior });
       const due = yield* recovery.trace.send({ type: "RECONCILE" });
-      assert.ok(
-        due.matches({ live: { progress: { preemptible: "loading" } } })
-      );
-      yield* waitFor(recovery.actor, rest);
+      assert.ok(isBusy(due), "the reconciliation must be admitted");
+      yield* waitUntilQuiet(recovery.actor);
       assert.deepEqual(
         recovery.writes,
         [],
@@ -354,12 +269,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       const held = command("pause", "reading-while-rendering");
       const loadingCommand = yield* rendering.trace.send(held);
 
-      const heldWork = yield* Schema.decodeEffect(
-        Schema.toType(HeldWorkSchema)
-      )(loadingCommand.context.work);
-
-      assert.ok(HeldWorkSchema.isAnyOf(["Held"])(heldWork));
-      assert.equal(heldWork.job.requestId, held.requestId);
+      assert.equal(heldJobOf(loadingCommand)?.requestId, held.requestId);
 
       const render = {
         entries: [
@@ -370,38 +280,31 @@ test("routing: Ship follows host, command, render and recovery producers through
         type: "RENDER_PLAN" as const,
       };
 
-      const checking = yield* rendering.trace.send(render);
-      assert.ok(
-        checking.matches({
-          live: { context: "checking", progress: { preemptible: "loading" } },
-        })
-      );
-      yield* waitFor(rendering.actor, (snapshot) =>
-        snapshot.matches("live.context.idle")
+      yield* rendering.trace.send(render);
+      yield* waitFor(rendering.actor, () =>
+        rendering.renders.has(render.requestId)
       );
       assert.deepEqual(rendering.renders.get(render.requestId), {
         id: marker,
         text: prior.plan?.text,
       });
-      assert.ok(
-        rendering.actor
-          .getSnapshot()
-          .matches({ live: { progress: { preemptible: "loading" } } })
-      );
+      assert.equal(rendering.replies.has(held.requestId), false);
       yield* rendering.stop;
 
       const alreadyRendered = yield* begin({ ship: planRendered(withPlan) });
       yield* alreadyRendered.trace.send(render);
-      yield* waitFor(alreadyRendered.actor, (snapshot) =>
-        snapshot.matches("live.context.idle")
+      yield* waitFor(alreadyRendered.actor, () =>
+        alreadyRendered.renders.has(render.requestId)
       );
       assert.equal(alreadyRendered.renders.get(render.requestId)?.id, marker);
       assert.deepEqual(alreadyRendered.writes, []);
       yield* alreadyRendered.stop;
 
       const commit = yield* Deferred.make<true>();
+      const startedWrite = yield* Deferred.make<undefined>();
 
       const writing = yield* begin({
+        onWrite: Deferred.succeed(startedWrite, undefined).pipe(Effect.asVoid),
         ship: active,
         writeGate: Deferred.await(commit),
       });
@@ -409,37 +312,27 @@ test("routing: Ship follows host, command, render and recovery producers through
       const pauseActive = command("pause", "committing-pause");
       yield* writing.trace.send(pauseActive);
 
-      const committing = yield* waitAt(
-        writing.actor,
-        "live.progress.committing"
-      );
-
-      const checked = yield* Schema.decodeEffect(Schema.toType(HeldWorkSchema))(
-        committing.context.work
-      );
-
-      assert.ok(HeldWorkSchema.isAnyOf(["CheckedCommand"])(checked));
-      assert.equal(checked.job.requestId, pauseActive.requestId);
-      assert.equal(checked.fromAgent, false);
+      yield* Deferred.await(startedWrite);
       assert.ok(
-        (yield* writing.trace.send({
-          requestId: pauseActive.requestId,
-          type: "cancel",
-        })).matches("live.progress.committing"),
+        isBusy(
+          yield* writing.trace.send({
+            requestId: pauseActive.requestId,
+            type: "cancel",
+          })
+        ),
         "Ship cancel must not exit committing before the write completes"
       );
 
       const enqueued = request("enqueue-during-commit");
       const idle = request("idle-during-commit");
 
-      const busy = yield* writing.trace.send({
+      yield* writing.trace.send({
         id: foreign,
         kind: "user",
         requestId: enqueued,
         type: "ENQUEUED",
       });
 
-      assert.equal(busy.context.inbox.length, 1);
       yield* writing.trace.send({
         requestId: idle,
         seen: { [shipChild]: EpochMillis.make(1000) },
@@ -447,7 +340,7 @@ test("routing: Ship follows host, command, render and recovery producers through
       });
       assert.equal(writing.writes.length, 0);
       yield* Deferred.succeed(commit, true);
-      yield* waitFor(writing.actor, rest);
+      yield* waitUntilQuiet(writing.actor);
       assert.deepEqual(
         [...writing.replies],
         [
@@ -457,13 +350,15 @@ test("routing: Ship follows host, command, render and recovery producers through
         ]
       );
       assert.equal(writing.writes[0]?.status, "paused");
-      yield* TestClock.adjust(WATCH_INTERVAL);
-      assert.ok(writing.actor.getSnapshot().matches("live.watch.armed"));
       yield* writing.stop;
 
       const finish = yield* Deferred.make<true>();
+      const startedLastWrite = yield* Deferred.make<undefined>();
 
       const deleting = yield* begin({
+        onWrite: Deferred.succeed(startedLastWrite, undefined).pipe(
+          Effect.asVoid
+        ),
         ship: active,
         writeGate: Deferred.await(finish),
       });
@@ -476,15 +371,11 @@ test("routing: Ship follows host, command, render and recovery producers through
       };
 
       yield* deleting.trace.send(lastWrite);
-      yield* waitAt(deleting.actor, "live.progress.committing");
-      assert.ok(
-        (yield* deleting.trace.send(afterWrite)).matches(
-          "live.progress.committing"
-        )
-      );
+      yield* Deferred.await(startedLastWrite);
+      assert.ok(isBusy(yield* deleting.trace.send(afterWrite)));
       assert.equal(deleting.replies.size, 0);
       yield* Deferred.succeed(finish, true);
-      yield* waitFor(deleting.actor, (snapshot) => snapshot.matches("gone"));
+      yield* waitFor(deleting.actor, (snapshot) => snapshot.status === "done");
       assert.deepEqual(
         [...deleting.replies],
         [

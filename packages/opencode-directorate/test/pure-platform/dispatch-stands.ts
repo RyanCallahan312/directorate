@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // A recovery read settles a run only while the host's latest word is still the end it read. Within one millisecond the
 // session's record can show the same busy and idle times after a new execution began; only its history's last message
 // tells them apart. The property suite's barrier cannot hold the sweep's last read before the door (its history read
 // again after the record settled), so this pins the last-message check on its own.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { DateTime } from "effect";
 

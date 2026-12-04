@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // The Ship actor's bounded waits (Invariant W; plan §8): no wait on plugin storage or on the review inside an
 // uninterruptible region holds the actor's close. An attach writes its intent, asks the review to stamp the seal
 // interruptibly, then writes its outcome; a stop between the two is repaired on restore by asking the review again (the
@@ -8,7 +9,6 @@
 // write still lands in order, and the next actor reads it. Each test runs the actor over a fake host whose storage and
 // review the test holds, on the test clock, with every root in the harness's temporary directory.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {

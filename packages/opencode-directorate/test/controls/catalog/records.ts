@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const records = [
   control({
@@ -21,7 +21,7 @@ export const records = [
       "any release of the shared holding vacates the lease, though another module copy's activation still holds it",
     rule: "the lease file is vacated only by the process's last release, across module copies (lease holding machine)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/records/lease/holding.ts",

@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
-import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
+import { createEffectActor, createEffectLogic } from "@xstate/effect";
 import { Arbitrary, DateTime, Effect, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -13,6 +13,7 @@ import { StoreVersion } from "../../src/records/records.ts";
 import { ToolCall } from "../../src/seal/door.ts";
 import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
 import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
+import { writerReaders } from "../../src/workflow/review/machine/selectors.ts";
 import {
   EpilogueOutputSchema,
   FilingInputSchema,
@@ -30,7 +31,12 @@ import {
 import { ids } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 
 const Step = Schema.Literals([
   "settings",
@@ -106,6 +112,7 @@ test("routing: generated Review schedules interleave settings, origins and offer
         const witness = coverage(reviewMachine);
         const lines = yield* Queue.unbounded<typeof LineAnswerSchema.Type>();
         const replies = yield* Queue.unbounded<typeof RequestIdSchema.Type>();
+        const restores = yield* Queue.unbounded<typeof seal.id>();
         const unexpected: string[] = [];
 
         const reply = (id: typeof RequestIdSchema.Type) =>
@@ -166,7 +173,9 @@ test("routing: generated Review schedules interleave settings, origins and offer
               effect: ({ input: request }) => {
                 assert.equal(request.id, seal.id);
 
-                return Effect.succeed(unchanged);
+                return Queue.offer(restores, request.id).pipe(
+                  Effect.as(unchanged)
+                );
               },
               schemas: { input: IdInputSchema, output: TransactedSchema },
             }),
@@ -235,37 +244,29 @@ test("routing: generated Review schedules interleave settings, origins and offer
             assert.equal(taken.context.taken.at(-1), requestId);
           } else {
             // The independent schedule is a sequence of completed commands, so Pump offers only at idle.
-            const before = writer.getSnapshot();
-            assert.ok(before.matches("open.work.idle"));
+            assert.equal(writer.getSnapshot().hasTag("busy"), false);
 
             if (step === "store") {
-              assert.ok(
-                (yield* trace.send({ type: "STORE_CHANGED" })).matches(
-                  "open.work.restoring"
-                )
-              );
+              yield* trace.send({ type: "STORE_CHANGED" });
+              assert.equal(yield* Queue.take(restores), seal.id);
             } else {
               const accepted =
                 step === "refresh"
                   ? yield* trace.send({ call, requestId, type: "REFRESH" })
                   : yield* trace.send({ requestId, type: "TRANSACT" });
 
-              assert.ok(
-                accepted.matches(
-                  step === "refresh"
-                    ? "open.work.refreshing"
-                    : "open.work.transacting"
-                )
+              assert.deepEqual(
+                yield* writerReaders.receipt(Effect.succeed(accepted)),
+                { accepted: requestId, busy: true }
               );
-              assert.equal(accepted.context.accepted, requestId);
               assert.equal(yield* Queue.take(replies), requestId);
             }
 
-            yield* waitFor(writer, (value) => value.matches("open.work.idle"));
+            yield* waitUntilQuiet(writer);
           }
         }
 
-        assert.ok((yield* trace.send({ type: "YIELD" })).matches("yielded"));
+        assert.equal((yield* trace.send({ type: "YIELD" })).status, "done");
         assert.deepEqual(unexpected, []);
         trace.assertNoRejections();
         assert.deepEqual(

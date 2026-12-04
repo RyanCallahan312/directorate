@@ -7,6 +7,23 @@ export interface Edit {
   readonly replace: string;
 }
 
+/** Keep the source text legible without pinning its indentation. */
+const sourceAnchor = (find: string) => {
+  const [first = "", ...rest] = find
+    .split(/\r?\n/u)
+    .map((line) => RegExp.escape(line.trim()));
+
+  const continuation = rest
+    .map((line, index) =>
+      line === "" && index === rest.length - 1
+        ? String.raw`\r?\n`
+        : String.raw`\r?\n[ \t]*${line}`
+    )
+    .join("");
+
+  return new RegExp(first + continuation, "u");
+};
+
 /** A test that guards the rule, by file (relative to the package) and exact title. */
 export interface Guard {
   readonly file: string;
@@ -17,14 +34,16 @@ export interface CompileGuard {
   /** Package-relative `.ts.txt` twins under `test/controls/fixtures/`. */
   readonly positive: string;
   readonly negative: string;
-  /** The only allowed diagnostic, at this one-based line in the negative twin. */
+  /** The only allowed diagnostic, starting inside this unique span of the negative twin. */
   readonly code: number;
-  readonly line: number;
+  readonly operation: string;
 }
 
 interface Rule {
   /** Short id, as `--only` takes it: P1, D3, L2, A5, … */
   readonly id: string;
+  /** Contract: supported behavior or enforced policy. Regression: a narrower historical defect. */
+  readonly tier: "contract" | "regression";
   /** The safety rule the mutation breaks. */
   readonly rule: string;
   /** One line: what the mutation does to the code. */
@@ -42,19 +61,42 @@ interface Rule {
   readonly note?: string;
 }
 
-export type Control = Rule &
-  (
-    | {
-        readonly edits: readonly Edit[];
-        /** Every one must fail under the mutation and pass without it. */
-        readonly guards: readonly Guard[];
-        readonly compile?: never;
-      }
-    | {
-        readonly edits: readonly [];
-        readonly guards: readonly [];
-        readonly compile: CompileGuard;
-      }
-  );
+type Mutation =
+  | {
+      readonly edits: readonly Edit[];
+      /** Every one must fail under the mutation and pass without it. */
+      readonly guards: readonly Guard[];
+      readonly compile?: never;
+    }
+  | {
+      readonly edits: readonly [];
+      readonly guards: readonly [];
+      readonly compile: CompileGuard;
+    };
 
-export const control = (c: Control) => c;
+export type Control = Rule & Mutation;
+
+type Definition = Omit<Rule, "tier"> & Partial<Pick<Rule, "tier">> & Mutation;
+
+const define =
+  (tier: Rule["tier"]) =>
+  (definition: Definition): Control => {
+    const classified = definition.tier ?? tier;
+
+    if (definition.compile !== undefined) {
+      return { ...definition, tier: classified };
+    }
+
+    return {
+      ...definition,
+      edits: definition.edits.map((edit) =>
+        edit.find instanceof RegExp
+          ? edit
+          : { ...edit, find: sourceAnchor(edit.find) }
+      ),
+      tier: classified,
+    };
+  };
+
+export const control = define("contract");
+export const regression = define("regression");

@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // The process-wide Claims table: exclusive claims, compare-and-release, fencing, the session hints, and (Phase 0 spike 6)
 // two independently evaluated copies of the module sharing one table, handing a claim over from one copy to the other.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   Deferred,

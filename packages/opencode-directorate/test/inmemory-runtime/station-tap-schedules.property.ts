@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { afterEach, test } from "node:test";
 
 import type { Cause } from "effect";
 import {

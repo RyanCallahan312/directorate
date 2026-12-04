@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
 // once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
 // counts what it shows: the committed seal first, again on each commit, and on each phase move.
@@ -5,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
@@ -48,12 +48,13 @@ import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { budget } from "../../src/workflow/review/window.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { stubToolContext } from "../tool-context.ts";
 
 afterEach(verifyLogs);
 
 const state = mkdtempSync(path.join(tmpdir(), "directorate-wait-"));
 
-after(() => {
+afterAll(() => {
   rmSync(state, { force: true, recursive: true });
 });
 
@@ -255,7 +256,7 @@ const setup = (
           agent: Agent.ID.make("directorate_liaison"),
           id: Tool.CallID.make("c-wait"),
           messageID: SessionMessage.ID.make("msg_wait"),
-          progress: () => Effect.void,
+          ...stubToolContext,
           sessionID: Session.ID.make(LEAD),
         }
       )
@@ -287,7 +288,7 @@ const observing = (shown: Queue.Queue<Seal>) =>
   within(Queue.take(shown), "observing the review");
 
 /** Lets the forked wait run as far as it can without the clock moving. */
-const settle = Effect.promise(() => delay(50));
+const settle = Effect.promise(() => delay(5));
 
 const ends = (session: typeof A) => (s: Seal) =>
   finished(

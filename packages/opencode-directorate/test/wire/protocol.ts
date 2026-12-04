@@ -51,10 +51,13 @@ export interface Responses {
   readonly "lease-read": readonly boolean[];
   readonly "lease-write": readonly string[];
   readonly "pair-read": readonly {
-    readonly afterSingle: PairFiles;
     readonly ledger: string;
     readonly seal: string;
     readonly settled: PairFiles;
+  }[];
+  readonly "pair-reopen": readonly {
+    readonly ledger: string;
+    readonly seal: string;
   }[];
   readonly "pair-write": readonly (PairFiles & {
     readonly hit: number;
@@ -76,6 +79,7 @@ export type Request =
     }
   | { readonly op: "pair-write"; readonly pairs: readonly PairChange[] }
   | { readonly op: "pair-read"; readonly pairs: readonly PairChange[] }
+  | { readonly op: "pair-reopen"; readonly pairs: readonly PairChange[] }
   | {
       readonly op: "archive";
       readonly root: string;

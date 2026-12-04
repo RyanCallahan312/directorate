@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // The door's lockdown check and its NotOwner and Lockdown refusals read only the name a ToolCall carries, so every tool
 // must hand the door the name it registered under. The adapter hands each body that name; this registers every tool,
 // as the plugin does, against a door that records what reaches it.
@@ -5,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
@@ -41,12 +41,13 @@ import { ReviewCapture } from "../../src/workflow/review/capture.ts";
 import { ReviewDoorRefresh } from "../../src/workflow/review/filing-channels.ts";
 import { reviewTools } from "../../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { stubToolContext } from "../tool-context.ts";
 
 afterEach(verifyLogs);
 
 const state = mkdtempSync(path.join(tmpdir(), "directorate-tool-name-"));
 
-after(() => {
+afterAll(() => {
   rmSync(state, { force: true, recursive: true });
 });
 
@@ -204,7 +205,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
             agent: Agent.ID.make("directorate_liaison"),
             id: Tool.CallID.make("c"),
             messageID: SessionMessage.ID.make("msg_m"),
-            progress: () => Effect.void,
+            ...stubToolContext,
             sessionID: Session.ID.make("ses_lead"),
           })
           .pipe(Effect.exit, Effect.forkChild);
@@ -288,7 +289,7 @@ test("the tool transform registers once and adds the same tools, in order, to ev
               agent: Agent.ID.make("build"),
               id: Tool.CallID.make("c"),
               messageID: SessionMessage.ID.make("msg_m"),
-              progress: () => Effect.void,
+              ...stubToolContext,
               sessionID: Session.ID.make("ses_lead"),
             }
           )

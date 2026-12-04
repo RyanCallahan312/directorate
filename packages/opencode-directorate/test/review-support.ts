@@ -1,10 +1,10 @@
+import { afterEach } from "bun:test";
 // What the review test files share: repositories to seal, seal and ledger builders, and the fake gh.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
@@ -30,7 +30,11 @@ import type { SealId } from "../src/seal/seal-id.ts";
 import { ReviewDoor, SessionMarkers } from "../src/seal/sessions.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import type { Mode } from "../src/workflow/review/request.ts";
-import { commandFixture, createSeal } from "./fixtures.ts";
+import {
+  cachedGitSpawnerLayer,
+  fakeCommandLayer,
+} from "./cached-git-spawner.ts";
+import { createSeal } from "./fixtures.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -58,9 +62,19 @@ export const windows = process.platform === "win32";
 
 export const state = mkdtempSync(join(tmpdir(), "directorate-state-"));
 
-const platformWithEnv = (env: Record<string, string>) =>
+const platformWithEnv = (
+  env: Record<string, string>,
+  spawner: Layer.Layer<
+    import("effect/process/ChildProcessSpawner").ChildProcessSpawner
+  > = cachedGitSpawnerLayer
+) =>
   platformLayer.pipe(
-    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+    Layer.provide(
+      Layer.merge(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
+        spawner
+      )
+    )
   );
 
 /** The platform, with seals stored under this suite's temporary state directory. */
@@ -69,8 +83,11 @@ export const testPlatform = platformWithEnv({ DIRECTORATE_STATE_DIR: state });
 export const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
   runPromise(effect.pipe(Effect.provide(testPlatform)));
 
-export const withGh = (script: string) => {
-  const layer = testPlatform.pipe(Layer.provide(commandFixture("gh", script)));
+export const withGh = (stdout: () => string) => {
+  const layer = platformWithEnv(
+    { DIRECTORATE_STATE_DIR: state },
+    fakeCommandLayer("gh", () => ({ stdout: stdout() }))
+  );
 
   return <A, E>(effect: Effect.Effect<A, E, Platform>) =>
     runPromise(effect.pipe(Effect.provide(layer)));

@@ -3,6 +3,7 @@ import type { Rpc, Skill } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect } from "effect";
 import type { Types } from "effect";
+import { constVoid } from "effect/Function";
 
 /** What the host answers a registration with: nothing this host disposes of. */
 const registered = { dispose: Effect.void };
@@ -18,16 +19,12 @@ const transform =
 
 export interface RegistryOptions<RegisteredTool, RpcHandler> {
   /**
-   * Whether the plugin's removals and edits of agents, skills and tools take effect (the black-box world) or are ignored
+   * Whether the plugin's removals and edits of agents, skills and tools take effect (the Ship property) or are ignored
    * (the harness).
    */
   readonly edits: "applied" | "ignored";
-  /** Observes the plugin naming the default agent. */
-  readonly defaultAgent?: (id: string) => void;
   /** Observes each hook the plugin registers, as `<domain>.<name>`, in the order it registers them. */
   readonly hooked?: (key: string) => void;
-  /** Observes an event the plugin's RPC server emits. */
-  readonly rpcEvent?: (id: string, args: unknown[]) => void;
   /**
    * Observes each registration the plugin hands the host, in order, before the registry files it by name: a second
    * registration under one name replaces the first in the registry, but is still observed.
@@ -53,10 +50,8 @@ export const hostRegistry = <
   HookHandler,
 >({
   added,
-  defaultAgent,
   edits,
   hooked,
-  rpcEvent,
 }: RegistryOptions<RegisteredTool, RpcHandler>) => {
   const agents = new Map<string, Types.DeepMutable<Agent.Info>>();
   const skills = new Map<string, Skill.Info>();
@@ -74,9 +69,7 @@ export const hostRegistry = <
   return {
     agent: {
       transform: transform({
-        default: (id: string) => {
-          defaultAgent?.(id);
-        },
+        default: constVoid,
         get: (id: string) => agents.get(id),
         list: () => [...agents.values()],
         remove: (id: string) => {
@@ -129,25 +122,10 @@ export const hostRegistry = <
           return {
             ...registered,
             events: {
-              emit: (...args: unknown[]) =>
-                Effect.sync(() => {
-                  rpcEvent?.(definition.id, args);
-                }),
+              emit: () => Effect.void,
             },
           };
         }),
-    },
-    /** A registered RPC method by `<id>.<method>`: its handler and its definition's schema. */
-    rpcMethod: (name: string) => {
-      for (const { definition, handlers } of rpcs.values()) {
-        for (const [method, schema] of Object.entries(definition.methods)) {
-          const handle = handlers[method];
-
-          if (`${definition.id}.${method}` === name && handle !== undefined) {
-            return { method: handle, schema };
-          }
-        }
-      }
     },
     rpcs,
     skill: {

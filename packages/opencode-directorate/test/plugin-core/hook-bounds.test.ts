@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 // Every hook the plugin registers answers the host within HOOK_DEADLINE (10 seconds), whatever it waits on: a host read,
 // a plugin-storage read, or a local-disk read that never answers ends at the hook's deadline, and the hook takes its safe
 // outcome instead. Budget enforcement fails closed there: a Directorate dispatch whose review cannot be confirmed is
@@ -7,7 +8,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Session } from "@opencode/schema/session";

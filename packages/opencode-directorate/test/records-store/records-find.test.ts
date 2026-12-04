@@ -1,9 +1,9 @@
+import { test } from "bun:test";
 // Records lookups that never decode more than they must: a missing seal is none, and a damaged one is none but logged.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { DateTime, Effect, FileSystem, Layer, Logger, Schema } from "effect";
 import type { Path } from "effect";

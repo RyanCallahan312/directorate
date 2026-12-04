@@ -1,10 +1,10 @@
+import { afterEach, test } from "bun:test";
 // Git.rootOption: none only when git says the directory is outside any repository; other failures still fail.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach, test } from "node:test";
 
 import {
   Cause,
@@ -241,7 +241,9 @@ const interruptedCommand = (deadline: boolean) =>
   runPromise(
     Effect.gen(function* supervise() {
       const native = yield* ChildProcessSpawner;
-      const started = yield* Deferred.make<number>();
+
+      const started =
+        yield* Deferred.make<Effect.Success<ReturnType<typeof native.spawn>>>();
 
       const fiber = yield* runChildCommand(
         process.execPath,
@@ -253,21 +255,19 @@ const interruptedCommand = (deadline: boolean) =>
           spawn: (request) =>
             native
               .spawn(request)
-              .pipe(
-                Effect.tap((handle) => Deferred.succeed(started, handle.pid))
-              ),
+              .pipe(Effect.tap((handle) => Deferred.succeed(started, handle))),
         }),
         Effect.forkChild
       );
 
-      const pid = yield* Deferred.await(started);
+      const handle = yield* Deferred.await(started);
       yield* deadline
         ? TestClock.adjust("1250 millis")
         : Fiber.interrupt(fiber);
 
       const exit = yield* Fiber.await(fiber);
 
-      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      assert.equal(yield* handle.isRunning, false);
       assert.ok(Exit.isFailure(exit));
 
       return exit.cause;

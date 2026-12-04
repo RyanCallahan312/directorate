@@ -1,7 +1,7 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const host = [
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/host-record.ts",
@@ -38,6 +38,6 @@ export const host = [
     id: "S1",
     mutation:
       "the plugin registers `directorate_wait` with the host twice, the second registration replacing the first by name",
-    rule: "the host-facing surface records every registration the plugin makes, in order: a repeated tool, command, or RPC registration is a surface change (Directorate self-review, seal directorate-20261203075540-e7b98c)",
+    rule: "independent registrations may be reordered but not duplicated; callback order is part of the surface when callbacks share a hook",
   }),
 ];

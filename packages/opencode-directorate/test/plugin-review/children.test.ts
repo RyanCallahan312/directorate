@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 // A review's subagent runs: who may dispatch them, how their events reach the review, and launches it stops.
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { DateTime, Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,6 +12,7 @@ import {
   harness,
   permissionEvent,
   present,
+  reload,
   repo,
   runEach,
   sealOf,
@@ -24,7 +25,7 @@ import type {
   SessionHookEvent,
   ToolBeforeEvent,
 } from "../harness.ts";
-import { runPromise } from "../logs.ts";
+import { runPromise, testSignal } from "../logs.ts";
 import { onVirtualTime, reviseSeal, sealJson } from "../plugin-support.ts";
 
 test("only the Liaison runs a review: other agents cannot dispatch its subagents or call its tools, and do not see them", async () => {
@@ -355,14 +356,16 @@ test("after a plugin reload, a child's events reach its review through the paren
 });
 
 test("a child still reports completion after a Liaison takeover and plugin reload", async () => {
-  const dir = repo();
-  const first = await harness(dir, "takeover");
+  const first = await harness(repo(), "takeover");
 
   const { content } = await first.call("directorate_seal", {
     target: { kind: "local" },
   });
 
   const seal = sealOf(content);
+  const lead = first.S("lead");
+
+  assert.equal(first.world.entries.get(lead)?.has("directorate-seal"), true);
 
   const returned = await first.launch(
     "c1",
@@ -379,14 +382,17 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     "directorate_liaison",
     "next"
   );
+  // The takeover can reply before the former owner's Binding clears its marker.
+  await settled(undefined, testSignal());
+
   assert.equal(
-    testWorld().entries.get(first.S("lead"))?.has("directorate-seal"),
-    false
+    first.world.entries.get(lead)?.has("directorate-seal"),
+    false,
+    "the former Liaison's seal marker was cleared"
   );
   assert.equal(present(sealJson(seal).children[0]).status, "running");
-  await runPromise(Scope.close(first.scope, Exit.void));
 
-  const reloaded = await harness(dir, "takeover");
+  const reloaded = await reload(first);
   await reloaded.bus.emit({
     data: { sessionID: first.S("a") },
     type: "session.execution.succeeded",
@@ -533,7 +539,7 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
 test(
   "the deadline filing reads a reported seal once and still files an overdue one",
   { timeout: 10_000 },
-  async (t) => {
+  async () => {
     const dir = repo();
     const start = Date.now();
 
@@ -624,7 +630,7 @@ test(
         assert.equal(sealJson(done).reportedAt, undefined);
         yield* Scope.close(reloaded.scope, Exit.void);
       }).pipe(Effect.provide(TestClock.layer())),
-      { signal: t.signal }
+      { signal: testSignal() }
     );
   }
 );

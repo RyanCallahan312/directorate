@@ -10,7 +10,7 @@ export interface EventBusOptions {
   readonly hold: Effect.Effect<void>;
   /**
    * Whether a pulled event's acknowledgement is armed before `hold`, so an event whose held pull is interrupted is
-   * acknowledged by the following pull (the harness), or after it, so it never is (the black-box world).
+   * acknowledged by the following pull (the harness), or after it, so it never is (the Ship and Dispatch properties).
    */
   readonly acknowledgeHeld: boolean;
   /** Whether `drop` can fail the waiting pull, as a dropped connection to the host would. */

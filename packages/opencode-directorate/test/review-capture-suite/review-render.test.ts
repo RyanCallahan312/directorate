@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // Reading and rendering a seal: coverage, regions, quotes, evidence, listings, and history.
 import assert from "node:assert/strict";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 

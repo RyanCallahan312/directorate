@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { trackTemplateCopy } from "./cached-git-spawner.ts";
+
 /** Only for fresh, private fixture directories, never bare repos or linked worktrees. */
 export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
   const gitDir = path.join(dir, ".git");
@@ -23,7 +25,7 @@ export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" });
 
-  git("init", "-q", "-b", "main", ...formatArgs);
+  git("init", "--template=", "-q", "-b", "main", ...formatArgs);
 
   if (!lstatSync(gitDir).isDirectory() || !lstatSync(config).isFile()) {
     throw new Error(`Expected a fixture's own Git config at ${config}`);
@@ -73,6 +75,7 @@ export const repoTemplate = (
 
     const dir = newDir();
     cpSync(template, dir, { recursive: true, verbatimSymlinks: true });
+    trackTemplateCopy(template, dir);
 
     return dir;
   };

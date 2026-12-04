@@ -102,6 +102,8 @@ interface Scenario {
   readonly attaching?: boolean;
   readonly load?: "hang" | "defect";
   readonly writeGate?: Effect.Effect<true>;
+  readonly onWrite?: Effect.Effect<void>;
+  readonly onRepair?: Effect.Effect<void>;
 }
 
 export const setupShip = (scenario: Scenario) => {
@@ -177,7 +179,8 @@ export const setupShip = (scenario: Scenario) => {
       }),
       committed: createEffectLogic({
         effect: ({ input }) =>
-          (scenario.writeGate ?? Effect.succeed(true as const)).pipe(
+          (scenario.onWrite ?? Effect.void).pipe(
+            Effect.andThen(scenario.writeGate ?? Effect.succeed(true as const)),
             Effect.andThen(store(input.write)),
             Effect.tap(() =>
               input.answer ? reply(input.job, "committed") : Effect.void
@@ -318,7 +321,9 @@ export const setupShip = (scenario: Scenario) => {
         schemas: invoke("renderCommitted"),
       }),
       repaired: createEffectLogic({
-        effect: Effect.never,
+        effect: (scenario.onRepair ?? Effect.void).pipe(
+          Effect.andThen(Effect.never)
+        ),
         schemas: invoke("repaired"),
       }),
       replanned: createEffectLogic({

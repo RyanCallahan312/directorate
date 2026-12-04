@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // Tripwires for the actor lifecycle the live Review and Ship machines rest on (plan §7, Phase 0 spikes 3 and 4, and the
 // facts §2.3 cites): closing an actor's scope joins an uninterruptible invocation without delivering its result, a
 // parallel `context` region answers a request while `progress` is blocked, `sendAndAwait` acknowledges only the
 // synchronous transition, and spawned children are plain XState actors.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

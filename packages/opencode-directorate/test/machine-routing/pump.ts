@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
-import { Arbitrary, Deferred, Effect, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
@@ -18,7 +18,12 @@ import type { AttemptSchema } from "../../src/platform/pump/protocol.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { pumpAsk } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 
 test("routing: Pump retries a busy writer, correlates settlement, and respects the handover FIFO", () =>
   runPromise(
@@ -31,6 +36,10 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
       const idle = yield* Deferred.make<undefined>();
       const flush = yield* Deferred.make<undefined>();
       const closing = yield* Deferred.make<undefined>();
+      const through = yield* Queue.unbounded<string>();
+
+      const started = (stage: string, gate: Deferred.Deferred<undefined>) =>
+        Queue.offer(through, stage).pipe(Effect.andThen(Deferred.await(gate)));
 
       const producer = pumpAsk.pipe(
         Arbitrary.filter(({ envelope }) => envelope.id.length > 0)
@@ -81,7 +90,7 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             effect: ({ input }) => {
               assert.equal(input.id, ask);
 
-              return Deferred.await(answered).pipe(
+              return started("answer", answered).pipe(
                 Effect.as({ answered: true, id: input.id })
               );
             },
@@ -103,14 +112,17 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
           }),
           flush: createEffectLogic({
             effect: ({ input }) =>
-              Deferred.await(input.flush ? flush : closing),
+              started(
+                input.flush ? "flush" : "close",
+                input.flush ? flush : closing
+              ),
             schemas: { input: types<{ flush: boolean }>() },
           }),
           fresh: createEffectLogic({
             effect: ({ input }) => {
               assert.equal(input.id, ask);
 
-              return Deferred.await(fresh).pipe(
+              return started("fresh", fresh).pipe(
                 Effect.as({ id: input.id, outcome: Freshness.Current })
               );
             },
@@ -124,9 +136,10 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
             effect: ({ input }) => {
               assert.equal(input.id, ask);
 
-              return Deferred.await(input.capped ? idle : ready).pipe(
-                Effect.as({ id: input.id })
-              );
+              return started(
+                input.capped ? "settle" : "retry",
+                input.capped ? idle : ready
+              ).pipe(Effect.as({ id: input.id }));
             },
             schemas: { input: IdleInputSchema },
           }),
@@ -168,20 +181,21 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
       yield* trace.send(queued.envelope);
       yield* trace.send(queued.cancel);
       yield* Deferred.completeWith(start, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("live.serving.fresh"));
+      assert.equal(yield* Queue.take(through), "fresh");
       yield* Deferred.completeWith(fresh, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("live.serving.waiting"));
+      assert.equal(yield* Queue.take(through), "retry");
       yield* Deferred.completeWith(ready, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("live.serving.answering"));
+      assert.equal(yield* Queue.take(through), "answer");
       yield* Deferred.completeWith(answered, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("live.serving.settling"));
+      assert.equal(yield* Queue.take(through), "settle");
       yield* Deferred.completeWith(idle, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("live.idle"));
+      yield* waitUntilQuiet(actor);
 
       yield* trace.send({ type: "STEP_DOWN" });
+      assert.equal(yield* Queue.take(through), "flush");
       yield* trace.send({ id: requeue, kind: "tell", type: "ENVELOPE" });
       yield* Deferred.completeWith(flush, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("stopped"));
+      yield* waitFor(actor, (s) => s.status === "done");
       assert.equal(attempts, 2);
       assert.equal(offers, 2);
       assert.deepEqual(
@@ -202,17 +216,17 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
 
       const closingTrace = observe(fenced, witness);
       yield* Effect.addFinalizer(() => Effect.sync(closingTrace.close));
-      yield* waitFor(fenced, (s) => s.matches("live.idle"));
-      assert.ok(
-        (yield* closingTrace.send({ flush: false, type: "CLOSE" })).matches(
-          "yielding"
-        )
-      );
-      assert.ok(
-        (yield* closingTrace.send({ type: "END" })).matches("yielding")
+      yield* waitUntilQuiet(fenced);
+      yield* closingTrace.send({ flush: false, type: "CLOSE" });
+      assert.equal(yield* Queue.take(through), "close");
+      yield* closingTrace.send({ type: "END" });
+      assert.equal(
+        fenced.getSnapshot().status,
+        "active",
+        "close must wait for the pending drain"
       );
       yield* Deferred.completeWith(closing, Effect.undefined);
-      yield* waitFor(fenced, (s) => s.matches("stopped"));
+      yield* waitFor(fenced, (s) => s.status === "done");
       closingTrace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))

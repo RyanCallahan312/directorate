@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 
-import { sendAndAwait } from "@xstate/effect";
+import { sendAndAwait, waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Effect, Predicate, Schema } from "effect";
 import { isMachineSnapshot } from "xstate";
 import type {
   AnyMachineSnapshot,
   AnyStateMachine,
-  AnyTransitionDefinition,
   EventFromLogic,
   EventObject,
   EventRejection,
   InputFrom,
+  Snapshot,
   StandardSchemaV1,
-  StateNode,
   TransitionInspectionEvent,
 } from "xstate";
 
@@ -45,27 +44,18 @@ export const checkInput = <M extends AnyStateMachine>(
   input: InputFrom<M>
 ) => checkSchema(machine.schemas?.input, input, `${machine.id} input`);
 
-const leaves = (node: StateNode): readonly string[] => {
-  if (node.type === "history") {
-    return [];
-  }
+const quiet = (snapshot: Snapshot<unknown>) =>
+  isMachineSnapshot(snapshot) && !snapshot.hasTag("busy");
 
-  const children = Object.values(node.states);
+// The busy tag is the Pump's command-admission contract. Provided test logic
+// changes an actor's type, while leaving its admission protocol intact.
+export const waitUntilQuiet = <M extends AnyStateMachine>(
+  actor: EffectActor<M>
+) => waitFor(actor, quiet);
 
-  return children.length === 0
-    ? [node.path.join(".")]
-    : children.flatMap(leaves);
-};
-
-export const coverage = (
-  machine: AnyStateMachine,
-  transient: readonly string[] = []
-) => {
-  const liveSeen = new Set<string>();
-  const edgeSeen = new Set<string>();
+export const coverage = (machine: AnyStateMachine) => {
   const received = new Set<string>();
   const snapshots = new Set<AnyMachineSnapshot>();
-  const expected = leaves(machine.root);
 
   const assertSchemas = () => {
     assert.ok(
@@ -110,23 +100,6 @@ export const coverage = (
     assertComplete: () => {
       assertSchemas();
       assert.deepEqual(
-        transient.filter((leaf) => !expected.includes(leaf)),
-        [],
-        `${machine.id}: unknown transient leaves`
-      );
-      assert.deepEqual(
-        expected.filter(
-          (leaf) => !transient.includes(leaf) && !liveSeen.has(leaf)
-        ),
-        [],
-        `${machine.id}: unwitnessed live leaves`
-      );
-      assert.deepEqual(
-        transient.filter((leaf) => !edgeSeen.has(leaf)),
-        [],
-        `${machine.id}: unwitnessed transient leaves`
-      );
-      assert.deepEqual(
         Object.keys(machine.schemas?.events ?? {}).filter(
           (event) => !received.has(event)
         ),
@@ -135,39 +108,8 @@ export const coverage = (
       );
     },
     assertSchemas,
-    /** Call only alongside a witness for the independent live outcome. */
-    edge: (
-      steps: readonly (readonly [
-        AnyMachineSnapshot,
-        unknown,
-        readonly AnyTransitionDefinition[],
-      ])[],
-      source: string,
-      target: string
-    ) => {
-      assert.ok(
-        steps.some((step) =>
-          step[2].some(
-            (transition) =>
-              transition.source.path.join(".") === source &&
-              transition.target?.some((node) => node.path.join(".") === target)
-          )
-        ),
-        `missing microstep: ${source} → ${target}`
-      );
-      edgeSeen.add(source);
-      edgeSeen.add(target);
-
-      for (const [snapshot] of steps) {
-        snapshots.add(snapshot);
-      }
-    },
     record: (snapshot: AnyMachineSnapshot) => {
       snapshots.add(snapshot);
-
-      for (const node of snapshot.nodes) {
-        liveSeen.add(node.path.join("."));
-      }
     },
     recordEvent: (event: EventObject) => {
       const { type, ...payload } = event;

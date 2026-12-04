@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // Tripwire for the type-level cost of large live machines (plan §7, Phase 0 spike 8): `createEffectActor` infers the
 // full service union of a machine with four parallel regions and ten registered Effect actors, and `RequirementsFrom`'s
 // depth budget (10) counts nested child machines, not nested states, so a deep state tree needs no `createStateConfig`
 // split for its requirements to be inferred.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

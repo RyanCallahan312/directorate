@@ -4,9 +4,9 @@ export const shipMachine = [
   control({
     compile: {
       code: 2322,
-      line: 7,
       negative:
         "test/controls/fixtures/ship-machine/kernel-boot-negative.ts.txt",
+      operation: "boot: epoch",
       positive:
         "test/controls/fixtures/ship-machine/kernel-boot-positive.ts.txt",
     },
@@ -19,9 +19,9 @@ export const shipMachine = [
   control({
     compile: {
       code: 2322,
-      line: 5,
       negative:
         "test/controls/fixtures/ship-machine/kernel-write-negative.ts.txt",
+      operation: 'adopted: Context["version"] = observed',
       positive:
         "test/controls/fixtures/ship-machine/kernel-write-positive.ts.txt",
     },
@@ -73,9 +73,9 @@ export const shipMachine = [
   control({
     compile: {
       code: 2344,
-      line: 12,
       negative:
         "test/controls/fixtures/ship-machine/nested-requirements-negative.ts.txt",
+      operation: "Effect.Services<typeof start>",
       positive:
         "test/controls/fixtures/ship-machine/nested-requirements-positive.ts.txt",
     },
@@ -207,14 +207,11 @@ export const shipMachine = [
     edits: [
       {
         file: "src/workflow/ship/machine/machine.ts",
-        find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { reconcile: true } },\n    }),\n",
-        replace: "",
-      },
-      {
-        file: "src/workflow/ship/machine/progress.ts",
-        find: '        initial: "absent",\n        states: {\n          absent: {},',
-        replace:
-          '        on: {\n          RECONCILE: ({ context }) => ({\n            context: { ...context, due: { reconcile: true } },\n          }),\n        },\n        initial: "absent",\n        states: {\n          absent: {},',
+        find: "RECONCILE: ({ context }) => ({\n  context: { ...context, due: { reconcile: true } },\n}),",
+        replace: `RECONCILE: ({ context, self }) =>
+          self.getSnapshot().hasTag("busy")
+            ? undefined
+            : { context: { ...context, due: { reconcile: true } } },`,
       },
     ],
     guards: [

@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 // Settings through the plugin: /directorate-configure in the TUI and OpenCode Desktop, and directorate_configure.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import {
   DEFAULT_BUDGET,

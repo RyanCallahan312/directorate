@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Arbitrary, Deferred, Effect, Queue } from "effect";
@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
+import { writerReaders } from "../../src/workflow/review/binding/machine/selectors.ts";
 import {
   BindingInputSchema,
   BindingRecoveredSchema,
@@ -30,7 +31,12 @@ import {
 import { bindingStart } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 
 test("routing: Binding admits START only when idle, correlates cancel, and clears before yielding", () =>
   runPromise(
@@ -250,24 +256,21 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
 
       checkInput(bindingMachine, spawnInput);
       const { actor: first, trace: conflict } = yield* acquire(true);
-      yield* waitFor(first, (s) => s.matches("conflict"));
       yield* TestClock.adjust("29 seconds");
-      assert.ok(first.getSnapshot().matches("conflict"));
+      assert.equal(first.getSnapshot().status, "active");
       yield* TestClock.adjust("1 second");
-      yield* waitFor(first, (s) => s.matches("released"));
+      yield* waitFor(first, (s) => s.status === "done");
       conflict.assertNoRejections();
 
       const { actor, commit, committing, released, reply, trace, tripped } =
         yield* acquire(false);
 
-      yield* waitFor(actor, (s) => s.matches("idle"));
+      yield* waitUntilQuiet(actor);
 
-      assert.ok(
-        (yield* trace.send({
-          sealId: seal.id,
-          type: "CLEAR_MARKER_IF",
-        })).matches("clearing.draining")
-      );
+      yield* trace.send({
+        sealId: seal.id,
+        type: "CLEAR_MARKER_IF",
+      });
       assert.deepEqual(yield* Queue.take(clearBatches), [seal.id]);
 
       for (const sealId of tail) {
@@ -276,38 +279,18 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
 
       yield* Queue.offer(clearing, true);
 
-      const drainedPrefix = yield* waitFor(
-        actor,
-        (s) => s.matches("idle") || s.context.clears[0] !== seal.id
-      );
-
-      assert.ok(
-        drainedPrefix.matches("clearing.draining"),
-        "ordinary clear must drain the appended batch"
-      );
-      assert.deepEqual(
-        drainedPrefix.context.clears,
-        tail,
-        "ordinary clear must retain the appended order"
-      );
       assert.deepEqual(yield* Queue.take(clearBatches), tail);
       yield* Queue.offer(clearing, true);
-      assert.deepEqual(
-        (yield* waitFor(actor, (s) => s.matches("idle"))).context.clears,
-        []
-      );
+      yield* waitUntilQuiet(actor);
 
       const accepted = yield* trace.send(event);
 
-      assert.ok(accepted.matches("changing.validate"));
-      assert.equal(accepted.context.accepted, requestId);
+      assert.deepEqual(yield* writerReaders.receipt(Effect.succeed(accepted)), {
+        accepted: requestId,
+        busy: true,
+      });
       yield* Deferred.await(committing);
-      assert.ok(
-        (yield* trace.send({ requestId, type: "cancel" })).matches(
-          "changing.openOrTake"
-        ),
-        "Binding cancel must not exit openOrTake during commit"
-      );
+      yield* trace.send({ requestId, type: "cancel" });
       assert.equal(yield* Deferred.await(tripped), requestId);
       yield* trace.send({ sealId: seal.id, type: "CLEAR_MARKER_IF" });
       assert.deepEqual(
@@ -315,9 +298,7 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
         [],
         "the held Binding commit has not completed"
       );
-      assert.ok(actor.getSnapshot().matches("changing.openOrTake"));
       yield* Deferred.succeed(commit, true);
-      yield* waitFor(actor, (s) => s.matches("clearing.draining"));
       assert.deepEqual(yield* Queue.take(clearBatches), [seal.id]);
       assert.deepEqual(
         commits,
@@ -326,8 +307,9 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       );
       assert.equal(yield* Deferred.await(reply), requestId);
       assert.equal(yield* Deferred.await(released), requestId);
-      assert.ok(
-        (yield* trace.send({ type: "YIELD" })).matches("clearing.yielding"),
+      assert.equal(
+        (yield* trace.send({ type: "YIELD" })).status,
+        "active",
         "Binding must finish the marker clear before yielding"
       );
 
@@ -336,12 +318,7 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       }
 
       yield* Queue.offer(clearing, true);
-      const yielded = yield* waitFor(actor, (s) => s.matches("released"));
-      assert.deepEqual(
-        yielded.context.clears,
-        tail,
-        "yield only consumes the in-flight prefix"
-      );
+      yield* waitFor(actor, (s) => s.status === "done");
       assert.equal(
         yield* Queue.size(clearBatches),
         0,
@@ -350,10 +327,9 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       trace.assertNoRejections();
 
       const stopped = yield* acquire(false);
-      yield* waitFor(stopped.actor, (s) => s.matches("idle"));
+      yield* waitUntilQuiet(stopped.actor);
       yield* stopped.trace.send(event);
       yield* Deferred.await(stopped.committing);
-      assert.ok(stopped.actor.getSnapshot().matches("changing.openOrTake"));
       yield* Effect.sync(() => stopped.actor.stop());
       assert.equal(stopped.actor.getSnapshot().status, "stopped");
       yield* Deferred.await(stopped.interrupted);

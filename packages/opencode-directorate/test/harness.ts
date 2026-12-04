@@ -1,4 +1,5 @@
-// The `node:test` adapter for the fake OpenCode host in `blackbox/fake-host.ts`: the temporary state root and
+import { afterEach } from "bun:test";
+// The `bun:test` adapter for the fake OpenCode host in `blackbox/fake-host.ts`: the temporary state root and
 // repositories, the activations each test builds and closes at its end, the holds it releases then, and the log and
 // process-table checks after every test. Each test gets its own host world (storage, instruction entries, the inbox,
 // session records) shared by every activation it builds unless it passes one: two Location activations, or an
@@ -8,6 +9,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -16,7 +18,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 import type { Agent, Skill } from "@opencode/plugin/effect";
@@ -47,6 +48,7 @@ import type {
   PermissionHookEvent,
   ToolInput,
 } from "./blackbox/fake-host.ts";
+import { cachedGitSpawnerLayer } from "./cached-git-spawner.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
@@ -142,36 +144,61 @@ export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
     Effect.promise(() => ending.promise)
   );
 
-// Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What the
-// test still holds goes first, however it ended.
-afterEach(async () => {
-  ending.resolve(true);
-
-  await runPromise(
-    Effect.forEach(scopes.splice(0), (scope) => Scope.close(scope, Exit.void), {
-      discard: true,
-    })
-  );
-
-  ending = Promise.withResolvers<true>();
-});
-
-// Global settings apply to every repository: no test leaves them for the next.
-afterEach(() => rmSync(home, { force: true, recursive: true }));
-
 // No actor of any activation a test built may drop an event: a dead letter is a protocol bug. Counted process-wide, so
 // the closing of a test's plugins counts toward it too.
 let deadLettersBefore = inspectionDeadLetters();
 
-afterEach(() => {
-  const deadLetters = inspectionDeadLetters();
-  const dropped = deadLetters - deadLettersBefore;
-  deadLettersBefore = deadLetters;
-  assert.equal(dropped, 0, `${dropped} dead letters`);
-});
+type AfterEachRegister = (fn: () => void | Promise<void>) => void;
 
-// After the plugins close, so their last logs count toward the test that ran them.
-afterEach(verifyLogs);
+/**
+ * Registers the per-test cleanup hooks (closing activations, clearing global settings, checking dead letters and logs,
+ * and resetting the test's host world). Standalone runs register via `bun:test`'s `afterEach`; multi-file Bun shards
+ * preload `bun:test`'s global `afterEach` so every file in the shard receives the same isolation.
+ */
+export const registerHarnessAfterEach = (register: AfterEachRegister) => {
+  // Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What
+  // the test still holds goes first, however it ended.
+  register(async () => {
+    ending.resolve(true);
+
+    await runPromise(
+      Effect.forEach(
+        scopes.splice(0),
+        (scope) => Scope.close(scope, Exit.void),
+        { discard: true }
+      )
+    );
+
+    ending = Promise.withResolvers<true>();
+  });
+
+  // Global settings apply to every repository: no test leaves them for the next.
+  register(() => {
+    if (existsSync(home)) {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+
+  register(() => {
+    const deadLetters = inspectionDeadLetters();
+    const dropped = deadLetters - deadLettersBefore;
+    deadLettersBefore = deadLetters;
+    assert.equal(dropped, 0, `${dropped} dead letters`);
+  });
+
+  // After the plugins close, so their last logs count toward the test that ran them.
+  register(verifyLogs);
+
+  // The next test starts from a host world of its own.
+  register(() => {
+    world = hostWorld();
+    worlds.clear();
+  });
+};
+
+if (process.env.DIRECTORATE_BUN_PRELOAD !== "1") {
+  registerHarnessAfterEach(afterEach);
+}
 
 // Remove temporary roots when the process exits, so multiple files sharing one runner process keep their template and state root.
 process.on("exit", () => {
@@ -321,12 +348,6 @@ export const secondsToSettle = async (
   return secondsToSettle(promise, adjust, most, moved + 1);
 };
 
-// The next test starts from a host world of its own.
-afterEach(() => {
-  world = hostWorld();
-  worlds.clear();
-});
-
 export type RpcMethodInput =
   | { previous?: ToolInput; scope: string; settings: ToolInput }
   | undefined;
@@ -391,7 +412,7 @@ export const harness = async (
   existing?: { agent: Types.DeepMutable<Agent.Info>; skill: Skill.Info },
   commandsLayer:
     | Layer.Layer<ChildProcessSpawner>
-    | Layer.Layer<never> = Layer.empty,
+    | Layer.Layer<never> = cachedGitSpawnerLayer,
   activate = plugin.effect,
   host: HostWorld = world
 ) => {

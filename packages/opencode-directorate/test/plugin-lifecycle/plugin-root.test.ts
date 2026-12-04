@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
@@ -33,7 +33,7 @@ import {
   testWorld,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
-import { expectWarnings, runPromise } from "../logs.ts";
+import { expectWarnings, runPromise, testSignal } from "../logs.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 
 type Observe = (step: string) => void;
@@ -277,7 +277,7 @@ const failPacket = (h: Harness, session: string) => ({
 test(
   "the root opens Review-only while boot is held, then reopens Ship before Review",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     withRoot(async (load, adjust, trace) => {
       const boot = Promise.withResolvers<true>();
       const scan = Promise.withResolvers<true>();
@@ -319,7 +319,7 @@ test(
         boot.resolve(true);
       }
 
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       assert.deepEqual(
         select(
           trace,
@@ -340,7 +340,7 @@ test(
       const seal = await launchChild(h);
       expectWarnings(/the host's event stream failed/u);
       h.bus.drop();
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       h.projectOutcome("succeeded", "child");
       assert.deepEqual(childStatus(seal), ["running"]);
       trace.length = 0;
@@ -361,7 +361,7 @@ test(
       }
 
       await receipt;
-      await settled(undefined, signal);
+      await settled(undefined, testSignal());
       assert.deepEqual(openTrace(trace), [
         "host pull 2",
         "ship scan at pull 2",
@@ -379,7 +379,7 @@ test(
 test(
   "one terminal host packet enters the cold Ship before Dispatch applies it to its Review",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     withRoot(async (load, adjust, trace) => {
       const h = await load();
 
@@ -387,7 +387,7 @@ test(
 
       const seal = await launchChild(h);
 
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       await retireWriter(h, "child");
 
       const readGate = Promise.withResolvers<true>();
@@ -434,7 +434,7 @@ test(
       }
 
       await handled;
-      await settled(undefined, signal);
+      await settled(undefined, testSignal());
       assert.ok(
         trace.includes("Directorate.childEvent"),
         "actual Dispatch used its captured activation context"
@@ -450,13 +450,13 @@ test(
 test(
   "an overrun Ship share recovers just the session in the packet, without a fleet scan",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     withRoot(async (load, adjust, trace) => {
       const h = await load();
 
       await makeActiveShip(h, "target");
       await makeActiveShip(h, "bystander");
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       await retireWriter(h, "target");
       await retireWriter(h, "bystander");
 
@@ -492,7 +492,7 @@ test(
           "the tap moved on at the Ship share deadline"
         );
         await handled;
-        await settled(undefined, signal);
+        await settled(undefined, testSignal());
         assert.deepEqual(
           select(trace, "ship scan at pull 1"),
           [],
@@ -518,13 +518,13 @@ test(
 test(
   "the two session.context callbacks execute Ship then the Review prefix with the activation's settings",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     withRoot(async (load, adjust, trace) => {
       mkdirSync(path.dirname(globalSettings), { recursive: true });
       writeFileSync(globalSettings, JSON.stringify({ mode: "full" }));
       const h = await load();
       await h.createSession("lead", "directorate_liaison");
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       const system: { text: string; type: "text" }[] = [];
       trace.length = 0;
 

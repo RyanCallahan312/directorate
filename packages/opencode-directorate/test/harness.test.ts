@@ -1,9 +1,9 @@
+import { test } from "bun:test";
 // The test harness's own guarantees: two Location activations share one state root and one host store, and a reload,
 // with or without overlap, hands a review to the activation that replaces the old one. The fake host's doubles are
 // pinned here through an activation that captures the host instead of running the plugin: what each read, write and
 // admission does, how a test holds them, and that a hold the test never let go of is released at its end.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 import { Session } from "@opencode/schema/session";
@@ -33,7 +33,7 @@ import {
   twoLocations,
 } from "./harness.ts";
 import type { Harness, HostContext, HostWorld } from "./harness.ts";
-import { runPromise, runPromiseExit } from "./logs.ts";
+import { runPromise, runPromiseExit, testSignal } from "./logs.ts";
 
 const seal = async (h: Harness) => {
   const sealed = await h.call("directorate_seal", {
@@ -130,9 +130,8 @@ test("the harness acknowledges an interrupted held event on the following pull",
   }
 });
 
-test("the harness filters raw events and resets each dropped subscription", async ({
-  signal,
-}) => {
+test("the harness filters raw events and resets each dropped subscription", async () => {
+  const signal = testSignal();
   const bus = eventBus(() => 1);
 
   const read = () =>

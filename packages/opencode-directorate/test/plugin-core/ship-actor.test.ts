@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, test } from "bun:test";
 // The live Ship actor over the fake OpenCode host: a render the host requests from inside an admission is answered by
 // the actor's parallel `context` region while `progress` is still submitting; a reload in the middle of an automatic
 // submission leaves both its intent and its outcome on disk and never resends the input; a ship is handed between two
@@ -9,7 +10,6 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";

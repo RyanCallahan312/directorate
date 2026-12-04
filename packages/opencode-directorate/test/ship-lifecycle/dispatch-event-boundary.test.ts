@@ -1,5 +1,5 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { Ref as LocationRef } from "@opencode/schema/location";
 import * as SessionEvent from "@opencode/schema/session-event";

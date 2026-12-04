@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // The handoff's reconciliation, decided from evidence alone: a sweep makes up for this instance's own missed callbacks
 // only once a turn has settled long enough for them to have come, and never resends an admission it cannot confirm.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Option } from "effect";
 

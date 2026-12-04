@@ -1,8 +1,6 @@
-// The host-facing surface: everything the plugin registers with OpenCode at load, in registration order. The host and
-// the model see exactly this, so surface.test.ts pins it to test/stored/surface.json. Event subscriptions are listed
-// apart from hooks: they start in fibers the load forks, so their place among the hooks is up to the scheduler. The
-// registrations are recorded through the shared fake host's registry (`blackbox/registry.ts`). This module imports the plugin by relative path and nothing else from src/, so the same capture runs against any
-// earlier tree of the package.
+// Record registrations before the fake host files them by name, so a duplicate remains visible. Agent transforms
+// are edits, so capture the resulting agent definitions instead. surface.test.ts decides which order matters;
+// event subscriptions start in forked fibers, independently of hook installation.
 import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +15,7 @@ import { ConfigProvider, Effect, Exit, Schema, Scope, Stream } from "effect";
 import { hostRegistry } from "./blackbox/registry.ts";
 import { isolatedEnv } from "./env.ts";
 import { runPromise } from "./memory-log.ts";
+import { openCodeVersion } from "./tool-context.ts";
 
 const { default: plugin } = await import("../src/index.ts");
 
@@ -105,7 +104,7 @@ export const captureSurface = async () => {
 
   const ctx = {
     agent: registry.agent,
-    app: { version: "2.4.2" },
+    app: { version: openCodeVersion },
     command: registry.command,
     event: {
       subscribe: (input?: { types?: readonly string[] }) => {

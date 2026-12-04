@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 // The subagent tool's after-hook finds the review a call was launched for without bringing any review up or claiming
 // it (plan §2.3, R6). The hook returns at its 10-second deadline while another activation keeps the writer; the
 // activation owns the queued result, which settles the launch once the review is free.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

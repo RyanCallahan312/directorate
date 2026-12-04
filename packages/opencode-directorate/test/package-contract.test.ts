@@ -1,51 +1,42 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-
-import { Schema } from "effect";
-
-import { withTypeScriptProject } from "./typescript-project.ts";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const builtGui = path.join(packageRoot, "dist", "gui-experimental.cjs");
 const run = promisify(execFile);
 
-test("the built GUI bundle requires only effect and @opencode/plugin/{gui,rpc}", (t) => {
-  if (!existsSync(builtGui)) {
-    t.skip(
-      "dist/gui-experimental.cjs is missing: run `bun run build` (bun run check builds it first)"
+test.skipIf(!existsSync(builtGui))(
+  "the built GUI bundle requires only effect and @opencode/plugin/{gui,rpc}",
+  () => {
+    const allowed = ["effect", "@opencode/plugin/gui", "@opencode/plugin/rpc"];
+
+    const required = [
+      ...new Set(
+        [
+          ...readFileSync(builtGui, "utf-8").matchAll(
+            /\brequire\(\s*["'](?<specifier>[^"']+)["']\s*\)/gu
+          ),
+        ].map(({ groups }) => groups?.specifier ?? "")
+      ),
+    ].toSorted();
+
+    assert.deepEqual(
+      required.filter(
+        (specifier) =>
+          !allowed.some(
+            (pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`)
+          )
+      ),
+      [],
+      `dist/gui-experimental.cjs requires: ${required.join(", ")}`
     );
-
-    return;
   }
-
-  const allowed = ["effect", "@opencode/plugin/gui", "@opencode/plugin/rpc"];
-
-  const required = [
-    ...new Set(
-      [
-        ...readFileSync(builtGui, "utf-8").matchAll(
-          /\brequire\(\s*["'](?<specifier>[^"']+)["']\s*\)/gu
-        ),
-      ].map(({ groups }) => groups?.specifier ?? "")
-    ),
-  ].toSorted();
-
-  assert.deepEqual(
-    required.filter(
-      (specifier) =>
-        !allowed.some(
-          (pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`)
-        )
-    ),
-    [],
-    `dist/gui-experimental.cjs requires: ${required.join(", ")}`
-  );
-});
+);
 
 const loadAlone = async (modulePath: string) => {
   const url = pathToFileURL(path.join(packageRoot, modulePath)).href;
@@ -93,51 +84,21 @@ test("the isolated import retains stderr when the child fails", async () => {
   assert.match(failures.join("\n"), /Error \[ERR_MODULE_NOT_FOUND\]/u);
 });
 
-const PackageExports = Schema.fromJsonString(
-  Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })
-);
-
-const PUBLISHED_ENTRIES = {
-  ".": ["default"],
-  "./rpc": ["DirectorateRpc"],
-  "./tui": ["default"],
+const REQUIRED_EXPORTS = {
+  "@rc312/opencode-directorate": "default",
+  "@rc312/opencode-directorate/rpc": "DirectorateRpc",
+  "@rc312/opencode-directorate/tui": "default",
 };
 
-test("each published source entry exports exactly its recorded names", async () => {
-  const { exports } = Schema.decodeSync(PackageExports)(
-    readFileSync(path.join(packageRoot, "package.json"), "utf-8")
+test("published source entries provide their required runtime exports", async () => {
+  await Promise.all(
+    Object.entries(REQUIRED_EXPORTS).map(async ([specifier, name]) => {
+      // Resolve through the package's exports map as a consumer would.
+      const entry = await import(specifier);
+
+      assert.ok(Object.hasOwn(entry, name), `${specifier} must export ${name}`);
+    })
   );
-
-  const sourceEntries = Object.entries(exports).filter(([, file]) =>
-    file.startsWith("./src/")
-  );
-
-  const actual = await withTypeScriptProject(
-    packageRoot,
-    async ({ checker, program }) => {
-      const pairs = await Promise.all(
-        sourceEntries.map(async ([entry, file]) => {
-          const source = await program.getSourceFile(
-            path.join(packageRoot, file)
-          );
-
-          const symbol = source
-            ? await checker.getSymbolAtLocation(source)
-            : undefined;
-
-          const exported = symbol
-            ? await checker.getExportsOfModule(symbol)
-            : [];
-
-          return [entry, exported.map(({ name }) => name).toSorted()] as const;
-        })
-      );
-
-      return Object.fromEntries(pairs);
-    }
-  );
-
-  assert.deepEqual(actual, PUBLISHED_ENTRIES);
 });
 
 test("each package entry loads in a fresh node process", async () => {

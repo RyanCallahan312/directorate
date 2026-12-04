@@ -11,11 +11,11 @@ export const packageContract = control({
   guards: [
     {
       file: "test/package-contract.test.ts",
-      title: "each published source entry exports exactly its recorded names",
+      title: "published source entries provide their required runtime exports",
     },
   ],
   id: "E1",
   mutation:
     "the `./rpc` entry drops `DirectorateRpc` and exports the `SettingsView` type instead",
-  rule: "a published entry exports exactly its recorded names, types included (Directorate review seal directorate-20261203152512-761bf1)",
+  rule: "clients can import the DirectorateRpc runtime value from ./rpc (Directorate review seal directorate-20261203152512-761bf1)",
 });

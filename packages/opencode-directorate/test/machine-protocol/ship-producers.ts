@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import { createEffectActor, waitFor } from "@xstate/effect";
@@ -40,9 +40,8 @@ import {
   withPlan,
 } from "../machine-routing/ship-fixture.ts";
 
-test("Ship producers decode correlated reads, nested absence and renders without a write", (t) =>
+test("Ship producers decode correlated reads, nested absence and renders without a write", () =>
   runProtocol(
-    t,
     Effect.gen(function* shipProducers() {
       const location = yield* Schema.decodeEffect(Location.Ref)({
         directory: repo(),

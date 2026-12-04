@@ -1,10 +1,10 @@
+import { test } from "bun:test";
 // Two activations of one Location sharing a state root, as an overlapping reload leaves them: a review's live writer
 // moves to whichever activation is asked, mid-review, and back; each command reads what the other committed. A dead
 // letter would log a warning, which fails the test.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 

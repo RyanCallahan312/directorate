@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // One rule for the tap's shares of a host event (plan §2.3, audit N2): a share is done once what the event carries is
 // committed or durably on its way to its aggregate (admitted into the Ship actor's inbox; queued on the review, which
 // reconciles if the write fails later), and fails otherwise, so the Station marks exactly that aggregate to reconcile
@@ -5,7 +6,6 @@
 // review whose write fails while the tap waits, whatever the failure, is marked by the Station, not by the write; and a
 // write the tap stopped waiting for marks its review itself if it fails later.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Execution } from "@opencode/schema/session-event";

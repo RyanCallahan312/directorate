@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // A Ship being stopped (a handover, an eviction, a drain) finishes the job in hand and takes up nothing more; what its
 // inbox still holds, every host event or hook it admitted and never took up, is handed to its next writer, which takes
 // it up first. For each kind of event a ship's inbox can hold, a ship stopped with that event still queued and the
 // successor it hands over to end in the same state as a ship that applied the event itself.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";

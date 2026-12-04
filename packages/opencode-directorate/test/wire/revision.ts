@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -51,7 +51,7 @@ interface Revision {
   readonly entry: URL;
 }
 
-const command = (
+const command = async (
   cwd: string,
   executable: string,
   args: readonly string[],
@@ -60,77 +60,46 @@ const command = (
 ) => {
   signal?.throwIfAborted();
 
-  const child = spawn(executable, args, {
+  const options: Bun.SpawnOptions.OptionsObject<"ignore", "pipe", "pipe"> = {
     cwd,
-    detached: true,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  const closed = Promise.withResolvers<string>();
-
-  let output = "";
-  let errors = "";
-  let launchError: Error | undefined;
-
-  const abort = () => {
-    if (child.pid !== undefined) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch (error) {
-        if (!(
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "ESRCH"
-        )) {
-          launchError = new Error(`Could not stop ${executable}`, {
-            cause: error,
-          });
-        }
-      }
-    }
+    stderr: "pipe",
+    stdin: "ignore",
+    stdout: "pipe",
   };
 
-  child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
-    output += chunk;
-  });
-  child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
-    errors += chunk;
-  });
-  child.once("error", (error) => {
-    launchError = error;
-  });
-  child.once("close", (code, termination) => {
-    signal?.removeEventListener("abort", abort);
-
-    if (launchError !== undefined) {
-      closed.reject(launchError);
-    } else if (signal?.aborted) {
-      closed.reject(signal.reason);
-    } else if (
-      code === 0 &&
-      (executable !== "bun" ||
-        !/^\s*(?:error|warn(?:ing)?|hint|notice)\b/imu.test(
-          `${errors}\n${output}`
-        ))
-    ) {
-      closed.resolve(output);
-    } else {
-      closed.reject(
-        new Error(
-          `${executable} ${args.join(" ")} (${termination ?? code}):\n${errors}${output}`
-        )
-      );
-    }
-  });
-
-  signal?.addEventListener("abort", abort, { once: true });
-
-  if (signal?.aborted) {
-    abort();
+  if (env !== undefined) {
+    options.env = { ...env };
   }
 
-  return closed.promise;
+  if (signal !== undefined) {
+    options.signal = signal;
+  }
+
+  const child = Bun.spawn([executable, ...args], options);
+
+  const [code, output, errors] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+
+  if (signal?.aborted) {
+    throw signal.reason;
+  }
+
+  if (
+    code === 0 &&
+    (executable !== "bun" ||
+      !/^\s*(?:error|warn(?:ing)?|hint|notice)\b/imu.test(
+        `${errors}\n${output}`
+      ))
+  ) {
+    return output;
+  }
+
+  throw new Error(
+    `${executable} ${args.join(" ")} (${child.signalCode ?? code}):\n${errors}${output}`
+  );
 };
 
 const git = (root: string, args: readonly string[], signal?: AbortSignal) =>

@@ -31,7 +31,8 @@ export const substitute = (
 
 export const withFixtures = <A>(
   overrides: Readonly<Record<string, string>>,
-  run: (project: Project) => Promise<A> | A
+  run: (project: Project) => Promise<A> | A,
+  options?: { readonly isolated?: boolean }
 ) => {
   const configPath = join(packageRoot, "tsconfig.json");
 
@@ -39,16 +40,28 @@ export const withFixtures = <A>(
     ([file, text]) => [join(sourceRoot, file), text] as const
   );
 
-  const newFiles = fixtures.flatMap(([file]) =>
-    existsSync(file) ? [] : [relative(packageRoot, file)]
-  );
-
-  if (newFiles.length > 0) {
-    const config = readFileSync(configPath, "utf-8");
+  if (options?.isolated) {
+    const config = JSON.parse(readFileSync(configPath, "utf-8"));
     fixtures.push([
       configPath,
-      config.replace("{", `{"files":${JSON.stringify(newFiles)},`),
+      JSON.stringify({
+        compilerOptions: config.compilerOptions,
+        extends: config.extends,
+        files: Object.keys(overrides).map((file) => `src/${file}`),
+      }),
     ]);
+  } else {
+    const newFiles = fixtures.flatMap(([file]) =>
+      existsSync(file) ? [] : [relative(packageRoot, file)]
+    );
+
+    if (newFiles.length > 0) {
+      const config = readFileSync(configPath, "utf-8");
+      fixtures.push([
+        configPath,
+        config.replace("{", `{"files":${JSON.stringify(newFiles)},`),
+      ]);
+    }
   }
 
   return withTypeScriptProject(

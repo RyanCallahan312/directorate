@@ -6,10 +6,18 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect, FileSystem, Layer, Result, Schema, Sink } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Predicate,
+  Result,
+  Schema,
+  Sink,
+  Stream,
+} from "effect";
 import { badArgument } from "effect/PlatformError";
-import { ChildProcess } from "effect/process";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import * as bindings from "./bindings.ts";
@@ -20,32 +28,62 @@ const { join } = nodePath;
 const { ActiveSeal, exportReview, Host, SealJson } = bindings;
 const pendingJournalMethod = bindings.pendingJournalMethod ?? "settle";
 
-const script = `
-const [command, action, value] = process.argv.slice(1);
-if (command === "session" && action === "export" && value === "ses_liaison2") {
-  process.stdout.write(JSON.stringify({ info: { id: value }, messages: [] }) + "\\n");
-} else if (command === "api" && action === "get" && value.includes("/ses_liaison2/")) {
-  process.stdout.write(Buffer.from([0xff, 0x00]));
-} else process.exit(1);
-`;
+const encoder = new TextEncoder();
+
+const fakeOpencodeHandle = (args: readonly string[]) => {
+  const [command, action, value] = args;
+  let stdout: Uint8Array = new Uint8Array(0);
+  let code = 1;
+
+  if (
+    command === "session" &&
+    action === "export" &&
+    value === "ses_liaison2"
+  ) {
+    stdout = encoder.encode(
+      `${JSON.stringify({ info: { id: value }, messages: [] })}\n`
+    );
+    code = 0;
+  } else if (
+    command === "api" &&
+    action === "get" &&
+    value !== undefined &&
+    value.includes("/ses_liaison2/")
+  ) {
+    stdout = new Uint8Array([0xff, 0x00]);
+    code = 0;
+  }
+
+  const stream = stdout.byteLength === 0 ? Stream.empty : Stream.make(stdout);
+
+  return ChildProcessSpawner.makeHandle({
+    all: stream,
+    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    pid: ChildProcessSpawner.ProcessId(process.pid),
+    stderr: Stream.empty,
+    stdin: Sink.drain,
+    stdout: stream,
+    unref: Effect.succeed(Effect.void),
+  });
+};
 
 const cli = Layer.effect(
-  ChildProcessSpawner,
-  ChildProcessSpawner.pipe(
-    Effect.map((native) => ({
-      ...native,
-      spawn: (request: ChildProcess.Command) =>
-        native.spawn(
-          ChildProcess.isStandardCommand(request) &&
-            request.command === "opencode"
-            ? ChildProcess.make(
-                process.execPath,
-                ["-e", script, "--", ...request.args],
-                request.options
-              )
-            : request
-        ),
-    }))
+  ChildProcessSpawner.ChildProcessSpawner,
+  ChildProcessSpawner.ChildProcessSpawner.pipe(
+    Effect.map((native) =>
+      ChildProcessSpawner.make((request) =>
+        ChildProcess.isStandardCommand(request) &&
+        request.command === "opencode"
+          ? Effect.succeed(
+              fakeOpencodeHandle(request.args.filter(Predicate.isString))
+            )
+          : native.spawn(request)
+      )
+    )
   )
 ).pipe(
   Layer.provide(

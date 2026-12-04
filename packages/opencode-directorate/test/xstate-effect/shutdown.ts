@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // Tripwire for Station's epoch fence (plan §2.2 R4, Phase 0 spike 8): the installed `@opencode/plugin` lets a plugin
 // subscribe to `location.shutdown`, the ephemeral event OpenCode publishes when it shuts a Location's services down.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { LocationEvent } from "@opencode/schema/location-event";

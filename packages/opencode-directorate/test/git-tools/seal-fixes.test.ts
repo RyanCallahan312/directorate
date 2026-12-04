@@ -1,9 +1,9 @@
+import { afterAll, afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import { ConfigProvider, Effect, Layer, Ref, Result, Schema } from "effect";
 
@@ -34,7 +34,7 @@ const { join } = nodePath;
 const state = fs.mkdtempSync(join(tmpdir(), "directorate-state-"));
 const dirs = [state];
 
-after(() => {
+afterAll(() => {
   for (const d of dirs) {
     fs.rmSync(d, { force: true, recursive: true });
   }
@@ -216,9 +216,8 @@ const notMissing = (e: Error) =>
   ) &&
   !/not found|Rejected evidence|Use side:"old"/u.test(e.message);
 
-test(
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "an installed dependency that cannot be read fails as unreadable, not as missing or rejected",
-  { skip: process.platform === "win32" || process.getuid?.() === 0 },
   async () => {
     const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
     write(dir, "src/a.ts", "b\n");

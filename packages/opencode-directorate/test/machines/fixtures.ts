@@ -1,3 +1,4 @@
+import { settlement } from "../../src/feature/dispatch/machine/machine.ts";
 import { activation } from "./activation.ts";
 import { binding } from "./binding.ts";
 import { holding } from "./holding.ts";
@@ -18,3 +19,6 @@ export const machines: readonly LiveMachine[] = [
   ship,
   observer,
 ];
+
+// Dispatch takes pure steps from persisted runs; it does not receive actor events.
+export const pureMachines = [{ exported: "settlement", machine: settlement }];

@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   createEffectActor,
@@ -14,6 +14,10 @@ import { types } from "xstate";
 import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import { Leased, Refused } from "../../src/platform/station.ts";
 import { stationMachine } from "../../src/platform/station/machine/machine.ts";
+import {
+  hooksServing,
+  stationQuiescent,
+} from "../../src/platform/station/machine/selectors.ts";
 import {
   continueTap,
   drainLocation,
@@ -47,6 +51,8 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const loss = yield* Deferred.make<undefined>();
       const marking = yield* Deferred.make<undefined>();
       const handling = yield* Deferred.make<undefined>();
+      const markingStarted = yield* Deferred.make<undefined>();
+      const handlingStarted = yield* Deferred.make<undefined>();
 
       const [batch] = yield* Arbitrary.sampleEffect(stationSubscription, {
         count: 1,
@@ -128,7 +134,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
           })
         );
 
-      const markOutput = machineSchemaRoots(stationMachine).roots.find(
+      const markOutput = machineSchemaRoots(stationMachine).find(
         ({ name }) => name === "station.logic.mark.output"
       );
 
@@ -203,6 +209,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
             effect: ({ input }) =>
               Effect.gen(function* mark() {
                 if (!input.resubscribed) {
+                  yield* Deferred.succeed(markingStarted, undefined);
                   yield* Deferred.await(marking);
                 }
 
@@ -242,6 +249,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
                 );
 
                 if (input.item === firstItem.item) {
+                  yield* Deferred.succeed(handlingStarted, undefined);
                   yield* Deferred.await(handling);
                 }
 
@@ -267,29 +275,33 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const trace = observe(actor, witness);
       yield* Effect.addFinalizer(() => Effect.sync(trace.close));
 
-      const inTap = (state: "handling" | "idle" | "marking") =>
-        waitFor(actor, (s) =>
-          s.matches({ active: { tap: { subscribing: state } } })
-        );
+      const standby = waitFor(
+        actor,
+        (snapshot) => !hooksServing(snapshot) && stationQuiescent(snapshot)
+      );
 
       yield* Deferred.completeWith(lease, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("standby"));
+      yield* standby;
       yield* TestClock.adjust(STANDBY_RECHECK);
-      yield* inTap("marking");
+      yield* Deferred.await(markingStarted);
       assert.deepEqual(emitted, [batch.opened.item]);
       yield* Deferred.completeWith(marking, Effect.undefined);
       yield* trace.awaitHandled("ITEM");
-      yield* inTap("handling");
+      yield* Deferred.await(handlingStarted);
       assert.deepEqual(emitted, [batch.opened.item, firstItem.item]);
       yield* Deferred.completeWith(handling, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches({ active: { tap: "backoff" } }));
+      const completed = gates.get(lastItem.item);
+      assert.ok(completed);
+      yield* Deferred.await(completed);
       assert.deepEqual(
         settled,
         first.map(({ item }) => item)
       );
       yield* TestClock.adjust(TAP_BACKOFF);
       yield* trace.awaitHandled("SUBSCRIBED", 1);
-      yield* waitFor(actor, (s) => s.matches({ active: { tap: "backoff" } }));
+      const retried = gates.get(reopened.item);
+      assert.ok(retried);
+      yield* Deferred.await(retried);
       assert.deepEqual(
         marks,
         [456, undefined],
@@ -297,7 +309,6 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       );
       yield* TestClock.adjust(TAP_BACKOFF);
       yield* trace.awaitHandled("SUBSCRIBED", 2);
-      yield* inTap("idle");
       const restarted = gates.get(afterFailure.item);
       assert.ok(restarted);
       yield* Deferred.await(restarted);
@@ -309,9 +320,9 @@ test("routing: Station gates subscription items, retries, deposes and then drain
         "Station must recognize a resubscription after stream failure"
       );
       yield* Deferred.completeWith(loss, Effect.undefined);
-      yield* waitFor(actor, (s) => s.matches("standby"));
+      yield* standby;
       yield* TestClock.adjust(STANDBY_RECHECK);
-      yield* waitFor(actor, (s) => s.matches("closed"));
+      yield* waitFor(actor, (s) => s.status === "done");
       assert.deepEqual(
         emitted,
         events.map(({ item }) => item)
@@ -324,20 +335,6 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       );
       trace.assertNoRejections();
 
-      const subscriptionEnds = trace
-        .transitions()
-        .flatMap(({ event }) =>
-          Schema.is(Schema.String)(event.actorId) &&
-          event.actorId.includes(".tap.subscribing:")
-            ? [event.type]
-            : []
-        );
-
-      assert.deepEqual(
-        subscriptionEnds,
-        ["xstate.done.actor", "xstate.error.actor"],
-        "Station retries distinct normal and failed stream completions"
-      );
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));

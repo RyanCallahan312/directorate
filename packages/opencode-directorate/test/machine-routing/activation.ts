@@ -1,10 +1,16 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
 
 import { activationMachine } from "../../src/platform/activation/machine/machine.ts";
+import {
+  isActivationOpen,
+  isActivationOpenOrFenced,
+  isActivationQuiet,
+  isStandDownComplete,
+} from "../../src/platform/activation/machine/selectors.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
@@ -35,29 +41,27 @@ test("routing: activation remembers a resume during drain and fences permanently
       yield* Effect.addFinalizer(() => Effect.sync(trace.close));
 
       // Mailroom suspend/resume and the permanent fence are independent of drain completion.
-      assert.ok(
-        (yield* trace.send({ type: "SUSPEND" })).matches(
-          "standingDown.remainSuspended"
-        )
-      );
-      assert.equal(
-        (yield* trace.send({ type: "RESUME" })).matches("standingDown.reopen"),
-        true,
-        "activation must remember a resume requested during drain"
-      );
+      yield* trace.send({ type: "SUSPEND" });
+      assert.equal(isActivationQuiet(actor.getSnapshot()), false);
+      yield* trace.send({ type: "RESUME" });
+      assert.equal(isActivationOpen(actor.getSnapshot()), false);
       yield* Deferred.completeWith(first, Effect.undefined);
-      yield* waitFor(actor, (snapshot) => snapshot.matches("open"));
+      yield* waitFor(actor, isActivationOpen);
 
       yield* trace.send({ type: "SUSPEND" });
       yield* Deferred.completeWith(second, Effect.undefined);
-      yield* waitFor(actor, (snapshot) => snapshot.matches("suspended"));
-      assert.ok((yield* trace.send({ type: "FENCE" })).matches("fenced"));
-      assert.ok(
-        (yield* trace.send({ type: "RESUME" })).matches("fenced"),
+      yield* waitFor(actor, isStandDownComplete);
+      assert.equal(isActivationOpen(actor.getSnapshot()), false);
+      yield* trace.send({ type: "FENCE" });
+      assert.ok(isActivationOpenOrFenced(actor.getSnapshot()));
+      yield* trace.send({ type: "RESUME" });
+      assert.equal(
+        isActivationOpen(actor.getSnapshot()),
+        false,
         "a fenced activation must ignore resume"
       );
       yield* Deferred.completeWith(last, Effect.undefined);
-      yield* waitFor(actor, (snapshot) => snapshot.matches("drained"));
+      yield* waitFor(actor, (snapshot) => snapshot.status === "done");
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)

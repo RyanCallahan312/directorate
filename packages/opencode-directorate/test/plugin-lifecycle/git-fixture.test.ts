@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { repo as harnessRepo } from "../harness.ts";
 import { g, repo as reviewRepo } from "../review-support.ts";

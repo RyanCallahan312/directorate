@@ -1,9 +1,9 @@
+import { afterAll, test } from "bun:test";
 // The Review port conformance suite, run against the live bureau in review-actor-port.test.ts.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
@@ -138,7 +138,7 @@ const tick = Effect.promise(() => delay(5));
 export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
   const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-port-"));
 
-  after(() => rmSync(stateDir, { force: true, recursive: true }));
+  afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
   const run = <A, E>(body: Effect.Effect<A, E, PortServices>) =>
     runPromise(
@@ -296,7 +296,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
           )
           .pipe(Effect.forkChild);
 
-        yield* Effect.promise(() => delay(120));
+        yield* Effect.promise(() => delay(15));
         assert.equal(yield* Ref.get(wrote), false, "the write waits");
         yield* Deferred.succeed(release, true);
         assert.equal(

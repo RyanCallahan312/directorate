@@ -1,35 +1,33 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
+  renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import { releasePin } from "../release-pin.ts";
+import { historicalWireInputs } from "./cases.ts";
 import type { Request, Responses } from "./protocol.ts";
-import { withRevision } from "./revision.ts";
+import { resolveBunCache } from "./revision.ts";
 
 const { join } = nodePath;
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-const candidateBindings = new URL("bindings.ts", import.meta.url);
 
 // The older revision is resolved against this frozen adapter, never the candidate's TypeScript graph.
-const releaseBindings = new URL("v0.2.0-bindings.ts.txt", import.meta.url);
-
-export interface Admission {
-  readonly packageRoot: string;
-  readonly bindings?: URL;
-}
+const releaseBindings = new URL("release-bindings.ts.txt", import.meta.url);
 
 const adapterFiles = [
   "worker.ts",
@@ -48,35 +46,39 @@ export type Worker = <R extends Request>(
 const withSpawnedWorker = async <T>(
   root: string,
   entry: string,
+  signal: AbortSignal,
   use: (worker: Worker) => Promise<T>
 ): Promise<T> => {
-  const child = spawn(process.execPath, [entry], {
+  signal.throwIfAborted();
+
+  const controller = new AbortController();
+
+  const child = Bun.spawn([process.execPath, entry], {
     cwd: root,
-    stdio: ["pipe", "pipe", "pipe"],
+    signal: AbortSignal.any([signal, controller.signal]),
+    stderr: "pipe",
+    stdin: "pipe",
+    stdout: "pipe",
   });
 
-  let stderr = "";
-  child.stderr.setEncoding("utf-8");
-  child.stderr.on("data", (chunk: string) => {
-    stderr += chunk;
+  const stderrPromise = new Response(child.stderr).text();
+
+  const lines = createInterface({
+    crlfDelay: Infinity,
+    input: Readable.fromWeb(child.stdout),
   });
 
-  const exited = once(child, "close").then(([code, signal]) => ({
-    code,
-    signal,
-  }));
-
-  const lines = createInterface({ crlfDelay: Infinity, input: child.stdout });
   const iterator = lines[Symbol.asyncIterator]();
 
   const worker: Worker = async (request) => {
     child.stdin.write(`${JSON.stringify(request)}\n`);
+    await child.stdin.flush();
     const next = await iterator.next();
 
     if (next.done) {
-      const exit = await exited;
+      const [code, stderr] = await Promise.all([child.exited, stderrPromise]);
       assert.fail(
-        `${request.op} worker in ${root} closed early (code=${exit.code}, signal=${exit.signal}): ${stderr}`
+        `${request.op} worker in ${root} closed early (code=${code}, signal=${child.signalCode}): ${stderr}`
       );
     }
 
@@ -98,121 +100,193 @@ const withSpawnedWorker = async <T>(
     return out;
   } finally {
     lines.close();
-    child.stdin.end();
+    await child.stdin.end();
 
     if (!succeeded) {
-      child.kill("SIGTERM");
+      controller.abort();
     }
 
-    const exit = await exited;
+    const [code, stderr] = await Promise.all([child.exited, stderrPromise]);
 
     if (succeeded) {
-      assert.equal(exit.code, 0, `worker in ${root}: ${stderr}`);
+      assert.equal(code, 0, `worker in ${root}: ${stderr}`);
       assert.equal(stderr, "", `worker in ${root} must not print diagnostics`);
     }
   }
 };
 
-const withWorker = async <T>(
+const withReleaseWorker = async <T>(
   root: string,
-  bindings: URL,
-  side: "candidate" | "release",
+  signal: AbortSignal,
   use: (worker: Worker) => Promise<T>
 ) => {
-  if (root === packageRoot && bindings === candidateBindings) {
-    return withSpawnedWorker(
-      root,
-      fileURLToPath(new URL("worker.ts", import.meta.url)),
-      use
-    );
-  }
-
   const adapter = mkdtempSync(join(root, "test", ".wire-"));
-  const generators = join(root, "test", "arbitraries.ts");
-  const generatorParts = join(root, "test", "arbitraries");
-  // Only an isolated admission candidate may need the current generator staged beside it.
-  const installGenerator = side === "candidate" && !existsSync(generators);
-  const installParts = installGenerator && !existsSync(generatorParts);
 
   try {
-    if (installGenerator) {
-      copyFileSync(new URL("../arbitraries.ts", import.meta.url), generators);
-    }
-
-    if (installParts) {
-      mkdirSync(generatorParts);
-      copyFileSync(
-        new URL("../arbitraries/machines.ts", import.meta.url),
-        join(generatorParts, "machines.ts")
-      );
-    }
-
     for (const file of adapterFiles) {
       copyFileSync(new URL(file, import.meta.url), join(adapter, file));
     }
 
-    copyFileSync(bindings, join(adapter, "bindings.ts"));
+    copyFileSync(releaseBindings, join(adapter, "bindings.ts"));
 
-    return await withSpawnedWorker(root, join(adapter, "worker.ts"), use);
+    return await withSpawnedWorker(
+      root,
+      join(adapter, "worker.ts"),
+      signal,
+      use
+    );
   } finally {
     rmSync(adapter, { force: true, recursive: true });
-
-    if (installParts) {
-      rmSync(generatorParts, { force: true, recursive: true });
-    }
-
-    if (installGenerator) {
-      rmSync(generators, { force: true });
-    }
   }
 };
 
-const checkFrozenFixtures = (previous: string) => {
+const checkHistoricalInputs = (previous: string) => {
   const local = join(packageRoot, "test", "stored");
   const reference = join(previous, "test", "stored");
-  const names = readdirSync(reference).toSorted();
-  assert.deepEqual(
-    readdirSync(local).toSorted(),
-    names,
-    "stored fixture set is frozen"
-  );
 
-  for (const name of names) {
+  for (const name of historicalWireInputs) {
     assert.deepEqual(
       readFileSync(join(local, name)),
       readFileSync(join(reference, name)),
-      `stored fixture is frozen: ${name}`
+      `historical wire input is frozen: ${name}`
     );
   }
 };
 
+const packageSubpath = "packages/opencode-directorate";
+
+const runCommand = async (
+  cwd: string,
+  executable: string,
+  args: readonly string[],
+  signal?: AbortSignal,
+  env?: NodeJS.ProcessEnv
+) => {
+  signal?.throwIfAborted();
+
+  const options: Bun.SpawnOptions.OptionsObject<"ignore", "pipe", "pipe"> = {
+    cwd,
+    stderr: "pipe",
+    stdin: "ignore",
+    stdout: "pipe",
+  };
+
+  if (env !== undefined) {
+    options.env = { ...env };
+  }
+
+  if (signal !== undefined) {
+    options.signal = signal;
+  }
+
+  const child = Bun.spawn([executable, ...args], options);
+
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+
+  if (signal?.aborted) {
+    throw signal.reason;
+  }
+
+  if (code === 0) {
+    return stdout;
+  }
+
+  throw new Error(
+    `${executable} ${args.join(" ")} (${child.signalCode ?? code}):\n${stderr}${stdout}`
+  );
+};
+
+/**
+ * Materializes an immutable historical commit once into `$TMPDIR/directorate-wire-cache/<commit>` with its own frozen
+ * `bun install --frozen-lockfile`, avoiding repeated worktree + install overhead across test runs.
+ */
+const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
+  const commit = execFileSync(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+    { cwd: repoRoot, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
+  ).trim();
+
+  const cacheRoot = join(tmpdir(), "directorate-wire-cache");
+  mkdirSync(cacheRoot, { recursive: true });
+
+  const target = join(cacheRoot, commit);
+  const ready = join(target, ".ready");
+
+  if (existsSync(ready)) {
+    return join(target, packageSubpath);
+  }
+
+  const staging = mkdtempSync(join(cacheRoot, `.staging-${commit}-`));
+  const archive = join(staging, "tree.tar");
+  const checkout = join(staging, "checkout");
+  const home = join(staging, "home");
+
+  mkdirSync(checkout);
+  mkdirSync(home);
+
+  try {
+    await runCommand(
+      repoRoot,
+      "git",
+      ["archive", "--format=tar", `--output=${archive}`, commit],
+      signal
+    );
+    await runCommand(repoRoot, "tar", ["-xf", archive, "-C", checkout], signal);
+
+    const cache =
+      process.env.BUN_INSTALL_CACHE_DIR ?? resolveBunCache(repoRoot);
+
+    await runCommand(
+      checkout,
+      "bun",
+      ["install", "--frozen-lockfile"],
+      signal,
+      {
+        BUN_INSTALL_CACHE_DIR: cache,
+        HOME: home,
+        PATH: process.env.PATH,
+        TMPDIR: staging,
+      }
+    );
+
+    writeFileSync(join(checkout, ".ready"), `${commit}\n`);
+
+    try {
+      renameSync(checkout, target);
+    } catch {
+      if (!existsSync(ready)) {
+        throw new Error(`failed to publish cached revision ${commit}`);
+      }
+    }
+  } finally {
+    rmSync(staging, { force: true, recursive: true });
+  }
+
+  return join(target, packageSubpath);
+};
+
 export const withWireRevisions = async (
   signal: AbortSignal,
-  admission: Admission | undefined,
   use: (previous: Worker, candidate: Worker) => Promise<void>
 ) => {
-  await withRevision(
-    {
-      mode: "installed",
-      ref: admission === undefined ? "refs/tags/v0.2.0" : "refs/tags/sem-base",
-      repoRoot,
-      signal,
-    },
-    (previous) => {
-      checkFrozenFixtures(previous.packageRoot);
+  const previousPackageRoot = await ensureCachedRevision(
+    releasePin.ref,
+    signal
+  );
 
-      return withWorker(
-        previous.packageRoot,
-        releaseBindings,
-        "release",
-        (base) =>
-          withWorker(
-            admission?.packageRoot ?? packageRoot,
-            admission?.bindings ?? candidateBindings,
-            "candidate",
-            (candidate) => use(base, candidate)
-          )
-      );
-    }
+  checkHistoricalInputs(previousPackageRoot);
+
+  await withReleaseWorker(previousPackageRoot, signal, (base) =>
+    withSpawnedWorker(
+      packageRoot,
+      fileURLToPath(new URL("worker.ts", import.meta.url)),
+      signal,
+      (candidate) => use(base, candidate)
+    )
   );
 };

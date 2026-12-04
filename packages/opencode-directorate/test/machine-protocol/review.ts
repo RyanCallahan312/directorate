@@ -1,6 +1,6 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import {
@@ -78,9 +78,8 @@ const cuts = [
 ] as const;
 
 for (const [index, cut] of cuts.entries()) {
-  test(`Review protocol: ${cut}`, { timeout: 5000 }, (t) =>
+  test(`Review protocol: ${cut}`, { timeout: 5000 }, () =>
     runProtocol(
-      t,
       Effect.gen(function* reviewScenario() {
         const directory = repo();
 

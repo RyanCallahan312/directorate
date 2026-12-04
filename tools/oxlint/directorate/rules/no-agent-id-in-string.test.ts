@@ -1,63 +1,51 @@
+import { fileURLToPath } from "node:url";
+
 import { RuleTester } from "oxlint/plugins-dev";
 
+import {
+  AgentIds,
+  agentIdSource,
+} from "../../../../packages/opencode-directorate/src/feature/agents/agent-ids.ts";
 import { noAgentIdInStringRule } from "./no-agent-id-in-string.ts";
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
-const options = [
-  {
-    ids: ["directorate_liaison", "directorate_seat"],
-    owner: "feature/agents/agent.ts",
-  },
-];
-
 const error = { messageId: "agentIdInString" };
+const owner = fileURLToPath(agentIdSource);
 
 tester.run("directorate/no-agent-id-in-string", noAgentIdInStringRule, {
   invalid: [
-    {
-      code: 'const text = "Only directorate_liaison runs a review.";',
+    ...Object.values(AgentIds).map((id) => ({
+      code: `const text = "Use ${id} for this review.";`,
       errors: [error],
-      name: "id in a string",
-      options,
-    },
+      name: `registry id ${id} in a string`,
+    })),
     {
-      // oxlint-disable-next-line no-template-curly-in-string -- the rule under test reads this source text
-      code: "const text = `launch a new directorate_seat for ${model}`;",
+      code: `const text = \`launch a new ${AgentIds.seat} for \${model}\`;`,
       errors: [error],
       name: "id in a template",
-      options,
     },
     {
       code: 'const id = "directorate_liaison";',
       errors: [error],
-      filename: "src/feature/agents/access.ts",
-      name: "bare id outside the owner",
-      options,
+      filename: "src/feature/agents/agent.ts",
+      name: "the agent schema module is not exempt",
+    },
+    {
+      code: 'const id = "directorate_liaison";',
+      errors: [error],
+      filename: "other/src/feature/agents/agent-ids.ts",
+      name: "another module with the owner's name is not exempt",
     },
   ],
   valid: [
+    `const text = \`Only \${Liaison.id} runs a review.\`;`,
+    'const tool = "directorate_seal";',
     {
-      // oxlint-disable-next-line no-template-curly-in-string -- the rule under test reads this source text
-      code: "const text = `Only ${Liaison.id} runs a review.`;",
-      options,
+      code: `export const AgentIds = { liaison: "${AgentIds.liaison}" } as const;`,
+      filename: owner,
     },
-    {
-      code: 'const tool = "directorate_seal";',
-      options,
-    },
-    {
-      code: 'const id = "directorate_liaison";',
-      filename: "src/feature/agents/agent.ts",
-      options,
-    },
-    {
-      code: 'const id = "directorate_liaison";',
-      filename: "src\\feature\\agents\\agent.ts",
-      options,
-    },
-    'const text = "Only directorate_liaison runs a review.";',
   ],
 });

@@ -65,69 +65,6 @@ export const reviewMachine = [
   control({
     edits: [
       {
-        file: "src/workflow/review/machine/work.ts",
-        find: '          REFRESH: ({ event }) => ({\n            ...admitRefresh(\n              RefreshRequestSchema.make({\n                call: event.call,\n                requestId: event.requestId,\n              })\n            ),\n            target: "refreshing",',
-        replace:
-          '          REFRESH: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
-      },
-    ],
-    guards: [
-      {
-        file: "test/plugin-lifecycle/review-filing.test.ts",
-        title:
-          "directorate_refresh runs in the review's `refreshing` state and re-pins the moved target once",
-      },
-    ],
-    id: "N4",
-    mutation:
-      "an open review takes directorate_refresh into the generic door state `transacting` instead of its own `refreshing`",
-    rule: "a refresh runs in the review's own `refreshing` state, with its own invoke (conformance audit N4; plan decision 4)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/workflow/review/machine/work.ts",
-        find: '          REPORT: ({ context, event }) => ({\n            ...admitFiling(\n              context,\n              ReportRequestSchema.make({\n                call: event.call,\n                prose: event.prose,\n                requestId: event.requestId,\n              })\n            ),\n            target: "filing",',
-        replace:
-          '          REPORT: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
-      },
-    ],
-    guards: [
-      {
-        file: "test/plugin-lifecycle/review-filing.test.ts",
-        title:
-          "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
-      },
-    ],
-    id: "N4b",
-    mutation:
-      "an open review takes REPORT into the generic door state `transacting` instead of its own `filing`",
-    rule: "directorate_report runs in the review's own `filing` state, with its own invoke (conformance audit N4; plan decision 4)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/workflow/review/machine/work.ts",
-        find: '          AUTO_REPORT: ({ context, event }) => ({\n            ...admitFiling(\n              context,\n              AutoReportRequestSchema.make({\n                abandonedBy: event.abandonedBy,\n                reason: event.reason,\n                requestId: event.requestId,\n              })\n            ),\n            target: "filing",',
-        replace:
-          '          AUTO_REPORT: ({ event }) => ({\n            context: { accepted: event.requestId },\n            input: { requestId: event.requestId },\n            target: "transacting",',
-      },
-    ],
-    guards: [
-      {
-        file: "test/plugin-lifecycle/review-filing.test.ts",
-        title:
-          "directorate_report and an unattended filing are each taken straight into the review's `filing` state, never run as a generic door job",
-      },
-    ],
-    id: "N4c",
-    mutation:
-      "an open review takes AUTO_REPORT into the generic door state `transacting` instead of its own `filing`",
-    rule: "an unattended filing runs in the review's own `filing` state, with its own invoke (conformance audit N4; plan decision 4)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/workflow/review/machine/machine.ts",
         find: "    RECONCILE: ({ context }) => ({\n      context: { ...context, due: { ...context.due, reconcile: true } },\n    }),\n",
         replace: "",

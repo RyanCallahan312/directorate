@@ -1,9 +1,9 @@
+import { test } from "bun:test";
 // Ledger listing and review recovery: what a reload or restart finds of each session's review, and re-checks.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";

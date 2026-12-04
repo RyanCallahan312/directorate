@@ -11,7 +11,7 @@
     "lib": ["ESNext"],
     "jsx": "preserve",
     "allowImportingTsExtensions": true,
-    "types": ["node"],
+    "types": ["node", "bun"],
     "noEmit": true,
     "plugins": [
       {

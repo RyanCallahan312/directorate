@@ -71,7 +71,9 @@ export const station = [
     edits: [
       {
         file: "src/platform/station/events-effect.ts",
-        find: /let first = Option\.some\(\n {6}yield\* readChunk\.pipe\([\s\S]*?\n {4}\);/u,
+        find: `let first = Option.some(
+          yield* readChunk.pipe(Effect.forkIn(scope, { startImmediately: true }))
+        );`,
         replace: "let first = Option.none();",
       },
     ],

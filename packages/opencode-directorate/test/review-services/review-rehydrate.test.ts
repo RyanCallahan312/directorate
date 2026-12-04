@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 // A review brought up again (by a boot, a handover, or a reload) settles the runs a missed event left outstanding from
 // the host's record at once, not at its watch 30 seconds later; one brought up only to serve a read asks nothing of the
 // host.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

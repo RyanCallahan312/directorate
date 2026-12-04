@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Effect, Exit, Schema, Tracer } from "effect";
 import type { Duration } from "effect";
@@ -17,7 +17,7 @@ import {
   state,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
-import { expectWarnings, runPromise } from "../logs.ts";
+import { expectWarnings, runPromise, testSignal } from "../logs.ts";
 
 const ChildStates = Schema.fromJsonString(
   Schema.Struct({
@@ -92,7 +92,7 @@ const observeTouched = (
 test(
   "a failed Review share selects distinct named seals once, rejects malformed names, and leaves bystanders alone",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     runPromise(
       Effect.gen(function* reviewMiss() {
         yield* TestClock.setTime(Date.now());
@@ -117,7 +117,7 @@ test(
         const adjust = (duration: Duration.Input) =>
           run(TestClock.adjust(duration));
 
-        const drain = () => settled(adjust, signal);
+        const drain = () => settled(adjust, testSignal());
 
         yield* Effect.promise(async () => {
           const h = await harness(repo(), undefined, run);

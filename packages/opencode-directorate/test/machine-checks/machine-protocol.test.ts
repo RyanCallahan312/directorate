@@ -1,4 +1,4 @@
-import { afterEach } from "node:test";
+import { afterEach } from "bun:test";
 
 import { verifyLogs } from "../logs.ts";
 import "../machine-protocol/binding.ts";

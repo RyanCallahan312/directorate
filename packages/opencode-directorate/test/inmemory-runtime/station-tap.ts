@@ -1,9 +1,11 @@
+import { afterEach, test } from "bun:test";
 // The Station over duties a test drives: the tap subscribes before it reconciles the gap, a share that fails or runs past
 // its deadline marks what it touched to reconcile and never holds the next event, an activation a newer one superseded
 // on its Location stops handling events, an event two activations hear is handled once (both shares), the Gate waits
 // with deadlines, a failed boot scan is refused and run again, and a deleted session's parent hint goes.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 import { Location } from "@opencode/schema/location";
 import {
@@ -311,7 +313,7 @@ for (const first of ["host", "Mailroom"] as const) {
     ));
 }
 
-test("the live heard slot installs only on an ID-bearing event that reaches deduplication", () =>
+const checkLazyHearing = () =>
   scenario((world) =>
     Effect.gen(function* lazyHearing() {
       const symbol = Symbol.for("@rc312/opencode-directorate/heard@1");
@@ -351,7 +353,35 @@ test("the live heard slot installs only on an ID-bearing event that reaches dedu
       yield* a.close;
       assert.equal(descriptor()?.value, installed.value);
     })
-  ));
+  );
+
+const runBun = promisify(execFile);
+
+test("the live heard slot installs only on an ID-bearing event that reaches deduplication", async () => {
+  if (process.env.DIRECTORATE_HEARD_PROBE === "1") {
+    await checkLazyHearing();
+
+    return;
+  }
+
+  // The nonconfigurable slot can already be installed by any test sharing this process.
+  const { stderr } = await runBun(
+    process.execPath,
+    [
+      "test",
+      "--only-failures",
+      "--test-name-pattern",
+      "^the live heard slot installs only on an ID-bearing event that reaches deduplication$",
+      import.meta.filename,
+    ],
+    {
+      env: { ...process.env, DIRECTORATE_HEARD_PROBE: "1" },
+      timeout: 30_000,
+    }
+  );
+
+  assert.match(stderr, /^\s*1 pass$/mu);
+});
 
 test("the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate", () =>
   scenario((world) =>

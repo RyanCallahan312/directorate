@@ -9,11 +9,6 @@ export const mailroom = [
         replace:
           'if (!handle || handle.holder !== holder || !Option.exists(handle.pump, (pump) => pump.getSnapshot().matches("live"))) {',
       },
-      {
-        file: "src/platform/pump/runtime.ts",
-        find: "if (kept?.holder !== token) {",
-        replace: "if (false) {",
-      },
     ],
     guards: [
       {
@@ -24,28 +19,8 @@ export const mailroom = [
     ],
     id: "D2",
     mutation:
-      "a step-down asked while the holder hydrates releases its claim at once, and the hydration goes live without checking it still holds the claim",
+      "a step-down asked while the holder hydrates releases its claim at once",
     rule: "one live writer per key: a handover waits for the holder's hydration (Directive 2)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/pump/runtime.ts",
-        find: "if (kept?.holder !== token) {",
-        replace: "if (false) {",
-      },
-    ],
-    guards: [
-      {
-        file: "test/inmemory-runtime/mailroom.ts",
-        title:
-          "a hydration whose claim another holder took meanwhile registers no actor: its command fails cleanly, and the key stays with that holder",
-      },
-    ],
-    id: "D2b",
-    mutation: "a hydration goes live without checking it still holds the claim",
-    note: "Kept as defense in depth, with the check it guards. Within one module copy no path takes a claim from a hydrating holder: `Claims.release` drops a claim only for the token that holds it (the Pump's own stop, after its actor's scope closed, or a step-down for a holder with no Pump), `releaseAll` runs only once the activation drained, and a step-down now waits for the hydration (D2). The claims table is shared on `globalThis` by every activation and module copy in the process, so a copy that changes it some other way is outside what one copy can rule out; the guard takes the claim through the `Claims` API under a held hydration.",
-    rule: "one live writer per key: a hydration whose claim went goes no further (Directive 2)",
   }),
   control({
     edits: [

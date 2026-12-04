@@ -1,6 +1,6 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import {
@@ -77,11 +77,10 @@ const stationEvent = (id: string) =>
 test(
   "Station protocol: a held share gates the next host pull; a failure is marked without stopping the tap",
   { timeout: 5000 },
-  (t) => {
+  () => {
     expectWarnings(/station injected share failure/u);
 
     return runProtocol(
-      t,
       Effect.gen(function* stationScenario() {
         const host = yield* hostAt(repo());
         const trace = protocolTrace();
@@ -178,9 +177,8 @@ const leaseRecord = Schema.decodeEffect(
 test(
   "Lease protocol: the link publishes a whole holding and only its last user vacates it",
   { timeout: 5000 },
-  (t) =>
+  () =>
     runProtocol(
-      t,
       Effect.gen(function* leaseScenario() {
         const context = yield* protocolContext(
           yield* hostAt(repo()),
@@ -284,9 +282,8 @@ test(
 test(
   "Observer protocol: same seal at a new phase, then follows a writer change",
   { timeout: 5000 },
-  (t) =>
+  () =>
     runProtocol(
-      t,
       Effect.gen(function* observeHandover() {
         const directory = repo();
         const host = yield* hostAt(directory);

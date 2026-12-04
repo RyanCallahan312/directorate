@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 import { SessionEvent } from "@opencode/schema/session-event";
@@ -74,14 +74,16 @@ const {
   testWorld,
 } = await import("../harness.ts");
 
-const { expectWarnings, runPromise } = await import("../logs.ts");
+const { expectWarnings, runPromise, testSignal } = await import("../logs.ts");
 const { sealJson, shipState } = await import("../plugin-support.ts");
 
 const close = (h: Harness) => h.built.run(Scope.close(h.scope, Exit.void));
 const probes = () => slotMap("inspect@1", "settled");
 
-test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
-  runPromise(
+test("live cross-copy reload", { timeout: 20_000 }, () => {
+  const signal = testSignal();
+
+  return runPromise(
     Effect.gen(function* overlap() {
       yield* TestClock.setTime(Date.now());
       const context = yield* Effect.context<never>();
@@ -554,5 +556,5 @@ test("live cross-copy reload", { timeout: 20_000 }, ({ signal }) =>
         }
       });
     }).pipe(Effect.provide(TestClock.layer()))
-  )
-);
+  );
+});

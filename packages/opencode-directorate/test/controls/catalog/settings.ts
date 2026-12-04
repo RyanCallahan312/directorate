@@ -24,15 +24,10 @@ export const settings = [
   control({
     edits: [
       {
-        file: "src/feature/settings/store.ts",
-        find: '  const saving = yield* processLock("settings");',
-        replace: "  const saving = yield* keyedLock;",
-      },
-      {
-        file: "src/feature/settings/store.ts",
-        find: 'import { GitCommands, processLock } from "../../platform/platform.ts";',
+        file: "src/platform/mailroom/permits.ts",
+        find: "const permits = shared();",
         replace:
-          'import { keyedLock } from "../../platform/keyed-lock.ts";\nimport { GitCommands } from "../../platform/platform.ts";',
+          'const permits = family === "settings" ? freshPermits() : shared();',
       },
     ],
     guards: [

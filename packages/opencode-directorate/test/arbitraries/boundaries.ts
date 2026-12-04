@@ -159,23 +159,38 @@ const possibleCallee = (expression: Expression): boolean =>
   (isParenthesizedExpression(expression) &&
     possibleCallee(expression.expression));
 
-export const codecBoundaries = async (project: Project) => {
+export const codecBoundaries = async (
+  project: Project,
+  onlyFiles?: ReadonlySet<string>
+) => {
   const { checker } = project;
-  const files = await semanticFiles(project, src);
+  const allFiles = await semanticFiles(project, src);
 
   const parsed = new Set(
-    files.map(({ source }) => path.relative(src, source.fileName))
+    allFiles.map(({ source }) => path.relative(src, source.fileName))
   );
 
-  const missing = globSync(["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"], {
-    cwd: src,
-  }).filter((file) => !parsed.has(file));
+  const expectedFiles =
+    onlyFiles === undefined
+      ? globSync(["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"], {
+          cwd: src,
+        })
+      : [...onlyFiles];
+
+  const missing = expectedFiles.filter((file) => !parsed.has(file));
 
   assert.deepEqual(
     missing,
     [],
     "Stored boundary inventory must parse every TypeScript source file"
   );
+
+  const files =
+    onlyFiles === undefined
+      ? allFiles
+      : allFiles.filter(({ source }) =>
+          onlyFiles.has(path.relative(src, source.fileName))
+        );
 
   const calls = files.flatMap(({ nodes }) =>
     nodes
@@ -253,6 +268,9 @@ export const assertRegisteredCodecs = (boundaries: readonly string[]) => {
 };
 
 export const assertJsonCodecInventory = () =>
-  withTypeScriptProject(packageRoot, async (project) =>
-    assertRegisteredCodecs(await codecBoundaries(project))
-  );
+  withTypeScriptProject(packageRoot, async (project) => {
+    const boundaries = await codecBoundaries(project);
+    assertRegisteredCodecs(boundaries);
+
+    return boundaries;
+  });

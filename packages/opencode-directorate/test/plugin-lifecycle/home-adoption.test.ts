@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // Home adoption across two Locations of one process (plan R2, R3), now that the Claims session hints are process-wide
 // and no longer decide whose a review is: a review opened in Location A is never adopted by Location B, neither at
 // B's boot nor after a gap in B's event stream, even while no writer holds it; it is served by B only on demand, when
 // a tool call in B asks for it.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { Effect, Exit, Scope } from "effect";
 import type { Duration } from "effect";

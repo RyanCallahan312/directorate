@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // /directorate-configure's walk against scripted dialogs and a scripted settings RPC: the scope picker without a global
 // file, why a save was refused, a file that changed under the dialog, and how the host adapter ends a run.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { Effect } from "effect";
 

@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { chmodSync, symlinkSync, unlinkSync } from "node:fs";
-import { afterEach, test } from "node:test";
 
 import { Deferred, Effect, Fiber, Layer, Path, Result, Stream } from "effect";
 import { ChildProcess } from "effect/process";

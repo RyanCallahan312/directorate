@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 
 import {
   Cause,

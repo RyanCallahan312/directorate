@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // The Station: one OpenCode server per state root. A second server's activation succeeds on standby, with inert hooks
 // and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
 // server that loses its lease stops every writer at once.
@@ -11,7 +12,6 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Effect, Exit, Schema, Scope } from "effect";

@@ -1,7 +1,7 @@
+import { onTestFinished, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Deferred, Effect, FileSystem, Schema } from "effect";
@@ -9,15 +9,15 @@ import type { SnapshotFrom } from "xstate";
 
 import { SealJson } from "../../src/seal/record.ts";
 import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
+import { bindingQuiet } from "../../src/workflow/review/binding/machine/selectors.ts";
 import { harness, repo, settled, state, testWorld } from "../harness.ts";
-import { runPromise } from "../logs.ts";
+import { runPromise, testSignal } from "../logs.ts";
 
 type BindingSnapshot = SnapshotFrom<typeof bindingMachine>;
 
-test("routing: Binding keeps the real pair commit in flight after caller cancellation", async ({
-  mock,
-  signal,
-}) => {
+test("routing: Binding keeps the real pair commit in flight after caller cancellation", async () => {
+  const signal = testSignal();
+
   const real = await runPromise(
     Effect.service(FileSystem.FileSystem).pipe(
       Effect.provide(NodeFileSystem.layer)
@@ -62,9 +62,8 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
   const h = await harness(repo(), undefined, withDisk);
   const session = h.S("lead");
   const { transition } = bindingMachine;
-  mock.method(
-    bindingMachine,
-    "transition",
+
+  const spy = spyOn(bindingMachine, "transition").mockImplementation(
     (...args: Parameters<typeof transition>) => {
       const [before, event] = args;
       const result = transition.apply(bindingMachine, args);
@@ -80,6 +79,8 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
       return result;
     }
   );
+
+  onTestFinished(() => spy.mockRestore());
 
   const caller = new AbortController();
 
@@ -114,13 +115,15 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
       signal,
     });
 
-    assert.ok(
-      before.matches("changing.openOrTake"),
-      "caller cancellation reaches the real openOrTake invoke"
+    assert.equal(
+      bindingQuiet(before),
+      false,
+      "caller cancellation reaches a busy writer"
     );
-    assert.ok(
-      after.matches("changing.openOrTake"),
-      "Binding cancel must not exit the real openOrTake commit"
+    assert.equal(
+      bindingQuiet(after),
+      false,
+      "cancellation cannot release the writer before the commit finishes"
     );
     assert.deepEqual(journals, [], "no publish before release");
 

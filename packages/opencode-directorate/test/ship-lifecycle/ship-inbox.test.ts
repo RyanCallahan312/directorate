@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, test } from "bun:test";
 // Nothing waits behind a Ship job that should not (plan Machine 4; §2.3). `status` reads the committed record at once,
 // even while a job holds the ship, and claims nothing. A host event the tap hands a busy ship is admitted at once into
 // the actor's inbox: the tap's wait for its answer ends at the hook deadline, and the event is still applied, in turn,
@@ -5,7 +6,6 @@
 // in flight lands before the record is removed. Every test runs on the harness's temporary state root and host storage
 // and checks the process's dead-letter count.
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {

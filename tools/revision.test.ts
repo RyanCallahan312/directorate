@@ -1,3 +1,4 @@
+import { onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -5,9 +6,9 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { releasePin } from "../packages/opencode-directorate/test/release-pin.ts";
 import { resolveBunCache } from "../packages/opencode-directorate/test/wire/revision.ts";
 import { withRevision } from "./revision.ts";
 
@@ -18,9 +19,7 @@ const candidatePackageRoot = path.join(
   "packages/opencode-directorate"
 );
 
-const base = { ref: "refs/tags/sem-base", repoRoot } as const;
-
-const release = { ref: "refs/tags/v0.2.0", repoRoot } as const;
+const release = { ref: releasePin.ref, repoRoot } as const;
 
 const overlap = {
   ...release,
@@ -37,14 +36,14 @@ const git = (cwd: string, ...args: string[]) =>
 
 const worktrees = (cwd: string) => git(cwd, "worktree", "list", "--porcelain");
 
-test("Bun cache resolution honors overrides and installed revisions reject invalid paths", async (t) => {
+test("Bun cache resolution honors overrides and installed revisions reject invalid paths", async () => {
   const root = await mkdtemp(
     path.join(await realpath(tmpdir()), "directorate-bun-cache-")
   );
 
   const original = process.env.BUN_INSTALL_CACHE_DIR;
 
-  t.after(async () => {
+  onTestFinished(async () => {
     if (original === undefined) {
       delete process.env.BUN_INSTALL_CACHE_DIR;
     } else {
@@ -132,18 +131,17 @@ test("overlap loads distinct public source with the same installed package ident
       path.join(candidatePackageRoot, "src/index.ts")
     );
 
-    execFileSync(process.execPath, [
-      "--experimental-import-meta-resolve",
-      "--input-type=module",
-      "--eval",
-      `import assert from "node:assert/strict";
-       for (const dependency of ["effect", "xstate", "@xstate/effect", "@opencode/plugin/effect"]) {
-         const [old, candidate] = process.argv.slice(1).map((entry) => import.meta.resolve(dependency, entry));
-         assert.equal(old, candidate);
-       }`,
-      historical.entry.href,
-      candidate.href,
-    ]);
+    for (const dependency of [
+      "effect",
+      "xstate",
+      "@xstate/effect",
+      "@opencode/plugin/effect",
+    ]) {
+      const resolve = (entrypoint: URL) =>
+        Bun.resolveSync(dependency, path.dirname(fileURLToPath(entrypoint)));
+
+      assert.equal(resolve(historical.entry), resolve(candidate), dependency);
+    }
 
     const [oldModule, newModule] = await Promise.all([
       import(historical.entry.href),
@@ -159,6 +157,30 @@ test("overlap loads distinct public source with the same installed package ident
 });
 
 test("callback failure and abort both remove the materialized revision", async () => {
+  const root = await mkdtemp(
+    path.join(await realpath(tmpdir()), "directorate-revision-abort-")
+  );
+
+  onTestFinished(() => rm(root, { force: true, recursive: true }));
+  git(root, "init", "--template=");
+  await writeFile(
+    path.join(root, "package.json"),
+    '{\n  "name": "revision-abort-fixture",\n  "private": true\n}\n'
+  );
+  git(root, "add", "package.json");
+  git(
+    root,
+    "-c",
+    "user.name=Revision Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-m",
+    "Minimal frozen fixture"
+  );
+
   const reason = new Error("stop revision");
   const controller = new AbortController();
 
@@ -175,7 +197,12 @@ test("callback failure and abort both remove the materialized revision", async (
   );
   await assert.rejects(
     withRevision(
-      { ...base, mode: "installed", signal: controller.signal },
+      {
+        mode: "installed",
+        ref: "HEAD",
+        repoRoot: root,
+        signal: controller.signal,
+      },
       ({ entry }) => {
         installedEntry = entry;
         controller.abort(reason);
@@ -190,16 +217,16 @@ test("callback failure and abort both remove the materialized revision", async (
   assert.equal(existsSync(overlapEntry), false);
   assert.equal(existsSync(installedEntry), false);
   assert.ok(
-    !worktrees(repoRoot).includes(
+    !worktrees(root).includes(
       path.resolve(fileURLToPath(installedEntry), "../../../..")
     )
   );
 });
 
-test("a failed frozen install does not call the consumer or leave a worktree", async (t) => {
+test("a failed frozen install does not call the consumer or leave a worktree", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "directorate-revision-test-"));
 
-  t.after(() => rm(root, { force: true, recursive: true }));
+  onTestFinished(() => rm(root, { force: true, recursive: true }));
   git(root, "init");
   await writeFile(path.join(root, "package.json"), "not valid JSON");
   git(root, "add", "package.json");

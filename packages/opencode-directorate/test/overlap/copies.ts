@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as nodeModule from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -10,6 +9,7 @@ import type { Context, Layer } from "effect";
 import type * as Entry from "../../src/index.ts";
 import type { claimKey as claimKeyOf } from "../../src/platform/claims.ts";
 import type { ProcessClaims } from "../process-claims.ts";
+import { releasePin } from "../release-pin.ts";
 
 const loadCandidate = async (entry: URL) => {
   const plugin: typeof Entry = await import(entry.href);
@@ -36,7 +36,7 @@ const loadCandidate = async (entry: URL) => {
   };
 };
 
-// These paths and export names describe v0.2.0 (and the sem-base admission tag), not the current source layout.
+// These paths describe the source layout from release-pin.ts. Drop the adapter when that layout expires.
 const loadReference = async (entry: URL): Promise<ReferenceCopy> => {
   const fromEntry = (relative: string) => new URL(relative, entry).href;
   const plugin: typeof Entry = await import(entry.href);
@@ -77,29 +77,10 @@ type ReferenceCopy = Omit<CandidateCopy, "claims"> & {
 
 export type Copy = CandidateCopy | ReferenceCopy;
 
-interface BunResolveRuntime {
-  readonly Transpiler: new (opts: { readonly loader: "ts" }) => {
-    readonly scanImports: (
-      code: string
-    ) => readonly { readonly kind: string; readonly path: string }[];
-  };
-  readonly resolveSync: (specifier: string, parent: string) => string;
-}
-
-const bunRuntime = (): BunResolveRuntime | undefined => {
-  // SAFETY: optional runtime feature property present only under Bun.
-  const host = globalThis as { readonly Bun?: BunResolveRuntime };
-
-  return host.Bun;
-};
-
-const scanBunDependencies = (
-  bun: BunResolveRuntime,
-  entry: URL,
-  rootUrl: string,
-  dependencies: Map<string, string>
-) => {
-  const transpiler = new bun.Transpiler({ loader: "ts" });
+const scanDependencies = (entry: URL) => {
+  const rootUrl = new URL(".", entry).href;
+  const dependencies = new Map<string, string>();
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
   const visited = new Set<string>();
   const queue = [fileURLToPath(entry)];
 
@@ -117,14 +98,14 @@ const scanBunDependencies = (
         const specifier = imp.path;
 
         if (specifier.startsWith(".")) {
-          const resolved = bun.resolveSync(specifier, path.dirname(file));
+          const resolved = Bun.resolveSync(specifier, path.dirname(file));
 
           if (pathToFileURL(resolved).href.startsWith(rootUrl)) {
             queue.push(resolved);
           }
         } else if (!specifier.includes(":") && !specifier.startsWith("/")) {
           const targetUrl = pathToFileURL(
-            bun.resolveSync(specifier, path.dirname(file))
+            Bun.resolveSync(specifier, path.dirname(file))
           ).href;
 
           const previous = dependencies.get(specifier);
@@ -137,58 +118,27 @@ const scanBunDependencies = (
       }
     }
   }
+
+  return dependencies;
 };
 
-const watchDependencies = (
-  first: URL,
-  second: URL,
-  firstRoot: string,
-  secondRoot: string,
-  firstDependencies: Map<string, string>,
-  secondDependencies: Map<string, string>
-) => {
-  const bun = bunRuntime();
+const checkHostRuntime = (candidate: URL, reference: URL) => {
+  for (const name of ["@opencode/plugin", "@opencode/schema"]) {
+    const resolve = (entry: URL) =>
+      Bun.resolveSync(
+        `${name}/package.json`,
+        fileURLToPath(new URL(".", entry))
+      );
 
-  if (bun !== undefined) {
-    scanBunDependencies(bun, first, firstRoot, firstDependencies);
-    scanBunDependencies(bun, second, secondRoot, secondDependencies);
-
-    return {
-      deregister: () => {
-        // Static scan already recorded every reachable runtime dependency.
-      },
-    };
+    const manifest = resolve(candidate);
+    assert.equal(resolve(reference), manifest, `both copies use one ${name}`);
+    const { version } = JSON.parse(readFileSync(manifest, "utf-8"));
+    assert.equal(
+      version,
+      releasePin.opencode,
+      `${name} supports the pinned release`
+    );
   }
-
-  return nodeModule.registerHooks({
-    resolve(specifier, context, resolve) {
-      const resolved = resolve(specifier, context);
-      const parentUrl = context.parentURL ?? "";
-      let dependencies: Map<string, string> | undefined;
-
-      if (parentUrl.startsWith(firstRoot)) {
-        dependencies = firstDependencies;
-      } else if (parentUrl.startsWith(secondRoot)) {
-        dependencies = secondDependencies;
-      }
-
-      if (
-        dependencies &&
-        !specifier.startsWith(".") &&
-        !specifier.includes(":") &&
-        !specifier.startsWith("/")
-      ) {
-        const previous = dependencies.get(specifier);
-        assert.ok(
-          previous === undefined || previous === resolved.url,
-          `${specifier} resolved to two runtimes in one copy`
-        );
-        dependencies.set(specifier, resolved.url);
-      }
-
-      return resolved;
-    },
-  });
 };
 
 export const loadCopies = async <A>(
@@ -201,55 +151,40 @@ export const loadCopies = async <A>(
     ? [reference, candidate]
     : [candidate, reference];
 
-  const firstRoot = new URL(".", first).href;
-  const secondRoot = new URL(".", second).href;
-  const firstDependencies = new Map<string, string>();
-  const secondDependencies = new Map<string, string>();
+  checkHostRuntime(candidate, reference);
+  const firstDependencies = scanDependencies(first);
+  const secondDependencies = scanDependencies(second);
 
-  // Capture actual ESM resolutions, not the declared package versions or the paths a CJS resolver would choose.
-  const hook = watchDependencies(
-    first,
-    second,
-    firstRoot,
-    secondRoot,
-    firstDependencies,
-    secondDependencies
-  );
+  const a = await (referenceFirst
+    ? loadReference(first)
+    : loadCandidate(first));
 
-  try {
-    const a = await (referenceFirst
-      ? loadReference(first)
-      : loadCandidate(first));
+  const observed = await betweenImports(first);
 
-    const observed = await betweenImports(first);
+  const b = await (referenceFirst
+    ? loadCandidate(second)
+    : loadReference(second));
 
-    const b = await (referenceFirst
-      ? loadCandidate(second)
-      : loadReference(second));
+  assert.notEqual(a.activate, b.activate, "two real plugin entrypoints");
+  assert.notEqual(a.oweEvent, b.oweEvent, "two real owed-event writers");
+  assert.notEqual(a.takeOwed, b.takeOwed, "two real owed-event readers");
 
-    assert.notEqual(a.activate, b.activate, "two real plugin entrypoints");
-    assert.notEqual(a.oweEvent, b.oweEvent, "two real owed-event writers");
-    assert.notEqual(a.takeOwed, b.takeOwed, "two real owed-event readers");
-
-    for (const specifier of [
-      "effect",
-      "xstate",
-      "@xstate/effect",
-      "@opencode/plugin/effect",
-      "@opencode/schema/session-message",
-    ]) {
-      assert.ok(firstDependencies.has(specifier), `first loads ${specifier}`);
-      assert.ok(secondDependencies.has(specifier), `second loads ${specifier}`);
-    }
-
-    for (const [specifier, target] of firstDependencies) {
-      if (secondDependencies.has(specifier)) {
-        assert.equal(secondDependencies.get(specifier), target, specifier);
-      }
-    }
-
-    return [a, b, observed] as const;
-  } finally {
-    hook.deregister();
+  for (const specifier of [
+    "effect",
+    "xstate",
+    "@xstate/effect",
+    "@opencode/plugin/effect",
+    "@opencode/schema/session-message",
+  ]) {
+    assert.ok(firstDependencies.has(specifier), `first loads ${specifier}`);
+    assert.ok(secondDependencies.has(specifier), `second loads ${specifier}`);
   }
+
+  for (const [specifier, target] of firstDependencies) {
+    if (secondDependencies.has(specifier)) {
+      assert.equal(secondDependencies.get(specifier), target, specifier);
+    }
+  }
+
+  return [a, b, observed] as const;
 };

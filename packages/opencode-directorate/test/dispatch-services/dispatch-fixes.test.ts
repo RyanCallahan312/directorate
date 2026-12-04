@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // Dispatch's hooks and session-event consumer act only on what the door committed: a launch or a child link the seal
 // failed to save is neither sent on nor bound.
 import assert from "node:assert/strict";
@@ -5,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -53,7 +53,7 @@ const present = <T>(value: T | null | undefined): T => {
 
 const dirs: string[] = [];
 
-after(() => {
+afterAll(() => {
   for (const d of dirs) {
     rmSync(d, { force: true, recursive: true });
   }

@@ -11,7 +11,10 @@ import {
   Predicate,
   Result,
   Schema,
+  Sink,
+  Stream,
 } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   BindingIntent,
@@ -26,6 +29,39 @@ import {
 import type { ShipState } from "./bindings.ts";
 import { generated } from "./generated.ts";
 import type { Request, WireCase, WireResult } from "./protocol.ts";
+
+const notAGitRepoBytes = new TextEncoder().encode(
+  "fatal: not a git repository (or any of the parent directories): .git\n"
+);
+
+const notAGitRepoLayer = Layer.succeed(
+  ChildProcessSpawner.ChildProcessSpawner,
+  ChildProcessSpawner.make((command) => {
+    if (ChildProcess.isStandardCommand(command) && command.command === "git") {
+      const stderr = Stream.make(notAGitRepoBytes);
+
+      return Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          all: stderr,
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          pid: ChildProcessSpawner.ProcessId(process.pid),
+          stderr,
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        })
+      );
+    }
+
+    return Effect.die(
+      new Error(`unexpected command in wire codecs: ${command._tag}`)
+    );
+  })
+);
 
 const SESSION = SessionIdSchema.make("ses_wire");
 
@@ -230,11 +266,14 @@ export const readWrite = ({
       Effect.provide(
         platformLayer.pipe(
           Layer.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnvRecord({
-                DIRECTORATE_SETTINGS: file,
-                DIRECTORATE_STATE_DIR: path.join(directory, "state"),
-              })
+            Layer.merge(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnvRecord({
+                  DIRECTORATE_SETTINGS: file,
+                  DIRECTORATE_STATE_DIR: path.join(directory, "state"),
+                })
+              ),
+              notAGitRepoLayer
             )
           )
         )

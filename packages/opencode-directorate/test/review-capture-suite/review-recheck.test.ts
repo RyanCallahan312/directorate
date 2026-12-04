@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // Re-checks and closing: carried findings and receipts, assume-unchanged diffs, worktree signatures, and closing a seal.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Deferred, Effect, Fiber, Layer } from "effect";

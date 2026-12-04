@@ -1,9 +1,9 @@
+import { afterEach, test } from "bun:test";
 // What follows a filing: the epilogue runs the same cleanup for both filings, tells whom its kind calls for, and is
 // safe to run twice for one seal: it never fails, and it tells no one twice (each notice carries one host message id,
 // which the host admits once).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { afterEach, test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type { Plugin } from "@opencode/plugin/effect";

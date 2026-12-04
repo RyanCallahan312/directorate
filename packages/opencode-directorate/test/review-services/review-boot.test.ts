@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // The Station's boot adopts this Location's open reviews; one the activation refused (it stands down, its server having
 // lost the lease) is no adoption at all: the boot fails, and the Station runs it again, instead of reporting ready with
 // nothing adopted.
@@ -5,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -40,7 +40,7 @@ afterEach(verifyLogs);
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-boot-"));
 const home = mkdtempSync(path.join(tmpdir(), "directorate-boot-home-"));
 
-after(() => {
+afterAll(() => {
   rmSync(stateDir, { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });

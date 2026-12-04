@@ -1,8 +1,8 @@
+import { afterEach, onTestFinished, spyOn, test } from "bun:test";
 // `readHostSessionActivity` against a host that stamps its session records the way OpenCode projects them: an execution's start takes
 // its event's millisecond, and each end lands strictly after the previous end, even within one millisecond. So after two
 // ends and a new start in one millisecond, the record shows a start older than the last end while the session executes.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
@@ -48,6 +48,7 @@ import {
   runPromiseExit,
   verifyLogs,
 } from "../logs.ts";
+import { stubToolContext } from "../tool-context.ts";
 
 afterEach(verifyLogs);
 
@@ -454,7 +455,7 @@ test("host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use th
   );
 });
 
-test("only ESRCH from the local PID probe proves the process is gone", async (t) => {
+test("only ESRCH from the local PID probe proves the process is gone", async () => {
   const probe = ProcessIdentity.use((identity) =>
     identity.isAlive(process.pid)
   ).pipe(Effect.provide(nodeLayer));
@@ -463,9 +464,7 @@ test("only ESRCH from the local PID probe proves the process is gone", async (t)
 
   let code: string | undefined;
 
-  const kill = t.mock.method(
-    process,
-    "kill",
+  const kill = spyOn(process, "kill").mockImplementation(
     (...[pid, signal]: Parameters<typeof process.kill>) => {
       assert.equal(pid, process.pid);
       assert.equal(signal, 0);
@@ -473,6 +472,8 @@ test("only ESRCH from the local PID probe proves the process is gone", async (t)
       throw Object.assign(new Error("probe failed"), { code });
     }
   );
+
+  onTestFinished(() => kill.mockRestore());
 
   const assertProbe = async (reason: string | undefined, alive: boolean) => {
     code = reason;
@@ -483,7 +484,7 @@ test("only ESRCH from the local PID probe proves the process is gone", async (t)
   await assertProbe("EPERM", true);
   await assertProbe(undefined, true);
 
-  assert.equal(kill.mock.callCount(), 3);
+  assert.equal(kill.mock.calls.length, 3);
 });
 
 type Editor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0];
@@ -550,7 +551,7 @@ test("tool admission, permission and execution preserve an existing host tool er
         agent: Agent.ID.make("directorate_liaison"),
         id: Tool.CallID.make("call"),
         messageID: SessionMessage.ID.make("msg_id"),
-        progress: () => Effect.void,
+        ...stubToolContext,
         sessionID: SESSION,
       };
 

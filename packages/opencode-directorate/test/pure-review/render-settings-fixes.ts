@@ -1,5 +1,5 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { Effect, Result, Schema } from "effect";
 

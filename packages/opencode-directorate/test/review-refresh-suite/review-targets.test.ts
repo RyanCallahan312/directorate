@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 // Review targets: auto, range, PR, and commit seals, shallow clones, submodules, SHA-256 repositories, the store.
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -661,7 +661,7 @@ test("range and PR reviews in a shallow clone missing the merge base ask to deep
     url: "u",
   });
 
-  const runPr = withGh(`process.stdout.write(${JSON.stringify(metadata)});`);
+  const runPr = withGh(() => metadata);
 
   const seal = (target: Parameters<typeof createSeal>[0]["target"]) =>
     runPr(createSeal({ mode: "default", owner: lead, repo: shallow, target }));

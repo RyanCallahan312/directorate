@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
@@ -87,9 +87,8 @@ for (const cut of cuts) {
   const afterDrain = cut === "stop before after Mailroom drain";
   const beforeWrite = cut === "stop before" || afterDrain;
 
-  test(`Ship protocol: ${cut}`, { timeout: 5000 }, (t) =>
+  test(`Ship protocol: ${cut}`, { timeout: 5000 }, () =>
     runProtocol(
-      t,
       Effect.gen(function* shipScenario() {
         const directory = repo();
 

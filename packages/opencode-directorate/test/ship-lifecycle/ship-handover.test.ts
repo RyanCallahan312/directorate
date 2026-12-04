@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // A reload with host events still queued in a Ship actor's inbox loses none of them: the stopping ship hands what it
 // never took up (and a job it was still reading for) to the ship's next writer in the process, which takes it up first.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {

@@ -26,30 +26,29 @@
   },
   "scripts": {
     "build": "vite build",
-    "controls": "node test/controls/run.ts",
+    "controls": "bun test/controls/run.ts",
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
-    "smoke:bun": "node ../../tools/ci-bun-test.ts ./test/smoke-bun.ts",
-    "test": "node test/run.ts",
-    "test:changed": "node test/changed.ts --run",
-    "test:file": "node --test --test-timeout=60000",
+    "test": "bun test/run.ts",
+    "test:changed": "bun test/changed.ts --run",
+    "test:file": "bun test --timeout 60000",
     "typecheck": "effect-tsgo tsc --noEmit",
     "verify": "bun run --cwd ../.. ci"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.0",
-    "@opencode/schema": "2.4.2",
-    "@xstate/effect": "1.0.0-beta.3",
-    "xstate": "6.0.0-beta.5"
+    "@effect/platform-node": "catalog:",
+    "@opencode/schema": "catalog:",
+    "@xstate/effect": "catalog:",
+    "xstate": "catalog:"
   },
   "devDependencies": {
     "@opencode/plugin": "catalog:",
-    "@types/node": "24.19.4",
+    "@types/node": "catalog:",
     "effect": "catalog:",
-    "solid-js": "1.9.20",
+    "solid-js": "catalog:",
     "typescript": "catalog:",
-    "vite": "8.4.1",
-    "vite-plugin-solid": "2.11.17"
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
   },
   "peerDependencies": {
     "@opencode/plugin": "catalog:",

@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // Identifiers are branded schemas: each accepts its own format, rejects another, and is not interchangeable with any other
 // id at compile time. The host's ids are mirrored, so their types are the host's own.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";

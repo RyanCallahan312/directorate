@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterEach, test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
@@ -42,7 +42,7 @@ import {
   start,
 } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
-import { runPromise, verifyLogs } from "../logs.ts";
+import { runPromise, testSignal, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
@@ -339,11 +339,11 @@ const reconcile = (mismatch: boolean) =>
 test(
   "same-key reconciliation and A's competing command finish while B stays held",
   { timeout: 5000 },
-  ({ signal }) => runPromise(reconcile(false), { signal })
+  () => runPromise(reconcile(false), { signal: testSignal() })
 );
 
 test(
   "A serves its competing command only after reconciling the record named by its stored ID",
   { timeout: 5000 },
-  ({ signal }) => runPromise(reconcile(true), { signal })
+  () => runPromise(reconcile(true), { signal: testSignal() })
 );

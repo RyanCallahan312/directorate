@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 // The Mailroom over a toy pumpable machine: typed answers on success and failure, a busy actor asked again, a stopped
 // actor rehydrated once, cooperative cancel around an uninterruptible commit, FIFO per key, deadlines on the test clock,
 // demand handover between two activations sharing Claims, close fencing and draining, and dead-letter telemetry.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

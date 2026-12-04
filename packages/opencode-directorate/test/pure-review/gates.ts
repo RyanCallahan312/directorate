@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { DateTime, Effect, Layer, Result } from "effect";

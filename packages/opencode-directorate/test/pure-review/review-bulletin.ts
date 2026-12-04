@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // The Claims change bulletin: a key's holder announces each committed change, and an observer in any activation or
 // module copy hears it without looking at the store on a timer.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { Effect } from "effect";
 

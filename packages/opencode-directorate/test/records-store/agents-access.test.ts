@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";

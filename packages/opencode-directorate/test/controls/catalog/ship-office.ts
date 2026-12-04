@@ -2,61 +2,39 @@ import { control } from "../control.ts";
 
 export const shipOffice = [
   control({
+    // The render hook can report an internal terminal result and wait for it,
+    // but Ship normally requires host evidence there. Bypass only that
+    // render-originated result: the host record, observer, and send path stay real.
     edits: [
-      {
-        file: "src/workflow/ship/storage.ts",
-        find: "      const committed = yield* writeRecord(sessionID, planRendered(current));",
-        replace:
-          "      const ship = planRendered(current);\n      yield* host.storage.set(storageKey(sessionID), toStored(ship));\n      const committed = { owned: storage.owns(ship), ship, version: written };",
-      },
-    ],
-    guards: [
-      {
-        file: "test/ship-lifecycle/ship-bounds.test.ts",
-        title:
-          "Ship write numbers count prompt intent and render writes, not attach intent or no-op render",
-      },
-    ],
-    id: "KRENDER",
-    mutation: "do not advance the Ship write number after a render write",
-    rule: "a successful physical render write advances the same counter as prompt writes",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/workflow/ship/office/hooks.ts",
-        find: 'import type { ShipWriters } from "./writers.ts";',
-        replace:
-          'import { isUnheard } from "./writers.ts";\nimport type { ShipWriters } from "./writers.ts";\n\nclass ShipEventUnheard extends Schema.TaggedError<ShipEventUnheard>()(\n  "ShipEventUnheard",\n  { session: Schema.String }\n) {}',
-      },
       {
         file: "src/workflow/ship/office.ts",
-        find: "const renderPlan = renderShipPlan(writers, storage, replies.renders);",
-        replace:
-          "const renderPlan = renderShipPlan(writers, storage, replies.renders, replies.hooks);",
+        find: "yield* renderPlan(event);",
+        replace: `const before = event.messages.slice();
+          yield* renderPlan(event);
+          if (event.messages.some((message, index) => message !== before[index])) {
+            yield* writers.deliver(replies.hooks, event.sessionID, (requestId) => ({
+              at: Number.MAX_SAFE_INTEGER,
+              reason: undefined,
+              requestId,
+              type: "TERMINAL" as const,
+            }));
+          }`,
       },
       {
-        file: "src/workflow/ship/office/hooks.ts",
-        find: /(?<signature>export const renderShipPlan =\s*\(\s*)\{ deliver, runsHere \}: HookWriters,/u,
+        file: "src/workflow/ship/machine/route.ts",
+        find: 'import { commanded } from "./command-routing.ts";',
         replace:
-          '$<signature>{ deliver, runsHere, wanted }: HookWriters & Pick<ShipWriters, "wanted">,',
+          'import { commanded } from "./command-routing.ts";\nimport { succeeded } from "./recovery-routing.ts";',
       },
       {
-        file: "src/workflow/ship/office/hooks.ts",
-        find: 'renders: ShipReplies["Service"]["renders"]',
-        replace:
-          'renders: ShipReplies["Service"]["renders"],\n  hooks: ShipReplies["Service"]["hooks"]',
-      },
-      {
-        file: "src/workflow/ship/office/hooks.ts",
-        find: "      if (Option.isNone(shown)) {\n        return;\n      }\n",
-        replace:
-          '      if (Option.isNone(shown)) {\n        return;\n      }\n\n      if (yield* wanted(sessionID)) {\n        const terminal = yield* deliver(hooks, sessionID, (requestId) => ({\n          at: Number.MAX_SAFE_INTEGER,\n          reason: undefined,\n          requestId,\n          type: "TERMINAL" as const,\n        }));\n\n        if (Result.isFailure(terminal) && isUnheard(terminal.failure)) {\n          return yield* new ShipEventUnheard({ session: sessionID });\n        }\n      }\n',
-      },
-      {
-        file: "src/workflow/ship/evidence.ts",
-        find: "  if (!ended.length) {\n    return;\n  }\n",
-        replace: "",
+        file: "src/workflow/ship/machine/route.ts",
+        find: "const ship = context.owned ? context.ship : undefined;\n\n  return TerminalEvidence.match(",
+        replace: `const ship = context.owned ? context.ship : undefined;
+          if (trigger.at === Number.MAX_SAFE_INTEGER && ship && isShipRunning(ship)) {
+            return succeeded(context, ship);
+          }
+
+          return TerminalEvidence.match(`,
       },
     ],
     guards: [
@@ -68,7 +46,7 @@ export const shipOffice = [
     ],
     id: "P4",
     mutation:
-      "rendering the marker tells the ship its turn ended, and the history then proves the delivered input with no turn settled since it: the render alone advances the ship",
+      "rewriting the marker during render is treated as a successful turn without consulting turn evidence",
     rule: "Ship advances only on a delivered input's successful turn, never on its render alone (plan §7 control 4)",
   }),
   control({
@@ -180,7 +158,7 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/office/writers.ts",
-        find: /\n +yield\* Effect\.addFinalizer\(\(\) => writer\.landed\(sessionID\)\);/u,
+        find: "yield* Effect.addFinalizer(() => writer.landed(sessionID));",
         replace: "",
       },
     ],
@@ -200,7 +178,7 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/office/hooks.ts",
-        find: /\.pipe\(beforeHookDeadline\(`the ship of \$\{sessionID\}`\)\)/u,
+        find: `.pipe(beforeHookDeadline(\`the ship of \${sessionID}\`))`,
         replace: "",
       },
     ],

@@ -1,9 +1,9 @@
+import { test } from "bun:test";
 // A review through the plugin: ownership, the full and panel flows, gates, notes, and directorate_wait.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { DateTime, Schema } from "effect";
@@ -19,6 +19,7 @@ import {
   testWorld,
 } from "../harness.ts";
 import type { ToolBeforeEvent } from "../harness.ts";
+import { testSignal } from "../logs.ts";
 import { add, following, onVirtualTime, sealJson } from "../plugin-support.ts";
 
 test("ownership: only the sealing session may cover, refresh, or report", async () => {
@@ -756,7 +757,7 @@ test("directorate_note answered: a failed run that is not an Auditor's has no qu
   );
 });
 
-test("directorate_wait: the Liaison waits in its turn until a run finishes, and hears what it recorded", async (t) => {
+test("directorate_wait: the Liaison waits in its turn until a run finishes, and hears what it recorded", async () => {
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult30 = await call("directorate_seal", {
@@ -790,7 +791,7 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
     /Only the session that sealed/u
   );
   let returned = false;
-  const follow = following(t.signal);
+  const follow = following(testSignal());
 
   const waiting = call(
     "directorate_wait",
@@ -889,7 +890,7 @@ test("a panel with nothing to review misses no Seat", async () => {
   assert.doesNotMatch(content, /Directorate Seat alpha/u);
 });
 
-test("follow-ups to a subagent are new runs of its session: earlier runs keep their outcome, and directorate_wait reports the new run once", async (t) => {
+test("follow-ups to a subagent are new runs of its session: earlier runs keep their outcome, and directorate_wait reports the new run once", async () => {
   const { S, call, launch, bus, hooks, followUp } = await harness(repo());
 
   const contentResult35 = await call("directorate_seal", {
@@ -966,7 +967,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   });
   assert.equal(runs()[0]?.[2], "completed");
 
-  const follow = following(t.signal);
+  const follow = following(testSignal());
 
   const waiting = call(
     "directorate_wait",

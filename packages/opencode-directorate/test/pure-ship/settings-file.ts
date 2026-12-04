@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // directorate.json's pure functions: how two files merge, how a request resolves over them, how settings read in one
 // line, and when two settings are the same or none at all.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { DEFAULT_PANEL } from "../../src/feature/dispatch/seat.ts";
 import {

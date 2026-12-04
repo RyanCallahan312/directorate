@@ -1,6 +1,6 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Layer, Option, Stream } from "effect";
@@ -18,7 +18,7 @@ import {
   settled,
   state,
 } from "../harness.ts";
-import { expectWarnings, runPromise } from "../logs.ts";
+import { expectWarnings, runPromise, testSignal } from "../logs.ts";
 
 const withClock = (
   body: (
@@ -171,7 +171,7 @@ const bootFs = (fs: FileSystem.FileSystem, trace: string[]) =>
 test(
   "a real Bureau boot failure fences tools and skips later boot work until the 15-second retry",
   { timeout: 15_000 },
-  ({ signal }) =>
+  () =>
     withClock(async (run, adjust, fs) => {
       expectWarnings(
         /the boot scan failed; it runs again in 15 seconds[\s\S]*held root boot read failed/u
@@ -227,7 +227,7 @@ test(
       );
 
       await adjust("1 millis");
-      await settled(adjust, signal);
+      await settled(adjust, testSignal());
       await h.call("directorate_ledger_list", {});
       assert.deepEqual(
         trace,

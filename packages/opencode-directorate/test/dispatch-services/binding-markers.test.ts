@@ -1,3 +1,4 @@
+import { afterAll, afterEach, onTestFinished, spyOn, test } from "bun:test";
 // A session's `directorate-seal` marker has one writer in the process, the session's Binding: an old review's epilogue
 // in one activation cannot erase the newer review's marker another activation wrote, and a clear the Binding is asked
 // for while it is changing the session's review waits until the change is done. A bureau built without Bindings
@@ -13,7 +14,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -71,7 +71,7 @@ afterEach(verifyLogs);
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-markers-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 const T0 = DateTime.makeUnsafe("2026-07-07T09:00:00.000Z");
 const SEAL_ENTRY = "directorate-seal";
@@ -334,7 +334,7 @@ test("Binding publishes a resumed review with a carried optional key that raw se
     }).pipe(Effect.scoped)
   ));
 
-test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", (t) =>
+test("an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote", () =>
   runPromise(
     Effect.gen(function* acrossActivations() {
       const { holdList, host, marker, plant } = sharedHost();
@@ -367,7 +367,8 @@ test("an old review's epilogue in one activation cannot erase the newer review's
             : stepDown
         );
 
-      t.mock.method(firstClaims, "claim", observeClaim);
+      const spy = spyOn(firstClaims, "claim").mockImplementation(observeClaim);
+      onTestFinished(() => spy.mockRestore());
 
       yield* stored(old).pipe(Effect.provide(first.services));
       yield* stored(newer).pipe(Effect.provide(first.services));

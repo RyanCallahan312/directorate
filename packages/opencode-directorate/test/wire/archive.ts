@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
 export const streamedEntries = (file: string) =>
@@ -59,9 +59,24 @@ export const archiveEntries = async (file: string) => {
   return entries.toSorted((a, b) => a.path.localeCompare(b.path));
 };
 
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+const comparableEntries = async (file: string) => {
+  const entries = await archiveEntries(file);
+
+  return entries.map(({ bytes, path, type }) => ({
+    contents:
+      path === "manifest.json"
+        ? parseJson(Buffer.from(bytes, "base64").toString("utf-8"))
+        : bytes,
+    path,
+    type,
+  }));
+};
+
 export const sameArchive = async (first: string, second: string) =>
   assert.deepEqual(
-    await archiveEntries(second),
-    await archiveEntries(first),
+    await comparableEntries(second),
+    await comparableEntries(first),
     "ZIP entries differ"
   );

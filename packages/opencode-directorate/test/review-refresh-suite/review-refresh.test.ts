@@ -1,7 +1,7 @@
+import { test } from "bun:test";
 // Freshness and refresh: drift, re-captured generations, reopened findings, withheld secrets, and door commands.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { test } from "node:test";
 
 import { DateTime, Deferred, Effect, Fiber, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -615,7 +615,7 @@ test("concurrent door commands on one review run one at a time", async () => {
   const writer = Effect.gen(function* writer() {
     active += 1;
     most = Math.max(most, active);
-    yield* Effect.sleep("200 millis");
+    yield* Effect.sleep("10 millis");
     active -= 1;
   });
 
@@ -641,9 +641,7 @@ test("PR freshness with a fake gh: unfetched base move is unverified; unfetched 
   const base = g(dir, "rev-parse", "main").trim();
   const json = join(dir, ".git", "pr.json");
 
-  const runPr = withGh(
-    `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(json)}));`
-  );
+  const runPr = withGh(() => readFileSync(json, "utf-8"));
 
   const meta = (h: string, b: string) =>
     writeFileSync(

@@ -1,10 +1,10 @@
+import { afterEach, test } from "bun:test";
 // Records persistence: settings saves pass a lock an older version left, export keeps to committed generations, a ledger
 // and seal pair commits as one, and retention never removes a review another writer made current.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach, test } from "node:test";
 
 import {
   ConfigProvider,

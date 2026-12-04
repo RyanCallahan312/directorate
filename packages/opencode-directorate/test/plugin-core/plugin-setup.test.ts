@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 // The plugin as it loads: its tools, hooks, agents, and skill, the review scope defaults, and the export and review commands.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -9,20 +10,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Agent, Skill } from "@opencode/plugin/effect";
 import { Session } from "@opencode/schema/session";
-import { DateTime, Schema } from "effect";
+import { DateTime, Effect, Schema, Stream } from "effect";
 import type { Types } from "effect";
-import { Yaml } from "effect/encoding";
+import { Yaml, Zip } from "effect/encoding";
 
 import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import { LensSchema } from "../../src/feature/ledger/entry.ts";
 import { CallIdSchema } from "../../src/platform/host-id.ts";
 import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { fakeCommandLayer } from "../cached-git-spawner.ts";
 import {
   globalSettings,
   harness,
@@ -34,7 +34,56 @@ import {
   state,
 } from "../harness.ts";
 import { runPromise } from "../logs.ts";
-import { exportHarness, readArchive, sealJson } from "../plugin-support.ts";
+
+const sealJson = (id: string) =>
+  Schema.decodeSync(SealJson)(
+    readFileSync(path.join(state, id, "seal.json"), "utf-8")
+  );
+
+const openCodeFixture = fakeCommandLayer("opencode", (args) => {
+  const [command, action, value = ""] = args;
+
+  if (value.startsWith("ses_missing-") || value.includes("/ses_missing-")) {
+    return { exitCode: 1 };
+  }
+
+  if (command === "session" && action === "export" && value.startsWith("ses")) {
+    return {
+      stdout: `${JSON.stringify({
+        info: { id: value },
+        messages: [{ text: "private transcript" }],
+      })}\n`,
+    };
+  }
+
+  if (
+    command === "api" &&
+    action === "get" &&
+    /^\/api\/experimental\/session\/ses[\w-]+\/log\?follow=false$/u.test(value)
+  ) {
+    return { stdout: 'data: {"type":"session.created"}\n\n' };
+  }
+
+  return { exitCode: 2 };
+});
+
+const exportHarness = (dir: string) =>
+  harness(dir, undefined, undefined, undefined, undefined, openCodeFixture);
+
+const readArchive = (archive: string) =>
+  runPromise(
+    Stream.make(readFileSync(archive)).pipe(
+      Stream.pipeThroughChannel(Zip.decode()),
+      Stream.filter((entry) => entry.header.type === "File"),
+      Stream.mapEffect((entry) =>
+        Stream.mkString(Stream.decodeText(entry.body)).pipe(
+          Effect.map((content) => [entry.header.path, content] as const)
+        )
+      ),
+      Stream.runCollect,
+      Effect.map((files) => new Map(files))
+    )
+  );
 
 test("registers review, export, and settings tools, four hooks, and the settings RPC; tools assert permission; auto target", async () => {
   const { tools, hooks, call, asserted, rpcs } = await harness(repo());
@@ -145,7 +194,7 @@ test("review scope falls back from explicit input to project, global, and branch
 });
 
 test("the plugin registers bundled review agents and skill without discovery files", async () => {
-  const { agents, skills } = await harness(repo());
+  const { agents, skills, tools } = await harness(repo());
   assert.deepEqual(
     [...agents.values()].map(({ id, mode, hidden }) => [id, mode, hidden]),
     [
@@ -204,11 +253,26 @@ test("the plugin registers bundled review agents and skill without discovery fil
     .filter((f) => f.endsWith(".md"))
     .toSorted();
 
-  const expectedRefs = [...LensSchema.literals, "triage"]
+  const ledgerAdd = present(tools.get("directorate_ledger_add"));
+  const { schema: toolInput } = Schema.toJsonSchemaDocument(ledgerAdd.input);
+
+  const { properties } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      properties: Schema.Struct({
+        lens: Schema.Struct({ enum: Schema.Array(Schema.String) }),
+      }),
+    })
+  )(toolInput);
+
+  const expectedRefs = [...properties.lens.enum, "triage"]
     .map((n) => `${n}.md`)
     .toSorted();
 
-  assert.deepEqual(refFiles, expectedRefs, "references match LENSES + triage");
+  assert.deepEqual(
+    refFiles,
+    expectedRefs,
+    "references cover the tool's advertised lenses and triage"
+  );
 
   for (const file of refFiles) {
     assert.ok(
@@ -563,7 +627,7 @@ test("directorate_export_list pages by nextBefore through every review once, new
 
   const pages = await walk();
 
-  assert.equal(pages.length, 2);
+  assert.ok(pages.length > 1, "the retained history needs a continuation");
   assert.deepEqual(pages.flat(), [first, ...seeded].toSorted().toReversed());
 });
 

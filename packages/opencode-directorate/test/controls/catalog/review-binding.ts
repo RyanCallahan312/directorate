@@ -5,14 +5,8 @@ export const reviewBinding = [
     edits: [
       {
         file: "src/workflow/review/binding/cancellation-latches.ts",
-        find: "      requestId === undefined\n        ? Effect.void\n        : Deferred.isDone(latch(requestId)).pipe(",
-        replace:
-          "      true\n        ? Effect.void\n        : Deferred.isDone(latch(requestId)).pipe(",
-      },
-      {
-        file: "src/workflow/review/binding/effect/open.ts",
-        find: "  const latch = desk.latch(input.requestId);",
-        replace: "  const latch = undefined;",
+        find: "trip: (requestId: RequestId) =>\n      Deferred.succeed(latch(requestId), true).pipe(Effect.asVoid),",
+        replace: "trip: (_requestId: RequestId) => Effect.void,",
       },
     ],
     guards: [
@@ -23,7 +17,8 @@ export const reviewBinding = [
       },
     ],
     id: "L1",
-    mutation: "a Binding's steps never check the START's cancellation latch",
+    mutation:
+      "the Binding cancellation port no longer signals START's cancellation latch",
     rule: "a start cancelled before its new review commits changes nothing (Directive lead 1)",
   }),
   control({

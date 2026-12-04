@@ -1,9 +1,6 @@
-// The host-facing surface: what the plugin registers at load (tools with their input JSON Schema, commands, agents,
-// skills, RPC, hooks, event subscriptions) is what OpenCode and the model see, so it must match test/stored/surface.json
-// exactly. A change here is a change for every user's prompt prefix, not a refactor.
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterEach, test } from "node:test";
 
 import { Schema } from "effect";
 
@@ -14,17 +11,25 @@ afterEach(verifyLogs);
 
 const Entries = Schema.Array(Schema.Json);
 
-const Surface = Schema.Struct({
+const SurfaceSchema = Schema.Struct({
   agents: Entries,
   commands: Entries,
-  hooks: Entries,
-  rpcs: Entries,
+  hooks: Schema.Array(Schema.String),
+  rpcs: Schema.Array(
+    Schema.Struct({
+      handlers: Schema.Array(Schema.String),
+      id: Schema.String,
+      methods: Schema.Array(Schema.String),
+    })
+  ),
   skills: Entries,
-  subscriptions: Entries,
+  subscriptions: Schema.Array(
+    Schema.Union([Schema.Literal("*"), Schema.Array(Schema.String)])
+  ),
   tools: Entries,
 });
 
-const decodeSurface = Schema.decodeUnknownSync(Surface);
+const decodeSurface = Schema.decodeUnknownSync(SurfaceSchema);
 
 const stored = decodeSurface(
   JSON.parse(
@@ -34,62 +39,151 @@ const stored = decodeSurface(
 
 const isNamed = Schema.is(Schema.Struct({ name: Schema.String }));
 
-/**
- * Each entry that differs, with its own diff, so one changed tool reads as one small diff. Categories without names
- * (hooks, subscriptions, RPC) are short lists and compare whole.
- */
-const differences = (
+type NamedEntry = Schema.Json & { readonly name: string };
+
+const check = (
+  found: string[],
+  title: string,
+  actual: Schema.Json,
+  expected: Schema.Json
+) => {
+  try {
+    assert.deepEqual(actual, expected);
+  } catch (error) {
+    found.push(`${title}\n${String(error)}`);
+  }
+};
+
+/** Report additions, removals, and duplicates individually, not as a diff of the entire name list. */
+const namedDifferences = (
   category: string,
-  expected: readonly Schema.Json[],
-  actual: readonly Schema.Json[]
+  expected: readonly NamedEntry[],
+  actual: readonly NamedEntry[],
+  ordered = false
 ) => {
   const found: string[] = [];
+  const before = new Map(expected.map((entry) => [entry.name, entry]));
+  const after = new Map<string, NamedEntry>();
 
-  const check = (title: string, left: Schema.Json, right: Schema.Json) => {
-    try {
-      assert.deepEqual(left, right);
-    } catch (error) {
-      found.push(`${title}\n${String(error)}`);
+  for (const entry of actual) {
+    if (after.has(entry.name)) {
+      found.push(`${category} ${entry.name}: duplicate registration`);
+    } else {
+      after.set(entry.name, entry);
     }
-  };
-
-  if (!expected.every(isNamed) || !actual.every(isNamed)) {
-    check(category, [...actual], [...expected]);
-
-    return found;
   }
 
-  check(
-    `${category}: names in order`,
-    actual.map(({ name }) => name),
-    expected.map(({ name }) => name)
-  );
+  for (const [name, entry] of after) {
+    const prior = before.get(name);
 
-  for (const entry of expected) {
-    const match = actual.find(({ name }) => name === entry.name);
-
-    if (match !== undefined) {
-      check(`${category} ${entry.name}`, match, entry);
+    if (prior === undefined) {
+      found.push(`${category} ${name}: added`);
+    } else {
+      check(found, `${category} ${name}`, entry, prior);
     }
+  }
+
+  for (const name of before.keys()) {
+    if (!after.has(name)) {
+      found.push(`${category} ${name}: removed`);
+    }
+  }
+
+  if (ordered) {
+    check(
+      found,
+      `${category}: order of existing entries`,
+      [...after.keys()].filter((name) => before.has(name)),
+      [...before.keys()].filter((name) => after.has(name))
+    );
   }
 
   return found;
 };
 
-test("the host-facing surface matches test/stored/surface.json", async () => {
-  const actual = decodeSurface(await captureSurface());
+type Surface = typeof SurfaceSchema.Type;
 
+const rpcEntries = (rpcs: Surface["rpcs"]) =>
+  rpcs.map(({ handlers, id, methods }) => ({
+    handlers: handlers.toSorted(),
+    methods: methods.toSorted(),
+    name: id,
+  }));
+
+const subscriptionKeys = (subscriptions: Surface["subscriptions"]) =>
+  subscriptions
+    .map((types) => JSON.stringify(types === "*" ? types : types.toSorted()))
+    .toSorted();
+
+const differences = (expected: Surface, actual: Surface) => {
   const found = [
-    ...differences("tools", stored.tools, actual.tools),
-    ...differences("commands", stored.commands, actual.commands),
-    ...differences("agents", stored.agents, actual.agents),
-    ...differences("skills", stored.skills, actual.skills),
-    ...differences("rpcs", stored.rpcs, actual.rpcs),
-    ...differences("hooks", stored.hooks, actual.hooks),
-    ...differences("subscriptions", stored.subscriptions, actual.subscriptions),
+    ...namedDifferences(
+      "rpcs",
+      rpcEntries(expected.rpcs),
+      rpcEntries(actual.rpcs)
+    ),
   ];
+
+  for (const category of ["tools", "commands", "agents", "skills"] as const) {
+    const before = expected[category];
+    const after = actual[category];
+
+    assert.ok(
+      before.every(isNamed) && after.every(isNamed),
+      `${category}: missing name`
+    );
+    // Tool order is part of the prompt prefix. Other names are independent.
+    found.push(
+      ...namedDifferences(category, before, after, category === "tools")
+    );
+  }
+
+  // Compare hook counts without equating registration order across different hooks with execution order.
+  // plugin-lifecycle/plugin-root.test.ts invokes the two session.context handlers to check their order.
+  check(found, "hooks", actual.hooks.toSorted(), expected.hooks.toSorted());
+  check(
+    found,
+    "subscriptions",
+    subscriptionKeys(actual.subscriptions),
+    subscriptionKeys(expected.subscriptions)
+  );
+
+  return found;
+};
+
+test("the host-facing surface matches test/stored/surface.json", async () => {
+  const found = differences(stored, decodeSurface(await captureSurface()));
 
   if (found.length > 0) {
     assert.fail(`\n${found.join("\n\n")}`);
   }
+});
+
+test("an added tool has a focused surface diff", () => {
+  const before = { ...stored, tools: [{ name: "existing_tool" }] };
+
+  const candidate = {
+    ...before,
+    tools: [
+      { description: "Inspect the queue", name: "added_tool" },
+      ...before.tools,
+    ],
+  };
+
+  assert.deepEqual(differences(before, candidate), ["tools added_tool: added"]);
+});
+
+test("independent hook order and JSON key order do not change the surface", () => {
+  const candidate = {
+    ...stored,
+    commands: stored.commands.toReversed(),
+    hooks: stored.hooks.toReversed(),
+    tools: stored.tools.map((tool) =>
+      isNamed(tool)
+        ? Object.fromEntries(Object.entries(tool).toReversed())
+        : tool
+    ),
+  };
+
+  assert.deepEqual(differences(stored, candidate), []);
 });

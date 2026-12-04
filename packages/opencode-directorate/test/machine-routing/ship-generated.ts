@@ -1,5 +1,5 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, waitFor } from "@xstate/effect";
 import { Arbitrary, Effect, Schema } from "effect";
@@ -10,9 +10,15 @@ import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { parseShipCommand } from "../../src/workflow/ship/command.ts";
 import { shipMachine } from "../../src/workflow/ship/machine/machine.ts";
+import { handover } from "../../src/workflow/ship/machine/selectors.ts";
 import { ids } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 import {
   active,
   marker,
@@ -65,7 +71,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
         const actor = yield* createEffectActor(machine, { input });
         const trace = observe(actor, witness);
         yield* Effect.addFinalizer(() => Effect.sync(trace.close));
-        const rest = waitFor(actor, (s) => s.matches("live.progress.resting"));
+        const rest = waitUntilQuiet(actor);
 
         const id = (step: string, index: number) =>
           RequestIdSchema.make(
@@ -107,7 +113,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
             yield* rest;
             assert.equal(replies.get(delivered), "done");
             assert.equal(
-              actor.getSnapshot().context.kinds[item],
+              handover(actor.getSnapshot()).payload.kinds[item],
               undefined,
               "settlement consumes the matching enqueue"
             );
@@ -120,16 +126,14 @@ test("routing: generated Ship schedules settle correlated host items and choose 
         switch (final) {
           case "delete": {
             yield* trace.send({ requestId, type: "DELETED" });
-            yield* waitFor(actor, (s) => s.matches("gone"));
+            yield* waitFor(actor, (s) => s.status === "done");
             assert.equal(replies.get(requestId), "deleted");
             assert.equal(writes.length, before);
             break;
           }
 
           case "yield": {
-            assert.ok(
-              (yield* trace.send({ type: "YIELD" })).matches("yielded")
-            );
+            assert.equal((yield* trace.send({ type: "YIELD" })).status, "done");
             assert.equal(writes.length, before);
             break;
           }
@@ -165,9 +169,7 @@ test("routing: generated Ship schedules settle correlated host items and choose 
             assert.equal(replies.get(requestId), "committed");
             assert.equal(writes.length, before + 1);
             assert.equal(writes.at(-1)?.status, "paused");
-            assert.ok(
-              (yield* trace.send({ type: "YIELD" })).matches("yielded")
-            );
+            assert.equal((yield* trace.send({ type: "YIELD" })).status, "done");
             break;
           }
 

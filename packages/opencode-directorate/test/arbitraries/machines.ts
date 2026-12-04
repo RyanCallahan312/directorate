@@ -42,7 +42,7 @@ const stateSchemas = (id: string, node: StateNode): MachineSchemaRoot[] => [
   ...Object.values(node.states).flatMap((child) => stateSchemas(id, child)),
 ];
 
-/** Effect 4.1.0's Standard Schema adapter retains the Effect AST. A new schema is sampled, not ignored. */
+/** Discover the schemas the real machine and its registered actors expose. */
 export const machineSchemaRoots = (machine: AnyStateMachine) => {
   const { id } = machine;
 
@@ -53,29 +53,17 @@ export const machineSchemaRoots = (machine: AnyStateMachine) => {
     ...stateSchemas(id, machine.root),
   ];
 
-  const logics = Object.entries(machine.sources.actors ?? {}).map(
-    ([name, logic]) => {
-      // XState 6 beta declares ActorLogic, but the Effect adapter's step logic exposes its declarations on config.
-      assert.ok(
-        actorConfig(logic) && Object.hasOwn(logic.config, "schemas"),
-        `${id}.${name} lost its schema metadata`
-      );
+  for (const [name, logic] of Object.entries(machine.sources.actors ?? {})) {
+    // The Effect adapter exposes its declarations on the actor logic config.
+    assert.ok(
+      actorConfig(logic) && Object.hasOwn(logic.config, "schemas"),
+      `${id}.${name} lost its schema metadata`
+    );
 
-      const declared = schemas(
-        `${id}.logic.${name}`,
-        reflection(logic.config.schemas)
-      );
+    roots.push(
+      ...schemas(`${id}.logic.${name}`, reflection(logic.config.schemas))
+    );
+  }
 
-      roots.push(...declared);
-
-      return {
-        declarations: declared.map(({ name: path }) =>
-          path.slice(path.lastIndexOf(".") + 1)
-        ),
-        name,
-      };
-    }
-  );
-
-  return { logics, roots };
+  return roots;
 };

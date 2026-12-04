@@ -1,3 +1,4 @@
+import { afterEach, onTestFinished, test } from "bun:test";
 // Port conformance against the live Review bureau: one Review actor per seal behind a Mailroom.
 import assert from "node:assert/strict";
 import {
@@ -9,8 +10,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, test } from "node:test";
-import type { TestContext } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -55,12 +54,12 @@ const reviewOver = (host: Plugin.Context, stateDir: string) =>
 
 const callerContext = Context.Service<string>("test/review-authority/caller");
 
-const authorityLayer = (t: TestContext) => {
+const authorityLayer = () => {
   const root = mkdtempSync(
     path.join(tmpdir(), "directorate-review-authority-")
   );
 
-  t.after(() => rmSync(root, { force: true, recursive: true }));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
 
   // SAFETY: these Review operations require only the host's location.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -72,7 +71,7 @@ const authorityLayer = (t: TestContext) => {
 
 sessionsPortSuite("the Review bureau", reviewOver);
 
-test("quiescence applies the pending journal before the caller body and releases the writer on interruption", async (t) => {
+test("quiescence applies the pending journal before the caller body and releases the writer on interruption", async () => {
   await runPromise(
     Effect.gen(function* quiescedAuthority() {
       const recovery = yield* ReviewReconciliation;
@@ -179,11 +178,11 @@ test("quiescence applies the pending journal before the caller body and releases
 
       assert.equal(failed._tag, "SealUnavailable");
       assert.equal(failed.seal, id);
-    }).pipe(Effect.provide(authorityLayer(t)), Effect.scoped)
+    }).pipe(Effect.provide(authorityLayer()), Effect.scoped)
   );
 });
 
-test("claimed rereads session hints even when neither a local actor nor a process holder exists", async (t) => {
+test("claimed rereads session hints even when neither a local actor nor a process holder exists", async () => {
   await runPromise(
     Effect.gen(function* freshClaims() {
       const active = yield* ActiveSeal;
@@ -207,13 +206,13 @@ test("claimed rereads session hints even when neither a local actor nor a proces
         false,
         "the same effect observes the dropped hint"
       );
-    }).pipe(Effect.provide(authorityLayer(t)))
+    }).pipe(Effect.provide(authorityLayer()))
   );
 });
 
-test("a pre-tripped capture latch answers its caller without publishing a seal", async (t) => {
+test("a pre-tripped capture latch answers its caller without publishing a seal", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "directorate-capture-latch-"));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
 
   // SAFETY: the capture attempt uses no host operations.
   const host = Object.assign(Object.create(null) as Plugin.Context, {

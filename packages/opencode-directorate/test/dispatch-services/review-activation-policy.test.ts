@@ -1,6 +1,6 @@
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { afterEach, test } from "node:test";
 
 import { Deferred, Effect, Fiber, FileSystem, Layer, Result } from "effect";
 import { TestClock } from "effect/testing";

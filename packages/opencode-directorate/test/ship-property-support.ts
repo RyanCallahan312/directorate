@@ -37,6 +37,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
 import directorate from "../src/index.ts";
@@ -64,9 +65,11 @@ import { hostInbox } from "./blackbox/inbox.ts";
 import type { HostInbox, InboxItem } from "./blackbox/inbox.ts";
 import { decodedCall, runCommand } from "./blackbox/invokers.ts";
 import { hostRegistry } from "./blackbox/registry.ts";
+import { versionedGitSpawnerLayer } from "./cached-git-spawner.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { inspectionQuiet } from "./globals.ts";
+import { openCodeVersion, stubToolContext } from "./tool-context.ts";
 
 type HostContext = Parameters<typeof directorate.effect>[0];
 
@@ -196,6 +199,10 @@ const git = (dir: string, ...args: string[]) =>
 const editSource = (n: number) =>
   `export const a = 2\nexport const div = (x: number, y: number) => x / y\n${n ? `// edit ${n}\n` : ""}`;
 
+const repoVersions = new Map<string, number>();
+
+const repoSpawners = new Map<string, Layer.Layer<ChildProcessSpawner>>();
+
 const makeHost = (repo: string): Host => {
   const host: Host = {
     attempts: [],
@@ -321,7 +328,7 @@ const instance = Effect.fnUntraced(function* instance(
 
   const ctx = {
     agent: registry.agent,
-    app: { version: "2.4.2" },
+    app: { version: openCodeVersion },
     command: registry.command,
     event: { subscribe: bus.subscribe },
     location: { directory: host.repo },
@@ -409,9 +416,14 @@ const instance = Effect.fnUntraced(function* instance(
     )
   );
 
+  const spawner = repoSpawners.get(host.repo) ?? Layer.empty;
+
   yield* directorate
     .effect(hostContext)
-    .pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(config));
+    .pipe(
+      Effect.provideService(Scope.Scope, scope),
+      Effect.provide(Layer.merge(config, spawner))
+    );
 
   const command = (sessionID: string, text: string) =>
     Effect.suspend(() =>
@@ -437,6 +449,7 @@ const instance = Effect.fnUntraced(function* instance(
             id: "c",
             messageID: "m",
             sessionID,
+            ...stubToolContext,
           })
         : Effect.die(new Error(`no ${name} tool`));
     });
@@ -615,6 +628,11 @@ const directories = () => {
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "init");
   writeFileSync(path.join(repo, "src/a.ts"), editSource(0));
+  repoVersions.set(repo, 0);
+  repoSpawners.set(
+    repo,
+    versionedGitSpawnerLayer(repo, () => String(repoVersions.get(repo) ?? 0))
+  );
 
   return { repo, root, state };
 };
@@ -738,13 +756,21 @@ export const prepare = Effect.fnUntraced(function* prepare() {
 });
 
 /** Removes the fixture's directories. */
-export const dispose = (fixture: Fixture) =>
+export const dispose = (fixture: Fixture) => {
+  repoVersions.delete(fixture.repo);
+  repoSpawners.delete(fixture.repo);
   rmSync(fixture.root, { force: true, recursive: true });
+};
 
 /** A fresh host for one run: the seed in storage, the lead session, and the reviewed tree. */
 export const reset = (fixture: Fixture) => {
   const host = makeHost(fixture.repo);
-  writeFileSync(path.join(fixture.repo, "src/a.ts"), editSource(0));
+
+  if (repoVersions.get(fixture.repo) !== 0) {
+    writeFileSync(path.join(fixture.repo, "src/a.ts"), editSource(0));
+    repoVersions.set(fixture.repo, 0);
+  }
+
   host.storage.set(`${SHIP_KEY}${fixture.lead}`, structuredClone(fixture.seed));
   host.sessions.set(fixture.lead, { agent: "build" });
 
@@ -752,5 +778,9 @@ export const reset = (fixture: Fixture) => {
 };
 
 /** Writes edit `n` into the fixture's tree. */
-export const edit = (fixture: Fixture, n: number) =>
-  writeFileSync(path.join(fixture.repo, "src/a.ts"), editSource(n));
+export const edit = (fixture: Fixture, n: number) => {
+  if (repoVersions.get(fixture.repo) !== n) {
+    writeFileSync(path.join(fixture.repo, "src/a.ts"), editSource(n));
+    repoVersions.set(fixture.repo, n);
+  }
+};

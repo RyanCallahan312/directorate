@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // The Liaison's `[directorate settings]` line, through the session prefix hook: frozen by its open review's actor once
 // read (Review.open.settings), but a failed read is not frozen; requests during a load share it; it is served while the
 // review is busy with a command; and filing discards it, a load in flight included, so nothing is frozen after filing.
@@ -5,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import type { SessionContext } from "@opencode/plugin/effect/session";
@@ -49,7 +49,7 @@ afterEach(verifyLogs);
 
 const root = mkdtempSync(path.join(tmpdir(), "directorate-settings-prefix-"));
 
-after(() => rmSync(root, { force: true, recursive: true }));
+afterAll(() => rmSync(root, { force: true, recursive: true }));
 
 const LEAD = SessionIdSchema.make("ses_prefix-lead");
 

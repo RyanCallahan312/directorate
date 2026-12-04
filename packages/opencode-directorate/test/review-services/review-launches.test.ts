@@ -1,3 +1,4 @@
+import { afterAll, afterEach, test } from "bun:test";
 // A subagent launch's origin is its review's own (the Review actor's `launches`), not one activation's: the subagent
 // tool can return to another activation of the process (a reload between its two hooks), which still finds the review
 // the call was launched for, once, from the process's hint, without bringing the review up or taking its writer: the
@@ -6,7 +7,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
@@ -31,7 +31,7 @@ afterEach(verifyLogs);
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-launches-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 const LEAD = SessionIdSchema.make("ses_launches-lead");
 const CALL = CallIdSchema.make("call-launches");

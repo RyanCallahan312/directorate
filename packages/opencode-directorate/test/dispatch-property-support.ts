@@ -35,18 +35,12 @@ import {
   settleChildren,
 } from "../src/feature/dispatch/dispatch.ts";
 import { subscribeSessionEvents } from "../src/feature/dispatch/events.ts";
-import { registerReport } from "../src/feature/report/report.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
-import { Host, hostLocationKey } from "../src/platform/platform.ts";
+import { Host, SessionHints } from "../src/platform/platform.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import { ReviewReconciliation, SessionMarkers } from "../src/seal/seal.ts";
-import { bindings } from "../src/workflow/review/binding.ts";
-import {
-  BindingIntent,
-  bindingIntents,
-} from "../src/workflow/review/binding/intent.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
 import {
@@ -85,7 +79,7 @@ export type HistoryEntry =
 
 /**
  * What the host knows of a session: when it last became busy and idle, how its last turn ended, its history, and
- * whether it is executing. `revision` counts every change to the record; only the oracle reads it.
+ * whether it is executing. The settlement property uses `revision` to tell whether that host evidence changed.
  */
 export interface SessionRecord {
   agent: string;
@@ -415,13 +409,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
     scope
   );
 
-  const { repairPendingIntents } = yield* Effect.gen(function* register() {
-    const report = yield* registerReport();
-    const binding = yield* bindings(report.autoReport, () => Effect.void);
-    yield* dispatchConsumer;
-
-    return binding;
-  }).pipe(Effect.provide(services), Scope.provide(scope));
+  yield* dispatchConsumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
     /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
@@ -448,27 +436,19 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
       ),
     /** Runs `effect` with this instance's services. */
     provide: Effect.provide(services),
-    /** The fixture pre-commits its seal; Binding repairs the remaining session marker. */
+    /** Seeds the session marker and hint for the pre-committed seal without running a Binding actor. */
     record: (session: SessionId, seal: SealId) =>
       Effect.gen(function* recordSeal() {
-        const pending = yield* bindingIntents;
-        yield* pending.save(
-          BindingIntent.make({
-            kind: "repair",
-            link: "none",
-            location: hostLocationKey(fake.host.location),
-            proposed: seal,
-            session,
-            version: 1,
-          })
+        const stored = yield* Effect.flatMap(Effect.service(Records), (store) =>
+          store.load(seal)
         );
-        yield* repairPendingIntents;
-        assert.equal(
-          yield* SessionMarkers.use((markers) =>
-            markers.recordedMarker(session)
-          ),
-          seal
-        );
+
+        const markers = yield* SessionMarkers;
+        const hints = yield* SessionHints;
+
+        yield* markers.putMarker(session, stored);
+        yield* hints.hintSeal(session, seal);
+        assert.equal(yield* markers.recordedMarker(session), seal);
       }).pipe(Effect.provide(services)),
     /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
     recover: (seal: SealId) =>

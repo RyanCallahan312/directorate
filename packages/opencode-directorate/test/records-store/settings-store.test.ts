@@ -1,3 +1,4 @@
+import { afterEach, test } from "bun:test";
 // SettingsStore against real files: no global config directory, an unreadable file's cause, removing a file that is
 // not there, one permit per file however it is spelled, a save based on an older read refused, and no lock directory.
 import assert from "node:assert/strict";
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 
 import {
   ConfigProvider,
@@ -22,12 +23,14 @@ import {
   FileSystem,
   Layer,
   Result,
+  Scheduler,
 } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
 import { SettingsStore } from "../../src/feature/settings/settings.ts";
 import { SettingsChanged } from "../../src/feature/settings/store.ts";
+import { GitCommands } from "../../src/platform/platform.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
@@ -192,7 +195,7 @@ test("two spellings of one settings file share one save permit across independen
       );
 
       // Give the second save every chance to reach its write while the first holds the permit.
-      yield* Effect.sleep("200 millis");
+      yield* Effect.sleep("20 millis");
       order.push("released");
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(first);
@@ -302,7 +305,24 @@ test("saving and removing settings never creates a lock directory, and ignores o
   expectWarnings();
 });
 
-/** One activation's store over `fs`, as each platformLayer build makes its own. */
+const reaches = <A, E>(
+  point: string,
+  ready: Deferred.Deferred<true>,
+  save: Fiber.Fiber<Result.Result<A, E>>
+) =>
+  Effect.raceFirst(
+    Deferred.await(ready),
+    Fiber.join(save).pipe(
+      Effect.flatMap((result) =>
+        Effect.die(
+          new Error(
+            `Save finished before ${point}: ${Result.isFailure(result) ? String(result.failure) : "unexpected success"}`
+          )
+        )
+      )
+    )
+  );
+
 test("two activations saving one settings file from the same read take turns: one saves, the other is refused", async () => {
   const { config, dir, run } = fresh((d) => ({
     DIRECTORATE_SETTINGS: join(d, "directorate.json"),
@@ -314,8 +334,10 @@ test("two activations saving one settings file from the same read take turns: on
   const outcomes = await run(
     Effect.gen(function* twoActivations() {
       const files = yield* FileSystem.FileSystem;
+      const git = yield* GitCommands;
       const started = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
+      const resolvedPath = yield* Deferred.make<true>();
 
       // The first activation's save pauses after its check, while it writes the new file.
       const pausing = FileSystem.FileSystem.of({
@@ -327,8 +349,30 @@ test("two activations saving one settings file from the same read take turns: on
           ),
       });
 
-      const first = yield* activation(config, pausing);
-      const second = yield* activation(config, files);
+      const competing = FileSystem.FileSystem.of({
+        ...files,
+        realPath: (path) =>
+          files
+            .realPath(path)
+            .pipe(Effect.tap(() => Deferred.succeed(resolvedPath, true))),
+        readFileString: (path, encoding) =>
+          path === at && encoding === undefined
+            ? Effect.sync(() => readFileSync(path, "utf-8"))
+            : files.readFileString(path, encoding),
+      });
+
+      // This fixture is outside a repository. A subprocess is not needed
+      // to resolve its absent project settings before each global save.
+      const [first, second] = yield* Effect.all([
+        activation(config, pausing),
+        activation(config, competing),
+      ]).pipe(
+        Effect.provideService(GitCommands, {
+          ...git,
+          rootOption: () => Effect.succeedNone,
+        })
+      );
+
       const { global: previous } = yield* first.load(dir);
 
       const saving = yield* Effect.forkChild(
@@ -337,17 +381,28 @@ test("two activations saving one settings file from the same read take turns: on
           .pipe(Effect.result)
       );
 
-      yield* Deferred.await(started);
+      yield* reaches("writing the first save", started, saving);
 
       const racing = yield* Effect.forkChild(
         second
           .write("global", dir, { mode: "default" }, previous)
-          .pipe(Effect.result)
+          .pipe(
+            Effect.provideService(Scheduler.PreventSchedulerYield, true),
+            Effect.result
+          )
       );
 
-      // Give the second save every chance to check and write while the first holds the file's permit.
-      yield* Effect.sleep("200 millis");
-      yield* Deferred.succeed(release, true);
+      // Path resolution is the last async I/O before the permit. Drain the
+      // permit's promise callbacks: a separate permit reads the old file in
+      // this turn; the shared permit cannot read it until the first save lands.
+      yield* reaches(
+        "resolving the second save's path",
+        resolvedPath,
+        racing
+      ).pipe(
+        Effect.andThen(Effect.promise(() => turn())),
+        Effect.ensuring(Deferred.succeed(release, true))
+      );
 
       return [yield* Fiber.join(saving), yield* Fiber.join(racing)] as const;
     })

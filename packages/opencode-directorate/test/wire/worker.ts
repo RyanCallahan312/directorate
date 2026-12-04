@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { readWrite } from "./codecs.ts";
 import { exportArchive } from "./export.ts";
 import { readLeases, writeLeases } from "./lease.ts";
-import { readPair, writePair } from "./pair.ts";
+import { readPair, reopenPair, writePair } from "./pair.ts";
 import type { Request } from "./protocol.ts";
 
 const run = (request: Request) => {
@@ -22,6 +22,10 @@ const run = (request: Request) => {
 
     case "pair-read": {
       return Promise.all(request.pairs.map(readPair));
+    }
+
+    case "pair-reopen": {
+      return Promise.all(request.pairs.map(reopenPair));
     }
 
     case "pair-write": {

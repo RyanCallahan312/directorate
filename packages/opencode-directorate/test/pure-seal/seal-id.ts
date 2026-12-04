@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // Seal ids: one pattern decides what is an id, what the generator makes, what a session's instruction entry names, and
 // which tool inputs reach the records at all.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { DateTime, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";

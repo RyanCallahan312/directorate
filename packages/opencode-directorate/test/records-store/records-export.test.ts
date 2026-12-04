@@ -1,10 +1,10 @@
+import { afterEach, test } from "bun:test";
 // The export ZIP copies the review while ActiveSeal holds it still, and frees it before the slow part: the OpenCode CLI
 // calls that collect session traces, and compression.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach, test } from "node:test";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -34,7 +34,8 @@ import {
   SealUnavailable,
 } from "../../src/records/records.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { bareSeal, commandFixture, emptyLedger } from "../fixtures.ts";
+import { fakeCommandLayer } from "../cached-git-spawner.ts";
+import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
@@ -62,7 +63,7 @@ const tracing = (events: string[]) =>
           }).pipe(Effect.andThen(cli.spawn(request))),
       }))
     )
-  ).pipe(Layer.provide(commandFixture("opencode", "process.exit(1)")));
+  ).pipe(Layer.provide(fakeCommandLayer("opencode", () => ({ exitCode: 1 }))));
 
 /** An ActiveSeal that logs holding and freeing a review around its copy, or refuses to hold it. */
 const holding = (events: string[], busy?: string) =>

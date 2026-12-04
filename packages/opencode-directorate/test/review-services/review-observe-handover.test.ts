@@ -1,10 +1,10 @@
+import { afterAll, afterEach, test } from "bun:test";
 // Across a handover between activations, directorate_wait follows ReviewObservation.observe without retaking the writer.
 // The Liaison wakes only when the run it waits for ends, the phase moves, or the seal is reported.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, afterEach, test } from "node:test";
 import {
   setTimeout as delay,
   setImmediate as turn,
@@ -59,7 +59,7 @@ afterEach(verifyLogs);
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-observe-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 const LEAD = SessionIdSchema.make("ses_observe-lead");
 const CHILD = SessionIdSchema.make("ses_observe-child");
@@ -529,9 +529,9 @@ test("a waiter spanning a handover between two activations wakes only once its r
         )
       ).pipe(Effect.provide(there));
 
-      yield* Effect.promise(() => delay(50));
+      yield* Effect.promise(() => delay(10));
       yield* TestClock.adjust("2 seconds");
-      yield* Effect.promise(() => delay(50));
+      yield* Effect.promise(() => delay(10));
       assert.equal(yield* Ref.get(woke), false, "a handover is no change");
 
       // The other activation settles the run: the waiter wakes with it.

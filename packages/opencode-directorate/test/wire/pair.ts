@@ -53,6 +53,20 @@ const bytesAt = (directory: string) => {
   };
 };
 
+export const reopenPair = (change: PairChange) =>
+  Effect.runPromise(
+    Effect.gen(function* observePair() {
+      const records = yield* Records;
+      const { id } = decodeSeal(change.seal);
+      const { ledger, seal } = yield* records.open(id);
+
+      return {
+        ledger: encodeLedger(ledger),
+        seal: encodeSeal(seal),
+      };
+    }).pipe(Effect.provide(atState(change.root)))
+  );
+
 export const writePair = (change: PairChange) => {
   const warnings: string[] = [];
   let hit = 0;
@@ -149,18 +163,15 @@ export const writePair = (change: PairChange) => {
 
 export const readPair = (change: PairChange) =>
   Effect.runPromise(
-    Effect.gen(function* reopenPair() {
+    Effect.gen(function* readAndRepair() {
       const records = yield* Records;
       const writes = yield* RecordWrites;
       const { id } = decodeSeal(change.seal);
       const source = join(change.root, id);
       const before = bytesAt(source);
-      const record = yield* records.load(id);
+      const { ledger: loadedLedger, seal: record } = yield* records.open(id);
       const seal = encodeSeal(record);
-
-      const ledger = encodeLedger(
-        yield* records.loadLedger(id, { required: true })
-      );
+      const ledger = encodeLedger(loadedLedger);
 
       assert.deepEqual(
         bytesAt(source),
@@ -180,8 +191,6 @@ export const readPair = (change: PairChange) =>
         assert.equal(existsSync(marker), false);
       }
 
-      yield* writes.save(decodeSeal(change.oldSeal));
-
-      return { afterSingle: bytesAt(source), ledger, seal, settled };
+      return { ledger, seal, settled };
     }).pipe(Effect.provide(atState(change.root)))
   );

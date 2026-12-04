@@ -16,6 +16,7 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import { Data, DateTime, Deferred, Effect } from "effect";
 import type { Schema, Types } from "effect";
 
+import { openCodeVersion, stubToolContext } from "../tool-context.ts";
 import {
   idleAfter,
   instructionEntries,
@@ -131,7 +132,10 @@ export interface ToolInput {
     | readonly (JsonPrimitive | ToolInput)[];
 }
 
-export interface ToolContext {
+export interface ToolContext extends Pick<
+  typeof stubToolContext,
+  "progress" | "tool"
+> {
   agent: string;
   id: string;
   messageID: string;
@@ -454,7 +458,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
 
   const ctx = {
     agent: registry.agent,
-    app: { version: "2.4.2" },
+    app: { version: openCodeVersion },
     command: registry.command,
     event: { subscribe: bus.subscribe },
     location: { directory },
@@ -647,6 +651,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
         id: "c",
         messageID: "m",
         sessionID: S(session),
+        ...stubToolContext,
       })
     );
   };

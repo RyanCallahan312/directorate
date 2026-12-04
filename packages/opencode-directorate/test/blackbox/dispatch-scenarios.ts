@@ -206,11 +206,6 @@ export interface Scenario {
   readonly before: readonly Command[];
 }
 
-const isLive = Schema.is(LiveSchema);
-
-export const liveSteps = (scenario: Scenario): readonly HostStep[] =>
-  [...scenario.before, ...scenario.after].filter(isLive).flatMap(hostStepsOf);
-
 const MAX_BEFORE = 4;
 
 export const MAX_AFTER = 16;

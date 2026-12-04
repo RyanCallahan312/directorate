@@ -1,10 +1,10 @@
+import { afterEach, test } from "bun:test";
 // A Ship's plugin-storage write that OpenCode holds outlives the job that started it (the job stops waiting after its
 // 10-second deadline), but never the ship's writer: the write runs on to its end, and the ship's claim, and with it the
 // server lease, goes only once it has landed, past the job's deadline and past the close's 30-second cap alike.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Effect, Exit, Fiber, Scope } from "effect";

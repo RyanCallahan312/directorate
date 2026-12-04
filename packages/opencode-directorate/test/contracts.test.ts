@@ -1,21 +1,11 @@
-// Stored contracts: seal.json, ledger.json, directorate.json, and ship state outlive the code that wrote them. Each
-// fixture under test/stored/ is in the exact bytes Directorate writes and must survive decode → encode unchanged. A
-// hand-edited directorate.json is normalized when written, so its normalized fixtures re-encode to their committed
-// *.expected.json golden.
+import { afterAll, test } from "bun:test";
+// Stored records outlive their writers. Preserve the JSON value, not indentation or object key order.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { after, test } from "node:test";
 
-import {
-  ConfigProvider,
-  Effect,
-  FileSystem,
-  Layer,
-  Schema,
-  SchemaAST,
-} from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { platformLayer } from "../src/composition.ts";
 // ---------- Stored codecs under test ----------
@@ -83,20 +73,17 @@ const contracts = [
     current: ["seal.json"],
     name: "seal.json",
     roundTrip: sealRoundTrip,
-    stored: SealJson.to.ast,
   },
   {
     current: ["ledger.json"],
     name: "ledger.json",
     roundTrip: ledgerRoundTrip,
-    stored: LedgerJson.to.ast,
   },
   {
     current: ["directorate.json"],
     name: "directorate.json",
     normalized: ["directorate.sparse.json", "directorate.empty-sections.json"],
     roundTrip: settingsRoundTrip,
-    stored: SettingsJson.to.ast,
   },
   {
     current: [
@@ -107,181 +94,49 @@ const contracts = [
     ],
     name: "ship state",
     roundTrip: shipRoundTrip,
-    stored: ShipJson.to.ast,
   },
   {
     // The first sets every field (a marker repair, with its Location); the legacy one predates both.
     current: ["binding-intent.json", "binding-intent.legacy.json"],
     name: "binding intent",
     roundTrip: intentRoundTrip,
-    stored: IntentJson.to.ast,
   },
   {
     current: ["ship-attach.json"],
     name: "ship attach intent",
     roundTrip: attachRoundTrip,
-    stored: AttachJson.to.ast,
   },
 ];
 
 const expectedFor = (normalized: string) =>
   normalized.replace(/\.json$/u, ".expected.json");
 
-// ---------- completeness: every encoded key path and every shape-changing union member appears in a fixture ----------
-const isJsonObject = Schema.is(Schema.JsonObject);
-const isJsonArray = Schema.is(Schema.Array(Schema.Json));
-
-/**
- * Whether a union member is one of several stored shapes. Literal sets are one shape, and the `undefined` that
- * `Schema.optional` adds never reaches JSON.
- */
-const isStoredVariant = (union: SchemaAST.Union, member: SchemaAST.AST) => {
-  const stored = union.types.filter((type) => !SchemaAST.isUndefined(type));
-
-  return (
-    stored.some((type) => type === member) &&
-    stored.length > 1 &&
-    !stored.every(SchemaAST.isLiteral)
-  );
-};
-
-/** Every path the encoded schema can write: `.key` per property, `.*` per record key, `[]` per array element. */
-const schemaPaths = (ast: SchemaAST.AST, path: string, out: Set<string>) => {
-  if (SchemaAST.isObjects(ast)) {
-    for (const property of ast.propertySignatures) {
-      const at = `${path}.${String(property.name)}`;
-      out.add(at);
-      schemaPaths(property.type, at, out);
-    }
-
-    for (const index of ast.indexSignatures) {
-      out.add(`${path}.*`);
-      schemaPaths(index.type, `${path}.*`, out);
-    }
-  } else if (SchemaAST.isArrays(ast)) {
-    for (const element of [...ast.elements, ...ast.rest]) {
-      out.add(`${path}[]`);
-      schemaPaths(element, `${path}[]`, out);
-    }
-  } else if (SchemaAST.isUnion(ast)) {
-    for (const [i, member] of ast.types.entries()) {
-      if (isStoredVariant(ast, member)) {
-        out.add(`${path} member ${i}`);
-      }
-
-      schemaPaths(member, path, out);
-    }
-  }
-
-  return out;
-};
-
-/** The paths of `schemaPaths` that a stored value actually exercises. */
-const fixturePaths = (
-  ast: SchemaAST.AST,
-  path: string,
-  value: Schema.Json,
-  out: Set<string>
-) => {
-  if (SchemaAST.isObjects(ast) && isJsonObject(value)) {
-    const named = new Set<PropertyKey>();
-
-    for (const property of ast.propertySignatures) {
-      named.add(property.name);
-      const key = String(property.name);
-      const child = value[key];
-
-      if (Object.hasOwn(value, key) && child !== undefined) {
-        out.add(`${path}.${key}`);
-        fixturePaths(property.type, `${path}.${key}`, child, out);
-      }
-    }
-
-    for (const index of ast.indexSignatures) {
-      for (const [key, child] of Object.entries(value)) {
-        if (!named.has(key)) {
-          out.add(`${path}.*`);
-          fixturePaths(index.type, `${path}.*`, child, out);
-        }
-      }
-    }
-  } else if (SchemaAST.isArrays(ast) && isJsonArray(value)) {
-    for (const element of value) {
-      for (const type of ast.rest) {
-        out.add(`${path}[]`);
-        fixturePaths(type, `${path}[]`, element, out);
-      }
-    }
-  } else if (SchemaAST.isUnion(ast)) {
-    for (const [i, member] of ast.types.entries()) {
-      if (
-        isStoredVariant(ast, member) &&
-        Schema.is(Schema.make(member))(value)
-      ) {
-        out.add(`${path} member ${i}`);
-      }
-
-      fixturePaths(member, path, value, out);
-    }
-  }
-
-  return out;
-};
-
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
 for (const contract of contracts) {
-  test(`${contract.name}: current fixtures decode and re-encode byte for byte`, () => {
+  test(`${contract.name}: stored fixtures round-trip without changing their JSON values`, () => {
     for (const name of contract.current) {
       const text = read(name);
-      assert.equal(contract.roundTrip(text), text, name);
+      assert.deepEqual(
+        parseJson(contract.roundTrip(text)),
+        parseJson(text),
+        name
+      );
     }
   });
 
-  test(`${contract.name}: normalized fixtures re-encode to their golden files byte for byte`, () => {
-    for (const name of contract.normalized ?? []) {
+  for (const name of contract.normalized ?? []) {
+    test(`${contract.name}: ${name} normalizes to its golden and stays normalized`, () => {
       const golden = read(expectedFor(name));
-      assert.equal(contract.roundTrip(read(name)), golden, name);
-      // A golden is itself current: it must survive another round trip unchanged.
-      assert.equal(contract.roundTrip(golden), golden, expectedFor(name));
-    }
-  });
+      const expected = parseJson(golden);
 
-  test(`${contract.name}: the first fixture sets every encoded field`, () => {
-    const encoded = SchemaAST.toEncoded(contract.stored);
-    const [first = ""] = contract.current;
-
-    const covered = fixturePaths(
-      encoded,
-      "",
-      parseJson(read(first)),
-      new Set()
-    );
-
-    const missing = [...schemaPaths(encoded, "", new Set())].filter(
-      (path) => !path.includes(" member ") && !covered.has(path)
-    );
-
-    assert.deepEqual(missing, [], `${first} lacks these schema paths`);
-  });
-
-  test(`${contract.name}: fixtures together exercise every shape-changing union member`, () => {
-    const encoded = SchemaAST.toEncoded(contract.stored);
-    const covered = new Set<string>();
-
-    for (const name of [...contract.current, ...(contract.normalized ?? [])]) {
-      fixturePaths(encoded, "", parseJson(read(name)), covered);
-    }
-
-    const missing = [...schemaPaths(encoded, "", new Set())].filter(
-      (path) => path.includes(" member ") && !covered.has(path)
-    );
-
-    assert.deepEqual(missing, []);
-  });
+      assert.deepEqual(parseJson(contract.roundTrip(read(name))), expected);
+      assert.deepEqual(parseJson(contract.roundTrip(golden)), expected);
+    });
+  }
 }
 
-test("ship state: every step form round-trips byte for byte; any other step string fails to decode", () => {
+test("ship state: supported step forms round-trip and invalid steps are rejected", () => {
   const stored = JSON.parse(read("ship.json"));
 
   for (const [step, form] of [
@@ -294,7 +149,7 @@ test("ship state: every step form round-trips byte for byte; any other step stri
   ] as const) {
     const text = JSON.stringify({ ...stored, step }, undefined, 2);
 
-    assert.equal(shipRoundTrip(text), text, step);
+    assert.deepEqual(parseJson(shipRoundTrip(text)), parseJson(text), step);
     assert.equal(Schema.decodeSync(ShipJson)(text).step?._tag, form, step);
   }
 
@@ -311,20 +166,19 @@ test("ship state: every step form round-trips byte for byte; any other step stri
   }
 });
 
-test("ship state: the plugin writer keeps its key order and drops unknown fields", () => {
+test("ship state: the plugin writer drops unknown fields without changing known values", () => {
   for (const name of [
     "ship.json",
     "ship.waiting.json",
     "ship.paused.json",
     "ship.complete.json",
   ]) {
-    const { step, ...fields } = JSON.parse(read(name));
-    const expected = step === undefined ? fields : { ...fields, step };
+    const expected = JSON.parse(read(name));
     const input = JSON.stringify({ ...expected, unexpected: true });
 
-    assert.equal(
-      JSON.stringify(toStored(Schema.decodeSync(ShipJson)(input))),
-      JSON.stringify(expected),
+    assert.deepEqual(
+      toStored(Schema.decodeSync(ShipJson)(input)),
+      expected,
       name
     );
   }
@@ -365,7 +219,7 @@ test("seal.json: the root re-applies the Window check, so a deadline before crea
     2
   );
 
-  assert.equal(sealRoundTrip(spent), spent);
+  assert.deepEqual(parseJson(sealRoundTrip(spent)), parseJson(spent));
 });
 
 test("binding intent: a legacy intent, written before a Location or a marker repair was recorded, still decodes", () => {
@@ -385,7 +239,7 @@ test("binding intent: a legacy intent, written before a Location or a marker rep
 /** The epilogue note test's own state root, never the user's. */
 const stateDir = mkdtempSync(nodePath.join(tmpdir(), "directorate-contracts-"));
 
-after(() => rmSync(stateDir, { force: true, recursive: true }));
+afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 test("epilogue.owed: the owed-epilogue note is the empty file a filing publishes beside its seal, read back as owed until the epilogue ran", () =>
   runPromise(

@@ -1,63 +1,18 @@
+import { test } from "bun:test";
 // Lockless reads (plan R6): a read serves the live actor's seal where this activation holds the review, and the stored
 // seal elsewhere, claiming nothing: a read from another Location never takes the review over.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 
-import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Effect } from "effect";
 
-import { platformLayer } from "../../src/composition.ts";
-import { Actor } from "../../src/feature/agents/agent.ts";
 import { reviewClaim } from "../../src/platform/claims.ts";
-import { SessionIdSchema } from "../../src/platform/host-id.ts";
-import { Host } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import {
-  BackgroundWrite,
-  ReviewDoor,
-  SessionRouting,
-  ToolCall,
-} from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { SettingsLine } from "../../src/workflow/review/settings-line.ts";
-import { bareSeal, emptyLedger } from "../fixtures.ts";
-import {
-  harness,
-  orTestEnd,
-  present,
-  repo,
-  sealOf,
-  state as stateDir,
-  stateConfig,
-} from "../harness.ts";
+import { harness, present, repo, sealOf } from "../harness.ts";
 import { runPromise } from "../logs.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
-
-/** A host whose sessions record nothing and whose settings reads succeed: the reads below reach only these. */
-const quietHost = () =>
-  // SAFETY: the reads below touch only the session domain here.
-  Object.assign(Object.create(null) as Plugin.Context, {
-    location: { directory: stateDir },
-    session: {
-      get: ({ sessionID }: { sessionID: string }) =>
-        Effect.succeed({
-          agent: "directorate_liaison",
-          id: sessionID,
-          location: { directory: stateDir },
-          time: {},
-        }),
-      instructions: {
-        entry: {
-          list: () => Effect.succeed([]),
-          put: () => Effect.void,
-          remove: () => Effect.void,
-        },
-      },
-      interrupt: () => Effect.void,
-      synthetic: () => Effect.void,
-    },
-  });
+import { beginReview } from "./review-commands.ts";
 
 const holderOf = (seal: string) =>
   runPromise(
@@ -121,83 +76,38 @@ test("every lockless read from another Location (the reading tools, the ledger l
   assert.deepEqual(await holderOf(seal), holder, "nothing changed hands");
 });
 
-test("lockless reads answer at once while the review's actor is busy in a long command", () =>
-  runPromise(
-    Effect.gen(function* busy() {
-      const services = yield* Layer.build(
-        reviewLayer.pipe(
-          Layer.provideMerge(Layer.succeed(Host, quietHost())),
-          Layer.provideMerge(platformLayer),
-          // Every root and the settings file under the harness's temporary directory.
-          Layer.provide(stateConfig)
-        )
-      );
+test("lockless reads answer at once while the review's actor is busy in a long command", async () => {
+  const { commands, dir, h, seal } = await beginReview();
+  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 5\n");
 
-      const lead = SessionIdSchema.make("ses_lockless-lead");
-      const seal = SealIdSchema.make("directorate-20260909090000-b05e1d");
-      const now = DateTime.makeUnsafe("2026-09-09T09:00:00.000Z");
+  const blocker = commands.holdNextGit();
+  const refresh = h.call("directorate_refresh", { seal });
+  const lead = h.S("lead");
 
-      yield* Records.use((store) =>
-        store.create(
-          seal,
-          store.saveBoth(
-            bareSeal({
-              budgetMinutes: 60,
-              createdAt: now,
-              deadline: DateTime.add(now, { minutes: 60 }),
-              id: seal,
-              ownerSession: lead,
-            }),
-            emptyLedger
-          )
-        )
-      ).pipe(Effect.provide(services));
+  try {
+    await Promise.race([
+      blocker.entered,
+      refresh.then(() => assert.fail("refresh answered before reaching Git")),
+    ]);
 
-      const entered = yield* Deferred.make<true>();
-      const release = yield* Deferred.make<true>();
+    const [read, waited] = await Promise.all([
+      h.call("directorate_read", { path: "src/b.ts", seal }),
+      h.call("directorate_wait", { seal }),
+      h.modelContext(lead),
+      present(h.hooks["permission.evaluate"])({
+        action: "read",
+        resources: ["src/b.ts"],
+        sessionID: lead,
+      }),
+    ]);
 
-      // A command holds the review's actor in `transacting` until released.
-      const writing = yield* ReviewDoor.use((door) =>
-        door.mutate(seal, BackgroundWrite.make({}), () =>
-          Deferred.succeed(entered, true).pipe(
-            Effect.andThen(orTestEnd(Deferred.await(release))),
-            Effect.as({ out: undefined })
-          )
-        )
-      ).pipe(Effect.provide(services), Effect.forkChild);
-
-      yield* Deferred.await(entered);
-
-      // What the reading tools, directorate_wait, permissions, and the session prefix read, while it is held.
-      const answered = yield* Effect.all(
-        [
-          ReviewDoor.use((door) => door.sealFor(lead, seal)),
-          SessionRouting.use((routing) => routing.active(lead)),
-          ReviewDoor.use((door) =>
-            door.read(
-              seal,
-              ToolCall.make({
-                actor: Actor.make({
-                  agent: "directorate_liaison",
-                  session: lead,
-                }),
-                callers: "owner",
-                lockdown: "exempt",
-                tool: "directorate_wait",
-              }),
-              Effect.succeed
-            )
-          ),
-          SettingsLine.use((line) => line.settingsLine(seal)),
-        ],
-        { concurrency: "unbounded" }
-      ).pipe(Effect.provide(services), Effect.timeoutOption("1 second"));
-
-      assert.ok(
-        Option.isSome(answered),
-        "the reads did not wait for the command"
-      );
-      yield* Deferred.succeed(release, true);
-      yield* Fiber.join(writing);
-    }).pipe(Effect.scoped)
-  ));
+    assert.match(read.content, /export const b = 2/u);
+    assert.match(
+      waited.content,
+      /No Auditor, Seat, or Compliance runs are running/u
+    );
+  } finally {
+    blocker.release();
+    await refresh;
+  }
+});

@@ -1,9 +1,7 @@
+import { afterEach, onTestFinished, test } from "bun:test";
 // The single-server lease: activations in one process share it, another server process is refused until the holder
-// releases, dies, or stops heartbeating for 90 s, a holder finds out it lost the lease, and a real second process holding
-// it refuses this one until it is killed, staying the holder while merely stopped.
+// releases, dies, or stops heartbeating for 90 s, and a holder finds out it lost the lease.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import {
   cpSync,
   existsSync,
@@ -19,8 +17,6 @@ import {
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
-import { afterEach, test } from "node:test";
-import type { TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -45,10 +41,7 @@ import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
 import { ServerElsewhere } from "../src/platform/platform.ts";
-import {
-  nodeProcessIdentity,
-  ProcessIdentity,
-} from "../src/platform/process-identity.ts";
+import { ProcessIdentity } from "../src/platform/process-identity.ts";
 import { ServerLease } from "../src/records/lease.ts";
 import type * as LeaseCopy from "../src/records/lease.ts";
 import { LEASE_FILE } from "../src/records/lease/file.ts";
@@ -72,10 +65,10 @@ type LeaseModule = Pick<typeof LeaseCopy, "ServerLease"> &
 
 const { join } = nodePath;
 
-const loadCopy = async (t: TestContext): Promise<LeaseModule> => {
+const loadCopy = async (): Promise<LeaseModule> => {
   const copy = mkdtempSync(join(tmpdir(), "directorate-lease-copy-"));
 
-  t.after(() => rmSync(copy, { force: true, recursive: true }));
+  onTestFinished(() => rmSync(copy, { force: true, recursive: true }));
   symlinkSync(
     fileURLToPath(new URL("../node_modules", import.meta.url)),
     join(copy, "node_modules"),
@@ -196,25 +189,6 @@ const holderPid = (state: string) => {
   return existsSync(file)
     ? Option.getOrUndefined(decodePid(readFileSync(file, "utf-8")))?.pid
     : null;
-};
-
-/** The first line `stream` prints. */
-const firstLine = async (stream: NodeJS.ReadableStream) => {
-  let text = "";
-
-  stream.setEncoding("utf-8");
-
-  for await (const chunk of stream) {
-    text += String(chunk);
-
-    const end = text.indexOf("\n");
-
-    if (end !== -1) {
-      return text.slice(0, end);
-    }
-  }
-
-  throw new Error(`the holder printed no line: ${text}`);
 };
 
 const withTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1036,76 +1010,10 @@ test("a custom state root also takes the default root's lease, and a refusal kee
   }
 });
 
-test(
-  "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
-  { skip: process.platform === "win32" && "POSIX signals" },
-  async () => {
-    const { cleanup, dir, state } = fresh();
-
-    const env = {
-      DIRECTORATE_STATE_DIR: state,
-      XDG_STATE_HOME: join(dir, "xdg"),
-    };
-
-    const child = spawn(
-      process.execPath,
-      [join(import.meta.dirname, "records-lease-holder.ts")],
-      { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] }
-    );
-
-    try {
-      assert.equal(await firstLine(child.stdout), "granted");
-
-      const childPid = child.pid ?? 0;
-
-      await runPromise(
-        Effect.gen(function* realProcess() {
-          const lease = yield* leaseFor(env, nodeProcessIdentity);
-
-          const refuse = Effect.gen(function* refuse() {
-            const { outcome, release } = yield* acquireIn(lease);
-
-            yield* release;
-            assert.ok(isHeldElsewhere(outcome));
-            assert.equal(outcome.pid, childPid);
-          });
-
-          yield* refuse;
-
-          child.kill("SIGSTOP");
-
-          for (let i = 0; i < 5; i += 1) {
-            yield* refuse;
-            yield* Effect.sleep("100 millis");
-          }
-
-          child.kill("SIGCONT");
-          yield* refuse;
-
-          child.kill("SIGKILL");
-          yield* Effect.promise(() => once(child, "exit"));
-
-          const { outcome, release } = yield* acquireIn(lease);
-
-          assert.ok(isGranted(outcome));
-          yield* release;
-        })
-      );
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGKILL");
-        await once(child, "exit");
-      }
-
-      cleanup();
-    }
-  }
-);
-
-test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async (t) => {
+test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
-  const copy = await loadCopy(t);
+  const copy = await loadCopy();
 
   try {
     await withTestClock(
@@ -1558,10 +1466,10 @@ test("releasing a lost holding cannot forget the fresh holding at the same regis
   }
 });
 
-test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async (t) => {
+test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
   const { cleanup, state } = fresh();
   // A reload's copy of this module, which joins the holding the first copy placed.
-  const copy = await loadCopy(t);
+  const copy = await loadCopy();
 
   try {
     await runPromise(

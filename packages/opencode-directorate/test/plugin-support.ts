@@ -7,24 +7,13 @@ import { runInThisContext } from "node:vm";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
-import {
-  Clock,
-  Deferred,
-  Effect,
-  Exit,
-  Schema,
-  Scope,
-  Stream,
-  Tracer,
-} from "effect";
+import { Clock, Deferred, Effect, Exit, Schema, Scope, Tracer } from "effect";
 import type { Duration } from "effect";
-import { Zip } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
 import type { Seal } from "../src/seal/record.ts";
 import { SealJson } from "../src/seal/record.ts";
 import tuiPlugin from "../src/tui.ts";
-import { commandFixture } from "./fixtures.ts";
 import {
   harness,
   present,
@@ -208,45 +197,6 @@ export const reviseSeal = (id: string, revise: (s: Seal) => Seal) => {
     Schema.encodeSync(SealJson)(revise(sealJson(id)))
   );
 };
-
-const openCodeFixture = commandFixture(
-  "opencode",
-  `
-const [command, action, value] = process.argv.slice(1);
-if (/^ses_missing-/u.test(value) || value.includes("/ses_missing-")) {
-  process.exit(1);
-}
-if (command === "session" && action === "export" && value.startsWith("ses")) {
-  process.stdout.write(JSON.stringify({
-    info: { id: value },
-    messages: [{ text: "private transcript" }],
-  }) + "\\n");
-} else if (command === "api" && action === "get" &&
-  /^\\/api\\/experimental\\/session\\/ses[\\w-]+\\/log\\?follow=false$/u.test(value)) {
-  process.stdout.write('data: {"type":"session.created"}\\n\\n');
-} else {
-  process.exit(2);
-}
-`
-);
-
-export const exportHarness = (dir: string) =>
-  harness(dir, undefined, undefined, undefined, undefined, openCodeFixture);
-
-export const readArchive = (archive: string) =>
-  runPromise(
-    Stream.make(readFileSync(archive)).pipe(
-      Stream.pipeThroughChannel(Zip.decode()),
-      Stream.filter((entry) => entry.header.type === "File"),
-      Stream.mapEffect((entry) =>
-        Stream.mkString(Stream.decodeText(entry.body)).pipe(
-          Effect.map((content) => [entry.header.path, content] as const)
-        )
-      ),
-      Stream.runCollect,
-      Effect.map((files) => new Map(files))
-    )
-  );
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 

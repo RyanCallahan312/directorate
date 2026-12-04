@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 // /directorate-ship across a reload: what a ship's queued or delivered continuation becomes in the next activation.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Exit, Scope } from "effect";

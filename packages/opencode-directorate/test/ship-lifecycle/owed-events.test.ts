@@ -1,9 +1,9 @@
+import { test } from "bun:test";
 // The events a review never got (its write cut off by a drain, a stand-down, or a handover) are owed to the tap of the
 // Location that heard them: only a tap of that Location applies them again, so another Location's tap never claims,
 // and pulls to its own activation, a review no demand of its own asked for (plan R2). The replay is bounded: with the
 // gap it shares one SHARE_DEADLINE, so a new event never waits for them longer, and what it had no time for stays owed.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Location } from "@opencode/schema/location";
 import {

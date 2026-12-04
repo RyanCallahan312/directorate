@@ -1,14 +1,12 @@
 # Verifying quickly
 
-Run these from `packages/opencode-directorate`. The per-test timeout defaults to 60 seconds; the generated Dispatch settlement property, the cross-revision wire suite parent, and the black-box oracle child tests each have 120 seconds.
-
-The two overlap worker-reap fixtures also have 120 seconds for revision staging, process startup, and cleanup. Their output capture and worker reap checks each retain a 3-second bound.
+Run these from `packages/opencode-directorate`. The per-test timeout defaults to 60 seconds; tests that stage releases or generate long traces may set their own timeout.
 
 ## While you work: one file, or what your change reaches
 
-- `bun run test:file test/<file>.test.ts`: one file (`node --test --test-timeout=60000`). Add `--test-name-pattern="<title fragment>"` to run one test.
-- `bun run test:changed [<git-ref>]`: the test files that changed since `ref`, plus every test file that imports a changed file, directly or not. The ref defaults to the merge-base with `v0.2.0-development`. `node test/changed.ts [<ref>]` only lists them. The scan reads literal relative imports. It cannot see computed import specifiers, files a test reads at run time (fixtures, `agents/`, `skills/`, the built `dist/` bundle), scripts a test spawns, or dependencies under `node_modules`. A change to any of those needs the full suite.
-- `bun run controls --changed [<git-ref>]`: only the negative controls whose mutated file or guarding test changed since `ref`, or a test helper that guard imports. It prints the controls it skipped and leaves `controls/RESULTS.md` alone. `--only <id>[,<id>…]` runs named controls.
+- `bun run test:file test/<file>.test.ts`: one file (`bun test --timeout 60000`). Add `-t "<title fragment>"` to run one test.
+- `bun run test:changed [<git-ref>]`: run the suites reached by changes since the integration merge base (`sem/integration`, falling back to `main`) or the supplied ref. Selection includes runtime inputs as well as imports. Unknown or deleted inputs select the full suite and print the reason. `bun test/changed.ts [<git-ref>]` lists the selection without running it.
+- `bun run controls --changed [<git-ref>]`: run the affected negative controls. `--only <id>[,<id>…]` runs named controls; `--applies` checks their mutation and guard references.
 
 On a TypeScript upgrade, run `bun run test:file test/native-compiler-lifecycle.test.ts` to verify that closing overlapping compiler sessions reaps every child.
 
@@ -16,25 +14,22 @@ Tests on the `TestClock` must not wait on the wall clock: step virtual time (`se
 
 ## The fake OpenCode host
 
-Tests run the plugin against one fake OpenCode host, defined once in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the tool, hook, and command invokers (`invokers.ts`), and the admission and ship-write faults (`faults.ts`). Where two hosts need different behaviour, the difference is an option on the shared piece, so change the piece rather than copying it. `test/blackbox/` imports nothing from `src/`, because the oracle copies it into the `sem-base` tree.
+Tests run the plugin against a shared fake OpenCode host in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the invokers (`invokers.ts`), and the admission and ship-write faults (`faults.ts`). Where two hosts need different behaviour, change the shared piece rather than copying it.
 
-- `blackbox/fake-host.ts` assembles the host the example tests use. `harness.ts` is its `node:test` adapter: it owns the temporary state root and repositories, closes each test's activations and releases its holds when the test ends, and checks logs and process tables after every test. Each test gets its own host world, `testWorld()`, holding storage, instruction entries, the inbox, and session records. Every activation the test builds shares that world, including a second Location and the activation a reload builds, unless the test passes another. The next test starts from an empty world.
-- `blackbox/world.ts` assembles the black-box oracle's traced, scripted world.
+- `blackbox/fake-host.ts` assembles the host the example tests use. `harness.ts` is its `bun:test` adapter: it owns the temporary state root and repositories, closes each test's activations and releases its holds when the test ends, and checks logs and process tables after every test. Each test gets its own host world, `testWorld()`, holding storage, instruction entries, the inbox, and session records. Every activation the test builds shares that world, including a second Location and the activation a reload builds, unless the test passes another. The next test starts from an empty world.
 - `ship-property-support.ts` and `dispatch-property-support.ts` assemble the hosts for the Ship handoff and Dispatch settlement properties. `surface.ts` records the plugin's registrations through the shared registry.
 
-A change to a shared piece reaches every host. Run `node --test 'test/blackbox/*.test.ts'`, `bun run test:changed`, and the properties whose host uses the piece.
+A change to a shared piece can affect every fake-host suite. Run `bun run test:changed` and the properties whose host uses the piece.
+
+The [tool context witness](host-tool-context/README.md) compares the fake to an invocation captured through the published OpenCode tool registry. Follow its refresh command when upgrading the host; ordinary tests read the trace offline.
 
 ## Before a merge: run local CI once
 
-Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml`. The clock includes the frozen install, GUI build, lint and format checks, patched typecheck, the repository's lint-rule and Effect-skill checks, every package test (including the Bun and GUI smoke tests), and every mutation and its pristine baseline. CI leaves the committed controls report alone.
+Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml`. CI includes the frozen install, GUI build, lint and format checks, patched typecheck, lint-rule and Effect-skill checks, package tests, and every active mutation and its pristine baseline.
 
-Use `bun run controls` to regenerate `controls/RESULTS.md` after changing a mutation.
+Use `bun run controls` for a current report. Contract controls follow the promise across refactors. When retiring a regression control, identify its replacement or explain why its failure is no longer possible or promised.
 
-For semantic-refactor acceptance or replay only, run `bun run ci:deep` from the repository root. It first checks that `test/stored/**` and the caught controls still match `sem-base` (`tools/acceptance/`), then runs 2,000 whole-plugin scripts against it. Use `bun run ci:deep --seed <N>` to repeat a corpus. This oracle needs Git history and the `sem-base` tag; regular CI, stress passes, and mutation sandboxes do not run it.
-
-The package suite includes the [property checks](PROPERTIES.md), stored-contract checks in both directions, and reload overlap in both activation orders. The compatibility tests use the previous release tag (`v0.2.0`). Stored bytes pass between processes with separate frozen installs. Reload exercises both source revisions in one process with the same installed dependencies. These checks answer different questions; run both when changing stored records or process tables.
-
-One temporary Node bytecode cache is shared by the positive package tests for the entire CI invocation, including all seven stress passes. It never caches test results. The unchanged dispatch property splits its 600 cases between the test process and one satellite and reports one result. Developer test commands and mutation controls still run the property serially.
+The [property matrix](PROPERTIES.md) distinguishes product, compatibility and policy checks. The cross-release tests use separate frozen installs for the disk format and one shared runtime for hot overlap. Run `bun run test:file test/contracts.test.ts` and `bun run test:file test/reload-overlap.test.ts` when changing stored records or process tables.
 
 Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
 
@@ -42,4 +37,6 @@ On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `
 
 ## Stress testing: explicit request only
 
-Run `bun run ci:stress` only when explicitly requested, even for concurrency or harness changes. While iterating, use fast checks and scoped tests. The stress campaign runs the entire package suite five times at normal concurrency and twice with `--test-concurrency=18`, in sequence, without repeating the mutation, lint, or typecheck stages. If a pass fails, reproduce the named test at the reported concurrency.
+Run `bun run ci:stress` from the repository root only when explicitly requested. It installs dependencies and builds the GUI once, then runs the whole package suite in up to three sequential passes (stopping on failure), with limits of 4, 8, and 12 concurrent Bun jobs. Each pass uses a different seed for the Dispatch, Ship handoff, and in-memory scheduling properties. The three Dispatch shards share the pass seed and split its 600 traces. Normal CI and mutation controls retain their fixed seeds.
+
+Run the printed replay command from `packages/opencode-directorate`. `bun test/run.ts --stress-seed <seed> --jobs <concurrency>` repeats the pass and its job limit; append `--shard <index>` to run only the failing job, retaining the same files, preloads, and Dispatch slice. Use full-pass replay when investigating interference among jobs.

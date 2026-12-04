@@ -1,8 +1,8 @@
+import { afterEach, test } from "bun:test";
 // Tripwire for Station's event tap (plan §7, Phase 0 spike 5): `createEffectEventStreamLogic` relays each item to the
 // parent as soon as the stream yields it, without waiting for the parent to handle the last one; a per-item completion
 // gate inside the stream is what holds item N + 1 back until the parent finished item N.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

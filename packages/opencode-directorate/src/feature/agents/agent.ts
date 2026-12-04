@@ -8,22 +8,18 @@ import {
   PhaseSchema,
 } from "../../workflow/review/window.ts";
 import type { Phase, Window } from "../../workflow/review/window.ts";
+import { AgentIds } from "./agent-ids.ts";
 
-export const AgentIdSchema = Schema.Literals([
-  "directorate_liaison",
-  "directorate_auditor",
-  "directorate_seat",
-  "directorate_compliance",
-]);
+export const AgentIdSchema = Schema.Literals(Object.values(AgentIds));
 
 type AgentId = typeof AgentIdSchema.Type;
 
 const isAgentId = Schema.is(AgentIdSchema);
 
 export const DispatchableIdSchema = AgentIdSchema.pick([
-  "directorate_auditor",
-  "directorate_seat",
-  "directorate_compliance",
+  AgentIds.auditor,
+  AgentIds.seat,
+  AgentIds.compliance,
 ]);
 
 export class Agent extends Schema.Class<
@@ -57,7 +53,7 @@ export class Agent extends Schema.Class<
 
 export const Liaison = Agent.make({
   dispatches: DispatchableIdSchema.literals,
-  id: "directorate_liaison",
+  id: AgentIds.liaison,
   launchableIn: [],
   orders: {
     drain:
@@ -71,7 +67,7 @@ export const Liaison = Agent.make({
 
 export const Auditor = Agent.make({
   dispatches: [],
-  id: "directorate_auditor",
+  id: AgentIds.auditor,
   launchableIn: ["normal"],
   orders: {
     drain: "DRAIN: file surviving candidates now and hand off",
@@ -83,7 +79,7 @@ export const Auditor = Agent.make({
 
 export const SeatAgent = Agent.make({
   dispatches: [],
-  id: "directorate_seat",
+  id: AgentIds.seat,
   launchableIn: ["normal"],
   orders: {
     drain:
@@ -96,7 +92,7 @@ export const SeatAgent = Agent.make({
 
 export const Compliance = Agent.make({
   dispatches: [],
-  id: "directorate_compliance",
+  id: AgentIds.compliance,
   launchableIn: ["normal", "drain"],
   orders: {
     drain:
@@ -108,10 +104,10 @@ export const Compliance = Agent.make({
 });
 
 const Agents = Schema.Record(AgentIdSchema, Agent).make({
-  directorate_auditor: Auditor,
-  directorate_compliance: Compliance,
-  directorate_liaison: Liaison,
-  directorate_seat: SeatAgent,
+  [AgentIds.auditor]: Auditor,
+  [AgentIds.compliance]: Compliance,
+  [AgentIds.liaison]: Liaison,
+  [AgentIds.seat]: SeatAgent,
 });
 
 export const agentOf = (id: AgentId) => Agents[id];

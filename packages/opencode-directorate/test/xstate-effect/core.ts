@@ -1,7 +1,7 @@
+import { afterEach, test } from "bun:test";
 // The foundation the Dispatch and Ship machines stand on: an `@xstate/effect` machine hosted by an Effect scope, and
 // Effect's `Arbitrary` as the property engine.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import {
   createEffectActor,

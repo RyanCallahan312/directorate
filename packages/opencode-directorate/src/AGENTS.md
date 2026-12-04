@@ -29,7 +29,7 @@ Why branding and re-construction matter: nominal brands block plain objects from
 - **Where predicates live**: beside the schema that owns the name. Reuse the owner's predicate; never define a second one elsewhere. Build each once at module level, never inside a loop, a function body, or a getter.
 - **Plain text is not a name** and may be compared directly: `""`, `"."`, `".."`, path separators, and git's literal output lines (`rel === ".."` in `seal/content.ts`, `line === "GIT binary patch"` in `seal/diff.ts`).
 - Never keep bare name constants (`REVIEWER`), `Set<string>`, or `Map<string, ...>` beside the schema that owns those names.
-- **Agent ids** never appear inside a string. Interpolate the `Agent`'s id (`` `Only ${Liaison.id} runs a Directorate review` ``), so the ids are written only in `feature/agents/agent.ts`.
+- **Agent ids** never appear inside a string. Interpolate the `Agent`'s id (`` `Only ${Liaison.id} runs a Directorate review` ``), so the ids are written only in `feature/agents/agent-ids.ts`.
 - **Lint enforces both**: `directorate/no-name-comparison` and `directorate/no-agent-id-in-string` (in `tools/oxlint/directorate/` at the repository root) fail `bun run check` on a raw name comparison or a spelled-out agent id anywhere under `src/`.
 
 ## 2. Derive Data Types
@@ -91,12 +91,7 @@ export class Window extends Schema.Class<
 }
 
 // (feature/agents/agent.ts)
-export const AgentIdSchema = Schema.Literals([
-  "directorate_liaison",
-  "directorate_auditor",
-  "directorate_seat",
-  "directorate_compliance",
-]);
+export const AgentIdSchema = Schema.Literals(Object.values(AgentIds));
 
 type AgentId = typeof AgentIdSchema.Type;
 
@@ -124,7 +119,7 @@ export class Agent extends Schema.Class<
 // 2. Factories: each instance owns its data (including prompt text)
 export const Auditor = Agent.make({
   dispatches: [],
-  id: "directorate_auditor",
+  id: AgentIds.auditor,
   launchableIn: ["normal"],
   orders: {
     drain: "DRAIN: file surviving candidates now and hand off",
@@ -138,10 +133,10 @@ export const Auditor = Agent.make({
 
 // The single registry: the only name-keyed table
 const Agents = Schema.Record(AgentIdSchema, Agent).make({
-  directorate_auditor: Auditor,
-  directorate_compliance: Compliance,
-  directorate_liaison: Liaison,
-  directorate_seat: Seat,
+  [AgentIds.auditor]: Auditor,
+  [AgentIds.compliance]: Compliance,
+  [AgentIds.liaison]: Liaison,
+  [AgentIds.seat]: Seat,
 });
 
 export const agentOf = (id: AgentId) => Agents[id];
@@ -226,7 +221,7 @@ Eight live `@xstate/effect` machines run the plugin. Dispatch's settlement machi
 - **Decoding functions**: use `Schema.decodeUnknownEffect` for `unknown`, `Schema.decodeUnknownOption` for best-effort hook metadata, and `Schema.decodeEffect` when input already matches `Encoded` (e.g., JSON strings into `Schema.fromJsonString`).
 - **`schema.make` vs. `Schema.make`**: call `MyClass.make(...)` / `new MyClass(...)` or `.makeEffect(...)` (which fails with `SchemaIssue.Issue` — map it to a domain error). Module-level `Schema.make` builds a schema from an AST, not a value. `.make` drops unknown keys by default.
 - **`mapFields` drops struct checks**: `Struct.mapFields(Struct.pick([...]))` preserves field checks but drops outer `.check(...)` refinements unless reapplied. Spreading a struct's `.fields` drops them too, which is why `Seal` re-applies `windowCheck`.
-- **Tests stay in `test/*.test.ts`**: the test script runs `node --test test/*.test.ts`, so tests inside `src/<slice>/` will not run. Tests sit outside the bands and may import a slice's internal modules directly. Build fixtures with `.make` / `new`, and use `TestClock` for time.
+- **Tests stay in `test/*.test.ts`**: the test script runs `bun test/run.ts` over `test/*.test.ts`, so tests inside `src/<slice>/` will not run. Tests sit outside the bands and may import a slice's internal modules directly. Build fixtures with `.make` / `new`, and use `TestClock` for time.
 
 ## Verification
 

@@ -1,0 +1,21 @@
+{
+  "host": {
+    "commit": "5b84793faccfc258d866080ae3d9bdc3586c6ae9",
+    "package": "@opencode/core",
+    "version": "2.4.4"
+  },
+  "observed": {
+    "agent": "build",
+    "hasCallID": true,
+    "hasMessageID": true,
+    "progress": {
+      "callable": true,
+      "returnsEffect": true
+    },
+    "sessionID": "ses_witness",
+    "tool": {
+      "call": true,
+      "present": true
+    }
+  }
+}

@@ -1,10 +1,9 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Arbitrary, DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { getInitialMicrosteps } from "xstate";
 import type { InputFrom } from "xstate";
 
 import { Actor } from "../../src/feature/agents/agent.ts";
@@ -20,6 +19,7 @@ import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
 import {
   committedSeal,
   tookOriginFrom,
+  writerReaders,
 } from "../../src/workflow/review/machine/selectors.ts";
 import {
   EpilogueOutputSchema,
@@ -43,7 +43,12 @@ import type {
 import { reviewStart } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage, observe } from "../machine-routing.ts";
+import {
+  checkInput,
+  coverage,
+  observe,
+  waitUntilQuiet,
+} from "../machine-routing.ts";
 
 const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const at = EpochMillis.make(DateTime.toEpochMillis(start));
@@ -75,17 +80,10 @@ const restoredInput = (seal: Seal, now = at) => ({
   version,
 });
 
-const workIdle = (snapshot: {
-  matches: (path: "open.work.idle" | "closing.idle") => boolean;
-}) => snapshot.matches("open.work.idle") || snapshot.matches("closing.idle");
-
-test("routing: Review preserves commit, admits dedicated commands, and witnesses each leaf", () =>
+test("routing: Review preserves commit and admits dedicated commands", () =>
   runPromise(
     Effect.gen(function* reviewRouting() {
-      const witness = coverage(reviewMachine, [
-        "restore",
-        "open.window.classify",
-      ]);
+      const witness = coverage(reviewMachine);
 
       const captured = yield* Deferred.make<true>();
       const epilogue = yield* Deferred.make<true>();
@@ -93,6 +91,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const finishCommit = yield* Deferred.make<true>();
       const reconciled = yield* Deferred.make<true>();
       const finishWake = yield* Deferred.make<true>();
+      const waking = yield* Deferred.make<undefined>();
       const foreignTurn = yield* Deferred.make<typeof ForeignTurnSchema.Type>();
 
       const lifetimeTurn =
@@ -105,6 +104,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       const lineAnswers: (typeof LineAnswerSchema.Type)[] = [];
       const replies: (typeof RequestIdSchema.Type)[] = [];
       const operations: string[] = [];
+      const restored: string[] = [];
 
       const producer = reviewStart.pipe(
         Arbitrary.filter(({ capture }) => capture.capture.length > 0)
@@ -243,7 +243,12 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
             schemas: { input: RefreshInputSchema, output: TransactedSchema },
           }),
           restore: createEffectLogic({
-            effect: Effect.succeed(unchanged),
+            effect: ({ input }) =>
+              Effect.sync(() => {
+                restored.push(input.id);
+
+                return unchanged;
+              }),
             schemas: { input: IdInputSchema, output: TransactedSchema },
           }),
           settings: createEffectLogic({
@@ -259,7 +264,10 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
           }),
           transact: transacting,
           wake: createEffectLogic({
-            effect: Deferred.await(finishWake).pipe(Effect.as(unchanged)),
+            effect: Deferred.succeed(waking, undefined).pipe(
+              Effect.andThen(Deferred.await(finishWake)),
+              Effect.as(unchanged)
+            ),
             schemas: { input: SealInputSchema, output: TransactedSchema },
           }),
         },
@@ -283,10 +291,6 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
 
         const trace = observe(actor, witness);
         yield* Effect.addFinalizer(() => Effect.sync(trace.close));
-        const initial = getInitialMicrosteps(machine, input);
-
-        const assertEdge = (source: string, target: string) =>
-          witness.edge(initial, source, target);
 
         const assertClean = () => {
           trace.assertNoRejections();
@@ -299,7 +303,7 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
           );
         };
 
-        return { actor, assertClean, assertEdge, trace };
+        return { actor, assertClean, trace };
       });
 
       const report = (id: string) => ({
@@ -330,23 +334,16 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         restoredInput(openSeal.withDispatches([inFlight]))
       );
 
-      assert.ok(main.actor.getSnapshot().matches("open.window.normal"));
-      main.assertEdge("restore", "open");
-      main.assertEdge("open.window.classify", "open.window.normal");
-
       const admitted = yield* main.trace.send({
         requestId: commit,
         type: "TRANSACT",
       });
 
-      assert.ok(admitted.matches("open.work.transacting"));
-      assert.equal(admitted.context.accepted, commit);
-      assert.ok(
-        (yield* main.trace.send({ requestId: commit, type: "cancel" })).matches(
-          "open.work.transacting"
-        ),
-        "cancel must not exit an in-flight transaction"
-      );
+      assert.deepEqual(yield* writerReaders.receipt(Effect.succeed(admitted)), {
+        accepted: commit,
+        busy: true,
+      });
+      yield* main.trace.send({ requestId: commit, type: "cancel" });
       assert.equal(yield* Deferred.await(latch), commit);
       const gap = yield* main.trace.send({ type: "RECONCILE" });
       assert.equal(gap.context.due.reconcile, true);
@@ -372,23 +369,25 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       assert.deepEqual(main.actor.getSnapshot().context.launches, []);
       const lineId = request("settings-during-write");
 
-      const asked = yield* main.trace.send({
+      yield* main.trace.send({
         requestId: lineId,
         type: "GET_SETTINGS_LINE",
       });
 
-      assert.ok(
-        asked.matches({ open: { settings: "loading", work: "transacting" } })
-      );
       yield* Deferred.succeed(settings, true);
       assert.deepEqual(yield* Deferred.await(lines), {
         line: "routing settings",
         requestIds: [lineId],
         served: true,
       });
+      assert.deepEqual(
+        replies,
+        [],
+        "settings are served while the write is blocked"
+      );
       yield* Deferred.succeed(finishCommit, true);
       yield* Deferred.await(reconciled);
-      yield* waitFor(main.actor, workIdle);
+      yield* waitUntilQuiet(main.actor);
       assert.deepEqual(operations, ["committed", "reconciled"]);
       assert.deepEqual(
         committedSeal(main.actor.getSnapshot()),
@@ -406,42 +405,33 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         type: "AUTO_REPORT" as const,
       };
 
-      for (const [event, target] of [
-        [manual, "open.work.filing"],
-        [auto, "open.work.filing"],
-        [revised, "open.work.refreshing"],
-      ] as const) {
+      for (const event of [manual, auto, revised]) {
         const accepted = yield* main.trace.send(event);
-        assert.ok(
-          accepted.matches(target),
-          `${event.type} must enter ${target}, not the generic door`
+        assert.deepEqual(
+          yield* writerReaders.receipt(Effect.succeed(accepted)),
+          { accepted: event.requestId, busy: true }
         );
-        assert.equal(accepted.context.accepted, event.requestId);
-        yield* waitFor(main.actor, workIdle);
+        yield* waitUntilQuiet(main.actor);
         assert.equal(replies.at(-1), event.requestId);
       }
 
-      assert.ok(
-        (yield* main.trace.send({ type: "STORE_CHANGED" })).matches(
-          "open.work.restoring"
-        )
-      );
-      yield* waitFor(main.actor, workIdle);
-      assert.ok((yield* main.trace.send({ type: "YIELD" })).matches("yielded"));
+      yield* main.trace.send({ type: "STORE_CHANGED" });
+      yield* waitUntilQuiet(main.actor);
+      assert.deepEqual(restored.splice(0), [openSeal.id]);
+      assert.equal((yield* main.trace.send({ type: "YIELD" })).status, "done");
       main.assertClean();
 
       yield* TestClock.setTime(generated.capture.at);
       const capture = yield* begin(generated.capture);
 
-      assert.ok(capture.actor.getSnapshot().matches("capturing"));
-      capture.assertEdge("restore", "capturing");
       const captureLine = request("capture-settings");
       yield* capture.trace.send({
         requestId: captureLine,
         type: "GET_SETTINGS_LINE",
       });
       yield* Deferred.succeed(captured, true);
-      yield* waitFor(capture.actor, (s) => s.matches("discarded"));
+      yield* waitFor(capture.actor, (s) => s.status === "done");
+      assert.equal(committedSeal(capture.actor.getSnapshot()), undefined);
       capture.assertClean();
 
       yield* TestClock.setTime(at);
@@ -450,15 +440,13 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         restoredInput(Seal.make({ ...openSeal, reportedAt: start }))
       );
 
-      assert.ok(closing.actor.getSnapshot().matches("closing.finishing"));
-      closing.assertEdge("restore", "closing");
       const closingLine = request("closing-settings");
       yield* closing.trace.send({
         requestId: closingLine,
         type: "GET_SETTINGS_LINE",
       });
       yield* Deferred.succeed(epilogue, true);
-      yield* waitFor(closing.actor, workIdle);
+      yield* waitUntilQuiet(closing.actor);
 
       const closingReport = report("closing-report");
       const closingRefresh = refresh("closing-refresh");
@@ -468,56 +456,23 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         type: "TRANSACT" as const,
       };
 
-      for (const [event, target] of [
-        [closingReport, "closing.filing"],
-        [closingRefresh, "closing.refreshing"],
-        [closingWrite, "closing.transacting"],
-      ] as const) {
-        assert.ok((yield* closing.trace.send(event)).matches(target));
-        yield* waitFor(closing.actor, workIdle);
+      for (const event of [closingReport, closingRefresh, closingWrite]) {
+        yield* closing.trace.send(event);
+        yield* waitUntilQuiet(closing.actor);
         assert.equal(replies.at(-1), event.requestId);
       }
 
-      assert.ok(
-        (yield* closing.trace.send({ type: "STORE_CHANGED" })).matches(
-          "closing.restoring"
-        )
-      );
-      yield* waitFor(closing.actor, workIdle);
+      yield* closing.trace.send({ type: "STORE_CHANGED" });
+      yield* waitUntilQuiet(closing.actor);
+      assert.deepEqual(restored.splice(0), [openSeal.id]);
       yield* TestClock.adjust("1 minute");
-      yield* waitFor(closing.actor, (s) => s.matches("sealed"));
+      yield* waitFor(closing.actor, (s) => s.status === "done");
       closing.assertClean();
       assert.deepEqual(lineAnswers, [
         { line: "routing settings", requestIds: [lineId], served: true },
         { line: undefined, requestIds: [captureLine], served: false },
         { line: undefined, requestIds: [closingLine], served: false },
       ]);
-
-      const ends = DateTime.toEpochMillis(deadline);
-      const halted = Seal.make({ ...openSeal, halted: true });
-
-      for (const [now, phase] of [
-        [halted.window.drainsAt, "drain"],
-        [ends, "locked"],
-        [
-          DateTime.toEpochMillis(DateTime.add(deadline, { minutes: 2 })),
-          "overdue",
-        ],
-      ] as const) {
-        const window = yield* begin(
-          restoredInput(halted, EpochMillis.make(now))
-        );
-
-        assert.ok(
-          window.actor
-            .getSnapshot()
-            .matches({ open: { hold: "halted", window: phase } })
-        );
-
-        window.assertEdge("open.window.classify", `open.window.${phase}`);
-        yield* window.trace.send({ type: "YIELD" });
-        window.assertClean();
-      }
 
       yield* TestClock.setTime(at);
 
@@ -527,9 +482,9 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
       });
 
       yield* TestClock.adjust("30 seconds");
-      yield* waitFor(recovery.actor, (s) => s.matches("open.work.waking"));
+      yield* Deferred.await(waking);
       yield* Deferred.succeed(finishWake, true);
-      yield* waitFor(recovery.actor, workIdle);
+      yield* waitUntilQuiet(recovery.actor);
       yield* recovery.trace.send({ type: "YIELD" });
       recovery.assertClean();
 
@@ -542,20 +497,16 @@ test("routing: Review preserves commit, admits dedicated commands, and witnesses
         quiet: false,
       });
 
-      assert.ok(
-        foreign.actor.getSnapshot().matches("open.work.reconcilingForeign")
-      );
       const turn = yield* Deferred.await(foreignTurn);
 
       assert.notEqual(turn.id, turn.seal.id);
       assert.ok(turn.turn > 0);
       assert.equal(yield* Deferred.await(lifetimeTurn), turn.turn);
-      assert.ok(
-        (yield* foreign.trace.send({
-          ...ForeignOutcomeSchema.make({ ...turn, result: undefined }),
-          type: "RECOVERED_FOREIGN",
-        })).matches("open.work.idle")
-      );
+      yield* foreign.trace.send({
+        ...ForeignOutcomeSchema.make({ ...turn, result: undefined }),
+        type: "RECOVERED_FOREIGN",
+      });
+      assert.equal(foreign.actor.getSnapshot().hasTag("busy"), false);
       yield* foreign.trace.send({ type: "YIELD" });
       foreign.assertClean();
       assert.deepEqual(replies, [

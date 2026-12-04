@@ -1,7 +1,7 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const dispatchAgents = [
-  control({
+  regression({
     edits: [
       {
         file: "src/feature/dispatch/decision.ts",
@@ -66,7 +66,7 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/agents/access.ts",
-        find: /^ {6}beforeHookDeadline\(`the record of \$\{sessionID\}`\),\n/mu,
+        find: `beforeHookDeadline(\`the record of \${sessionID}\`),`,
         replace: "",
       },
     ],
@@ -105,7 +105,7 @@ export const dispatchAgents = [
     edits: [
       {
         file: "src/feature/dispatch/launch.ts",
-        find: /^ {6}beforeHookDeadline\(`the seal \$\{id\}`\),\n/mu,
+        find: `beforeHookDeadline(\`the seal \${id}\`),`,
         replace: "",
       },
     ],
@@ -124,9 +124,9 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/agents/access.ts",
-        find: /^ {6}RefuseUnconfirmed: \(\) => \{\n[\s\S]*?^ {6}\},\n/mu,
-        replace: "      RefuseUnconfirmed: () => null,\n",
+        file: "src/feature/agents/permission-policy.ts",
+        find: "LaunchBudgetDecisionSchema.cases.RefuseUnconfirmed.make({})",
+        replace: "LaunchBudgetDecisionSchema.cases.LeaveToHost.make({})",
       },
     ],
     guards: [
@@ -146,7 +146,7 @@ export const dispatchAgents = [
       "a Directorate dispatch whose review cannot be confirmed within the hook's deadline is left to the host's rules (allowed)",
     rule: "budget enforcement fails closed: a Directorate dispatch whose review the hook cannot confirm in time is refused, retryably (acceptance audit defect 4)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/feature/agents/access.ts",
