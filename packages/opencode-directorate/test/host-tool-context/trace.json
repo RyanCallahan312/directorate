@@ -27,7 +27,7 @@
       }
     ],
     "enqueued": {
-      "deliveries": ["steer", "steer", "queue"],
+      "deliveries": ["steer", "steer", "queue", "steer"],
       "events": [
         {
           "type": "session.inbox.enqueued",
@@ -38,11 +38,22 @@
           "type": "session.inbox.enqueued",
           "id": "msg_second",
           "text": "second"
+        },
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_first",
+          "text": "retried after cancellation"
         }
       ],
       "history": {
+        "firstPromotion": ["msg_first"],
         "pending": [],
         "promoted": [
+          {
+            "id": "msg_first",
+            "text": "retried after cancellation",
+            "type": "synthetic"
+          },
           {
             "id": "msg_second",
             "text": "second",
@@ -138,5 +149,9 @@
       },
       "text": "registered"
     }
+  },
+  "inputs": {
+    "capture.mjs": "10d13b4ea8c0978f5dad3ce4aa6df8bca5a0a2eb90424363a9bd8676b808badb",
+    "probe.ts": "921b976918f9a2a5dd878401fac3e2f80dfc0e890a73e56286919967c2f0255c"
   }
 }

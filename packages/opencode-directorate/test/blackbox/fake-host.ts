@@ -939,6 +939,23 @@ export const fakeHost = <Id extends string, RpcHandler>({
     return { delivery: promote(item, told), id: item.id };
   };
 
+  const cancelInput = (sessionID: string, inboxID: string) => {
+    if (world.inbox.cancel(sessionID, inboxID)) {
+      bus.post({
+        data: { inboxID, sessionID },
+        type: "session.inbox.cancelled",
+      });
+    }
+  };
+
+  const promoteNext = (sessionID: string, told = true) => {
+    const item = world.inbox.dequeue(sessionID);
+
+    if (item) {
+      return { delivery: promote(item, told), id: item.id };
+    }
+  };
+
   /** A background subagent's completion notice, queued for its parent. */
   const notice = async (child: string, session = "lead") => {
     const sessionID = Session.ID.make(S(session));
@@ -1014,7 +1031,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     deliver: async (session = "lead") => {
       const sessionID = S(session);
-      const { delivery, id } = projectLatest(session);
+      const { delivery, id } = present(promoteNext(sessionID));
       await delivery;
 
       const messages = await modelContext(sessionID);
@@ -1110,6 +1127,8 @@ export const fakeHost = <Id extends string, RpcHandler>({
     synthetics,
     tools,
     triggerContext,
+    cancelInput,
+    promoteNext,
   };
 };
 

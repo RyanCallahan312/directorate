@@ -303,7 +303,7 @@ const observed = await Effect.runPromise(
             types: ["session.inbox.enqueued"],
           })
           .pipe(
-            Stream.take(2),
+            Stream.take(3),
             Stream.runCollect,
             Effect.forkChild({ startImmediately: true })
           );
@@ -328,21 +328,35 @@ const observed = await Effect.runPromise(
           delivery: "queue",
         });
 
+        const retried = yield* admission({
+          id: "msg_first",
+          text: "retried after cancellation",
+          delivery: "steer",
+        });
+
         const items = yield* Fiber.join(received);
         const pending = yield* session.context({ sessionID });
 
+        yield* inbox.promote(sessionID, "input");
+        const firstPromotion = yield* session.context({ sessionID });
         yield* inbox.promote(sessionID, "input");
 
         const history = yield* session.context({ sessionID });
 
         return {
-          deliveries: [original.delivery, duplicate.delivery, other.delivery],
+          deliveries: [
+            original.delivery,
+            duplicate.delivery,
+            other.delivery,
+            retried.delivery,
+          ],
           events: items.map(({ type, data }) => ({
             type,
             id: data.inboxID,
             text: data.item.payload.text,
           })),
           history: {
+            firstPromotion: firstPromotion.map(({ id }) => id),
             pending: pending.map(({ id }) => id),
             promoted: history.map(({ id, text, type }) => ({ id, text, type })),
           },

@@ -337,14 +337,19 @@ export const makeHost = Effect.gen(function* makeHost() {
     /** Runs a registered tool hook to completion. */
     hook: (name: string, event: Payload) =>
       Effect.suspend(() => {
-        const handler = registry.hookHandlers(`tool.${name}`).at(-1);
+        const handlers = registry.hookHandlers(`tool.${name}`);
 
-        return handler ? handler(event) : Effect.die(`no ${name} hook`);
+        return handlers.length > 0
+          ? Effect.forEach(handlers, (handler) => handler(event), {
+              discard: true,
+            })
+          : Effect.die(`no ${name} hook`);
       }),
     host,
     reads,
     /** A new event bus for a new plugin instance: the old consumer is gone with its scope. */
     rebus: Effect.gen(function* rebus() {
+      registry.hooks.clear();
       bus = yield* eventBus;
     }),
     record,

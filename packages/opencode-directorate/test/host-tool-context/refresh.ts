@@ -4,6 +4,7 @@ import path from "node:path";
 
 import workspace from "../../../../package.json" with { type: "json" };
 import { releasePin } from "../release-pin.ts";
+import { witnessInputs } from "./inputs.ts";
 
 const scratch = await mkdtemp(path.join(tmpdir(), "directorate-host-witness-"));
 const fixture = import.meta.dirname;
@@ -75,7 +76,7 @@ try {
     throw new Error("Could not capture the OpenCode host contract");
   }
 
-  JSON.parse(capture.stdout.toString());
+  const captured = JSON.parse(capture.stdout.toString());
 
   const trace = path.join(fixture, "trace.json");
 
@@ -84,7 +85,9 @@ try {
     {
       cwd: path.resolve(directorate, "../.."),
       stderr: "inherit",
-      stdin: capture.stdout,
+      stdin: Buffer.from(
+        `${JSON.stringify({ ...captured, inputs: await witnessInputs() }, null, 2)}\n`
+      ),
     }
   );
 

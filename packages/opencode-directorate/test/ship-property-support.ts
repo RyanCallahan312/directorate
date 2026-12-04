@@ -493,13 +493,21 @@ const instance = Effect.fnUntraced(function* instance(
     });
 
   /** A model request for the session, as OpenCode assembles it: the hooks may rewrite `messages` in place. */
-  const context = (sessionID: string, messages: ModelMessages) =>
-    Effect.forEach(
+  const context = (sessionID: string, messages: ModelMessages) => {
+    const event = {
+      agent: "build",
+      messages,
+      sessionID,
+      system: [],
+      tools: {},
+    };
+
+    return Effect.forEach(
       registry.hookHandlers("session.context"),
-      (hook) =>
-        hook({ agent: "build", messages, sessionID, system: [], tools: {} }),
+      (hook) => hook(event),
       { discard: true }
-    );
+    ).pipe(Effect.as(event));
+  };
 
   return {
     bus: { emit: (event: BusEvent) => drive(emit(event)), post },

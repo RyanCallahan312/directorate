@@ -15,8 +15,8 @@ export interface HostInboxOptions {
 }
 
 /**
- * The fake host's inbox and each session's history as the host projects it. The inbox holds every input the host was
- * handed, in order; `queued` the ones still waiting to be delivered or cancelled, oldest first. History is what promotion
+ * The fake host's inbox and each session's history as the host projects it. The inbox holds pending and promoted
+ * inputs, in order; `queued` the ones still waiting to be delivered or cancelled, oldest first. History is what promotion
  * and settled turns leave in a session: its inputs, and an idle marker for every turn that settled.
  */
 export const hostInbox = ({ dedupe }: HostInboxOptions) => {
@@ -62,15 +62,47 @@ export const hostInbox = ({ dedupe }: HostInboxOptions) => {
     append: (sessionID: string, entry: HistoryEntry) => {
       history.set(sessionID, [...list(sessionID), entry]);
     },
-    /** Takes the oldest queued input off the queue, as its delivery or cancellation does. */
-    dequeue: () => {
-      const [id] = queued;
+    /** Takes a session's next input, preferring steers. The property driver can step admissions in FIFO order. */
+    dequeue: (sessionID?: string) => {
+      let first: InboxItem | undefined;
 
-      if (id !== undefined) {
-        queued.delete(id);
+      for (const id of queued) {
+        const item = get(id);
+
+        if (
+          !item ||
+          (sessionID !== undefined && item.sessionID !== sessionID)
+        ) {
+          continue;
+        }
+
+        if (sessionID === undefined || item.delivery === "steer") {
+          queued.delete(id);
+
+          return item;
+        }
+
+        first ??= item;
       }
 
-      return get(id);
+      if (first) {
+        queued.delete(first.id);
+      }
+
+      return first;
+    },
+    cancel: (sessionID: string, id: string) => {
+      const at = items.findIndex(
+        (item) => item.id === id && item.sessionID === sessionID
+      );
+
+      if (at === -1 || !queued.delete(id)) {
+        return false;
+      }
+
+      items.splice(at, 1);
+
+      return true;
     },
     get,
     /** Whether the host holds an input with this ID, queued or promoted. */
@@ -92,6 +124,8 @@ export const hostInbox = ({ dedupe }: HostInboxOptions) => {
       ),
     /** Promotes an input into its session's history, once. */
     project: (item: InboxItem) => {
+      queued.delete(item.id);
+
       if (!list(item.sessionID).some(({ id }) => id === item.id)) {
         history.set(item.sessionID, [...list(item.sessionID), item]);
       }

@@ -14,6 +14,7 @@ import type {
   SessionHookEvent,
 } from "./blackbox/fake-host.ts";
 import { isolatedEnv } from "./env.ts";
+import { witnessInputs } from "./host-tool-context/inputs.ts";
 import {
   commandWitness,
   instructionRoundTrip,
@@ -53,6 +54,7 @@ test("the published host witness and both host doubles track the installed OpenC
 
   assert.strictEqual(trace.host.package, "@opencode/core");
   assert.strictEqual(trace.host.version, releasePin.opencode);
+  assert.deepStrictEqual(trace.inputs, await witnessInputs());
   assert.strictEqual(installed.version, releasePin.opencode);
   assert.strictEqual(makeFake().context.app.version, releasePin.opencode);
 });
@@ -130,15 +132,25 @@ test("the black-box host registers the probes by name and dispatches the tool wi
   assert.deepStrictEqual(JSON.parse(result.content), trace.observed.tool);
 });
 
-test("the Ship property host delivers the published tool context and paged storage contract", async () => {
+test("the Ship property host matches published tool, storage, and session hook behavior", async () => {
   await Effect.runPromise(
     Effect.gen(function* witnessShipHost() {
+      const seen: string[] = [];
+
       const result = yield* withShipHost(
         import.meta.dirname,
         (host) =>
           Effect.gen(function* setup() {
             assert.strictEqual(host.app.version, releasePin.opencode);
             yield* host.tool.transform((editor) => editor.add(toolWitness));
+
+            for (const label of ["first", "second"]) {
+              yield* host.session.hook(
+                "context",
+                recordSessionContext(label, seen)
+              );
+            }
+
             yield* writeStorage(host.storage);
             assert.deepStrictEqual(
               yield* readStorage(host.storage),
@@ -156,12 +168,23 @@ test("the Ship property host delivers the published tool context and paged stora
             );
           }),
         (host) =>
-          host.call(
-            toolWitness.name,
-            { text: "registered" },
-            "build",
-            sessionID
-          )
+          Effect.gen(function* invokeWitnesses() {
+            const { system } = yield* host.context(sessionID, []);
+            assert.deepStrictEqual(system, trace.observed.hooks.session.system);
+            assert.deepStrictEqual(
+              seen,
+              trace.observed.hooks.seen.filter((event) =>
+                event.includes(":context:")
+              )
+            );
+
+            return yield* host.call(
+              toolWitness.name,
+              { text: "registered" },
+              "build",
+              sessionID
+            );
+          })
       );
 
       assert.deepStrictEqual(JSON.parse(result.content), trace.observed.tool);
@@ -278,33 +301,50 @@ test("inbox retries retain the original pending item and subscribers receive onl
       const received = yield* fake.context.event
         .subscribe({ types: ["session.inbox.enqueued"] })
         .pipe(
-          Stream.take(2),
+          Stream.take(3),
           Stream.runCollect,
           Effect.forkChild({ startImmediately: true })
         );
 
       const original = yield* admit("msg_first", "first", "steer");
       const duplicate = yield* admit("msg_first", "replacement", "queue");
-      fake.bus.post({
-        type: "session.inbox.cancelled",
-        data: { inboxID: original.id, sessionID },
-      });
+      fake.cancelInput(sessionID, original.id);
+
       const other = yield* admit("msg_second", "second", "queue");
+
+      const retried = yield* admit(
+        "msg_first",
+        "retried after cancellation",
+        "steer"
+      );
+
       const items = yield* Fiber.join(received);
       const pending = yield* fake.context.session.context({ sessionID });
 
-      yield* Effect.promise(() => fake.promote(other, false));
+      yield* Effect.promise(
+        () => present(fake.promoteNext(sessionID, false)).delivery
+      );
+      const firstPromotion = yield* fake.context.session.context({ sessionID });
+      yield* Effect.promise(
+        () => present(fake.promoteNext(sessionID, false)).delivery
+      );
 
       const history = yield* fake.context.session.context({ sessionID });
 
       return {
-        deliveries: [original.delivery, duplicate.delivery, other.delivery],
+        deliveries: [
+          original.delivery,
+          duplicate.delivery,
+          other.delivery,
+          retried.delivery,
+        ],
         events: items.map(({ type, data }) => {
           const { inboxID, item } = Schema.decodeUnknownSync(Enqueued)(data);
 
           return { type, id: inboxID, text: item.payload.text };
         }),
         history: {
+          firstPromotion: firstPromotion.map(({ id }) => id),
           pending: pending.map(({ id }) => id),
           promoted: history.map((item) => ({
             id: item.id,
