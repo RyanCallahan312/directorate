@@ -4,11 +4,16 @@ Which decision should change when a test fails? Read the expectation in its suit
 
 | Promise | Suites and consumer | Evidence that matters |
 | --- | --- | --- |
-| Product behavior | Plugin, pure, service, lifecycle, Git, records, in-memory runtime, routing/protocol, Dispatch settlement and Ship handoff. A caller, concurrent writer or recovering reader relies on the result. | Replies, evidence ownership, durable records, deadline and cleanup outcomes. Rendering a marker without a successful turn must not advance Ship. |
-| Supported-version compatibility | Stored contracts/wire, reload overlap, surface, package contract and host conformance. A user upgrades, rolls back, reloads, or invokes a published entry. | The named release reads or resumes real data; a host invokes the advertised handler. Same-hook order matters when the second callback sees the first one's effects. |
-| Implementation policy | Machine inventory, event coverage, arbitrary coverage, compiler lifecycle, XState/Effect adapter, harness, selector, controls, lint, skill and CI tooling. Maintainers rely on omitted cases being reported, processes closing, and gates measuring what they claim. | A missing registration, discarded Effect, surviving fault or unreaped child fails its own check. Moving a definition without changing the policy should pass. |
+| `product` | Plugin, pure, service, lifecycle, Git, records, in-memory runtime, machine routing/protocol, Dispatch settlement and Ship handoff. A caller, concurrent writer or recovering reader relies on the result. | Replies, evidence ownership, durable records, deadline and cleanup outcomes. Rendering a marker without a successful turn must not advance Ship. |
+| `compatibility` | Stored contracts and wire, hot overlap, surface, package entries, and the OpenCode host conformance witness. | The pinned release reads or resumes real data; the doubles match the published runtime trace for the probed registration, invocation, hook, storage, instruction, and inbox behaviors. Same-hook order matters when the second callback sees the first one's effects. |
+| `harness` | Test selection, host harness, and native compiler lifecycle. CI also runs mutation controls and tooling tests as harness checks. | A missed test, surviving fault, or unreaped child fails the check that owns it. |
+| `policy` | Arbitrary coverage, machine inventory, event matrix, semantic policy, and XState/Effect runtime assumptions. Lint, typechecking, and Effect skill checks are separate engineering policy gates in CI. | A missing registration, unhandled event or discarded Effect fails its check. Moving a definition without changing the policy should pass. |
 
-Mixed suites inherit the promise of the case: a machine's **reply** is product behavior; discovery of that machine is policy. Resolving a released entry is compatibility; capturing child diagnostics in the same file is harness policy. A mutation control demonstrates sensitivity to its named defect; it does not turn the mutated source expression into a product contract.
+`bun run test` and the test step in `bun run check` use the fast package suite. The complete package suite runs in `bun run ci` or with `bun run --cwd packages/opencode-directorate test:all` from the root (`bun test/run.ts --all` here).
+
+Use `bun test/run.ts --suite <name>` from this package to run a complete group. `--suite policy` includes the `tsgo` arbitrary coverage and machine inventory checks; `--suite compatibility` includes the cross-release wire and hot-overlap workers. Those checks are omitted in the fast loop. Mixed files can still contain cases with different purposes: a machine's **reply** is product behavior; discovery of that machine is policy.
+
+A mutation control demonstrates sensitivity to its named defect. Use `bun run controls --tier contract` for durable product and compatibility promises or `bun run controls --tier regression` for narrower defects and internal checks. Strict CI runs both.
 
 ### Changing a supported release
 
@@ -17,10 +22,11 @@ Before changing a pin or expected output, state the affected input and the indep
 | Direction | Acceptance case for the bump to Directorate `v0.2.2` / OpenCode `2.4.4` |
 | --- | --- |
 | Upgrade | The candidate opens an interrupted write from the released writer, recovers a consistent seal/ledger pair, and sees the same pair on reopening. |
-| Downgrade | The released reader opens a candidate write using its own frozen install. |
+| Downgrade | The released reader opens candidate data and recovers an interrupted candidate write using its own frozen install. |
+| Export | The fixtures compare exported ZIP entries and manifest JSON values across revisions. |
 | Hot overlap | Both activation orders share the supported host runtime and hand off ownership without two simultaneous writers. |
 
-Exercise the case before switching [`release-pin.ts`](release-pin.ts) and its layout adapter. Keep historical wire inputs intact; add new examples for new formats. If a future release drops one direction, identify the supported migration, backup/restore, or restart path and demonstrate it before updating the golden. Adding a tool changes the reviewable surface, not the old release's wire inputs.
+Exercise each supported case before switching [`release-pin.ts`](release-pin.ts) and its layout adapter. Upgrade, downgrade, export, and hot overlap have independent support flags. Keep historical wire inputs intact; add new examples for new formats. If a future release drops one direction, identify the supported migration, backup/restore, or restart path and demonstrate it before updating the golden. Adding a tool changes the reviewable surface, not the old release's wire inputs.
 
 ### Recording an admission
 

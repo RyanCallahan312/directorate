@@ -2,13 +2,17 @@
 
 Run these from `packages/opencode-directorate`. The per-test timeout defaults to 60 seconds; tests that stage releases or generate long traces may set their own timeout.
 
-## While you work: one file, or what your change reaches
+## While you work: the fast loop or targeted tests
 
-- `bun run test:file test/<file>.test.ts`: one file (`bun test --timeout 60000`). Add `-t "<title fragment>"` to run one test.
+`bun run test` (also used by the repository's `bun run check`) runs the fast package suite. It includes all product and harness tests, the surface, package and host conformance checks, and the JS policy checks. It leaves the `tsgo` arbitrary coverage and machine inventory checks and the cross-release wire and hot-overlap workers to the complete suite.
+
+- `bun run test:file test/contracts.test.ts`: run one file (`bun test --timeout 60000`). Add `-t "<title fragment>"` to run one test.
 - `bun run test:changed [<git-ref>]`: run the suites reached by changes since the integration merge base (`sem/integration`, falling back to `main`) or the supplied ref. Selection includes runtime inputs as well as imports. Unknown or deleted inputs select the full suite and print the reason. `bun test/changed.ts [<git-ref>]` lists the selection without running it.
-- `bun run controls --changed [<git-ref>]`: run the affected negative controls. `--only <id>[,<id>…]` runs named controls; `--applies` checks their mutation and guard references.
+- `bun run controls --changed [<git-ref>]`: run the affected negative controls. `--only <id>[,<id>…]` (or `--id <id>`) runs named controls. `--tier contract|regression` filters the selection and can be combined with `--changed`, `--only`, or `--applies`. `--applies` checks edit anchors and runs pristine runtime guards; it also compiles both twins of every selected compile control and checks for the exact pinned diagnostic in the negative twin.
 
 On a TypeScript upgrade, run `bun run test:file test/native-compiler-lifecycle.test.ts` to verify that closing overlapping compiler sessions reaps every child.
+
+When passing several files to one Bun invocation and any use `harness.ts`, set `DIRECTORATE_BUN_PRELOAD=1` and pass `--preload ./test/bun-harness-preload.mjs` so cleanup and log checks run after tests in every file.
 
 Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The fake host's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
 
@@ -21,15 +25,15 @@ Tests run the plugin against a shared fake OpenCode host in `test/blackbox/`: th
 
 A change to a shared piece can affect every fake-host suite. Run `bun run test:changed` and the properties whose host uses the piece.
 
-The [tool context witness](host-tool-context/README.md) compares the fake to an invocation captured through the published OpenCode tool registry. Follow its refresh command when upgrading the host; ordinary tests read the trace offline.
+The [host conformance witness](host-tool-context/README.md) compares the test doubles with an offline trace from the published OpenCode runtime. It covers Directorate tool and hook registration, tool executor context and default progress, shared-hook mutation order and disposal, storage and instruction entries, and inbox event delivery. Follow its refresh command when upgrading the host.
 
 ## Before a merge: run local CI once
 
-Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml`. CI includes the frozen install, GUI build, lint and format checks, patched typecheck, lint-rule and Effect-skill checks, package tests, and every active mutation and its pristine baseline.
+Run `bun run ci` at the repository root, or `bun run verify` here. Use the Node and Bun versions in `mise.toml`. CI includes the frozen install, GUI build, lint and format checks, patched typecheck, lint-rule and Effect-skill checks, the complete package suite, and every active mutation and its pristine baseline. For the complete package suite alone, use `bun run --cwd packages/opencode-directorate test:all` from the root, or `bun test/run.ts --all` here.
 
-Use `bun run controls` for a current report. Contract controls follow the promise across refactors. When retiring a regression control, identify its replacement or explain why its failure is no longer possible or promised.
+Use `bun run controls` for a current report and per-tier counts. Contract controls protect durable product or compatibility guarantees. Regression controls target narrower defects or implementation checks. `--ci` requires both tiers and rejects selection flags. When retiring a regression control, identify its replacement or explain why its failure is no longer possible or promised.
 
-The [property matrix](PROPERTIES.md) distinguishes product, compatibility and policy checks. The cross-release tests use separate frozen installs for the disk format and one shared runtime for hot overlap. Run `bun run test:file test/contracts.test.ts` and `bun run test:file test/reload-overlap.test.ts` when changing stored records or process tables.
+The [property matrix](PROPERTIES.md) distinguishes `product`, `compatibility`, `harness`, and `policy`. Run one complete group with `bun test/run.ts --suite <name>`. The `policy` group includes the compiler inventory; the `compatibility` group includes the cross-release wire and hot-overlap workers. Upgrade and downgrade are separate wire tests using each revision's own frozen install; hot overlap tests the two activation orders in one shared runtime. Run the compatibility group when changing stored records or process tables.
 
 Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
 
@@ -37,6 +41,6 @@ On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `
 
 ## Stress testing: explicit request only
 
-Run `bun run ci:stress` from the repository root only when explicitly requested. It installs dependencies and builds the GUI once, then runs the whole package suite in up to three sequential passes (stopping on failure), with limits of 4, 8, and 12 concurrent Bun jobs. Each pass uses a different seed for the Dispatch, Ship handoff, and in-memory scheduling properties. The three Dispatch shards share the pass seed and split its 600 traces. Normal CI and mutation controls retain their fixed seeds.
+Run `bun run ci:stress` from the repository root only when explicitly requested. It installs dependencies and builds the GUI once, then runs the whole package suite in up to three sequential passes (stopping on failure), with limits of 4, 8, and 12 concurrent Bun jobs. Each pass uses a different seed for the Dispatch, Ship handoff, and in-memory scheduling properties. Each of the three Dispatch shards derives a distinct seed from the pass seed and its shard ID and generates 200 traces (600 total). Normal CI and mutation controls retain their fixed seeds.
 
-Run the printed replay command from `packages/opencode-directorate`. `bun test/run.ts --stress-seed <seed> --jobs <concurrency>` repeats the pass and its job limit; append `--shard <index>` to run only the failing job, retaining the same files, preloads, and Dispatch slice. Use full-pass replay when investigating interference among jobs.
+Run the printed replay command from `packages/opencode-directorate`. `bun test/run.ts --stress-seed <seed> --jobs <concurrency>` repeats the pass and its job limit; append the printed `--shard <index>` to replay only the failing job with its original files, preloads, and shard settings. To replay a Dispatch shard directly, set both `DIRECTORATE_DISPATCH_SEED` to the pass seed and `DIRECTORATE_DISPATCH_SHARD` to the original shard ID (`0/3`, `1/3`, or `2/3`) when running `bun run test:file test/dispatch-settlement.property.test.ts -t "generated traces:"`. Use full-pass replay when investigating interference among jobs.
