@@ -6,7 +6,7 @@ import { copyReview } from "./export-copy.ts";
 import { collectSessionExports } from "./export-sessions.ts";
 import { Records, sealIdOf } from "./repository.ts";
 
-const ExportManifest = Schema.fromJsonString(
+export const ExportManifest = Schema.fromJsonString(
   Schema.Struct({
     artifacts: Schema.Array(Schema.String),
     exportedAt: Schema.String,

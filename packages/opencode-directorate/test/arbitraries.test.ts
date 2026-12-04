@@ -60,14 +60,14 @@ import { check } from "./property.ts";
 import { epochs } from "./wire/cases.ts";
 
 const storedRuns = 1000;
-const machineRuns = 50;
+
+// 500 samples per machine schema keep this file within a four-second local budget.
+const machineRuns = 500;
 const correlatedRuns = 200;
 const seed = "directorate-arbitraries-v1";
 const size = 4;
 
-let storedRoots: ReturnType<typeof loadWireRoots> | undefined;
-
-const wireRoots = () => (storedRoots ??= loadWireRoots());
+const wireRoots = loadWireRoots();
 
 const samples = <A>(
   name: string,
@@ -131,7 +131,7 @@ const codecRoundTrip = <T, I>(
 };
 
 test("each stored root generates 1,000 re-decodable canonical wire values", async () => {
-  const { ship, ...roots } = await wireRoots();
+  const { ship, ...roots } = wireRoots;
 
   await Promise.all(
     Object.entries(roots).map(([name, { arbitrary, schema }]) => {
@@ -343,10 +343,10 @@ test("reachable Pump and Station events preserve their producer's identifiers", 
   assert.equal(station.runs, correlatedRuns);
 });
 
-test("Ship handover retains hook jobs, not the raw command shape the wire rejects", async () => {
+test("Ship handover retains hook jobs, not the raw command shape the wire rejects", () => {
   const {
     handover: { schema },
-  } = await wireRoots();
+  } = wireRoots;
 
   const decode = Schema.decodeUnknownOption(schema);
   const encode = Schema.encodeSync(schema);
@@ -427,14 +427,14 @@ test("the epoch codec round-trips every legacy finite edge without projecting th
   }
 });
 
-test("stored epoch fields accept exact finite numbers including raw negative zero", async () => {
+test("stored epoch fields accept exact finite numbers including raw negative zero", () => {
   const decodeJson = Schema.decodeSync(
     Schema.fromJsonString(Schema.JsonObject)
   );
 
   const readShip = Schema.decodeUnknownSync(ShipState);
   const tryShip = Schema.decodeUnknownOption(ShipState);
-  const { lease } = await wireRoots();
+  const { lease } = wireRoots;
   const leaseSchema = lease.schema;
   const readLease = Schema.decodeSync(leaseSchema);
   const tryLease = Schema.decodeOption(leaseSchema);

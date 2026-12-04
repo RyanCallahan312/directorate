@@ -30,7 +30,7 @@ export class BindingIntent extends Schema.Class<
   version: Schema.Literal(1),
 }) {}
 
-const IntentJson = Schema.fromJsonString(BindingIntent);
+export const IntentJson = Schema.fromJsonString(BindingIntent);
 
 const decodeIntent = Schema.decodeUnknownOption(IntentJson);
 

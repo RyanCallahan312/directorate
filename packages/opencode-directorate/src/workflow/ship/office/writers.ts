@@ -26,7 +26,7 @@ import { HandoverSchema } from "../protocol.ts";
 import { ShipWriter } from "../storage.ts";
 import type { ShipStore } from "../storage.ts";
 
-const WriterHandoverText = Schema.fromJsonString(HandoverSchema);
+export const WriterHandoverText = Schema.fromJsonString(HandoverSchema);
 const decodeHandover = Schema.decodeUnknownOption(WriterHandoverText);
 const encodeHandover = Schema.encodeSync(WriterHandoverText);
 const emptyHandover = HandoverSchema.make({ inbox: [], kinds: {} });

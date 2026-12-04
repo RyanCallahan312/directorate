@@ -14,7 +14,7 @@ export const journalFile = "commit.json";
 
 const PairText = Schema.Struct({ ledger: Schema.String, seal: Schema.String });
 
-const PendingCommit = Schema.fromJsonString(PairText);
+export const PendingCommit = Schema.fromJsonString(PairText);
 const decodePending = Schema.decodeEffect(PendingCommit);
 const encodePending = Schema.encodeEffect(PendingCommit);
 

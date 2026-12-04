@@ -29,7 +29,7 @@ export const LEASE_FILE = "server.lease";
 const leaseStaleAge = Duration.seconds(90);
 const placeAttempts = 3;
 
-const StoredLease = Schema.fromJsonString(
+export const StoredLease = Schema.fromJsonString(
   Schema.Struct({
     acquiredAt: EpochMillis,
     host: Schema.String,
