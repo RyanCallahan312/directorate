@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const reviewMachine = [
   control({
@@ -62,7 +62,7 @@ export const reviewMachine = [
       "the review's ship stamp overwrites the ship a seal already names",
     rule: "the ship stamp is idempotent: a seal that names a ship keeps it (integration lane)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/machine/machine.ts",

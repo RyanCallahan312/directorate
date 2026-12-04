@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const mailroom = [
   control({
@@ -68,7 +68,7 @@ export const mailroom = [
       "the Pump takes a command's admission (its `sendAndAwait`) as its answer, never racing the reply `Deferred` against the actor stopping",
     rule: "an admitted command is answered from its reply, or fails WriterStopped if its actor stops first (plan §7 control 5)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/mailroom/command-paths.ts",
@@ -88,7 +88,7 @@ export const mailroom = [
       "after its answer, an ask waits up to 30 s more for the actor to be idle, whatever is left of its deadline",
     rule: "an ask never runs past its deadline (audit N12)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/mailroom/keyed-actor-family.ts",
@@ -109,7 +109,7 @@ export const mailroom = [
       "`office.direct` to a key no actor serves here claims and hydrates one for it",
     rule: "a direct send reaches only the actor served here: it never hydrates or claims (integration lane)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/pump/release.ts",
@@ -149,7 +149,7 @@ export const mailroom = [
       "closing shuts the activation's root scope as soon as its Pumps have stopped, without waiting for posted commands to be heard",
     rule: "a posted command is heard (answered, failed, or owed) before its activation's root scope closes (acceptance audit defect 6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/mailroom/deadlines.ts",
@@ -168,7 +168,7 @@ export const mailroom = [
     mutation: "an actor told it is being stopped gets 30 seconds to flush",
     rule: "an actor told it is being stopped gets 10 seconds to finish what it queued, and is stopped at once when it finishes sooner (docs truth pass)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/mailroom/deadlines.ts",
@@ -187,7 +187,7 @@ export const mailroom = [
     mutation: "closing an activation waits 60 seconds at most",
     rule: "a test that claims the close's 30-second cap asserts it to the second (acceptance audit 2, weak test 2)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/hook-deadline.ts",

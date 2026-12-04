@@ -1,6 +1,5 @@
-import { onTestFinished, test } from "bun:test";
+import { afterAll, test } from "bun:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -16,9 +15,46 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-test("controls reject renamed, missing, and duplicate registrations and clean up after every run", () => {
+const fixtureRoots: string[] = [];
+const pending: Promise<unknown>[] = [];
+
+// Bundle the unchanged runner once. Each subprocess still loads its own
+// catalog and exercises the CLI, filesystem, guards and compiler normally.
+const runner = await Bun.build({
+  entrypoints: [path.join(import.meta.dirname, "run.ts")],
+  external: [path.join(import.meta.dirname, "catalog.ts")],
+  minify: true,
+  target: "bun",
+});
+
+assert.equal(runner.success, true);
+
+assert.deepEqual(runner.logs, []);
+
+const [runnerOutput] = runner.outputs;
+
+assert.ok(runnerOutput);
+
+const runnerSource = await runnerOutput.text();
+
+afterAll(async () => {
+  await Promise.allSettled(pending);
+
+  for (const root of fixtureRoots) {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const absentGuards = `
+  control("A15", "failure", [], { knownGap: "cannot waive missing pins" }),
+  control("A16", "failure", [{ ...guard, file: "test/nonexistent.test.ts" }]),
+  control("A17", "failure", [{ ...guard, title: "unregistered title" }]),
+  control("A18", "failure", [{ ...guard, title: "" }])
+`;
+
+const makeFixture = () => {
   const root = mkdtempSync(path.join(tmpdir(), "controls-test-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  fixtureRoots.push(root);
 
   const pkg = path.join(root, "packages", "opencode-directorate");
   const folder = path.join(pkg, "test", "controls");
@@ -28,9 +64,7 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
     path.join(pkg, "node_modules")
   );
 
-  for (const name of ["run.ts", "reporter.ts", "../changed.ts"]) {
-    copyFileSync(new URL(name, import.meta.url), path.join(folder, name));
-  }
+  writeFileSync(path.join(folder, "run.ts"), runnerSource);
 
   // The fixture uses real bun test runs, without running the production controls.
   writeFileSync(path.join(pkg, "package.json"), '{"type":"module"}\n');
@@ -41,8 +75,9 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
     catalogFile,
     `
     const control = (id, mode, guards, flags) => ({
-      id, tier: "contract", rule: id, mutation: mode, guards, ...flags,
-      edits: [{ file: "mode.ts", find: '"clean"', replace: JSON.stringify(mode) }]
+      id, tier: "contract", rule: id, mutation: mode, guards,
+      edits: [{ file: "mode.ts", find: '"clean"', replace: JSON.stringify(mode) }],
+      ...flags
     });
     const guard = { file: "test/a.test.ts", title: "suite & witness exact (guard)" };
     export const controls = [
@@ -55,7 +90,7 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
       control("A7", "wall timeout", [guard], { timeoutMs: 1 }),
       control("A9", "runner", [guard]),
       control("A12", "stdout", [guard]),
-      control("A13", "stderr", [guard])
+      control("A13", "stderr", [guard], { tier: "regression" })
     ];
   `
   );
@@ -89,28 +124,73 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
     guardFile.replace('from "../mode.ts"', 'from "../../../mode.ts"')
   );
 
-  const scratch = path.join(root, "scratch");
-  mkdirSync(scratch);
-
   const run = (...args: string[]) => {
-    const result = spawnSync(
-      process.execPath,
-      ["test/controls/run.ts", "--jobs", "1", ...args],
+    const scratch = mkdtempSync(path.join(root, "scratch-"));
+
+    const child = Bun.spawn(
+      [process.execPath, "test/controls/run.ts", "--jobs", "2", ...args],
       {
         cwd: pkg,
-        encoding: "utf-8",
-        env: { ...process.env, TMPDIR: scratch },
+        // Each compiler only checks one tiny source file; --jobs supplies the parallelism.
+        env: { ...process.env, GOMAXPROCS: "1", TMPDIR: scratch },
+        stderr: "pipe",
+        stdin: "ignore",
+        stdout: "pipe",
         timeout: 30_000,
       }
     );
 
-    assert.deepEqual(readdirSync(scratch), [], result.stderr);
-    assert.equal(existsSync(path.join(folder, "RESULTS.md")), false);
+    const result = Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]).then(([status, stdout, stderr]) => {
+      assert.deepEqual(readdirSync(scratch), [], stderr);
+      assert.equal(existsSync(path.join(folder, "RESULTS.md")), false);
+
+      return { status, stderr, stdout };
+    });
+
+    pending.push(result);
 
     return result;
   };
 
-  const strict = run("--ci");
+  return { catalogFile, folder, guardFile, pkg, root, run };
+};
+
+const addControls = (catalogFile: string, additions: string) => {
+  writeFileSync(
+    catalogFile,
+    `${readFileSync(catalogFile, "utf-8")}\ncontrols.push(${additions});\n`
+  );
+};
+
+test.concurrent("controls report every strict outcome and enforce tier and ID selection", async () => {
+  const { run } = makeFixture();
+
+  const [strict, intersection, ...invalidOptions] = await Promise.all([
+    run("--ci"),
+    run("--id", "A1,A13", "--tier", "contract"),
+    run("--ci", "--only", "A1"),
+    run("--ci", "--id", "A1"),
+    run("--ci", "--tier", "contract"),
+    run("--tier"),
+    run("--tier", "other"),
+  ]);
+
+  for (const invalid of invalidOptions) {
+    assert.equal(invalid.status, 2);
+  }
+
+  for (const invalidTier of invalidOptions.slice(3)) {
+    assert.equal(
+      invalidTier.stderr,
+      "--tier requires contract or regression\n"
+    );
+    assert.equal(invalidTier.stdout, "");
+  }
+
   assert.equal(strict.status, 1, strict.stderr);
   assert.match(
     strict.stderr,
@@ -119,6 +199,7 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
   );
 
   assert.match(strict.stdout, /10 controls, 9 failing, baseline green, \d+ s/u);
+  assert.match(strict.stdout, /Tiers: 9 contract, 1 regression\./u);
   assert.match(
     strict.stdout,
     /A1 \| .*`test\/a\.test\.ts`.*`test\/b\.test\.ts`.*\*\*caught\*\* \| Failure: fixture assertion .* \| `fixture-token`/u
@@ -128,6 +209,8 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
     strict.stdout,
     /A3 \| .*\*\*harness failure\*\* \| guard timed out/u
   );
+  assert.match(strict.stdout, /A4 \| .*\*\*caught\*\*/u);
+  assert.match(strict.stdout, /\*\*A4\*\*: still recorded/u);
   assert.match(
     strict.stdout,
     /A5 \| .*\*\*harness failure\*\* \| .*duplicate/u
@@ -146,88 +229,52 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
     strict.stdout,
     /A13 \| .*\*\*harness failure\*\* \| .*unexpected stderr: unexpected guard error/u
   );
-  assert.equal(run("--ci", "--only", "A1").status, 2);
+  assert.equal(intersection.status, 0, intersection.stderr);
+  assert.match(intersection.stderr, /1 controls, 0 failing, baseline green/u);
+  assert.match(intersection.stdout, /Tiers: 1 contract, 0 regression\./u);
+  assert.match(intersection.stdout, /^\| A1 \| contract \|/mu);
+  assert.doesNotMatch(intersection.stdout, /^\| A13 \|/mu);
+}, 35_000);
 
-  // Duplicate IDs are rejected even outside the selection.
-  {
-    const catalog = readFileSync(catalogFile, "utf-8");
+test.concurrent("duplicate control IDs are rejected even outside the selection", async () => {
+  const { catalogFile, run } = makeFixture();
+  const catalog = readFileSync(catalogFile, "utf-8");
 
-    try {
-      writeFileSync(catalogFile, `${catalog}\ncontrols.push(controls[1]);\n`);
+  writeFileSync(catalogFile, `${catalog}\ncontrols.push(controls[1]);\n`);
 
-      for (const args of [
-        ["--applies", "--only", "A1"],
-        ["--ci"],
-        ["--only", "A1"],
-      ]) {
-        const duplicate = run(...args);
-        assert.equal(duplicate.status, 2, duplicate.stderr);
-        assert.equal(duplicate.stderr, "duplicate control id: A2\n");
-        assert.equal(duplicate.stdout, "");
-      }
-    } finally {
-      writeFileSync(catalogFile, catalog);
-    }
+  for (const duplicate of await Promise.all([
+    run("--applies", "--only", "A1"),
+    run("--ci"),
+    run("--only", "A1"),
+  ])) {
+    assert.equal(duplicate.status, 2, duplicate.stderr);
+    assert.equal(duplicate.stderr, "duplicate control id: A2\n");
+    assert.equal(duplicate.stdout, "");
   }
+}, 35_000);
 
-  // Absent runtime guards cannot catch a control.
-  {
-    const catalog = readFileSync(catalogFile, "utf-8");
+const assertAbsentGuards = (stdout: string) => {
+  assert.match(stdout, /A1 \| .*\*\*caught\*\*/u);
+  assert.match(
+    stdout,
+    /A15 \| .*\*\*harness failure\*\* \| no guarding test is named/u
+  );
+  assert.match(
+    stdout,
+    /A16 \| .*\*\*harness failure\*\* \| missing guard file/u
+  );
+  assert.match(
+    stdout,
+    /A17 \| .*\*\*harness failure\*\* \| .*"unregistered title" missing/u
+  );
+  assert.match(
+    stdout,
+    /A18 \| .*\*\*harness failure\*\* \| missing guard title/u
+  );
+};
 
-    try {
-      const clean = run("--only", "A1");
-      assert.equal(clean.status, 0, clean.stderr);
-      assert.match(clean.stderr, /1 controls, 0 failing, baseline green/u);
-
-      writeFileSync(
-        catalogFile,
-        `${catalog}
-        controls.splice(1, controls.length - 1,
-          control("A15", "failure", [], { knownGap: "cannot waive missing pins" }),
-          control("A16", "failure", [{ ...guard, file: "test/nonexistent.test.ts" }]),
-          control("A17", "failure", [{ ...guard, title: "unregistered title" }]),
-          control("A18", "failure", [{ ...guard, title: "" }])
-        );
-        `
-      );
-
-      const applies = run("--applies");
-      assert.equal(applies.status, 1, applies.stderr);
-      assert.match(applies.stdout, /5 controls checked, 4 failing/u);
-      assert.match(applies.stderr, /no guarding test is named: A15/u);
-      assert.match(applies.stderr, /missing guard file: A16/u);
-      assert.match(
-        applies.stderr,
-        /A17 test\/a\.test\.ts: "unregistered title" missing/u
-      );
-      assert.match(applies.stderr, /missing guard title: A18/u);
-
-      for (const args of [["--ci"], ["--only", "A1,A15,A16,A17,A18"]]) {
-        const absent = run(...args);
-        assert.equal(absent.status, 1, absent.stderr);
-        assert.match(absent.stdout, /A1 \| .*\*\*caught\*\*/u);
-        assert.match(
-          absent.stdout,
-          /A15 \| .*\*\*harness failure\*\* \| no guarding test is named/u
-        );
-        assert.match(
-          absent.stdout,
-          /A16 \| .*\*\*harness failure\*\* \| missing guard file/u
-        );
-        assert.match(
-          absent.stdout,
-          /A17 \| .*\*\*harness failure\*\* \| .*"unregistered title" missing/u
-        );
-        assert.match(
-          absent.stdout,
-          /A18 \| .*\*\*harness failure\*\* \| missing guard title/u
-        );
-      }
-    } finally {
-      writeFileSync(catalogFile, catalog);
-    }
-  }
-
+test.concurrent("a dirty baseline prevents controls from being caught", async () => {
+  const { guardFile, pkg, run } = makeFixture();
   writeFileSync(
     path.join(pkg, "test", "a.test.ts"),
     guardFile.replace(
@@ -235,157 +282,236 @@ test("controls reject renamed, missing, and duplicate registrations and clean up
       'if (mode === "clean") process.stdout.write("tests 1\\n");\n      if (mode !== "clean") throw'
     )
   );
-  const adHoc = run("--only", "A12,A13");
+  const adHoc = await run("--only", "A12,A13");
   assert.equal(adHoc.status, 1, adHoc.stderr);
   assert.match(adHoc.stderr, /2 controls, 2 failing, baseline red/u);
   assert.match(adHoc.stdout, /Baseline: .*tests 1/u);
   assert.doesNotMatch(adHoc.stdout, /\*\*caught\b/u);
+}, 35_000);
 
-  // applies runs the pristine generated registrations, not a source scan or the mutants.
-  {
-    const file = path.join(pkg, "mode.ts");
-    const before = readFileSync(file, "utf-8");
-    const guard = path.join(pkg, "test", "a.test.ts");
-    const applies = () => run("--applies", "--only", "A1");
+test.concurrent("applies runs pristine generated registrations without editing source", async () => {
+  const { catalogFile, pkg, run } = makeFixture();
+  const file = path.join(pkg, "mode.ts");
+  const before = readFileSync(file, "utf-8");
+  addControls(
+    catalogFile,
+    'control("A14", "failure", [guard], { tier: "regression" })'
+  );
 
-    writeFileSync(guard, guardFile);
-    const clean = applies();
-    assert.equal(clean.status, 0, clean.stderr);
-    assert.equal(clean.stdout, "1 controls checked, 0 failing\n");
-    assert.equal(readFileSync(file, "utf-8"), before);
+  const clean = await run(
+    "--applies",
+    "--only",
+    "A1,A13",
+    "--tier",
+    "regression"
+  );
 
-    for (const [source, detail] of [
-      [
-        guardFile.replace('["exact",', '["renamed",'),
-        /"suite & witness exact \(guard\)" missing/u,
-      ],
-      [
-        guardFile.replace('if (mode !== "missing")', "if (false)"),
-        /"suite & witness exact \(guard\)" missing/u,
-      ],
-      [
-        guardFile.replace('if (mode === "duplicate") test', "test"),
-        /"suite & witness exact \(guard\)" duplicate: 2 results/u,
-      ],
-      [
-        guardFile.replace('mode === "skip" ? test.skip : test', "test.skip"),
-        /"suite & witness exact \(guard\)" skipped/u,
-      ],
-    ] as const) {
-      writeFileSync(guard, source);
-      const invalid = applies();
-      assert.equal(invalid.status, 1, invalid.stderr);
-      assert.equal(invalid.stdout, "1 controls checked, 1 failing\n");
-      assert.match(invalid.stderr, detail);
-    }
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(
+    clean.stdout,
+    "1 controls checked, 0 failing\nTiers: 0 contract, 1 regression.\n"
+  );
+  assert.equal(readFileSync(file, "utf-8"), before);
+}, 35_000);
 
-    writeFileSync(guard, guardFile);
+const badRegistrations = [
+  ["A19", "before rename", "missing"],
+  ["A20", "absent", "missing"],
+  ["A21", "duplicate", "duplicate: 2 results"],
+  ["A22", "skipped", "skipped"],
+] as const;
 
-    writeFileSync(file, before.repeat(2));
-    const ambiguous = applies();
-    assert.equal(ambiguous.status, 1);
-    assert.match(ambiguous.stderr, /matched 2 times, expected once/u);
+test.concurrent("applies rejects every bad guard registration and mutation pin", async () => {
+  const { catalogFile, guardFile, pkg, run } = makeFixture();
 
-    writeFileSync(file, "");
-    const missing = applies();
-    assert.equal(missing.status, 1);
-    assert.match(missing.stderr, /matched 0 times, expected once/u);
-  }
+  const additions = [
+    absentGuards,
+    ...badRegistrations.map(
+      ([id, title]) =>
+        `control("${id}", "failure", [{ ...guard, title: "suite & witness ${title} (guard)" }])`
+    ),
+    'control("A26", "failure", [{ file: "test/dirty.test.ts", title: "dirty baseline" }])',
+  ];
 
-  // compile controls require a clean twin and exactly the pinned diagnostic.
-  {
-    copyFileSync(
-      new URL("../../../../tsconfig.base.json", import.meta.url),
-      path.join(root, "tsconfig.base.json")
-    );
-    writeFileSync(
-      path.join(pkg, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: {
-          composite: false,
-          incremental: false,
-          rootDir: ".",
-          types: [],
-        },
-        extends: "../../tsconfig.base.json",
-      })
-    );
-
-    const fixtures = "test/controls/fixtures";
-
-    mkdirSync(path.join(pkg, fixtures));
-    const positive = `${fixtures}/positive.ts.txt`;
-    const negative = `${fixtures}/negative.ts.txt`;
-    const operation = "value.count.toFixed()";
-    const checked = `export const checks = (value: { count?: number }) => value.count?.toFixed();\n`;
-    const rejected = `\n// Moving the operation to a different line must not break the pin.\n\n${checked.replace("?.", ".")}`;
-
-    for (const [file, source] of [
-      [positive, checked],
-      [negative, rejected],
-    ] as const) {
-      writeFileSync(path.join(pkg, file), source);
-    }
-
-    writeFileSync(
-      path.join(folder, "catalog.ts"),
-      `
-      const control = (id, compile) => ({
-         id, tier: "contract", rule: id, mutation: id, edits: [], guards: [],
-         compile: { code: 18048, operation: ${JSON.stringify(operation)}, positive: ${JSON.stringify(positive)}, negative: ${JSON.stringify(negative)}, ...compile }
-      });
-      export const controls = [
-        control("A1", {}),
-        control("A2", { code: 2322 }),
-         control("A3", { negative: ${JSON.stringify(`${fixtures}/wrong-operation.ts.txt`)} }),
-        control("A4", { negative: ${JSON.stringify(`${fixtures}/extra-error.ts.txt`)} }),
-         control("A5", { positive: ${JSON.stringify(`${fixtures}/extra-error.ts.txt`)} }),
-        control("A6", { negative: ${JSON.stringify(`${fixtures}/no-error.ts.txt`)} })
-      ];
-      `
-    );
-    writeFileSync(
-      path.join(pkg, fixtures, "wrong-operation.ts.txt"),
-      `${rejected.replace(operation, `value.count.toString(); // ${operation}`)}`
-    );
-    writeFileSync(
-      path.join(pkg, fixtures, "extra-error.ts.txt"),
-      `${rejected}export const other: number = false;\n`
-    );
-    writeFileSync(
-      path.join(pkg, fixtures, "no-error.ts.txt"),
-      checked.replace("count?:", "count:").replace("?.", ".")
-    );
-
-    const pins = run("--applies");
-    assert.equal(pins.status, 0, pins.stderr);
-
-    const compiled = run("--ci");
-    assert.equal(compiled.status, 1, compiled.stderr);
-    assert.match(compiled.stderr, /6 controls, 5 failing, baseline red/u);
-    assert.match(
-      compiled.stdout,
-      /A1 \| .* \*\*caught\*\* \| TS18048 at .*negative\.ts: "value\.count\.toFixed\(\)"/u
-    );
-    assert.match(
-      compiled.stdout,
-      /A2 \| .* \*\*harness failure\*\* \| expected only TS2322/u
-    );
-    assert.match(
-      compiled.stdout,
-      /A3 \| .* \*\*harness failure\*\* \| expected only TS18048 at .*wrong-operation\.ts/u
-    );
-    assert.match(
-      compiled.stdout,
-      /A4 \| .* \*\*harness failure\*\* \| expected only TS18048.*error TS2322/u
-    );
-    assert.match(
-      compiled.stdout,
-      /A5 \| .* \*\*harness failure\*\* \| positive twin did not compile cleanly/u
-    );
-    assert.match(
-      compiled.stdout,
-      /A6 \| .* \*\*NOT CAUGHT\*\* \| negative twin compiled/u
-    );
-  }
+  writeFileSync(
+    path.join(pkg, "test", "a.test.ts"),
+    `${guardFile}
+describe("suite & witness", () => {
+  test("after rename (guard)", () => {});
+  test("duplicate (guard)", () => {});
+  test("duplicate (guard)", () => {});
+  test.skip("skipped (guard)", () => {});
 });
+`
+  );
+  writeFileSync(
+    path.join(pkg, "test", "dirty.test.ts"),
+    `import { test } from "bun:test";
+test("dirty baseline", () => process.stdout.write("dirty baseline output\\n"));
+`
+  );
+
+  for (const matches of [0, 2]) {
+    const file = `mode-${matches}.ts`;
+    writeFileSync(
+      path.join(pkg, file),
+      readFileSync(path.join(pkg, "mode.ts"), "utf-8").repeat(matches)
+    );
+    additions.push(
+      `control("A${23 + matches}", "failure", [guard], { edits: [{ file: "${file}", find: '"clean"', replace: '"failure"' }] })`
+    );
+  }
+
+  addControls(catalogFile, additions.join(",\n"));
+
+  const invalid = await run(
+    "--applies",
+    "--only",
+    "A4,A15,A16,A17,A18,A19,A20,A21,A22,A23,A25,A26"
+  );
+
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.equal(
+    invalid.stdout,
+    "12 controls checked, 11 failing\nTiers: 12 contract, 0 regression.\n"
+  );
+  assert.match(
+    invalid.stderr,
+    /A26 .*unexpected stdout: dirty baseline output/u
+  );
+  assert.match(invalid.stderr, /no guarding test is named: A15/u);
+  assert.match(invalid.stderr, /missing guard file: A16/u);
+  assert.match(
+    invalid.stderr,
+    /A17 test\/a\.test\.ts: "unregistered title" missing/u
+  );
+  assert.match(invalid.stderr, /missing guard title: A18/u);
+
+  for (const [id, title, detail] of badRegistrations) {
+    assert.ok(
+      invalid.stderr.includes(
+        `${id} test/a.test.ts: "suite & witness ${title} (guard)" ${detail}`
+      ),
+      invalid.stderr
+    );
+  }
+
+  assert.match(
+    invalid.stderr,
+    /A23 mode-0\.ts \(matched 0 times, expected once\)/u
+  );
+  assert.match(
+    invalid.stderr,
+    /A25 mode-2\.ts \(matched 2 times, expected once\)/u
+  );
+}, 35_000);
+
+test.concurrent("compile controls require a clean twin and exactly the pinned diagnostic", async () => {
+  const { catalogFile, pkg, root, run } = makeFixture();
+  copyFileSync(
+    new URL("../../../../tsconfig.base.json", import.meta.url),
+    path.join(root, "tsconfig.base.json")
+  );
+  writeFileSync(
+    path.join(pkg, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        composite: false,
+        incremental: false,
+        // The twins only use Number.toFixed; avoid loading newer standard libraries in every compiler process.
+        lib: ["ES5"],
+        rootDir: ".",
+        types: [],
+      },
+      extends: "../../tsconfig.base.json",
+    })
+  );
+
+  const fixtures = "test/controls/fixtures";
+
+  mkdirSync(path.join(pkg, fixtures));
+  const positive = `${fixtures}/positive.ts.txt`;
+  const negative = `${fixtures}/negative.ts.txt`;
+  const operation = "value.count.toFixed()";
+  const checked = `export const checks = (value: { count?: number }) => value.count?.toFixed();\n`;
+  const rejected = `\n// Moving the operation to a different line must not break the pin.\n\n${checked.replace("?.", ".")}`;
+
+  for (const [file, source] of [
+    [positive, checked],
+    [negative, rejected],
+  ] as const) {
+    writeFileSync(path.join(pkg, file), source);
+  }
+
+  const catalog = readFileSync(catalogFile, "utf-8");
+  writeFileSync(
+    catalogFile,
+    `${catalog}
+      // This catalog keeps only the absent runtime guards next to the compile twins.
+      controls.splice(0, controls.length, ${absentGuards});
+      const compile = (id, pins) => ({
+        id, tier: "contract", rule: id, mutation: id, edits: [], guards: [],
+        compile: { code: 18048, operation: ${JSON.stringify(operation)}, positive: ${JSON.stringify(positive)}, negative: ${JSON.stringify(negative)}, ...pins }
+      });
+      controls.push(
+        compile("A1", {}),
+        compile("A2", { code: 2322 }),
+        compile("A3", { negative: ${JSON.stringify(`${fixtures}/wrong-operation.ts.txt`)} }),
+        compile("A4", { negative: ${JSON.stringify(`${fixtures}/extra-error.ts.txt`)} }),
+        compile("A5", { positive: ${JSON.stringify(`${fixtures}/extra-error.ts.txt`)} }),
+        compile("A6", { negative: ${JSON.stringify(`${fixtures}/no-error.ts.txt`)} })
+      );
+    `
+  );
+  writeFileSync(
+    path.join(pkg, fixtures, "wrong-operation.ts.txt"),
+    `${rejected.replace(operation, `value.count.toString(); // ${operation}`)}`
+  );
+  writeFileSync(
+    path.join(pkg, fixtures, "extra-error.ts.txt"),
+    `${rejected}export const other: number = false;\n`
+  );
+  writeFileSync(
+    path.join(pkg, fixtures, "no-error.ts.txt"),
+    checked.replace("count?:", "count:").replace("?.", ".")
+  );
+
+  // Exercise every compiler diagnostic and all absent runtime guards in one
+  // ad hoc report, then verify both a clean and a failed pin through --applies.
+  const [pins, compiled] = await Promise.all([
+    run("--applies", "--only", "A1,A2"),
+    run("--only", "A1,A2,A3,A4,A5,A6,A15,A16,A17,A18"),
+  ]);
+
+  assert.equal(pins.status, 1, pins.stderr);
+  assert.match(pins.stdout, /2 controls checked, 1 failing/u);
+  assert.match(pins.stderr, /^A2: expected only TS2322/mu);
+
+  assert.equal(compiled.status, 1, compiled.stderr);
+  assert.match(compiled.stderr, /10 controls, 9 failing, baseline red/u);
+  assertAbsentGuards(compiled.stdout);
+  assert.match(
+    compiled.stdout,
+    /A1 \| .* \*\*caught\*\* \| TS18048 at .*negative\.ts: "value\.count\.toFixed\(\)"/u
+  );
+  assert.match(
+    compiled.stdout,
+    /A2 \| .* \*\*harness failure\*\* \| expected only TS2322/u
+  );
+  assert.match(
+    compiled.stdout,
+    /A3 \| .* \*\*harness failure\*\* \| expected only TS18048 at .*wrong-operation\.ts/u
+  );
+  assert.match(
+    compiled.stdout,
+    /A4 \| .* \*\*harness failure\*\* \| expected only TS18048 at .*extra-error\.ts.*error TS2322/u
+  );
+  assert.match(
+    compiled.stdout,
+    /A5 \| .* \*\*harness failure\*\* \| positive twin did not compile cleanly/u
+  );
+  assert.match(
+    compiled.stdout,
+    /A6 \| .* \*\*NOT CAUGHT\*\* \| negative twin compiled/u
+  );
+}, 35_000);

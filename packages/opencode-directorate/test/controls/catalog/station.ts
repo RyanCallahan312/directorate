@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const station = [
   control({
@@ -114,7 +114,7 @@ export const station = [
       "the Gate's admit and serving wait for the Station without a deadline",
     rule: "a tool waits for the Gate at most 120 s and a hook at most 10 s (audit N13)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/station/boot-effect.ts",
@@ -134,7 +134,7 @@ export const station = [
       "the boot scan runs as soon as the lease is granted, while the activation still stands down",
     rule: "the boot runs only once the activation takes commands again (final audit defect 2)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/session-hints.ts",
@@ -219,7 +219,7 @@ export const station = [
       "any Location's tap takes every owed event in the process, whichever Location's tap owed it",
     rule: "an incoming event auto-claims only this Location's aggregates: an owed event is applied again only by its own Location's tap (plan R2; acceptance audit defect 1)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/station/mark-effect.ts",
@@ -240,7 +240,7 @@ export const station = [
       "the gap and the replay as the tap subscribes get twice the share deadline before the first event",
     rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/station/boot-effect.ts",
@@ -261,7 +261,7 @@ export const station = [
       "the boot waits for a stand-down still draining twice the close's cap before it gives up",
     rule: "every waiter on a writer's stop waits CLOSE_DEADLINE (30 s) at most: the boot fails, and runs again, past it (acceptance audit defect 7)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/claims.ts",
@@ -281,7 +281,7 @@ export const station = [
       "a released claim keeps the handover asked of its old holder, which a later holder's askers then wait on",
     rule: "a handover belongs to its holder: once that holder released the claim, the key's next holder is asked through its own thunk (found by the test-isolation check)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/owed-events.ts",
@@ -300,7 +300,7 @@ export const station = [
     mutation: "the process keeps 1024 owed events instead of 512",
     rule: "the owed events are kept 512 at most across the process, the oldest going first, and a review whose event went is still owed a reconciliation (docs truth pass)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/writer-carryover.ts",
@@ -319,7 +319,7 @@ export const station = [
     mutation: "launch hints are never evicted",
     rule: "the launch hints are a few thousand at most: past 4096 the oldest goes (docs truth pass)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/station/mark-effect.ts",
@@ -340,7 +340,7 @@ export const station = [
       "the owed events are replayed before the gap, which is skipped when the replay used the whole window",
     rule: "on every (re)subscription the gap is reconciled first and never skipped; the replay gets what is left of the window (acceptance audit 2, defect 1)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/platform/station/replay.ts",

@@ -103,7 +103,7 @@ export const reviewBureau = [
       "boot adopts only open reviews, never a reported one whose filing epilogue is still owed",
     rule: "boot finishes a filing epilogue a stop cut short (Directive lead 2)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/effect/wake.ts",
@@ -190,7 +190,7 @@ export const reviewBureau = [
       "`takeOrigin` brings the review a launch hint names up here (claiming it, and asking its holder to hand it over) before answering the hook",
     rule: "a hook's origin lookup never brings a review up or claims it, and the hook returns within 10 s while another activation keeps the writer (final audit defect 1; plan §2.3, R6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/reconciliation.ts",
@@ -211,7 +211,7 @@ export const reviewBureau = [
       "an adoption the activation refused is swallowed: the boot reports ready having adopted nothing",
     rule: "a boot whose adoptions were refused fails, and the Station runs it again (final audit defect 2)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/reconciliation.ts",
@@ -231,7 +231,7 @@ export const reviewBureau = [
       "the gap's `RECONCILE` to a review not running here waits for it to come up (a tell on the caller's fiber), instead of on the activation's own",
     rule: "the gap never waits for a review to come up, so it ends within the share deadline (final audit defect 4)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/reconciliation.ts",
@@ -251,7 +251,7 @@ export const reviewBureau = [
       "boot adoption does not rebuild the session hints of an open home review's dispatched sessions after a restart",
     rule: "after a restart a hook still finds a dispatched session's review by its hint, which boot adoption rebuilds (plan R6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/prefix.ts",
@@ -296,7 +296,7 @@ export const reviewBureau = [
       "a Directorate agent's request whose review cannot be resolved in time goes with every tool and no notice",
     rule: "budget enforcement fails closed: a Directorate agent's request whose review the hook cannot resolve in time is built as at lockdown (acceptance audit defect 4)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/session-ports.ts",

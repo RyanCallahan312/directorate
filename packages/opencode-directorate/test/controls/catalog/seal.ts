@@ -1,7 +1,7 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const seal = [
-  control({
+  regression({
     edits: [
       {
         file: "src/seal/session-markers.ts",
@@ -46,7 +46,7 @@ export const seal = [
       "a hook's lookup of the session's review reads the session's marker from the host with no bound",
     rule: "no Directorate hook waits on the host past its 10-second deadline: a host read on a hook path is bounded, and the hook takes its safe outcome when it is cut short (plan §2.3 step 3, R6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/seal/session-routing.ts",
@@ -72,7 +72,7 @@ export const seal = [
       "a hook adds a deadline-bounded store scan to its fallback for a dispatched session without a usable hint",
     rule: "a hook never scans the store, even without a usable session hint",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/seal/session-routing.ts",

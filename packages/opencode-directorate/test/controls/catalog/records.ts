@@ -41,7 +41,7 @@ export const records = [
       "`retain` reads only the holding machine's snapshot, which hears the last release only later, through its mailbox",
     rule: "the lease file is vacated only on the process's last release: no copy retains a holding its last user let go (acceptance audit defect 5)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/records/lease/machine/machine.ts",

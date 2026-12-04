@@ -42,7 +42,7 @@ export interface CompileGuard {
 interface Rule {
   /** Short id, as `--only` takes it: P1, D3, L2, A5, … */
   readonly id: string;
-  /** Contract: supported behavior or enforced policy. Regression: a narrower historical defect. */
+  /** Contract: a durable product or compatibility guarantee. Regression: a narrow defect or internal policy check. */
   readonly tier: "contract" | "regression";
   /** The safety rule the mutation breaks. */
   readonly rule: string;
@@ -76,15 +76,13 @@ type Mutation =
 
 export type Control = Rule & Mutation;
 
-type Definition = Omit<Rule, "tier"> & Partial<Pick<Rule, "tier">> & Mutation;
+type Definition = Omit<Rule, "tier"> & Mutation;
 
 const define =
   (tier: Rule["tier"]) =>
   (definition: Definition): Control => {
-    const classified = definition.tier ?? tier;
-
     if (definition.compile !== undefined) {
-      return { ...definition, tier: classified };
+      return { ...definition, tier };
     }
 
     return {
@@ -94,7 +92,7 @@ const define =
           ? edit
           : { ...edit, find: sourceAnchor(edit.find) }
       ),
-      tier: classified,
+      tier,
     };
   };
 

@@ -1,7 +1,7 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const shipMachine = [
-  control({
+  regression({
     compile: {
       code: 2322,
       negative:
@@ -16,7 +16,7 @@ export const shipMachine = [
     mutation: "use an activation epoch as a Ship boot",
     rule: "a Ship run cannot use an activation epoch as its boot",
   }),
-  control({
+  regression({
     compile: {
       code: 2322,
       negative:
@@ -51,7 +51,7 @@ export const shipMachine = [
     mutation: "reject fractional and unsafe stored epochs",
     rule: "the epoch brand preserves the legacy finite domain, not just integers",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/machine/job-routing.ts",
@@ -70,7 +70,7 @@ export const shipMachine = [
     mutation: "adopt every Ship write completion including an older one",
     rule: "only a strictly newer Ship write replaces the adopted state",
   }),
-  control({
+  regression({
     compile: {
       code: 2344,
       negative:
@@ -85,12 +85,12 @@ export const shipMachine = [
     mutation: "omit the service required by the nested registered invocation",
     rule: "createEffectActor infers dependencies from a path-literal config's registered action and invocation",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/machine/progress.ts",
-        find: '        always: ({ context }) =>\n          deleting(context)\n            ? { target: "#ship.live.progress.abandoning" }\n            : undefined,\n        initial: "loading",',
-        replace: '        initial: "loading",',
+        find: /(?<parent>preemptible:\s*\{\s*)always:\s*\(\{\s*context\s*\}\)\s*=>\s*deleting\(context\)\s*\?\s*\{\s*target:\s*"[^"]+"\s*\}\s*:\s*undefined,\s*/u,
+        replace: "$<parent>",
       },
     ],
     guards: [
@@ -104,13 +104,13 @@ export const shipMachine = [
     mutation: "a pending deletion does not preempt an interruptible wait",
     rule: "only the preemptible parent gives way to a queued deletion",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/machine/progress.ts",
         find: "      committing: {\n        invoke:",
         replace:
-          '      committing: {\n        always: ({ context }) => deleting(context) ? { target: "#ship.live.progress.abandoning" } : undefined,\n        invoke:',
+          '      committing: {\n        always: ({ context }) => deleting(context) ? transfer(continueJob(context, { intent: "Supersede" })) : undefined,\n        invoke:',
       },
     ],
     guards: [
@@ -124,7 +124,7 @@ export const shipMachine = [
     mutation: "a pending deletion preempts an in-flight commit",
     rule: "a protected commit is not abandoned for a deletion",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/machine/progress.ts",

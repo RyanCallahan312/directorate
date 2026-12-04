@@ -1,10 +1,7 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const shipOffice = [
   control({
-    // The render hook can report an internal terminal result and wait for it,
-    // but Ship normally requires host evidence there. Bypass only that
-    // render-originated result: the host record, observer, and send path stay real.
     edits: [
       {
         file: "src/workflow/ship/office.ts",
@@ -12,29 +9,14 @@ export const shipOffice = [
         replace: `const before = event.messages.slice();
           yield* renderPlan(event);
           if (event.messages.some((message, index) => message !== before[index])) {
+            const at = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
             yield* writers.deliver(replies.hooks, event.sessionID, (requestId) => ({
-              at: Number.MAX_SAFE_INTEGER,
+              at,
               reason: undefined,
               requestId,
               type: "TERMINAL" as const,
             }));
           }`,
-      },
-      {
-        file: "src/workflow/ship/machine/route.ts",
-        find: 'import { commanded } from "./command-routing.ts";',
-        replace:
-          'import { commanded } from "./command-routing.ts";\nimport { succeeded } from "./recovery-routing.ts";',
-      },
-      {
-        file: "src/workflow/ship/machine/route.ts",
-        find: "const ship = context.owned ? context.ship : undefined;\n\n  return TerminalEvidence.match(",
-        replace: `const ship = context.owned ? context.ship : undefined;
-          if (trigger.at === Number.MAX_SAFE_INTEGER && ship && isShipRunning(ship)) {
-            return succeeded(context, ship);
-          }
-
-          return TerminalEvidence.match(`,
       },
     ],
     guards: [
@@ -46,7 +28,7 @@ export const shipOffice = [
     ],
     id: "P4",
     mutation:
-      "rewriting the marker during render is treated as a successful turn without consulting turn evidence",
+      "rewriting the marker during render reports a successful terminal event even though the host never sent one",
     rule: "Ship advances only on a delivered input's successful turn, never on its render alone (plan §7 control 4)",
   }),
   control({
@@ -70,7 +52,7 @@ export const shipOffice = [
       "a ship's deletion removes its record without the session's write permit",
     rule: "a deletion takes the session's write permit, so a render in flight lands first or not at all (Directive 10)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/effect/attached.ts",
@@ -91,7 +73,7 @@ export const shipOffice = [
       "Ship's attach asks the review to stamp its seal inside an uninterruptible region",
     rule: "Ship asks the Review interruptibly, outside its uninterruptible write (audit N5)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/effect/stamp.ts",
@@ -174,7 +156,7 @@ export const shipOffice = [
       "a ship's actor scope closes without joining the plugin-storage writes it started: the Pump releases the claim, and the activation the lease, while one is still on its way",
     rule: "Invariant W: a ship's claim and the server lease go only once every storage write it started has landed (final audit defect 5)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/office/hooks.ts",
@@ -194,7 +176,7 @@ export const shipOffice = [
       "the ship loop's context and idle hooks read the session's ship from plugin storage with no bound",
     rule: "no Directorate hook waits on the host past its 10-second deadline: the ship loop's hooks read plugin storage within it (plan §2.3 step 3)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/ship/prompt.ts",

@@ -1,4 +1,4 @@
-import { control } from "../control.ts";
+import { control, regression } from "../control.ts";
 
 export const reviewBinding = [
   control({
@@ -62,7 +62,7 @@ export const reviewBinding = [
       "boot takes every pending-binding intent that names a Location as its own",
     rule: "boot repairs only its own Location's binding intents (audit N3)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/workflow/review/binding/effect/recover.ts",

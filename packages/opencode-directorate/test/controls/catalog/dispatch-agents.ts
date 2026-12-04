@@ -21,7 +21,7 @@ export const dispatchAgents = [
       "`stands` no longer requires the history's last message to be the one the recovery read saw",
     rule: "a recovery read settles a run only while it is still the session's latest word (plan §7 control 3)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
@@ -82,7 +82,7 @@ export const dispatchAgents = [
       "permission.evaluate reads the session's record (for a request that names no agent) with no bound",
     rule: "permission.evaluate answers within 10 seconds, and fails closed (refuses) a caller whose record the host did not hand over in time (plan R6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
@@ -101,7 +101,7 @@ export const dispatchAgents = [
     mutation: "a tap write interrupted before it was answered owes nothing",
     rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
   }),
-  control({
+  regression({
     edits: [
       {
         file: "src/feature/dispatch/launch.ts",
