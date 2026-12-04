@@ -6,6 +6,7 @@ import { Predicate, Schema } from "effect";
 /** One registered test's result, as parsed from Bun's JUnit report. */
 export const ReportedSchema = Schema.Struct({
   detail: Schema.String,
+  failure: Schema.optional(Schema.String),
   file: Schema.optional(Schema.String),
   replay: Schema.optional(Schema.String),
   status: Schema.Literals([
@@ -108,6 +109,26 @@ const REGISTRATION =
 const FAILURE =
   /<failure\b(?<attrs>[^>]*?)(?:\/>|>(?<body>[\s\S]*?)<\/failure>)/u;
 
+const expectedFailureText = (type: string, message: string, body: string) => {
+  if (message === "An error occurred in Effect.tryPromise") {
+    // The first nested exception is the cause; subsequent ones may be from teardown.
+    const nested = body.replace(
+      /^Error: An error occurred in Effect\.tryPromise\n/u,
+      ""
+    );
+
+    const cause = /^(?<type>[A-Za-z]*Error): (?<message>[^\r\n]+)/mu.exec(
+      nested
+    )?.groups;
+
+    return cause?.type === "AssertionError" ? cause.message : undefined;
+  }
+
+  if (type === "AssertionError" || type === "Error") {
+    return message;
+  }
+};
+
 const parseTestCase = (
   attrs: string,
   body: string,
@@ -134,16 +155,16 @@ const parseTestCase = (
     });
   }
 
-  const failure = FAILURE.exec(body);
+  const reportedFailure = FAILURE.exec(body);
 
-  if (failure === null) {
+  if (reportedFailure === null) {
     return ReportedSchema.make({ detail: "", file, status: "passed", title });
   }
 
-  const failAttrs = failure.groups?.attrs ?? "";
+  const failAttrs = reportedFailure.groups?.attrs ?? "";
   const failType = readAttr(failAttrs, "type") ?? "";
   const failMessage = readAttr(failAttrs, "message") ?? "";
-  const failBody = unescapeXml(failure.groups?.body ?? "");
+  const failBody = unescapeXml(reportedFailure.groups?.body ?? "");
 
   if (failType === "TimeoutError" || failMessage === "test timed out") {
     return ReportedSchema.make({
@@ -154,10 +175,13 @@ const parseTestCase = (
     });
   }
 
-  const { detail, replay } = extractDetail(failMessage, failBody);
+  const failure = expectedFailureText(failType, failMessage, failBody);
+
+  const { detail, replay } = extractDetail(failure ?? failMessage, failBody);
 
   return ReportedSchema.make({
     detail,
+    failure,
     file,
     replay,
     status: "failed",
@@ -180,9 +204,12 @@ const checkUnexpectedStderr = (
     return;
   }
 
-  if (!stderr.startsWith("\n")) {
-    // Bun buffers failure output starting with `\n<file>:\n`; anything before it came from the test itself.
-    return stderr.split(/\n[^\n]+:\n/u)[0] ?? stderr;
+  // Bun starts the failure report with a test file header. A leading newline
+  // alone is not evidence that an earlier diagnostic came from the runner.
+  const header = /\n(?:[^\r\n]*[/\\])?[\w.-]+\.[cm]?tsx?:\n/u.exec(stderr);
+
+  if (header?.index !== 0) {
+    return stderr.slice(0, header?.index);
   }
 };
 

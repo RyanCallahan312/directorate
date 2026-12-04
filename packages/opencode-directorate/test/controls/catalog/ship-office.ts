@@ -5,9 +5,9 @@ export const shipOffice = [
     edits: [
       {
         file: "src/workflow/ship/office.ts",
-        find: "yield* renderPlan(event);",
-        replace: `const before = event.messages.slice();
-          yield* renderPlan(event);
+        find: /(?<hook>hook\("shipContext",\s*function\*\s+\w+\(event:\s*SessionContext\)\s*\{\s*)(?<render>yield\*\s+\w+\(event\);)/u,
+        replace: `$<hook>const before = event.messages.slice();
+          $<render>
           if (event.messages.some((message, index) => message !== before[index])) {
             const at = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
             yield* writers.deliver(replies.hooks, event.sessionID, (requestId) => ({
@@ -21,6 +21,8 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure:
+          "no automatic continuation is sent while the session executes a turn",
         file: "test/ship-handoff.property.test.ts",
         title:
           "every input Ship sends follows durable intent and a delivered, successful turn",
@@ -29,6 +31,7 @@ export const shipOffice = [
     id: "P4",
     mutation:
       "rewriting the marker during render reports a successful terminal event even though the host never sent one",
+    note: "A host-side success would be legitimate evidence; inject the false success on the plugin side of the hook.",
     rule: "Ship advances only on a delivered input's successful turn, never on its render alone (plan §7 control 4)",
   }),
   control({
@@ -42,6 +45,7 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure: "the held render still owns the record",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "Ship deletion cannot remove a record while the render holds its write permit",
@@ -63,6 +67,7 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure: "the actor's close did not wait for the review's answer",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose review never answers does not hold the actor's close; the restored ship asks the review again, and the seal joins the chain",
@@ -84,6 +89,8 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure:
+          "the attach a stop cut short is decided by the review: the ship joins it",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose review stamped but did not answer within its deadline is decided from the review's record: the seal joins the chain",
@@ -105,6 +112,8 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure:
+          "the ship reconciled from the host's record once it could be brought up",
         file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
@@ -126,6 +135,7 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure: "the repair asked the review",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "a stamp that lands after its attach gave up is ordered before the repair's own ask: the seal joins the chain, and the ship is never left beside a review that names it",
@@ -146,6 +156,7 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure: "the ship's claim stays while its write is held",
         file: "test/ship-lifecycle/ship-landed.test.ts",
         title:
           "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
@@ -166,6 +177,8 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure:
+          "session.context returned within 10s of the test clock (took longer)",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "the ship loop's context and idle hooks return within 10 seconds when plugin storage never answers",
@@ -187,6 +200,7 @@ export const shipOffice = [
     ],
     guards: [
       {
+        failure: "not a defect",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an automatic admission OpenCode never answers fails typed at its 20-second cap, AdmissionTimedOut, never a defect: the ship reads it as uncertain",

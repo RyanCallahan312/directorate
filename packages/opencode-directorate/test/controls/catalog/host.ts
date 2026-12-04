@@ -11,6 +11,8 @@ export const host = [
     ],
     guards: [
       {
+        failure:
+          "(sweep write), run c3: expected running @ses_b, saved failed @ses_b",
         file: "test/dispatch-settlement.property.test.ts",
         title:
           "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence",
@@ -31,6 +33,7 @@ export const host = [
     ],
     guards: [
       {
+        failure: "tools directorate_wait: duplicate registration",
         file: "test/surface.test.ts",
         title: "the host-facing surface matches test/stored/surface.json",
       },

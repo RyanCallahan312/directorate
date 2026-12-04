@@ -42,6 +42,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "accept legacy finite epoch",
         file: "test/arbitraries.test.ts",
         title:
           "the epoch codec round-trips every legacy finite edge without projecting through Date",
@@ -61,6 +62,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "older write must not be adopted",
         file: "test/machine-checks/machine-routing.test.ts",
         title:
           "Ship adopts only strictly newer write completions even when they arrive in reverse order",
@@ -95,6 +97,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "[SP3a]",
         file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
@@ -115,6 +118,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "[SP3b]",
         file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work",
@@ -135,6 +139,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "the superseded reply belongs to the interrupted move",
         file: "test/ship-lifecycle/ship-inbox.test.ts",
         title:
           "Ship MOVED then DELETED witnesses abandoning and restore as well as the live reply and removal route",
@@ -155,11 +160,14 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure:
+          "an admission a prior boot left uncertain, which the history does not show, is never sent again",
         file: "test/plugin-ship/reload.test.ts",
         title:
           "/directorate-ship does not requeue a possibly cancelled fix after a crash",
       },
       {
+        failure: "no input is sent while an earlier one may still be queued",
         file: "test/ship-handoff.property.test.ts",
         title:
           "ledger: process lost after admission, before acknowledgment; marker still queued: not re-sent (safe; needs delivery or the user)",
@@ -193,6 +201,7 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "the host assembled one request mid-admission",
         file: "test/plugin-core/ship-actor.test.ts",
         title:
           "a render the host requests from inside an automatic admission is answered while the submission is still in flight",
@@ -216,6 +225,8 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure:
+          "exactly one reconciliation followed the watch job, for the gap",
         file: "test/plugin-core/ship-actor.test.ts",
         title:
           "a gap in the host's event stream while a watch job is in flight is reconciled once, as soon as that job ends",
@@ -236,36 +247,43 @@ export const shipMachine = [
     ],
     guards: [
       {
+        failure: "the notice that waited in its inbox is recorded",
         file: "test/ship-lifecycle/ship-handover.test.ts",
         title:
           "a reload while a ship's job still reads and another event waits in its inbox hands both to the next activation's ship, which records them",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with ENQUEUED (a subagent's notice queued) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with IDLE (background subagents seen) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with MOVED (the session moved elsewhere) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with SETTLED (its queued input cancelled) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with TERMINAL (its turn failed) still queued hands it to its successor, which ends as if it had been applied",
       },
       {
+        failure: "the event is handed over",
         file: "test/ship-lifecycle/ship-yield.test.ts",
         title:
           "a ship stopped with DELETED (the session deleted) still queued hands it to its successor, which ends as if it had been applied",

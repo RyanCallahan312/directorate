@@ -11,6 +11,7 @@ export const seal = [
     ],
     guards: [
       {
+        failure: "the new review's marker stays",
         file: "test/plugin-core/binding.test.ts",
         title:
           "abandoning files the old review without erasing the new review's marker",
@@ -31,11 +32,13 @@ export const seal = [
     ],
     guards: [
       {
+        failure: "tool.execute.before returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation",
       },
       {
+        failure: "permission.evaluate returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide",
@@ -62,6 +65,7 @@ export const seal = [
     ],
     guards: [
       {
+        failure: "no scan of the store without the hint",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart",
@@ -82,11 +86,13 @@ export const seal = [
     ],
     guards: [
       {
+        failure: "permission.evaluate returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
       },
       {
+        failure: "session.context returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",

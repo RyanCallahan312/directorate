@@ -11,6 +11,7 @@ export const records = [
     ],
     guards: [
       {
+        failure: "never vacated",
         file: "test/records-lease.test.ts",
         title:
           "a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release",
@@ -31,6 +32,8 @@ export const records = [
     ],
     guards: [
       {
+        failure:
+          "a holding its last user let go is not retained: its lease is being vacated",
         file: "test/records-lease.test.ts",
         title:
           "a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one",
@@ -52,6 +55,7 @@ export const records = [
     ],
     guards: [
       {
+        failure: "the first heartbeat is armed",
         file: "test/records-lease.test.ts",
         title:
           "a live holder's heartbeat keeps it; 90 s without one is reclaimed",

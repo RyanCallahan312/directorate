@@ -10,8 +10,9 @@ export const packageContract = control({
   ],
   guards: [
     {
+      failure: "[E1] @rc312/opencode-directorate/rpc",
       file: "test/package-contract.test.ts",
-      title: "published source entries provide their required runtime exports",
+      title: "published entries provide their required runtime exports",
     },
   ],
   id: "E1",

@@ -12,6 +12,8 @@ export const settings = [
     ],
     guards: [
       {
+        failure:
+          "Missing expected rejection: a standby server's settings RPC refuses to save, naming the holder",
         file: "test/plugin-lifecycle/settings-standby.test.ts",
         title:
           "a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched",
@@ -32,6 +34,8 @@ export const settings = [
     ],
     guards: [
       {
+        failure:
+          "the second save is refused: the file changed since it was read",
         file: "test/records-store/settings-store.test.ts",
         title:
           "two activations saving one settings file from the same read take turns: one saves, the other is refused",

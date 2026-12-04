@@ -39,6 +39,7 @@ import {
 } from "../dispatch-property-support.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { slotMap } from "../overlap/slots.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 import { wallSleep } from "../wall-sleep.ts";
 
@@ -225,12 +226,31 @@ const returnedWhileHeld = (evicted: boolean) =>
     // The hook's deadline is on the test clock, fixed as it starts (the clock moves only when the test moves it): it
     // still waits at 9 seconds (the busy review cannot answer), and has returned once the clock reaches 10. The real
     // time it may take to finish then is a bound for failing only.
-    const armed = yield* Effect.raceFirst(
-      Deferred.await(deadlineArmed),
-      wallSleep(3000).pipe(Effect.as(false))
+    const yielding = slotMap("claims@1", "yielding");
+
+    const handover = Effect.yieldNow.pipe(
+      Effect.andThen(Effect.sync(() => yielding.has(reviewClaim(SEAL)))),
+      Effect.repeat({ while: (requested) => !requested })
     );
 
-    assert.ok(armed, "the after-hook is waiting for its posted write");
+    const observed = yield* Effect.raceFirst(
+      Effect.raceFirst(
+        Deferred.await(deadlineArmed).pipe(Effect.as("armed" as const)),
+        handover.pipe(Effect.as("handover" as const))
+      ),
+      wallSleep(3000).pipe(Effect.as("fixture stalled" as const))
+    );
+
+    assert.notEqual(
+      observed,
+      "handover",
+      "[F1] the origin lookup requested the other writer's claim"
+    );
+    assert.equal(
+      observed,
+      "armed",
+      "fixture did not observe a posted-write deadline"
+    );
     yield* TestClock.adjust("9 seconds");
     assert.equal(
       after.pollUnsafe(),

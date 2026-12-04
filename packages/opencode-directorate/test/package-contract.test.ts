@@ -149,13 +149,16 @@ const REQUIRED_EXPORTS = {
   "@rc312/opencode-directorate/tui": "default",
 };
 
-test("published source entries provide their required runtime exports", async () => {
+test("published entries provide their required runtime exports", async () => {
   await Promise.all(
     Object.entries(REQUIRED_EXPORTS).map(async ([specifier, name]) => {
       // Resolve through the package's exports map as a consumer would.
       const entry = await import(specifier);
 
-      assert.ok(Object.hasOwn(entry, name), `${specifier} must export ${name}`);
+      assert.ok(
+        Object.hasOwn(entry, name),
+        `[E1] ${specifier} must export ${name}`
+      );
     })
   );
 });

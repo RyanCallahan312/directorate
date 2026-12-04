@@ -11,6 +11,7 @@ export const reviewBinding = [
     ],
     guards: [
       {
+        failure: "the prior review is not filed",
         file: "test/plugin-core/binding.test.ts",
         title:
           "a start whose caller cancels it before the new review commits changes nothing: the prior review stays, unfiled",
@@ -31,6 +32,8 @@ export const reviewBinding = [
     ],
     guards: [
       {
+        failure:
+          "the committed change went on: the review it replaces is filed",
         file: "test/plugin-core/binding.test.ts",
         title:
           "a takeover that fails after it committed still finishes: the review it replaces is filed and the marker moves",
@@ -52,6 +55,7 @@ export const reviewBinding = [
     ],
     guards: [
       {
+        failure: "B never took A's session's Binding",
         file: "test/plugin-core/binding.test.ts",
         title:
           "boot repairs only its own Location's pending-binding intents: another Location's stays for its own activation",
@@ -73,6 +77,7 @@ export const reviewBinding = [
     ],
     guards: [
       {
+        failure: "the marker left on the reported review is cleared",
         file: "test/dispatch-services/binding-markers.test.ts",
         title:
           "a session's Binding coming up with no change pending rebuilds the session's hint from its marker, and clears a marker left on a reported review",
@@ -97,6 +102,7 @@ export const reviewBinding = [
     ],
     guards: [
       {
+        failure: "journal-only proposal must retire the prior review",
         file: "test/plugin-core/binding.test.ts",
         title:
           "Binding finishes a replacement whose proposal exists only in the pair journal",

@@ -11,6 +11,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
+        failure: "filed on the next tick",
         file: "test/review-services/review-actor.test.ts",
         title:
           "a deadline filing that fails once is filed again on the review's next watch tick",
@@ -31,6 +32,7 @@ export const reviewMachine = [
     ],
     guards: [
       {
+        failure: "settled as it came up, not at its watch 30 seconds later",
         file: "test/review-services/review-rehydrate.test.ts",
         title:
           "a review brought up again settles a run whose ending was missed from the host's record at once, with the clock standing still",
@@ -52,6 +54,8 @@ export const reviewMachine = [
     ],
     guards: [
       {
+        failure:
+          "a stamp that names another ship never joins this ship's chain",
         file: "test/ship-lifecycle/ship-bounds.test.ts",
         title:
           "an attach whose seal names another ship pauses the restored ship with why, and leaves the seal as it is",
@@ -72,6 +76,8 @@ export const reviewMachine = [
     ],
     guards: [
       {
+        failure:
+          "every event the Review machine can be sent is handled, or exempted by a named rule, in each of its configurations",
         file: "test/machine-checks/machines-matrix.test.ts",
         title:
           "every event the Review machine can be sent is handled in every configuration it can be in, or cannot arrive there",

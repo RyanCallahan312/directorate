@@ -79,7 +79,7 @@ const makeFixture = () => {
       edits: [{ file: "mode.ts", find: '"clean"', replace: JSON.stringify(mode) }],
       ...flags
     });
-    const guard = { file: "test/a.test.ts", title: "suite & witness exact (guard)" };
+    const guard = { failure: "Failure: fixture assertion", file: "test/a.test.ts", title: "suite & witness exact (guard)" };
     export const controls = [
       control("A1", "failure", [guard, { ...guard, file: "test/b.test.ts" }]),
       control("A2", "skip", [guard]),
@@ -90,7 +90,8 @@ const makeFixture = () => {
       control("A7", "wall timeout", [guard], { timeoutMs: 1 }),
       control("A9", "runner", [guard]),
       control("A12", "stdout", [guard]),
-      control("A13", "stderr", [guard], { tier: "regression" })
+      control("A13", "stderr", [guard], { tier: "regression" }),
+      control("A27", "exception", [guard])
     ];
   `
   );
@@ -106,7 +107,8 @@ const makeFixture = () => {
         if (mode === "timeout") await new Promise((resolve) => setTimeout(resolve, 100));
         if (mode === "wall timeout") await new Promise((resolve) => setTimeout(resolve, 500));
         if (mode === "stdout") process.stdout.write("unexpected guard output\\n");
-        if (mode === "stderr") process.stderr.write("unexpected guard error\\n");
+        if (mode === "stderr") process.stderr.write("\\nunexpected guard error\\n");
+        if (mode === "exception") throw new TypeError("Failure: fixture assertion");
         if (mode !== "clean") throw new Error(
           'Failure: fixture assertion\\nreplay: check(arbitrary, property, { replay: "fixture-token" })'
         );
@@ -194,12 +196,15 @@ test.concurrent("controls report every strict outcome and enforce tier and ID se
   assert.equal(strict.status, 1, strict.stderr);
   assert.match(
     strict.stderr,
-    /10 controls, 9 failing, baseline green/u,
+    /11 controls, 10 failing, baseline green/u,
     strict.stdout
   );
 
-  assert.match(strict.stdout, /10 controls, 9 failing, baseline green, \d+ s/u);
-  assert.match(strict.stdout, /Tiers: 9 contract, 1 regression\./u);
+  assert.match(
+    strict.stdout,
+    /11 controls, 10 failing, baseline green, \d+ s/u
+  );
+  assert.match(strict.stdout, /Tiers: 10 contract, 1 regression\./u);
   assert.match(
     strict.stdout,
     /A1 \| .*`test\/a\.test\.ts`.*`test\/b\.test\.ts`.*\*\*caught\*\* \| Failure: fixture assertion .* \| `fixture-token`/u
@@ -227,7 +232,11 @@ test.concurrent("controls report every strict outcome and enforce tier and ID se
   );
   assert.match(
     strict.stdout,
-    /A13 \| .*\*\*harness failure\*\* \| .*unexpected stderr: unexpected guard error/u
+    /A13 \| .*\*\*harness failure\*\* \| .*unexpected stderr: *unexpected guard error/u
+  );
+  assert.match(
+    strict.stdout,
+    /A27 \| .*\*\*harness failure\*\* \| .*expected failure containing .*fixture assertion/u
   );
   assert.equal(intersection.status, 0, intersection.stderr);
   assert.match(intersection.stderr, /1 controls, 0 failing, baseline green/u);
@@ -330,7 +339,7 @@ test.concurrent("applies rejects every bad guard registration and mutation pin",
       ([id, title]) =>
         `control("${id}", "failure", [{ ...guard, title: "suite & witness ${title} (guard)" }])`
     ),
-    'control("A26", "failure", [{ file: "test/dirty.test.ts", title: "dirty baseline" }])',
+    'control("A26", "failure", [{ ...guard, file: "test/dirty.test.ts", title: "dirty baseline" }])',
   ];
 
   writeFileSync(

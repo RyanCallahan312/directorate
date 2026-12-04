@@ -12,6 +12,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "each read what the other committed",
         file: "test/plugin-lifecycle/review-actor-handover.test.ts",
         title:
           "two activations sharing a state root hand a review's writer over on demand, mid-review, and back",
@@ -32,6 +33,8 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "a recovery wake whose admission is uncertain is never sent again",
         file: "test/plugin-review/recovery.test.ts",
         title:
           "standalone review recovery never sends again a wake whose admission is uncertain, and records one the host's history shows",
@@ -53,6 +56,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "a handover is no change",
         file: "test/review-services/review-observe-handover.test.ts",
         title:
           "a waiter spanning a handover between two activations wakes only once its run ends, and never takes the writer back",
@@ -73,6 +77,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "held by another activation",
         file: "test/review-services/review-actor.test.ts",
         title:
           "retention keeps an aged review whose actor runs, here or in another activation, and removes an unclaimed one",
@@ -93,6 +98,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "the epilogue ran: the child stopped, and the note went",
         file: "test/review-services/review-actor.test.ts",
         title:
           "boot finishes a filing whose epilogue a stop cut short: its running children stop, and the note it is owed goes",
@@ -113,6 +119,8 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "the activation closed once the wake gave its read up at 10 seconds",
         file: "test/review-services/review-wake-bound.test.ts",
         title:
           "a host read that never answers during a recovery wake does not keep the writer alive past its activation's close",
@@ -133,6 +141,8 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "the old review keeps its marker while its epilogue holds the Binding",
         file: "test/dispatch-services/binding-markers.test.ts",
         title:
           "an old review's epilogue in one activation cannot erase the newer review's marker another activation wrote",
@@ -153,6 +163,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "B's boot left it alone",
         file: "test/plugin-lifecycle/home-adoption.test.ts",
         title:
           "a review opened in Location A is not adopted or woken by Location B, at boot or after a gap in its events, and is served by B on a direct tool call",
@@ -180,6 +191,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "[F1]",
         file: "test/dispatch-services/dispatch-origin.test.ts",
         title:
           "a subagent result returned while another activation holds its review, busy, comes back within 10 seconds: that activation keeps the writer, and the result settles the launch once the review is free",
@@ -201,6 +213,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "the boot failed",
         file: "test/review-services/review-boot.test.ts",
         title:
           "a boot whose adoptions the standing-down activation refused fails, and adopts once the activation takes commands again",
@@ -221,6 +234,7 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "the gap waited for a review another activation holds",
         file: "test/review-services/review-boot.test.ts",
         title:
           "the gap marks every home review without waiting for one another activation holds and never hands over: that one is owed, and keeps its writer",
@@ -241,6 +255,8 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "after the restart the child's review is found by the hint boot rebuilt",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart",
@@ -261,6 +277,8 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "session.context returned within 10s of the test clock (took longer)",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line",
@@ -281,11 +299,15 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure:
+          "a review not resolved in time offers only the tools kept at lockdown",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate agent's request for an unlocked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
       },
       {
+        failure:
+          "a review not resolved in time offers only the tools kept at lockdown",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",
@@ -306,11 +328,13 @@ export const reviewBureau = [
     ],
     guards: [
       {
+        failure: "permission.evaluate returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate dispatch for an unlocked review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably",
       },
       {
+        failure: "session.context returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
         title:
           "a Directorate agent's request for a locked review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown",

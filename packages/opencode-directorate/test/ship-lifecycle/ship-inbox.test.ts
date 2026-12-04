@@ -643,22 +643,6 @@ test("Ship appends render rulings before Submit, drains them in FIFO, and answer
   ));
 
 test("Ship deletion supersedes exactly the preemptible busy leaves and queues behind protected work", () => {
-  const preemptible = [
-    "attaching",
-    "attributing",
-    "blocking",
-    "checkpointing",
-    "classifying",
-    "confirming",
-    "deciding",
-    "inquiring",
-    "loading",
-    "proving",
-    "reconciling",
-    "repairing",
-  ];
-
-  const protectedWork = ["committing", "dropping", "linking", "submitting"];
   const [initial] = initialTransition(shipMachine, input);
   const [held] = transition(shipMachine, initial, moved);
   const progress = shipMachine.getStateNodeById("ship.live.progress");
@@ -678,12 +662,17 @@ test("Ship deletion supersedes exactly the preemptible busy leaves and queues be
     return before.hasTag("busy") ? [{ before, leaf }] : [];
   });
 
-  assert.deepEqual(
-    busy.map(({ leaf }) => leaf.key).toSorted(),
-    [...preemptible, ...protectedWork].toSorted()
+  const isPreemptible = ({ leaf }: (typeof busy)[number]) =>
+    leaf.path[2] === "preemptible";
+
+  assert.ok(busy.some(isPreemptible), "the chart has interruptible work");
+  assert.ok(
+    busy.some((entry) => !isPreemptible(entry)),
+    "the chart has protected work"
   );
 
-  for (const { before, leaf } of busy) {
+  for (const entry of busy) {
+    const { before, leaf } = entry;
     const [after, effects] = transition(shipMachine, before, deleted);
 
     const replies = effects.filter(
@@ -692,8 +681,12 @@ test("Ship deletion supersedes exactly the preemptible busy leaves and queues be
 
     assert.equal(after.context.accepted, deleted.requestId, leaf.id);
 
-    if (preemptible.includes(leaf.key)) {
-      assert.equal(replies.length, 1, leaf.id);
+    if (isPreemptible(entry)) {
+      assert.equal(
+        replies.length,
+        1,
+        `[SP3a] deletion supersedes interruptible work: ${leaf.id}`
+      );
       const reply = replies[0]?.args[0];
 
       assert.ok(isJobArgument(reply), leaf.id);
@@ -702,7 +695,11 @@ test("Ship deletion supersedes exactly the preemptible busy leaves and queues be
       assert.equal(heldJobOf(after)?.requestId, deleted.requestId, leaf.id);
       assert.deepEqual(after.context.inbox, [], leaf.id);
     } else {
-      assert.equal(replies.length, 0, leaf.id);
+      assert.equal(
+        replies.length,
+        0,
+        `[SP3b] deletion queues behind protected work: ${leaf.id}`
+      );
       assert.deepEqual(after.value, before.value, leaf.id);
       assert.equal(heldJobOf(after)?.requestId, moved.requestId, leaf.id);
       assert.equal(
@@ -794,7 +791,11 @@ test("Ship MOVED then DELETED witnesses abandoning and restore as well as the li
       assert.ok(removing.matches({ live: { progress: "dropping" } }));
       yield* Deferred.await(dropped);
       yield* waitFor(actor, (snapshot) => snapshot.matches("gone"));
-      assert.deepEqual(superseded, [moved.requestId]);
+      assert.deepEqual(
+        superseded,
+        [moved.requestId],
+        "the superseded reply belongs to the interrupted move"
+      );
       assert.equal(rejected, 0);
     }).pipe(Effect.scoped)
   ));

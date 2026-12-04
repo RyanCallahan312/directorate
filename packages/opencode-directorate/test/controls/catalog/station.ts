@@ -12,6 +12,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the holder keeps its claim until it has stepped down",
         file: "test/pure-platform/claims.ts",
         title:
           "an asker that stops waiting leaves the claim with its holder: the handover is the holder's, and the next asker joins it",
@@ -32,6 +33,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the lease stays while a writer commits",
         file: "test/plugin-core/chaos.test.ts",
         title:
           "closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile",
@@ -52,11 +54,13 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the failed share's event is marked to reconcile",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "a share that fails marks the event to reconcile, and the next event is still heard",
       },
       {
+        failure: "the overdue share's event is marked to reconcile",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "a share that runs past its deadline is cancelled and marked to reconcile; the tap moves on",
@@ -79,6 +83,8 @@ export const station = [
     ],
     guards: [
       {
+        failure:
+          "the event the host sent while the gap was reconciled is heard",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "the tap subscribes before it reconciles the gap: an event the host sends meanwhile is heard",
@@ -104,6 +110,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the hook stopped waiting at its 10-second deadline",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "the Gate waits with deadlines: a tool is refused as still starting after 120 seconds, a hook is inert after 10",
@@ -124,6 +131,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "no boot ran while the activation refused its writers",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried",
@@ -144,6 +152,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the newer review's hint stays",
         file: "test/pure-platform/claims.ts",
         title:
           "a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays",
@@ -164,6 +173,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "no writer passed back and forth",
         file: "test/ship-lifecycle/station.test.ts",
         title:
           "during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back",
@@ -184,6 +194,8 @@ export const station = [
     ],
     guards: [
       {
+        failure:
+          "the second Location's tap never handled the event the first heard",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "an event two Locations both hear is handled by the first, both shares, never by the second",
@@ -204,11 +216,14 @@ export const station = [
     ],
     guards: [
       {
+        failure:
+          "another Location's tap never applies the event it does not owe",
         file: "test/ship-lifecycle/owed-events.test.ts",
         title:
           "an event one Location's tap owes is applied again only by that Location's tap: another Location's tap neither applies nor takes it",
       },
       {
+        failure: "the second Location's tap never claimed the first's review",
         file: "test/ship-lifecycle/owed-events.test.ts",
         title:
           "end to end, two Locations: an event owed for a review of the first is never applied by the second's tap, which never claims that review; the first's next activation applies it",
@@ -230,6 +245,8 @@ export const station = [
     ],
     guards: [
       {
+        failure:
+          "a new event waited 60s for the replay and the gap: no more than 30s",
         file: "test/ship-lifecycle/owed-events.test.ts",
         title:
           "the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
@@ -251,6 +268,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "at 30 seconds the boot gave up waiting for the stand-down",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands",
@@ -271,6 +289,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the key's next holder was asked through its own thunk",
         file: "test/pure-platform/claims.ts",
         title:
           "a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk",
@@ -291,6 +310,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the 513th owed event evicted the oldest",
         file: "test/ship-lifecycle/tap-shares.test.ts",
         title:
           "the process keeps 512 owed events: the 513th evicts the oldest, and the review whose event went is still owed a reconciliation",
@@ -310,6 +330,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the 4097th launch hint evicted the oldest",
         file: "test/pure-platform/claims.ts",
         title:
           "launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint",
@@ -330,6 +351,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the gap ran once, at once, before the replay used the window",
         file: "test/ship-lifecycle/owed-events.test.ts",
         title:
           "the gap is never starved: three owed events whose writes use the whole window (each waits 12 seconds behind a long filing) still leave the gap run, first, as the tap subscribes",
@@ -356,6 +378,7 @@ export const station = [
     ],
     guards: [
       {
+        failure: "the event in hand is owed again, ahead of the one after it",
         file: "test/ship-lifecycle/owed-events.test.ts",
         title:
           "an owed event whose replay a stop interrupts before its write is posted stays owed, with those after it",

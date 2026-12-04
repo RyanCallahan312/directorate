@@ -17,7 +17,7 @@ const sourceAnchor = (find: string) => {
     .map((line, index) =>
       line === "" && index === rest.length - 1
         ? String.raw`\r?\n`
-        : String.raw`\r?\n[ \t]*${line}`
+        : String.raw`[ \t\r\n]*${line}`
     )
     .join("");
 
@@ -26,6 +26,8 @@ const sourceAnchor = (find: string) => {
 
 /** A test that guards the rule, by file (relative to the package) and exact title. */
 export interface Guard {
+  /** Distinguishing text from the expected failure, independent of source location. */
+  readonly failure: string;
   readonly file: string;
   readonly title: string;
 }

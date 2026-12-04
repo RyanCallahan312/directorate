@@ -148,11 +148,7 @@ test(
           const closing = run(Scope.close(h.scope, Exit.void));
 
           try {
-            assert.equal(
-              await secondsToSettle(closing, adjust, 60),
-              30,
-              "closing returned at its 30-second cap, not before or after"
-            );
+            const closeSeconds = await secondsToSettle(closing, adjust, 60);
 
             assert.deepEqual(
               await shipHolder(lead),
@@ -162,6 +158,11 @@ test(
             assert.ok(
               leases.every((file) => existsSync(file)),
               "both leases stay while the ship's write is held"
+            );
+            assert.equal(
+              closeSeconds,
+              30,
+              "closing returned at its 30-second cap, not before or after"
             );
           } finally {
             // Close can return early; join both lease vacates before the harness removes their directories.

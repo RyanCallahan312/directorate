@@ -1013,7 +1013,11 @@ test("a share that runs past its deadline is cancelled and marked to reconcile; 
       yield* TestClock.adjust(SHARE_DEADLINE);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.missed), [`ship:${idOf(stuck)}`]);
+      assert.deepEqual(
+        yield* Ref.get(world.missed),
+        [`ship:${idOf(stuck)}`],
+        "the overdue share's event is marked to reconcile"
+      );
       assert.deepEqual(yield* Ref.get(world.heard), [idOf(next)]);
       yield* a.close;
     })
