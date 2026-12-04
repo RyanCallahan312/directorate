@@ -41,11 +41,18 @@ export interface CompileGuard {
   readonly operation: string;
 }
 
+/**
+ * A contract protects a user-, host-, or storage-visible safety, security, fail-closed,
+ * or durability promise. It must survive internal refactors unless the product contract changes.
+ * A regression guards a historical bug site or specific internal wiring. It can be retired
+ * when that mechanism is replaced, with a rationale recorded in `catalog.ts`.
+ */
+type ControlTier = "contract" | "regression";
+
 interface Rule {
   /** Short id, as `--only` takes it: P1, D3, L2, A5, … */
   readonly id: string;
-  /** Contract: a durable product or compatibility guarantee. Regression: a narrow defect or internal policy check. */
-  readonly tier: "contract" | "regression";
+  readonly tier: ControlTier;
   /** The safety rule the mutation breaks. */
   readonly rule: string;
   /** One line: what the mutation does to the code. */
@@ -81,7 +88,7 @@ export type Control = Rule & Mutation;
 type Definition = Omit<Rule, "tier"> & Mutation;
 
 const define =
-  (tier: Rule["tier"]) =>
+  (tier: ControlTier) =>
   (definition: Definition): Control => {
     if (definition.compile !== undefined) {
       return { ...definition, tier };
@@ -98,5 +105,8 @@ const define =
     };
   };
 
+/** Define a control for a product promise that must survive changes to the mechanism. */
 export const control = define("contract");
+
+/** Define a control for a historical bug site or specific internal wiring. */
 export const regression = define("regression");

@@ -234,7 +234,7 @@ export const station = [
       "any Location's tap takes every owed event in the process, whichever Location's tap owed it",
     rule: "an incoming event auto-claims only this Location's aggregates: an owed event is applied again only by its own Location's tap (plan R2; acceptance audit defect 1)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/station/mark-effect.ts",
@@ -257,7 +257,7 @@ export const station = [
       "the gap and the replay as the tap subscribes get twice the share deadline before the first event",
     rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/station/boot-effect.ts",
@@ -362,7 +362,7 @@ export const station = [
       "the owed events are replayed before the gap, which is skipped when the replay used the whole window",
     rule: "on every (re)subscription the gap is reconciled first and never skipped; the replay gets what is left of the window (acceptance audit 2, defect 1)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/station/replay.ts",

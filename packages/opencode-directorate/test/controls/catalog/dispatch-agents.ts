@@ -1,7 +1,7 @@
-import { control, regression } from "../control.ts";
+import { control } from "../control.ts";
 
 export const dispatchAgents = [
-  regression({
+  control({
     edits: [
       {
         file: "src/feature/dispatch/decision.ts",
@@ -23,7 +23,7 @@ export const dispatchAgents = [
       "`stands` no longer requires the history's last message to be the one the recovery read saw",
     rule: "a recovery read settles a run only while it is still the session's latest word (plan §7 control 3)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
@@ -89,7 +89,7 @@ export const dispatchAgents = [
       "permission.evaluate reads the session's record (for a request that names no agent) with no bound",
     rule: "permission.evaluate answers within 10 seconds, and fails closed (refuses) a caller whose record the host did not hand over in time (plan R6)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/feature/dispatch/post.ts",
@@ -109,7 +109,7 @@ export const dispatchAgents = [
     mutation: "a tap write interrupted before it was answered owes nothing",
     rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/feature/dispatch/launch.ts",
@@ -158,7 +158,7 @@ export const dispatchAgents = [
       "a Directorate dispatch whose review cannot be confirmed within the hook's deadline is left to the host's rules (allowed)",
     rule: "budget enforcement fails closed: a Directorate dispatch whose review the hook cannot confirm in time is refused, retryably (acceptance audit defect 4)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/feature/agents/access.ts",

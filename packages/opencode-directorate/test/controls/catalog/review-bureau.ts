@@ -174,7 +174,7 @@ export const reviewBureau = [
       "every review is home: boot and a gap adopt another Location's reviews",
     rule: "boot and the gap adopt only this Location's reviews (plan R2, R3; integration lane)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/workflow/review/bureau.ts",
@@ -224,7 +224,7 @@ export const reviewBureau = [
       "an adoption the activation refused is swallowed: the boot reports ready having adopted nothing",
     rule: "a boot whose adoptions were refused fails, and the Station runs it again (final audit defect 2)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/workflow/review/reconciliation.ts",
@@ -267,7 +267,7 @@ export const reviewBureau = [
       "boot adoption does not rebuild the session hints of an open home review's dispatched sessions after a restart",
     rule: "after a restart a hook still finds a dispatched session's review by its hint, which boot adoption rebuilds (plan R6)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/workflow/review/prefix.ts",

@@ -180,7 +180,7 @@ export const mailroom = [
     mutation: "an actor told it is being stopped gets 30 seconds to flush",
     rule: "an actor told it is being stopped gets 10 seconds to finish what it queued, and is stopped at once when it finishes sooner (docs truth pass)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/mailroom/deadlines.ts",
@@ -198,9 +198,9 @@ export const mailroom = [
     ],
     id: "W4",
     mutation: "closing an activation waits 60 seconds at most",
-    rule: "a test that claims the close's 30-second cap asserts it to the second (acceptance audit 2, weak test 2)",
+    rule: "closing an activation returns at its 30-second cap while a held write drains (acceptance audit 2, weak test 2)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/hook-deadline.ts",
@@ -218,6 +218,6 @@ export const mailroom = [
     ],
     id: "W5",
     mutation: "a hook's deadline is 20 seconds",
-    rule: "a test that claims the hook deadline asserts it to the second (acceptance audit 2, weak test 2)",
+    rule: "a host event hook moves on at its 10-second deadline when it cannot bring up the ship (acceptance audit 2, weak test 2)",
   }),
 ];

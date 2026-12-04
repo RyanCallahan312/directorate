@@ -78,7 +78,7 @@ export const shipOffice = [
       "Ship's attach asks the review to stamp its seal inside an uninterruptible region",
     rule: "Ship asks the Review interruptibly, outside its uninterruptible write (audit N5)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/workflow/ship/effect/stamp.ts",
@@ -167,7 +167,7 @@ export const shipOffice = [
       "a ship's actor scope closes without joining the plugin-storage writes it started: the Pump releases the claim, and the activation the lease, while one is still on its way",
     rule: "Invariant W: a ship's claim and the server lease go only once every storage write it started has landed (final audit defect 5)",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/workflow/ship/office/hooks.ts",

@@ -1,7 +1,7 @@
 import { control, regression } from "../control.ts";
 
 export const seal = [
-  regression({
+  control({
     edits: [
       {
         file: "src/seal/session-markers.ts",
@@ -76,7 +76,7 @@ export const seal = [
       "a hook adds a deadline-bounded store scan to its fallback for a dispatched session without a usable hint",
     rule: "a hook never scans the store, even without a usable session hint",
   }),
-  regression({
+  control({
     edits: [
       {
         file: "src/seal/session-routing.ts",

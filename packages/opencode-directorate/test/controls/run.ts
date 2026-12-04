@@ -1308,10 +1308,30 @@ const program = Effect.acquireUseRelease(
     })
 );
 
-const exit = await Effect.runPromiseExit(program);
+const abort = new AbortController();
+let signalExit: number | undefined;
 
-if (Exit.isSuccess(exit)) {
-  process.exitCode = exit.value;
-} else {
-  throw Cause.squash(exit.cause);
+const interrupt = (signal: NodeJS.Signals) => {
+  signalExit ??= signal === "SIGINT" ? 130 : 143;
+  abort.abort();
+};
+
+process.on("SIGINT", interrupt);
+
+process.on("SIGTERM", interrupt);
+
+try {
+  // Interrupt the runner so scoped child processes close before scratch is removed.
+  const exit = await Effect.runPromiseExit(program, { signal: abort.signal });
+
+  if (Exit.isSuccess(exit)) {
+    process.exitCode = signalExit ?? exit.value;
+  } else if (signalExit !== undefined && Cause.hasInterruptsOnly(exit.cause)) {
+    process.exitCode = signalExit;
+  } else {
+    throw Cause.squash(exit.cause);
+  }
+} finally {
+  process.off("SIGINT", interrupt);
+  process.off("SIGTERM", interrupt);
 }

@@ -1,7 +1,7 @@
-import { control, regression } from "../control.ts";
+import { control } from "../control.ts";
 
 export const host = [
-  regression({
+  control({
     edits: [
       {
         file: "src/platform/host-record.ts",

@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  watch,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,12 +19,13 @@ import { fileURLToPath } from "node:url";
 const fixtureRoots: string[] = [];
 const pending: Promise<unknown>[] = [];
 
-// Bundle the unchanged runner once. Each subprocess still loads its own
-// catalog and exercises the CLI, filesystem, guards and compiler normally.
+// Bundle the runner once. Each subprocess loads its own catalog and resolves
+// packages at runtime through the same node_modules as the normal runner.
 const runner = await Bun.build({
   entrypoints: [path.join(import.meta.dirname, "run.ts")],
   external: [path.join(import.meta.dirname, "catalog.ts")],
   minify: true,
+  packages: "external",
   target: "bun",
 });
 
@@ -298,6 +300,134 @@ test.concurrent("a dirty baseline prevents controls from being caught", async ()
   assert.doesNotMatch(adHoc.stdout, /\*\*caught\b/u);
 }, 35_000);
 
+test.concurrent.each([
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const)(
+  "%s stops the active guard group and removes scratch",
+  async (signal, code) => {
+    const { pkg, root } = makeFixture();
+    const scratch = path.join(root, "scratch");
+    mkdirSync(scratch);
+    const readyFile = path.join(root, "ready");
+
+    const grandchild = `
+    import { renameSync, writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(`${readyFile}.tmp`)}, [process.ppid, process.pid].join(" "));
+    renameSync(${JSON.stringify(`${readyFile}.tmp`)}, ${JSON.stringify(readyFile)});
+    setInterval(() => {}, 1000);
+  `;
+
+    writeFileSync(
+      path.join(pkg, "test", "a.test.ts"),
+      `
+    import { describe, test } from "bun:test";
+    import { spawn } from "node:child_process";
+    describe("suite & witness", () => {
+      test("exact (guard)", { timeout: 60_000 }, () => {
+        return new Promise((resolve) => {
+          spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], {
+            stdio: "inherit",
+          }).once("exit", resolve);
+        });
+      });
+    });
+    `
+    );
+
+    const child = Bun.spawn(
+      [process.execPath, "test/controls/run.ts", "--applies", "--only", "A13"],
+      {
+        cwd: pkg,
+        env: { ...process.env, TMPDIR: scratch },
+        killSignal: "SIGKILL",
+        stderr: "pipe",
+        stdout: "ignore",
+        timeout: 40_000,
+      }
+    );
+
+    const stderr = new Response(child.stderr).text();
+    let guardGroup: number | undefined;
+
+    try {
+      const ready = Promise.withResolvers<undefined>();
+
+      const checkReady = () => {
+        if (existsSync(readyFile)) {
+          ready.resolve(undefined);
+        }
+      };
+
+      // A rename notification may omit the destination or be missed entirely.
+      const watcher = watch(root, checkReady).on("error", ready.reject);
+      const poll = setInterval(checkReady, 50);
+
+      const deadline = setTimeout(
+        () => ready.reject(new Error("guard did not start within 30 seconds")),
+        30_000
+      );
+
+      checkReady();
+
+      await Promise.race([
+        ready.promise,
+        child.exited.then(async (status) => {
+          throw new Error(
+            `controls runner exited (${status}) before the guard was ready:\n${await stderr}`
+          );
+        }),
+      ]).finally(() => {
+        clearTimeout(deadline);
+        clearInterval(poll);
+        watcher.close();
+      });
+
+      const [guardPid, grandchildPid] = readFileSync(readyFile, "utf-8")
+        .split(" ")
+        .map(Number);
+
+      assert.ok(guardPid && grandchildPid);
+      guardGroup = guardPid;
+      assert.match(readdirSync(scratch).join(" "), /^directorate-controls-/u);
+
+      child.kill(signal);
+      assert.equal(await child.exited, code, await stderr);
+      assert.equal(await stderr, "");
+      assert.deepEqual(readdirSync(scratch), []);
+
+      const statuses = Bun.spawnSync([
+        "ps",
+        "-o",
+        "stat=",
+        "-p",
+        `${guardPid},${grandchildPid}`,
+      ]);
+
+      assert.equal(statuses.stderr.toString(), "");
+
+      // A recently orphaned descendant may still appear as a zombie.
+      assert.doesNotMatch(statuses.stdout.toString(), /^\s*[^Z\s]/mu);
+      guardGroup = undefined;
+    } finally {
+      child.kill("SIGKILL");
+
+      if (guardGroup !== undefined) {
+        try {
+          process.kill(-guardGroup, "SIGKILL");
+        } catch (error) {
+          assert.ok(
+            error instanceof Error && "code" in error && error.code === "ESRCH"
+          );
+        }
+      }
+
+      await child.exited;
+    }
+  },
+  45_000
+);
+
 test.concurrent("applies runs pristine generated registrations without editing source", async () => {
   const { catalogFile, pkg, run } = makeFixture();
   const file = path.join(pkg, "mode.ts");
@@ -340,6 +470,7 @@ test.concurrent("applies rejects every bad guard registration and mutation pin",
         `control("${id}", "failure", [{ ...guard, title: "suite & witness ${title} (guard)" }])`
     ),
     'control("A26", "failure", [{ ...guard, file: "test/dirty.test.ts", title: "dirty baseline" }])',
+    'control("A28", "failure", [{ ...guard, failure: " \\t " }])',
   ];
 
   writeFileSync(
@@ -376,13 +507,13 @@ test("dirty baseline", () => process.stdout.write("dirty baseline output\\n"));
   const invalid = await run(
     "--applies",
     "--only",
-    "A4,A15,A16,A17,A18,A19,A20,A21,A22,A23,A25,A26"
+    "A4,A15,A16,A17,A18,A19,A20,A21,A22,A23,A25,A26,A28"
   );
 
   assert.equal(invalid.status, 1, invalid.stderr);
   assert.equal(
     invalid.stdout,
-    "12 controls checked, 11 failing\nTiers: 12 contract, 0 regression.\n"
+    "13 controls checked, 12 failing\nTiers: 13 contract, 0 regression.\n"
   );
   assert.match(
     invalid.stderr,
@@ -395,6 +526,7 @@ test("dirty baseline", () => process.stdout.write("dirty baseline output\\n"));
     /A17 test\/a\.test\.ts: "unregistered title" missing/u
   );
   assert.match(invalid.stderr, /missing guard title: A18/u);
+  assert.match(invalid.stderr, /missing expected failure: A28/u);
 
   for (const [id, title, detail] of badRegistrations) {
     assert.ok(
