@@ -65,7 +65,7 @@ import { hostInbox } from "./blackbox/inbox.ts";
 import type { HostInbox, InboxItem } from "./blackbox/inbox.ts";
 import { decodedCall, runCommand } from "./blackbox/invokers.ts";
 import { hostRegistry } from "./blackbox/registry.ts";
-import { versionedGitSpawnerLayer } from "./cached-git-spawner.ts";
+import { fixtureGitSpawnerLayer } from "./cached-git-spawner.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo } from "./git-fixture.ts";
 import { inspectionQuiet } from "./globals.ts";
@@ -234,11 +234,7 @@ const fixtureSpawner = (repo: string, state: string) => {
         )
       );
     })
-  ).pipe(
-    Layer.provide(
-      versionedGitSpawnerLayer(repo, () => String(repoVersions.get(repo) ?? 0))
-    )
-  );
+  ).pipe(Layer.provide(fixtureGitSpawnerLayer(repo)));
 };
 
 const makeHost = (repo: string): Host => {

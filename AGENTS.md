@@ -12,8 +12,8 @@ Work from the narrowest check outward; do not run full suites while iterating on
 
 1. **Edit loop (seconds):**
    - Format and lint touched paths only: `bun run oxfmt <path>` and `bun run oxlint <path>`.
-   - Run one test file or case: `bun run --cwd packages/opencode-directorate test:file <test/path> [-t "<title>"]`.
-   - Run only suites reached by your diff: `bun run --cwd packages/opencode-directorate test:changed` (automatically rebuilds the GUI when GUI inputs or consumers change; pass `bun test/changed.ts` from the package to preview without running).
+   - Run one test file or case: `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]`.
+   - Run tests reached by your diff: `bun run --cwd packages/opencode-directorate test:changed` (use `HEAD` for only uncommitted changes; add `--all` to include the deferred release and compiler checks). Preview with `bun test/changed.ts` from the package.
    - When editing `tools/` or lint rules: `bun run test:tools` (~2s) or `node --test 'tools/oxlint/directorate/**/*.test.ts'` (`tools/oxlint/anti-slop/` is vendored).
 2. **Pre-handoff verification:**
    - `bun run lint` runs full format and Oxlint checks; `bun run typecheck` checks TypeScript and Effect diagnostics across the package and `tools/`.
@@ -22,7 +22,7 @@ Work from the narrowest check outward; do not run full suites while iterating on
 3. **CI-only checks and pre-merge gate:**
    - The fast loop omits four slow checks: `tsgo` arbitrary/machine inventory (`--suite policy`) and cross-release `v0.2.2` wire/hot-overlap workers (`--suite compatibility`).
    - Run targeted checks when relevant: `bun run controls --changed` (or `--only <id>`, `--tier contract|regression`), `bun test/run.ts --suite <product|compatibility|harness|policy>` from `packages/opencode-directorate`, or `bun run --cwd packages/opencode-directorate test:all` for the complete package suite.
-   - `bun run ci` is the complete local verification gate before merge.
+   - `bun run ci` is the complete local verification gate before merge. The pull request workflow runs it as **Full CI**.
    - Do not run `bun run ci:stress` unless the user explicitly asks for it, even for concurrency or test-harness changes.
 
 For test architecture, fake-host conventions, replay commands, and compatibility rules, see [`packages/opencode-directorate/test/README.md`](packages/opencode-directorate/test/README.md) and [`packages/opencode-directorate/test/PROPERTIES.md`](packages/opencode-directorate/test/PROPERTIES.md).

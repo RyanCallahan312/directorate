@@ -1287,10 +1287,11 @@ const nativeSpawnerLayer = NodeChildProcessSpawner.layer.pipe(
  * Reuses results for repeated reads of repository contents, even when the
  * caller cycles through distinct states and later returns to an earlier one.
  */
-export const versionedGitSpawnerLayer = (
-  repoDir: string,
-  _version: () => string
-) => {
+export const fixtureGitSpawnerLayer = (repoDir: string) => {
+  if (process.env.DIRECTORATE_NATIVE_GIT === "1") {
+    return nativeSpawnerLayer;
+  }
+
   const repo = path.resolve(repoDir);
   const local: LocalResults = new Map();
 
@@ -1324,6 +1325,10 @@ export const trackedGitSpawnerLayer = Layer.effect(
     return ChildProcessSpawner.make((command) =>
       Effect.suspend(() => {
         const spawn = native.spawn(command);
+
+        if (process.env.DIRECTORATE_NATIVE_GIT === "1") {
+          return spawn;
+        }
 
         const info = extractCacheableGit(command, (repo) =>
           trackedCopies.has(repo)

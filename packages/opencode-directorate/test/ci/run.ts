@@ -27,6 +27,7 @@ const root = path.resolve(pkg, "../..");
 const testEnv = {
   DIRECTORATE_DISPATCH_SEED: undefined,
   DIRECTORATE_DISPATCH_SHARD: undefined,
+  DIRECTORATE_NATIVE_GIT: undefined,
   DIRECTORATE_SCHEDULE_SEED: undefined,
   SHIP_HANDOFF_REPLAY: undefined,
   SHIP_HANDOFF_RUNS: undefined,
@@ -272,6 +273,7 @@ const CommandSchema = Schema.Struct({
   command: Schema.String,
   cwd: Schema.String,
   isolateTemp: Schema.optional(Schema.String),
+  nativeGit: Schema.optional(Schema.Boolean),
   quietStderr: Schema.Boolean,
   testBin: Schema.optional(Schema.String),
 });
@@ -279,7 +281,8 @@ const CommandSchema = Schema.Struct({
 export const execute = Effect.fnUntraced(function* execute(
   input: typeof CommandSchema.Type
 ) {
-  const { command, args, cwd, isolateTemp, quietStderr, testBin } = input;
+  const { command, args, cwd, isolateTemp, nativeGit, quietStderr, testBin } =
+    input;
 
   let isolatedEnv:
     | {
@@ -322,8 +325,11 @@ export const execute = Effect.fnUntraced(function* execute(
     };
   }
 
-  const baseEnv =
-    isolatedEnv === undefined ? testEnv : { ...testEnv, ...isolatedEnv };
+  const baseEnv = {
+    ...testEnv,
+    ...isolatedEnv,
+    DIRECTORATE_NATIVE_GIT: nativeGit ? "1" : undefined,
+  };
 
   const child = yield* ChildProcess.make(command, args, {
     cwd,
@@ -425,13 +431,15 @@ const build = Effect.all(
 const packageTests = (
   name: string,
   { scratch, testBin }: Effect.Success<typeof build>,
-  args: readonly string[]
+  args: readonly string[],
+  nativeGit = false
 ) =>
   stage(name, {
     args: ["test/run.ts", ...args],
     command: "bun",
     cwd: pkg,
     isolateTemp: scratch,
+    nativeGit,
     quietStderr: true,
     testBin,
   });
@@ -455,10 +463,12 @@ const ci = all(
       Effect.flatMap((config) =>
         all(
           [
-            packageTests("Product — package tests", config, [
-              "--suite",
-              "product",
-            ]),
+            packageTests(
+              "Product — package tests (native Git)",
+              config,
+              ["--suite", "product"],
+              true
+            ),
             packageTests(
               "Compatibility — stored formats, overlap, package contract, and host conformance",
               config,
