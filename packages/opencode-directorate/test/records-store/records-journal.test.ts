@@ -101,6 +101,9 @@ const fixtureLedger = Schema.decodeSync(LedgerJson)(
 
 const emptyLedger = Ledger.make({ entries: [], notes: [] });
 
+const ledgerForGeneration = (gen: number) =>
+  gen % 2 === 0 ? emptyLedger : fixtureLedger;
+
 const sealTemplate = Schema.decodeSync(SealJson)(
   readFileSync(new URL("../stored/seal.json", import.meta.url), "utf-8")
 ).withProtocol({ directive: undefined, reportedAt: undefined });
@@ -246,16 +249,21 @@ for (const stop of STOPS) {
 
     await run(
       Effect.gen(function* stopped() {
-        yield* (yield* Records).create(
-          ID,
-          (yield* Records).saveBoth(g0, emptyLedger)
-        );
+        const writer = yield* Records;
+        yield* writer.create(ID, writer.saveBoth(g0, emptyLedger));
+
+        const st = yield* recordsWith(yield* FileSystem.FileSystem);
+        const beforeVersion = yield* st.version(ID);
+
         yield* (yield* recordsWith(yield* stoppingAt(stop))).saveBoth(
           g1,
           fixtureLedger
         );
-
-        const st = yield* recordsWith(yield* FileSystem.FileSystem);
+        const afterVersion = yield* st.version(ID);
+        assert.ok(
+          !sameVersion(beforeVersion, afterVersion),
+          "the journal commit invalidates the reader's cached version"
+        );
 
         const opened = yield* st.open(ID);
         assert.equal(
@@ -268,7 +276,7 @@ for (const stop of STOPS) {
           fixtureLedger,
           "the committed ledger is visible during recovery"
         );
-        assert.ok(sameVersion(opened.version, yield* st.version(ID)));
+        assert.ok(sameVersion(opened.version, afterVersion));
       })
     );
 
@@ -666,6 +674,51 @@ test("open returns the new pair and its version when a write lands during the re
       assert.equal(opened.seal.gen, 1);
       assert.deepEqual(opened.ledger, fixtureLedger);
       assert.ok(sameVersion(opened.version, yield* store.version(ID)));
+    })
+  );
+});
+
+test("open makes progress while commits keep landing during the read", async () => {
+  const { review, run } = fresh();
+  const ledgerPath = join(review, "ledger.json");
+  const availableWrites = 12;
+
+  await run(
+    Effect.gen(function* sustainedWrites() {
+      const writer = yield* Records;
+      yield* writer.create(ID, writer.saveBoth(g0, emptyLedger));
+      const real = yield* FileSystem.FileSystem;
+      let commits = 0;
+
+      const reader = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            real.readFileString(path, encoding).pipe(
+              Effect.tap(() => {
+                if (path !== ledgerPath || commits === availableWrites) {
+                  return Effect.void;
+                }
+
+                // Let each attempt read a pair, then advance it before the version check.
+                commits += 1;
+
+                return writer.saveBoth(
+                  Seal.make({ ...g0, gen: commits }),
+                  ledgerForGeneration(commits)
+                );
+              })
+            ),
+        })
+      );
+
+      const opened = yield* reader.open(ID);
+      assert.ok(commits > 1, "multiple commits raced the same open");
+      assert.ok(
+        commits < availableWrites,
+        "open did not wait for writes to stop"
+      );
+      assert.deepEqual(opened.ledger, ledgerForGeneration(opened.seal.gen));
     })
   );
 });
