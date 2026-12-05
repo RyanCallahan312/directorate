@@ -126,7 +126,7 @@ bun install --frozen-lockfile
 bun run check   # lint, format check, build, typecheck, and tests
 ```
 
-To test a local checkout in OpenCode, launch `opencode` from the repository root (its `opencode.jsonc` already loads the plugin), or add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` to test against other repositories. Run `/reload` after edits (re-run `bun run build` first after Desktop settings UI edits).
+To test a local checkout in OpenCode, launch `opencode` from the repository root (its `opencode.jsonc` already loads the plugin), or add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` to test against other repositories. Run `/reload` after edits (re-run `bun run build` first after TUI or Desktop settings UI edits).
 
 - [ARCHITECTURE.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/ARCHITECTURE.md) — vertical slices, state machines, and module boundaries
 - [THEME.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/THEME.md) — Directorate naming and voice guide

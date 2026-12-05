@@ -16,12 +16,17 @@ const run = promisify(execFile);
 const readExports = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      exports: Schema.Struct({ "./gui-experimental": Schema.String }),
+      exports: Schema.Struct({
+        "./gui-experimental": Schema.String,
+        "./tui": Schema.String,
+      }),
     })
   )
 );
 
-test("the packed GUI export loads with the modules OpenCode Desktop provides", () =>
+const TUI_HOST_MODULES = new Set(["@opencode/plugin/rpc", "effect"]);
+
+test("the packed GUI and TUI exports load with only the modules OpenCode provides", () =>
   Effect.runPromise(
     Effect.gen(function* packedGui() {
       const fs = yield* FileSystem.FileSystem;
@@ -94,6 +99,35 @@ test("the packed GUI export loads with the modules OpenCode Desktop provides", (
       });
 
       assert.ok(commands.includes("directorate-configure"));
+
+      const tuiEntry = exports["./tui"];
+
+      assert.ok(
+        tuiEntry.startsWith("./dist/") && tuiEntry.endsWith(".js"),
+        "the packed manifest exports the bundled TUI entrypoint"
+      );
+
+      const tuiBundle = files.get(`package/${tuiEntry.slice(2)}`);
+      assert.ok(
+        tuiBundle,
+        `the tarball contains the TUI export target ${tuiEntry}`
+      );
+
+      const tuiSource = yield* Effect.promise(() => tuiBundle.text());
+
+      const tuiImports = new Bun.Transpiler({
+        loader: "js",
+        target: "bun",
+      })
+        .scan(tuiSource)
+        .imports.map((item) => item.path);
+
+      for (const specifier of tuiImports) {
+        assert.ok(
+          TUI_HOST_MODULES.has(specifier),
+          `the TUI bundle imports ${specifier}, which should be bundled instead of left external`
+        );
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   ));
 
@@ -164,7 +198,14 @@ test("published entries provide their required runtime exports", async () => {
 });
 
 test("each package entry loads in a fresh node process", async () => {
-  const entries = ["src/index.ts", "src/rpc.ts", "src/tui.ts", "src/gui.ts"];
+  const entries = [
+    "src/index.ts",
+    "src/rpc.ts",
+    "src/tui.ts",
+    "src/gui.ts",
+    "dist/tui.js",
+  ];
+
   const results = await Promise.all(entries.map(loadAlone));
   const failures = results.flat();
 

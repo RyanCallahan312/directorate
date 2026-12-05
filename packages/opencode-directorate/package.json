@@ -12,6 +12,7 @@
     "src",
     "!src/AGENTS.md",
     "dist/gui-experimental.cjs",
+    "dist/tui.js",
     "agents",
     "skills",
     "directorate.example.json",
@@ -23,12 +24,12 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./tui": "./src/tui.ts",
+    "./tui": "./dist/tui.js",
     "./rpc": "./src/rpc.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --mode tui",
     "controls": "bun test/controls/run.ts",
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
