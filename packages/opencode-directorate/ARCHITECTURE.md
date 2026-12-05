@@ -1,1034 +1,173 @@
 # Architecture
 
-`src/` is an Effect Schema–first model organized as vertical slices, with ideas borrowed from Domain-Driven Design, and run by long-lived `@xstate/effect` machines: four actors (the Station, and the Review, Binding, and Ship that each own an aggregate) and four smaller machines: the two of the Mailroom that front the actors (a Pump per aggregate key, and the activation), the process's holding of the server lease, and an observer per reader following a review. This document is the ownership map: which slices exist, what each owns, how they may depend on each other, which code may change which part of a review, and which actor is the one writer of each aggregate.
+Directorate organizes its Effect Schema–first model into vertical slices. `Seal` and its ledger form the Review aggregate. Each concern owns its field group, and writes run through one Review actor per seal. Schema primitives stay usable by the stored codecs and by the settings GUI without including the server runtime.
 
-[`src/AGENTS.md`](src/AGENTS.md) holds the Effect mechanics (branded classes, tagged unions, decoding, numbers) and the rules for writing a live machine. [`THEME.md`](THEME.md) holds the voice. This file holds the shape.
+[`src/AGENTS.md`](src/AGENTS.md) defines the modeling and EffectActor rules. [`THEME.md`](THEME.md) defines the product voice.
 
-## Three forces
+## Slices and dependency bands
 
-Three constraints decide most of the shape.
-
-1. **The seal is one stored record with many owners.** `seal.json` holds about 40 fields, changed by several concerns: what was sealed, who read what, the time window, who holds the review, which subagents ran, what the Directive said, and which ship loop the review belongs to. Its encoded shape is a compatibility contract and must stay flat. So the record is _composed_ from field groups that each concern owns, and every write goes through one guarded door.
-2. **The settings GUI bundle must stay `effect`-only.** `gui.ts` and `tui.ts` run the configure flow in the app, not on the server. The desktop app supplies only `effect` and `@opencode/plugin/{gui,rpc}` (the terminal app supplies `@opencode/plugin/{tui,rpc}`). So the settings schemas, and every schema they reach, must be importable without pulling in a service, a host package, or a state-machine runtime.
-3. **One server, one writer per aggregate.** OpenCode activates the plugin once per Location (worktree) and per private instance, a reload overlaps an old activation with a new one, and every activation shares the user's state root and OpenCode's plugin storage. So the Directorate runs in one OpenCode server process at a time (the server lease), and inside that process each aggregate (a review, a ship, a session's custody change) has exactly one live writer: a long-lived actor, claimed process-wide, that serves one command at a time and commits each write before it changes state.
-
-The first two lead to one rule: **schemas live in primitive modules, which import no service.** The seal record and the GUI import primitives only; services and host-facing behavior sit in each slice's entry and internal modules. The third adds a second: **a long-lived protocol with phases belongs in a live machine.** The [event-matrix fixtures](test/machines/fixtures.ts) list the eight definitions hosted by `createEffectActor`. Dispatch settlement is the only pure machine, rebuilt from the stored run for each step. Single-step work stays Effect-native: bounded calls, scheduled retries, pair-journal recovery, keyed permits, native process tables, posted work and detached fibers, outstanding storage writes, and the settings app's dialog loops.
-
-## Layout
-
-This tree is a reference snapshot, not a maintained file inventory.
-
-```text
-src/
-├── index.ts                     composition root: builds the Layers, runs each slice's registration in order, owns the tool list and command transforms, wires slices to each other, and starts the activation's Station
-├── composition.ts               the Node platform Layer recipe index.ts builds the activation on and library tests provide
-├── tui.ts                       terminal host entry
-├── gui.ts                       desktop host entry
-├── rpc.ts                       package entry; re-exports feature/settings/rpc.ts by name
-├── exclusions.ts*               shared kernel: withheld paths, dependency directories, scope matching
-├── platform/                    process and host capabilities, and the OpenCode adapter
-│   ├── platform.ts              entry: nodeLayer, Git capabilities, Worktree, Host, ProcessIdentity, host-record readers, keyed lock, claims, mailroom, station, tool adapter
-│   ├── stored.ts*               Time · EpochMillis · Count · sortedFields · failInvalidSchemaValue
-│   ├── error.ts*
-│   ├── utf8.ts*
-│   ├── hash.ts
-│   ├── host-id.ts*              SessionIdSchema · MessageIdSchema · CallIdSchema: the host's ids, mirrored
-│   ├── activation-id.ts*        ActivationIdSchema: the activation epoch for requests and membership
-│   ├── git-command.ts           bounded Git invocation and exit interpretation
-│   ├── git-history.ts           GitHistory: roots, refs, ancestry and merge bases
-│   ├── git-listing.ts           GitListing: tracked, untracked and hidden changes
-│   ├── github.ts                GitHub: pull request metadata and fetched-state probes
-│   ├── hook.ts                  hook serving, bound services and supervision
-│   ├── git.ts                   Git capability layers wired over one GitCommands service
-│   ├── command.ts
-│   ├── worktree.ts
-│   ├── host.ts
-│   ├── process-identity.ts
-│   ├── host-record.ts           readHostSessionActivity · hostIdleMessages · hostLocationKey · hostMessageCreatedAt
-│   ├── keyed-lock.ts            keyed permits, each key evicted when its last user leaves: keyedLock (one activation's: a key's hydration in the Mailroom) and processLock (every activation's in the process, on globalThis: a settings path, a ship's record)
-│   ├── claims.ts                WriterClaims: authority, fencing, release and native handover; one process layer supplies all four capabilities
-│   ├── claims-table.ts          native process slot for claims and session hints
-│   ├── change-bulletin.ts       lazy process-wide change invalidation; native subscriber thunks
-│   ├── session-hints.ts         non-authoritative session parent and seal hints
-│   ├── writer-carryover.ts      native process slot for consumable launch hints, handover bodies and reconciliation marks
-│   ├── retained-entries.ts      bounded insertion-recency updates for hints and carryover
-│   ├── reply-channel.ts*        RequestIdSchema and each typed channel's reply table; the caller owns forget
-│   ├── hook-deadline.ts         a hook's one deadline (asHook, beforeHookDeadline)
-│   ├── mailroom.ts              one activation's Mailroom, KeyedActorFamily registration, and local telemetry
-│   ├── activation/
-│   │   ├── desk.ts              the activation actor's family drain capability
-│   │   ├── effect/
-│   │   │   └── drain.ts         join the registered family drains
-│   │   ├── machine/
-│   │   │   ├── machine.ts       the activation's command admission and drain lifecycle
-│   │   │   ├── selectors.ts     activation readiness, quiescence, and drain completion
-│   │   │   └── standing-down.ts stand-down drain and the latest reopen or suspend intent
-│   │   ├── protocol.ts          activation command, internal drain-completion, and effect schemas
-│   │   └── registration.ts      family drains, quiet probes, active submissions, and ingress closers
-│   ├── mailroom/
-│   │   ├── command-paths.ts     ask, tell, and root-owned post: command deadline, actual reply, and completion wait
-│   │   ├── deadlines.ts         command, close, and writer flush budgets
-│   │   ├── inspect.ts           process-native inspect@1 telemetry and quiescence probes
-│   │   ├── keyed-actor-family.ts family protocol and per-key Pump registration, lookup, and drain
-│   │   ├── local-family.ts      lookup, direct receipt, and eviction without starting a writer
-│   │   ├── permits.ts           native process-wide keyed permit chains and registered-user counts
-│   │   ├── posted-work.ts       activation-owned posted fibers, callback entry, and callback joins
-│   │   └── request-failures.ts  typed request deadline, admission, writer stop, and contention failures
-│   ├── pump/
-│   │   ├── desk.ts              Pump runtime capability bindings
-│   │   ├── delivery.ts          refresh, offer, cancellation, and settlement through a registered writer
-│   │   ├── effect/
-│   │   │   ├── answer.ts        race the admitted request's actual reply against writer stop
-│   │   │   ├── attempt.ts       attempt to acquire the process claim
-│   │   │   ├── flush.ts         tell a yielding writer, then bound its flush
-│   │   │   ├── fresh.ts         check whether the writer needs to adopt authoritative evidence
-│   │   │   ├── hydrate.ts       build and publish an aggregate after acquiring its claim
-│   │   │   ├── idle.ts          wait for the aggregate's next admissible turn
-│   │   │   ├── offer.ts         offer one envelope and observe delivery or admission
-│   │   │   ├── stop.ts          close the actor resource and release its writer claim
-│   │   │   └── wait.ts          wait for the incumbent holder's bounded handover
-│   │   ├── envelopes.ts         one Pump's queued envelope bodies and attempt settlement handles
-│   │   ├── handle.ts            one Pump's owner, resource scope, aggregate reference, and stop signal
-│   │   ├── machine/
-│   │   │   ├── claiming.ts      claim attempt and bounded handover retry routing
-│   │   │   ├── hydrating.ts     publish the writer or settle startup failure
-│   │   │   ├── live.ts          watcher delivery, FIFO admission, cancellation, and reply routing
-│   │   │   ├── machine.ts       Pump root and setup
-│   │   │   ├── queue.ts         queued request membership and removal
-│   │   │   ├── selectors.ts     whether a Pump accepts, serves, or is quiet
-│   │   │   ├── stopping.ts      requeue unserved envelopes and stop the writer
-│   │   │   └── yielding.ts      requeue unserved envelopes and flush the old writer
-│   │   ├── protocol.ts          the Pump's queue entries, attempt outcomes, and machine context
-│   │   ├── pumps.ts             one family activation's registered Pump handles
-│   │   ├── release.ts           resource closure, claim release, bulletin, unregister, then stop signal
-│   │   ├── runtime.ts           the per-key writer and delivery operations invoked by a Pump
-│   │   └── submit.ts            install, cancel, and retry independent per-envelope attempt budgets
-│   ├── station.ts               Station installation and the admission gate for tools, commands and hooks
-│   ├── station/
-│   │   ├── duties.ts            lease, boot and tap ports, composed from host/workflow duties
-│   │   ├── protocol.ts          lease outcomes, standby reason, tap verdict, and machine contracts
-│   │   ├── lease-scope.ts       held grant scope owned under the Mailroom drain
-│   │   ├── lease-effect.ts      acquire, watch, depose and drain an activation's lease
-│   │   ├── boot-effect.ts       boot only after Mailroom reopens
-│   │   ├── events-effect.ts     open a host pull and gate each item
-│   │   ├── mark-effect.ts       mark the subscription gap before replay
-│   │   ├── route-effect.ts      route a leased Location's next event
-│   │   ├── replay.ts            bounded ordered replay of a Location's owed Review events
-│   │   ├── stream-items.ts      activation-local event envelopes and pull gates
-│   │   ├── tap-shares.ts        bounded Ship and Review shares with detached reconciliation on failure
-│   │   ├── machine/
-│   │   │   ├── machine.ts       Station activation lifecycle and composition of its three active regions
-│   │   │   ├── boot.ts          Station boot region
-│   │   │   ├── lease.ts         Station lease holding region
-│   │   │   ├── tap.ts           Station stream region
-│   │   │   └── selectors.ts     tool/hook dispositions and Station quiescence
-│   │   └── taps.ts              process-wide subscription precedence for each Location's tapping activations
-│   ├── heard.ts                 process-wide ring of heard host event ids
-│   ├── owed-events.ts           process-wide queue of host events owed to each Location's tap
-│   └── tool.ts                  bindHostAdapter · ActivationAdmission · DefineTool · ToolCatalog · actorFromToolContext · error → model text
-├── records/                     review records: where they live, how long they stay, how they leave
-│   ├── records.ts               entries for the Record, discovery, artifact, report, lease and export capabilities
-│   ├── repository.ts            read and commit a review under the caller's authority
-│   ├── record-files.ts          scoped same-filesystem replacements
-│   ├── version.ts               equality over the seal, ledger, and journal stat observations
-│   ├── retention.ts
-│   ├── state-root.ts
-│   ├── lease.ts                 multi-root server lease, acquiring the resolved default root first
-│   ├── active-seal.ts           the ActiveSeal port (the Review bureau provides it)
-│   ├── export.ts
-│   ├── export-list.ts           project and worktree selection with cursor pagination
-│   ├── export-tools.ts
-│   ├── archive.ts
-│   ├── artifacts.ts             generation-specific diff and snapshot files
-│   ├── discovery.ts             enumerate review records and supply retention evidence
-│   ├── export-copy.ts           copying committed artifacts while the review is quiesced
-│   ├── export-sessions.ts       transcript and event log collection and acceptance
-│   ├── journal.ts               the authoritative commit.json pair; apply in order and retire
-│   ├── lease/
-│   │   ├── effect/
-│   │   │   ├── beat.ts          the holding's mtime refresh
-│   │   │   ├── place.ts         whole-file lease placement
-│   │   │   └── vacate.ts        token-qualified file removal
-│   │   ├── file.ts              durable lease authority, incumbent observation and heartbeat
-│   │   ├── holding.ts           the creating copy's holding scope and synchronous users
-│   │   ├── loss-listeners.ts    holding loss notification capability
-│   │   ├── machine/
-│   │   │   ├── machine.ts       holding lifecycle routing
-│   │   │   ├── placing.ts       settle placement without preempting the hard link on release
-│   │   │   └── selectors.ts     holding readiness, placement outcome and retainability
-│   │   ├── protocol.ts          typed holding logic inputs, outputs and placement outcomes
-│   │   └── registry.ts          the process-native lease@1 registry
-│   ├── publication.ts           report publication and epilogue markers
-│   ├── reads.ts                 authoritative record reads and bounded open
-│   ├── record-errors.ts         record damage and missing seal failures
-│   └── writes.ts                single-file writes that first apply a committed pair
-├── seal/                        Containment: the Review aggregate root
-│   ├── seal.ts                  entry: Review and session ports, door writers, openReview, read tools, capture
-│   ├── record.ts*
-│   ├── seal-id.ts*
-│   ├── target.ts*
-│   ├── region.ts*
-│   ├── coverage.ts*
-│   ├── door.ts*                 the door's writers, revision schemas, tagged refusals, and pure admit()
-│   ├── door-steps.ts            the shared door read, admission, transition checkpoints, staging, and commit
-│   ├── sessions.ts              Review and session port contracts, session notices, and openReview
-│   ├── session-markers.ts       read the durable host marker and compare before Binding clears it
-│   ├── session-routing.ts       session-to-seal lookup, attendance, and cleanup of process hints
-│   ├── capture.ts
-│   ├── capture-paths.ts         capture whole-file targets and their ordered regions
-│   ├── version-patch.ts         diff captured bytes and modes in scoped scratch files
-│   ├── ends.ts                  comparison and freshness exports
-│   ├── resolved-ends.ts         resolved comparison values, labels, and fingerprint seeds
-│   ├── target-resolution.ts     resolve a target against the repository's current refs
-│   ├── freshness.ts             bounded observations of worktree, pinned commit, range, and pull request targets
-│   ├── diff.ts
-│   ├── raw-diff.ts              decode Git raw records and their ordered patch sections
-│   ├── content.ts
-│   ├── quote.ts                 match quoted lines and explain anchor refusal
-│   ├── evidence.ts              reference validation, side fallback, and entry dependencies
-│   ├── views.ts                 sealed tree listings, code search, and the view entry points
-│   ├── page-budget.ts           UTF-8 byte and line accounting for displayed pages
-│   ├── region-page.ts           load, number, and page the captured region bodies
-│   ├── region-selection.ts      diff request, selected chunk, and first-body continuation
-│   ├── file-page.ts             source labels and bounded pages of numbered sealed file lines
-│   ├── history.ts               bounded Git log, blame, and show
-│   ├── tools.ts
-│   └── repo-path.ts*
-├── feature/
-│   ├── agents/
-│   │   ├── agents.ts
-│   │   ├── agent.ts*
-│   │   ├── registration.ts
-│   │   ├── permission-policy.ts
-│   │   └── access.ts
-│   ├── dispatch/
-│   │   ├── dispatch.ts
-│   │   ├── lifecycle.ts*
-│   │   ├── run.ts*
-│   │   ├── panel.ts*
-│   │   ├── obligations.ts*
-│   │   ├── seat.ts*
-│   │   ├── events.ts
-│   │   ├── reconciliation.ts
-│   │   ├── session-evidence.ts
-│   │   ├── post.ts
-│   │   ├── launch.ts
-│   │   ├── assignment.ts
-│   │   ├── settlement.ts
-│   │   ├── decision.ts
-│   │   ├── protocol.ts
-│   │   ├── machine/
-│   │   │   ├── machine.ts
-│   │   │   ├── outstanding.ts
-│   │   │   └── selectors.ts
-│   │   ├── wait.ts
-│   │   └── wait-summary.ts
-│   ├── ledger/
-│   │   ├── ledger.ts
-│   │   ├── entry.ts*
-│   │   ├── decide.ts*
-│   │   ├── show.ts*
-│   │   ├── tools.ts
-│   │   ├── add.ts
-│   │   ├── verdict.ts
-│   │   ├── list.ts
-│   │   └── note.ts
-│   ├── report/
-│   │   ├── report.ts
-│   │   ├── directive.ts*
-│   │   ├── gates.ts*
-│   │   ├── render.ts*
-│   │   ├── coverage-render.ts*
-│   │   ├── directive-markdown.ts*
-│   │   ├── findings-render.ts*
-│   │   ├── filing.ts
-│   │   └── epilogue.ts
-│   └── settings/
-│       ├── settings.ts
-│       ├── file.ts*
-│       ├── configure-flow.ts*
-│       ├── wizard-draft.ts*
-│       ├── wizard-editors.ts*
-│       ├── wizard-ports.ts*
-│       ├── wizard-seats.ts*
-│       ├── configure-client.ts*
-│       ├── rpc.ts*
-│       ├── store.ts
-│       └── configure.ts
-└── workflow/
-    ├── review/
-    │   ├── review.ts
-    │   ├── window.ts*
-    │   ├── custody.ts*
-    │   ├── request.ts*
-    │   ├── ship-link.ts*
-    │   ├── machine/
-    │   │   ├── selectors.ts     Review writer receipt, liveness, and committed-seal projections
-    │   │   ├── closing.ts
-    │   │   ├── context.ts
-    │   │   ├── hold.ts
-    │   │   ├── machine.ts
-    │   │   ├── settings.ts
-    │   │   ├── watch.ts
-    │   │   ├── window.ts
-    │   │   └── work.ts
-    │   ├── logic.ts
-    │   ├── bureau.ts
-    │   ├── observer/
-    │   │   ├── definition.ts
-    │   │   ├── machine/
-    │   │   │   ├── machine.ts
-    │   │   │   └── following.ts
-    │   │   └── reading.ts
-    │   ├── binding.ts
-    │   ├── binding/
-    │   │   ├── machine/
-    │   │   │   ├── selectors.ts Binding writer receipt and liveness projections
-    │   │   │   ├── changing.ts
-    │   │   │   ├── clearing.ts
-    │   │   │   ├── machine.ts
-    │   │   │   └── recovering.ts
-    │   │   ├── intent.ts
-    │   │   ├── summary.ts
-    │   │   ├── cancellation-latches.ts
-    │   │   ├── effect/
-    │   │   │   ├── clear.ts
-    │   │   │   ├── finish.ts
-    │   │   │   ├── link.ts
-    │   │   │   ├── mark.ts
-    │   │   │   ├── open.ts
-    │   │   │   ├── recover.ts
-    │   │   │   ├── reserve.ts
-    │   │   │   ├── retire.ts
-    │   │   │   └── validate.ts
-    │   │   ├── ports.ts
-    │   │   └── protocol.ts
-    │   ├── lifecycle.ts
-    │   ├── interrupted.ts
-    │   ├── tools.ts
-    │   ├── command.ts
-    │   ├── prefix.ts
-    │   ├── desk.ts
-    │   ├── protocol.ts
-    │   ├── decision.ts
-    │   ├── lifecycle/
-    │   │   ├── capture.ts
-    │   │   ├── evidence.ts
-    │   │   ├── recheck.ts
-    │   │   └── refresh.ts
-    │   ├── capture-requests.ts
-    │   ├── capture.ts
-    │   ├── launches.ts
-    │   ├── writer-office.ts
-    │   ├── settings-line.ts
-    │   ├── door-access.ts
-    │   ├── door.ts
-    │   ├── door-jobs.ts         activation-local, take-once door and capture jobs
-    │   ├── cancellation-latches.ts activation-local Review cancellation latches
-    │   ├── active-seal.ts
-    │   ├── effect/
-    │   │   ├── arming.ts
-    │   │   ├── capture.ts
-    │   │   ├── epilogue.ts
-    │   │   ├── file.ts
-    │   │   ├── fresh.ts
-    │   │   ├── probe.ts
-    │   │   ├── refresh.ts
-    │   │   ├── restore.ts
-    │   │   ├── settings.ts
-    │   │   ├── transact.ts
-    │   │   ├── wake.ts
-    │   │   └── foreign-recovery-lifetime.ts
-    │   ├── inner-door.ts
-    │   ├── observation.ts
-    │   ├── reconciliation.ts
-    │   ├── session-ports.ts
-    │   ├── filing-channels.ts
-    │   └── foreign-recovery.ts
-    └── ship/
-        ├── ship.ts
-        ├── state.ts*
-        ├── run.ts*              BootIdSchema and the identity of a Ship run
-        ├── write-number.ts*     WriteNumberSchema: successful writes ordered by the Desk
-        ├── step.ts*
-        ├── handoff.ts*
-        ├── job.ts               Ship job, trigger and verdict vocabulary
-        ├── decision.ts          Ship invoke decision and mode vocabulary
-        ├── protocol.ts
-        ├── effect/
-        │   ├── load.ts
-        │   ├── drop.ts
-        │   ├── attribution.ts
-        │   ├── inquire.ts
-        │   ├── read-proof.ts
-        │   ├── recovery.ts
-        │   ├── attached.ts
-        │   ├── blocked.ts
-        │   ├── checkpointed.ts
-        │   ├── classified.ts
-        │   ├── committed.ts
-        │   ├── confirmed.ts
-        │   ├── decided.ts
-        │   ├── identity.ts
-        │   ├── linked.ts
-        │   ├── probed.ts
-        │   ├── promoted.ts
-        │   ├── render-committed.ts
-        │   ├── repaired.ts
-        │   ├── replanned.ts
-        │   ├── stamp.ts
-        │   └── submitted.ts
-        ├── machine/
-        │   ├── machine.ts
-        │   ├── context.ts
-        │   ├── progress.ts
-        │   ├── watch.ts
-        │   ├── assessing.ts
-        │   ├── reconciling.ts
-        │   ├── route.ts
-        │   ├── job-routing.ts
-        │   ├── command-routing.ts
-        │   ├── recovery-routing.ts
-        │   ├── render-routing.ts
-        │   └── selectors.ts
-        ├── logic.ts
-        ├── outstanding-writes.ts
-        ├── office.ts
-        ├── office/
-        │   ├── hooks.ts         Idle observation and model-request rendering
-        │   ├── host-events.ts   Session-event admission and Ship share outcomes
-        │   ├── recovery.ts      Boot pagination and non-replayed gap reconciliation
-        │   └── writers.ts       Writer scope and direct delivery
-        ├── evidence.ts
-        ├── command.ts
-        ├── storage.ts
-        ├── desk.ts
-        ├── host-evidence.ts
-        ├── invocations.ts
-        └── prompt.ts
-```
-
-`*` marks a **primitive module**. In each slice directory, the module named for the directory is its **entry**; every other unmarked module is **internal** to the slice.
-
-## Slice anatomy
-
-A slice is a directory named for one bounded context. It has two public surfaces:
-
-| Surface | File | Contains | Imports | Imported by |
-| --- | --- | --- | --- | --- |
-| **Primitives** | any `*`-marked module | Schema classes, literals, tagged unions, tagged errors, functions and methods over them, prompt copy, defaults | `effect`, `effect/*`, and other primitive modules | anyone: other slices, the seal record, the package entries, the GUI bundle |
-| **Entry** | `<slice>/<slice>.ts` | named re-exports: its `Context.Service` and `Layer`, its registrations (`registerReport`, `reviewTools`, `ledgerTools`, `registerDispatch`, …), and the workflows other slices call | its own slice, primitives, and the entries of lower bands | slices in higher bands and `index.ts` |
-
-The rules behind the table:
-
-- **Primitives.** A primitive imports only `effect`, `effect/*`, and other primitive modules. One exception: `feature/settings/rpc.ts` also imports `@opencode/plugin/rpc`, because the settings RPC definition is built with `Rpc.define` and both apps supply that package. A primitive needs no `Layer`. It may read the clock (`budget` in `workflow/review/window.ts`, `budgetLine` in `feature/agents/agent.ts`), but it never yields a service someone must provide. That is why `platform/hash.ts`, which needs `Digest`, is not a primitive. Most primitives are pure; `feature/settings/configure-client.ts` is the exception. It imports only `effect` and settings primitives, so the GUI may load it, but it runs the configure flow at the host's Promise boundary (`Effect.runPromiseExit` in `configureFromHost`).
-- **Entries.** An entry re-exports selected names: only those something outside the slice imports. `export *` and namespace re-exports are rejected. Slices do not share a uniform `register()`. Each exposes registrations named for what they register, with whatever parameters it needs (see [Ports point up](#ports-point-up)).
-- **Internal modules** (`seal/capture.ts`, `feature/dispatch/events.ts`, `workflow/review/machine/machine.ts`, …) are imported only from inside their own slice.
-- **Host types** (`@opencode/*`) appear in entries and internal modules of several slices: `platform/`, `seal/sessions.ts`, the agents' and dispatch's hooks, the Review and Ship actors' effects. They never reach a primitive.
-- **Machines** (`xstate`, `@xstate/effect`) are internal. The import rules keep both runtimes out of primitives, and the GUI bundle check verifies the built `dist/gui-experimental.cjs`.
-- **Tests** sit outside the bands. They may import any module directly, including a slice's internal modules.
-
-## Dependency bands
+| Slice | Band | Owns |
+| --- | --- | --- |
+| `index.ts`, `composition.ts` | Root | Host registration, Layer composition, and Station startup |
+| `gui.ts`, `tui.ts`, `rpc.ts` | Clients | Settings UI clients (`effect`-only) and RPC contract |
+| `exclusions.ts` | Shared kernel | Secret path withholding, dependency directories, and scope matching |
+| `workflow/review/` | Workflow | Review lifecycle, Window, Custody, Binding, Observer, and Review bureau |
+| `feature/agents/` | Feature | Agent definitions, role rights, access checks, and phase copy |
+| `feature/dispatch/` | Feature | Subagent launches, settlement, panel seats, and `directorate_wait` |
+| `feature/ledger/` | Feature | Dossier findings, verdicts, notes, and ledger tools |
+| `feature/report/` | Feature | Protocol gates, Directive verdict/rendering, filing, and epilogue |
+| `feature/settings/` | Feature | `directorate.json` schema/store, configure wizard, tool, and RPC |
+| `seal/` | Aggregate | `Seal` root, Containment, target capture/freshness, coverage, and read tools |
+| `records/` | Seam | Repository, pair journal, artifacts, retention, export, and server lease |
+| `platform/` | Seam | Git, Host adapter, claims, session hints, Mailroom, Pump, Activation, and Station |
 
 ```mermaid
-flowchart TB
-    root["index.ts · composition.ts<br/>composition root"]
-    pkg["tui.ts · gui.ts · rpc.ts<br/>package entries"]
-
-    subgraph workflow["workflow/"]
-        ship["ship<br/>Ship actor · its own aggregate"]
-        review["review<br/>window · custody · refresh<br/>Review and Binding actors · review ports"]
-    end
-
-    subgraph feature["feature/ (siblings: no imports between them)"]
-        agents["agents<br/>knowledge level · access"]
-        dispatch["dispatch<br/>runs · seats · wait"]
-        ledger["ledger<br/>Dossier"]
-        report["report<br/>gates · Directive · epilogue"]
-        settings["settings<br/>directorate.json · RPC"]
-    end
-
-    seal["seal<br/>Containment · Review aggregate root · the door's steps"]
-
-    subgraph seams["Seams"]
-        records["records<br/>repository · lease · retention · export"]
-        platform["platform<br/>Git · Host · Claims · Mailroom · Station · tool adapter"]
-    end
-
-    prims[("Primitive modules<br/>effect-only · no Layer · no xstate")]
-
-    root --> workflow & feature
-    pkg -. "settings primitives only" .-> prims
-    ship --> review
-    workflow --> feature
-    workflow & feature --> seal
-    seal --> records
-    records --> platform
-    workflow & feature & seal & seams --> prims
-
-    classDef rootC fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a
-    classDef flowC fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
-    classDef featC fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
-    classDef aggC fill:#dbeafe,stroke:#2563eb,stroke-width:3px,color:#1e3a8a
-    classDef seamC fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
-    classDef primC fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,stroke-dasharray:4 3,color:#0c4a6e
-
-    class root,pkg rootC
-    class review,ship flowC
-    class agents,dispatch,ledger,report,settings featC
-    class seal aggC
-    class platform,records seamC
-    class prims primC
+flowchart TD
+    Root["index.ts · composition.ts"] --> Review["workflow/review"]
+    Review --> Features["feature: agents · dispatch · ledger · report · settings"]
+    Features --> Seal["seal"]
+    Seal --> Records["records"]
+    Records --> Platform["platform"]
+    Clients["gui.ts · tui.ts · rpc.ts"] -.-> Primitives["Schema primitives"]
 ```
 
-The bands, lowest first: `platform`, `records`, `seal`, the five features (one band), `workflow/review`, `workflow/ship`.
+An entry or internal module may import its own slice, a primitive, or the named entry of any lower band. The five features are siblings; features may share primitive data and the Seal aggregate, and Review composes their capabilities. Every slice has two public surfaces:
 
-Rules:
+| Surface | Contains | Import rules |
+| --- | --- | --- |
+| Schema primitives | Branded classes and IDs, tagged unions and errors, defaults, and pure policy | Other primitives and `effect`; settings `rpc.ts` also uses the host's RPC package |
+| `<slice>/<slice>.ts` | Named exports of capabilities, Layers, registrations and selected operations | Imported by higher bands and composition; internal files belong to their slice |
 
-- **Imports point down.** An entry or internal module may import its own slice, any primitive, and the entry of any slice in a lower band. A primitive imports only primitives, in any slice.
-- **Features are siblings.** A feature never imports another feature's entry. Features share through primitives and the seal aggregate; only workflows compose features. `workflow/ship` is one band above `workflow/review` and imports its entry.
-- **Actors follow the bands.** An actor lives in the slice that owns its aggregate, and its effects reach other slices only through lower entries and ports. The Station sits in `platform/`, the lowest band, so its higher-slice operations come from `StationDuties`. `workflow/review` provides the ports declared by `seal/` for commands, routing, markers, observation, reconciliation, and launches.
-- **No value-import cycles.** `seal/record.ts` imports the field-group modules of its owners (`workflow/review/window.ts`, `feature/dispatch/lifecycle.ts`, …), so those modules take `Seal` by `import type` only. Type-only cycles are fine because they are erased. The modules that need `Seal` as a value (`records/repository.ts` for `SealJson`, `seal/door.ts` for the door's revision schemas, `feature/report/filing.ts`, `feature/report/render.ts`, `workflow/review/lifecycle.ts`, `workflow/ship/step.ts`) import it and are imported by nothing `seal/record.ts` needs. A class used before its module initializes breaks plugin load.
-- **Package entries stay at `src/`.** `index.ts`, `tui.ts`, `gui.ts`, and `rpc.ts` are the only root modules besides `composition.ts` and `exclusions.ts`. `index.ts` imports only slice entries, primitives, and `composition.ts`; `composition.ts` imports only slice entries and primitives, and no slice imports it. `tui.ts` and `gui.ts` import only primitives and `rpc.ts`. `rpc.ts` imports only primitives.
+Keep Host types and both machine runtimes out of primitives. The GUI and TUI clients depend on settings primitives and RPC; the settings client runs Effect at the host Promise boundary. `seal/record.ts` imports primitives for the field groups it composes. A field-group module that needs to describe the entire `Seal` may import its type; value imports must avoid initialization cycles. Tests may import internals directly.
+
+Composition builds Layers in the activation Scope, registers the host surface in catalog order and starts Station. Host callbacks use the plugin's captured services while preserving unrelated invocation context. `composition.ts` supplies the Node platform recipe shared with library tests.
 
 ### Ports point up
 
-When a lower slice needs something from a higher one, or a feature needs something from a sibling, the lower side declares what it needs and a higher layer supplies it. A capability with no registration state is a `Context.Service` provided in a `Layer`. A callback into closure state built at registration is a registration parameter. These are all the wires `index.ts` makes:
+Declare each upward port in the **consumer slice** that actually needs it (avoid pooling higher-slice ports in `seal/sessions.ts` when adding or refactoring capabilities); composition provides it. Use a service for I/O or state and a registration parameter for a callback produced at registration.
 
-| What | Declared by | Supplied by | How |
-| --- | --- | --- | --- |
-| `ReviewDoor`: mutate, post, file, and read committed seals | `seal/` | `workflow/review` | service port |
-| `SessionRouting`: route sessions to reviews (`active` for tools and tap; `hinted` for hooks without a scan); `SessionMarkers`: host marker operations | `seal/` | `workflow/review` | service ports |
-| `ReviewObservation`: follow a committed seal; `ReviewReconciliation`: hydrate and mark recovery; `LaunchOrigins`: register and consume launch origins | `seal/` | `workflow/review` | service ports |
-| `ActiveSeal`: resolve a session's active seal and directory, quiesce a review for copy, and check for live writers | `records/` | `workflow/review` | service port |
-| `StationDuties`: lease, boot, gap, host tap, and share-specific recovery | `platform/` | `index.ts`, assembled from Records, Review, Binding, Ship, and Dispatch capabilities | service port supplied to `Station.start` |
-| `autoReport`: file a replaced or abandoned prior review without the Liaison | `reviewTools` (`workflow/review`, for Binding's `retirePrior`) | `registerReport().autoReport` (`feature/report`), through `ReviewDoor.autoReport` | registration parameter |
-| `sealed`: hand each new seal to the ship loop, which may own it | `reviewTools` (`workflow/review`), called from Binding's `link` step | `registerShip().sealed` (`workflow/ship`) | registration parameter |
+| Port | Declared by | Supplied by |
+| --- | --- | --- |
+| `ReviewDoor`: guarded mutations, posts, filing, abandonment and committed reads | `seal/` | Review bureau |
+| `SessionRouting`: authoritative lookup for tools and the tap, hinted lookup for hooks | `seal/` | Review session routing |
+| `SessionMarkers`: read, write and conditionally clear host instruction markers | `seal/` | Review session ports, with Binding's serialized clearer |
+| `ReviewObservation`: committed seals and phases; `LaunchOrigins`: register and consume launch origins | `seal/` (legacy shared home; new consumer ports belong in their consuming slice) | Review bureau |
+| `ActiveSeal`: active seal and directory, quiesced export, live-writer protection for retention | `records/` | Review bureau |
+| `StationDuties`: lease, boot cleanup, stream subscription and event application | `platform/` | `index.ts`, with Records and Dispatch |
+| `abandon`: explicitly file the prior seal during a replacement | Review tool registration | `registerReport().abandon`, via `ReviewDoor.abandon` |
 
-### Composition root
+## Live machines
 
-`index.ts` builds Layers in the host's activation Scope, registers the host surface, then starts Station. `composition.ts`'s `platformLayer` is the Node recipe it builds on, shared with library tests; the package's `.` entry exports only the plugin. Each build has its own Mailroom, actors and Effects, but shares native process tables with other activations. Host callbacks run with the captured plugin services: those keys take precedence over the invocation's context, without isolating unrelated invocation values. Tap unregistration has separate host-first and Mailroom-first finalizers, not separate platform builds.
+Use `@xstate/effect` `EffectActor` for long-lived lifecycles with concurrent external events, timers, parallel regions, or cancellable multi-phase states (never implicit boolean flags or manual state loops). Use plain Effect (`Effect.gen`, `Semaphore`/`keyedLock`, `Ref`, `Stream`) for single-step, linear, or mutex-serialized workflows with no concurrent event protocol.
 
-Binding uses two registration results, `report.autoReport` and `ship.sealed`. It awaits the replacement filer, then offers a committed kickoff or recheck to Ship after the marker attempt. The offer does not transfer write authority or establish that the parent Ship owns the seal. Deadline filing is separate: `armedReviewLayer` arms Review at build time, and the Review clock files after the grace period without invoking Binding's replacement callback. The `Gate` comes from `Station.layer`, not the command or hook.
+Seven live machines use `createEffectActor`. All have Schema-backed protocols, registered invokes and a Scope owned by their lifetime. The `settlement` machine in `feature/dispatch/machine/machine.ts` is pure: each step restores one stored Dispatch run, applies one piece of evidence, and returns a result for the Review door to commit.
 
-The tool contributors publish the catalog in fixed order, which is part of the prompt prefix and checked against the stored surface. Catalog publication precedes Station serving, not every hook installation: Ship registers idle and context callbacks before the tool list is collected, and Dispatch, the Review prefix and Access register afterward. The root owns ordering and wiring, not host callback bodies or review policy.
+| Live machine | Location under `src/` | Lifetime and responsibility |
+| --- | --- | --- |
+| `stationMachine` | `platform/station/machine/machine.ts` | Per activation: lease, boot, live event tap and tool/hook gate |
+| `activationMachine` | `platform/activation/machine/machine.ts` | Per Mailroom: command admission, fence and family drain |
+| `pumpMachine` | `platform/pump/machine/machine.ts` | Per local family key: claim, hydrate, deliver, settle and stop |
+| `holdingMachine` | `records/lease/machine.ts` | Per process holding of a lease file: placement, heartbeat, loss and qualified removal |
+| `reviewMachine` | `workflow/review/machine/machine.ts` | Per live seal: capture, transaction and filing; window and frozen settings |
+| `bindingMachine` | `workflow/review/binding/machine.ts` | Per active Binding key: start or recheck, retire the prior review and serialize marker changes |
+| `observerMachine` | `workflow/review/observer/machine.ts` | Per observation: locate and follow committed views |
 
-Station boot opens existing reviews, adopts eligible running ships, repairs pending Binding intents, then runs best-effort Records GC. Boot and the tap run in parallel. The first subscription marks the Review gap only; later subscriptions run the Ship gap before the Review gap. A gap marks recovery or puts it on its way, without joining each writer. The live tap replays owed review events, deduplicates, and runs the Ship share before the Review share for the same event. On a miss, Ship reconciles only the named event session (not its parent or the fleet). Review resolves the required session and optional parent in order and reconciles each distinct seal once; an invalid name invalidates the selection, while an absent parent does not.
+## Review, Binding and Observer
 
-Not every cross-slice call is a port. `workflow/ship` calls review's `shipStamp` and `interruptedReview` through review's entry, which is one band down.
+`/directorate-review` asks the session to dispatch a Liaison. `directorate_seal` starts containment or opens a recheck of a reported seal; a recheck creates a new seal and carries relevant findings and evidence forward. The review owns the Window and Custody. Agents decide what they may do in each phase. The budget moves from normal to drain (the last 20%, or six minutes if longer, capped at half the budget) to locked. The phase constrains tools and dispatch; filing is explicit.
 
-## The slices
+**Review.** The bureau composes writer registration, capture, the door, filing, settings, launches and observation. A new capture queues its work by request ID and commits the first seal and ledger as a pair before opening. A restored writer uses `Records.open`, which returns a seal, ledger and store version. In `open`:
 
-### `seal/`: Containment
+- `work` serves the queued transactions and explicit `REPORT` and `ABANDON` requests. The Pump checks the stored version before offering a command. A change to the stored record is restored before the command proceeds.
+- `window` tracks the budget boundaries using the Effect Clock. When the writer receives a new committed view or clock sample, it can reclassify the phase.
+- `settings` shares a load and freezes the resolved settings line, including a successful absence. Direct `GET_SETTINGS_LINE` does not join the write queue; if unserved, the prefix can load settings within its hook deadline.
 
-The Review aggregate root: what is under review, frozen, and who has read which part of it.
+An explicit filing evaluates the gates. A hold can commit related evidence and answer the caller without closing the review. A successful filing publishes the report and its reported seal; the closing region runs the epilogue, serves the saved Directive and lingers briefly to answer outstanding launch lookups. The epilogue closes session associations and interrupts running children as applicable.
 
-- **Owns:** `Seal`, its `Containment` field group and root invariants; target ends, snapshot and diff capture, region geometry, coverage marks, stale-change observations, sealed content and paged views; branded `SealId`, paths and line references. `door.ts` owns the writer and revision schemas, typed refusals and pure admission. `sessions.ts` declares the review ports and the shared staging and commit steps. `openReview` commits the first pair and cleans up an uncommitted capture. `workflow/review` provides the review ports and Records' `ActiveSeal`.
-- **Tools:** `directorate_diff`, `directorate_read`, `directorate_ls`, `directorate_grep`, `directorate_history`, `directorate_coverage`.
-- **Field groups:** Containment, Coverage marks. **Artifacts:** `diff*.patch`, `snapshot*/` (persisted by `records/`).
+**Binding.** `binding:<sessionId>` serializes changes for a session. It validates the request and its prior review, captures the new seal, and abandons the prior one only after the new capture commits. Cancellation guards the steps before the pair commit. Binding publishes the marker and synchronizes hints for the new review; a marker failure does not undo the pair commit. A clear carries the exact old seal ID and compares before deleting the marker or hint. A clear arriving during another Binding operation queues behind it.
 
-**Capture and geometry.** Worktree capture compares against the resolved base and retries drift; a commit comparison uses the pinned base and head, never a moving ref. Each attempt resets its candidate snapshot and checks the closing worktree fingerprint after writing the patch. Only a committed containment revision makes that generation authoritative. Raw Git records supply literal path identity; ordered patch sections supply geometry, including two sections for a file/symlink type change. Withheld entries get stubs, not content or regions. Region keys ignore blob IDs in the section prologue, so an unrelated earlier hunk does not change a later key. Paths captures instead produce chunks of up to 300 source lines and an empty patch; unified diff chunks count up to 400 patch lines.
+**Observer.** `directorate_wait` reads the admitted review and observes committed changes until its run ends, the budget moves on, or the review is reported. A local observer follows writer snapshots; an observer without a local writer subscribes to the change bulletin before reading Records, then reads on a bulletin or phase boundary. It can emit the same seal at a new phase. If the local writer stops, the observer locates again and can continue through Records; it never claims the writer. Observations expose current committed views, so intermediate versions can be coalesced.
 
-**Presentation and coverage.** Capture owns geometry; Coverage owns receipts, offsets and disposition. The owner receipt uses `owner`; other readers use their session id. Disposition may satisfy the owner's obligation without adding a receipt. A diff page owns its render budget and may overdraw it for the first region to make progress, but records receipts only for complete regions actually shown. Rendering itself does not own a writer or retain a table across calls.
+## Seal, Records and features
 
-### `feature/agents/`: Agents (knowledge level)
+**Seal (Containment).** `Seal` owns the root invariants, target ends, captured regions and coverage. Worktree capture validates the closing fingerprint and retries drift; commit comparisons use pinned ends. Raw Git records provide path identity; patch sections determine region geometry. Withheld entries have stubs. Coverage records receipts only for complete regions actually shown, with the owner's receipt separate from those of other readers. The read, diff, list, grep, history and coverage tools belong to this slice.
 
-What every agent of a kind _is_ and _may do_. Reference data; it stores nothing.
+**Records.** Records owns the state root, files, pair journal, report publication, discovery, retention, archives, export and server lease. Once `commit.json` records a seal/ledger pair, reads treat that pair as authoritative even before both files are replaced. A later write applies the committed journal in order; an interrupted application can be completed without repeating the original operation. Capture artifacts use generation-specific paths; the authoritative seal selects the generation. Retention consults `ActiveSeal` so it cannot remove a review with a live writer. Export copies the committed artifacts while its review is quiesced.
 
-- **Owns:** `AgentIdSchema` (and `DispatchableIdSchema`, the agents the Liaison dispatches) and the `Agent` class, with instances `Liaison`, `Auditor`, `Seat`, `Compliance` and one registry (`agentOf`, with `agentNamed` and `dispatchableNamed` for host-supplied names, and `Agent.is` to test one name against one agent); `Actor`; each agent's per-phase orders and dispatch rights; the ticking budget footer (`budgetLine`) and the cache-stable prompt notice (`budgetNotice`) an agent reads (Window × Agent).
-- **Hooks:** agent and skill registration from `agents/*.md` and `skills/` (`registerBundled`); `permission.evaluate` (only Directorate agents call review tools, only the Liaison dispatches, no new Auditors or Seats once the budget drains, no new dispatches once it locks); harness withholding and lockdown tool stripping in the session prefix (`withholdHarness`, `lockdown`).
+**Agents.** Agent schemas and instances own the role vocabulary, phase orders, rights and display copy. Which agent runs a given assignment belongs to Dispatch. Permissions and the request prefix use the available budget; an unconfirmed Directorate review fails closed. Hook routing uses hints and deadline-bounded reads; `SessionRouting.active` permits a store scan and is for tools and the tap.
 
-```ts
-export class Agent extends Schema.Class<
-  Agent,
-  { readonly brand: unique symbol }
->("directorate/Agent")({
-  dispatches: Schema.Array(AgentIdSchema),
-  id: AgentIdSchema,
-  launchableIn: Schema.Array(PhaseSchema),
-  orders: Schema.Record(PhaseSchema, Schema.String),
-  title: Schema.String,
-}) {
-  mayLaunch(child: Agent, phase: Phase) {
-    return (
-      this.dispatches.includes(child.id) && child.launchableIn.includes(phase)
-    );
-  }
+**Dispatch.** Owns runs, seat assignments, follow-up identity, failures and `directorate_wait`. Subagent hooks and live session events submit updates through `ReviewDoor.post`. Settlement requires event evidence for the relevant run, session and inbox message. Launch origins are consumable; lookup can use a local writer or bounded native hints without claiming a writer. The launch hint is process-local; durable run state stays on the seal.
 
-  orderFor(phase: Phase) {
-    return this.orders[phase];
-  }
-}
+**Ledger (Dossier).** Owns `Ledger`, findings, verdicts and notes, with named transitions and role-based decision authority. Findings carried into a recheck retain their provenance. A finding's status uses one class with common fields.
 
-export const Compliance = Agent.make({
-  dispatches: [],
-  id: "directorate_compliance",
-  launchableIn: ["normal", "drain"],
-  orders: {
-    drain:
-      "DRAIN: finish the entry in hand; decide the rest only where evidence is clear, then hand off",
-    locked: "LOCKED: record proved verdicts and stop",
-    normal: "verify",
-  },
-  title: "Compliance",
-});
-```
+**Report (Directive).** Owns gates, verdict and rendering. `directorate_report` and explicit replacement abandonment reach filing through the Review door. A passing report publishes `report.md` and the reported seal; the closing Review runs best-effort session cleanup.
 
-### `feature/dispatch/`: Dispatch (operational level)
-
-Each Auditor, Seat, or Compliance run the Liaison sends out in _this_ review.
-
-- **Owns:** the `Dispatch` entity (`launching → running → completed | failed`, and a completed run that works again is `running` again) and its transitions; seat assignments (`Seat`: model and variant), `ModelRef`, the default panel (`DEFAULT_PANEL`); follow-ups (a follow-up to a finished run is a new run; to a running one, it joins); failures and unanswered questions.
-- **Agents:** a dispatch stores the id of the agent it runs (`DispatchableIdSchema`: Auditor, Seat, or Compliance). Where behavior depends on the agent (seat status, unanswered questions, display names), it asks that `Agent` (`Seat.is`, `Auditor.is`, `Compliance.is`).
-- **Tools and hooks:** `directorate_wait` uses `ReviewObservation.observe` until the run ends, the budget phase moves on, or the review is reported; a writer handover alone does not end the wait. Subagent hooks register and settle launches; the tap's `applySessionEvent` handles the Review share after Ship. Their writes use `ReviewDoor.post` under the Review command deadline, so a hook or share that stops waiting does not withdraw the write. A failed hook write marks Review due to reconcile. A tap write that fails while awaited fails the share (`TapWriteFailed`); one still queued at the deadline is on its way. A write that never reached Review leaves the event owed for the next tap of its Location, with reconciliation marked in the meantime.
-- **Launches in flight:** Review stores call origins in its context, restoring the ones still launching in the seal. `LaunchOrigins` sends `LAUNCH` and `TAKE_ORIGIN` directly to a local writer and uses bounded native process hints for origin lookup without a local writer. Taking an origin consumes it; it never starts a Review, claims a writer, or reads the store. The oldest hint goes past the 4096 cap. Without an origin, the return can still be recorded on the session's review. Dispatch owns no separate registry.
-- **Field group:** Dispatches (stored as `children`).
-
-**Settlement evidence.** `feature/dispatch/machine/machine.ts` restores one stored run and applies one step; the Review door owns any resulting write. Linking a new child matches the launch's agent and title with its exact call suffix. Follow-up delivery and cancellation match both the inbox message and the child session; neither enqueue nor a running status proves delivery. Recovery of an ordinary run checks the busy and idle observations and the exact last message again inside the door. A delivered follow-up instead needs terminal evidence for its own promoted input, not the session's last outcome.
-
-**Agents or dispatch?** If it is true of every Auditor, it belongs in `agents/`. If it is true of _this_ Auditor in _this_ review, it belongs in `dispatch/`. The `directorate_seat` agent is knowledge; a seat assignment (one model on one panel position) is operational.
-
-### `feature/ledger/`: Dossier
-
-Findings and their verification.
-
-- **Owns:** the `Entry` entity and its branded id `EntryId` (`F` and its 1-based filing number, found in text by `entryIdsIn`); `Verdict`, `Note`, and `Carried` value objects; `Ledger`, the `ledger.json` root, and its codec `LedgerJson`; `Severity`, `KindSchema`, `Lens`, entry statuses; decision authority as a specification over `Agent` (only the Liaison and Compliance decide; the Liaison decides open minor entries other sessions raised, never affirming the Liaison's own; no session confirms or resolves its own entry; only carried findings resolve, and only Compliance decides a carried verified finding); `reopen` on refresh, carrying entries into a re-check, and reopening duplicates of a refuted or resolved entry.
-- **Shape:** every status carries the same fields, so `Entry` is one branded class with a `status` field rather than a union. Changes are named transitions (`Ledger.filed`, `Ledger.noted`, `Ledger.withEntries`, `Entry.decided`, `Entry.carriedAs`, `decide`, `reopen`) that rebuild through the constructors. An entry's `lens` is a `Lens`; actors' agent names stay strings, because any agent's tool call has an `Actor`.
-- **Tools:** `directorate_ledger_add`, `directorate_ledger_verdict`, `directorate_ledger_list`, `directorate_note`.
-
-### `feature/report/`: the Directive
-
-The protocol gates and the Directive they let through.
-
-- **Owns:** `Gates`, `Directive` and the `Protocol` field group; the Directive's status and reasons; the five gates (Coverage, Seats, Active Personnel, Containment Drift, Unverified Dossier); rendering, filing and the `report.md` artifact. `directorate_report` and `autoReport` reach Review filing through `ReviewDoor`; unattended deadline filing starts inside Review. The filing epilogue closes sessions and uses a stable host message id for each notice so replay does not deliver it twice.
-- **Tools:** `directorate_report`.
-- **Field group:** Protocol & Directive.
-
-**Filing and publication are separate.** Report owns the verdict and gate precedence, not the writer's lifetime. A filing worker returns revisions or a Directive; Review commits any remembered holds, publishes a passing report with its seal, and answers before adoption. Records keeps the epilogue owed until the closing writer has finished it, so reload may replay an epilogue without filing again.
-
-### `feature/settings/`: Settings and Configure
-
-`directorate.json` and the dialogs that edit it.
-
-- **Owns:** the settings file schema (`SettingsSchema`, `SettingsJson`), scope (global or project), merge and precedence, the describe line; the configure dialog flow and its host adapter (GUI-safe primitives); the settings RPC definition (`DirectorateRpc`); `SettingsStore`, whose saves to one file take turns on a permit per canonical path that every activation in the process shares (`processLock`: two Locations, or a reload's old and new activations, save in turn) and refuse a save based on an older read of the file, with no lock directory. The settings RPC passes the activation's `Gate` like every tool and command: a server on standby, or an activation closing, refuses both its read and its write in the RPC's rejection, naming the server that holds the lease.
-- **Tools and hooks:** `directorate_configure`; the settings RPC handlers (`configureRpc`). `/directorate-configure` runs in `tui.ts` and `gui.ts`. The Liaison's `[directorate settings]` line is review's: it is loaded once per open review and frozen in the Review actor's `open.settings` region, so mid-review edits never change the prompt prefix. Settings exports the line's text, `describe`.
-- **Resolves, never defines, defaults:** a request, then the project file, then the global file, then the owner's default (minutes from `review`, seats from `dispatch`, scope and mode from `review`).
-
-**Settings lifetime.** Configure keeps editor state local to its invocation and sends explicit scope changes to server-side SettingsStore, which serializes mutations by canonical path. The desktop and terminal editors depend on the RPC contract, not the filesystem or actor runtime. The model-request settings line is held by the Review actor, not the settings store.
-
-### `workflow/review/`: the review lifecycle
-
-Opening, timing, holding, refreshing, and closing a review, and the actors that do it.
-
-- **Owns:** `Window` and `Phase` (normal, then drain in the last 20% or 6 minutes if longer but never more than half, then locked at deadline); budget defaults and restarts; `Custody` and its `Recovery` wake; `ReviewRequest`, `Mode`, `ReviewScope`, and scope-to-target mapping; create, refresh, recheck, resume, takeover and abandon; `shipStamp` and the branded Ship id. `armedReviewLayer` builds the Review capabilities; Binding separately serializes each session's changes of custody.
-- **Tools, commands, and hooks:** `directorate_seal`, `directorate_refresh`, `/directorate-review`; the session prefix hook (`sessionPrefix`).
-- **Field groups:** Window, Custody, and the Ship link on the ship's behalf (see [`workflow/ship/`](#workflowship-the-ship-loop)).
-
-The budget belongs to the review, not to agents: its length varies per review (mode, panel, settings, takeover). What varies per agent is how it behaves in each phase, and that lives on `Agent`.
-
-**Workflow boundary.** `/directorate-review` asks the session to dispatch a Liaison; `directorate_seal` and `directorate_refresh` work within one review. Ship owns the sequence across session turns: a review, its fixes, and its re-check are separate turns. A filed Directive closes the review but does not itself stop Ship; Ship reads the saved result and decides whether to continue, conclude, or pause.
-
-**Capability boundary.** The bureau composes the Review family, door, capture, observer, settings, and launch capabilities. The machine registers invokes from their owning modules against `protocol.ts`; `logic.ts` implements same-key reconciliation, not the foreign recovery producer. Capture and transact take queued bodies by request id. An absent capture job never reads Records; an absent transaction job can still refresh the version. Neither exposes an invented seal. Direct settings requests bypass `work`: a successful absence is frozen just like text; a load failure is retriable. The opening observer can try quiet adoption immediately if the claim is unheld; after a writer moves away, it waits a one-second grace. A remote observer subscribes before reading and wakes on a bulletin or phase boundary; it can emit the same seal at a new phase. It is not a journal of all commits.
-
-**The Review actor** (`machine/machine.ts`, with registered invokes under `effect/`) is one live `EffectActor` per seal, claimed process-wide as `review:<sealId>`, and the only writer of its seal and ledger. It starts from one consistent read (`Records.open`: the seal, the ledger, and the store version they came from), or, for a new review, already capturing: the capture capability queues the body by request id and starts the actor with it rather than issuing a normal command. `capturing` commits the first seal and ledger as one pair before the review opens. A failure or cancellation before commit ends `discarded`; a stop can suppress adoption but cannot tear a pair commit that has begun. A stored review is restored to `open` or, once reported, to `closing`. `open` runs parallel regions:
-
-- `work` serves the door's pure mutations one at a time (`idle` ⇄ `transacting`: ledger, diff, coverage, note, dispatch updates, takeover, ship link, export copy), and runs every stateful workflow in a busy state of its own with a registered effect: `filing` files the Directive (`REPORT` from `directorate_report`, `AUTO_REPORT` from Binding's `retirePrior`, or its own deadline filing past the deadline and its grace period: the gates, the freshness probe bounded at 20 seconds, drift, the dossier; a gate that holds commits the gaps it remembered and answers `ProtocolHold`; a pass publishes `report.md` with the reported seal and answers in one uninterruptible region, then the review closes); `refreshing` re-pins a moved target (`REFRESH` from `directorate_refresh`: capture with its three attempts against drift, carried marks, cleared drift, reopened entries; cancelled by its caller only before the commit); `freshening` and `restoring` adopt an out-of-band change to the store; `reconciling` settles runs from the host's records; and `probing` then `waking` wake a stalled Liaison (each host read in them gives up after 10 seconds, and the Liaison is then not woken this time; the wake itself halts a review its Liaison was interrupted in, on the history it reads inside its one uninterruptible region, rather than `probing` reading that history twice). The request in hand (the call, the prose) is Schema data in context; each command's reply travels on a reply Channel of the bureau. `idle` picks what is due, in that order.
-- `window` keeps the budget's clock: `classify`, then a timer on the Effect `Clock` for each boundary (`normal → drain → locked → overdue`), re-armed when a commit moves the deadline (`WINDOW_CHANGED`) or the wall clock passed a boundary no timer fired for (`CLOCK_SYNC`: timers run on a monotonic clock that stands still while the machine sleeps, and every watch tick's `freshening` compares the phase at the wall clock's now with the phase the timers assume). `overdue` marks the deadline filing due, and marks it due again every 30 seconds until the seal is reported, so a filing that failed or declined (its own clock read before the grace ended) is tried again. Every snapshot change wakes whoever observes the review, so `directorate_wait` hears a phase change the moment the timer fires.
-- `watch` re-arms every 30 seconds and marks what is due: a look at the store, runs to settle, and a probe for a stalled Liaison of a review sealed before this activation loaded.
-- `hold` follows the seal's `halted`: a halted review is not woken until a resume or takeover clears it.
-- `settings` freezes the Liaison's settings line (`unloaded → loading → frozen`) and shares one load across concurrent requests. `SettingsLine` sends `GET_SETTINGS_LINE` directly, because the prefix may run from inside the Review's wake. `capturing` and `closing` answer unserved; entering `closing` drains waiters and drops the frozen line. Without a served answer, the prefix reads unfrozen settings within the same hook deadline.
-
-A filing, by the Liaison or unattended, leaves `open` for `closing`: `finishing` runs the epilogue (owed from the moment the filing is published: `Records.publish` writes `epilogue.owed` beside the review before its report, the epilogue removes it, and the Station's boot brings up every home review that still owes one, so a stop between the two is finished at the next boot), then `idle` serves read-only views, the saved Directive (`REPORT` runs `closing.filing`, which writes nothing; `AUTO_REPORT` leaves the seal alone; `REFRESH` is refused in `closing.refreshing`), and the ship link until it lingers out (60 seconds, or 10 minutes while subagent calls it made are open) and ends `sealed`. `YIELD` ends it `yielded` in any state (a handover), and `RECONCILE`, `LAUNCH`, `TAKE_ORIGIN`, and `cancel` are heard in every state.
-
-**The Binding actor** (`binding/machine/machine.ts`) is a short-lived writer for `binding:<sessionId>`, one custody change at a time. It validates, reserves the pending intent when needed, opens through `ReviewCapture` or takes over through `ReviewDoor`, retires the prior review only after the new one committed, then attempts the marker and Ship link before finishing. A failed or timed-out marker keeps or creates a repair intent; it does not unpublish the committed seal. Cancellation can stop guarded capture before commit but cannot interrupt that commit or veto an admitted Takeover.
-
-Binding recovery selects intents by exact Location, with a home-review fallback for legacy intents without it. It never recaptures an uncommitted proposal. A committed proposal resumes at retirement; a conflict keeps the intent. With no readable intent, recovery can rebuild the session hint or queue a clear for a marker naming a reported review. Only Binding serializes host marker changes. `CLEAR_MARKER_IF` queues the exact old seal id and compares before dropping its hint or removing the marker. Yield gives the in-flight clear batch time to finish; an idle Binding expires after 30 seconds.
-
-### `workflow/ship/`: the ship loop
-
-Review, fix, and re-check until the Directive is clean or the loop pauses.
-
-- **Owns:** `ShipState`, with a stored `status` (`waiting`, `active`, `paused`, `complete`) and named transitions in `state.ts` that the Ship actor composes instead of choosing fields itself; the step it records as a typed union (`ReviewStep`, `FixStep`, `RecheckStep`, `FinishStep`, `ResumeStep`) stored as text, where unrecognized text fails to decode; one live Ship actor per ship session, claimed process-wide as `ship:<sessionID>`; the next-step policy and its decisions (`Proceed`, `Pause`, `Conclude`), read from the saved Directive and never from the model's reply; the 6-review and 30-round limits; the kickoff text.
-- **Commands and hooks:** `/directorate-ship`; its own `context` and `experimental.idle` session hooks; its share of each session event, which the Station's tap hands it before the review's: done once the session's actor admitted the event into its inbox (which a ship being stopped hands to its next writer), and failed (`ShipEventUnheard`) when no actor took it within the hook deadline (10 seconds), so the Station marks that ship to reconcile from the host's record; adoption of this Location's running ships at boot; each running ship's own reconciliation from the host's record every 30 seconds (its `watch`), and at once after a gap in the host's events.
-- **Storage:** `ship:<sessionID>` in OpenCode plugin storage, and `ship-attach:<sessionID>` beside it while an attach is in flight. Ship is its own aggregate.
-
-**Evidence and write authority.** Seeing or rendering a marked input does not establish execution. A terminal callback provides an outcome, not input identity; Ship traces the exact input and its turn in host history. Pure policy (`decision.ts`, `handoff.ts`, `evidence.ts`) proposes changes; a registered effect writes them. Progress preserves the render for the exact plan. A render reloads under the same per-session permit and may only decorate a still-current plan. Only a successful physical Ship record write mints a `WriteNumber`; adoption uses that order, not when a read completed. An undecided attach or timed-out write is not evidence of failure or permission to resend.
-
-**Commands.** `command.ts` owns parsing and the shared refusal schema the machine imports directly: status/no continuation, wrong agent or location, and disallowed action or input are distinct. Parsing does not authorize an action. `forget` clears only the exact pending inbox id and does not cancel the host input; status does not take the writer.
-
-The Ship Office (`office/`) registers one family per activation; the Pump holds the claim while the session's `machine/machine.ts` runs. Commands and new seals enter through the family FIFO. Host events, idle and renders can be delivered directly to a busy actor under the hook deadline; a miss may bring up a locally owned writer before another attempt. An admitted host event belongs to the actor even if its sender stops waiting; an unheard event fails the Ship share so the Station can ask for reconciliation. `status` reads storage without claiming or queuing and falls back to the local committed selector on a failed or timed-out read, not on a successful absence.
-
-- **`progress`** serves one job at a time: load, gather evidence, decide, and invoke the commit or reply. At rest, yield wins; otherwise deletion goes before render verdicts, ordinary jobs and reconciliation. Deletion may preempt the `preemptible` subtree and answer the superseded job; protected writes already started still land under the session permit. A stop hands unapplied host and hook jobs to the next writer as JSON text via `WriterCarryover`. It includes the in-hand job only when it was still loading; work stopped past loading instead owes reconciliation. Command and seal request IDs do not cross the handover.
-- **`context`** answers model requests even during `progress.submitting`, because host admission can itself call that hook. It writes only the matching plan's render. Decisions to pause, unqueue, or discard a plan go back to `progress`, which rechecks the plan before changing it. Only the verdict is discarded during submission, not a valid render of a promoted marker. Render never proves delivery or execution.
-- **`watch`** marks a running ship due for reconciliation, as does a Station gap. A gap marks an absent writer owed before detaching any bring-up; it does not wait. Prior-boot owned work reconciles on restore, but uncertain admission waits for the watch so the host can resume a queued input. Both terminal callbacks and reconciliation inspect host history; a recent terminal turn is left to the live callback.
-
-Every record, intent, render, and removal write takes the same process-wide session permit. A storage step that runs past its 10-second wait keeps its permit and remains tracked by `outstanding-writes.ts`; the job adopts nothing and the next job reads storage. Writer shutdown exports the handover, stops the actor, and joins its writes before claim release; the lease waits too, even after the closer's 30-second wait ends. A deletion clears the attach intent before the record under that permit. Submission saves intent before sending and records the outcome under [Invariant W](#invariant-w-commit-then-adopt). Without a known intent it never sends; a typed definite refusal differs from timeout, abandonment or another uncertain outcome. Ship never resends a possibly queued input.
-
-**The Ship link.** A seal's `ship` field names the ship that owns the review. Ship never writes the seal. When ship attaches a new seal (`attaching`), it records the attach first (`ship-attach:<sessionID>`, the seal's id), then calls review's `shipStamp` (`workflow/review/lifecycle.ts`, exported from the review entry) with its id, interruptibly and for at most 30 seconds, then adds the seal to its chain and removes the record in one write (`linking`). `shipStamp` performs the write through the door with the `ShipLink` writer and the `shipped` transition (`workflow/review/ship-link.ts`): a command to the review's actor. The stamp is idempotent: a seal that names no ship is stamped, and one that names a ship already keeps it; either way it answers with the ship the seal names, and the review's door orders the ask after every stamp asked before it. A stamp not known to have landed (the ask failed or timed out), or an attach a stop cut short (a restored ship that finds the record reconciles at once), is decided by the review (`repairing`): the seal the record names is the single candidate, and the repair asks the review again to stamp it for this ship, so a stamp still on its way lands first and is seen. A seal that names this ship joins the chain; one that names another ship, or is gone, pauses the ship with why. A review that does not answer is read from its record instead: a seal that names a ship decides it the same way, and one that names none yet leaves the attach pending (`attachPending`), nothing written, and the watch reconciles again until the review decides, so a late stamp can never strand the ship.
-
-### `records/`: Records
-
-Where review records live, how long they stay, and how they leave.
-
-- **Owns:** the review-record repository `Records` (`seal.json`, `ledger.json`, `report.md`, patches, snapshots), typed with codecs from the owners' primitives; `StateRoot`; `ServerLease`, the single-server lease (a `server.lease` file in each covered root, placed whole by hard-linking a fully written temporary file, kept by a 15-second heartbeat, reclaimed at once when its holder's pid is gone on this host or after 90 seconds without a heartbeat, and released only after the last activation holding it has stopped its writers; the holding is a machine, `holdingMachine` (placing, then holding while each heartbeat finds the lease still its own, then releasing; or refused, failed, or lost), hosted in a scope of its own in the module copy that placed it and reached by every copy through thunks on `globalThis`, so it survives the activation and the copy that placed it while another still holds it; placing it, like `Records.open`'s consistent read, retries by schedule; a custom `DIRECTORATE_STATE_DIR` takes the default root's lease too, default root first); atomic writes, and the ledger-and-seal pair commit through `commit.json`; the live writer's reads and writes: `Records.open` (the seal, the ledger, and the store version they came from, in one consistent read), `Records.create` (a new review's directory, removed if nothing was committed in it), `Records.commit` (what a revision changed, by the door's rule, uninterruptibly and without a lock, since the review's one live writer serializes its commits; it returns the `StoreVersion` after the write, which the actor adopts), `Records.settle` (finishes a pair commit a stopped writer left; `ActiveSeal.quiesced` settles before it copies), `Records.publish` (a filing: the `epilogue.owed` note, then `report.md`, then the reported seal; `epilogueDone` and `owedEpilogues` clear and list the note, which is never exported), and `Records.version` (three stats, no read); no record write takes a lock file, and a `mutation.lock` an older version left in a review directory is ignored; 31-day retention, which takes no lock: it leaves alone a seal `ActiveSeal.claimed` says has a live writer (any activation in the process holds its `review:<sealId>` claim, its actor runs in this activation, or a session here is bound to it) and checks the ages of the canonical files and pair journal again before deleting a review; listing, with `Records.find` for a seal that may be missing or damaged (it reads as none) where `load` would fail; the unredacted export ZIP of the committed generations, copied while the review is held still (`ActiveSeal.quiesced`) and freed before transcripts are collected, its manifest, and transcript collection; the `ActiveSeal` port.
-- **Tools and commands:** `directorate_export`, `directorate_export_list`, `/directorate-export`.
-
-**Read, copy, and release.** Store versions are three equality-only file stamps, not sequence numbers. A pair write leaves its journal before replacing either canonical file; a later writer settles it before copying or continuing. Export copies committed files under `ActiveSeal.quiesced`, releases the writer before collecting transcripts, and publishes the ZIP from staging. The lease registry lives above an activation: the last release synchronously marks the holding unretainable, and a concurrent caller waits for that release rather than reviving it.
-
-### `platform/`: seams, the OpenCode adapter, and the actor runtime
-
-Process and host capabilities with no review policy, and the machinery every actor runs on.
-
-**Resource ownership.** `WriterClaims` controls exclusive authority; `SessionHints` only routes; `WriterCarryover` moves consumable work; `ChangeBulletin` notifies readers. Native process tables preserve their individual symbol, layout and installation semantics across overlapping module copies. Station owns lease, boot, and tap; Mailroom owns family registration, command admission and drain. A Pump owns its envelope bodies and writer Scope, while a reply channel owns only the caller's Deferred. Quiescence is neither a posted callback's completion nor proof a claim has been released: use the completion receipt for the former and the release bulletin for the latter. On stand-down the activation remembers the latest intent while draining; a fenced activation never resumes.
-
-**Host capability boundary.** Slice code uses platform's host and Git capabilities rather than shelling out or interpreting transport details in domain policy. `nodeLayer` uses an injected filesystem or child-process spawner when present, with independent Node fallbacks. The adapter owns tool/hook budgets and host failure translation; the Review door still decides whether a tool may write. Prefix shaping is not admission.
-
-- **Owns:** `Git` (and the command runner, with `Git.rootOption` telling a directory outside any repository from a failing git), `Worktree`, `Host`, `ProcessIdentity`, and `nodeLayer`; host-record readers (`activity`, `turns`, `locationKey`, `createdAt`); the keyed permits, each key dropped when its last holder or waiter leaves: `keyedLock`, one activation's (the Mailroom's hydration per claim key), and `processLock`, shared by every activation and module copy in the process through a table of strings, native Promises, and their resolve thunks on `globalThis` (each ship's writes, `SettingsStore`'s saves); the tool and hook adapter (`adapter`, `DefineTool`, the `ToolCatalog`, `actor`, which decodes a tool call's agent and session into an `Actor`) and mapping slice errors to the text the model sees; the `Gate` every tool, command, and hook passes; `recover` and `ignore`; UTF-8 and SHA-256 helpers; stored-schema helpers (`Time`, `Count`, `sortedFields`); the host's ids mirrored as primitives (`SessionIdSchema`, `MessageIdSchema`, `CallIdSchema` in `host-id.ts`), whose types are the host's `Session.ID`, `SessionMessage.ID`, and `Tool.CallID`, so host records flow in without conversion and every other string becomes one by decoding.
-- **`Claims`** (`claims.ts`): the process-wide table on `globalThis` of who holds the one live writer of each `review:<sealId>`, `ship:<sessionId>`, and `binding:<sessionId>`, across every activation and module copy, with each activation's epoch (fenced as it closes, forgotten once it drained), each holder's `yield` thunk, the session hints every activation routes by (a session's seal, as its Binding marked it; a child's parent: a few thousand of each at most, the oldest going first, and a deleted session's parent dropped), the subagent calls in flight (a launch hint per call, so a hook finds the review a call was made for without bringing a review up), what a stopped writer left owed (an unapplied Ship inbox, encoded as text, and the keys whose next writer reconciles as it comes up: each entry is keyed by its aggregate, or by its call for a launch hint, and taken only by that aggregate's next writer as it comes up, or by that call's own hook; no activation enumerates them, so another Location never acts on one but by its own demand), and a change bulletin (`announce` and `subscribe` per claim key, listeners as plain thunks on their own `globalThis` table: a review's holder announces every commit, phase move, and start, each Pump announces its stop right after it releases its claim, and an observer in any activation hears it). It holds only strings, Maps and Sets of them, and thunks: another module revision's classes would fail its brand checks.
-- **`Mailroom`** (`mailroom.ts`): one per activation. An Office per actor family keeps one Pump per aggregate key, and a Pump is itself a machine hosted by `createEffectActor`: `claiming` the key (asking another holder to step down, each wait capped at 30 seconds), `hydrating` the actor with `createEffectActor` in a Scope of its own, `live` (serving one command at a time from its FIFO: freshness, admission with up to three offers, the answer raced against the actor stopping, then the wait for the actor to be idle again before the next), `yielding` (the actor hears its family's `yielding()` event and gets 10 seconds to finish what it queued), and `stopping` (its Scope closes, joining any commit, and only then the claim is released). A handover, an eviction, a drain, or a stand-down waits in the FIFO behind what came first, also while the Pump still claims or hydrates. Each queued command's body and its caller's Deferred wait on the Pump's desk, beside typed reply Channels (tables of `Deferred`s, because `sendAndAwait` only acknowledges a transition). `ask` fails at its Channel's deadline (120 s for tools, 10 s for hooks) with `AskTimedOut`, which says the command may still complete; after its answer the caller waits for the actor to be idle again within what is left of that deadline. `tell` and `observe` give up within a tool's deadline; `peek` takes a committed snapshot and never hydrates; `direct` sends an event straight to the actor the key's Pump serves here, never behind its FIFO, and never hydrates, claims, or queues (false when none is served here); `actor` hands out the key's actor only while it runs, never a stopped one; `post` queues a command on the key's Pump like `ask`, within the channel's deadline, but hands its outcome to the activation instead of its caller: it runs on the activation's root scope, which closes only after every Pump stopped and every posted command was heard (that wait capped at 30 seconds: one still unheard is interrupted as the root closes, and hears that), and the poster's `then` hears how it ended, once (its answer, its failure, or why it never ran), so a hook or the tap that stops waiting neither withdraws nor orphans it, and a close never drops it unheard (`test/inmemory-runtime/mailroom.ts`). `detach` runs fire-and-forget work (a Binding's marker clear, a wake's synthetic send, a deposition, a ship's plugin-storage step or automatic admission, a reconcile told to an aggregate not running here) on a fiber of that same root scope, so nothing of it outlives the activation; the one fiber that does is the close's own drain (`Effect.forkDetach`, the only one in `src/`), which must outlive the closer's 30-second wait. A Pump's stop announces on the key's bulletin right after it releases the claim, for every family. A second small machine, the activation, tracks whether the activation takes commands: `open`, `standingDown` → `suspended`, and `fenced` → `drained`. The Station commands it, and `opened` resolves once it takes commands again (at once while `open`, or once a stand-down still draining ended and a resume opened it); the Station's boot waits on it at most 30 seconds. It counts dead letters. Its close is fenced and drained; the closer waits at most 30 seconds, but a writer still committing then keeps its claim until it stops, and `afterDrain`, the scope the server lease forks from, closes only once every writer has stopped.
-- **`Station`** (`station.ts`): one per activation, the activation's own lifecycle, its context the activation, the Location, and the lease it holds. It takes the server lease before any writer runs (refused, it logs the holder and stands by, and the `Gate` refuses every tool and command with `ServerElsewhere` and leaves hooks inert), boots once the activation takes commands (a lease taken again while the last stand-down still drains waits for it, at most 30 seconds, as every waiter on a writer's stop does; `StationDuties.boot` fails if that wait runs out or the activation refused any adoption, and runs again every 15 seconds while it fails, tools refused meanwhile with `StationNotReady`; `test/inmemory-runtime/station-tap.ts`), taps the host's session events one at a time, guards the lease (losing it, it deposes to `standby`), and drains on close or on the host's `location.shutdown`; each of those states commands the Mailroom's activation machine. The `Gate` waits for it at most 120 seconds for a tool and 10 for a hook. Its lease is given up only after the activation's writers have stopped.
-- **Not the only place host types are read.** Other slices read host events and session records in their own entries and internal modules. What `platform/` guarantees is narrower: tool calls reach slices as an `Actor`, and host types never reach a primitive.
-
-### `exclusions.ts`: withholding
-
-A shared kernel: secret-like paths, dependency directories, and scope matching. Every slice that shows or captures files uses it; changing it changes all of them.
+**Settings.** Owns `directorate.json`, scope precedence, GUI-safe editing and RPC, and the server-side `SettingsStore`. Saves share one process-wide permit per canonical path and refuse a stale edit. The RPC passes the Station gate. Settings resolves request overrides before project and global values, then uses each owning slice's defaults.
 
 ## Ownership
 
 ### One aggregate, one door
 
-A review is one aggregate: the `Seal` root plus its `Ledger`, with one live writer, its Review actor. `ReviewDoor.mutate` routes ordinary writes to that actor; capture, filing and refresh have their own registered invokes with the same commit discipline. Shared admission and staging steps are in `seal/`:
+`ReviewDoor.mutate` submits a job to the single writer for a seal. `seal/door.ts` defines the writer, revision and guards; `seal/sessions.ts` loads and admits the request, stages the transition and persists its revision. A `ToolCall` applies participation or owner, lockdown and reported-seal guards. A `BackgroundWrite` can update an open seal and leaves a reported seal alone.
 
-```ts
-// workflow/review/bureau.ts (shape)
-mutate(sealId, writer, transition) =>
-  office.ask(doors, sealId, (requestId) => {
-    jobs.set(requestId, job); // the door job waits on the desk, outside the machine's context
-    return { requestId, type: "TRANSACT" }; // a pure mutation: open.work.idle (or closing.idle) → transacting, echoing `accepted`
-  });
+The staged result can change the seal, ledger, or both. A `FiledSchema` revision includes the report. Each field group is rebuilt through its owner's transition and the aggregate's `with<Group>` methods. A workflow may compose those transitions. `ReviewDoor.sealFor` and `read` expose the local committed view or Records without acquiring a claim; `read` also applies admission.
 
-job = Effect.uninterruptibleMask((restore) => {
-  // load, bind a participating ToolCall's session, admit (write, read, or skip), transition: cancellable
-  const staged = raceFirst(restore(stage(sealId, writer, transition)), cancelled);
-  if (isNone(staged)) return adopted(sealId, "cancelled");
-  const seal = commit(sealId, staged); // Records.commit: only the parts the revision returns
-  reply(caller, staged.revision.out); // the caller hears in the same region as the commit
-  return adopted(sealId, outcome, seal); // onDone: the machine adopts the committed seal and store version
-});
-
-report(sealId, toolCall, prose); // REPORT → open.work.filing: the actor runs issueDirective itself, then publishes and answers
-autoReport(sealId, reason, abandonedBy); // AUTO_REPORT → open.work.filing (fileUnattended)
-refresh(sealId, toolCall); // REFRESH → open.work.refreshing
-read(sealId, toolCall, body); // lockless: the live actor's committed seal, or the stored one; the same guards, no write
-observe(sealId); // the committed seal and its phase, after every commit and phase move, until it is reported; it follows the writer across a handover or reload and never takes it
-```
-
-The Mailroom serves a seal's commands one at a time, in order. Before each, it compares the store version with the actor's and, if another process or a repair wrote the seal, has the actor adopt it first (`STORE_CHANGED` → `restoring`). A caller that stops waiting sends `cancel`: it trips the job's latch, which stops the job before its commit and never inside it, and the caller gets no answer.
-
-**Writers.** The writer says who writes, and so which guards apply. The union is:
-
-| Writer | Who | On an open seal | On a reported seal |
-| --- | --- | --- | --- |
-| `ToolCall` | a tool call by an `Actor` | guards below | refused (`SealReported`), or with `reported: "shown"`, run and nothing saved |
-| `BackgroundWrite` | session events, subagent hooks, run reconciliation (`reconciling`), and filing without the Liaison (`AUTO_REPORT` and the deadline filing, in `filing`) | written | left alone silently |
-| `RecoveryWake` | the Review actor's `waking`, waking a stalled Liaison (uninterruptible once loaded) | written | left alone silently |
-| `ShipLink` | `shipStamp` stamping the ship's id | written | written |
-| `Takeover` | `directorate_seal resume`, from Binding's `openOrTake`; binds the new owner only after the transition | written | run and nothing saved; the transition refuses it itself |
-
-A `ToolCall` carries three options, each with a default. The door reads them through `ToolCall`'s getters `ownerOnly`, `catalogChecked`, and `showsReported`:
-
-- `callers`: `"participants"` (default) or `"owner"`. An owner-only tool needs the session that sealed (`NotOwner`).
-- `lockdown`: `"catalog"` (default) or `"exempt"`. Once the budget locks, a catalog-checked call runs only if the `ToolCatalog` says the caller's agent keeps the tool (`Lockdown`). The door checks this when the actor admits the command, because a model step that began before the deadline still offers tools the prefix strips at lockdown.
-- `reported`: `"refused"` (default) or `"shown"`.
-
-**Transitions.** A transition receives the review: the seal as loaded, its ledger (an Effect, loaded only if asked for), and `checkpoint`. It returns a `Revision`: `out` plus what it changed, either `RevisedSchema` (an optional `seal` and `ledger`) or, when the Directive is filed, `FiledSchema` (a `seal` plus a `report`). Only the parts returned are saved (`Records.commit`): the report with its reported seal, the seal and ledger together, or either alone. A transition that returns neither writes nothing. `checkpoint(next)` saves `next` before the transition goes on to cause an outside effect; the recovery wake uses it to save its intent before sending the wake. The door still saves the final result.
-
-**The inner door.** The Review actor's own busy states `reconciling` and `waking` run workflows that write their seal through `ReviewDoor.mutate`. Asking the actor would wait on itself, so these states run behind an inner door (`InnerDoor` in `workflow/review/inner-door.ts`, an ambient `Context.Reference`): `mutate` for that one seal stages and commits inline, and the state hands back the last seal committed for the machine to adopt. A recovery wake runs uninterruptibly once loaded.
-
-**Body, latch, and reply are separate.** Review's queued job body is removed when the invoke takes it; its cancellation latch remains reachable until the job finishes. Guarded stage work can be cancelled, but commit and reply cannot be torn. `commitResult` prefers the version a commit returned; a failed fallback version read leaves the held version alone. The domain reply and the Pump's receipt are not interchangeable. The post's lazy `afterHandled` waits for the activation-owned outcome callback to finish even if it fails; leaving the receipt unused or interrupting a waiter does not withdraw the work.
-
-**Who reads without queuing.** The read, list, grep, history and ledger-list tools use `ReviewDoor.sealFor`: the local actor's committed view or the store, without admission guards or a claim. Lockdown tool stripping happens in the prefix. `ReviewDoor.read`, used by `directorate_wait`, applies guards to the same committed view without claiming or joining the writer's queue. Permission and prefix hooks use `SessionRouting.hinted`.
-
-**Field-group ownership.** Each field group is rebuilt only through its owner's transition functions, and those call `Seal`'s `with<Group>` methods. A caller's transition may _compose_ another owner's transition: dispatch's event handler calls review's `halted` when the user interrupts the Liaison; report's auto-report calls review's `abandoned`; refresh composes seal's `repinned` and `carryMarks`, report's `driftCleared`, and ledger's `reopen`. A caller never rebuilds another owner's group itself. `Seal.make` and `new Seal` appear only in `seal/record.ts`.
-
-### Invariant W: commit, then adopt
-
-`@xstate/effect` runs each invoked effect in the actor's Scope. Closing that Scope (an eviction, a handover, a reload, a lost lease) interrupts the effect and waits for an uninterruptible one to finish, but delivers no `onDone`: the actor is already stopped (`test/xstate-effect/lifecycle.ts` pins this). A machine that waited for `onDone` to record a write would lose the record; one that recorded first would claim a write that never landed. So the effect owns the durable record and the machine only adopts it. Every effect that writes durable state:
-
-1. writes inside one uninterruptible region, from its intent to its outcome (`Effect.uninterruptible` or `Effect.uninterruptibleMask`), so a stop finishes the write it started;
-2. answers its caller from inside that region (a Channel's `reply`, the desk's `finish`), so the answer and the write agree;
-3. hands back only what it committed (the committed seal and store version, or the ship write and its number), and the transition adopts that and nothing else;
-4. bounds every host call inside the region (a recovery wake's admission and an automatic ship marker wait at most 20 seconds, the wake's reads of the Liaison's session and history at most 10, and each of a ship's plugin-storage steps at most 10, the step itself running on to its end in order, on the activation's own fiber, and joined by the ship's actor scope as it stops, so the ship's claim and the server lease wait for it to land), and waits on no other actor inside it (a ship's ask to the review to stamp a seal runs between the attach's intent and its outcome, interruptibly, for at most 30 seconds), so a wedged host or a busy review cannot hold up a reload; past the bound, the outcome it records is uncertain, and the next job reads it again;
-5. lets only the part before its commit be cancelled: a `cancel` trips a latch the effect races before it commits, never during.
-
-What follows from it:
-
-- **No `createSnapshotCodec`.** Restoring a persisted snapshot restarts the invocations in flight from the beginning, which would send an uncertain prompt or wake a second time. A rehydrated actor rebuilds from the durable records: `seal.json`, `ledger.json`, `commit.json`, `report.md`, and `ship:<sessionID>`, with `ship-attach:<sessionID>` beside the ship while an attach is in flight.
-- **Never resend what may have been sent.** A recovery wake whose intent was saved and whose admission was not is uncertain and is never sent again; if the host's history shows it arrived, that is recorded. A ship input whose admission is uncertain stays named in `paused.pending` until it is delivered, cancelled, or forgotten. Progress then comes from an explicit `directorate_seal resume` or the deadline filing.
-- **A rehydrated actor reconciles.** It cannot know what the host did while no writer listened, so it asks: a review brought up again (by the Station's boot, a gap, a demand handover, a reload, or a command) settles its outstanding runs from the host's records at once, as well as on its watch or a gap, and so does one the Claims owed table names (a write its previous writer queued never reached it, or a gap marked it while no writer here held it); a ship reconciles a prior boot's turn and asks the review to decide an attach left in flight. Two exceptions, each a real requirement: a review brought up only to serve a read (an observer that finds no writer anywhere) asks nothing of the host as it comes up, and the probe for a stalled Liaison always waits for the review's watch, because after a restart the host restores the executions it suspended and a probe at once would find a Liaison it is about to resume looking stalled. A wake whose admission is uncertain is never sent again either way. (An unarmed bureau, which a test drives as a library and settles itself, does no unattended work.)
-- **A write is committed, or on its way and recoverable.** A hook's or the tap's write to a review is posted on the review's Pump and belongs to the activation; one that never reaches the review (or is interrupted unheard as its activation closes) leaves its event owed (the tap's, to the next tap of the same Location, which applies it again, with its review marked owed a reconciliation should that Location never come back; an owed event is kept 10 minutes at most, and 512 across the process) or the review marked to reconcile (a hook's). A ship's unapplied inbox goes to the ship's next writer. What cannot be put on its way fails its share, and `missed` marks the aggregate to reconcile from the host's record. These owed tables live in the server's memory: a server that exits with something owed leaves its successor only the host's records.
-- **A stop finishes a commit, not a capture.** A door job whose actor closes under it runs to its end, so the Mailroom's close waits for it (the closer for at most 30 seconds, the job's claim and the server lease until it ends); a new review's capture is interruptible until its commit, so it stops at once and leaves nothing.
-
-### One server, many activations
-
-**The lease.** The Station's `leasing` takes `ServerLease` before any writer runs. Granted, the activation is `active`. Refused, it is on `standby`: hooks are inert, every tool and command fails with `ServerElsewhere`, naming the holder's pid (and host), and it tries again every 15 seconds, taking over once the holder exits. Activations in one process share one holding: a machine (`holdingMachine`: `placing → holding`, then `beating` 15 seconds after each heartbeat (an `after` delay on the Effect Clock) and back to `holding` while the lease is still its own, then `releasing → released`, or `refused`, `failed`, `lost`) hosted in a scope of its own in the module copy that placed it, so it outlives that activation, and that copy, while another activation or copy still holds it; the file is vacated only by the process's last release, which marks the holding let go in the same synchronous step, so no copy retains it afterwards: one that found it just before waits for it to be released and places its own (`test/records-lease.test.ts`). A holder that finds at a heartbeat that its lease was taken or removed is `deposing`: the Mailroom's activation stands down at once (every actor hears it is being stopped and stops, a commit in flight finishing first, and releases its claim), the lease is given up once they all have, and the Station is on `standby` (fail-stop, as on a refusal: tools name the new holder, or say the lease was lost) until its next check 15 seconds later. The Station waits for the stand-down at most 30 seconds; a writer still committing past that keeps its claim, and the lease waits for it. **The lease outlives the writers.** Its scope forks from the Mailroom's `afterDrain`, not from the activation's scope, so it is released only once every writer of the activation has stopped: on deposition after the Mailroom stood down, on close after the drain, either one even past its 30-second cap. Closing runs in this order by construction: the tap stops, the epoch is fenced, the Mailroom drains, and the lease goes. A process that exits first leaves a lease whose pid is gone, reclaimed at once. Losing the lease to another process hands nothing over: the new holder starts from the stored records, and what the old one held only in memory (owed events, launch hints) is gone with it.
-
-**Claims.** Inside the server, writers are arbitrated by `Claims`:
-
-- **One writer per key.** `review:<sealId>`, `ship:<sessionId>`, and `binding:<sessionId>`. A claim is synchronous on the JS thread, so two activations never race for one.
-- **Home adoption.** Boot and a gap in the host's events adopt only this Location's work: reviews sealed in its directory or of its repository (session hints are process-wide, so a hinted session says nothing about whose review it is); ships recorded at this Location; interrupted bindings whose intent names this Location (or, written before intents named one, names a home review). Boot also hints each open home review's Liaison and dispatched sessions to it again, a hint the process already holds left alone, so a hook finds their review after a restart without scanning the store. Another Location's review comes here only on this Location's own demand: a tool call, a hook, or an event of one of this Location's own sessions that works on it. Never through what another Location left: an event another Location's tap owes is applied again only by a tap of that Location (`test/ship-lifecycle/owed-events.test.ts`), and an owed reconciliation, a ship's hand-over, or a launch hint is taken only by its aggregate's next writer, or its call's own hook.
-- **Demand handover.** A command for a key another activation holds calls the holder's `yield` thunk: the holder's Pump queues the step-down behind what came before it (a hydration in flight, then its command in flight), tells the actor `YIELD` (it ends `yielded`), closes its Scope (joining any commit), and releases the claim. The asker's Pump then claims the key and rehydrates the actor from disk, trying three times at most (each wait for the holder capped at 30 seconds) before it fails with `ClaimContested`. The handover is the holder's: concurrent askers share it, an asker that is cancelled only stops waiting (and a Pump still claiming for no caller stops), and only the holder releases its claim, so a step-down that fails or hangs leaves the key held and the asker gives up (`ClaimContested` or `AskTimedOut`). A hydration goes live only if the claim is still its own and the activation still takes commands; otherwise it closes the actor's Scope and gives the claim back.
-- **Epoch fencing.** Each activation's Mailroom has an epoch. Closing the activation (its Scope, or the host's `location.shutdown`) stops the Station's tap, fences the epoch (no new claim or command: `MailroomClosed`), and drains each Pump, also one still claiming or hydrating (its command in flight finishes, its actor hears it is being stopped and finishes what it queued, then it stops and releases its claim). The 30-second cap bounds how long the close waits, not who owns what: a writer still committing finishes in the background and keeps its claim until its actor has stopped, so a successor asking for it meanwhile waits for its step-down (within its own deadline) instead of hydrating a second writer. An overlapping reload's new activation claims what the old one gives up.
-- **A previous boot, not another server.** One server writes the state root, so a seal or ship record naming another pid was written by an earlier boot of this server: it is adopted and reconciled like any other, and nothing whose admission is uncertain is sent again.
-- **Reconcile on rehydrate.** See Invariant W. The Station's tap marks a gap each time it subscribes: a review running here hears `RECONCILE` at once, every other home review is marked owed (its next writer in the process reconciles as it comes up) and brought up on the activation's own fiber, and on a resubscription every running ship is marked the same way; the gap waits for no aggregate to come up and runs first, so it is never skipped (one that outlasts the deadline finishes on the Station's scope, behind the stream); the replay of the owed events after it gets what is left of one 30-second share deadline, and what it had no time for stays owed. A share of an event that fails or overruns marks exactly the aggregate it was for (see the tap, below).
-- **Lockless reads.** `sealFor` and `read` never claim: they read the local actor's committed view through a selector, or read the store. `observe` (`directorate_wait`) follows the writer. It attempts quiet adoption only after an unheld lookup, with a one-second grace after a move. Lookup and adoption are separate, so a writer that wins that gap can still receive the ordinary Pump handover request.
-
-**The tap.** One subscription per activation, gated: the subscription opens first, the gap since the last one is marked, and then this Location's events a review never got are applied again, while new events wait, both within one 30-second share deadline, which the first event's own replay shares too, so no event waits for them longer (the gap goes first, so the replay can never starve it; an owed event the replay had no time for stays owed, for the next event's replay, and so does the one a stop interrupted it in; the window's end is `mark`'s output, kept in the Station's context until its first event used it; `test/ship-lifecycle/owed-events.test.ts`), and then the next event is pulled from the host only once the one before was handled. Each event first hints a child's parent (`session.created`), then the ship loop hears it, then the review applies it, once per process (an event two activations hear is handled, both shares, by the first). A share is done once what the event carries is committed, or on its way and recoverable, and fails otherwise (`ShipEventUnheard`, `TapWriteFailed`): the ship loop's once the session's actor admitted the event into its inbox (a ship being stopped hands what its inbox holds to the ship's next writer in the process), the review's once its write committed or is still queued at the hook deadline on the review's Pump (Mailroom `post`: owned by the activation, never by the tap; a write that never reaches the review owes its event again, on a process-wide table, recorded with the Location whose tap heard it, that the next tap of that Location applies before its next event and as it subscribes, because the host's record does not show everything an event carried, such as a follow-up's inbox evidence). Each share is bounded at 30 seconds: one that fails or overruns is cancelled, and `StationDuties.missed(share, event)`, which runs beside the tap, marks exactly that share's aggregates to reconcile from the host's record (the ship of the event's session, or each review the event's sessions work on), so one busy aggregate never stalls the others and an event is reconciled rather than lost. Of two activations tapping one Location (an overlapping reload), only the one that subscribed last handles its events, so the old one never takes a writer back from the new one. A stream that ends or fails is subscribed again after 5 seconds; there is no replay cursor, so the gap mark above makes up for what it missed.
-
-### The ask DAG
-
-Cross-family waits go through a declared service or port. The allowed destinations are:
-
-| Caller | May wait on |
-| --- | --- |
-| External (tools, commands, hooks and other adapters) | Binding, Review, Ship |
-| Station | Binding, Review, Ship |
-| Binding | Review, Ship |
-| Dispatch | Review |
-| Ship | Review |
-| Review, Observer | No cross-family command waits |
-
-This table describes command dependencies, not all lookups or notifications. Review's epilogue tells Binding `CLEAR_MARKER_IF` through Mailroom `detach` without joining the worker: Binding may be waiting on that same Review to retire it. Binding is the session marker's only writer and compares the exact seal id before clearing. Conversely, the Station's Dispatch share can post a Review command and execute its `afterHandled` receipt; that is a wait even with a deadline. Joining a detached worker would also be a wait. The Review inner door can commit inline without a wait only when it holds the exact seal.
+The job body and latch live outside actor context, keyed by request ID. The invoke takes the body once; cancellation can still reach its latch until the job finishes. A posted job belongs to the activation Scope. `afterHandled` joins its outcome callback if the caller needs the result. Interruption of that wait leaves the post owned by the activation.
 
 ### The composed record
 
-`seal/record.ts` spreads each owner's stored field group, so `seal.json` stays flat. Each group has one rebuild method on `Seal`. The owner's transitions take the seal by `import type` and return `seal.with<Group>(…)`, so no field-group module needs a value import of `seal/record.ts`:
+`seal/record.ts` spreads and sorts the owned field groups to preserve the flat `seal.json` encoding and re-applies the Window invariant at the root. Legacy fields remain in the codecs where needed for round trips.
 
-```ts
-export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
-  "directorate/Seal"
-)(
-  // Keys stay in alphabetical order across the field groups: seal.json is encoded in field order.
-  Schema.Struct(
-    sortedFields({
-      ...Containment.fields, // seal
-      ...StoredWindow.fields, // workflow/review
-      ...Custody.fields, // workflow/review
-      ...Protocol.fields, // feature/report
-      children: list(Dispatch), // feature/dispatch
-      ship: opt(ShipIdSchema), // the Ship link
-    })
-    // Spreading StoredWindow's fields drops its check; the root re-applies it.
-  ).check(windowCheck)
-) {
-  static open(pins, window, custody) {} // a new review at generation 0, before capture: Containment's Pins, nothing Captured
-  get pinsCommit() {} // its post-image is a commit, not the working tree
-  get window() {} // the Window value object
-  withContainment(containment) {} // seal: capture, re-pin, coverage marks
-  withWindow(window) {} // workflow/review
-  withCustody(custody) {} // workflow/review
-  withProtocol(protocol) {} // feature/report
-  withDispatches(children) {} // feature/dispatch
-  withShip(ship) {} // stamped by workflow/review
-}
-```
-
-### Field groups
-
-| Field group | Owner | Fields | Changed only by |
-| --- | --- | --- | --- |
-| Containment | `seal` | `id` `repo` `target` `baseSha` `baseTip` `headSha` `postImage` `fingerprint` `sigs` `files` `deleted` `regions` (geometry) `gen` `refreshes` `description` `mode` `lensesOff` `panel` `question` `recheckOf` | `Seal.open` (`seal/record.ts`); `capture` and `repinned` (`seal/capture.ts`); called by review's `sealing`, `refreshSeal`, and `rechecking` |
-| Coverage marks | `seal` | `regions[].readBy` `ownerRead` `offsets` `disposition` `note` | `markShown`, `dispose`, `carryMarks` (`seal/coverage.ts`); `carryMarks` on refresh and re-check |
-| Window | `workflow/review` | `createdAt` `deadline` `budgetMinutes` | `Seal.open` with `Window.open` at sealing; `restarted` (`workflow/review/window.ts`) with `Window.takeover` or a named budget on resume |
-| Custody | `workflow/review` | `owner` `ownerSession` `previousOwnerSessions` `resumedAt` `halted` `abandoned` `host` `pid` `recovery` | `started` (through `Seal.open`), `resumedBy`, `halted`, `abandoned`, `waking`, `woken` (`workflow/review/custody.ts`) |
-| Dispatches | `feature/dispatch` | `children` | `launched`, `claimed`, `enqueued`, `inboxSettled`, `finished`, `resumed`, `returned`, and `reconciled` (`feature/dispatch/settlement.ts`): each rebuilds one settlement machine from the stored run and applies one pure step; `reconciled` settles runs from host records after a reload. `feature/dispatch/lifecycle.ts` keeps the `Dispatch` record, its predicates, and its builders |
-| Protocol & Directive | `feature/report` | `gates` `directive` `reportedAt` `autoReported` `freshnessUnverified` `staleFiles` | `pushedBack`, `freshnessChecked`, `directiveFiled`, `driftCleared` (`feature/report/directive.ts`); refresh composes `driftCleared` |
-| Ship link | `workflow/review`, for `workflow/ship` | `ship` | `shipped` (`workflow/review/ship-link.ts`), from `shipStamp` (`ShipLink` writer), with the id the ship hands it |
-
-### Artifacts
-
-| Artifact | Schema owner | Persisted by |
+| Field group | Owner | Writes |
 | --- | --- | --- |
-| `seal.json` | `seal` | `records`, by the review's actor |
-| `ledger.json` | `feature/ledger` | `records`, by the review's actor |
-| `diff.patch`, `diff.g<N>.patch`, `snapshot/`, `snapshot.g<N>/` | `seal` | `records` |
-| `report.md` | `feature/report` | `records`, once |
-| `epilogue.owed`: an empty note that a filing's epilogue is still owed, written before `report.md` and removed by the epilogue; boot finishes the epilogue of every home review that still has one; never exported | `records` | `records` (`Records.publish`, `epilogueDone`), by the review's actor |
-| `commit.json`: a ledger and seal pair until both files are replaced; reads prefer it, the review's next write finishes it | `records` | `records`, by the review's actor |
-| directory layout, 31-day retention | `records` | `records` |
-| `server.lease`, in the state root and, under a custom `DIRECTORATE_STATE_DIR`, the default root | `records` | `records` (`ServerLease`), heartbeat every 15 seconds |
-| `.bindings/<session>.json`: a pending-binding intent, while a replacement or takeover touches two reviews, or a committed review's marker is left to repair; it names its `kind` (`replace`, `takeover`, or `repair`) and the `location` that wrote it (an optional field, so earlier intents still decode) | `workflow/review` | `workflow/review` (Binding), under the state root |
-| `exports/*.zip` | `records` | `records`; never pruned with the seal |
-| `ship:<sessionID>` | `workflow/ship` | `workflow/ship`, by the ship's actor, in plugin storage |
-| `ship-attach:<sessionID>`: the seal of an attach in flight, from its intent until the chain holds the seal or the ship gave it up | `workflow/ship` | `workflow/ship`, by the ship's actor, in plugin storage |
-| `directorate.json` | `feature/settings` | `feature/settings`, one save per file at a time, refused if the file changed since it was read |
+| Containment and coverage | `seal/` | Open and capture pins, file geometry and regions; record shown regions and owner dispositions |
+| Window and Custody | `workflow/review/` | Initialize the budget and owner, mark an interrupted or abandoned review |
+| Dispatches (`children`) | `feature/dispatch/` | Launch, claim, record delivery, settle and return runs through the pure settlement machine |
+| Protocol and Directive | `feature/report/` | Record gate observations, freshness and the filed verdict |
+| Findings and notes (`ledger.json`) | `feature/ledger/` | File, verify, carry and annotate entries |
 
-### Names, copy, defaults, and errors
+Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.json` independently.
 
-- **Names.** Agent ids live on `Agent`. Tool names live with the tool that registers them, once: the adapter hands each tool body the name it registered under, and the body builds its `ToolCall` from it. Neither is ever renamed: both are stored and host-facing.
-- **Copy.** Phase headers (`DIRECTORATE // WINDOW`, `EVACUATION`, `LOCKDOWN`) and each phase's name in refusals live with `Phase` in `workflow/review/window.ts`; each agent's per-phase orders live on its `Agent`; each tool's description and gate text live with their slice.
-- **Defaults.** Owners publish defaults: minutes per mode and the panel factor (`DEFAULT_BUDGET`, `PANEL_BUDGET_FACTOR`) and the default mode and scope (`DEFAULT_MODE`, `DEFAULT_REVIEW_SCOPE`) in `review`, the default seats (`DEFAULT_PANEL`) in `dispatch`. Settings only resolves precedence.
-- **Errors.** Each slice defines branded `Schema.TaggedError`s for its expected failures, each with the `message` the model reads. The tool adapter in `platform/` maps them to tool output; there is no shared `ReviewError`. The Mailroom's own (`AskTimedOut`, `NotAdmitted`, `WriterStopped`, `MailroomClosed`, `ClaimContested`) and the Station's (`ServerElsewhere`, `LeaseUnavailable`, `StationNotReady`) tell the model what to do next: try again, read again, or use the other server.
+### Invariant W: commit, then adopt
 
-### Where the code departs from the plan
+An invoke that commits durable state finishes the commit and answers its caller in the same uninterruptible region. Host calls inside that region must be bounded; commands to another actor belong outside it. Before commit, the work can be cancelled. The invoke hands back only its committed outcome for the machine to adopt.
 
-Each departure from the approved plan, with its reason:
+Closing the actor Scope can suppress `onDone`, while an already-started uninterruptible commit still completes. A later writer starts from the committed records. Persist the domain records directly and build fresh actors from them; persisted actor snapshots would restart in-flight invokes. The reply channel, rather than `sendAndAwait` admission or delivery of `onDone`, carries the command result.
 
-- **A heartbeat lease, not an OS lock.** The plan preferred a kernel-owned exclusive lock (`flock`, `LockFileEx`). Neither runtime offers one everywhere without a native addon, and the package ships TypeScript source with no build step: `node:fs` has no `flock`, Bun's `bun:ffi` lock is invisible to a Node process, and `O_EXLOCK` exists only on macOS and the BSDs. So every process keeps to the `server.lease` file (`records/lease.ts`). The cost: a crashed holder is reclaimed at once only when its pid is gone on this host, otherwise after 90 seconds, and a holder stopped for more than 90 seconds loses the lease.
-- **The stalled-Liaison probe waits for the watch after a restart.** See [Invariant W](#invariant-w-commit-then-adopt): the host restores the executions it suspended, so a probe at once would find a Liaison about to resume looking stalled.
-- **`status` is answered by the Ship Office from storage.** The plan answered it in the Ship actor. A command to the actor waits behind the job in flight, so the Office reads `ship:<sessionID>` itself (or the live actor's committed ship when storage does not answer in time), writes nothing, and never claims.
-- **Settings saves take turns on `processLock`.** The plan named the per-activation `keyedLock`; two Locations, or a reload's old and new activations, share one process and one `directorate.json`, so the permit is process-wide.
+## One server, many activations
 
-What the plan settled and the code keeps: the door's pure mutations are closures (`transact`, plan decision 4), so each door job waits on the actor's desk, because a closure is not Schema data and cannot sit in the machine's context; dispatch's settlement is a pure machine rebuilt from the stored run for each step, never a live actor per run; `openReview` stays in `seal/`, and the Review actor's `capturing` calls it to commit the first seal and ledger as one pair; and plan §3's plain-Effect pieces (the pair journal, retention, the settings save, the settings dialog) are plain Effect, listed with the rest in [Three forces](#three-forces).
+**Lease and Station.** Records places the resolved default root's server lease first. Activations in the same server share a native holding; its EffectActor beats every 15 seconds, and only the last release vacates it. Station gates the activation on the lease and boot cleanup. On standby it refuses tools and leaves hooks inert, then checks again. On lease loss it fences and drains the writers before giving up its holding. The lease scope sits under Mailroom's `afterDrain`, so a commit that outlasts the closer's 30-second wait still retains the lease. Tool admission waits at most 120 seconds; hooks use one 10-second deadline.
+
+**Live tap.** Station's gated subscription routes events one at a time. On overlap, the latest subscriber on a Location handles its events; a bounded process-wide ring deduplicates events with IDs across Locations. The tap updates parent hints, handles Location shutdown and gives Dispatch at most 30 seconds per event. A failed or overdue handler is logged and the tap can continue. The stream resubscribes after five seconds on end or failure and processes events arriving on the new subscription. Boot runs Records cleanup once Mailroom reopens.
+
+**Mailroom.** Each activation owns its Mailroom and registers Review and Binding keyed families. `ask` waits for the domain reply, `tell` for admission, and `post` starts activation-owned work with a completion callback. Direct sends reach a locally served actor without hydrating one. Closing fences the epoch, refuses new commands, drains every Pump, joins posted callbacks and releases scopes in order. Process-native tables contain data or native callbacks; activation-owned Scope, Deferred and actor values stay local.
+
+**Pump and claims.** The first demand for a local key installs a Pump. It acquires the process-wide `review:<sealId>` or `binding:<sessionId>` claim before hydrating and publishes the actor only if that claim and activation are still valid. It admits FIFO commands one at a time, correlates them by request ID, and races a pending reply against writer stop. Contention returns a typed `ClaimContested`; a later request can acquire the key once the holder has stopped and released it. Releasing the claim announces on the change bulletin. The 30-second close cap bounds the caller's wait, while writer scope closure and release continue to completion.
+
+### The ask DAG
+
+| Caller | May wait on |
+| --- | --- |
+| Tools, commands and host adapters | Binding or Review through their ports |
+| Station tap, through Dispatch | Review post outcome under the event deadline |
+| Binding start | Review capture or retirement |
+| Dispatch tools and hooks | Review through the door or observation ports |
+| Review and Observer | No cross-family command waits |
+
+Review closing submits a serialized marker clear to a running Binding without joining it. Binding may itself be waiting for Review retirement; joining its clear from Review would create a cycle.
 
 ## Tools, hooks, and commands
 
-Each tool declares the agents that keep it once the budget locks (`lockdown` on `DefineTool`; none by default). The `ToolCatalog` collects those declarations at registration. The door's lockdown check and the lockdown tool stripping in `agents/` both read it. A tool declared `harness: false` is not part of the review harness, so agents outside The Directorate keep it. Every tool and command first passes the `Gate`: it waits until the activation holds the lease and has booted, at most 120 seconds (then `StationNotReady`, which also names a boot scan that failed), and fails with `ServerElsewhere` on standby or `MailroomClosed` while the activation closes.
+Tools, commands and settings RPC pass `ActivationAdmission`. Each tool registration declares the set of agents that keep it at lockdown; `ToolCatalog` supplies the same information to the Review door and request prefix. Explicit filing remains available to the Liaison at lockdown. `directorate_wait` can finish from a step that began before lockdown even though the prefix strips the tool from subsequent requests.
 
-| Tool | Slice | Reaches the seal through | Kept at lockdown by (`lockdown`) |
-| --- | --- | --- | --- |
-| `directorate_seal` | `workflow/review` | the session's Binding: a new review or re-check is captured by its Review actor; `mutate` as `Takeover` (resume); `autoReport` (abandon) | none |
-| `directorate_refresh` | `workflow/review` | Review's `refreshing` state, the door's guards, owner-only | none |
-| `directorate_diff` | `seal` | `mutate`, `reported: "shown"` | none |
-| `directorate_coverage` | `seal` | `mutate`, owner-only | none |
-| `directorate_read`, `directorate_ls`, `directorate_grep`, `directorate_history` | `seal` | `sealFor`: no actor, no guards | none |
-| `directorate_ledger_add` | `feature/ledger` | `mutate` | Auditor, Seat |
-| `directorate_ledger_verdict` | `feature/ledger` | `mutate` | Compliance |
-| `directorate_ledger_list` | `feature/ledger` | `sealFor`: no actor, no guards | Liaison, Compliance |
-| `directorate_note` | `feature/ledger` | `mutate` | Liaison, Auditor, Seat |
-| `directorate_report` | `feature/report` | `ReviewDoor.report` (the review's `filing` state, the door's guards), owner-only, `reported: "shown"`, **lockdown-exempt** | Liaison |
-| `directorate_wait` | `feature/dispatch` | `read`, owner-only, **lockdown-exempt**, then `observe` | none |
-| `directorate_configure` | `feature/settings` | no seal (`harness: false`) | none |
-| `directorate_export`, `directorate_export_list` | `records` | `ActiveSeal` (`quiesced` for the copy) and `Records`, no door (`harness: false`) | none |
+The Review prefix composes harness withholding, the frozen settings line and budget enforcement. Hints can resolve the local committed view immediately; the fallback reads the session or its parent's marker under the hook deadline. Dispatch registers the subagent tool hooks, and Station routes the live event stream to Dispatch. Keep registration order in `index.ts`; keep hook and tool implementations in the owning slices.
 
-`directorate_report` and `directorate_wait` are exempt from the door's lockdown check, because they must keep working once the budget locks: filing, and waiting on runs. `directorate_wait` declares no agent, so the session prefix still strips it at lockdown; the exemption lets a call from a step that began before the deadline finish.
+## Verification and placement
 
-| Hook, command, or live work | Slice |
-| --- | --- |
-| `permission.evaluate` | `feature/agents` |
-| Session prefix hook, one per request kind (`context`, `compaction`, `generate`), so one seal load and one pass | `workflow/review` (`sessionPrefix`), composing the next three rows in this order |
-| 1. Harness withholding: an agent outside The Directorate loses the review-harness tools, and the hook stops there | `feature/agents` (`withholdHarness`) |
-| 2. The Liaison's `[directorate settings]` line, frozen per open review | `workflow/review` (a direct request to the actor's `open.settings` region) |
-| 3. Once the active seal's budget locks: the lockdown notice and tool stripping | `feature/agents` (`lockdown`) |
-| Subagent `execute.before` / `execute.after`; the review's share of each session event (`applySessionEvent`) | `feature/dispatch` |
-| The server lease, the boot scan, the one ordered session-event tap, draining on close or `location.shutdown` | `platform` (`Station`), through `StationDuties` |
-| The budget clock, the deadline filing, run reconciliation, the recovery wake, the filing epilogue | `workflow/review` (the Review actor) |
-| A session's custody changes and their repair after a crash | `workflow/review` (the Binding actor) |
-| `/directorate-review` | `workflow/review` |
-| `/directorate-ship`, its `context` and `experimental.idle` hooks, its share of each session event | `workflow/ship` (the Ship actor) |
-| `/directorate-export` | `records` |
-| `/directorate-configure` | `tui.ts`, `gui.ts` via `feature/settings` |
+- The [event matrix](test/machine-checks/machines-matrix.test.ts) covers each live machine's events in reachable configurations. An unhandled event can be silently dropped even when dead-letter checks pass. Use explicit exemptions for impossible deliveries. Routing witnesses check state selection with stub effects, and protocol tests check admission, commit, reply and adoption against the real effects.
+- [`test/contracts.test.ts`](test/contracts.test.ts) and [`test/surface.test.ts`](test/surface.test.ts) pin stored shapes and the registered surface. Use stored fixtures for legacy inputs and intentional encoded changes.
+- [`test/README.md`](test/README.md) documents the verification ladder and mutation controls.
 
-Ship's own `context` hook runs before the session prefix. **No Directorate hook waits more than 10 seconds.** The adapter applies one deadline (`asHook` in `platform/hook-deadline.ts`) to the Gate, host and disk reads, storage and actor waits through `beforeHookDeadline`. A hook on an unserved activation does nothing. Posted Review work and admitted Ship events belong to the activation or writer, not the hook. Budget enforcement fails closed when the Review cannot be confirmed in time. The hook handles the cut-short wait with `pastHookDeadline`:
+### Where new code goes
 
-| Hook | What it waits on | When the deadline cuts it short |
-| --- | --- | --- |
-| `permission.evaluate` | the session's record (a request that names no agent); its review (`SessionRouting.hinted`) | the caller is refused, as one the host cannot name always was; a Directorate dispatch (a Directorate subagent, or any subagent a Directorate agent launches: the agent the request names or, when it names none, the session's) is refused with a retryable reason ("could not confirm this review's budget … dispatch it again"); any other launch, one whose unnamed caller's record did not come in time included, is left to the host's own rules, as with no review found |
-| `session.context`, `compaction`, `generate` (prefix) | its review (`SessionRouting.hinted`); the session's directory; the review's frozen settings line; the settings read unfrozen from disk | a Directorate request whose lookup times out is built as at lockdown for that request only, with a notice that the budget could not be confirmed. A completed lookup without a review is not a timeout. When no frozen settings answer arrived, read the unfrozen settings within the same deadline, or omit the line. A request outside The Directorate is untouched by the budget policy. |
-| Ship's `context` | the ship as plugin storage holds it; its actor's render | the request goes without the ship's plan |
-| Ship's `experimental.idle` | the ship as plugin storage holds it; its actor admitting the idle | nothing is delivered: the ship reconciles on its own watch |
-| subagent `execute.before` | its review (`SessionRouting.hinted`); the launch's registration; for a resumed child's tool call, its review's seal from disk | the launch goes as the host sent it (no seat model); a registration still queued commits in its turn, and the child links from `session.created`; a resumed child is marked running at its next tool call |
-| subagent `execute.after` | the call's origin; its review (`SessionRouting.hinted`); a reported review's seal from disk, then stopping its unowned child; the result's write | the result is recorded without its launch's origin check; the review the call was launched for reconciles from the host's record; a child of a reported review is left running; a write still queued commits in its turn |
-
-**No hook scans the store.** `SessionRouting.hinted` checks the hinted local writer first, then uses the session's hint or marker and its parent's hint or marker, bounding each read. Boot rebuilds missing hints for the owners and dispatched children of home reviews. Tools and the tap may use `SessionRouting.active` under their own deadlines. Settings RPC is a command, not a hook, and passes the `Gate` under a tool's deadline.
-
-## Modeling
-
-The mechanics are in [`src/AGENTS.md`](src/AGENTS.md). The architectural choices:
-
-- **Value objects** are immutable, compared by value, and rebuilt on change: `Agent`, `Window`, `Target`, `Seat`, `Verdict`, `Note`. They are branded `Schema.Class`es.
-- **Entities** have identity and a lifecycle: `Seal`, `Region`, `Dispatch`, `Entry`, ship state.
-- **One class when the shape does not change.** `Dispatch`, `ShipState`, and `Entry` each carry the same fields across their lifecycle and store `status` directly. Named transitions decide when and how those fields change.
-- **Use a tagged union when the shape varies.** Ship's step variants track different data. `StepFromStored` still reads and writes the existing text format.
-- **Stored field groups and codecs are named for the stored shape.** `Containment`, `Custody`, `StoredWindow`, and `Protocol` are non-class schemas without the `Schema` suffix: each is a fixed piece of a stored contract, not a domain type.
-- **Specifications** are named pure predicates on primitives: the protocol gates, decision authority, and access policy. Test them without services.
-- **Application services stay inside the aggregate.** Refresh reopens ledger entries, carries coverage marks, and clears drift in one transition, one command to the review's actor. It does not publish events to do it.
-- **Live machines own time and sequence; transitions own data.** The live machines decide _when_ something happens and _who_ writes (waiting, timers, handovers, draining); the pure transitions they invoke decide _what_ changes. A machine's context is Schema data only, and what it cannot hold (reply Deferreds, door jobs, cancellation latches) sits on its desk, a service its Layer provides.
-- **Events cross aggregates.** Ship reacts to host events and to the review's saved Directive; it never writes the seal itself, only asks the review's actor to stamp it.
-
-## Vocabulary
-
-Folder and type names use the operational words that stored files, tool names, and types already use. THEME's terms are the glossary and appear in user-facing copy.
-
-| Code | THEME copy |
-| --- | --- |
-| `seal/`, `Seal` | Containment, Containment Seal |
-| `feature/ledger/`, `Ledger`, `Entry` | Dossier; Verified Findings, Unverified Leads |
-| `feature/report/` | Directorate Directive, protocol holds |
-| `feature/dispatch/`, `Dispatch` | Auditors, Seats, Compliance; Active Personnel |
-| `Seat` (assignment) | Directorate Seat (panel model) |
-| `Phase` | Window, Evacuation, Lockdown |
-| `feature/settings/` scopes | Global Charter, Local Jurisdiction |
-
-| DDD idea | Here |
-| --- | --- |
-| Bounded context | one slice directory |
-| Knowledge vs operational level | `feature/agents` vs `feature/dispatch` |
-| Aggregate and consistency boundary | the Review: `Seal` + `Ledger`, one live Review actor, one door; the ship: `ship:<sessionID>`, one live Ship actor |
-| Repository | `records/` (`Records`) |
-| Port | Review ports declared by `seal/` and `ActiveSeal` declared by `records/`, all provided by `workflow/review`; `StationDuties` declared by `platform/` and supplied in `index.ts` |
-| Adapter to the host | `platform/`'s tool and hook adapter (`actor`, `ToolCatalog`, error mapping) and the Station's event tap; host types never reach a primitive |
-| Shared kernel | `exclusions.ts`, `Phase` |
-| Published language | `seal.json`, `ledger.json`, `directorate.json`, ship state, the settings RPC, the tool and agent names |
-| Subdomains | core: `seal`, `review`, `dispatch`, `ledger`, `report`; supporting: `agents`, `ship`, `settings`; generic: `records`, `platform` |
-
-## Verification
-
-`bun run check` runs lint, formatting, type checking, and tests. `bun run ci` is the complete local gate. See [the property matrix](test/PROPERTIES.md) for the contracts and their witnesses, and [architecture decisions](../../docs/adr/) for the design rationale.
-
-- **`test/package-contract.test.ts`** checks published export names, isolated package entry loading, and the built GUI bundle's dependencies.
-- **`test/contracts.test.ts`** checks the stored contracts. Fixtures under `test/stored/` for `seal.json`, `ledger.json`, `directorate.json`, and each ship state round-trip with parsed JSON value equality. Hand-edited `directorate.json` fixtures re-encode to the values in their normalized `*.expected.json` goldens. For each contract, the fixtures together cover every encoded field path and every shape-changing union member. A `Seal` whose Window breaks `windowCheck` fails to decode, so the check survives composition.
-- **`test/surface.test.ts`** checks the host-facing surface against `test/stored/surface.json`: tools and their input JSON Schemas, commands, agents, skills, RPC, hooks, and event subscriptions. It reports additions and removals; tool order matters for the prompt prefix, while agents, commands, and skills are matched by name. Behavioral tests check callback order within a shared hook.
-
-The live machines rest on runtime behavior of `@xstate/effect` that its types do not promise, so tripwire tests pin each assumption and fail if an upgrade changes it:
-
-- **`test/xstate-effect/lifecycle.ts`**: closing an actor's Scope waits for an uninterruptible invocation and delivers no `onDone` (Invariant W); `sendAndAwait` resolves after the synchronous transition, not after the invocation it starts (why replies travel on Channels); a parallel `context` region answers a render while `progress.submitting` waits; a spawned child is a plain XState actor, not an `EffectActor` (why long-lived actors are created with `createEffectActor`).
-- **`test/xstate-effect/timers.ts`**: an `after` delay reads context and is re-armed on re-entry under `TestClock`; `always` re-evaluates after a targetless `onDone`; a timer in one parallel region does not restart a sibling's invocation.
-- **`test/xstate-effect/stream.ts`**: the gated event stream pulls item N + 1 only after item N was handled. Its negative control runs the same stream without the gate and shows it relays ahead and that a busy parent silently drops the items, which is why the Station's tap is gated.
-- **`test/xstate-effect/requirements.ts`** and **`test/xstate-effect/shutdown.ts`**: `createEffectActor` still infers every service of a machine as deep as the Ship's; a plugin may subscribe to `location.shutdown`.
-
-The protocol has its own behavioral tests:
-
-- `test/pure-platform.test.ts`, `test/inmemory-runtime.test.ts`, and `test/records-lease.test.ts` exercise claims, Mailroom delivery and handover, the Station tap and its deadlines, and lease exclusion and reclaim.
-- `test/plugin-lifecycle.test.ts` and `test/review-services.test.ts` exercise Location ownership, Review handover, adoption, observation, and recovery. `test/plugin-lifecycle/review-filing.test.ts` checks that a held report leaves the review open, replacing a review files it, and refresh re-pins a moved target and respects cancellation before commit. `test/review-services/review-actor-port.test.ts` runs the `Sessions` port's contract suite against the bureau.
-- `test/plugin-core.test.ts` and `test/dispatch-services.test.ts` cover marker ownership, review commit interruptions, hook deadlines and fail-closed outcomes, and dispatch origin recovery. `test/pure-platform/dispatch-stands.ts` separately witnesses the last-message check in dispatch recovery.
-- `test/ship-lifecycle.test.ts` exercises event replay and ownership, Ship's queued work across handover, deletion and attach races, and storage writes that keep the lease until they land.
-- `test/smoke-bun.test.ts` runs a real plugin activation on Bun against the fake host: it takes the lease, boots, serves a Review tool and a Ship command, and gives up the lease on close. Run it from this package with `bun run test:file test/smoke-bun.test.ts`.
-
-**Dead letters.** `afterEach(verifyLogs)` in `test/logs.ts` and the plugin harness fail when an actor rejects an event unless the test explicitly expects it. XState silently drops unhandled events, so the dead-letter check cannot see them. The event matrix checks those cases; the behavioral suites also send mid-job events in cases such as Ship inbox admission, a gap told to a busy Ship, and marker clears queued behind a busy Binding. See [`src/AGENTS.md`](src/AGENTS.md) for routing rules.
-
-**`test/machines-inventory.test.ts`** checks that every machine defined in `src/` is registered in the event matrix, except the pure settlement machine.
-
-**`test/machine-checks/machine-routing.test.ts` and `test/machine-checks/machine-protocol.test.ts`** serve different purposes. Routing uses schema-checked stubs, legal event producers, deterministic state witnesses, and the Effect test clock to check paths separately from I/O. Protocol uses the real effects and recording capabilities to distinguish admission, write, reply and adoption, including cancellation and Scope close. Schedule properties test claim, lease, Mailroom and tap interleavings; `test/reload-overlap.test.ts` exercises native tables across overlapping module graphs. See [the property matrix](test/PROPERTIES.md) for witnesses and bounds.
-
-**`test/machine-checks/machines-matrix.test.ts`**, included by `test/machine-checks.test.ts`, checks the event × state matrix of all eight machines: every event a machine's schema declares is handled in every configuration it can be in (each leaf of each region, crossed across parallel regions), by that configuration's states or their ancestors, or the pair is on a reasoned allow-list of pairs that cannot arrive. The list holds three rules: the Pump offers a command only to an actor that is not busy (Review's `AUTO_REPORT`, `REFRESH`, `REPORT`, `STORE_CHANGED`, and `TRANSACT`, and Binding's `START`, in a configuration tagged `busy`); Review's `restore` is eventless, its `always` leaving it in the step that enters it; and the Station's `SUBSCRIBED` and `ITEM` come only from its own gated event stream, in `active.tap.subscribing.opening` and `active.tap.subscribing.idle`. A state added without a root event's handler fails here instead of dropping the event.
-
-**Negative controls.** The [catalog](test/controls/catalog.ts) identifies a defect and the test that detects it. Each guard must pass on a pristine copy and fail on the faulty behavior for the intended reason. A timeout or a mutation that cannot be applied does not establish sensitivity. Run `bun run controls --only <id>` for a current result; see the [test guide](test/README.md) for the full gate.
-
-Lint guards three modeling rules of [`src/AGENTS.md`](src/AGENTS.md) for everything under `src/`. The rules live in `tools/oxlint/directorate/` at the repository root and are enabled in the root `oxlint.config.ts`, beside one rule `@xstate/effect` ships:
-
-- **`directorate/no-name-comparison`**: a name is never compared raw (`x === "name"`, `case "name":`, `["a", "b"].includes(x)`); plain text such as `""` or `".."` may be.
-- **`directorate/no-handwritten-object-type`**: no object type literals or interfaces, except the class brand, a generic slot, and a pure function bag.
-- **`directorate/no-agent-id-in-string`**: an agent id is spelled only in `feature/agents/agent-ids.ts`. The rule and the domain schema use that same registry.
-- **`xstate-effect/no-inline-effect`**: an Effect returned from an inline enqueue callback, or inline Effect logic handed to `enq.spawn`, is silently discarded, so a machine's Effect work is a registered action or actor (`setupEffect({ actions, actors })`).
-
-What is **not** mechanically checked:
-
-- The dependency bands, snapshot ownership, `Seal` field-group ownership, and cross-family wait graph are design rules, not automated gates.
-- Whether every storage call follows the door protocol or every primitive stays pure.
-- Invariant W itself: that a commit effect is uninterruptible, answers inside its region, and hands back only what it wrote. The lifecycle tripwire, the chaos test, and the negative controls catch the consequences, not every effect.
-
-## Where new code goes
-
-- **A new source module:** place it in the slice that owns the decision, state, or I/O.
-- **A new tool:** in the slice that owns what it changes, registered from that slice's tool registration and added to the tool list in `index.ts` (its position is part of the prompt prefix). Declare its `lockdown` agents. Write through `ReviewDoor.mutate` with a `ToolCall`. Update `test/stored/surface.json` with the tool's registration, including its input JSON Schema and position.
-- **A new stored field on the seal:** in the owning field group (`Containment` in `seal/record.ts`, under `Pins` if the review sets it at sealing or `Captured` if capture writes it; `StoredWindow`, `Custody`, `Protocol`, or the `Dispatch` record), optional, or with a decoding default (`Schema.withDecodingDefaultKey`) so seals already written decode. Change it only through that owner's transitions and its `with<Group>` method. Keep historical wire inputs, including `test/stored/seal.json`, byte-for-byte intact. Add a new example fixture under `test/stored/` for the new field or shape, and update `test/contracts.test.ts` and `test/wire/cases.ts` as needed.
-- **A new host hook:** in the slice that owns the behavior, registered from its entry. If it needs a higher slice or a sibling, take a registration parameter and wire it in `index.ts`. Work on the session prefix goes into `sessionPrefix`'s order, not a new prefix hook. Update `test/stored/surface.json`.
-- **A new setting:** in `SettingsSchema` (`feature/settings/file.ts`, a GUI-safe primitive). The owning slice publishes its default; settings only resolves precedence. Add fixtures under `test/stored/`.
-- **A new agent rule:** on `Agent` in `feature/agents/agent.ts`, as data (`orders`, `dispatches`, `launchableIn`) or a method, with permission checks in `feature/agents/access.ts`. Never keep a name-keyed table beside it.
-- **A new policy:** a pure decision or transition beside the aggregate. Match its tagged result in the machine; only the statechart config names targets. Test the decision without starting an actor.
-- **A new capability or retained table:** keep I/O and mutable state in the owning slice's Layer. Name a table's key, lifetime, and cleanup in its API; don't merge tables whose completion differs. Expose only selective names at a slice entry.
-- **A new command to a live machine:** define the event, invocation schemas and reply contract in the owning protocol. The receiving transition records admission for its `requestId`; its registered effect answers on the domain reply channel. Handle cancellation without leaving a committing state. Go through the family's Office or port, never a bare cross-family `send`, and follow the [ask DAG](#the-ask-dag). Add a selector for any new Office or handover observation.
-- **A new live machine, or a new state:** host a `setupEffect` machine under `createEffectActor`, with a root, cohesive regions, schema data, selectors, and registered effects. Add reasoned exceptions for impossible event/state pairs, deterministic routing witnesses and applicable protocol properties. Register new machines in the event-matrix fixtures.
-- **A new timer:** a named delay in `setupEffect({ delays })` read from context, used in an `after` of the region that owns it; re-arm it by re-entering that state when what it reads changes (`WINDOW_CHANGED`). Timers run on the Effect `Clock`, so tests drive them with `TestClock`, never with real sleeps.
-- **A new commit effect:** a registered actor logic whose write runs under [Invariant W](#invariant-w-commit-then-adopt): uninterruptible from intent to outcome, answering its caller inside that region, every host call bounded, and handing back only what it committed for `onDone` to adopt. For a review, use its door and Records; for a ship, use the per-session guarded writer.
+Add pure data and policy beside the owning schema. Put a named service and Layer at a genuine I/O or state boundary. If an operation coordinates higher-slice capabilities, wire their ports at composition and keep domain behavior in its workflow. A new actor event belongs to its protocol; add the registered invoke, request admission and reply, selectors, and corresponding event-matrix and routing witnesses where applicable.
